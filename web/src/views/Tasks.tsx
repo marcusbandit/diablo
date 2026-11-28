@@ -1,6 +1,6 @@
 import type { Task, TaskAsk, TaskState } from "@diablo/hub";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { askOptions, MAIN_SECTION, questionHeader, questionText, taskAnswerText } from "../lib/asks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askOptions, MAIN_SECTION, questionHeader, questionText, taskAnswerText, taskAskKey } from "../lib/asks";
 import { ago } from "../lib/format";
 import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { newClientId } from "../lib/messages";
@@ -35,6 +35,9 @@ export function Tasks({ onActiveCount }: { onActiveCount?: (count: number) => vo
   const [filter, setFilter] = useState<Filter>("active");
   const [query, setQuery] = useState("");
   const [answering, setAnswering] = useState<Record<string, boolean>>({});
+  const [answered, setAnswered] = useState<Record<string, boolean>>({});
+  // One client id per question, kept until it lands, so a retry after a timeout is the same line to the hub.
+  const clientIds = useRef(new Map<string, string>());
 
   const load = useCallback(() => {
     hub.tasks().then(
@@ -95,16 +98,23 @@ export function Tasks({ onActiveCount }: { onActiveCount?: (count: number) => vo
   // A T3 thread's question has no answer route on the hub: Diablo reads it in T3 and waits for
   // his word in chat, so the answer goes to the main section as a line of chat.
   const answer = async (t: Task, ask: TaskAsk, choices: number[], words: string): Promise<boolean> => {
-    setAnswering((a) => ({ ...a, [t.id]: true }));
+    const key = taskAskKey(t, ask);
+    let clientId = clientIds.current.get(key);
+    if (!clientId) {
+      clientId = newClientId();
+      clientIds.current.set(key, clientId);
+    }
+    setAnswering((a) => ({ ...a, [key]: true }));
     try {
-      await hub.chat(MAIN_SECTION, taskAnswerText(t, ask, choices, words), newClientId(), SOURCE);
+      await hub.chat(MAIN_SECTION, taskAnswerText(t, ask, choices, words), clientId, SOURCE);
+      setAnswered((a) => ({ ...a, [key]: true }));
       toast("Answer sent to Diablo");
       return true;
     } catch (e) {
       toast(errorText(e), "fail");
       return false;
     } finally {
-      setAnswering((a) => ({ ...a, [t.id]: false }));
+      setAnswering((a) => ({ ...a, [key]: false }));
     }
   };
 
@@ -178,21 +188,14 @@ export function Tasks({ onActiveCount }: { onActiveCount?: (count: number) => vo
                 </div>
                 {t.step ? <p className="task-step">{t.step}</p> : null}
                 {t.state === "waiting" && t.ask ? (
-                  <div className="task-ask">
-                    <div className="task-ask-head">
-                      <b>{questionHeader(t.ask, t.ask.kind === "approval" ? "Approval" : "Question")}</b>
-                      {t.ask.multi ? <span className="mini-tag">Pick any</span> : null}
-                      {t.ask.more ? <span className="mini-tag">{t.ask.more} more after this</span> : null}
-                    </div>
-                    <p className="approval-body">{questionText(t.ask)}</p>
-                    <AskChoices
-                      options={askOptions(t.ask)}
-                      multi={t.ask.multi === true}
-                      allowText
-                      busy={Boolean(answering[t.id])}
-                      onAnswer={(choices, words) => answer(t, t.ask!, choices, words)}
-                    />
-                  </div>
+                  <TaskQuestion
+                    task={t}
+                    ask={t.ask}
+                    askKey={taskAskKey(t, t.ask)}
+                    busy={Boolean(answering[taskAskKey(t, t.ask)])}
+                    sent={Boolean(answered[taskAskKey(t, t.ask)])}
+                    onAnswer={answer}
+                  />
                 ) : null}
                 {t.result ? <p className="task-result">{t.result}</p> : null}
                 <div className="task-foot">
@@ -225,6 +228,44 @@ export function Tasks({ onActiveCount }: { onActiveCount?: (count: number) => vo
             );
           })}
         </div>
+      )}
+    </div>
+  );
+}
+
+function TaskQuestion({
+  task,
+  ask,
+  askKey,
+  busy,
+  sent,
+  onAnswer,
+}: {
+  task: Task;
+  ask: TaskAsk;
+  askKey: string;
+  busy: boolean;
+  sent: boolean;
+  onAnswer: (t: Task, ask: TaskAsk, choices: number[], words: string) => Promise<boolean>;
+}) {
+  return (
+    <div className="task-ask">
+      <div className="task-ask-head">
+        <b>{questionHeader(ask, ask.kind === "approval" ? "Approval" : "Question")}</b>
+        {sent ? <span className="status-pill good">Sent</span> : null}
+        {!sent && ask.multi ? <span className="mini-tag">Pick any</span> : null}
+        {ask.more ? <span className="mini-tag">{ask.more} more after this</span> : null}
+      </div>
+      <p className="approval-body">{questionText(ask)}</p>
+      {sent ? null : (
+        <AskChoices
+          key={askKey}
+          options={askOptions(ask)}
+          multi={ask.multi === true}
+          allowText
+          busy={busy}
+          onAnswer={(choices, words) => onAnswer(task, ask, choices, words)}
+        />
       )}
     </div>
   );

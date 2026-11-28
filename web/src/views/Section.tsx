@@ -209,8 +209,15 @@ export function SectionView({
   }, [link, refreshNew]);
 
   useHubEvents((e: HubEvent) => {
-    if (e.kind === "message" && e.section === id) refreshNew();
-    else if (e.kind === "turn" && e.section === id && (e.state === "done" || e.state === "failed")) refreshNew();
+    // A question gets its section only when the reply that asked it is stored, with no question
+    // event of its own, so this section's asks are read again with its messages.
+    if (e.kind === "message" && e.section === id) {
+      refreshNew();
+      loadAsks();
+    } else if (e.kind === "turn" && e.section === id && (e.state === "done" || e.state === "failed")) {
+      refreshNew();
+      loadAsks();
+    }
     else if (e.kind === "question" && e.question && typeof e.question === "object") {
       const question = e.question as Block;
       const mid = typeof e.message === "number" ? e.message : undefined;

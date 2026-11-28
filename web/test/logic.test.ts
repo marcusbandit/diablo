@@ -4,7 +4,7 @@ import tokens from "../../design/tokens.json";
 import { barLayout } from "../src/blocks/bars";
 import { diffLines, sandboxDoc } from "../src/blocks/pure";
 import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
-import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, togglePick } from "../src/lib/asks";
+import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
 import { ago, countdown, resetsIn } from "../src/lib/format";
 import { blocksOf, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
 import { parseRoute, routeHash } from "../src/lib/route";
@@ -176,7 +176,11 @@ describe("asks", () => {
     expect(askOptions(ask({ recommended: 0 })).map((o) => o.recommended)).toEqual([true, false]);
     expect(askOptions(ask({ recommended: null })).some((o) => o.recommended)).toBe(false);
     expect(askOptions(ask({ recommended: 7 })).some((o) => o.recommended)).toBe(false);
-    expect(askOptions(ask())[0]).toEqual({ label: "Morning", description: "09:12", recommended: false });
+    expect(askOptions(ask())[0]).toEqual({ index: 0, label: "Morning", description: "09:12", recommended: false });
+  });
+  test("an option without a label keeps the others' hub indices", () => {
+    const opts = askOptions(ask({ options: [{ label: "" }, { label: "A" }, { label: "B" }], recommended: 2 }));
+    expect(opts.map((o) => [o.index, o.label, o.recommended])).toEqual([[1, "A", false], [2, "B", true]]);
   });
   test("a task card's ask marks it on the option", () => {
     const t: TaskAsk = {
@@ -186,6 +190,7 @@ describe("asks", () => {
     expect(askOptions(t).map((o) => o.recommended)).toEqual([false, true]);
     expect(taskAnswerText({ title: "Fix login" }, t, [0, 1], "")).toBe('About the task "Fix login", asking "Ship?": Yes, No');
     expect(taskAnswerText({ title: "Fix login" }, t, [], "after lunch")).toBe('About the task "Fix login", asking "Ship?": after lunch');
+    expect(taskAskKey({ id: "t1" }, t)).not.toBe(taskAskKey({ id: "t1" }, { ...t, question: "Next one?" }));
   });
   test("old web chat questions and settled ones are not answerable", () => {
     expect(answerable(ask())).toBe(true);

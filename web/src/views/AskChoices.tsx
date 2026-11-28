@@ -37,7 +37,8 @@ export function AskChoices({
     <>
       {options.length > 0 ? (
         <div className={`ask-options ${multi ? "multi" : ""}`} role={multi ? "group" : undefined}>
-          {options.map((opt, idx) => {
+          {options.map((opt) => {
+            const idx = opt.index;
             const on = picked.includes(idx);
             return (
               <button
@@ -46,7 +47,7 @@ export function AskChoices({
                 className={`ask-option ${opt.recommended ? "recommended" : ""} ${on ? "on" : ""}`}
                 aria-pressed={multi ? on : undefined}
                 disabled={busy}
-                onClick={() => (multi ? setPicked((p) => togglePick(p, idx, true)) : send([idx], ""))}
+                onClick={() => (multi ? setPicked((p) => togglePick(p, idx, true)) : send([idx], allowText ? words : ""))}
               >
                 <span className="ask-option-head">
                   {multi ? <span className="ask-check" aria-hidden="true" /> : null}

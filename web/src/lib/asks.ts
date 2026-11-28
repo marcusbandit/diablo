@@ -4,7 +4,8 @@ import { str } from "./format";
 /** The main section: where a question with no section of its own was asked (hub/questions.py). */
 export const MAIN_SECTION = "diablo";
 
-export type AskOption = { label: string; description: string; recommended: boolean };
+/** One option; `index` is its place in the hub's own list, which is what an answer names. */
+export type AskOption = { index: number; label: string; description: string; recommended: boolean };
 
 /** The words of a question. The hub sends them as `question`; older blocks used other names. */
 export function questionText(q: Pending | TaskAsk): string {
@@ -29,7 +30,7 @@ export function askOptions(q: Pending | TaskAsk): AskOption[] {
     const opt = typeof o === "string" ? { label: o } : o && typeof o === "object" ? (o as Record<string, unknown>) : null;
     const label = opt ? str(opt.label) : "";
     if (!opt || !label) return;
-    out.push({ label, description: str(opt.description), recommended: index === i || opt.recommended === true });
+    out.push({ index: i, label, description: str(opt.description), recommended: index === i || opt.recommended === true });
   });
   return out;
 }
@@ -54,9 +55,14 @@ export function togglePick(picked: number[], index: number, multi: boolean): num
  * The line that answers a waiting task's question. The hub has no answer route for a T3 ask:
  * Diablo reads it in T3 and waits for his word in chat, so the answer goes there.
  */
+/** One key per question a task card shows, so a new question on the same card starts fresh. */
+export function taskAskKey(task: Pick<Task, "id">, ask: TaskAsk): string {
+  return `${task.id}\u0000${ask.id}\u0000${ask.question}`;
+}
+
 export function taskAnswerText(task: Pick<Task, "title">, ask: TaskAsk, choices: number[], words: string): string {
   const options = askOptions(ask);
-  const labels = choices.map((i) => options[i]?.label).filter(Boolean);
+  const labels = choices.map((i) => options.find((o) => o.index === i)?.label).filter(Boolean);
   const said = [labels.join(", "), words.trim()].filter(Boolean).join(". ");
   return `About the task "${task.title}", asking "${ask.question}": ${said}`;
 }

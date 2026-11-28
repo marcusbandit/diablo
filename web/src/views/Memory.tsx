@@ -86,8 +86,16 @@ export function Memory() {
     }
   };
 
-  const exportMarkdown = () => {
-    const rows = (facts ?? []).map((f) => {
+  // Export takes the latest facts, not the current search's matches.
+  const exportMarkdown = async () => {
+    let all: Fact[];
+    try {
+      all = term ? await hub.facts("", LIMIT) : (facts ?? []);
+    } catch (err) {
+      toast(errorText(err), "fail");
+      return;
+    }
+    const rows = all.map((f) => {
       const tags = f.tags?.length ? ` [${f.tags.join(", ")}]` : "";
       return `- ${f.text}${tags}`;
     });
