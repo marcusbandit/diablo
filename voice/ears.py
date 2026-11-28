@@ -104,6 +104,9 @@ AWAY_SURE = 0.8
 # talk, so nothing said in the room afterwards reaches him without the name.
 FOLLOW_UP_S = 8.0
 REPLIED = threading.Event()
+# The voice setup was asked for during a turn: he finishes what he is saying, but no follow-up
+# window or speech control keeps the mic after it, so the loop can hand it over. Cleared there.
+SETUP_ASKED = threading.Event()
 # A first line that arrives while the answer is still awaited is said once the answer has not
 # followed within this long, instead of after the whole INLINE_WAIT_S.
 STIR_GRACE_S = 0.15
@@ -1587,6 +1590,8 @@ def follow_up(cfg):
     if not REPLIED.is_set():
         return 0.0
     REPLIED.clear()
+    if SETUP_ASKED.is_set():
+        return 0.0
     if not asked_back():
         return 0.0
     if PENDING.thinking() or PENDING.has_speech() or STICKY.get("loop") or STICKY.get("dictation"):
@@ -2006,7 +2011,7 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
     mic.drain()
     last = time.monotonic()
     cut = False
-    while listening() and time.monotonic() - last < idle_s:
+    while listening() and time.monotonic() - last < idle_s and not SETUP_ASKED.is_set():
         if not cut:
             cut = say_ready(mic, speaker, settings.get(), detector, tap)
             if cut:
@@ -2181,10 +2186,9 @@ def run():
             if ears["detector"] is not None:
                 log.info("wake model loaded, threshold %.3f", ears["detector"].threshold)
 
-        def start_session(fresh, retrain, places=None):
+        def start_session(fresh, retrain):
             set_state("training")
-            return Session(cfg, mic, settings, live=live, tap=ears["tap"], fresh=fresh, retrain=retrain,
-                           places=places).start()
+            return Session(cfg, mic, settings, live=live, tap=ears["tap"], fresh=fresh, retrain=retrain).start()
 
         def speaker_level():
             tap = ears["tap"]
@@ -2192,7 +2196,8 @@ def run():
 
         dictation = DictationWatch(cfg)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
-                                         mic.take_level, speaker_level)
+                                         mic.take_level, speaker_level,
+                                         on_wait=SETUP_ASKED.set)
         try:
             ears_api.serve(controller)
         except OSError as error:
@@ -2221,6 +2226,8 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
     history, highs, training, untrained_at = [], [], False, 0.0
     ambient = Ambient()
     while True:
+        controller.handover()
+        SETUP_ASKED.clear()
         session = controller.session
         if session is not None and session.active:
             # The session reads the mic now; the loop only waits for it to finish.

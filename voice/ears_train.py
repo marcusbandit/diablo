@@ -1,7 +1,7 @@
 """The setup for the ears, run inside the ears service and drawn by the desktop app.
 
 A Session walks Marcus through it in Diablo's own voice: what it is for, then after each
-chime his name 20 times (plainly, from across the room, quickly), two sentences full of
+chime his name 20 times (from wherever he is, any way he would say it), two sentences full of
 near misses, ten seconds of the quiet room, the learning, and three tries. Every step is
 published through snapshot(), which the service serves at GET /v1/ears for the Voice page
 of the desktop app. Stopping keeps every take already saved,
@@ -27,18 +27,9 @@ from . import chime, wake
 
 log = logging.getLogger("diablo.train")
 
-# Where the takes of the name come from. Each place is said from where Marcus would really
-# call him, so the model learns his voice through the room, not one way of saying it.
-PLACES = [
-    {"id": "desk", "label": "At your desk", "count": 6, "move": False,
-     "intro": "Let's start at your desk. After each tick, say my name the way you'd call me."},
-    {"id": "bed", "label": "From your bed", "count": 5, "move": True,
-     "intro": "Now go to your bed and call me from there. Lying down is fine."},
-    {"id": "far", "label": "Across the room", "count": 5, "move": True,
-     "intro": "Now go as far from the microphone as the room allows. By the door, perhaps."},
-    {"id": "anywhere", "label": "Anywhere, any way", "count": 4, "move": True,
-     "intro": "Last few. Anywhere you like, any way you'd say it: tired, quick, loud, half asleep."},
-]
+# The takes of the name, all from wherever Marcus happens to be: nothing asks him to move.
+NAME_TAKES = 20
+NAMES_INTRO = "After each tick, say my name the way you'd call me. Wherever you are is fine, and any way you'd say it."
 # Sentences full of near misses, two per session, never repeated until all are used.
 SENTENCES = [
     "The diabolical fable of Pablo and Diana sat on the table, a viable deal, though the dial was broken.",
@@ -70,7 +61,6 @@ FREE_TOPICS = [
     "what you ate today", "the last thing you watched", "your plans for the weekend",
     "something that annoyed you this week", "the room you're in", "a game you like",
 ]
-MOVE_S = 12
 # Near words said in his own voice, as things that must never wake him. Diplo is always in:
 # it woke him on 2026-11-09. The rest rotate like the sentences.
 NOT_NAME = ["Diego", "Pablo", "Diabolo", "Tableau", "Viable", "Diana", "Dial up", "Deeper",
@@ -172,7 +162,7 @@ class Session:
     """One setup run. The service owns the mic and hands it over while this is active."""
 
     def __init__(self, cfg, mic, settings, live=None, tap=None, fresh=False, retrain=False,
-                 speaker=None, learn=None, places=None):
+                 speaker=None, learn=None):
         from .ears import _Quiet
 
         self.cfg, self.mic, self.settings, self.live, self.tap = cfg, mic, settings, live, tap
@@ -184,18 +174,13 @@ class Session:
             speaker._gap = lambda: 0.3
         self.speaker = speaker
         self.learn = learn or learn_in_scope
-        self.places = [p for p in PLACES if not places or p["id"] in places] or list(PLACES)
         self.cancel = threading.Event()
-        self.ready = threading.Event()
-        self.skip = threading.Event()
         self.lock = threading.Lock()
         self.thread = None
         self.state = {
             "active": False, "stage": "starting", "said": "", "passage": "", "recording": False,
             "take_s": 0.0, "take_left": 0.0, "group": "", "round": 0,
-            "rounds": sum(p["count"] for p in self.places),
-            "places": [{k: p[k] for k in ("id", "label", "count")} for p in self.places],
-            "moving": False, "move_left": 0.0, "last": None, "prompt": "",
+            "rounds": NAME_TAKES, "last": None, "prompt": "",
             "word": "", "notname": [], "heard": "", "marks": [],
             "takes": [], "tries": [], "progress": 0.0, "log": [], "metrics": None, "error": "",
             "paused": [], "retrain": retrain, "started": time.time(),
@@ -230,15 +215,6 @@ class Session:
     def stop(self):
         self.cancel.set()
         self.speaker.stop_now()
-
-    def go(self):
-        """Marcus is at the next place: start the takes now instead of after the countdown."""
-        self.ready.set()
-
-    def skip_place(self):
-        """Leave out the rest of this place."""
-        self.skip.set()
-        self.ready.set()
 
     def _check(self):
         if self.cancel.is_set():
@@ -295,19 +271,6 @@ class Session:
             self.say(BLEED_LINE)
         raise RuntimeError("The computer kept playing sound during every take. Stop it, a game, a call or a tab, and start again. The takes so far are kept.")
 
-    def _move(self, place):
-        """Says where to go, then counts down until the takes start there."""
-        self.ready.clear()
-        self.skip.clear()
-        self._set(moving=True, move_left=float(MOVE_S))
-        self.say(place["intro"] + f" I'll tick in {MOVE_S} seconds, or press I'm there.")
-        end = time.monotonic() + MOVE_S
-        while time.monotonic() < end and not self.ready.is_set():
-            self._check()
-            self._set(move_left=max(end - time.monotonic(), 0.0))
-            self.ready.wait(0.1)
-        self._set(moving=False, move_left=0.0)
-
     def _typical(self):
         good = [t["seconds"] for t in self.state["takes"] if t["ok"]]
         return float(np.median(good)) if len(good) >= 3 else None
@@ -316,43 +279,34 @@ class Session:
         names = list((wake.SAMPLES / "pos").glob("*.wav"))
         # Numbered after the highest one, so a deleted take never gets a good one overwritten.
         n = max((int(p.stem) for p in names if p.stem.isdigit()), default=-1) + 1
-        done_all = 0
-        for place in self.places:
-            self._set(stage="names", group=place["id"])
-            if place["move"]:
-                self._move(place)
-            else:
-                self.say(place["intro"])
-            done = 0
-            while done < place["count"]:
-                if self.skip.is_set():
-                    self.skip.clear()
-                    break
-                self._set(round=done_all + 1)
-                audio = self._clean_take(WORD_S)
-                verdict = wake.judge(audio, self._typical())
-                take = {k: verdict[k] for k in ("ok", "code", "why", "detail", "seconds", "start", "end", "db", "floor", "envelope")}
-                take.update(place=place["id"], take_s=WORD_S)
-                if not verdict["ok"]:
-                    self._append("takes", take)
-                    self._set(last=take)
-                    chime.play("never")
-                    self.say(verdict["why"])
-                    continue
-                wake.write_wav(wake.SAMPLES / "pos" / f"{n:03d}.wav", audio)
-                take["file"] = f"{n:03d}.wav"
+        self._set(stage="names", group="")
+        self.say(NAMES_INTRO)
+        done = 0
+        while done < NAME_TAKES:
+            self._set(round=done + 1)
+            audio = self._clean_take(WORD_S)
+            verdict = wake.judge(audio, self._typical())
+            take = {k: verdict[k] for k in ("ok", "code", "why", "detail", "seconds", "start", "end", "db", "floor", "envelope")}
+            take.update(take_s=WORD_S)
+            if not verdict["ok"]:
                 self._append("takes", take)
                 self._set(last=take)
-                n += 1
-                done += 1
-                done_all += 1
-                self.cancel.wait(0.35)
+                chime.play("never")
+                self.say(verdict["why"])
+                continue
+            wake.write_wav(wake.SAMPLES / "pos" / f"{n:03d}.wav", audio)
+            take["file"] = f"{n:03d}.wav"
+            self._append("takes", take)
+            self._set(last=take)
+            n += 1
+            done += 1
+            self.cancel.wait(0.35)
 
     def record_not_name(self):
         """Near words in his voice: things that sound a bit like the name and must not wake him."""
         stamp = time.strftime("%Y%m%d-%H%M%S")
         self._set(stage="notname", group="", round=0)
-        self.say("Back at your desk. Now some words that are not my name. Say each word on screen after the tick.")
+        self.say("Now some words that are not my name. Say each word on screen after the tick.")
         for i, word in enumerate(pick_not_name()):
             self._set(word=word, round=i + 1)
             for attempt in range(3):

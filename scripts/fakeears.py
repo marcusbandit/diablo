@@ -3,7 +3,7 @@
 
     fakeears.py PORT SCENE
 
-SCENE is one of untrained, names, speech, room, learning, trying, done, trained, refuses (every action fails), failed,
+SCENE is one of untrained, waiting, names, speech, room, learning, trying, done, trained, refuses (every action fails), failed,
 or cycle: a turn every 18.5 s for the chat's presence mark, asleep, the name, listening,
 thinking and speaking, then a call that never becomes a request, with the mic and speaker
 levels of a voice.
@@ -17,12 +17,6 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, SCENE = int(sys.argv[1]), sys.argv[2]
-PLACES = [
-    {"id": "desk", "label": "At your desk", "count": 6, "intro": "Let's start at your desk."},
-    {"id": "bed", "label": "From your bed", "count": 5, "intro": "Now go to your bed and call me from there."},
-    {"id": "far", "label": "Across the room", "count": 5, "intro": "Now go as far from the microphone as the room allows."},
-    {"id": "anywhere", "label": "Anywhere, any way", "count": 4, "intro": "Anywhere you like, any way you'd say it."},
-]
 SENTENCE = "Diego drew a diagram of the bubble, then said the able one should have known better than that."
 
 
@@ -41,15 +35,14 @@ MODEL = {
 
 def takes(n, misses=0):
     out = []
-    order = ["desk"] * 6 + ["bed"] * 5 + ["far"] * 5 + ["anywhere"] * 4
     for i in range(n):
         sec = 0.52 + 0.03 * (i % 5)
         out.append({"ok": True, "code": "ok", "why": "", "seconds": sec, "start": 0.4, "end": 0.4 + sec,
-                    "place": order[i], "file": f"{i:03d}.wav", "take_s": 2.6, "envelope": env(0.4, 0.4 + sec),
+                    "file": f"{i:03d}.wav", "take_s": 2.6, "envelope": env(0.4, 0.4 + sec),
                     "detail": f"The name took {sec:.2f} s, at -14 dB over a room at -48 dB."})
         if i == 7 and misses:
             out.append({"ok": False, "code": "early", "why": "You started before I was listening.", "seconds": 0.4,
-                        "start": 0.0, "end": 0.4, "place": "bed", "take_s": 2.6, "envelope": env(0.0, 0.4),
+                        "start": 0.0, "end": 0.4, "take_s": 2.6, "envelope": env(0.0, 0.4),
                         "detail": "The name was already going when the take began, so its start is missing. Say it just after the tick."})
     return out
 
@@ -58,7 +51,6 @@ def session(stage, **kw):
     base = {"active": True, "stage": stage, "said": "", "passage": "", "recording": False, "take_s": 2.6,
             "take_left": 0.0, "group": "", "round": 0, "rounds": 20, "takes": [], "tries": [], "progress": 0.0,
             "log": [], "metrics": None, "error": "", "paused": [], "retrain": False, "started": time.time() - 60,
-            "places": [{k: p[k] for k in ("id", "label", "count")} for p in PLACES], "moving": False, "move_left": 0.0,
             "last": None, "prompt": "", "word": "", "notname": [], "heard": "", "marks": []}
     base.update(kw)
     return base
@@ -71,20 +63,21 @@ def status():
     out = {"state": "asleep", "listening": True, "trained": False, "model": None,
            "samples": {"pos": 0, "speech": 0, "room": 0},
            "live": {"mic": mic, "speakers": 0.0, "score": 0.0, "peak": 0.0, "threshold": None, "voice_min": None},
-           "wakes": [], "session": None, "places": PLACES,
+           "wakes": [], "session": None,
            "duck": {"on": True, "level": 20, "levels": [10, 15, 20, 30], "active": False, "suspended": False, "held": 0}}
     if SCENE == "untrained":
         out["state"] = "untrained"
     elif SCENE == "names":
         out["state"] = "training"
         t = takes(8, misses=1)
-        out["session"] = session("names", said="Now go to your bed and call me from there.", group="bed", round=9,
+        out["session"] = session("names", said="After each tick, say my name the way you'd call me. Wherever you are is fine, and any way you'd say it.", round=9,
                                  recording=True, take_left=1.1, takes=t, last=t[-2], paused=["spotify"])
         out["live"]["mic"] = 0.09
-    elif SCENE == "moving":
-        out["state"] = "training"
-        out["session"] = session("names", said="Now go to your bed and call me from there. I'll tick in 12 seconds, or press I'm there.",
-                                 group="bed", moving=True, move_left=8.3, takes=takes(6))
+    elif SCENE == "waiting":
+        out["state"] = "speaking"
+        out["trained"] = True
+        out["model"] = MODEL
+        out["session"] = {"active": True, "stage": "waiting", "said": "One moment while I finish speaking.", "retrain": False}
     elif SCENE == "notname":
         out["state"] = "training"
         out["session"] = session("notname", said="Now some words that are not my name. Say each word on screen after the tick.",
@@ -154,7 +147,7 @@ def cycle():
     voice = 0.02 + 0.18 * abs(math.sin(t * 9.0) * math.sin(t * 2.3 + 1))
     return {"state": state, "mic": voice if state in ("waking", "listening") else 0.003,
             "speakers": voice if state == "speaking" else 0.0, "score": 0.0, "peak": 0.0,
-            "listening": True, "trained": True, "wakes": [], "places": [], "samples": {"pos": 20, "speech": 2, "room": 1}}
+            "listening": True, "trained": True, "wakes": [], "samples": {"pos": 20, "speech": 2, "room": 1}}
 
 
 class Handler(BaseHTTPRequestHandler):

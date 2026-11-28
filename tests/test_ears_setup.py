@@ -74,7 +74,6 @@ class Setup(unittest.TestCase):
             mock.patch.object(ears_train, "PASSAGE_S", 0.4),
             mock.patch.object(ears_train, "ROOM_S", 0.4),
             mock.patch("voice.speakers._playerctl", return_value=""),
-            mock.patch.object(ears_train, "MOVE_S", 0.05),
             mock.patch("voice.ears.transcribe", return_value="the words he heard"),
         ]
         for p in patches:
@@ -107,7 +106,11 @@ class Setup(unittest.TestCase):
         self.assertEqual(len(list((wake.SAMPLES / "room").glob("*.wav"))), 1)
         self.assertEqual(state["metrics"], METRICS)
         self.assertEqual(state["progress"], 1.0)
-        self.assertEqual({t["place"] for t in state["takes"]}, {"desk", "bed", "far", "anywhere"})
+        # One intro for all the takes of the name, and nothing that sends him anywhere.
+        self.assertEqual(sum(1 for line in s.speaker.said if line == ears_train.NAMES_INTRO), 1)
+        self.assertFalse([line for line in s.speaker.said if "your bed" in line or "your desk" in line.lower()
+                          or "across the room" in line or "I'm there" in line])
+        self.assertNotIn("place", state["takes"][0])
         self.assertEqual(len(state["takes"][0]["envelope"]), 64)
 
     def test_sentences_do_not_repeat_until_the_pool_runs_out(self):
@@ -115,19 +118,6 @@ class Setup(unittest.TestCase):
         for _ in range(len(ears_train.SENTENCES) // 2):
             seen += ears_train.pick_sentences()
         self.assertEqual(sorted(seen), sorted(ears_train.SENTENCES))
-
-    def test_skip_leaves_out_the_rest_of_a_place(self):
-        s = self.session(places=["bed", "far"])
-        s.start()
-        while not s.snapshot()["takes"]:
-            time.sleep(0.01)
-        s.skip_place()
-        while s.snapshot()["group"] != "far" and s.snapshot()["active"]:
-            time.sleep(0.01)
-        s.stop()
-        s.thread.join(10)
-        bed = [t for t in s.snapshot()["takes"] if t["place"] == "bed"]
-        self.assertLess(len(bed), 5)
 
     def test_stop_keeps_the_takes_so_far(self):
         s = self.session()
@@ -243,7 +233,7 @@ class TestApi(unittest.TestCase):
         self.live = ears_api.Live()
         self.started = []
 
-        def start(fresh, retrain, places=None):
+        def start(fresh, retrain):
             session = mock.Mock(active=True)
             session.snapshot.return_value = {"stage": "intro"}
             self.started.append((fresh, retrain))
@@ -281,7 +271,7 @@ class TestApi(unittest.TestCase):
         self.assertEqual((code, levels["mic"], levels["score"]), (200, 0.05, 0.4))
         self.assertEqual(body["live"]["threshold"], 0.8)
         self.assertEqual(body["wakes"][0]["outcome"], "answered")
-        self.assertEqual([p["id"] for p in body["places"]], ["desk", "bed", "far", "anywhere"])
+        self.assertNotIn("places", body)
 
     def test_posts_need_the_header(self):
         code, _ = self.call("/v1/ears/train", {}, header=False)
@@ -293,11 +283,38 @@ class TestApi(unittest.TestCase):
         self.assertEqual(self.started, [(True, False)])
         self.assertEqual(self.call("/v1/ears/train", {})[0], 409)
 
-    def test_no_setup_during_a_turn(self):
+    def test_a_press_during_a_turn_waits_for_the_mic(self):
         # "waking" covers the gap between the wake word firing and the turn starting.
+        told = []
+        self.controller.on_wait = lambda: told.append(True)
         for state in ("waking", "listening", "speaking"):
             self.live.set_state(state)
-            self.assertEqual(self.call("/v1/ears/train", {})[0], 409, state)
+            code, body = self.call("/v1/ears/train", {"fresh": True})
+            self.assertEqual((code, body.get("waiting")), (200, True), state)
+        self.assertEqual(self.started, [])
+        self.assertEqual(len(told), 3)
+        session = self.call("/v1/ears")[1]["session"]
+        self.assertEqual((session["active"], session["stage"], session["said"]), (True, "waiting", ears_api.WAITING_LINE))
+        # The turn ends and the loop hands the mic over: the setup starts once, as asked.
+        self.assertTrue(self.controller.handover())
+        self.assertFalse(self.controller.handover())
+        self.assertEqual(self.started, [(True, False)])
+        self.assertEqual(self.call("/v1/ears")[1]["session"], {"stage": "intro"})
+
+    def test_a_waiting_start_that_fails_shows_why_and_keeps_the_ears_up(self):
+        self.live.set_state("speaking")
+        self.call("/v1/ears/train", {})
+        self.controller.start_session = mock.Mock(side_effect=RuntimeError("no voice"))
+        self.assertFalse(self.controller.handover())
+        session = self.call("/v1/ears")[1]["session"]
+        self.assertEqual((session["active"], session["stage"], session["error"]), (False, "failed", "no voice"))
+
+    def test_stop_drops_a_start_still_waiting(self):
+        self.live.set_state("speaking")
+        self.call("/v1/ears/train", {})
+        self.assertEqual(self.call("/v1/ears/train/stop", {})[0], 200)
+        self.assertIsNone(self.call("/v1/ears")[1]["session"])
+        self.assertFalse(self.controller.handover())
         self.assertEqual(self.started, [])
 
     def test_a_foreign_host_is_refused(self):

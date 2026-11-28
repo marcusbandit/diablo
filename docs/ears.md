@@ -463,8 +463,8 @@ lines. The page talks to the service's control panel, `voice/ears_api.py`:
 | Call | What |
 |---|---|
 | `GET /v1/ears` | state, model numbers, live levels, last wakes, the session |
-| `POST /v1/ears/train` | `{"fresh", "retrain"}` starts a session |
-| `POST /v1/ears/train/stop` | stops it, takes kept |
+| `POST /v1/ears/train` | `{"fresh", "retrain"}` starts a session; during a turn it starts once he has finished his reply |
+| `POST /v1/ears/train/stop` | stops it, or the start still waiting, takes kept |
 | `POST /v1/ears/listen` | `{"on"}` turns listening for the name on or off |
 
 It binds to 127.0.0.1:8758, and POSTs need `X-Diablo-Ears: 1`, so a web page cannot start a
@@ -473,8 +473,7 @@ over the same API.
 
 ## What the setup records
 
-1. The name from places you choose (desk, bed, across the room, anywhere), with a countdown
-   to get there. Each take starts at a 90 ms tick and gets a verdict: started early, still
+1. The name 20 times, from wherever you are; nothing asks you to move. Each take starts at a 90 ms tick and gets a verdict: started early, still
    talking at the end, two sounds, too short, too long next to your usual length, or
    nothing heard. The page draws the take with the name marked.
 2. Near words in your own voice, Diplo always and five more from a rotating list.

@@ -86,6 +86,17 @@ Rectangle {
     property var ears: null
     property var live: null
     property string earsError: ""
+    // What went wrong with the last press under Your voice, shown beside its buttons for a while.
+    property string voiceError: ""
+    onVoiceErrorChanged: if (panel.voiceError !== "")
+        voiceErrorShown.restart()
+
+    Timer {
+        id: voiceErrorShown
+
+        interval: 8000
+        onTriggered: panel.voiceError = ""
+    }
     readonly property var session: panel.ears?.session ?? null
     readonly property var model: panel.ears?.model ?? null
 
@@ -120,10 +131,13 @@ Rectangle {
         });
     }
 
-    function act(path: string, body: var) {
+    function act(path: string, body: var, voice: bool) {
         panel.request("POST", path, body || {}, (status, reply) => {
-            if (status !== 200)
-                panel.earsError = reply?.error ?? `That did not work (${status}).`;
+            const error = status === 200 ? "" : reply?.error ?? (status === 0 ? "The ears are not running on this computer." : `That did not work (${status}).`);
+            if (voice)
+                panel.voiceError = error;
+            else if (error !== "")
+                panel.earsError = error;
             panel.refresh();
         });
     }
@@ -584,14 +598,14 @@ Rectangle {
                 detail: !panel.ears ? "" : panel.ears.listening ? `Awake to "Diablo". He is ${panel.ears.state}.` : "Not listening. Nothing reaches him by voice."
                 on: panel.ears?.listening ?? false
                 enabled: panel.ears !== null
-                onToggled: on => panel.act("/v1/ears/listen", { on: on })
+                onToggled: on => panel.act("/v1/ears/listen", { on: on }, false)
             }
 
             SwitchRow {
                 label: "Turn other sound down while you talk to him"
                 on: panel.ears?.duck?.on ?? true
                 enabled: panel.ears !== null
-                onToggled: on => panel.act("/v1/ears/duck", { on: on })
+                onToggled: on => panel.act("/v1/ears/duck", { on: on }, false)
             }
 
             Item {
@@ -620,7 +634,7 @@ Rectangle {
 
                             text: `${modelData}%`
                             accent: modelData === (panel.ears?.duck?.level ?? -1)
-                            onClicked: panel.act("/v1/ears/duck", { level: modelData })
+                            onClicked: panel.act("/v1/ears/duck", { level: modelData }, false)
                         }
                     }
                 }
@@ -651,7 +665,7 @@ Rectangle {
                 width: parent.width
                 visible: !panel.session?.active
                 text: !panel.ears ? ""
-                    : !panel.ears.trained ? "He does not know your voice yet. Teaching him takes about ten minutes: your name from a few spots in the room, a few sentences, and ten seconds of quiet."
+                    : !panel.ears.trained ? "He does not know your voice yet. Teaching him takes about ten minutes: his name 20 times from anywhere, a few sentences, and ten seconds of quiet."
                     : `He learned your voice from ${panel.model?.recordings ?? 0} recordings on ${(panel.model?.trained_at ?? "").slice(0, 10)}. `
                       + `He catches ${Math.round((panel.model?.held_out_recall_clean ?? 0) * 100)}% of your calls in a quiet room and `
                       + `${Math.round((panel.model?.held_out_recall_noisy ?? 0) * 100)}% over noise, and woke ${panel.model?.validation_fires ?? 0} times in `
@@ -759,15 +773,17 @@ Rectangle {
                         font.pixelSize: panel.style.normal
                         wrapMode: Text.WordWrap
                     }
-
-                    Row {
-                        spacing: 8
-                        visible: !!panel.session?.moving
-
-                        PillButton { text: `I'm there (${Math.ceil(panel.session?.move_left ?? 0)} s)`; onClicked: panel.act("/v1/ears/train/ready") }
-                        PillButton { text: "Skip this spot"; onClicked: panel.act("/v1/ears/train/skip") }
-                    }
                 }
+            }
+
+            Text {
+                width: parent.width
+                visible: panel.voiceError !== ""
+                text: panel.voiceError
+                color: panel.style.trouble
+                font.family: panel.style.family
+                font.pixelSize: panel.style.normal
+                wrapMode: Text.WordWrap
             }
 
             Row {
@@ -778,19 +794,19 @@ Rectangle {
                     accent: true
                     visible: !panel.session?.active
                     enabled: panel.ears !== null
-                    onClicked: panel.act("/v1/ears/train", {})
+                    onClicked: panel.act("/v1/ears/train", {}, true)
                 }
 
                 PillButton {
                     text: "Start over"
                     visible: !panel.session?.active && !!panel.ears?.trained
-                    onClicked: panel.act("/v1/ears/train", { fresh: true })
+                    onClicked: panel.act("/v1/ears/train", { fresh: true }, true)
                 }
 
                 PillButton {
                     text: "Stop the setup"
                     visible: !!panel.session?.active
-                    onClicked: panel.act("/v1/ears/train/stop")
+                    onClicked: panel.act("/v1/ears/train/stop", {}, true)
                 }
             }
         }
