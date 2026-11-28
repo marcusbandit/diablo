@@ -1,5 +1,5 @@
 .pragma library
-// Whether Diablo is busy, what the pill says and which moons circle him. Pure, so
+// Whether Diablo is busy, the live line under the pill and which moons circle him. Pure, so
 // tests/presence/busy.test.mjs runs the same code in node (it drops the pragma line above).
 // Only his own running turns make him busy. Task cards are watched T3 threads and update_task
 // work: they are not him, so they never make him busy and never lend him their words.
@@ -12,13 +12,36 @@ function isBusy(turns, earsBehind) {
     return (turns || []).length > 0 || !!earsBehind;
 }
 
-// The pill's words while he is busy: the newest turn's step, with a count of the others.
-function busyWords(turns) {
-    turns = turns || [];
-    if (turns.length === 0)
-        return "working";
-    const words = turns[turns.length - 1].words || "thinking";
-    return turns.length > 1 ? `${words} +${turns.length - 1}` : words;
+// How long the receipt stays after Marcus speaks to him mid-turn.
+const RECEIPT_MS = 5000;
+
+// The quiet line under the pill, from busy.py's turns line: for a moment after Marcus spoke to
+// him mid-turn the receipt, else what the turn he works on does now and for how long. Empty
+// while no turn of his runs. `words` holds the receipt and the time formats.
+function liveLine(live, heard, turns, nowMs, words) {
+    if (!(turns || []).length)
+        return "";
+    if (heard && nowMs - heard * 1000 >= 0 && nowMs - heard * 1000 < RECEIPT_MS)
+        return words.receipt;
+    if (!live || !live.text)
+        return "";
+    const seconds = Math.max(0, Math.floor(nowMs / 1000 - (live.since || 0)));
+    return seconds < 1 ? live.text : `${live.text} · ${ago(seconds, words)}`;
+}
+
+// A duration in words: "40 s", "3 min", "1 h 5 min".
+function ago(seconds, words) {
+    if (seconds < 60)
+        return words.seconds.replace("{s}", seconds);
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60)
+        return words.minutes.replace("{m}", minutes);
+    return words.hoursMinutes.replace("{h}", Math.floor(minutes / 60)).replace("{m}", minutes % 60);
+}
+
+// What waits on Marcus: busy.py's needs line, the count on the orb.
+function needsCount(needs) {
+    return (needs || []).filter(n => n && n.id).length;
 }
 
 // One moon for each running turn, and for each live task card riding along while he is busy;

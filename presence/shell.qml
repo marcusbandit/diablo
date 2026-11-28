@@ -118,12 +118,20 @@ ShellRoot {
     property real lastBusyAt: 0
     property real clock: Date.now()
     readonly property int hubStaleMs: 35000
-    readonly property bool hubBusy: root.hubTurns.length > 0
     // The hub's task cards, oldest first: watched T3 threads and update_task work, the finished
     // ones only for a short while. They are not him: a card never makes him busy, raises him or
     // puts its title in his words. While a turn of his own runs, each unfinished one rides along
     // as a moon, one waiting on Marcus in its own colour. Tasks in the central card lists them all.
     property var hubTasks: []
+    // The live line under the pill (busy.py's turns line): what the turn he works on does now and
+    // since when, and when Marcus last spoke to him while a turn was already running.
+    property var hubLive: null
+    property real hubHeard: 0
+    // What waits on Marcus: pending questions and task cards waiting on him, the count on the orb.
+    property var hubNeeds: []
+    readonly property var words: ({
+        receipt: "Got it, after this step", seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min",
+        needsOne: "{n} thing needs you", needsMany: "{n} things need you", waitingFallback: "Waiting for you" })
     // An answer the ears hold in the background keeps him busy only while the hub was busy a
     // moment ago, so a count left behind (#215) can never hold the orb up on its own.
     readonly property bool earsBehind: (root.ears.thinking ?? 0) > 0 && root.clock - root.lastBusyAt < 15000
@@ -161,7 +169,7 @@ ShellRoot {
         restClock.restart();
     }
     // What keeps him beside the cursor even while it rests.
-    readonly property bool needed: root.awake || root.moment !== "" || root.cardsUp || root.panelOpen
+    readonly property bool needed: root.awake || root.moment !== "" || root.cardsUp || root.panelOpen || needsYou.hovered
     // Done with what he was needed for, he stays beside a still pointer for one more rest.
     onNeededChanged: if (!root.needed) root.stirred()
     // The cursor's monitor shows a fullscreen window, as Hyprland reports it over its event socket.
@@ -171,7 +179,6 @@ ShellRoot {
     readonly property bool tucked: root.up && root.rest === "away"
     // Where the orb is placed: the corner of the monitor, or beside the cursor.
     readonly property bool cornered: !root.followCursor || root.rest === "corner"
-    readonly property string busyWords: Busy.busyWords(root.hubTurns)
 
     function hubLine(line: string) {
         const got = root.parse(line, null);
@@ -186,10 +193,14 @@ ShellRoot {
         root.clock = root.hubSeen;
         if (got.tasks !== undefined)
             root.hubTasks = got.tasks;
+        if (got.needs !== undefined)
+            root.hubNeeds = got.needs;
         if (got.turns === undefined)
             return;
         if (root.hubTurns.length > 0 || got.turns.length > 0)
             root.lastBusyAt = root.hubSeen;
+        root.hubLive = got.live ?? null;
+        root.hubHeard = got.heard ?? 0;
         root.hubTurns = got.turns;
     }
 
@@ -204,6 +215,7 @@ ShellRoot {
         onExited: {
             root.hubTurns = [];
             root.hubTasks = [];
+            root.hubNeeds = [];
             if (!root.testRun)
                 feedAgain.restart();
         }
@@ -226,6 +238,7 @@ ShellRoot {
             if (root.clock - root.hubSeen > root.hubStaleMs) {
                 root.hubTurns = [];
                 root.hubTasks = [];
+                root.hubNeeds = [];
             }
         }
     }
@@ -602,10 +615,15 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: root.panelOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         WlrLayershell.namespace: "diablo-orb"
-        // Only the cards take the pointer; the orb and the rest of the screen pass it through.
-        // With the central card open the whole screen takes it, so a click outside closes it.
+        // Only the cards and the Needs you count take the pointer; the orb and the rest of the
+        // screen pass it through. With the central card open the whole screen takes it, so a
+        // click outside closes it.
         mask: Region {
             item: root.panelOpen ? outside : cards
+
+            Region {
+                item: root.panelOpen ? null : needsYou.hit
+            }
         }
 
         anchors {
@@ -673,7 +691,13 @@ ShellRoot {
             follow.trail = trail;
             if (root.panelOpen)
                 return;
-            if (!cards.showing) {
+            // The cards and the Needs you count both hold him still while the pointer reaches for them.
+            const targets = [];
+            if (cards.showing)
+                targets.push({ x: cards.x, y: cards.y, w: cards.width, h: cards.height });
+            if (needsYou.visible && needsYou.hit.width > 0)
+                targets.push({ x: group.x + needsYou.hit.x, y: group.y + needsYou.hit.y, w: needsYou.hit.width, h: needsYou.hit.height });
+            if (targets.length === 0) {
                 follow.held = false;
                 follow.anchor = root.cursor;
                 return;
@@ -681,7 +705,8 @@ ShellRoot {
             const sx = follow.screen?.x ?? 0, sy = follow.screen?.y ?? 0;
             const here = { x: root.cursor.x - sx, y: root.cursor.y - sy };
             const from = { x: trail[0].x - sx, y: trail[0].y - sy };
-            const reach = Place.reaching(here, from, t - trail[0].t, { x: cards.x, y: cards.y, w: cards.width, h: cards.height });
+            const reaches = targets.map(r => Place.reaching(here, from, t - trail[0].t, r));
+            const reach = reaches.includes(true) ? true : reaches.every(r => r === null) ? null : false;
             if (reach !== null)
                 follow.held = reach;
             if (!follow.held)
@@ -743,7 +768,10 @@ ShellRoot {
         Item {
             id: group
 
-            width: orbBox.width + (pill.visible ? 8 + pill.width : 0)
+            // The pill and the live line under it, on the orb's far side from the cursor.
+            readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
+            readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
+            width: orbBox.width + (group.sideWidth > 0 ? 8 + group.sideWidth : 0)
             height: orbBox.height
             readonly property bool shown: root.up && !root.tucked
 
@@ -791,6 +819,7 @@ ShellRoot {
                     dictating: !!root.ears.dictation
                     thinkingBehind: root.busy
                     moons: root.moons
+                    hovered: needsYou.hovered
                     presenting: (root.cardsUp || root.panelOpen) && !root.awake && !root.busy
                     // He looks at the card he holds out: which side of him its middle is on.
                     cardSide: !cards.showing ? "" : (cards.x + cards.width / 2 < group.x + orbBox.width / 2 ? "left" : "right")
@@ -809,8 +838,8 @@ ShellRoot {
 
                 // Words only while he is doing something; holding out a card says it already.
                 visible: (root.awake || root.busy || root.moment !== "") && !root.panelOpen
-                x: follow.flipX ? 0 : orbBox.width + 8
-                anchors.verticalCenter: orbBox.verticalCenter
+                x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
+                y: (orbBox.height - group.sideHeight) / 2
                 width: label.implicitWidth + 24 + (dots.visible ? dots.width + 6 : 0)
                 height: 30
                 radius: 15
@@ -835,10 +864,9 @@ ShellRoot {
                     text: root.moment !== "" ? root.moment
                         : orb.dictating ? "dictating"
                         : orb.mood === "thinking" && root.ears.step ? root.ears.step
-                        : orb.mood === "thinking" && root.hubBusy ? root.busyWords
                         : orb.mood === "thinking" ? "thinking"
                         : orb.control && (orb.mood === "listening" || orb.mood === "asleep") && !root.busy ? "speech control"
-                        : orb.mood === "asleep" && orb.thinkingBehind ? root.busyWords
+                        : orb.mood === "asleep" && orb.thinkingBehind ? "working"
                         : orb.mood === "waking" ? "listening"
                         : orb.mood
                 }
@@ -877,6 +905,36 @@ ShellRoot {
                         onTriggered: dots.lit = (dots.lit + 1) % 3
                     }
                 }
+            }
+
+            // What he is doing now and for how long, or the receipt when Marcus spoke mid-turn.
+            LiveLine {
+                id: liveLine
+
+                style: theme
+                words: root.words
+                turns: root.hubTurns
+                live: root.hubLive
+                heard: root.hubHeard
+                visible: liveLine.text !== "" && !root.panelOpen
+                x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
+                y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
+            }
+
+            // The count of what waits on Marcus, on his disc; hovering it lists the asks.
+            NeedsYou {
+                id: needsYou
+
+                z: 3
+                style: theme
+                words: root.words
+                asks: root.panelOpen ? [] : root.hubNeeds
+                flipX: follow.flipX
+                upwards: group.y + orbBox.height + 220 > follow.height - follow.edge
+                orbX: orbBox.x
+                orbWidth: orbBox.width
+                orbHeight: orbBox.height
+                discSize: (orb.awake || orb.hovered ? 56 : 46) * orb.scale
             }
         }
 

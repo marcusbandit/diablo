@@ -1,6 +1,7 @@
 """Diablo on screen: quick answers with no model, the cards the orb draws, and the state it reads."""
 
 import datetime
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -8,6 +9,10 @@ from pathlib import Path
 from unittest import mock
 
 from voice import presence, quick
+
+_spec = importlib.util.spec_from_file_location("presence_feed", Path(__file__).resolve().parents[1] / "presence" / "busy.py")
+feed = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(feed)
 
 
 class Reply:
@@ -102,9 +107,6 @@ class TestOrbState(unittest.TestCase):
                 self.assertFalse(json.loads(state.read_text())["loop"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestRecordings(unittest.TestCase):
     def test_each_request_is_kept_with_its_transcript_and_found_again(self):
@@ -122,3 +124,117 @@ class TestRecordings(unittest.TestCase):
             self.assertEqual([r["text"] for r in rows], ["line 1", "line 2"])
             self.assertEqual(recordings.path("last").name, f"{ids[-1]}.wav")
             self.assertIsNone(recordings.path("nope"))
+
+class FeedCase(unittest.TestCase):
+    def setUp(self):
+        for store in (feed.TURNS, feed.TASKS, feed.QUESTIONS):
+            store.clear()
+            self.addCleanup(store.clear)
+        feed.SKEW[0] = 0.0
+        feed.LAST_NEEDS[0] = None
+
+
+def busy(*turns):
+    return {"kind": "busy", "turns": list(turns)}
+
+
+def turn(id, words="thinking", since=100.0, conv="main", origin="desktop app on box-a"):
+    return {"id": id, "conv": conv, "origin": origin, "since": since, "words": words, "step": ""}
+
+
+class TestLiveLine(FeedCase):
+    def test_step_words_read_as_what_he_is_doing_now(self):
+        self.assertEqual(feed.live_text("checking mail"), "Reading your mail")
+        self.assertEqual(feed.live_text("reading files"), "Reading files")
+        self.assertEqual(feed.live_text("on box-b"), "Working on box-b")
+        self.assertEqual(feed.live_text("T3 on box-b"), "Running T3 on box-b")
+        self.assertEqual(feed.live_text("launching on box-b"), "Starting on box-b")
+        self.assertEqual(feed.live_text("the shopping list"), "Checking the shopping list")
+        self.assertEqual(feed.live_text(""), "Thinking")
+        self.assertLessEqual(len(feed.live_text("x" * 200)), feed.LIVE_CHARS)
+        for words in list(feed.LIVE) + ["on box-b", "the shopping list"]:
+            self.assertNotRegex(feed.live_text(words), "[\u2013\u2014]")
+
+    def test_the_time_is_how_long_the_current_step_has_run(self):
+        line = feed.turns_line(busy(turn(1, since=100.0)), now=104.0)
+        self.assertEqual(line["live"], {"text": "Thinking", "since": 100.0})
+        self.assertEqual(line["turns"], [{"words": "thinking", "origin": "desktop app on box-a", "since": 100.0}])
+        line = feed.turns_line(busy(turn(1, "checking mail", since=100.0)), now=110.0)
+        self.assertEqual(line["live"], {"text": "Reading your mail", "since": 110.0})
+        line = feed.turns_line(busy(turn(1, "checking mail", since=100.0)), now=150.0)
+        self.assertEqual(line["live"]["since"], 110.0)
+
+    def test_a_turn_first_seen_mid_step_counts_from_when_it_was_seen(self):
+        line = feed.turns_line(busy(turn(1, "reading files", since=10.0)), now=500.0)
+        self.assertEqual(line["live"]["since"], 500.0)
+
+    def test_gone_when_idle(self):
+        feed.turns_line(busy(turn(1)), now=1.0)
+        line = feed.turns_line(busy(), now=2.0)
+        self.assertIsNone(line["live"])
+        self.assertEqual(line["heard"], 0.0)
+        self.assertEqual(feed.TURNS, {})
+
+
+class TestReceipt(FeedCase):
+    def test_speaking_mid_turn_is_heard_and_the_line_stays_on_the_running_turn(self):
+        feed.turns_line(busy(turn(1, "checking mail", since=100.0)), now=101.0)
+        line = feed.turns_line(busy(turn(1, "checking mail", since=100.0),
+                                    turn(2, since=130.0, origin="spoken aloud at his desk")), now=130.5)
+        self.assertEqual(line["heard"], 130.5)
+        self.assertEqual(line["live"]["text"], "Reading your mail")
+        line = feed.turns_line(busy(turn(2, "searching the web", since=130.0, origin="spoken aloud at his desk")), now=140.0)
+        self.assertEqual(line["live"], {"text": "Searching the web", "since": 140.0})
+
+    def test_no_receipt_for_a_first_turn_a_watcher_or_another_conversation(self):
+        self.assertEqual(feed.turns_line(busy(turn(1), turn(2, since=101.0)), now=102.0)["heard"], 0.0)
+        line = feed.turns_line(busy(turn(1), turn(2, since=101.0), turn(3, since=103.0, origin="t3 watcher")), now=103.0)
+        self.assertEqual(line["heard"], 0.0)
+        line = feed.turns_line(busy(turn(1), turn(2, since=101.0), turn(3, since=103.0, origin="t3 watcher"),
+                                    turn(4, since=104.0, conv="web-7", origin="web app")), now=104.0)
+        self.assertEqual(line["heard"], 0.0)
+        line = feed.turns_line(busy(turn(1), turn(5, since=105.0, origin="approved mail task")), now=105.0)
+        self.assertEqual(line["heard"], 0.0)
+        line = feed.turns_line(busy(turn(1), turn(6, since=106.0, origin="telegram")), now=106.0)
+        self.assertEqual(line["heard"], 106.0)
+
+
+class TestNeedsYou(FeedCase):
+    def test_pending_questions_and_waiting_tasks_are_counted_oldest_first(self):
+        self.assertTrue(feed.track_question({"id": "q1", "state": "pending", "header": "Deploy", "question": "Ship it tonight?",
+                                             "created": 50.0, "expires": 5000.0}))
+        feed.track({"id": "t1", "state": "waiting", "title": "Rename the button", "step": "Waits on you", "started_at": 20,
+                    "ask": {"kind": "question", "question": "Which name?"}})
+        feed.track({"id": "t2", "state": "waiting", "title": "Book a table", "step": "Waits on you", "started_at": 60})
+        feed.track({"id": "t3", "state": "working", "title": "Busy", "started_at": 10})
+        needs = feed.needs_line(now=100.0)["needs"]
+        self.assertEqual([(n["id"], n["kind"], n["title"], n["text"]) for n in needs], [
+            ("t1", "task", "Rename the button", "Which name?"),
+            ("q1", "question", "Deploy", "Ship it tonight?"),
+            ("t2", "task", "Book a table", "Waits on you")])
+
+    def test_an_answered_or_expired_question_leaves(self):
+        feed.track_question({"id": "q1", "state": "pending", "question": "A?", "created": 1.0, "expires": 200.0})
+        feed.track_question({"id": "q2", "state": "pending", "question": "B?", "created": 2.0, "expires": 50.0})
+        self.assertEqual([n["id"] for n in feed.needs_line(now=100.0)["needs"]], ["q1"])
+        self.assertTrue(feed.track_question({"id": "q1", "state": "answered"}))
+        self.assertFalse(feed.track_question({"id": "q9", "state": "cancelled"}))
+        self.assertEqual(feed.needs_line(now=100.0), {"needs": []})
+
+    def test_a_listing_never_undoes_a_question_event_that_came_while_it_was_fetched(self):
+        before = feed.QUESTION_EVENTS[0]
+        feed.track_question({"id": "q1", "state": "answered"})
+        self.assertFalse(feed.replace_questions([{"id": "q1", "state": "pending", "question": "A?"}], before))
+        self.assertTrue(feed.replace_questions([{"id": "q2", "state": "pending", "question": "B?"}, "junk"]))
+        self.assertEqual(list(feed.QUESTIONS), ["q2"])
+
+    def test_the_same_needs_are_printed_once(self):
+        feed.track_question({"id": "q1", "state": "pending", "question": "A?"})
+        with mock.patch.object(feed, "say") as said:
+            feed.say_needs()
+            feed.say_needs()
+        self.assertEqual(said.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

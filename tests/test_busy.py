@@ -170,9 +170,9 @@ class TestTaskFeed(unittest.TestCase):
         feed.track({"id": "u", "state": "working", "started_at": 6, "links": {"pr": "file:///etc/passwd"}})
         self.assertEqual(feed.tasks_line()["tasks"], [
             {"id": "t", "state": "working", "title": "Build the card", "step": "Running tests", "machine": "box-a",
-             "link": "https://example.com/t/1", "started_at": 5.0, "finished_at": None},
+             "link": "https://example.com/t/1", "started_at": 5.0, "finished_at": None, "ask": ""},
             {"id": "u", "state": "working", "title": "", "step": "", "machine": "",
-             "link": "", "started_at": 6.0, "finished_at": None}])
+             "link": "", "started_at": 6.0, "finished_at": None, "ask": ""}])
 
     def test_finished_tasks_stay_a_short_while(self):
         now = 10_000.0
@@ -197,7 +197,8 @@ class TestTaskFeed(unittest.TestCase):
 
     def test_the_listing_asks_for_live_and_finished_cards_apart(self):
         replies = iter([{"turns": []}, {"tasks": [{"id": "w", "state": "working", "started_at": 1}], "now": 1000.0},
-                        {"tasks": [{"id": "d", "state": "done", "started_at": 1, "finished_at": 990.0}], "now": 1000.0}])
+                        {"tasks": [{"id": "d", "state": "done", "started_at": 1, "finished_at": 990.0}], "now": 1000.0},
+                        {"questions": []}])
         urls = []
 
         def opened(request, timeout):

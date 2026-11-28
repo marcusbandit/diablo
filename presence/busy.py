@@ -1,17 +1,23 @@
 """The hub's running turns, one JSON line per change, for the orb beside the cursor.
 
 shell.qml runs this and reads its stdout. It opens /v1/events, asks GET /v1/busy, and prints
-every `busy` event as {"turns": [...]}, asking /v1/busy again every half minute so a missed end
-can not hold the orb up; a keepalive from the hub prints {"alive": true},
-so the orb can tell a quiet hub from a lost one. When the hub cannot be reached it prints
-{"turns": [], "tasks": [], "lost": true} and tries again, so a dropped link never leaves the orb busy.
+every `busy` event as {"turns": [...], "live": {"text", "since"}, "heard": stamp} (turns_line: the
+live line beside the orb, and when Marcus last spoke to him mid-turn, for the receipt), asking
+/v1/busy again every half minute so a missed end can not hold the orb up; a keepalive from the
+hub prints {"alive": true}, so the orb can tell a quiet hub from a lost one. When the hub cannot
+be reached it prints {"turns": [], "tasks": [], "needs": [], "lost": true} and tries again, so a
+dropped link never leaves the orb busy.
 
 The live task cards ride along the same way: GET /v1/tasks at the start and with every recheck,
 asking for the active ones and the freshly finished ones apart, so finished cards can never
 crowd a live one out of the hub's cap, then each `task` event, printed as {"tasks": [{"id", "state", "title", "step", "machine", "link",
-"started_at", "finished_at"}]}. The active ones (queued, working, waiting) give the orb one moon
+"started_at", "finished_at", "ask"}]}. The active ones (queued, working, waiting) give the orb one moon
 each; the Tasks section of the central card lists them all, finished ones too until they are
 DONE_KEPT_S (FAILED_KEPT_S for a failure) old, so the list and the moons read one feed.
+
+What waits on Marcus goes out as {"needs": [{"id", "kind", "title", "text", "since"}]}: every
+pending question (GET /v1/questions with each recheck, then each `question` event) and every
+waiting task card, for the count on the orb and the list hovering it shows.
 
 Before each connection it prints {"hub": {"url", "token"}} from config.toml, so History in the
 central card reads the hub with the same pair.
@@ -31,6 +37,7 @@ at 127.0.0.1:8758, which keep other sound up for the rest of the conversation or
 
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -73,6 +80,86 @@ def shown(event):
                       for turn in event.get("turns") or [] if isinstance(turn, dict)]}
 
 
+# The live line beside the orb: what the turn he works on does now, in Marcus's words, and since
+# when on this clock. A hub step goes out only when its words change, so the time a turn's words
+# last changed here is when its step began.
+LIVE = {
+    "thinking": "Thinking", "checking mail": "Reading your mail", "reading files": "Reading files",
+    "searching the web": "Searching the web", "reading the web": "Reading a page",
+    "looking through files": "Browsing files", "searching files": "Searching files",
+    "writing files": "Writing files", "editing files": "Editing files", "asking a helper": "Asking a helper",
+    "finding a tool": "Finding a tool", "the lights": "Adjusting the lights", "messaging you": "Messaging you",
+    "remembering": "Remembering", "setting a reminder": "Setting a reminder", "checking reminders": "Checking your reminders",
+    "cancelling a reminder": "Cancelling a reminder", "watching T3": "Watching T3", "updating a task": "Updating a task",
+    "making a card": "Making a card", "asking you": "Asking you", "speaking": "Speaking",
+    "searching the vault": "Searching the vault", "reading the vault": "Reading the vault",
+    "writing the vault": "Writing to the vault", "running a command": "Running a command", "checking T3": "Checking T3",
+}
+LIVE_HOST = (("launching on ", "Starting on {host}"), ("T3 on ", "Running T3 on {host}"), ("on ", "Working on {host}"))
+LIVE_THING = "Checking {thing}"
+LIVE_CHARS = 48
+TURNS = {}
+TURNS_LOCK = threading.Lock()
+
+
+def live_text(words):
+    """A turn's words (hub/busy.py words) as the live line says them."""
+    words = " ".join(str(words or "").split()) or "thinking"
+    if words in LIVE:
+        text = LIVE[words]
+    else:
+        prefix = next(((head, form) for head, form in LIVE_HOST if words.startswith(head)), None)
+        if prefix:
+            text = prefix[1].replace("{host}", words[len(prefix[0]):])
+        elif words.split()[0].endswith("ing"):
+            text = words
+        else:
+            text = LIVE_THING.replace("{thing}", words)
+    text = text[:1].upper() + text[1:]
+    return text if len(text) <= LIVE_CHARS else text[:LIVE_CHARS - 3].rstrip() + "..."
+
+
+def from_owner(origin):
+    """A turn Marcus started, typed or spoken, not a watcher, a schedule or a background run."""
+    origin = str(origin or "").lower()
+    return origin.startswith(("telegram", "spoken aloud")) or re.search(r"\bapp\b", origin) is not None
+
+
+def turns_line(event, now=None):
+    """A `busy` event as the orb reads it: the turns, the live line, and when Marcus last spoke to
+    him while a turn of the same conversation was already running (`heard`, for the receipt).
+    A turn that came in behind another is queued until its own words change, and the live line
+    follows the newest turn that is not queued."""
+    now = time.time() if now is None else now
+    with TURNS_LOCK:
+        return {**shown(event), **_follow(event, now)}
+
+
+def _follow(event, now):
+    turns = sorted((t for t in event.get("turns") or [] if isinstance(t, dict)), key=lambda t: number(t.get("since"), 0))
+    keys = [str(t.get("id") or f"{t.get('origin', '')}:{t.get('since', 0)}") for t in turns]
+    known = {key: TURNS[key] for key in keys if key in TURNS}
+    fresh = {}
+    for key, turn in zip(keys, turns):
+        words = " ".join(str(turn.get("words") or "thinking").split())
+        old = known.get(key)
+        if old is None:
+            behind = any(row["conv"] == turn.get("conv") for row in known.values())
+            started = number(turn.get("since"), now) + SKEW[0] if words == "thinking" else now
+            fresh[key] = {"conv": turn.get("conv"), "words": words, "since": min(started, now), "queued": behind,
+                          "heard": now if behind and from_owner(turn.get("origin")) else 0.0}
+        elif old["words"] != words:
+            fresh[key] = {**old, "words": words, "since": now, "queued": False}
+        else:
+            fresh[key] = old
+    TURNS.clear()
+    TURNS.update(fresh)
+    rows = [fresh[key] for key in keys]
+    working = [row for row in rows if not row["queued"]] or rows
+    live = {"text": live_text(working[-1]["words"]), "since": working[-1]["since"]} if rows else None
+    return {"live": live, "heard": max((row["heard"] for row in rows), default=0.0)}
+
+
 ACTIVE = ("queued", "working", "waiting")
 FINISHED = ("done", "failed")
 DONE_KEPT_S = 120
@@ -104,13 +191,15 @@ def entry(task, now=None):
         return None
     links = task.get("links") if isinstance(task.get("links"), dict) else {}
     link = str(links.get("thread") or links.get("pr") or "")
+    ask = task.get("ask") if task["state"] == "waiting" and isinstance(task.get("ask"), dict) else {}
     return {"id": str(task["id"]), "state": task["state"],
             "title": " ".join(str(task.get("title") or "").split())[:60],
             "step": " ".join(str(task.get("step") or "").split())[:120],
             "machine": " ".join(str(task.get("machine") or "").split())[:40],
             "link": link if link.startswith(("https://", "http://", "t3code://")) else "",
             "started_at": started + SKEW[0] if started else 0.0,
-            "finished_at": row["finished_at"]}
+            "finished_at": row["finished_at"],
+            "ask": " ".join(str(ask.get("question") or "").split())[:NEED_CHARS]}
 
 
 def stale(row, now=None):
@@ -170,6 +259,68 @@ def replace_tasks(listing, events_before=None):
         for kept in filter(None, map(entry, listing)):
             TASKS[kept["id"]] = kept
         return True
+
+
+# Needs you: every pending question (ask_user, GET /v1/questions and the `question` event) and
+# every task card waiting on Marcus, oldest first, for the count on the orb and the list its hover shows.
+QUESTIONS = {}
+QUESTION_EVENTS = [0]
+LAST_NEEDS = [None]
+NEED_CHARS = 160
+
+
+def question_entry(question):
+    if not isinstance(question, dict) or not question.get("id") or question.get("state", "pending") != "pending":
+        return None
+    expires = number(question.get("expires"), 0.0)
+    return {"id": str(question["id"]), "kind": "question",
+            "title": " ".join(str(question.get("header") or "").split())[:40],
+            "text": " ".join(str(question.get("question") or "").split())[:NEED_CHARS],
+            "since": number(question.get("created"), 0.0) + SKEW[0],
+            "expires": expires + SKEW[0] if expires else None}
+
+
+def track_question(question):
+    """One question event. True when the pending set changed."""
+    if not isinstance(question, dict) or not question.get("id"):
+        return False
+    QUESTION_EVENTS[0] += 1
+    kept = question_entry(question)
+    if kept is None:
+        return QUESTIONS.pop(str(question["id"]), None) is not None
+    changed = QUESTIONS.get(kept["id"]) != kept
+    QUESTIONS[kept["id"]] = kept
+    return changed
+
+
+def replace_questions(listing, events_before=None):
+    with TASKS_LOCK:
+        if events_before is not None and events_before != QUESTION_EVENTS[0]:
+            return False
+        QUESTIONS.clear()
+        for kept in filter(None, map(question_entry, listing)):
+            QUESTIONS[kept["id"]] = kept
+        return True
+
+
+def needs_line(now=None):
+    now = time.time() if now is None else now
+    with TASKS_LOCK:
+        asks = [{key: q[key] for key in ("id", "kind", "title", "text", "since")}
+                for q in QUESTIONS.values() if not q["expires"] or q["expires"] > now]
+        asks += [{"id": t["id"], "kind": "task", "title": t["title"], "text": t.get("ask") or t["step"], "since": t["started_at"]}
+                 for t in TASKS.values() if t["state"] == "waiting"]
+    return {"needs": sorted(asks, key=lambda a: (a["since"], a["id"]))}
+
+
+def say_needs():
+    """Prints the needs line, only when it differs from the last one printed."""
+    line = needs_line()
+    with TASKS_LOCK:
+        if line == LAST_NEEDS[0]:
+            return
+        LAST_NEEDS[0] = line
+    say(line)
 
 
 def write_json(path, body):
@@ -306,9 +457,9 @@ def duck(event, opener=urllib.request.urlopen):
 
 def ask(base, headers):
     with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/busy", headers=headers), timeout=10) as reply:
-        say(shown(json.loads(reply.read())))
+        say(turns_line(json.loads(reply.read())))
     with TASKS_LOCK:
-        before = TASK_EVENTS[0]
+        before, asked = TASK_EVENTS[0], QUESTION_EVENTS[0]
     try:
         listing = []
         for query in (f"state={','.join(ACTIVE)}",
@@ -323,6 +474,12 @@ def ask(base, headers):
         sys.stderr.write(f"tasks feed: {error}\n")
         return
     say_tasks()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/questions?state=pending", headers=headers), timeout=10) as reply:
+            replace_questions(json.loads(reply.read()).get("questions") or [], asked)
+    except Exception as error:
+        sys.stderr.write(f"questions feed: {error}\n")
+    say_needs()
 
 
 def recheck(base, headers, done):
@@ -352,12 +509,18 @@ def follow(cfg):
                     except ValueError:
                         continue
                     if isinstance(event, dict) and event.get("kind") == "busy":
-                        say(shown(event))
+                        say(turns_line(event))
                     elif isinstance(event, dict) and event.get("kind") == "task":
                         with TASKS_LOCK:
                             changed = track(event.get("task"))
                         if changed:
                             say_tasks()
+                            say_needs()
+                    elif isinstance(event, dict) and event.get("kind") == "question":
+                        with TASKS_LOCK:
+                            changed = track_question(event.get("question"))
+                        if changed:
+                            say_needs()
                     elif isinstance(event, dict) and event.get("kind") == "screen":
                         try:
                             show(event)
@@ -382,8 +545,12 @@ def main():
             sys.stderr.write(f"busy feed: {error}\n")
         with TASKS_LOCK:
             TASKS.clear()
+            QUESTIONS.clear()
             LAST_TASKS[0] = {"tasks": []}
-        say({"turns": [], "tasks": [], "lost": True})
+            LAST_NEEDS[0] = {"needs": []}
+        with TURNS_LOCK:
+            TURNS.clear()
+        say({"turns": [], "tasks": [], "needs": [], "live": None, "heard": 0.0, "lost": True})
         time.sleep(RETRY_S)
 
 
