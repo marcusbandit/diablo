@@ -44,9 +44,23 @@ export type Question = Block & {
   section?: string | null;
   message?: number | null;
   conv?: string | null;
+  /** How he answered, once he has. */
+  answer?: { choices?: number[]; labels?: string[]; text?: string; source?: string; at?: number } | null;
 };
 
 export type TaskState = "queued" | "working" | "waiting" | "done" | "failed";
+
+/** What a waiting card waits on him for: a question with up to four options, or an approval. */
+export type TaskAsk = {
+  kind: "question" | "approval" | string;
+  id: string;
+  header: string;
+  question: string;
+  options: { label: string; description?: string; recommended?: boolean }[];
+  multi: boolean;
+  /** How many more questions wait behind this one. */
+  more: number;
+};
 
 /** Work Diablo runs or watches: a T3 thread or a card of his own. */
 export type Task = {
@@ -63,6 +77,8 @@ export type Task = {
   links: { pr: string; pr_number: number | null; pr_state: string; issue: string; thread: string };
   result: string;
   source: string;
+  /** On a waiting card, what it waits on him for. */
+  ask?: TaskAsk | null;
 };
 
 /** One turn the hub runs right now, whatever started it. */

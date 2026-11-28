@@ -56,8 +56,11 @@ export class FakeHub {
   private streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
   private seen = new Map<string, { id: number; user_id: number; reply: string }>();
 
-  constructor() {
-    this.server = Bun.serve({ port: 0, idleTimeout: 0, fetch: (req) => this.handle(req) });
+  /** How long a chat turn takes; while it runs the hub reports it as busy, like the real one. */
+  chatDelayMs = 0;
+
+  constructor(port = 0) {
+    this.server = Bun.serve({ port, idleTimeout: 0, fetch: (req) => this.handle(req) });
   }
 
   get base() {
@@ -151,18 +154,25 @@ export class FakeHub {
       if (again) return this.json({ ...again, section: body.section, objects: [] });
       this.received.push({ text: body.text, clientId: body.client_id });
       const user = this.say(body.text, body.section, "user", { client_id: body.client_id });
+      if (this.chatDelayMs) await this.slowTurn(body.section);
       const reply = this.say(`Heard: ${body.text}`, body.section);
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
       this.seen.set(body.client_id, out);
       return this.json({ ...out, section: body.section, objects: [] });
     }
-    if (path === "/v1/questions") return this.json({ questions: this.questions.filter((q) => q.state === "pending") });
+    if (path === "/v1/questions") {
+      const states = (url.searchParams.get("state") ?? "pending").split(",");
+      return this.json({ questions: this.questions.filter((q) => states.includes(q.state)) });
+    }
     const answer = path.match(/^\/v1\/questions\/([^/]+)\/answer$/);
     if (answer) {
       const q = this.questions.find((x) => x.id === answer[1]);
       if (!q) return this.json({ detail: "no such question" }, 404);
       if (q.state !== "pending") return this.json({ detail: "already answered" }, 409);
+      const given = (await req.json().catch(() => ({}))) as { choices?: number[]; text?: string };
       q.state = "answered";
+      q.answer = { choices: given.choices ?? [], labels: (given.choices ?? []).map((i) => q.options[i]?.label ?? ""), text: given.text ?? "", at: Date.now() / 1000 };
+      this.push({ kind: "question", question: q, section: q.section });
       const reply = this.say("Noted.", q.section ?? "diablo");
       return this.json({ reply: reply.text, id: reply.id, user_id: 0, section: q.section, objects: [] });
     }
@@ -197,6 +207,24 @@ export class FakeHub {
       return this.json({ ok: true });
     }
     return this.json({ detail: "not found" }, 404);
+  }
+
+  /** A turn that takes `chatDelayMs`, told to the stream the way the hub tells it. */
+  private async slowTurn(sectionId: string) {
+    const conv = sectionId === "diablo" ? "main" : `sec-${sectionId}`;
+    const turn: BusyTurn = { id: Date.now(), conv, origin: "phone", since: Date.now() / 1000, words: "thinking", step: "" };
+    this.busy = [...this.busy, turn];
+    this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
+    this.push({ kind: "turn", section: sectionId, state: "thinking" });
+    await new Promise((r) => setTimeout(r, this.chatDelayMs / 2));
+    turn.words = "the lights";
+    turn.step = "hue_light: corner lamp";
+    this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
+    this.push({ kind: "turn", section: sectionId, state: "doing", step: turn.step, tool: "lights" });
+    await new Promise((r) => setTimeout(r, this.chatDelayMs / 2));
+    this.busy = this.busy.filter((b) => b !== turn);
+    this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
+    this.push({ kind: "turn", section: sectionId, state: "done" });
   }
 
   groceriesBlock(): Block {
@@ -293,4 +321,80 @@ export async function until(check: () => boolean, ms = 3000): Promise<void> {
     if (Date.now() > end) throw new Error("timed out waiting");
     await new Promise((r) => setTimeout(r, 10));
   }
+}
+
+/**
+ * A day in the hub, for looking at the app on an emulator or in a browser: a conversation with
+ * steps, Markdown and an ask inline, a single and a multi question and a mail approval waiting,
+ * running and waiting work, and a turn in progress. Every value is invented.
+ */
+export function seed(hub: FakeHub, now = Date.now() / 1000) {
+  hub.say("Turn the corner lamp blue", "diablo", "user");
+  hub.say("Done, sir. The corner lamp is blue, the others are off.", "diablo", "assistant", { steps: [{ step: "hue_light: corner lamp", tool: "lights" }] });
+  hub.say("How is the example build?", "diablo", "user");
+  const reply = hub.say(
+    "Halfway. **About four minutes**, then I'll merge it if you say so.\n\n- tests pass on `main`\n- one review finding left, a *small* one",
+    "diablo",
+    "assistant",
+    { steps: [{ step: "Bash: buildq status", tool: "a command" }, { step: "t3_thread_read on box: example", tool: "T3 on box" }] },
+  );
+  const merge = question("q00000001", {
+    header: "Merge",
+    question: "Merge #42 into main?",
+    options: [{ label: "Merge" }, { label: "Later" }],
+    recommended: 0,
+    message: reply.id,
+    created: now - 120,
+  });
+  reply.meta = { ...reply.meta, objects: [merge] };
+  const rooms = question("q00000002", {
+    header: "Question",
+    question: "Which rooms should the den show first?",
+    options: [
+      { label: "Workout", description: "Sets today and the logger" },
+      { label: "Groceries", description: "What to buy, ticked in the shop" },
+      { label: "Lights", description: "The lamps and their colours" },
+    ],
+    recommended: 1,
+    multi: true,
+    allow_text: true,
+    created: now - 600,
+  });
+  const mail = question("q00000003", {
+    header: "Mail",
+    question: "Send the reply to Alex Example?",
+    options: [{ label: "Send it" }, { label: "Don't send" }],
+    recommended: null,
+    conv: "mail-approval-3",
+    created: now - 1800,
+  });
+  const lamp = question("q00000004", { state: "answered", answer: { choices: [0], labels: ["Yes"], at: now - 7200 }, created: now - 7300 });
+  hub.questions = [merge, rooms, mail, lamp];
+  hub.tasks = [
+    { ...task("t-mail", "working"), title: "Sorting mail", step: "Reading the inbox", started_at: now - 240, updated_at: now - 30 },
+    {
+      ...task("t-build", "waiting"),
+      title: "Example build",
+      step: "Waiting on you",
+      started_at: now - 900,
+      updated_at: now - 60,
+      links: { pr: "https://example.com/pr/42", pr_number: 42, pr_state: "open", issue: "", thread: "" },
+      ask: {
+        kind: "question",
+        id: "req-1",
+        header: "Ship",
+        question: "Ship it tonight or after the review?",
+        options: [
+          { label: "Tonight", description: "Live in ten minutes, fixes follow" },
+          { label: "After review", description: "Two findings are still open, both small", recommended: true },
+          { label: "Drop it", description: "Close the PR, keep the branch" },
+        ],
+        multi: false,
+        more: 0,
+      },
+    },
+    { ...task("t-backup", "queued"), title: "Nightly backup", started_at: null, updated_at: now - 100 },
+    { ...task("t-fix", "done"), title: "Fix the example", result: "Merged", started_at: now - 3000, finished_at: now - 600, updated_at: now - 600 },
+  ];
+  hub.busy = [{ id: 1, conv: "main", origin: "voice", since: now - 40, words: "checking mail", step: "mail_read: inbox" }];
 }

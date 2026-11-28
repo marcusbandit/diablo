@@ -269,7 +269,7 @@ describe("the event stream", () => {
     hub.say("Dimmed to 30.");
     const e = engine([hub.base]);
     await e.start();
-    await until(() => texts(e).length === 2);
+    await until(() => texts(e).length === 2 && hub.streaming > 0);
     const edit = hub.say("Dim it to 20", MAIN, "user", { edits: asked.id });
     hub.say("Dimmed to 20.");
     hub.push({ kind: "message", section: MAIN, id: edit.id });
@@ -349,3 +349,30 @@ describe("the headline and the link", () => {
     expect(m.fill).not.toBe(mood("resting", 2).fill);
   });
 });
+
+describe("busy", () => {
+  test("what the hub runs at connect stays once the stream opens", async () => {
+    const hub = fakeHub();
+    hub.busy = [{ id: 1, conv: "main", origin: "voice", since: Date.now() / 1000, words: "checking mail", step: "" }];
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming > 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(e.state.busy.map((b) => b.words)).toEqual(["checking mail"]);
+  });
+
+  test("a turn remembers when it began", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming > 0);
+    const before = Date.now() / 1000;
+    hub.push({ kind: "turn", section: "diablo", state: "thinking" });
+    await until(() => !!e.state.turns.diablo);
+    hub.push({ kind: "turn", section: "diablo", state: "doing", step: "hue_light: lamp", tool: "lights" });
+    await until(() => e.state.turns.diablo?.tool === "lights");
+    expect(e.state.turns.diablo.since).toBeGreaterThanOrEqual(before - 1);
+    expect(e.state.turns.diablo.since).toBeLessThanOrEqual(Date.now() / 1000);
+  });
+});
+

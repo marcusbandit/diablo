@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { doing, needsYou } from "../src/engine/derive";
 import type { Block } from "../src/engine/wire";
+import { useSplit } from "../src/layout";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { color, font, radius, space, type, type State } from "../src/tokens";
@@ -132,6 +133,8 @@ export default function Workout() {
   const { width: windowWidth } = useWindowDimensions();
   const [width, setWidth] = useState(windowWidth);
   const wide = width >= WIDE;
+  // Split, Talk is the right half: the room leaves its own input to it.
+  const split = useSplit();
   const s = useEngine((x) => x);
   const now = doing(s, false);
   const m = mood(now, needsYou(s), s.link);
@@ -439,6 +442,9 @@ export default function Workout() {
           </View>
         )}
       </ScrollView>
+      {split ? (
+        <View style={{ height: insets.bottom }} />
+      ) : (
       <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
         <TextInput
           value={draft}
@@ -451,6 +457,7 @@ export default function Workout() {
           style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
         />
       </Animated.View>
+      )}
     </Animated.View>
   );
 }

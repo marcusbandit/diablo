@@ -72,9 +72,10 @@ export class Hub {
     return (await this.call<{ stopped?: boolean }>("POST", "/v1/turns/stop", { section })).stopped ?? false;
   }
 
-  /** Questions that still wait, newest first. */
-  async questions(): Promise<Question[]> {
-    return (await this.call<{ questions?: Question[] }>("GET", "/v1/questions")).questions ?? [];
+  /** Questions that still wait, newest first; with `states`, the ones in those states instead. */
+  async questions(states?: string[]): Promise<Question[]> {
+    const q = states?.length ? `?state=${enc(states.join(","))}` : "";
+    return (await this.call<{ questions?: Question[] }>("GET", `/v1/questions${q}`)).questions ?? [];
   }
 
   /** Answers a question and waits for the turn it starts, like chat. */

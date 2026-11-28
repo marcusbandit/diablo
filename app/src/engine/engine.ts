@@ -28,8 +28,8 @@ export type Shown = {
   error: string | null;
 };
 
-/** A turn running in one section, from the event stream. */
-export type Turn = { state: "thinking" | "doing"; step: string; tool: string };
+/** A turn running in one section, from the event stream. `since` is when it began, unix seconds. */
+export type Turn = { state: "thinking" | "doing"; step: string; tool: string; since: number };
 
 export type Pairing = {
   working: boolean;
@@ -278,6 +278,17 @@ export class Engine {
 
   async panel(section: string): Promise<Block[] | null> {
     return (await this.hub?.panel(section).catch(() => null)) ?? null;
+  }
+
+  /** Questions that no longer wait, newest first: answered, expired or withdrawn. Null offline. */
+  async settled(): Promise<Question[] | null> {
+    const hub = this.hub;
+    if (!hub) return null;
+    try {
+      return (await hub.questions(["answered", "expired", "cancelled"])).filter((q) => !String(q.conv ?? "").startsWith("web-"));
+    } catch {
+      return null;
+    }
   }
 
   /** What he remembers, newest first, or null while no hub answers. */
@@ -560,7 +571,8 @@ export class Engine {
   private listen(hub: Hub) {
     if (!this.foreground || this.stopped) return;
     if (this.stream && this.stream.base === hub.base) return;
-    this.stopStream();
+    // The round just read busy from this hub: opening the stream must not forget it.
+    this.stopStream(false);
     const controller = new AbortController();
     const stream = { controller, base: hub.base, watchdog: null as ReturnType<typeof setTimeout> | null };
     this.stream = stream;
@@ -582,10 +594,10 @@ export class Engine {
       });
   }
 
-  private stopStream() {
+  private stopStream(forget = true) {
     const stream = this.stream;
     this.stream = null;
-    this.forgetLive();
+    if (forget) this.forgetLive();
     if (!stream) return;
     if (stream.watchdog) clearTimeout(stream.watchdog);
     stream.controller.abort();
@@ -667,9 +679,9 @@ export class Engine {
 
   // ---- state ----------------------------------------------------------------------------
 
-  private setTurn(section: string, turn: Turn | null) {
+  private setTurn(section: string, turn: Omit<Turn, "since"> | null) {
     const turns = { ...this.state.turns };
-    if (turn) turns[section] = turn;
+    if (turn) turns[section] = { ...turn, since: this.state.turns[section]?.since ?? Date.now() / 1000 };
     else delete turns[section];
     this.set({ turns });
   }
