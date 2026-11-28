@@ -55,6 +55,14 @@ SEEDS = [
         "brief": "What the paid services behind Diablo have used: Claude Code, OpenRouter, Fireworks, Groq and Cartesia. Answer from usage_summary.",
         "position": 6, "panels": ["usage"],
     },
+    {
+        "id": "groceries", "name": "Groceries", "icon": "cart", "accent": "#6fc49a",
+        "brief": (
+            "His shopping list: add with grocery_add, read with grocery_list, tick, clear and close items with"
+            " grocery_mark. He wants to rebuy what he uses and waste less, so point him to what he buys often."
+        ),
+        "position": 7, "panels": ["groceries"],
+    },
 ]
 PANEL_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 MAX_PANELS = 8

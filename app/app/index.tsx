@@ -105,6 +105,7 @@ export default function Den() {
         ) : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>
           <Chip label="Workout" onPress={() => router.push("/workout")} />
+          <Chip label="Groceries" onPress={() => router.push("/groceries")} />
         </View>
         {assistLeft && s.link === "online" ? (
           <Pressable onPress={() => router.push("/assistant")}>

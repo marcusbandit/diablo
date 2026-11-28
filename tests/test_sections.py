@@ -43,12 +43,13 @@ class SectionCase(unittest.TestCase):
 class TestSeeds(SectionCase):
     def test_unset_list_gives_the_seeds(self):
         rows = sections.all_sections()
-        self.assertEqual(self.ids(rows), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage"])
-        diablo, workout, projects, home, mail, jorbis, usage = rows
-        self.assertEqual([r["panels"] for r in rows], [["today"], ["workout"], [], ["network", "lights", "machines", "reminders"], ["mail"], ["jorbis"], ["usage"]])
+        self.assertEqual(self.ids(rows), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage", "groceries"])
+        diablo, workout, projects, home, mail, jorbis, usage, groceries = rows
+        self.assertEqual([r["panels"] for r in rows], [["today"], ["workout"], [], ["network", "lights", "machines", "reminders"], ["mail"], ["jorbis"], ["usage"], ["groceries"]])
         self.assertEqual((mail["icon"], mail["position"]), ("mail", 4))
         self.assertEqual((jorbis["icon"], jorbis["position"]), ("handshake", 5))
         self.assertEqual((usage["icon"], usage["position"]), ("insights", 6))
+        self.assertEqual((groceries["icon"], groceries["position"]), ("cart", 7))
         self.assertEqual((diablo["name"], diablo["icon"], diablo["accent"], diablo["brief"], diablo["position"]),
                          ("Diablo", "flame", "#2d81ff", "", 0))
         self.assertEqual((workout["icon"], workout["accent"], workout["position"]), ("dumbbell", "#3fd6b8", 1))
@@ -63,18 +64,18 @@ class TestSeeds(SectionCase):
         sections.all_sections()
         self.assertIsNone(db.get_setting(sections.KEY))
         sections.merge([])
-        self.assertEqual(self.ids(json.loads(db.get_setting(sections.KEY))), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage"])
+        self.assertEqual(self.ids(json.loads(db.get_setting(sections.KEY))), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage", "groceries"])
 
     def test_corrupt_stored_list_falls_back_to_seeds(self):
         db.set_setting(sections.KEY, "{nope")
-        self.assertEqual(self.ids(sections.all_sections()), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage"])
+        self.assertEqual(self.ids(sections.all_sections()), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage", "groceries"])
 
     def test_visible_skips_hidden_and_deleted_and_sorts(self):
         sections.merge([
             item("a", position=9), item("b", position=-1),
             item("c", hidden=True), item("d", deleted=True),
         ])
-        self.assertEqual(self.ids(sections.visible()), ["b", "diablo", "workout", "projects", "home", "mail", "jorbis", "usage", "a"])
+        self.assertEqual(self.ids(sections.visible()), ["b", "diablo", "workout", "projects", "home", "mail", "jorbis", "usage", "groceries", "a"])
 
     def test_a_stored_list_from_before_panels_gets_new_seeds_and_default_panels(self):
         old = [dict(s, hidden=False, deleted=False, updated=1.0) for s in sections.SEEDS[:3]]
@@ -82,7 +83,7 @@ class TestSeeds(SectionCase):
             row.pop("panels")
         db.set_setting(sections.KEY, json.dumps(old))
         rows = sections.all_sections()
-        self.assertEqual(self.ids(rows), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage"])
+        self.assertEqual(self.ids(rows), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage", "groceries"])
         self.assertEqual(rows[1]["panels"], ["workout"])
 
     def test_a_deleted_seed_stays_deleted(self):
@@ -264,7 +265,7 @@ class TestSectionsApi(SectionCase):
         response = self.client.get("/v1/sections", headers=HEADERS)
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(self.ids(body["sections"]), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage"])
+        self.assertEqual(self.ids(body["sections"]), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage", "groceries"])
         self.assertIsInstance(body["now"], float)
 
     def test_get_includes_tombstones(self):
