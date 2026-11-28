@@ -100,6 +100,9 @@ LIVE_THING = "Checking {thing}"
 LIVE_CHARS = 48
 TURNS = {}
 TURNS_LOCK = threading.Lock()
+# The hub's `at` on the newest busy snapshot applied, so a recheck fetched before an event that
+# came in meanwhile never puts back a turn that already ended.
+TURNS_AT = [0.0]
 
 
 def live_text(words):
@@ -129,9 +132,13 @@ def turns_line(event, now=None):
     """A `busy` event as the orb reads it: the turns, the live line, and when Marcus last spoke to
     him while a turn of the same conversation was already running (`heard`, for the receipt).
     A turn that came in behind another is queued until its own words change, and the live line
-    follows the newest turn that is not queued."""
+    follows the newest turn that is not queued. None for a snapshot older than one applied."""
     now = time.time() if now is None else now
     with TURNS_LOCK:
+        at = number(event.get("at"), 0.0)
+        if at and at < TURNS_AT[0]:
+            return None
+        TURNS_AT[0] = max(TURNS_AT[0], at)
         return {**shown(event), **_follow(event, now)}
 
 
@@ -142,14 +149,19 @@ def _follow(event, now):
     fresh = {}
     for key, turn in zip(keys, turns):
         words = " ".join(str(turn.get("words") or "thinking").split())
+        conv = turn.get("conv")
+        # An older turn of the same conversation still runs: this one waits behind it.
+        ahead = [k for k, row in fresh.items() if row["conv"] == conv]
         old = known.get(key)
         if old is None:
-            behind = any(row["conv"] == turn.get("conv") for row in known.values())
+            heard = any(k in known for k in ahead) and from_owner(turn.get("origin"))
             started = number(turn.get("since"), now) + SKEW[0] if words == "thinking" else now
-            fresh[key] = {"conv": turn.get("conv"), "words": words, "since": min(started, now), "queued": behind,
-                          "heard": now if behind and from_owner(turn.get("origin")) else 0.0}
+            fresh[key] = {"conv": conv, "words": words, "since": min(started, now), "queued": bool(ahead),
+                          "heard": now if heard else 0.0}
         elif old["words"] != words:
             fresh[key] = {**old, "words": words, "since": now, "queued": False}
+        elif old["queued"] and not ahead:
+            fresh[key] = {**old, "since": now, "queued": False}
         else:
             fresh[key] = old
     TURNS.clear()
@@ -457,7 +469,12 @@ def duck(event, opener=urllib.request.urlopen):
 
 def ask(base, headers):
     with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/busy", headers=headers), timeout=10) as reply:
-        say(turns_line(json.loads(reply.read())))
+        snapshot = json.loads(reply.read())
+    if number(snapshot.get("at"), 0):
+        SKEW[0] = time.time() - number(snapshot["at"], 0)
+    line = turns_line(snapshot)
+    if line is not None:
+        say(line)
     with TASKS_LOCK:
         before, asked = TASK_EVENTS[0], QUESTION_EVENTS[0]
     try:
@@ -470,10 +487,9 @@ def ask(base, headers):
                 SKEW[0] = time.time() - number(body["now"], 0)
             listing += body.get("tasks") or []
         replace_tasks(listing, before)
+        say_tasks()
     except Exception as error:  # the turns still count when the task list can not be read
         sys.stderr.write(f"tasks feed: {error}\n")
-        return
-    say_tasks()
     try:
         with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/questions?state=pending", headers=headers), timeout=10) as reply:
             replace_questions(json.loads(reply.read()).get("questions") or [], asked)
@@ -509,7 +525,9 @@ def follow(cfg):
                     except ValueError:
                         continue
                     if isinstance(event, dict) and event.get("kind") == "busy":
-                        say(turns_line(event))
+                        line = turns_line(event)
+                        if line is not None:
+                            say(line)
                     elif isinstance(event, dict) and event.get("kind") == "task":
                         with TASKS_LOCK:
                             changed = track(event.get("task"))
@@ -550,6 +568,7 @@ def main():
             LAST_NEEDS[0] = {"needs": []}
         with TURNS_LOCK:
             TURNS.clear()
+            TURNS_AT[0] = 0.0
         say({"turns": [], "tasks": [], "needs": [], "live": None, "heard": 0.0, "lost": True})
         time.sleep(RETRY_S)
 

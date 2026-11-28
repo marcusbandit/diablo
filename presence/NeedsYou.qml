@@ -26,6 +26,7 @@ Item {
     readonly property bool open: needs.count > 0 && (needs.hovered || needs.forceOpen)
     // What takes the pointer: the badge, and the list while it is open.
     readonly property alias hit: hit
+    readonly property real listHeight: list.height
 
     visible: needs.count > 0
     anchors.fill: parent

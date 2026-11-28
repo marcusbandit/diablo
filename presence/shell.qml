@@ -622,7 +622,7 @@ ShellRoot {
             item: root.panelOpen ? outside : cards
 
             Region {
-                item: root.panelOpen ? null : needsYou.hit
+                item: root.panelOpen ? null : needsHit
             }
         }
 
@@ -691,22 +691,22 @@ ShellRoot {
             follow.trail = trail;
             if (root.panelOpen)
                 return;
-            // The cards and the Needs you count both hold him still while the pointer reaches for them.
-            const targets = [];
-            if (cards.showing)
-                targets.push({ x: cards.x, y: cards.y, w: cards.width, h: cards.height });
-            if (needsYou.visible && needsYou.hit.width > 0)
-                targets.push({ x: group.x + needsYou.hit.x, y: group.y + needsYou.hit.y, w: needsYou.hit.width, h: needsYou.hit.height });
-            if (targets.length === 0) {
-                follow.held = false;
-                follow.anchor = root.cursor;
+            // The Needs you count holds him still only once the pointer is on it or its list: it
+            // sits beside the cursor, so heading towards it is every ordinary move down and away.
+            const px = root.cursor.x - (follow.screen?.x ?? 0), py = root.cursor.y - (follow.screen?.y ?? 0);
+            const onNeeds = needsHit.width > 0 && px >= needsHit.x - 6 && px <= needsHit.x + needsHit.width + 6
+                && py >= needsHit.y - 6 && py <= needsHit.y + needsHit.height + 6;
+            if (!cards.showing) {
+                follow.held = onNeeds;
+                if (!follow.held)
+                    follow.anchor = root.cursor;
                 return;
             }
             const sx = follow.screen?.x ?? 0, sy = follow.screen?.y ?? 0;
             const here = { x: root.cursor.x - sx, y: root.cursor.y - sy };
             const from = { x: trail[0].x - sx, y: trail[0].y - sy };
-            const reaches = targets.map(r => Place.reaching(here, from, t - trail[0].t, r));
-            const reach = reaches.includes(true) ? true : reaches.every(r => r === null) ? null : false;
+            const toCards = Place.reaching(here, from, t - trail[0].t, { x: cards.x, y: cards.y, w: cards.width, h: cards.height });
+            const reach = onNeeds ? true : toCards;
             if (reach !== null)
                 follow.held = reach;
             if (!follow.held)
@@ -930,12 +930,23 @@ ShellRoot {
                 words: root.words
                 asks: root.panelOpen ? [] : root.hubNeeds
                 flipX: follow.flipX
-                upwards: group.y + orbBox.height + 220 > follow.height - follow.edge
+                upwards: group.y + orbBox.height + 8 + needsYou.listHeight > follow.height - follow.edge
                 orbX: orbBox.x
                 orbWidth: orbBox.width
                 orbHeight: orbBox.height
                 discSize: (orb.awake || orb.hovered ? 56 : 46) * orb.scale
             }
+        }
+
+        // Where the Needs you count and its list take the pointer, in the layer's own space: the
+        // mask follows this item, which moves itself as the orb glides.
+        Item {
+            id: needsHit
+
+            x: group.x + needsYou.hit.x
+            y: group.y + needsYou.hit.y
+            width: group.shown ? needsYou.hit.width : 0
+            height: group.shown ? needsYou.hit.height : 0
         }
 
         // Behind the central card: a click anywhere else closes it.

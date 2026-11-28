@@ -131,6 +131,7 @@ class FeedCase(unittest.TestCase):
             store.clear()
             self.addCleanup(store.clear)
         feed.SKEW[0] = 0.0
+        feed.TURNS_AT[0] = 0.0
         feed.LAST_NEEDS[0] = None
 
 
@@ -199,6 +200,24 @@ class TestReceipt(FeedCase):
         self.assertEqual(line["heard"], 106.0)
 
 
+    def test_a_queued_turn_counts_from_when_the_one_ahead_ends(self):
+        feed.turns_line(busy(turn(1, "checking mail")), now=100.0)
+        feed.turns_line(busy(turn(1, "checking mail"), turn(2, since=110.0, origin="web app")), now=110.0)
+        line = feed.turns_line(busy(turn(2, since=110.0, origin="web app")), now=220.0)
+        self.assertEqual(line["live"], {"text": "Thinking", "since": 220.0})
+
+    def test_an_old_snapshot_never_brings_back_an_ended_turn_or_a_false_receipt(self):
+        feed.turns_line({**busy(turn(1, "checking mail"), turn(2, since=110.0)), "at": 110.0}, now=110.0)
+        feed.turns_line({**busy(turn(2, since=110.0)), "at": 120.0}, now=120.0)
+        self.assertIsNone(feed.turns_line({**busy(turn(1, "checking mail"), turn(2, since=110.0)), "at": 115.0}, now=121.0))
+        self.assertEqual(list(feed.TURNS), ["2"])
+
+    def test_on_a_fresh_start_a_waiting_turn_is_queued_without_a_receipt(self):
+        line = feed.turns_line(busy(turn(1, "reading files"), turn(2, since=110.0)), now=120.0)
+        self.assertEqual(line["live"]["text"], "Reading files")
+        self.assertEqual(line["heard"], 0.0)
+
+
 class TestNeedsYou(FeedCase):
     def test_pending_questions_and_waiting_tasks_are_counted_oldest_first(self):
         self.assertTrue(feed.track_question({"id": "q1", "state": "pending", "header": "Deploy", "question": "Ship it tonight?",
@@ -227,6 +246,21 @@ class TestNeedsYou(FeedCase):
         self.assertFalse(feed.replace_questions([{"id": "q1", "state": "pending", "question": "A?"}], before))
         self.assertTrue(feed.replace_questions([{"id": "q2", "state": "pending", "question": "B?"}, "junk"]))
         self.assertEqual(list(feed.QUESTIONS), ["q2"])
+
+    def test_questions_are_listed_even_when_the_task_list_fails(self):
+        def opened(request, timeout):
+            reply = mock.MagicMock()
+            if "/v1/tasks" in request.full_url:
+                raise OSError("timed out")
+            body = {"turns": [], "at": 0} if "/v1/busy" in request.full_url else {
+                "questions": [{"id": "q1", "state": "pending", "question": "A?", "created": 1.0}]}
+            reply.__enter__.return_value.read.return_value = json.dumps(body).encode()
+            return reply
+
+        with mock.patch.object(feed.urllib.request, "urlopen", side_effect=opened), mock.patch.object(feed, "say"), \
+                mock.patch.object(feed.sys, "stderr"):
+            feed.ask("http://hub.example", {})
+        self.assertEqual(list(feed.QUESTIONS), ["q1"])
 
     def test_the_same_needs_are_printed_once(self):
         feed.track_question({"id": "q1", "state": "pending", "question": "A?"})

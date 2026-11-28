@@ -225,7 +225,7 @@ Window {
             asks: win.sampleNeeds(win.s.needs ?? 0)
             forceOpen: !!win.s.open
             flipX: win.flipX
-            upwards: group.y + orbBox.height + 220 > win.height - 12
+            upwards: group.y + orbBox.height + 8 + needsYou.listHeight > win.height - 12
             orbX: orbBox.x
             orbWidth: orbBox.width
             orbHeight: orbBox.height

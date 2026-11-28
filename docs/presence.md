@@ -195,7 +195,9 @@ A small blue count on his disc says how much waits on Marcus: every pending ques
 (`GET /v1/questions` and the `question` event) and every task card waiting on him, as `busy.py`'s
 `needs` line (`NeedsYou.qml`). It only shows while he is up and never raises him on its own.
 Hovering it lists each ask by name with its question; the count and the list take the pointer,
-and he holds still while the pointer heads for them, the same way he does for a card.
+and he holds still once the pointer is on them. Unlike a card, heading towards the count does not
+hold him, since it sits beside the cursor and every ordinary move goes that way: a quick flick
+lands on it.
 `python3 -m pytest tests/test_presence.py` checks the line, the receipt and the count, and
 `node --test tests/presence/busy.test.mjs` the times.
 
