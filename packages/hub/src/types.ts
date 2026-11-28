@@ -101,3 +101,84 @@ export type Character = {
   default: string;
   refused: { ts?: number; said?: string; tool?: string; [field: string]: unknown }[];
 };
+
+export type Fact = {
+  id: number;
+  ts: number;
+  text: string;
+  tags: string[];
+};
+
+export type BrainInfo = {
+  backend: string;
+  model: string;
+  effort: string;
+  describe: string;
+};
+
+export type UploadedFile = {
+  id: string;
+  name: string;
+  mime?: string;
+  size?: number;
+};
+
+export type UsageSpan = {
+  calls: number;
+  units: number;
+  tokens_in?: number;
+  tokens_out?: number;
+  cost: number | null;
+};
+
+export type UsageLimit = {
+  label: string;
+  used?: number | null;
+  limit?: number | null;
+  fraction?: number | null;
+  unit?: string;
+  resets?: number | null;
+  status?: string;
+};
+
+export type UsageModelRow = {
+  model: string;
+  calls: number;
+  units: number;
+  tokens: number;
+  cost: number | null;
+};
+
+export type UsageDay = {
+  day: string;
+  value: number;
+};
+
+export type UsageService = {
+  id: string;
+  name: string;
+  does: string;
+  source: string;
+  unit: string;
+  source_note: string;
+  cost_kind: string;
+  limits: UsageLimit[];
+  status: string;
+  checked: number | null;
+  balance?: { value: number; unit?: string } | null;
+  provider?: { month?: number | null; day?: number | null; [key: string]: unknown } | null;
+  error?: string;
+  today: UsageSpan;
+  month: UsageSpan;
+  history: UsageDay[];
+  history_unit: string;
+  models: UsageModelRow[];
+};
+
+export type UsageReport = {
+  services: UsageService[];
+  free: { name: string; why: string }[];
+  generated: number;
+  since?: number | null;
+  ttl?: number;
+};

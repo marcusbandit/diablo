@@ -1,9 +1,10 @@
-import type { Block, HubEvent, Message, Section } from "@diablo/hub";
+import type { Block, BrainInfo, HubEvent, Message, Pending as PendingAsk, Section } from "@diablo/hub";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BlockContext, Blocks, knownBlocks, type BlockCtx } from "../blocks";
-import { clock, day, fullDate, sameDay } from "../lib/format";
+import { clock, day, fullDate, sameDay, str } from "../lib/format";
 import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { blocksOf, clientIdOf, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../lib/messages";
+import { readDraft, writeDraft } from "../lib/theme";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
 import { Markdown } from "../ui/Markdown";
@@ -115,11 +116,15 @@ export function SectionView({
   turn,
   sections,
   go,
+  brain,
+  onOpenApprovals,
 }: {
   section: Section;
   turn: Turn | undefined;
   sections: Section[];
   go: (sectionId: string) => void;
+  brain?: BrainInfo | null;
+  onOpenApprovals?: () => void;
 }) {
   const { hub, link } = useHub();
   const toast = useToast();
@@ -129,9 +134,10 @@ export function SectionView({
   const [more, setMore] = useState(false);
   const [older, setOlder] = useState(false);
   const [pending, setPending] = useState<Pending[]>([]);
+  const [asks, setAsks] = useState<PendingAsk[]>([]);
   const [panel, setPanel] = useState<Block[]>([]);
   const [showPanel, setShowPanel] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => readDraft(id));
   const [focusKey, setFocusKey] = useState(0);
   const stream = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
@@ -166,6 +172,15 @@ export function SectionView({
     );
   }, [hub, id, toast]);
 
+  const loadAsks = useCallback(() => {
+    hub.questions().then((list) => current.current === id && setAsks(list), () => {});
+  }, [hub, id]);
+  useEffect(loadAsks, [loadAsks]);
+
+  useEffect(() => {
+    writeDraft(id, draft);
+  }, [id, draft]);
+
   const loadPanel = useCallback(() => {
     if (!hasPanel) return;
     hub.panel(id).then((blocks) => current.current === id && setPanel(blocks), () => {});
@@ -198,6 +213,7 @@ export function SectionView({
       const question = e.question as Block;
       const mid = typeof e.message === "number" ? e.message : undefined;
       setMessages((have) => patchQuestion(have, mid, question));
+      loadAsks();
     } else if (e.kind === "panel" && panelTouched(section.panels, e.modules)) loadPanel();
   });
 
@@ -254,13 +270,13 @@ export function SectionView({
   };
 
   const send = useCallback(
-    async (text: string, clientId = newClientId()) => {
+    async (text: string, clientId = newClientId(), attachments?: string[]) => {
       const body = text.trim();
       if (!body) return;
       stick.current = true;
       setPending((p) => [...p.filter((x) => x.clientId !== clientId), { clientId, text: body, ts: Date.now() / 1000, state: "sending" }]);
       try {
-        await hub.chat(id, body, clientId, SOURCE);
+        await hub.chat(id, body, clientId, SOURCE, attachments?.length ? { attachments } : {});
         await refreshNew();
         setPending((p) => p.filter((x) => x.clientId !== clientId));
       } catch (e) {
@@ -353,6 +369,19 @@ export function SectionView({
         </header>
         <div className="sectionbody">
           <div className="chatcol">
+            {asks.length > 0 ? (
+              <div className="ask-banner">
+                <div className="ask-banner-left">
+                  <span className="status-pill warn">{asks.length === 1 ? "1 ask waiting" : `${asks.length} asks waiting`}</span>
+                  <span className="ask-banner-text">{str(asks[0].title) || str(asks[0].prompt) || "Decision needed"}</span>
+                </div>
+                {onOpenApprovals ? (
+                  <button type="button" className="button small primary" onClick={onOpenApprovals}>
+                    Review
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <div className="stream" ref={stream} onScroll={onScroll}>
               <div className="streaminner" ref={inner}>
                 {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
@@ -401,15 +430,16 @@ export function SectionView({
             <Composer
               value={draft}
               onChange={setDraft}
-              onSend={(text) => {
+              onSend={(text, attachments) => {
                 setDraft("");
-                send(text);
+                send(text, newClientId(), attachments);
               }}
               running={!!turn}
               onStop={stop}
-              placeholder={`Write to Diablo in ${section.name}`}
+              placeholder={`Ask Diablo in ${section.name}`}
               focusKey={focusKey}
               sectionKey={id}
+              brain={brain}
             />
           </div>
           {hasPanel ? (

@@ -29,7 +29,16 @@ describe("token bootstrap", () => {
 
 describe("routes", () => {
   test("round trip", () => {
-    for (const r of [{ view: "devices" }, { view: "intro" }, { view: "section", id: "home" }] as const) {
+    for (const r of [
+      { view: "approvals" },
+      { view: "tasks" },
+      { view: "memory" },
+      { view: "usage" },
+      { view: "devices" },
+      { view: "character" },
+      { view: "intro" },
+      { view: "section", id: "home" },
+    ] as const) {
       expect(parseRoute(routeHash(r))).toEqual(r);
     }
   });

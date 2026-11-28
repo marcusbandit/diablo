@@ -1,15 +1,20 @@
-import type { HubEvent, Section } from "@diablo/hub";
+import type { BrainInfo, HubEvent, Section } from "@diablo/hub";
 import { useCallback, useEffect, useState } from "react";
 import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
 import { parseRoute, routeHash, type Route } from "../lib/route";
+import { applyTheme, readSidebarCollapsed, readTheme, writeSidebarCollapsed, type Theme } from "../lib/theme";
 import { useToast } from "../lib/toast";
 import { Brand } from "../ui/Brand";
 import { Icon } from "../ui/Icon";
+import { Approvals } from "./Approvals";
 import { Character } from "./Character";
 import { Devices } from "./Devices";
+import { Memory } from "./Memory";
 import { IntroAgain } from "./Onboarding";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
+import { Tasks } from "./Tasks";
+import { Usage } from "./Usage";
 import { applyTurnEvent, turnWords, type Turns } from "./turns";
 
 const MAIN = "diablo";
@@ -29,7 +34,7 @@ function useRoute(): [Route, (r: Route) => void] {
   return [route, go];
 }
 
-const LINK_WORDS: Record<Link, string> = { live: "live", connecting: "reaching the hub", down: "the hub is out of reach" };
+const LINK_WORDS: Record<Link, string> = { live: "live", connecting: "connecting", down: "offline" };
 
 export function Shell() {
   const { hub, link } = useHub();
@@ -39,7 +44,12 @@ export function Shell() {
   const [turns, setTurns] = useState<Turns>({});
   const [unread, setUnread] = useState<Record<string, boolean>>({});
   const [drawer, setDrawer] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => readSidebarCollapsed());
+  const [theme, setTheme] = useState<Theme>(() => readTheme());
   const [hubName, setHubName] = useState("");
+  const [brain, setBrain] = useState<BrainInfo | null>(null);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [activeTasks, setActiveTasks] = useState(0);
 
   const loadSections = useCallback(() => {
     hub.sections().then(
@@ -51,16 +61,27 @@ export function Shell() {
     );
   }, [hub, toast]);
 
+  const loadCounts = useCallback(() => {
+    hub.questions().then((q) => setPendingCount(q.length), () => {});
+    hub.tasks().then(
+      (t) => setActiveTasks(t.filter((x) => x.state === "queued" || x.state === "working" || x.state === "waiting").length),
+      () => {},
+    );
+  }, [hub]);
+
   useEffect(() => {
     loadSections();
+    loadCounts();
     hub.whoami().then((me) => setHubName(me.hub), () => {});
-  }, [hub, loadSections]);
+    hub.brain().then((b) => setBrain(b), () => {});
+  }, [hub, loadSections, loadCounts]);
 
   const openId = route.view === "section" ? route.id : null;
 
   useHubEvents((e: HubEvent) => {
     if (e.kind === "sections") loadSections();
     if (e.kind === "turn") setTurns((t) => applyTurnEvent(t, e, Date.now() / 1000));
+    if (e.kind === "question" || e.kind === "task") loadCounts();
     if (e.kind === "message" && typeof e.section === "string" && e.section !== openId) {
       const s = e.section;
       setUnread((u) => (u[s] ? u : { ...u, [s]: true }));
@@ -79,56 +100,156 @@ export function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [drawer]);
 
+  const toggleTheme = () => {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    applyTheme(next);
+  };
+
+  const toggleCollapse = () => {
+    setCollapsed((c) => {
+      const next = !c;
+      writeSidebarCollapsed(next);
+      return next;
+    });
+  };
+
   const section = openId ? sections?.find((s) => s.id === openId) : undefined;
+  const pageTitle =
+    route.view === "approvals"
+      ? "Approvals"
+      : route.view === "tasks"
+        ? "Tasks"
+        : route.view === "memory"
+          ? "Memory"
+          : route.view === "usage"
+            ? "Usage"
+            : route.view === "devices"
+              ? "Devices"
+              : route.view === "character"
+                ? "Character"
+                : route.view === "intro"
+                  ? "Introduction"
+                  : section?.name ?? "Diablo";
+
   useEffect(() => {
-    document.title = route.view === "devices" ? "Devices, Diablo" : route.view === "character" ? "Character, Diablo" : section ? `${section.name}, Diablo` : "Diablo";
-  }, [route.view, section]);
+    document.title = pageTitle === "Diablo" ? "Diablo" : `${pageTitle}, Diablo`;
+  }, [pageTitle]);
 
   const goSection = useCallback((id: string) => go({ view: "section", id }), [go]);
 
   let main;
-  if (route.view === "devices") main = <Devices />;
+  if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
+  else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
+  else if (route.view === "memory") main = <Memory />;
+  else if (route.view === "usage") main = <Usage />;
+  else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
   else if (route.view === "intro") main = <IntroAgain onClose={() => goSection(MAIN)} />;
-  else if (!sections) main = <div className="page"><div className="empty-line">Reaching the hub</div></div>;
+  else if (!sections) main = <div className="page nod-page"><div className="empty-card">Reaching the hub</div></div>;
   else if (!section)
     main = (
-      <div className="page">
-        <h1>No such section</h1>
-        <div className="buttons">
-          <button type="button" className="button" onClick={() => goSection(MAIN)}>
+      <div className="page nod-page">
+        <div className="empty-card">
+          <strong>No such section</strong>
+          <button type="button" className="button primary" onClick={() => goSection(MAIN)}>
             Open Diablo
           </button>
         </div>
       </div>
     );
-  else main = <SectionView key={section.id} section={section} turn={turns[section.id]} sections={sections} go={goSection} />;
-
-  const title = route.view === "devices" ? "Devices" : route.view === "character" ? "Character" : section?.name ?? "Diablo";
+  else
+    main = (
+      <SectionView
+        key={section.id}
+        section={section}
+        turn={turns[section.id]}
+        sections={sections}
+        go={goSection}
+        brain={brain}
+        onOpenApprovals={() => go({ view: "approvals" })}
+      />
+    );
 
   return (
-    <div className={`shell ${drawer ? "drawer-open" : ""}`}>
+    <div className={`shell ${drawer ? "drawer-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
       <header className="topbar">
-        <button type="button" className="ghost" onClick={() => setDrawer(true)} title="Sections and settings" aria-label="Open the menu">
+        <button type="button" className="ghost" onClick={() => setDrawer(true)} title="Open menu" aria-label="Open menu">
           <Icon name="menu" size={20} />
         </button>
         <span className="toptitle" style={section ? ({ "--section": section.accent } as React.CSSProperties) : undefined}>
           {section ? <span className="accent" /> : null}
-          {title}
+          {pageTitle}
         </span>
         <span className={`linkdot ${link}`} title={LINK_WORDS[link]} />
       </header>
       <div className="scrim" onClick={() => setDrawer(false)} />
-      <nav className="sidebar" aria-label="Sections">
+      <nav className="sidebar" aria-label="Workspace navigation">
         <div className="sidehead">
           <a href={routeHash({ view: "section", id: MAIN })} title="Diablo">
-            <Brand />
+            <Brand compact={collapsed} />
           </a>
-          <button type="button" className="ghost drawerclose" onClick={() => setDrawer(false)} aria-label="Close the menu" title="Close">
+          <button
+            type="button"
+            className="ghost collapse-btn"
+            onClick={toggleCollapse}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            <Icon name="sidebar" size={16} />
+          </button>
+          <button type="button" className="ghost drawerclose" onClick={() => setDrawer(false)} aria-label="Close menu" title="Close">
             <Icon name="close" />
           </button>
         </div>
-        <div className="sidegroup">Sections</div>
+
+        <div className="sidegroup">Workspace</div>
+        <ul className="nav-list">
+          <li>
+            <a
+              href={routeHash({ view: "approvals" })}
+              className={`nav-link ${route.view === "approvals" ? "on" : ""}`}
+              title="Approvals and pending questions"
+            >
+              <Icon name="shield" size={16} />
+              <span className="nav-label">Approvals</span>
+              {pendingCount > 0 ? <span className="nav-badge warn">{pendingCount}</span> : null}
+            </a>
+          </li>
+          <li>
+            <a
+              href={routeHash({ view: "tasks" })}
+              className={`nav-link ${route.view === "tasks" ? "on" : ""}`}
+              title="Watched T3 threads and background tasks"
+            >
+              <Icon name="tasks" size={16} />
+              <span className="nav-label">Tasks</span>
+              {activeTasks > 0 ? <span className="nav-badge">{activeTasks}</span> : null}
+            </a>
+          </li>
+          <li>
+            <a
+              href={routeHash({ view: "memory" })}
+              className={`nav-link ${route.view === "memory" ? "on" : ""}`}
+              title="What Diablo remembers"
+            >
+              <Icon name="memory" size={16} />
+              <span className="nav-label">Memory</span>
+            </a>
+          </li>
+          <li>
+            <a
+              href={routeHash({ view: "usage" })}
+              className={`nav-link ${route.view === "usage" ? "on" : ""}`}
+              title="Spend, models, and rate limits"
+            >
+              <Icon name="usage" size={16} />
+              <span className="nav-label">Usage</span>
+            </a>
+          </li>
+        </ul>
+
+        <div className="sidegroup">Rooms</div>
         <ul className="sections">
           {(sections ?? []).map((s) => {
             const turn = turns[s.id];
@@ -151,18 +272,25 @@ export function Shell() {
             );
           })}
         </ul>
+
         <div className="sidefoot">
-          <a href={routeHash({ view: "devices" })} className={`sidelink ${route.view === "devices" ? "on" : ""}`} title="Pair a phone or a browser, revoke one">
-            <Icon name="devices" size={16} /> Devices
+          <a href={routeHash({ view: "devices" })} className={`sidelink ${route.view === "devices" ? "on" : ""}`} title="Pair or revoke devices">
+            <Icon name="devices" size={16} />
+            <span className="nav-label">Devices</span>
+          </a>
+          <a href={routeHash({ view: "character" })} className={`sidelink ${route.view === "character" ? "on" : ""}`} title="Diablo's character">
+            <Icon name="sparkles" size={16} />
+            <span className="nav-label">Character</span>
           </a>
           <SpeakingSwitch />
-          <a href={routeHash({ view: "intro" })} className={`sidelink ${route.view === "intro" ? "on" : ""}`} title="What this app does">
-            <Icon name="insights" size={16} /> Introduction
-          </a>
+          <button type="button" className="sidelink" onClick={toggleTheme} title="Switch theme">
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
+            <span className="nav-label">{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+          </button>
           <div className="hubline" title={hubName ? `${hubName}: ${LINK_WORDS[link]}` : LINK_WORDS[link]}>
             <span className={`linkdot ${link}`} />
-            <span>{hubName || "hub"}</span>
-            <span className="mono">{LINK_WORDS[link]}</span>
+            <span className="nav-label">{hubName || "hub"}</span>
+            <span className="mono nav-label">{LINK_WORDS[link]}</span>
           </div>
         </div>
       </nav>
