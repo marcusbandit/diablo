@@ -1,5 +1,6 @@
 import type { BrainInfo, HubEvent, Section } from "@diablo/hub";
 import { useCallback, useEffect, useState } from "react";
+import { answerable } from "../lib/asks";
 import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
 import { parseRoute, routeHash, type Route } from "../lib/route";
 import { applyTheme, readSidebarCollapsed, readTheme, writeSidebarCollapsed, type Theme } from "../lib/theme";
@@ -62,7 +63,7 @@ export function Shell() {
   }, [hub, toast]);
 
   const loadCounts = useCallback(() => {
-    hub.questions().then((q) => setPendingCount(q.length), () => {});
+    hub.questions().then((q) => setPendingCount(q.filter(answerable).length), () => {});
     hub.tasks().then(
       (t) => setActiveTasks(t.filter((x) => x.state === "queued" || x.state === "working" || x.state === "waiting").length),
       () => {},

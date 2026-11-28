@@ -1,6 +1,6 @@
 import type { UsageReport, UsageService } from "@diablo/hub";
 import { useCallback, useEffect, useState } from "react";
-import { ago } from "../lib/format";
+import { ago, fullDate, resetsIn } from "../lib/format";
 import { errorText, useHub } from "../lib/hub";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
@@ -66,13 +66,17 @@ export function Usage() {
 
   useEffect(load, [load]);
 
+  // Reset times count down while the page is open.
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now() / 1000), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
   return (
     <div className="page nod-page">
       <header className="pagehead">
-        <div>
-          <h1>Usage and limits</h1>
-          <p className="pagesub">Live spend, model calls, and subscription rate-limit windows across Diablo's providers.</p>
-        </div>
+        <h1>Usage and limits</h1>
         <button type="button" className="button" onClick={load} disabled={loading}>
           <Icon name="retry" size={14} /> {loading ? "Refreshing" : "Refresh"}
         </button>
@@ -86,10 +90,7 @@ export function Usage() {
             {report.services.map((s) => (
               <article key={s.id} className="nod-card usage-card">
                 <div className="nod-card-head">
-                  <div>
-                    <h2>{s.name}</h2>
-                    <p className="usage-does">{s.does}</p>
-                  </div>
+                  <h2 title={s.does}>{s.name}</h2>
                   <span className={`status-pill ${statusTone(s.status)}`}>{s.status}</span>
                 </div>
 
@@ -106,11 +107,19 @@ export function Usage() {
                     {s.limits.map((lim, i) => {
                       const pct = Math.min(100, Math.max(0, Math.round((lim.fraction ?? 0) * 100)));
                       const tone = pct >= 90 ? "fail" : pct >= 75 ? "warn" : "good";
+                      const resets = resetsIn(lim.resets_at, now);
                       return (
-                        <div key={i} className="limit-row">
+                        <div key={i} className="limit-row" title={lim.note || undefined}>
                           <div className="limit-head">
                             <span>{lim.label}</span>
-                            <span className="mono">{pct}%</span>
+                            <span className="limit-figures">
+                              {resets ? (
+                                <span className="limit-resets" title={fullDate(lim.resets_at!)}>
+                                  {resets}
+                                </span>
+                              ) : null}
+                              <span className="mono">{pct}%</span>
+                            </span>
                           </div>
                           <div className="limit-track">
                             <div className={`limit-fill ${tone}`} style={{ width: `${pct}%` }} />
@@ -138,7 +147,7 @@ export function Usage() {
 
                 <footer className="usage-note">
                   {s.source_note}
-                  {s.checked ? ` Checked ${ago(s.checked, Date.now() / 1000)}.` : ""}
+                  {s.checked ? ` Checked ${ago(s.checked, now)}.` : ""}
                 </footer>
               </article>
             ))}

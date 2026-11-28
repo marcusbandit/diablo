@@ -453,16 +453,19 @@ body {
   flex-wrap: wrap;
 }
 
+.nod-page > .pagehead {
+  flex-direction: row;
+  align-items: center;
+}
+
+.nod-page > .pagehead h1 {
+  margin: 0;
+}
+
 .pagehead h1 {
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.02em;
-}
-
-.pagesub {
-  margin: 4px 0 0;
-  color: var(--nod-muted);
-  font-size: 14px;
 }
 
 .filter-toolbar {
@@ -671,10 +674,87 @@ body {
   font-size: 13.5px;
 }
 
-.approval-options {
-  display: flex;
-  flex-wrap: wrap;
+.ask-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 8px;
+}
+
+.ask-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--nod-border-strong);
+  border-radius: var(--nod-radius-md);
+  background: var(--nod-canvas);
+  color: var(--nod-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ask-option:hover:not(:disabled) {
+  border-color: var(--nod-accent);
+}
+
+.ask-option:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ask-option.recommended {
+  border-color: color-mix(in srgb, var(--nod-accent) 55%, var(--nod-border-strong));
+}
+
+.ask-option.on {
+  border-color: var(--nod-accent);
+  background: color-mix(in srgb, var(--nod-accent) 12%, var(--nod-canvas));
+}
+
+.ask-option-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ask-option-desc {
+  font-size: 12.5px;
+  color: var(--nod-muted);
+  overflow-wrap: anywhere;
+}
+
+.ask-check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1.5px solid var(--nod-border-strong);
+  border-radius: 4px;
+}
+
+.ask-option.on .ask-check {
+  border-color: var(--nod-accent);
+  background: var(--nod-accent);
+}
+
+.task-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--nod-radius-md);
+  background: var(--nod-warn-soft);
+}
+
+.task-ask-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .approval-reply {
@@ -800,12 +880,6 @@ body {
   gap: 14px;
 }
 
-.usage-does {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--nod-muted);
-}
-
 .usage-figure-row {
   display: flex;
   align-items: baseline;
@@ -836,6 +910,16 @@ body {
   justify-content: space-between;
   font-size: 12.5px;
   margin-bottom: 4px;
+}
+
+.limit-figures {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.limit-resets {
+  color: var(--nod-muted);
 }
 
 .limit-track {

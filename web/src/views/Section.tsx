@@ -1,7 +1,8 @@
 import type { Block, BrainInfo, HubEvent, Message, Pending as PendingAsk, Section } from "@diablo/hub";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BlockContext, Blocks, knownBlocks, type BlockCtx } from "../blocks";
-import { clock, day, fullDate, sameDay, str } from "../lib/format";
+import { asksIn, questionHeader, questionText } from "../lib/asks";
+import { clock, day, fullDate, sameDay } from "../lib/format";
 import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { blocksOf, clientIdOf, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../lib/messages";
 import { readDraft, writeDraft } from "../lib/theme";
@@ -15,7 +16,7 @@ const PAGE = 60;
 const OLDER = 40;
 const SOURCE = "web";
 
-type Pending = { clientId: string; text: string; ts: number; state: "sending" | "failed"; error?: string };
+type Pending = { clientId: string; text: string; ts: number; state: "sending" | "failed"; error?: string; attachments?: string[] };
 
 function Steps({ steps }: { steps: { step: string; tool: string }[] }) {
   if (!steps.length) return null;
@@ -153,6 +154,7 @@ export function SectionView({
   useEffect(() => {
     setMessages([]);
     setPending([]);
+    setAsks([]);
     setLoaded(false);
     setMore(false);
     setPanel([]);
@@ -173,7 +175,7 @@ export function SectionView({
   }, [hub, id, toast]);
 
   const loadAsks = useCallback(() => {
-    hub.questions().then((list) => current.current === id && setAsks(list), () => {});
+    hub.questions().then((list) => current.current === id && setAsks(asksIn(list, id)), () => {});
   }, [hub, id]);
   useEffect(loadAsks, [loadAsks]);
 
@@ -274,7 +276,7 @@ export function SectionView({
       const body = text.trim();
       if (!body) return;
       stick.current = true;
-      setPending((p) => [...p.filter((x) => x.clientId !== clientId), { clientId, text: body, ts: Date.now() / 1000, state: "sending" }]);
+      setPending((p) => [...p.filter((x) => x.clientId !== clientId), { clientId, text: body, ts: Date.now() / 1000, state: "sending", attachments }]);
       try {
         await hub.chat(id, body, clientId, SOURCE, attachments?.length ? { attachments } : {});
         await refreshNew();
@@ -373,7 +375,7 @@ export function SectionView({
               <div className="ask-banner">
                 <div className="ask-banner-left">
                   <span className="status-pill warn">{asks.length === 1 ? "1 ask waiting" : `${asks.length} asks waiting`}</span>
-                  <span className="ask-banner-text">{str(asks[0].title) || str(asks[0].prompt) || "Decision needed"}</span>
+                  <span className="ask-banner-text">{questionText(asks[0]) || questionHeader(asks[0])}</span>
                 </div>
                 {onOpenApprovals ? (
                   <button type="button" className="button small primary" onClick={onOpenApprovals}>
@@ -407,7 +409,7 @@ export function SectionView({
                       {p.state === "failed" ? (
                         <div className="sendfail">
                           <span>{p.error}</span>
-                          <button type="button" className="button small" onClick={() => send(p.text, p.clientId)}>
+                          <button type="button" className="button small" onClick={() => send(p.text, p.clientId, p.attachments)}>
                             <Icon name="retry" size={14} /> Send again
                           </button>
                           <button type="button" className="ghost small" onClick={() => setPending((all) => all.filter((x) => x.clientId !== p.clientId))}>

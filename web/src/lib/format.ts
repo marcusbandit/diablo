@@ -36,6 +36,16 @@ export function ago(ts: number, now: number): string {
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
+/** When a limit window starts over: "resets in 40 min", "resets in 3 h 20 min", "resets in 2 days", or "" once it has. */
+export function resetsIn(ts: number | null | undefined, now: number): string {
+  if (!ts || ts <= now) return "";
+  const min = Math.ceil((ts - now) / 60);
+  if (min < 60) return `resets in ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `resets in ${h} h${min % 60 ? ` ${min % 60} min` : ""}`;
+  return `resets in ${Math.round(h / 24)} days`;
+}
+
 /** Seconds as m:ss. */
 export function countdown(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));

@@ -64,10 +64,40 @@ export type Task = {
   links: { pr: string; pr_number: number | null; pr_state: string; issue: string; thread: string };
   result: string;
   source: string;
+  /** What a waiting card asks him, as hub/tasks.py clean_ask keeps it; null on every other state. */
+  ask?: TaskAsk | null;
 };
 
-/** A question Diablo asked that still waits, with where it was asked. */
-export type Pending = Block & { id: string; section?: string | null; message?: number | null; conv?: string | null };
+export type TaskAsk = {
+  kind: "question" | "approval" | string;
+  id: string;
+  header: string;
+  question: string;
+  options: { label: string; description: string; recommended: boolean }[];
+  multi: boolean;
+  /** How many more questions wait behind this one. */
+  more: number;
+};
+
+/**
+ * A question Diablo asked that still waits, with where it was asked: hub/questions.py public()
+ * plus message, section and conv. `recommended` is one 0-based option index, or null.
+ */
+export type Pending = Block & {
+  id: string;
+  header?: string;
+  question?: string;
+  options?: { label: string; description?: string }[];
+  recommended?: number | null;
+  multi?: boolean;
+  allow_text?: boolean;
+  state?: string;
+  created?: number | null;
+  expires?: number | null;
+  section?: string | null;
+  message?: number | null;
+  conv?: string | null;
+};
 
 export type PairCode = { code: string; expires_at: number; ttl: number; url: string; link: string };
 
@@ -119,26 +149,29 @@ export type BrainInfo = {
 export type UploadedFile = {
   id: string;
   name: string;
-  mime?: string;
+  media_type?: string;
   size?: number;
 };
 
 export type UsageSpan = {
   calls: number;
   units: number;
+  unit?: string;
   tokens_in?: number;
   tokens_out?: number;
   cost: number | null;
+  failed?: number;
 };
 
 export type UsageLimit = {
   label: string;
   used?: number | null;
-  limit?: number | null;
+  max?: number | null;
   fraction?: number | null;
   unit?: string;
-  resets?: number | null;
-  status?: string;
+  /** Epoch seconds the window starts over, when the provider says. */
+  resets_at?: number | null;
+  note?: string;
 };
 
 export type UsageModelRow = {
@@ -170,6 +203,8 @@ export type UsageService = {
   error?: string;
   today: UsageSpan;
   month: UsageSpan;
+  /** Since the report's `since`, or null when none was asked for. */
+  session?: UsageSpan | null;
   history: UsageDay[];
   history_unit: string;
   models: UsageModelRow[];

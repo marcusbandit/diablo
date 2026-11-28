@@ -1,9 +1,11 @@
 import type { Fact } from "@diablo/hub";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ago, fullDate } from "../lib/format";
 import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
+
+const LIMIT = 300;
 
 export function Memory() {
   const { hub } = useHub();
@@ -17,20 +19,31 @@ export function Memory() {
   const [newTags, setNewTags] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(() => {
-    hub.facts("", 300).then(
-      (list) => setFacts(list),
-      (e) => {
-        setFacts((prev) => prev ?? []);
-        toast(errorText(e), "fail");
-      },
-    );
-  }, [hub, toast]);
+  // The hub searches every fact (text and tags); the browser only narrows its answer by tag.
+  const asked = useRef(0);
+  const load = useCallback(
+    (q = "") => {
+      const ticket = ++asked.current;
+      hub.facts(q, LIMIT).then(
+        (list) => ticket === asked.current && setFacts(list),
+        (e) => {
+          if (ticket !== asked.current) return;
+          setFacts((prev) => prev ?? []);
+          toast(errorText(e), "fail");
+        },
+      );
+    },
+    [hub, toast],
+  );
 
-  useEffect(load, [load]);
+  const term = query.trim();
+  useEffect(() => {
+    const timer = setTimeout(() => load(term), term ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [load, term]);
 
   useHubEvents((e) => {
-    if (e.kind === "learned" && e.what === "fact") load();
+    if (e.kind === "learned" && e.what === "fact") load(term);
   });
 
   const tagCounts = useMemo(() => {
@@ -42,15 +55,10 @@ export function Memory() {
     return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
   }, [facts]);
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (facts ?? []).filter((f) => {
-      const tags = f.tags?.length ? f.tags : ["general"];
-      if (tag !== "all" && !tags.includes(tag)) return false;
-      if (!q) return true;
-      return f.text.toLowerCase().includes(q) || tags.some((t) => t.toLowerCase().includes(q));
-    });
-  }, [facts, query, tag]);
+  const visible = useMemo(
+    () => (facts ?? []).filter((f) => tag === "all" || (f.tags?.length ? f.tags : ["general"]).includes(tag)),
+    [facts, tag],
+  );
 
   const selected = useMemo(() => visible.find((f) => f.id === selectedId) ?? visible[0] ?? null, [visible, selectedId]);
 
@@ -69,7 +77,7 @@ export function Memory() {
       setNewTags("");
       setAdding(false);
       toast("Memory saved");
-      load();
+      load(term);
       setSelectedId(out.id);
     } catch (err) {
       toast(errorText(err), "fail");
@@ -95,10 +103,7 @@ export function Memory() {
   return (
     <div className="page nod-page">
       <header className="pagehead">
-        <div>
-          <h1>Memory</h1>
-          <p className="pagesub">Facts Diablo keeps across conversations, voice turns, and devices.</p>
-        </div>
+        <h1>Memory</h1>
         <div className="buttons">
           <button type="button" className="button" onClick={exportMarkdown} disabled={!facts?.length}>
             <Icon name="download" size={14} /> Export
@@ -164,8 +169,7 @@ export function Memory() {
       ) : visible.length === 0 ? (
         <div className="empty-card">
           <Icon name="memory" size={24} />
-          <strong>No memories match</strong>
-          <span>Add a note above or clear your search filter.</span>
+          <strong>{term || tag !== "all" ? "No memories match" : "No memories yet"}</strong>
         </div>
       ) : (
         <div className="memory-grid">
