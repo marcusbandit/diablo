@@ -463,7 +463,7 @@ lines. The page talks to the service's control panel, `voice/ears_api.py`:
 | Call | What |
 |---|---|
 | `GET /v1/ears` | state, model numbers, live levels, last wakes, the session |
-| `POST /v1/ears/train` | `{"fresh", "retrain"}` starts a session; during a turn it cuts his line and starts when the turn ends |
+| `POST /v1/ears/train` | `{"fresh", "retrain"}` starts a session; during a turn it starts once he has finished his reply |
 | `POST /v1/ears/train/stop` | stops it, or the start still waiting, takes kept |
 | `POST /v1/ears/listen` | `{"on"}` turns listening for the name on or off |
 

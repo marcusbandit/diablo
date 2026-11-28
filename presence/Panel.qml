@@ -86,8 +86,17 @@ Rectangle {
     property var ears: null
     property var live: null
     property string earsError: ""
-    // What went wrong with the last press under Your voice, shown beside its buttons.
+    // What went wrong with the last press under Your voice, shown beside its buttons for a while.
     property string voiceError: ""
+    onVoiceErrorChanged: if (panel.voiceError !== "")
+        voiceErrorShown.restart()
+
+    Timer {
+        id: voiceErrorShown
+
+        interval: 8000
+        onTriggered: panel.voiceError = ""
+    }
     readonly property var session: panel.ears?.session ?? null
     readonly property var model: panel.ears?.model ?? null
 

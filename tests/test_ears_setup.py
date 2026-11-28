@@ -285,14 +285,14 @@ class TestApi(unittest.TestCase):
 
     def test_a_press_during_a_turn_waits_for_the_mic(self):
         # "waking" covers the gap between the wake word firing and the turn starting.
-        hushed = []
-        self.controller.hush = lambda: hushed.append(True)
+        told = []
+        self.controller.on_wait = lambda: told.append(True)
         for state in ("waking", "listening", "speaking"):
             self.live.set_state(state)
             code, body = self.call("/v1/ears/train", {"fresh": True})
             self.assertEqual((code, body.get("waiting")), (200, True), state)
         self.assertEqual(self.started, [])
-        self.assertEqual(len(hushed), 3)
+        self.assertEqual(len(told), 3)
         session = self.call("/v1/ears")[1]["session"]
         self.assertEqual((session["active"], session["stage"], session["said"]), (True, "waiting", ears_api.WAITING_LINE))
         # The turn ends and the loop hands the mic over: the setup starts once, as asked.
@@ -300,6 +300,14 @@ class TestApi(unittest.TestCase):
         self.assertFalse(self.controller.handover())
         self.assertEqual(self.started, [(True, False)])
         self.assertEqual(self.call("/v1/ears")[1]["session"], {"stage": "intro"})
+
+    def test_a_waiting_start_that_fails_shows_why_and_keeps_the_ears_up(self):
+        self.live.set_state("speaking")
+        self.call("/v1/ears/train", {})
+        self.controller.start_session = mock.Mock(side_effect=RuntimeError("no voice"))
+        self.assertFalse(self.controller.handover())
+        session = self.call("/v1/ears")[1]["session"]
+        self.assertEqual((session["active"], session["stage"], session["error"]), (False, "failed", "no voice"))
 
     def test_stop_drops_a_start_still_waiting(self):
         self.live.set_state("speaking")

@@ -104,9 +104,9 @@ AWAY_SURE = 0.8
 # talk, so nothing said in the room afterwards reaches him without the name.
 FOLLOW_UP_S = 8.0
 REPLIED = threading.Event()
-# The voice setup was asked for during a turn: the rest of his reply is dropped, so the turn
-# ends and hands the mic over. Cleared by the loop between turns.
-HUSHED = threading.Event()
+# The voice setup was asked for during a turn: he finishes what he is saying, but no follow-up
+# window or speech control keeps the mic after it, so the loop can hand it over. Cleared there.
+SETUP_ASKED = threading.Event()
 # A first line that arrives while the answer is still awaited is said once the answer has not
 # followed within this long, instead of after the whole INLINE_WAIT_S.
 STIR_GRACE_S = 0.15
@@ -1590,7 +1590,7 @@ def follow_up(cfg):
     if not REPLIED.is_set():
         return 0.0
     REPLIED.clear()
-    if HUSHED.is_set():
+    if SETUP_ASKED.is_set():
         return 0.0
     if not asked_back():
         return 0.0
@@ -2011,7 +2011,7 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
     mic.drain()
     last = time.monotonic()
     cut = False
-    while listening() and time.monotonic() - last < idle_s:
+    while listening() and time.monotonic() - last < idle_s and not SETUP_ASKED.is_set():
         if not cut:
             cut = say_ready(mic, speaker, settings.get(), detector, tap)
             if cut:
@@ -2088,14 +2088,6 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
     threading.Thread(target=talk, daemon=True).start()
     history = []
     while not done.is_set():
-        if HUSHED.is_set():
-            log.info("reply dropped, the voice setup is starting")
-            cancel.set()
-            until = time.monotonic() + 3.0
-            while not done.is_set() and time.monotonic() < until:
-                speaker.stop_now()
-                done.wait(0.05)
-            return False
         try:
             stamp, block = mic.read(timeout=0.5)
         except queue.Empty:
@@ -2205,7 +2197,7 @@ def run():
         dictation = DictationWatch(cfg)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
-                                         hush=lambda: (HUSHED.set(), speaker.stop_now()))
+                                         on_wait=SETUP_ASKED.set)
         try:
             ears_api.serve(controller)
         except OSError as error:
@@ -2235,7 +2227,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
     ambient = Ambient()
     while True:
         controller.handover()
-        HUSHED.clear()
+        SETUP_ASKED.clear()
         session = controller.session
         if session is not None and session.active:
             # The session reads the mic now; the loop only waits for it to finish.

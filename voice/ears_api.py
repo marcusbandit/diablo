@@ -3,8 +3,7 @@
     GET  /v1/ears                    everything the page draws, polled about 3 times a second
     GET  /v1/ears/live               only the meters and the state, polled about 30 times a second
     POST /v1/ears/train              {"fresh", "retrain"} starts a setup session; pressed while
-                                     he is in a turn, it cuts his line short and starts as soon
-                                     as the turn hands the mic back
+                                     he is in a turn, it starts as soon as the turn is over
     POST /v1/ears/train/stop         stops it, or the start still waiting; takes saved are kept
     POST /v1/ears/listen             {"on": bool} turns listening for the name on or off
     POST /v1/ears/play               {"kind": "wake", "id"} or {"kind": "talk", "clip", "end_s"}
@@ -124,7 +123,7 @@ class Live:
 class Controller:
     """Glue between the HTTP handlers and the service loop."""
 
-    def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, hush=None):
+    def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None):
         self.live = live
         self.start_session = start_session
         self.listening = listening
@@ -134,7 +133,9 @@ class Controller:
         self.session = None
         # A start asked for during a turn: {"fresh", "retrain"} until the loop hands over the mic.
         self.waiting = None
-        self.hush = hush
+        self.on_wait = on_wait
+        # Why a setup asked for during a turn could not start, until the next press.
+        self.failed = ""
         self.lock = threading.Lock()
         self.player = None
         self.playing_until = 0.0
@@ -180,6 +181,8 @@ class Controller:
         with self.lock:
             if self.waiting is not None:
                 return {"active": True, "stage": "waiting", "said": WAITING_LINE, "retrain": self.waiting["retrain"]}
+            if self.failed:
+                return {"active": False, "stage": "failed", "error": self.failed}
             return self.session.snapshot() if self.session is not None else None
 
     def train(self, body):
@@ -190,11 +193,12 @@ class Controller:
             if body.get("retrain") and ears_samples_short():
                 return 400, {"error": "Not enough saved takes to learn from yet. Record them first."}
             asked = {"fresh": bool(body.get("fresh")), "retrain": bool(body.get("retrain"))}
+            self.failed = ""
             if self.waiting is not None or self.live.snapshot()["state"] in BUSY:
-                # The mic is the turn's until it ends: cut his line short and start right after.
+                # The mic is the turn's until it ends: he finishes his reply, then the setup starts.
                 self.waiting = asked
-                if self.hush is not None:
-                    self.hush()
+                if self.on_wait is not None:
+                    self.on_wait()
                 return 200, {"ok": True, "waiting": True}
             self.session = self.start_session(**asked)
             return 200, {"ok": True}
@@ -205,7 +209,12 @@ class Controller:
             if self.waiting is None or (self.session is not None and self.session.active):
                 return False
             asked, self.waiting = self.waiting, None
-            self.session = self.start_session(**asked)
+            try:
+                self.session = self.start_session(**asked)
+            except Exception as error:
+                log.exception("the setup asked for during a turn did not start")
+                self.session, self.failed = None, str(error) or type(error).__name__
+                return False
             return True
 
     def stop(self):
