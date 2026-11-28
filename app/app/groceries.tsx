@@ -136,14 +136,17 @@ export default function GroceriesRoom() {
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
   const pending = useRef(0);
+  const taps = useRef(0);
   const nextTemp = useRef(-1);
 
+  // A read that started before a tap never lands after it: the tap's own answer is newer.
   const load = useCallback(() => {
+    const at = taps.current;
     void engine.panel(SECTION).then((got) => {
-      if (pending.current > 0) return;
+      if (pending.current > 0 || at !== taps.current) return;
       const read = readGroceries(got);
       if (read) setG(read);
-      setFailed(got === null);
+      setFailed(!read);
     });
   }, []);
   useEffect(load, [load, tick, s.link]);
@@ -152,6 +155,7 @@ export default function GroceriesRoom() {
   // so a slow reply to an early tap never undoes a later one.
   const send = async (act: Record<string, unknown>) => {
     pending.current += 1;
+    taps.current += 1;
     setError("");
     const out = await engine.act(act, SECTION);
     pending.current -= 1;
@@ -255,7 +259,11 @@ export default function GroceriesRoom() {
 
   const notes = (
     <>
-      {failed && !g ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text> : null}
+      {failed ? (
+        <Pressable onPress={load} accessibilityRole="button">
+          <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
+        </Pressable>
+      ) : null}
       {error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{error}</Text> : null}
     </>
   );

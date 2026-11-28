@@ -42,7 +42,7 @@ class GroceryCase(unittest.TestCase):
     def test_tick_clear_then_used_or_tossed(self):
         groceries.add(["carrots", "yoghurt", "lentils"])
         groceries.mark("carrots", "bought")
-        groceries.mark("yog", "bought")
+        groceries.mark("yoghurt", "bought")
         self.assertEqual(self.names(("got",)), ["Carrots", "Yoghurt"])
         groceries.mark("yoghurt", "unbought")
         self.assertEqual(self.names(("need",)), ["Yoghurt", "Lentils"])
@@ -106,9 +106,27 @@ class GroceryCase(unittest.TestCase):
         self.assertEqual(modules.writer("grocery_add"), "groceries")
         self.assertIsNone(modules.writer("grocery_list"))
 
-    def test_tools_are_allowed_while_locked(self):
-        for name in ("grocery_add", "grocery_list", "grocery_mark"):
+    def test_adding_and_reading_are_allowed_while_locked_but_changing_is_not(self):
+        for name in ("grocery_add", "grocery_list"):
             self.assertIn(name, lockguard.SAFE_HOUSE)
+        self.assertNotIn("grocery_mark", lockguard.SAFE_HOUSE)
+
+    def test_a_stale_id_never_falls_back_to_a_name(self):
+        groceries.add(["milk", "10 eggs"])
+        milk = db.groceries(("need",))[0]["id"]
+        groceries.mark(str(milk), "bought")
+        groceries.mark(None, "clear")
+        groceries.mark(str(milk), "used")
+        with self.assertRaises(groceries.GroceryError):
+            groceries.mark(str(milk), "used")
+        self.assertEqual(self.names(("need",)), ["10 eggs"])
+
+    def test_names_match_whole_words_only(self):
+        groceries.add(["steak", "oat milk"])
+        with self.assertRaises(groceries.GroceryError):
+            groceries.mark("tea", "bought")
+        groceries.mark("milk", "bought")
+        self.assertEqual(self.names(("got",)), ["Oat milk"])
 
     def test_panel_and_summary(self):
         groceries.add(["butter", "flour"])
@@ -119,7 +137,10 @@ class GroceryCase(unittest.TestCase):
         self.assertEqual([r["name"] for r in data["need"]], ["Flour"])
         self.assertEqual([r["name"] for r in data["got"]], ["Butter"])
         kinds = [b["kind"] for b in blocks]
-        self.assertEqual(kinds, ["groceries", "list", "list", "actions"])
+        self.assertEqual(kinds, ["groceries", "list", "actions"])
+        rows = blocks[1]["items"]
+        self.assertEqual([r["title"] for r in rows], ["Flour", "Butter"])
+        self.assertEqual([a["act"]["action"] for a in rows[1]["actions"]], ["unbought"])
         self.assertEqual(groceries.summary()["value"], "1")
         self.assertIn("clear", [i.get("act", {}).get("action") for i in blocks[-1]["items"]])
 

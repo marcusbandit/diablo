@@ -58,7 +58,7 @@ export function apply(g: Groceries, change: Change, id?: number): Groceries {
   }
 }
 
-const key = (s: string) => cleanName(s).toLowerCase();
+const key = (s: string) => cleanName(s).toLowerCase().replace(/[^\p{L}\p{N}_ ]+/gu, "").trim();
 
 /** A new item shows at once; one already on the list is left alone, a ticked one goes back to buy. */
 export function applyAdd(g: Groceries, name: string, tempId: number): Groceries {

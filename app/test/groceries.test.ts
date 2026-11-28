@@ -49,6 +49,7 @@ describe("taps show at once", () => {
     expect(added.need.at(-1)).toEqual({ id: -1, name: "Carrots" });
     expect(added.often).toEqual([]);
     expect(applyAdd(list(), "OAT MILK", -2).need.length).toBe(2);
+    expect(applyAdd(list(), "Oat milk!", -4).need.length).toBe(2);
     const back = applyAdd(list(), "apples", -3);
     expect(back.got).toEqual([]);
     expect(back.need.at(-1)).toEqual({ id: 3, name: "Apples" });

@@ -38,6 +38,7 @@ S = {
     "tossed": "Thrown away",
     "clear": "Clear bought",
     "add": "Add item",
+    "unbought": "Mark not bought",
     "tile": "To buy",
 }
 
@@ -113,18 +114,10 @@ def add(names, source="diablo", now=None):
             wanted.append((name, key))
     if not wanted:
         raise GroceryError("nothing to add: give at least one item name")
-    listed = {row["key"]: row for row in db.groceries(OPEN)}
     added, already = [], []
     for name, key in wanted:
-        row = listed.get(key)
-        if row is None:
-            db.add_grocery(name, key, source, now)
-            added.append(name)
-        elif row["state"] == "got":
-            db.set_grocery(row["id"], state="need", bought=None)
-            added.append(row["name"])
-        else:
-            already.append(row["name"])
+        outcome, shown = db.add_grocery(name, key, source, now)
+        (already if outcome == "already" else added).append(shown)
     return added, already
 
 
@@ -137,12 +130,12 @@ def find(item, states):
     item_id, key = _ref(item)
     if item_id is not None:
         row = db.grocery(item_id)
-        if row and row["state"] in states:
-            return row
+        return row if row and row["state"] in states else None
     if not key:
         return None
     rows = sorted(db.groceries(states), key=lambda r: -r["id"])
-    for match in (lambda k: k == key, lambda k: k.startswith(key), lambda k: key in k):
+    words = key.split()
+    for match in (lambda k: k == key, lambda k: all(w in k.split() for w in words)):
         for row in rows:
             if match(row["key"]):
                 return row
@@ -296,12 +289,16 @@ def panel(section):
         "home": [_row(r) for r in data["home"] if r["state"] == "home"],
         "often": [{"name": e["name"], "times": e["bought"]} for e in data["often"]],
     }]
-    blocks.append({"kind": "list", "title": S["list"], "icon": "cart", "empty": S["empty"], "items": [{
+    to_buy = [{
         "title": r["name"],
         "actions": [{"label": S["bought"], "act": _act("bought", r)},
                     {"label": S["remove"], "danger": True, "act": _act("remove", r)}],
-    } for r in data["need"]]})
-    home = data["got"] + data["home"]
+    } for r in data["need"]] + [{
+        "title": r["name"], "trailing": S["bought"],
+        "actions": [{"label": S["unbought"], "act": _act("unbought", r)}],
+    } for r in data["got"]]
+    blocks.append({"kind": "list", "title": S["list"], "icon": "cart", "empty": S["empty"], "items": to_buy})
+    home = [r for r in data["home"] if r["state"] == "home"]
     if home:
         blocks.append({"kind": "list", "title": S["home"], "icon": "home", "items": [{
             "title": r["name"],

@@ -598,13 +598,24 @@ GROCERY_FIELDS = ("state", "bought", "ended", "name")
 
 
 def add_grocery(name, key, source, now=None):
+    """Puts one item on the list in a single step, so two adds at once never list it twice."""
     with _lock:
-        cur = _conn.execute(
+        row = _conn.execute(
+            "SELECT id, name, state FROM groceries WHERE key = ? AND state IN ('need', 'got') ORDER BY id DESC LIMIT 1",
+            (key,),
+        ).fetchone()
+        if row is not None and row["state"] == "need":
+            return "already", row["name"]
+        if row is not None:
+            _conn.execute("UPDATE groceries SET state = 'need', bought = NULL WHERE id = ?", (row["id"],))
+            _conn.commit()
+            return "reopened", row["name"]
+        _conn.execute(
             "INSERT INTO groceries (name, key, state, added, source) VALUES (?, ?, 'need', ?, ?)",
             (name, key, time.time() if now is None else now, source),
         )
         _conn.commit()
-        return cur.lastrowid
+        return "added", name
 
 
 def groceries(states=None, since=None):
