@@ -47,7 +47,7 @@ os.environ.update({
 os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
 
-from hub import brains, db, devices, files, modules, questions, sections, selfrestart, server, settings, t3threads, threads, usage, watch  # noqa: E402
+from hub import brains, db, devices, files, modules, questions, sections, selfrestart, server, settings, t3threads, tasks, threads, usage, watch  # noqa: E402
 
 
 
@@ -370,6 +370,32 @@ def seed():
     add("home", "user", "Is anything left on?", now - 3600)
     add("home", "assistant", "The desk lamp and the shelf strip are on.", now - 3590,
         {"objects": [{"kind": "lamps", "title": "On now", "lamps": [l for l in lamps if l["on"]]}]})
+
+    # A pick-any question in another section, and one from an old web chat the hub refuses to take here.
+    lights = questions.ask("fake-home", {
+        "header": "Lights off", "question": "Which lamps should go off at midnight?",
+        "options": [{"label": "Desk lamp", "description": "40% now"}, {"label": "Shelf strip"}, {"label": "Ceiling", "description": "already off"}],
+        "recommended": 2, "multi": True, "allow_text": False, "harmless": True})
+    add("home", "assistant", "Before I set the timer:", now - 900, {"objects": [questions.public(lights)]})
+    questions.ask("web-old", {"header": "Old chat", "question": "This one belongs to an old web chat",
+                              "options": ["Yes", "No"], "harmless": True})
+
+    # A watched thread that waits on a question, and one that runs.
+    tasks.save("thread-fake-1", {
+        "title": "Fix the login screen", "kind": "partner", "machine": "box-one", "state": "waiting",
+        "step": "Waiting on your answer", "links": {"thread": "https://example.com/thread/1"},
+        "ask": {"kind": "question", "id": "req-1", "header": "Approach",
+                "question": "Keep the old session cookie, or sign everyone out once?",
+                "options": [{"label": "Keep it", "description": "no one notices"},
+                            {"label": "Sign out once (recommended)", "description": "cleaner, one extra login"}],
+                "more": 1}})
+    tasks.save("thread-fake-2", {"title": "Tidy the build cache", "kind": "self_improvement", "machine": "box-two",
+                                 "state": "working", "step": "Running the tests"})
+
+    # Claude's plan windows, so Usage shows when they start over.
+    settings.set_setting("limits.claude", json.dumps({"at": now, "windows": {
+        "five_hour": {"utilization": 0.41, "resetsAt": now + 3 * 3600 + 20 * 60},
+        "seven_day": {"utilization": 0.78, "resetsAt": now + 4 * day}}}))
 
 
 @server.app.on_event("startup")

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { Message } from "@diablo/hub";
+import type { Message, Pending, TaskAsk } from "@diablo/hub";
 import tokens from "../../design/tokens.json";
 import { barLayout } from "../src/blocks/bars";
 import { diffLines, sandboxDoc } from "../src/blocks/pure";
 import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
-import { ago, countdown } from "../src/lib/format";
+import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
+import { ago, countdown, resetsIn } from "../src/lib/format";
 import { blocksOf, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
@@ -142,5 +143,81 @@ describe("tokens", () => {
     expect(css).toContain("--reading-width: 804px;");
     expect(css).toContain("--fail: #f4708f;");
     expect(css).not.toContain("--reading: 804px");
+  });
+});
+
+const ask = (fields: Partial<Pending> = {}): Pending => ({
+  kind: "question",
+  id: "q1",
+  header: "Which train",
+  question: "Morning or afternoon?",
+  options: [
+    { label: "Morning", description: "09:12" },
+    { label: "Afternoon", description: "13:40" },
+  ],
+  recommended: null,
+  multi: false,
+  allow_text: true,
+  state: "pending",
+  conv: "main",
+  section: null,
+  ...fields,
+});
+
+describe("asks", () => {
+  test("the text is the hub's question field", () => {
+    expect(questionText(ask())).toBe("Morning or afternoon?");
+    expect(questionText(ask({ question: undefined, prompt: "older name" }))).toBe("older name");
+    expect(questionHeader(ask())).toBe("Which train");
+    expect(questionHeader(ask({ header: "" }))).toBe("Question");
+  });
+  test("recommended is one 0-based index on the question", () => {
+    expect(askOptions(ask({ recommended: 1 })).map((o) => o.recommended)).toEqual([false, true]);
+    expect(askOptions(ask({ recommended: 0 })).map((o) => o.recommended)).toEqual([true, false]);
+    expect(askOptions(ask({ recommended: null })).some((o) => o.recommended)).toBe(false);
+    expect(askOptions(ask({ recommended: 7 })).some((o) => o.recommended)).toBe(false);
+    expect(askOptions(ask())[0]).toEqual({ index: 0, label: "Morning", description: "09:12", recommended: false });
+  });
+  test("an option without a label keeps the others' hub indices", () => {
+    const opts = askOptions(ask({ options: [{ label: "" }, { label: "A" }, { label: "B" }], recommended: 2 }));
+    expect(opts.map((o) => [o.index, o.label, o.recommended])).toEqual([[1, "A", false], [2, "B", true]]);
+  });
+  test("a task card's ask marks it on the option", () => {
+    const t: TaskAsk = {
+      kind: "question", id: "r1", header: "", question: "Ship?", multi: true, more: 0,
+      options: [{ label: "Yes", description: "", recommended: false }, { label: "No", description: "", recommended: true }],
+    };
+    expect(askOptions(t).map((o) => o.recommended)).toEqual([false, true]);
+    expect(taskAnswerText({ title: "Fix login" }, t, [0, 1], "")).toBe('About the task "Fix login", asking "Ship?": Yes, No');
+    expect(taskAnswerText({ title: "Fix login" }, t, [], "after lunch")).toBe('About the task "Fix login", asking "Ship?": after lunch');
+    expect(taskAskKey({ id: "t1" }, t)).not.toBe(taskAskKey({ id: "t1" }, { ...t, question: "Next one?" }));
+  });
+  test("old web chat questions and settled ones are not answerable", () => {
+    expect(answerable(ask())).toBe(true);
+    expect(answerable(ask({ conv: "web-abc" }))).toBe(false);
+    expect(answerable(ask({ state: "answered" }))).toBe(false);
+  });
+  test("a section shows only its own asks; no section means the main one", () => {
+    const list = [ask({ id: "a" }), ask({ id: "b", section: "home" }), ask({ id: "c", section: "diablo" }), ask({ id: "d", conv: "web-x" })];
+    expect(asksIn(list, "diablo").map((q) => q.id)).toEqual(["a", "c"]);
+    expect(asksIn(list, "home").map((q) => q.id)).toEqual(["b"]);
+    expect(asksIn(list, "workout")).toEqual([]);
+  });
+  test("multi picks toggle, single picks replace", () => {
+    expect(togglePick([], 2, true)).toEqual([2]);
+    expect(togglePick([2], 0, true)).toEqual([0, 2]);
+    expect(togglePick([0, 2], 2, true)).toEqual([0]);
+    expect(togglePick([0, 2], 1, false)).toEqual([1]);
+  });
+});
+
+describe("limit resets", () => {
+  test("counts down and goes quiet once past", () => {
+    expect(resetsIn(1000 + 40 * 60, 1000)).toBe("resets in 40 min");
+    expect(resetsIn(1000 + 3 * 3600 + 20 * 60, 1000)).toBe("resets in 3 h 20 min");
+    expect(resetsIn(1000 + 5 * 3600, 1000)).toBe("resets in 5 h");
+    expect(resetsIn(1000 + 4 * 86400, 1000)).toBe("resets in 4 days");
+    expect(resetsIn(900, 1000)).toBe("");
+    expect(resetsIn(null, 1000)).toBe("");
   });
 });
