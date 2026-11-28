@@ -2,10 +2,10 @@
 
     GET  /v1/ears                    everything the page draws, polled about 3 times a second
     GET  /v1/ears/live               only the meters and the state, polled about 30 times a second
-    POST /v1/ears/train              {"fresh", "retrain", "places": [ids]} starts a setup session
-    POST /v1/ears/train/stop         stops it; takes already saved are kept
-    POST /v1/ears/train/ready        at the next place: start its takes now
-    POST /v1/ears/train/skip         leave out the rest of this place
+    POST /v1/ears/train              {"fresh", "retrain"} starts a setup session; pressed while
+                                     he is in a turn, it cuts his line short and starts as soon
+                                     as the turn hands the mic back
+    POST /v1/ears/train/stop         stops it, or the start still waiting; takes saved are kept
     POST /v1/ears/listen             {"on": bool} turns listening for the name on or off
     POST /v1/ears/play               {"kind": "wake", "id"} or {"kind": "talk", "clip", "end_s"}
                                      plays back what woke him, through the speakers
@@ -58,6 +58,7 @@ def keep_clip(audio, at=None):
     return clip
 # From the moment the wake word fires to the end of his reply, the mic belongs to the turn.
 BUSY = ("waking", "listening", "thinking", "speaking")
+WAITING_LINE = "One moment while I finish speaking."
 
 
 class Live:
@@ -123,7 +124,7 @@ class Live:
 class Controller:
     """Glue between the HTTP handlers and the service loop."""
 
-    def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level):
+    def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, hush=None):
         self.live = live
         self.start_session = start_session
         self.listening = listening
@@ -131,6 +132,9 @@ class Controller:
         self.mic_level = mic_level
         self.speaker_level = speaker_level
         self.session = None
+        # A start asked for during a turn: {"fresh", "retrain"} until the loop hands over the mic.
+        self.waiting = None
+        self.hush = hush
         self.lock = threading.Lock()
         self.player = None
         self.playing_until = 0.0
@@ -168,36 +172,51 @@ class Controller:
                 "voice_min": (info or {}).get("speaker_min"),
             },
             "wakes": live["wakes"],
-            "session": self.session.snapshot() if self.session is not None else None,
+            "session": self.session_snapshot(),
             "duck": duck.DUCK.status(),
-            "places": [{k: p[k] for k in ("id", "label", "count", "intro")} for p in ears_train.PLACES],
         }
+
+    def session_snapshot(self):
+        with self.lock:
+            if self.waiting is not None:
+                return {"active": True, "stage": "waiting", "said": WAITING_LINE, "retrain": self.waiting["retrain"]}
+            return self.session.snapshot() if self.session is not None else None
 
     def train(self, body):
         # One at a time, even when two requests land together.
         with self.lock:
             if self.session is not None and self.session.active:
                 return 409, {"error": "A setup is already running."}
-            if self.live.snapshot()["state"] in BUSY:
-                return 409, {"error": "He is in the middle of a turn. Try again in a moment."}
             if body.get("retrain") and ears_samples_short():
                 return 400, {"error": "Not enough saved takes to learn from yet. Record them first."}
-            places = [str(p) for p in body.get("places") or []]
-            self.session = self.start_session(fresh=bool(body.get("fresh")), retrain=bool(body.get("retrain")), places=places)
+            asked = {"fresh": bool(body.get("fresh")), "retrain": bool(body.get("retrain"))}
+            if self.waiting is not None or self.live.snapshot()["state"] in BUSY:
+                # The mic is the turn's until it ends: cut his line short and start right after.
+                self.waiting = asked
+                if self.hush is not None:
+                    self.hush()
+                return 200, {"ok": True, "waiting": True}
+            self.session = self.start_session(**asked)
             return 200, {"ok": True}
 
+    def handover(self):
+        """Called by the service loop between turns: starts a setup that was asked for during one."""
+        with self.lock:
+            if self.waiting is None or (self.session is not None and self.session.active):
+                return False
+            asked, self.waiting = self.waiting, None
+            self.session = self.start_session(**asked)
+            return True
+
     def stop(self):
+        with self.lock:
+            if self.waiting is not None:
+                self.waiting = None
+                return 200, {"ok": True, "running": True}
         if self.session is None or not self.session.active:
             return 200, {"ok": True, "running": False}
         self.session.stop()
         return 200, {"ok": True, "running": True}
-
-    def nudge(self, what):
-        """I'm there, or skip this place, during the countdown between places."""
-        if self.session is None or not self.session.active:
-            return 409, {"error": "No setup is running."}
-        (self.session.go if what == "ready" else self.session.skip_place)()
-        return 200, {"ok": True}
 
     def listen(self, body):
         self.set_listening(bool(body.get("on", True)))
@@ -337,8 +356,6 @@ def handler_for(controller):
                     return self._send(*controller.train(body))
                 if path == "/v1/ears/train/stop":
                     return self._send(*controller.stop())
-                if path in ("/v1/ears/train/ready", "/v1/ears/train/skip"):
-                    return self._send(*controller.nudge(path.rsplit("/", 1)[1]))
                 if path == "/v1/ears/listen":
                     return self._send(*controller.listen(body))
                 if path == "/v1/ears/play":
