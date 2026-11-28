@@ -1,8 +1,10 @@
 import { sseParser } from "./sse";
 import type {
   Block,
+  BrainInfo,
   ChatReply,
   Device,
+  Fact,
   Health,
   HubEvent,
   Message,
@@ -13,6 +15,8 @@ import type {
   Pending,
   Section,
   Task,
+  UploadedFile,
+  UsageReport,
 } from "./types";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
@@ -162,7 +166,7 @@ export class Hub {
     text: string,
     clientId: string,
     source: string,
-    extra: { edits?: number; regenerates?: number } = {},
+    extra: { edits?: number; regenerates?: number; attachments?: string[] } = {},
   ): Promise<ChatReply> {
     const out = await this.request<{
       reply?: string;
@@ -180,6 +184,92 @@ export class Hub {
       objects: out.objects ?? [],
       threads: out.threads ?? [],
     };
+  }
+
+  async facts(q = "", limit = 200): Promise<Fact[]> {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    params.set("limit", String(limit));
+    const out = await this.request<{ facts: Fact[] }>("GET", `/v1/facts?${params}`);
+    return out.facts ?? [];
+  }
+
+  async addFact(text: string, tags: string[] = []): Promise<{ id: number }> {
+    return this.request("POST", "/v1/facts", { text, tags });
+  }
+
+  async usage(since?: number): Promise<UsageReport> {
+    const q = since != null ? `?since=${encodeURIComponent(String(since))}` : "";
+    return this.request("GET", `/v1/usage${q}`, undefined, { timeoutMs: 25_000 });
+  }
+
+  async brain(): Promise<BrainInfo> {
+    return this.request("GET", "/v1/brain");
+  }
+
+  async setBrain(patch: { backend?: string; model?: string; effort?: string }): Promise<BrainInfo> {
+    return this.request("PUT", "/v1/brain", patch);
+  }
+
+  async cancelQuestion(id: string): Promise<void> {
+    await this.request("POST", "/v1/questions/cancel", { id });
+  }
+
+  async uploadFile(file: Blob, name: string): Promise<UploadedFile> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60_000);
+    try {
+      const response = await this.fetchFn(`${this.base}/v1/files?name=${encodeURIComponent(name)}`, {
+        method: "POST",
+        headers: {
+          ...this.headers(true, false),
+          "Content-Type": file.type || "application/octet-stream",
+        },
+        body: file,
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        let detail = `${response.status}`;
+        try {
+          detail = JSON.parse(text).detail || detail;
+        } catch {
+        }
+        throw new HubError(response.status, detail);
+      }
+      return JSON.parse(text) as UploadedFile;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async transcribeAudio(blob: Blob, filename = "clip.webm"): Promise<{ text: string; language?: string; backend?: string }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60_000);
+    try {
+      const response = await this.fetchFn(`${this.base}/v1/stt`, {
+        method: "POST",
+        headers: {
+          ...this.headers(true, false),
+          "Content-Type": blob.type || "audio/webm",
+          "X-Filename": filename,
+        },
+        body: blob,
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        let detail = `${response.status}`;
+        try {
+          detail = JSON.parse(text).detail || detail;
+        } catch {
+        }
+        throw new HubError(response.status, detail);
+      }
+      return JSON.parse(text) as { text: string; language?: string; backend?: string };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** One hub setting, like `speaking_mode`, or null when it was never set. */

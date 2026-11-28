@@ -1,6 +1,3 @@
-// Icon names as the hub sends them (docs/api.md, Block kinds). An unknown name draws a neutral
-// square, as the docs ask.
-
 const PATHS: Record<string, string> = {
   flame: "M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3-1-3 0-6 1-8.5z",
   dumbbell: "M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12",
@@ -32,12 +29,26 @@ const PATHS: Record<string, string> = {
   close: "M6 6l12 12M18 6L6 18",
   copy: "M8 8h12v12H8zM4 16V4h12",
   stop: "M7 7h10v10H7z",
-  send: "M4 12h15M13 6l6 6-6 6",
+  send: "M5 12h14M13 6l6 6-6 6",
   open: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   retry: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4",
   speaking: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12",
   muted: "M4 9v6h4l5 4V5L8 9zM17 9l5 5M22 9l-5 5",
   chevron: "M9 6l6 6-6 6",
+  chat: "M4 5h16v11H8l-4 4V5z",
+  shield: "M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z",
+  tasks: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
+  memory: "M12 4a5 5 0 0 0-5 5v1a3 3 0 0 0 0 6h10a3 3 0 0 0 0-6V9a5 5 0 0 0-5-5zM9 10h6M9 14h4",
+  usage: "M4 19h16M7 15v-4M12 15V7M17 15v-7",
+  paperclip: "M21.4 11.1l-9.2 9.2a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a1.5 1.5 0 0 1-2.1-2.1l8.5-8.5",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M8 21h8",
+  sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  moon: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z",
+  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3",
+  sidebar: "M4 5h16v14H4zM9 5v14",
+  download: "M12 3v12M7 10l5 5 5-5M4 20h16",
+  sparkles: "M12 3l1.8 4.8L19 9.5l-5.2 1.7L12 16l-1.8-4.8L5 9.5l5.2-1.7L12 3z",
+  panel: "M4 5h16v14H4zM15 5v14",
 };
 
 export function Icon({ name, size = 16, title }: { name?: string; size?: number; title?: string }) {
@@ -46,9 +57,9 @@ export function Icon({ name, size = 16, title }: { name?: string; size?: number;
     <svg className="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden={title ? undefined : true} role={title ? "img" : undefined}>
       {title ? <title>{title}</title> : null}
       {d ? (
-        <path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" />
+        <path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       ) : (
-        <rect x="7" y="7" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
       )}
     </svg>
   );

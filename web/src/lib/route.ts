@@ -1,9 +1,20 @@
-export type Route = { view: "section"; id: string } | { view: "devices" } | { view: "character" } | { view: "intro" };
+export type Route =
+  | { view: "section"; id: string }
+  | { view: "approvals" }
+  | { view: "tasks" }
+  | { view: "memory" }
+  | { view: "usage" }
+  | { view: "devices" }
+  | { view: "character" }
+  | { view: "intro" };
 
-/** `#/s/<id>`, `#/devices`, `#/character`, `#/intro`. Anything else is the main section. */
 export function parseRoute(hash: string, main = "diablo"): Route {
   const path = hash.replace(/^#\/?/, "");
   const [head, ...rest] = path.split("/");
+  if (head === "approvals") return { view: "approvals" };
+  if (head === "tasks") return { view: "tasks" };
+  if (head === "memory") return { view: "memory" };
+  if (head === "usage") return { view: "usage" };
   if (head === "devices") return { view: "devices" };
   if (head === "intro") return { view: "intro" };
   if (head === "character") return { view: "character" };
@@ -12,6 +23,10 @@ export function parseRoute(hash: string, main = "diablo"): Route {
 }
 
 export function routeHash(route: Route): string {
+  if (route.view === "approvals") return "#/approvals";
+  if (route.view === "tasks") return "#/tasks";
+  if (route.view === "memory") return "#/memory";
+  if (route.view === "usage") return "#/usage";
   if (route.view === "devices") return "#/devices";
   if (route.view === "intro") return "#/intro";
   if (route.view === "character") return "#/character";
