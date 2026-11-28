@@ -38,6 +38,7 @@ name, and the one number that matters as the biggest thing on it.
 | Room | For | Hub module |
 |---|---|---|
 | Workout | Sets today, logging sets and reps of one exercise (recent, defaults, search over the full list), today's sessions. | `workout` |
+| Groceries | Items to buy as the big number, adding with the field at the bottom, ticking in the shop and clearing the ticked rows, often bought chips from his own history, and what is at home marked used up or thrown away. | `groceries` |
 | Lights | The lamps and their colours. | `lights` |
 | Mail | Mail he sorted and what he wants to send. | `mail` |
 | Reminders | What he will remind you of, and when. | `reminders` |

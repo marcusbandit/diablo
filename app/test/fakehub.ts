@@ -43,6 +43,14 @@ export class FakeHub {
     { id: "s-2", exercise: "inverted rows", sets: [8, 8, 7], at: "13:05", open: false },
   ];
   workoutRecent = ["push-ups", "squats", "inverted rows", "plank"];
+  /** The groceries room's rows: invented items. */
+  groceries: { id: number; name: string; state: "need" | "got" | "home" | "used" | "tossed" | "dropped" }[] = [
+    { id: 1, name: "Oat milk", state: "need" },
+    { id: 2, name: "Rye bread", state: "need" },
+    { id: 3, name: "Apples", state: "got" },
+    { id: 4, name: "Lentils", state: "home" },
+  ];
+  groceriesOften = [{ name: "Carrots", times: 5 }, { name: "Yoghurt", times: 3 }];
   private nextId = 1;
   private nextDevice = 1;
   private streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -160,8 +168,10 @@ export class FakeHub {
     }
     if (path === "/v1/tasks") return this.json({ tasks: this.tasks });
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
+    if (path === "/v1/sections/groceries/panel") return this.json({ section: "groceries", objects: [this.groceriesBlock()], generated: Date.now() / 1000 });
     if (path === "/v1/act" && req.method === "POST") {
       const body = (await req.json()) as { module: string; action: string; args: Record<string, unknown> };
+      if (body.module === "groceries") return this.groceriesAct(body.action, body.args);
       if (body.module !== "workout") return this.json({ detail: "no module" }, 404);
       const open = this.workout.find((w) => w.open);
       if (body.action === "close") {
@@ -187,6 +197,29 @@ export class FakeHub {
       return this.json({ ok: true });
     }
     return this.json({ detail: "not found" }, 404);
+  }
+
+  groceriesBlock(): Block {
+    const rows = (state: string) => this.groceries.filter((x) => x.state === state).map(({ id, name }) => ({ id, name }));
+    const listed = new Set(this.groceries.filter((x) => x.state === "need" || x.state === "got").map((x) => x.name.toLowerCase()));
+    return { kind: "groceries", title: "Groceries", need: rows("need"), got: rows("got"), home: rows("home"), often: this.groceriesOften.filter((o) => !listed.has(o.name.toLowerCase())) };
+  }
+
+  private groceriesAct(action: string, args: Record<string, unknown>) {
+    const next: Record<string, string> = { bought: "got", unbought: "need", remove: "dropped", used: "used", tossed: "tossed" };
+    if (action === "add") {
+      const name = String(args.name ?? "").trim();
+      if (!name) return this.json({ detail: "nothing to add" }, 502);
+      if (!this.groceries.some((x) => x.state === "need" && x.name.toLowerCase() === name.toLowerCase()))
+        this.groceries.push({ id: this.groceries.length + 1, name: name.charAt(0).toUpperCase() + name.slice(1), state: "need" });
+    } else if (action === "clear") {
+      for (const x of this.groceries) if (x.state === "got") x.state = "home";
+    } else if (next[action]) {
+      const row = this.groceries.find((x) => x.id === args.id);
+      if (!row) return this.json({ detail: "no such item" }, 502);
+      row.state = next[action] as typeof row.state;
+    } else return this.json({ detail: "no action" }, 400);
+    return this.json({ ok: true, message: "done", panel: { objects: [this.groceriesBlock()] } });
   }
 }
 
