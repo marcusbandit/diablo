@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/busy.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const busy = new Function(`${source}; return { isBusy, busyWords, moons };`)();
+const busy = new Function(`${source}; return { isBusy, liveLine, ago, needsCount, moons, RECEIPT_MS };`)();
 
 const anibeam = { id: "thread-1", state: "working", title: "Split the app core into modules" };
 
@@ -13,11 +13,29 @@ test("a working task card alone never makes him busy or gives him moons", () => 
     assert.deepEqual(busy.moons([], [anibeam], false), []);
 });
 
-test("his words come from his own turn, never from a task card's title", () => {
-    assert.equal(busy.busyWords([]), "working");
-    const turn = { words: "reading files", origin: "voice", since: 1 };
-    assert.equal(busy.busyWords([turn]), "reading files");
-    assert.ok(!busy.busyWords([turn]).includes(anibeam.title));
+const words = { receipt: "Got it, after this step", seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min" };
+
+test("the live line is his own turn's step and how long it has run, never a task card's title", () => {
+    const turn = { words: "checking mail", origin: "voice", since: 1 };
+    const live = { text: "Reading your mail", since: 100 };
+    assert.equal(busy.liveLine(live, 0, [], 140_000, words), "");
+    assert.equal(busy.liveLine(live, 0, [turn], 100_400, words), "Reading your mail");
+    assert.equal(busy.liveLine(live, 0, [turn], 140_000, words), "Reading your mail · 40 s");
+    assert.equal(busy.liveLine(live, 0, [turn], 280_000, words), "Reading your mail · 3 min");
+    assert.ok(!busy.liveLine(live, 0, [turn], 140_000, words).includes(anibeam.title));
+    assert.equal(busy.ago(3900, words), "1 h 5 min");
+});
+
+test("speaking to him mid-turn shows the receipt for a moment, then the live line again", () => {
+    const turns = [{ words: "checking mail" }, { words: "thinking" }];
+    const live = { text: "Reading your mail", since: 100 };
+    assert.equal(busy.liveLine(live, 130, turns, 131_000, words), "Got it, after this step");
+    assert.equal(busy.liveLine(live, 130, turns, 130_000 + busy.RECEIPT_MS, words), "Reading your mail · 35 s");
+});
+
+test("the needs count skips anything without an id", () => {
+    assert.equal(busy.needsCount(null), 0);
+    assert.equal(busy.needsCount([{ id: "q1" }, { id: "t1" }, {}, null]), 2);
 });
 
 test("while a turn of his runs, the task cards ride along as moons", () => {
@@ -30,11 +48,6 @@ test("while a turn of his runs, the task cards ride along as moons", () => {
 test("an answer the ears hold back still counts as his own", () => {
     assert.equal(busy.isBusy([], true), true);
     assert.deepEqual(busy.moons([], [], true), [{ id: "ears" }]);
-});
-
-test("two turns read as the newest with a count", () => {
-    const turns = [{ words: "thinking", origin: "a", since: 1 }, { words: "the lights", origin: "b", since: 2 }];
-    assert.equal(busy.busyWords(turns), "the lights +1");
 });
 
 test("a finished task card in the feed is never a moon", () => {

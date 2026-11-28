@@ -177,6 +177,30 @@ sink's monitor, and fails when the face or the mouth is more than 50 ms off the 
 The moments come from `voice/feedback.py`, the same calls that play the ok, low and back
 sounds. Hovering the face says the state in words.
 
+## The live line, the receipt and Needs you
+
+While a turn of his runs, a small quiet line under the pill says what he is doing now and for
+how long: "Reading your mail · 40 s" (`LiveLine.qml`). `busy.py` turns the hub's step words into
+the line (`live_text`) and keeps, per turn, when its words last changed, which is when the step
+began, so the time counts the step and not the whole turn. It follows the newest turn that is
+not queued and is gone as soon as no turn runs. The pill itself keeps to his state: thinking,
+listening, working.
+
+When Marcus speaks or types to him while a turn of the same conversation is already running, the
+line shows "Got it, after this step" for five seconds, so he knows he was heard (`turns_line`
+marks the turn that came in behind another one from him, never a watcher's, a schedule's or a
+background run's). The line then goes back to the running step.
+
+A small blue count on his disc says how much waits on Marcus: every pending question
+(`GET /v1/questions` and the `question` event) and every task card waiting on him, as `busy.py`'s
+`needs` line (`NeedsYou.qml`). It only shows while he is up and never raises him on its own.
+Hovering it lists each ask by name with its question; the count and the list take the pointer,
+and he holds still once the pointer is on them. Unlike a card, heading towards the count does not
+hold him, since it sits beside the cursor and every ordinary move goes that way: a quick flick
+lands on it.
+`python3 -m pytest tests/test_presence.py` checks the line, the receipt and the count, and
+`node --test tests/presence/busy.test.mjs` the times.
+
 ## Cards
 
 A card stays its `ttl` (10 s, a spoken reply as long as it takes to read), longer while the

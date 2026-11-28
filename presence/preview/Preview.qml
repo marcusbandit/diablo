@@ -60,6 +60,14 @@ Window {
         "moons-1": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }] },
         "moons-3": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }, { id: "c", waiting: true }] },
         "moons-9": { mood: "asleep", at: [240, 180], cards: [], moons: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ id: `t${n}` })) },
+        "live-working": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }], pill: "working", live: ["Reading your mail", 40] },
+        "live-thinking": { mood: "thinking", at: [240, 180], cards: [], pill: "thinking", live: ["Searching the web", 125] },
+        "live-long": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }], pill: "working", live: ["Checking T3 on a-much-longer-machine-name", 3900] },
+        "live-receipt": { mood: "listening", at: [240, 180], cards: [], pill: "listening", live: ["Reading your mail", 40], heard: 1 },
+        "needs-count": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], pill: "working", live: ["Reading your mail", 40], needs: 3 },
+        "needs-awake": { mood: "speaking", at: [240, 180], cards: [], pill: "speaking", needs: 1 },
+        "needs-hover": { mood: "asleep", at: [240, 120], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], pill: "working", live: ["Reading your mail", 40], needs: 3, open: true },
+        "needs-hover-flip": { mood: "asleep", at: [700, 470], cards: [], moons: [{ id: "a" }], pill: "working", live: ["Running a command", 8], needs: 2, open: true },
         "card-below": { mood: "asleep", at: [240, 120], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] }] },
         "card-above": { mood: "asleep", at: [240, 420], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] }] },
         "card-right-edge": { mood: "asleep", at: [700, 160], cards: [{ id: "a", title: "Next bus", big: "5 min", lines: ["then 20 min"] }] },
@@ -116,6 +124,21 @@ Window {
             return all.filter(t => t.state !== "waiting");
         return all;
     }
+    // Made-up asks in the shape busy.py prints its needs line.
+    function sampleNeeds(n: int): var {
+        const now = Date.now() / 1000;
+        return [
+            { id: "q1", kind: "question", title: "Deploy", text: "Ship the new settings page tonight, or wait for the morning?", since: now - 300 },
+            { id: "t2", kind: "task", title: "Rename the export button", text: "Which name should the button get: Export, Save as or Download?", since: now - 200 },
+            { id: "t7", kind: "task", title: "Book a table for Friday", text: "Waits on you", since: now - 100 },
+        ].slice(0, n);
+    }
+    readonly property var liveTurns: win.s.live ? [{ words: "x" }] : []
+    readonly property var liveNow: win.s.live ? { text: win.s.live[0], since: Date.now() / 1000 - win.s.live[1] } : null
+    readonly property var words: ({
+        receipt: "Got it, after this step", seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min",
+        needsOne: "{n} thing needs you", needsMany: "{n} things need you", waitingFallback: "Waiting for you" })
+    readonly property bool flipX: !win.panelScene && win.s.at[0] + 26 + group.width > win.width - 12
     readonly property bool cardsUp: (s.cards ?? []).length > 0
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(s.mood)
 
@@ -127,11 +150,16 @@ Window {
         x: win.panelScene ? win.panelSpot.x + 18 : (win.s.at[0] + 26 + width > win.width - 12 ? win.s.at[0] - 26 - width : win.s.at[0] + 26)
         y: win.panelScene ? win.panelSpot.y + 4 : (win.s.at[1] + 26 + height > win.height - 12 ? win.s.at[1] - 26 - height : win.s.at[1] + 26)
         z: 2
-        width: 100 + (pill.visible ? 8 + pill.width : 0)
-        height: 100
+        readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
+        readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
+        width: orbBox.width + (sideWidth > 0 ? 8 + sideWidth : 0)
+        height: win.awake ? 100 : 66
 
         Orb {
+            id: orb
+
             anchors.centerIn: orbBox
+            hovered: needsYou.open
             scale: win.awake ? 1.35 : 0.9
             style: theme
             facesDir: win.faces
@@ -148,16 +176,17 @@ Window {
         Item {
             id: orbBox
 
-            width: 100
-            height: 100
+            x: win.flipX ? group.width - width : 0
+            width: win.awake ? 100 : 66
+            height: win.awake ? 100 : 66
         }
 
         Rectangle {
             id: pill
 
-            visible: win.awake && !win.panelScene
-            x: 108
-            anchors.verticalCenter: orbBox.verticalCenter
+            visible: (win.awake || !!win.s.pill) && !win.panelScene
+            x: win.flipX ? group.sideWidth - width : orbBox.width + 8
+            y: (orbBox.height - group.sideHeight) / 2
             width: label.implicitWidth + 24
             height: 30
             radius: 15
@@ -169,10 +198,38 @@ Window {
                 id: label
 
                 anchors.centerIn: parent
-                text: win.s.mood
+                text: win.s.pill ?? win.s.mood
                 color: theme.text
                 font.pixelSize: theme.normal
             }
+        }
+
+        LiveLine {
+            id: liveLine
+
+            style: theme
+            words: win.words
+            turns: win.liveTurns
+            live: win.liveNow
+            heard: win.s.heard ? Date.now() / 1000 - 0.5 : 0
+            x: win.flipX ? group.sideWidth - width : orbBox.width + 8
+            y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
+        }
+
+        NeedsYou {
+            id: needsYou
+
+            z: 3
+            style: theme
+            words: win.words
+            asks: win.sampleNeeds(win.s.needs ?? 0)
+            forceOpen: !!win.s.open
+            flipX: win.flipX
+            upwards: group.y + orbBox.height + 8 + needsYou.listHeight > win.height - 12
+            orbX: orbBox.x
+            orbWidth: orbBox.width
+            orbHeight: orbBox.height
+            discSize: (orb.awake || orb.hovered ? 56 : 46) * orb.scale
         }
     }
 
