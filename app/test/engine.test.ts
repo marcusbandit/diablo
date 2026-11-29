@@ -77,13 +77,24 @@ describe("the outbox", () => {
     const e = engine([hub.base]);
     await e.start();
     await until(() => e.state.link === "online");
+    // Every state the line passes through, caught as it changes: polling could miss the short
+    // wait between the refusal and the retry.
+    const seen: string[] = [];
+    const unsubscribe = e.subscribe(() => {
+      const now = texts(e).join(" ");
+      if (seen[seen.length - 1] !== now) seen.push(now);
+    });
     await e.send("still going");
-    await until(() => hub.chatFails.length === 0);
-    expect(texts(e)).toEqual(["queued:still going"]);
     // No round is asked for: the outbox tries again on its own.
     await until(() => hub.received.length === 1);
     await until(() => texts(e).length === 2);
+    unsubscribe();
     expect(texts(e)[0]).toBe("sent:still going");
+    expect(hub.attempts.length).toBe(2);
+    expect(hub.attempts[1]).toBe(hub.attempts[0]);
+    const sending = seen.indexOf("sending:still going");
+    expect(sending).toBeGreaterThanOrEqual(0);
+    expect(seen.indexOf("queued:still going", sending)).toBeGreaterThan(sending);
   });
 
   test("a line the hub refuses for good is marked failed and the next one goes", async () => {

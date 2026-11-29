@@ -32,6 +32,8 @@ export class FakeHub {
   questions: Question[] = [];
   tasks: Task[] = [];
   busy: BusyTurn[] = [];
+  /** The client id of every chat call, the refused ones too, in order. */
+  attempts: string[] = [];
   /** Every line chat received, in order, with its client id. */
   received: { text: string; clientId: string }[] = [];
   revoked: number[] = [];
@@ -148,6 +150,7 @@ export class FakeHub {
     }
     if (path === "/v1/chat" && req.method === "POST") {
       const body = (await req.json()) as { text: string; section: string; client_id: string };
+      this.attempts.push(body.client_id);
       const fail = this.chatFails.shift();
       if (fail) return this.json({ detail: `failed with ${fail}` }, fail);
       const again = this.seen.get(body.client_id);
