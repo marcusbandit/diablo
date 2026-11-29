@@ -852,7 +852,7 @@ async def run_deep(conv, text, images, decision, guard):
         logger.exception("could not deliver the background run for %s", conv)
 
 
-async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin=""):
+async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None):
     """A spoken request that has nothing to do with what Claude is busy on: a fork of the busy
     session answers it at once, beside the first, and is closed after the one turn. It has a turn
     file of its own, so its origin never replaces the busy turn's."""
@@ -860,7 +860,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
     busy = busy or _sessions.get(conv)
     base = (busy.session_id if busy is not None and busy.session_id else "") or settings.get(session_key("claude", conv)) or ""
     key = "side-" + uuid.uuid4().hex[:10]
-    lockguard.note_turn(lockguard.turn_path(conv, key), origin)
+    lockguard.note_turn(lockguard.turn_path(conv, key), origin, message_id)
     session = ClaudeSession(conv, fork_from=base, turn_key=key)
     _side[conv].add(session)
     model, effort_level = (decision.model, decision.effort) if decision else (model_for("claude"), effort())
@@ -1710,7 +1710,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             pre["locked"] = time.time()
             lockguard.arm(conv, guard)
             if not beside:
-                lockguard.note_turn(lockguard.turn_path(conv), origin)
+                lockguard.note_turn(lockguard.turn_path(conv), origin, message_id)
                 asking = questions.turns[conv] = uuid.uuid4().hex
             session, seeded = None, False
             if chosen == "claude" and laned(conv) and not beside:
@@ -1733,7 +1733,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             if notes:
                 text = "\n".join(notes) + "\n" + text
             if beside:
-                turn = await run_side(conv, message, images, on_step, decision, origin=origin,
+                turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
                                       **({"on_say": on_say} if on_say else {}))
             elif chosen == "claude":
                 turn = await run_claude(conv, message, images, on_step, decision,

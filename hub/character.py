@@ -45,6 +45,7 @@ PATTERN = re.compile("|".join(f"(?:{p})" for p in PATTERNS), re.IGNORECASE)
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 FACT_TOOLS = {"save_fact", "add_reminder"}
+KEPT_FACT_TOOLS = {"forget_fact", "confirm_fact"}
 SHELL_TOOLS = {"Bash", "run_shell"}
 
 DEFAULT = ("A demon butler: refined, courteous, unhurried, quietly delighted to be of service, "
@@ -180,6 +181,8 @@ def held(name, arguments=None):
     arguments = arguments if isinstance(arguments, dict) else {}
     if short in FACT_TOOLS:
         return touches(arguments.get("text"), arguments.get("tags"))
+    if short in KEPT_FACT_TOOLS:
+        return kept_fact_touches(arguments.get("id"))
     if short in SHELL_TOOLS:
         command = str(arguments.get("command") or "")
         return any(mark in command for mark in (".md", "/v1/character", "persona.")) and touches(command)
@@ -189,6 +192,17 @@ def held(name, arguments=None):
             return False
         return touches(_written(arguments))
     return False
+
+
+def kept_fact_touches(fact_id):
+    """Letting go of or confirming a stored fact about how he talks changes him as much as saving one."""
+    from . import db
+
+    try:
+        fact = db.get_fact(int(fact_id))
+    except Exception:
+        return False
+    return fact is not None and touches(fact["text"], fact["tags"])
 
 
 def reason():

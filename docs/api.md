@@ -395,8 +395,10 @@ without a card around it, and `wide` keeps a `list` out of a two column layout. 
   beside the cursor (presence/busy.py) follows this.
 
 - `learned`: Diablo learned something on his own, after a reply and off the hot path (docs/learning.md).
-  `{"kind": "learned", "what": "skill" | "fact", "change": "created" | "updated", "label"}`, with
-  `id` for a fact. A client may show it quietly; it never pushes to Telegram.
+  `{"kind": "learned", "what": "skill" | "fact", "change": "created" | "updated" | "heard", "label"}`,
+  with `id` for a fact. A client may show it quietly; it never pushes to Telegram.
+- `memory`: a fact was changed through the API. `{"kind": "memory", "change": "edited" | "let_go" |
+  "restored" | "confirmed", "id"}`. Read the memory page or the fact again.
 
 `?ping=<seconds>` sets the keepalive comment interval, for clients that hold the stream in the
 background.
@@ -512,6 +514,54 @@ hours is done with `Expired: no answer came`. A T3 card with an open request sta
 does, up to 36 hours. They finish at that moment, so `list_tasks` still reports them for 12
 hours, and the hub logs each one. `update_task` refuses `waiting` without a question and two to four
 options, and a question on any other state; a question with no state makes the card waiting.
+
+## Memory
+
+His facts, and how sure he is of each, all worked out on the hub (hub/memory.py), so every client
+shows the same groups and words. A fact is in one stage:
+
+| stage | label | when |
+| --- | --- | --- |
+| `mentioned` | Mentioned once | the memory pass heard it once: a guess |
+| `learned` | Learned | heard twice or more |
+| `confirmed` | Confirmed | he was told outright: `save_fact` in a turn, `POST /v1/facts`, confirmed or edited |
+| `let_go` | Let go | archived with a `reason`, kept so it can be brought back, never in his turns, `recall_facts` or the facts block |
+
+A reason is `replaced` (the memory pass wrote a newer version, `replaced_by` names it), `stale`
+(no longer true) or `contradicted` (never true). A fact the memory pass hears again after it was
+let go as `stale` comes back; one `replaced` or `contradicted` stays let go.
+
+A fact as the API sends it: `{id, text, tags, stage, stage_label, about, heard, told, ts, edited,
+let_go, reason, reason_label, replaced_by, sources}`. `about` is how he came to hold it in a few
+words ("Heard 3 times", "You told me", "Never true") for a client to show beside the date; `ts`
+is when it was last written and `let_go` when it was let go; `sources` are the ids of up to eight
+messages it was heard in, newest last. Facts from before the hub kept these marks count as
+confirmed unless the memory pass tagged them `learned`.
+
+- `GET /v1/memory?q=&limit=500` answers the memory page: `{q, total, counts, groups, reasons}`.
+  `groups` holds every stage in the order above as `{stage, label, count, facts}`, newest first
+  (let go ones by when they were let go); `count` counts the matches. `total` counts every kept
+  fact and `counts` every stage, whatever the search. `reasons` are the ones a person picks,
+  `[{id, label}]` for `stale` and `contradicted`. `q` matches the text and the tags, with `%`,
+  `_` and `\` as plain characters.
+- `GET /v1/memory/export` answers `{markdown, filename, count}`: everything under a heading per
+  stage.
+- `GET /v1/facts?q=&limit=20&scope=kept` lists facts newest first, `scope` `kept`, `let_go` or
+  `all`, with `counts`. `POST /v1/facts {text, tags}` stores a fact he was told outright; the same
+  text already stored becomes confirmed instead of a second copy, and answers `{id}`.
+- `GET /v1/facts/{id}` answers `{fact, reasons}`, where `fact.sources` are the messages resolved,
+  newest first: `{id, ts, role, who, channel, channel_label, section, text}`. `section` is where
+  a client can open the line (the main conversation is `diablo`), null for a line in an old web
+  chat. `replacement` is `{id, text}` of the fact that replaced it, and `replaces` lists the ones
+  it replaced.
+- `PATCH /v1/facts/{id} {text, tags?}` rewrites it; Marcus wrote it, so it is confirmed.
+- `POST /v1/facts/{id}/forget {reason}` lets it go, `POST /v1/facts/{id}/restore` brings it back,
+  `POST /v1/facts/{id}/confirm` marks it confirmed (and back from let go). Each answers `{fact}`,
+  404 for an unknown id, 400 for an empty text or another reason.
+
+The brain reaches the same store through its tools: `recall_facts` answers `[id] text (stage)`,
+`forget_fact {id, reason}` and `confirm_fact {id}` change one, and `save_fact` records the message
+of the turn it ran in as the source.
 
 ## Block kinds
 

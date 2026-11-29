@@ -137,6 +137,11 @@ export type Fact = {
   ts: number;
   text: string;
   tags: string[];
+  /** How sure he is of it: mentioned once, learned, confirmed or let go (docs/api.md, Memory). */
+  stage?: "mentioned" | "learned" | "confirmed" | "let_go";
+  stage_label?: string;
+  heard?: number;
+  told?: boolean;
 };
 
 export type BrainInfo = {

@@ -174,6 +174,18 @@ class TestRefusal(Case):
         self.arm(TYPED)
         self.assertIsNone(character.refusal("save_fact", "main", {"text": PARENT}))
 
+    def test_a_spoken_turn_cannot_let_go_of_or_confirm_a_character_fact(self):
+        manner = db.add_fact(PARENT, ["manner"])
+        lamps = db.add_fact("Lights off at midnight.", [])
+        self.arm(VOICE)
+        self.assertIsNotNone(character.refusal("mcp__diablo__forget_fact", "main", {"id": manner, "reason": "stale"}, "mcp"))
+        self.assertIsNotNone(character.refusal("confirm_fact", "main", {"id": manner}))
+        self.assertIsNone(character.refusal("forget_fact", "main", {"id": lamps, "reason": "stale"}))
+        self.assertIsNone(character.refusal("forget_fact", "main", {"id": "nonsense"}))
+        with mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
+            self.assertTrue(str(mcp_server.call("forget_fact", {"id": manner, "reason": "stale"})).startswith("refused"))
+        self.assertEqual(db.get_fact(manner)["stage"], "mentioned")
+
     def test_the_mcp_server_refuses_it_and_saves_nothing(self):
         self.arm(VOICE)
         with mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):

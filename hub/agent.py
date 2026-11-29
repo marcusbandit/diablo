@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, character, clock, db, fleet, fleetview, hue, llm, lockguard, modules, persona, questions
+from . import brain, character, clock, db, fleet, fleetview, hue, llm, lockguard, memory, modules, persona, questions
 
 logger = logging.getLogger(__name__)
 
@@ -104,13 +104,40 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "recall_facts",
-            "description": "Look up saved facts by keyword.",
+            "description": "Look up saved facts by keyword. Each comes back as [id] text, then how sure you are of it.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Keyword to search for."}
                 },
                 "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_fact",
+            "description": "Let go of a saved fact when Marcus says it is wrong or no longer true, or asks you to forget it. Find its id with recall_facts first. It stays on his Memory page under Let go, where he can bring it back.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer", "description": "The fact's id from recall_facts."},
+                    "reason": {"type": "string", "enum": ["stale", "contradicted"], "description": "stale: it was true and no longer is. contradicted: it was never true."},
+                },
+                "required": ["id", "reason"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "confirm_fact",
+            "description": "Mark a saved fact as confirmed when Marcus says it is right, or bring one he let go back. Find its id with recall_facts first.",
+            "parameters": {
+                "type": "object",
+                "properties": {"id": {"type": "integer", "description": "The fact's id from recall_facts."}},
+                "required": ["id"],
             },
         },
     },
@@ -644,13 +671,31 @@ def _call_tool(name, arguments, ctx=None):
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
                                      (ctx or {}).get("guard_conv") or "main")
     if name == "save_fact":
-        db.add_fact(arguments.get("text", ""), arguments.get("tags") or [])
+        text = " ".join(str(arguments.get("text") or "").split())
+        if not text:
+            return "nothing to save"
+        tags = arguments.get("tags")
+        tags = [str(t) for t in tags if str(t).strip()] if isinstance(tags, list) else []
+        db.state_fact(text, tags, source=(ctx or {}).get("message"))
         return "fact saved"
     if name == "recall_facts":
         facts = db.get_facts(q=arguments.get("query") or None)
         if not facts:
             return "no matching facts"
-        return "\n".join(fact["text"] for fact in facts)
+        return "\n".join(f"[{fact['id']}] {fact['text']} ({memory.STAGE[fact['stage']].lower()})" for fact in facts)
+    if name in ("forget_fact", "confirm_fact"):
+        try:
+            fact_id = int(arguments.get("id"))
+        except (TypeError, ValueError):
+            return "give the fact's id from recall_facts"
+        if name == "forget_fact":
+            reason = arguments.get("reason") if arguments.get("reason") in memory.PICKED else "stale"
+            fact = db.let_go(fact_id, reason)
+        else:
+            fact = db.confirm_fact(fact_id)
+        if fact is None:
+            return f"no fact {fact_id}"
+        return f"{'let go' if name == 'forget_fact' else 'confirmed'}: {fact['text']}"
     if name == "set_speech_rate":
         try:
             speed = max(0.5, min(2.0, float(arguments.get("speed", 1.0))))

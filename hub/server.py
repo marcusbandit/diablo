@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, hearing, jev, llm, hue, lockguard, modules, newthread, questions, releases, route, sections, selfrestart, sentences, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
+from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, hearing, jev, llm, hue, lockguard, memory, modules, newthread, questions, releases, route, sections, selfrestart, sentences, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
 from . import settings as app_settings
 from .config import get_config
 
@@ -144,6 +144,15 @@ class ScheduledIn(BaseModel):
 class FactIn(BaseModel):
     text: str
     tags: list[str] = []
+
+
+class FactEdit(BaseModel):
+    text: str
+    tags: Optional[list[str]] = None
+
+
+class ForgetIn(BaseModel):
+    reason: str = "stale"
 
 
 class SettingIn(BaseModel):
@@ -1376,7 +1385,63 @@ def chat_entries(chat_id: str, limit: int = 100, _: None = Depends(require_token
 
 @app.post("/v1/facts")
 def post_fact(body: FactIn, _: None = Depends(require_token)):
-    return {"id": db.add_fact(body.text, body.tags)}
+    text = " ".join(body.text.split())
+    if not text:
+        raise HTTPException(status_code=400, detail="empty text")
+    fact_id = db.state_fact(text, body.tags)
+    publish({"kind": "memory", "change": "confirmed", "id": fact_id})
+    return {"id": fact_id}
+
+
+def changed_fact(fact, change):
+    if fact is None:
+        raise HTTPException(status_code=404, detail="no such fact")
+    publish({"kind": "memory", "change": change, "id": fact["id"]})
+    return {"fact": memory.public(fact)}
+
+
+@app.get("/v1/memory")
+def memory_page(q: Optional[str] = None, limit: int = memory.LIMIT, _: None = Depends(require_token)):
+    return memory.view(q, limit)
+
+
+@app.get("/v1/memory/export")
+def memory_export(q: Optional[str] = None, _: None = Depends(require_token)):
+    return memory.export(q)
+
+
+@app.get("/v1/facts/{fact_id}")
+def read_fact(fact_id: int, _: None = Depends(require_token)):
+    found = memory.detail(fact_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such fact")
+    return {"fact": found, "reasons": memory.reasons()}
+
+
+@app.patch("/v1/facts/{fact_id}")
+def edit_fact(fact_id: int, body: FactEdit, _: None = Depends(require_token)):
+    text = " ".join(body.text.split())
+    if not text:
+        raise HTTPException(status_code=400, detail="empty text")
+    tags = None if body.tags is None else [t.strip() for t in body.tags if t.strip()]
+    return changed_fact(db.edit_fact(fact_id, text, tags), "edited")
+
+
+@app.post("/v1/facts/{fact_id}/forget")
+def forget_fact(fact_id: int, body: ForgetIn, _: None = Depends(require_token)):
+    if body.reason not in db.REASONS:
+        raise HTTPException(status_code=400, detail=f"reason must be one of {', '.join(db.REASONS)}")
+    return changed_fact(db.let_go(fact_id, body.reason), "let_go")
+
+
+@app.post("/v1/facts/{fact_id}/restore")
+def restore_fact(fact_id: int, _: None = Depends(require_token)):
+    return changed_fact(db.restore_fact(fact_id), "restored")
+
+
+@app.post("/v1/facts/{fact_id}/confirm")
+def confirm_fact(fact_id: int, _: None = Depends(require_token)):
+    return changed_fact(db.confirm_fact(fact_id), "confirmed")
 
 
 @app.post("/v1/notify")
@@ -1438,8 +1503,11 @@ async def _run_scheduled(text, client_id, said_id=None):
 
 
 @app.get("/v1/facts")
-def list_facts(q: Optional[str] = None, limit: int = 20, _: None = Depends(require_token)):
-    return {"facts": db.get_facts(q=q, limit=limit)}
+def list_facts(q: Optional[str] = None, limit: int = 20, scope: str = "kept", _: None = Depends(require_token)):
+    if scope not in ("kept", "let_go", "all"):
+        raise HTTPException(status_code=400, detail="scope must be kept, let_go or all")
+    return {"facts": [memory.public(f) for f in db.get_facts(q=q, limit=memory.clamp(limit), scope=scope)],
+            "counts": db.fact_counts()}
 
 
 @app.get("/v1/settings")

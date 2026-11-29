@@ -242,12 +242,13 @@ def turn_path(conv, key="main"):
     return STATE / "turns" / f"{safe}-{hashlib.sha1(f'{conv}|{key}'.encode()).hexdigest()[:10]}.json"
 
 
-def note_turn(path, origin):
-    """Write the origin of the turn a session is about to run, where its MCP server reads it."""
+def note_turn(path, origin, message=None):
+    """Write the origin of the turn a session is about to run, and the message it answers, where its
+    MCP server reads them."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"origin": str(origin or "")[:160], "ts": time.time()}))
+        tmp.write_text(json.dumps({"origin": str(origin or "")[:160], "message": message, "ts": time.time()}))
         tmp.replace(path)
     except OSError:
         pass
@@ -260,6 +261,16 @@ def turn_origin(path):
     except (OSError, ValueError, TypeError):
         return ""
     return str(data.get("origin") or "") if isinstance(data, dict) else ""
+
+
+def turn_message(path):
+    """The id of the message a session's current turn answers, or None."""
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError, TypeError):
+        return None
+    message = data.get("message") if isinstance(data, dict) else None
+    return message if isinstance(message, int) and not isinstance(message, bool) else None
 
 
 def armed(conv):

@@ -15,7 +15,7 @@ logger = logging.getLogger("diablo.mcp")
 DB_PATH = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
 SERVER_INFO = {"name": "diablo", "version": "2.0"}
 SHARED = (
-    "save_fact", "recall_facts", "emit_object", "workspace_todo", "hue_light",
+    "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
     "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
     "ask_user", "cancel_question", "now",
 )
@@ -23,7 +23,7 @@ SHARED = (
 # answers without a round trip to load them: what quick questions, small errands and handing work
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
 ALWAYS_LOADED = (
-    "recall_facts", "save_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
+    "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
@@ -210,6 +210,12 @@ def turn_origin():
     if path:
         return lockguard.turn_origin(path)
     return str(lockguard.armed(os.environ.get("DIABLO_CONVERSATION") or "main").get("origin") or "")
+
+
+def turn_message():
+    """The message the current turn answers, so a fact saved in it can say where it came from."""
+    path = os.environ.get("DIABLO_TURN_FILE")
+    return lockguard.turn_message(path) if path else None
 
 
 def notify(text, kind="report"):
@@ -852,7 +858,8 @@ def call(name, arguments):
     if modules.owner(name) is not None:
         return modules.call(name, arguments)
     if name in SHARED:
-        return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch"})
+        return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch",
+                                                  **({"message": turn_message()} if name == "save_fact" else {})})
     return f"unknown tool {name}"
 
 

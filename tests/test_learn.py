@@ -407,16 +407,16 @@ class TestFactPass(Facts):
         learn.set_marker(start)
         old = db.add_fact("Marcus drinks coffee black", ["coffee"])
         same = db.add_fact("Alex Example is his landlord", ["people"])
-        self.message("user", "I switched to tea, no more coffee for me. Remember my landlord Alex Example too", ago=2000)
+        said = self.message("user", "I switched to tea, no more coffee for me. Remember my landlord Alex Example too", ago=2000)
         last = self.message("assistant", "Noted, sir", ago=1999)
         seen = []
 
         async def ask(text):
             seen.append(text)
             return "ok " + json.dumps({"facts": [
-                {"text": "Marcus drinks tea, not coffee", "tags": ["drinks"], "replaces": old},
+                {"text": "Marcus drinks tea, not coffee", "tags": ["drinks"], "replaces": old, "from": said},
                 {"text": "alex example is his landlord", "replaces": None},
-                {"text": "Marcus has a weekly call with Sam Example on Mondays", "tags": ["people", "plans"]},
+                {"text": "Marcus has a weekly call with Sam Example on Mondays", "tags": ["people", "plans"], "from": 99999},
                 {"text": "His password is hunter22!", "tags": []},
                 {"text": "ok", "tags": []},
                 {"text": "Replaces an unknown fact cleanly", "replaces": 9999},
@@ -424,19 +424,52 @@ class TestFactPass(Facts):
         with mock.patch.object(learn.quick_facts, "ask", ask):
             done = run(learn.fact_pass())
         self.assertIn(f"{old}: Marcus drinks coffee black", seen[0])
-        self.assertIn("Marcus: I switched to tea", seen[0])
-        self.assertIn("Diablo: Noted, sir", seen[0])
-        self.assertEqual([d[0] for d in done], ["updated", "created", "created"])
+        self.assertIn(f"[{said}] Marcus: I switched to tea", seen[0])
+        self.assertIn(f"[{last}] Diablo: Noted, sir", seen[0])
+        self.assertEqual([d[0] for d in done], ["updated", "heard", "created", "created"])
         facts = {f["id"]: f for f in db.get_facts(limit=50)}
-        self.assertEqual(facts[old]["text"], "Marcus drinks tea, not coffee")
-        self.assertIn("learned", facts[old]["tags"])
+        self.assertNotIn(old, facts)
+        tea = done[0][1]
+        self.assertEqual(facts[tea]["text"], "Marcus drinks tea, not coffee")
+        self.assertEqual((facts[tea]["stage"], facts[tea]["sources"]), ("mentioned", [said]))
+        self.assertIn("learned", facts[tea]["tags"])
+        gone = db.get_fact(old)
+        self.assertEqual((gone["stage"], gone["reason"], gone["replaced_by"]), ("let_go", "replaced", tea))
         self.assertEqual(facts[same]["text"], "Alex Example is his landlord")
+        self.assertEqual((facts[same]["heard"], facts[same]["stage"], facts[same]["sources"]), (2, "learned", [said]))
+        self.assertEqual(facts[done[2][1]]["sources"], [said])
         self.assertEqual(len(facts), 4)
         self.assertFalse(any("hunter22" in f["text"] for f in facts.values()))
         self.assertEqual(learn.marker(), last)
-        self.assertEqual([e["what"] for e in self.events], ["fact"] * 3)
+        self.assertEqual([e["what"] for e in self.events], ["fact"] * 4)
         with mock.patch.object(learn.quick_facts, "ask", side_effect=AssertionError("read twice")):
             self.assertEqual(run(learn.fact_pass()), [])
+
+    def test_said_again_makes_a_fact_learned_and_a_wrong_one_stays_let_go(self):
+        learn.set_marker(self.message("assistant", "earlier", ago=5000))
+        walks = db.add_fact("Marcus walks the example dog every morning", ["learned"])
+        wrong = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        db.let_go(wrong, "contradicted")
+        stale = db.add_fact("Marcus works nights at the example bakery", ["learned"])
+        db.let_go(stale, "stale")
+        old = db.add_fact("Marcus drinks his coffee black", ["learned"])
+        db.let_go(old, "replaced")
+        said = self.message("user", "Off to walk the dog again this morning", ago=2000)
+        self.message("assistant", "Enjoy it, sir", ago=1999)
+
+        async def ask(text):
+            return json.dumps({"facts": [
+                {"text": "Marcus lives in Exampletown"},
+                {"text": "Marcus works nights at the example bakery"},
+                {"text": "Marcus drinks his coffee black"},
+            ], "again": [walks, walks, 424242, "x"]})
+        with mock.patch.object(learn.quick_facts, "ask", ask):
+            done = run(learn.fact_pass())
+        self.assertEqual(sorted(d[0] for d in done), ["heard", "heard"])
+        self.assertEqual((db.get_fact(walks)["stage"], db.get_fact(walks)["sources"]), ("learned", [said]))
+        self.assertEqual(db.get_fact(wrong)["stage"], "let_go")
+        self.assertEqual(db.get_fact(old)["stage"], "let_go")
+        self.assertEqual((db.get_fact(stale)["stage"], db.get_fact(stale)["heard"]), ("learned", 2))
 
     def test_garbage_answer_still_moves_on_but_a_failure_does_not(self):
         start = self.message("assistant", "earlier", ago=5000)
@@ -484,7 +517,7 @@ class TestFactPass(Facts):
         for raw in ("", "nothing", "{oops", '{"facts": "x"}', '[]'):
             self.assertEqual(learn.parse_facts(raw), [])
         self.assertEqual(learn.parse_facts('{"facts": ["Marcus runs on Sundays", 4, {"text": 5}]}'),
-                         [{"text": "Marcus runs on Sundays", "tags": [], "replaces": None}])
+                         [{"text": "Marcus runs on Sundays", "tags": [], "replaces": None, "from": None}])
 
 
 class TestFactsBlock(Facts):
