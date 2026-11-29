@@ -46,7 +46,7 @@ DAY_START = STATE_DIR / "day_start"
 LAST_ACTIVE = STATE_DIR / "last_active"
 WOKE = STATE_DIR / "woke"
 
-RECEIPT_TABS = ("overview", "body", "moves", "timeline")
+RECEIPT_TABS = ("overview", "body", "moves", "timeline", "week")
 SPICES = ("mild", "spicy")
 LEVELS = {"easy": (5, 12), "normal": (10, 20), "hard": (15, 30)}
 DEFAULTS = {
@@ -1278,9 +1278,29 @@ def challenge_quiet(cfg, now, entries=None, mark=False):
     log = read_log() if entries is None else entries
     dp = schedule.day_plan(cfg, log, now, day_of)
     if dp["rest"]:
-        return True
+        # A rest day with stretches on still sends calm stretch cards; rest_card picks them.
+        return not stretching_on(cfg)
     c = challenge(cfg, log, now)
     return bool(c["trained"]) or (now > day_end_ts(day_of(now)) and c["left"] <= 0)
+
+
+def week_plan(cfg, entries, now=None):
+    """This week, Monday to Sunday: each day's planned focus, and what got done on the days so far."""
+    now = time.time() if now is None else now
+    day = day_of(now)
+    monday = day - dt.timedelta(days=day.weekday())
+    split = schedule.normalize_split(cfg.get("split"))
+    dp = schedule.day_plan(cfg, entries, now, day_of)
+    days = []
+    for i, d in enumerate(schedule.WEEKDAYS):
+        date = monday + dt.timedelta(days=i)
+        sets = done_on(date, entries) if date <= day else []
+        days.append({"day": d, "name": schedule.WEEKDAY_NAMES[d], "date": date.isoformat(), "focus": split[d],
+                     "label": schedule.DAY_LABELS.get(split[d], split[d].capitalize()),
+                     "today": date == day, "past": date < day, "sets": len(sets),
+                     "done": catalog.day_lines(sets) if sets else []})
+    return {"today": {"label": dp["label"], "reason": dp["reason"], "rest": dp["rest"], "focus": dp["focus"]},
+            "stretching": stretching_on(cfg), "days": days}
 
 
 def parse_answer(text):
@@ -1664,6 +1684,7 @@ def status_json():
            "next_due": due if running else 0, "waiting": WAITING.read_text().strip() if WAITING.exists() else "",
            "mode": cfg["mode"], "spice": cfg["spice"], "today": done_on(today(), entries),
            "streak": day_streak(entries), "skips": skip_streak(entries), "challenge": None,
+           "plan": week_plan(cfg, entries, now),
            "hurts": {p: {"keep": round(h["keep"], 2), "streak": h["streak"], "yesterday": h["yesterday"], "spots": h["spots"]}
                      for p, h in hurting(entries, now).items()}}
     last = last_set(entries)
@@ -2192,6 +2213,7 @@ def receipts(env=None, days=14, stop=None, tab="overview"):
     cfg = load_config()
     extra = challenge_args(challenge(cfg, entries)) if challenge_on(cfg) else []
     return overlay(["--graph", "--page", str(RECEIPT_TABS.index(tab) + 1), "--streak", str(day_streak(entries)), *extra,
+                    "--week", json.dumps(week_plan(cfg, entries)),
                     *record_args(entries, max(7, min(60, days)))], env, stop=stop)
 
 
@@ -2363,6 +2385,7 @@ def main():
     p.add_argument("--challenge", default="")
     p.add_argument("--challenge-intro", action="store_true")
     p.add_argument("--stats", default="")
+    p.add_argument("--week", default="", help="with --graph: this week's plan as json")
     p.add_argument("--set-no", type=int, default=1)  # a session's set: SET 2 OF 3 on the card
     p.add_argument("--set-of", type=int, default=1)
     p.add_argument("--rest-for", type=float, default=0)  # the rest between two sets, counted down

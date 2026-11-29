@@ -15,6 +15,7 @@ KEYWORDS = ["push-ups", "pushups", "challenge", "workout", "exercise", "bulgaria
 # What a plain search for an overview of the training says: these open the receipts.
 OVERVIEW = ["overview", "status", "stats", "statistics", "receipts", "progress", "history", "training", "workout",
             "timeline", "muscles", "muscle groups", "body", "push-ups", "fitness"]
+PLAN = ["plan", "week", "weekly", "schedule", "split", "today", "rest", "workout", "training"]
 TIMELINE = ["timeline", "muscles", "muscle groups", "body", "overview", "pull", "core", "legs"]
 # What a typed name after the number means, matched with spaces and hyphens taken out, so 'pull ups'
 # and 'pike push-ups' work. The one letter shorthands are the launcher's own. Anything else is no set.
@@ -115,7 +116,7 @@ def log_row(text, prefixed=True):
 def rows(text, prefixed=True):
     now = time.time()
     typed = log_row(text, prefixed)
-    if not prefixed and not typed and not matches({"title": "", "keywords": KEYWORDS + OVERVIEW + TIMELINE}, text):
+    if not prefixed and not typed and not matches({"title": "", "keywords": KEYWORDS + OVERVIEW + TIMELINE + PLAN}, text):
         return []  # a plain search about something else: no need to ask pushup anything
     s = status()
     if s is None:
@@ -144,6 +145,22 @@ def rows(text, prefixed=True):
             "icon": "flag",
             "keywords": KEYWORDS,
             "run": [PUSHUP, "challenge", "start"],
+        })
+    plan = s.get("plan") or {}
+    if plan.get("days"):
+        today = plan["today"]
+        # The next six days, wrapping into next week: the split repeats.
+        at = next((i for i, d in enumerate(plan["days"]) if d["today"]), 0)
+        ahead = (plan["days"][at + 1:] + plan["days"][:at])[:6]
+        week = ", ".join(f"{d['day'].capitalize()} {d['label'].removesuffix(' day').lower()}" for d in ahead)
+        out.append({
+            "id": "plan",
+            "title": f"Today: {today['label'].lower()}" + (", stretches only" if today["rest"] and plan.get("stretching")
+                                                         else ", no cards" if today["rest"] else ""),
+            "subtitle": week,
+            "icon": "event_note",
+            "keywords": PLAN,
+            "run": [PUSHUP, "graph", "--tab", "week"],
         })
     goal = (c or {}).get("next") or []
     out.append({
