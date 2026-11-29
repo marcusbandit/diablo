@@ -15,7 +15,7 @@ KEYWORDS = ["push-ups", "pushups", "challenge", "workout", "exercise", "bulgaria
 # What a plain search for an overview of the training says: these open the receipts.
 OVERVIEW = ["overview", "status", "stats", "statistics", "receipts", "progress", "history", "training", "workout",
             "timeline", "muscles", "muscle groups", "body", "push-ups", "fitness"]
-PLAN = ["plan", "week", "weekly", "schedule", "split", "today", "rest", "workout", "training"]
+PLAN = ["plan", "week", "weekly", "schedule", "split", "workout", "training"]
 TIMELINE = ["timeline", "muscles", "muscle groups", "body", "overview", "pull", "core", "legs"]
 # What a typed name after the number means, matched with spaces and hyphens taken out, so 'pull ups'
 # and 'pike push-ups' work. The one letter shorthands are the launcher's own. Anything else is no set.
@@ -155,8 +155,7 @@ def rows(text, prefixed=True):
         week = ", ".join(f"{d['day'].capitalize()} {d['label'].removesuffix(' day').lower()}" for d in ahead)
         out.append({
             "id": "plan",
-            "title": f"Today: {today['label'].lower()}" + (", stretches only" if today["rest"] and plan.get("stretching")
-                                                         else ", no cards" if today["rest"] else ""),
+            "title": today["label"] + {"stretches": ", stretches only", "none": ", no cards"}.get(today.get("cards"), ""),
             "subtitle": week,
             "icon": "event_note",
             "keywords": PLAN,

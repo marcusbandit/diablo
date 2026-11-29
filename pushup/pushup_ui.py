@@ -2954,18 +2954,16 @@ class Card:
             focus = d["label"].removesuffix(" day")
             cell = vbox(8, eyebrow, label(focus, "day-focus", xalign=0))
             if d["past"] or d["today"]:
-                lines = d["done"] or (["Rested"] if d["focus"] == "rest" else ["Nothing logged"])
+                lines = d["done"] or (["Rested"] if d.get("rest") else ["Nothing logged"])
                 for line in lines:
                     cell.append(label(line, "day-done" if d["done"] else "day-none", xalign=0, wrap=True, width=14))
             cell.set_valign(Gtk.Align.FILL)
             cell.add_css_class("day-cell")
             if d["today"]:
                 cell.add_css_class("today")
-            if d["focus"] == "rest":
+            if d.get("rest"):
                 cell.add_css_class("rest")
             grid.attach(cell, i, 0, 1, 1)
-        if not w.get("days"):
-            grid.attach(label("No plan yet. pushup schedule sets one.", "meta", xalign=0), 0, 0, 1, 1)
         panel = vbox(14, head, grid)
         panel.add_css_class("panel")
         return panel
