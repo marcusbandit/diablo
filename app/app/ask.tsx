@@ -12,6 +12,7 @@ import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
+import { ApprovalFields } from "../src/ui/Ask";
 import { useEngine } from "../src/useEngine";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -49,10 +50,39 @@ function Option({ o, index, on, multi, disabled, onPress }: { o: Choice; index: 
   );
 }
 
+/** Always, under the options: the hub's yes, kept for good, with the line that says what it covers. */
+function AlwaysRow({ scope, disabled, onPress }: { scope: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={scope ? `${S.ask.always}. ${scope}` : S.ask.always}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        gap: space(3),
+        borderRadius: radius.field,
+        borderWidth: 2,
+        borderColor: color.line,
+        paddingHorizontal: space(3),
+        paddingVertical: space(3),
+        opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
+      })}
+    >
+      <View style={{ width: 26 }} />
+      <View style={{ flex: 1, minWidth: 0, gap: space(0.5), paddingTop: 2 }}>
+        <Text style={{ color: color.text, fontFamily: font.heavy, ...type.body }}>{S.ask.always}</Text>
+        {scope ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.sub }}>{scope}</Text> : null}
+      </View>
+    </Pressable>
+  );
+}
+
 /**
- * One ask on its own page: the question, its options lettered A, B, C with his pick marked, and
- * his own words where they count. A single pick answers at once; several go with Send. The
- * answer leaves at once and the page steps back; the reply follows in Talk.
+ * One ask on its own page: the question, what an approval does (its fields and the first lines
+ * of what will be sent), its options lettered A, B, C with his pick marked, Always where the hub
+ * offers it, and his own words where they count. A single pick answers at once; several go with
+ * Send. The answer leaves at once and the page steps back; the reply follows in Talk.
  */
 export default function OneAsk() {
   const insets = useSafeAreaInsets();
@@ -85,6 +115,13 @@ export default function OneAsk() {
     setPicked((p) => toggle(p, i, ask.multi));
   };
 
+  const always = () => {
+    if (!ask || busy || ask.always == null) return;
+    setBusy(true);
+    void answer(ask, [], "", true);
+    back();
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
@@ -98,9 +135,15 @@ export default function OneAsk() {
         {ask ? (
           <>
             <Text style={{ color: color.text, fontFamily: font.heavy, ...type.title, letterSpacing: -0.3, marginBottom: space(2) }}>{ask.question}</Text>
+            {ask.approval ? (
+              <View style={{ marginBottom: space(2) }}>
+                <ApprovalFields approval={ask.approval} />
+              </View>
+            ) : null}
             {ask.options.map((o, i) => (
               <Option key={i} o={o} index={i} on={picked.includes(i)} multi={ask.multi} disabled={busy} onPress={() => tap(i)} />
             ))}
+            {ask.always != null ? <AlwaysRow scope={ask.approval?.scope ?? ""} disabled={busy} onPress={always} /> : null}
             {ask.words ? (
               <TextInput
                 value={words}

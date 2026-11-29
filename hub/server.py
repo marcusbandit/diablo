@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, hearing, jev, llm, hue, lockguard, modules, newthread, questions, releases, route, sections, selfrestart, sentences, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
+from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, hearing, jev, llm, hue, lockguard, modules, newthread, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
 from . import settings as app_settings
 from .config import get_config
 
@@ -628,14 +628,15 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             return quick
     if picking is not None:
         try:
-            answering = questions.choose(picking[0], picking[1], picking[2], source)
+            answering = questions.choose(picking[0], picking[1], picking[2], source,
+                                         always=bool(picking[3]) if len(picking) > 3 else False)
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
         found, choices = questions.match_reply(conv, text)
         if found is not None and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             try:
-                answering = questions.choose(found, choices, source=source)
+                answering = questions.choose(found, choices, source=source, always=questions.says_always(found, text))
             except questions.Problem:
                 answering = None
     if question is not None:
@@ -819,6 +820,7 @@ class AnswerIn(BaseModel):
     text: str = ""
     source: str = "fleet"
     client_id: Optional[Union[int, str]] = None
+    always: bool = False
 
 
 class CancelIn(BaseModel):
@@ -868,17 +870,36 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
     source = body.source.strip() or "fleet"
     if found["state"] == "pending" and not await may_answer(found, devices.origin_for(caller, source)):
         raise HTTPException(status_code=423, detail="banditbox is locked: unlock it to answer this, or answer from your phone or Telegram")
+    if body.always and not (found.get("approval") or {}).get("always"):
+        raise HTTPException(status_code=400, detail="this question cannot be answered always")
+    choices = [found["approval"]["approve"]] if body.always and not body.choices else body.choices
     if found.get("action"):
         try:
-            return await delivery.answer_action(found, body.choices, body.text, source, body.client_id)
+            return await delivery.answer_action(found, choices, body.text, source, body.client_id, always=body.always)
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     preview = dict(found, answer={"labels": [o["label"] for i, o in enumerate(found.get("options") or [])
-                                             if i in set(body.choices or [])],
-                                  "text": " ".join(body.text.split())})
+                                             if i in set(choices or [])],
+                                  "text": " ".join(body.text.split()), "always": body.always})
     shown = ChatIn(text=questions.shown_text(preview) or "(answer)", source=source,
                    section=found.get("section") or sections.MAIN_ID, client_id=body.client_id)
-    return await run_chat(shown, caller, picking=(found, body.choices, body.text))
+    return await run_chat(shown, caller, picking=(found, choices, body.text, body.always))
+
+
+@app.get("/v1/approvals/rules")
+def list_rules(revoked: bool = False, _: dict = Depends(require_token)):
+    """His standing approvals: what each one lets the hub approve without asking him."""
+    return {"rules": [standing.public(rule) for rule in standing.listing(revoked)], "now": time.time()}
+
+
+@app.delete("/v1/approvals/rules/{rule_id}")
+def revoke_rule(rule_id: int, _: dict = Depends(require_token)):
+    """Stop a standing approval: the next approval it covered asks him again."""
+    rule = standing.revoke(rule_id)
+    if rule is None:
+        raise HTTPException(status_code=404, detail="no such rule")
+    publish({"kind": "approval_rules"})
+    return {"rule": standing.public(rule)}
 
 
 EXCERPT_IN_NOTE = 300
@@ -1210,7 +1231,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
     found, choices = questions.match_reply(conv, text)
     if found is not None and await may_answer(found, devices.origin_for(caller, "web")):
         try:
-            answered = questions.choose(found, choices, source="web")
+            answered = questions.choose(found, choices, source="web", always=questions.says_always(found, text))
             said, hint = questions.answer_line(answered), answered.get("threads") or None
         except questions.Problem:
             answered = None

@@ -4,6 +4,7 @@ import { answerText, collect, fromQuestion, fromTask, letter, ready, settledLine
 import type { BusyTurn, Task } from "../src/engine/wire";
 import { elapsed, liveLine, receiptFor, stepsLine, stepWords, turnSince, type LiveTurn } from "../src/live";
 import { parse, plain } from "../src/markdown";
+import { S } from "../src/strings";
 import { stack, stackCards, stackLine, taskTime } from "../src/tasks";
 import { question, task } from "./fakehub";
 
@@ -87,6 +88,23 @@ describe("lettered choices", () => {
     expect(settledLine(question("q1", { state: "answered", answer: { choices: [1] } }))).toBe("You said No");
     expect(settledLine(question("q1", { state: "answered", answer: { labels: ["Yes"], text: "now" } }))).toBe("You said Yes. now");
     expect(settledLine(question("q1", { state: "expired" }))).toBe("Expired");
+  });
+
+  test("an approval brings the hub's fields and offers Always on its yes", () => {
+    const approval = { fields: [{ label: "Repo", value: "example/widgets" }], body: "", cut: false, approve: 1, always: true, kind: "merge_pr", target: "example/widgets", scope: "Merge pull requests in example/widgets" };
+    const ask = fromQuestion(question("q1", { approval }));
+    expect(ask.approval?.fields).toEqual([{ label: "Repo", value: "example/widgets" }]);
+    expect(ask.always).toBe(1);
+    expect(fromQuestion(question("q1", { approval: { ...approval, always: false } })).always).toBeNull();
+    expect(fromQuestion(question("q1", { approval: { ...approval, approve: 5 } })).always).toBeNull();
+    expect(fromQuestion(question("q1", { approval, multi: true })).always).toBeNull();
+    expect(fromQuestion(question("q1")).always).toBeNull();
+  });
+
+  test("a settled approval says Always, or the hub's line when a standing yes answered it", () => {
+    expect(settledLine(question("q1", { state: "answered", answer: { labels: ["Yes"], always: true } }))).toBe(`You said ${S.ask.withAlways("Yes")}`);
+    const because = "Approved because you said always on 28 Nov 2026.";
+    expect(settledLine(question("q1", { state: "answered", answer: { labels: ["Yes"], source: "always", because } }))).toBe(because);
   });
 });
 

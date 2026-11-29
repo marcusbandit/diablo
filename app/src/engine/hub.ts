@@ -1,4 +1,4 @@
-import type { Block, BusyTurn, ChatReply, Fact, Health, HubEvent, Message, Paired, Question, Section, Task } from "./wire";
+import type { ApprovalRule, Block, BusyTurn, ChatReply, Fact, Health, HubEvent, Message, Paired, Question, Section, Task } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -78,15 +78,25 @@ export class Hub {
     return (await this.call<{ questions?: Question[] }>("GET", `/v1/questions${q}`)).questions ?? [];
   }
 
-  /** Answers a question and waits for the turn it starts, like chat. */
-  async answer(id: string, answer: { choices?: number[]; text?: string }, clientId: string, source: string): Promise<ChatReply> {
+  /** Answers a question and waits for the turn it starts, like chat. `always` is an approval's Always. */
+  async answer(id: string, answer: { choices?: number[]; text?: string; always?: boolean }, clientId: string, source: string): Promise<ChatReply> {
     const out = await this.call<Partial<ChatReply>>(
       "POST",
       `/v1/questions/${enc(id)}/answer`,
-      { choices: answer.choices ?? [], text: answer.text ?? "", source, client_id: clientId },
+      { choices: answer.choices ?? [], text: answer.text ?? "", source, client_id: clientId, ...(answer.always ? { always: true } : {}) },
       { timeoutMs: LONG },
     );
     return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? "", objects: out.objects ?? [], answered: out.answered };
+  }
+
+  /** His standing approvals, newest first. */
+  async rules(): Promise<ApprovalRule[]> {
+    return (await this.call<{ rules?: ApprovalRule[] }>("GET", "/v1/approvals/rules")).rules ?? [];
+  }
+
+  /** Stops a standing approval; the next approval it covered asks him again. */
+  async revokeRule(id: number): Promise<void> {
+    await this.call("DELETE", `/v1/approvals/rules/${id}`);
   }
 
   async tasks(): Promise<Task[]> {

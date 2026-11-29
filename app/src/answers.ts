@@ -30,8 +30,11 @@ export function useAnswers(): Held {
   return useSyncExternalStore(subscribe, () => held, () => held);
 }
 
-/** Answers an ask with picks and his own words. Null when the hub took it, else why not. */
-export async function answer(ask: Ask, picked: number[], words: string): Promise<string | null> {
+/**
+ * Answers an ask with picks and his own words, or with Always on an approval that offers it (the
+ * hub's yes, and a standing rule there). Null when the hub took it, else why not.
+ */
+export async function answer(ask: Ask, picked: number[], words: string, always = false): Promise<string | null> {
   const failed = new Map(held.failed);
   failed.delete(ask.key);
   if (ask.from === "task") {
@@ -42,7 +45,7 @@ export async function answer(ask: Ask, picked: number[], words: string): Promise
   change({ failed });
   if (!ask.q) return S.ask.gone;
   const text = ask.words ? words.trim() : "";
-  const error = await engine.answer(ask.q, { choices: picked, ...(text ? { text } : {}) });
+  const error = await engine.answer(ask.q, always && ask.always != null ? { choices: [ask.always], always: true } : { choices: picked, ...(text ? { text } : {}) });
   if (error) change({ failed: new Map([...held.failed, [ask.key, error]]) });
   return error;
 }

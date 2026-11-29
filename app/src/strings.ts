@@ -55,6 +55,10 @@ export const S = {
     superseded: "Replaced by a newer question",
     gone: "That one is answered already.",
     failed: "The hub did not take the answer.",
+    /** The answer on an approval that also keeps a standing yes. */
+    always: "Always",
+    /** How a settled approval reads when he said Always with it. */
+    withAlways: (labels: string) => (labels ? `${labels}, always` : "Always"),
     /** The line a task's answer goes to Diablo as, so he can carry it to the thread that asked. */
     forTask: (title: string, answer: string) => `About "${title}": ${answer}`,
   },
@@ -69,6 +73,18 @@ export const S = {
     pr: (n: number | null) => (n ? `Pull request #${n}` : "Pull request"),
     thread: "Open the thread",
     putAway: "Put away",
+  },
+
+  /** The standing approvals: what he said Always to, each with Revoke. */
+  rules: {
+    title: "Said always",
+    label: "Standing approvals",
+    open: "Standing approvals",
+    since: (day: string) => `Since ${day}`,
+    used: (n: number) => (n === 1 ? "Used once" : `Used ${n} times`),
+    revoke: "Revoke",
+    none: "Nothing stands, sir. I ask every time.",
+    offline: "Can't reach the hub to show these.",
   },
 
   rooms: { workout: "Workout", groceries: "Groceries" },

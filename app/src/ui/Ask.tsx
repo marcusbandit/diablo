@@ -4,6 +4,7 @@ import { Pressable, Text, View } from "react-native";
 
 import { answer, useAnswers } from "../answers";
 import { type Ask, simple } from "../asks";
+import type { Approval } from "../engine/wire";
 import { S } from "../strings";
 import { color, font, radius, space, type } from "../tokens";
 
@@ -34,9 +35,48 @@ export function Chip({ label, strong, onPress, disabled }: { label: string; stro
 }
 
 /**
- * One thing that waits on him, as a row: what kind of ask it is, the question, and its options
- * as buttons. A simple one is answered with a tap right here; anything else opens on its own
- * page with the tapped option picked. Inline in Talk it hangs off a line in the attention colour.
+ * What a yes on an approval does, as the hub sends it: each field as a label and its value
+ * between hairlines, then the first lines of what will be sent. `brief` keeps it to the fields,
+ * one line each, for a row in the den. Ported from nod's ApprovalFields (app/NOTICE).
+ */
+export function ApprovalFields({ approval, brief = false }: { approval: Approval; brief?: boolean }) {
+  const fields = approval.fields ?? [];
+  if (!fields.length && (brief || !approval.body)) return null;
+  return (
+    <View>
+      {fields.map((f, i) => (
+        <View
+          key={`${f.label}:${i}`}
+          style={{
+            flexDirection: "row",
+            gap: space(3),
+            paddingVertical: brief ? space(0.5) : space(2),
+            borderTopWidth: brief || i === 0 ? 0 : 1,
+            borderTopColor: color.line,
+          }}
+        >
+          <Text numberOfLines={1} style={{ width: brief ? 64 : 84, color: color.dim, fontFamily: font.medium, ...type.sub }}>
+            {f.label}
+          </Text>
+          <Text numberOfLines={brief ? 1 : undefined} style={{ flex: 1, minWidth: 0, color: brief ? color.sub : color.text, fontFamily: font.regular, ...(brief ? type.sub : type.body) }}>
+            {f.value}
+          </Text>
+        </View>
+      ))}
+      {!brief && approval.body ? (
+        <Text style={{ borderTopWidth: fields.length ? 1 : 0, borderTopColor: color.line, paddingTop: fields.length ? space(3) : 0, color: color.sub, fontFamily: font.regular, fontSize: 15, lineHeight: 22 }}>
+          {approval.body}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * One thing that waits on him, as a row: what kind of ask it is, the question, what an approval
+ * does, and its options as buttons, with Always where the hub offers it. A simple one is answered
+ * with a tap right here; anything else opens on its own page with the tapped option picked.
+ * Inline in Talk it hangs off a line in the attention colour.
  */
 export const AskRow = memo(function AskRow({ ask, inline = false, showKind = true }: { ask: Ask; inline?: boolean; showKind?: boolean }) {
   const { failed } = useAnswers();
@@ -50,6 +90,11 @@ export const AskRow = memo(function AskRow({ ask, inline = false, showKind = tru
     void answer(ask, [i], "").finally(() => setBusy(false));
   };
 
+  const always = () => {
+    setBusy(true);
+    void answer(ask, [], "", true).finally(() => setBusy(false));
+  };
+
   return (
     <View style={[{ gap: space(1.5) }, inline ? { borderLeftWidth: 3, borderLeftColor: color.attention, paddingLeft: space(3) } : null]}>
       {showKind ? (
@@ -60,11 +105,17 @@ export const AskRow = memo(function AskRow({ ask, inline = false, showKind = tru
       <Pressable onPress={() => openAsk(ask)} accessibilityRole="button" style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
         <Text style={{ color: color.text, fontFamily: font.medium, fontSize: 16, lineHeight: 21 }}>{ask.question}</Text>
       </Pressable>
+      {ask.approval ? (
+        <Pressable onPress={() => openAsk(ask)} accessibilityRole="button" style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
+          <ApprovalFields approval={ask.approval} brief />
+        </Pressable>
+      ) : null}
       {ask.options.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2), marginTop: space(1) }}>
           {ask.options.map((o, i) => (
             <Chip key={i} label={o.label} strong={o.recommended} disabled={busy} onPress={() => tap(i)} />
           ))}
+          {ask.always != null ? <Chip label={S.ask.always} disabled={busy} onPress={always} /> : null}
         </View>
       ) : null}
       {error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{error}</Text> : null}

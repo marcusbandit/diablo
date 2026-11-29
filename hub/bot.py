@@ -158,7 +158,7 @@ def take_answer(message, text):
             return questions.choose(found, [], text, "telegram")
         found, choices = questions.match_reply(brains.MAIN, text)
         if found is not None:
-            return questions.choose(found, choices, source="telegram")
+            return questions.choose(found, choices, source="telegram", always=questions.says_always(found, text))
     except questions.Problem:
         return None
     return None
@@ -217,16 +217,23 @@ def question_card(question):
     state = question.get("state")
     answer = question.get("answer") or {}
     if state == "answered":
-        chosen = ", ".join(answer.get("labels") or [])
+        chosen = questions.shown_text({"answer": dict(answer, text="")})
         if chosen:
             lines.append(f"You chose: <b>{escape(chosen)}</b>")
         if answer.get("text"):
             lines.append(f"You said: {escape(answer['text'])}")
+        if answer.get("because"):
+            lines.append(escape(answer["because"]))
         return "\n".join(lines)
     if state in ("expired", "cancelled", "superseded"):
         lines.append({"expired": "No answer in time, so this lapsed.", "cancelled": "Withdrawn.",
                       "superseded": "Replaced by a newer question."}[state])
         return "\n".join(lines)
+    approval = question.get("approval") or {}
+    for field in approval.get("fields") or []:
+        lines.insert(-1, f"<b>{escape(field['label'])}</b>: {escape(field['value'])}")
+    if approval.get("body"):
+        lines.insert(-1, f"<blockquote>{escape(approval['body'])}</blockquote>")
     recommended = question.get("recommended")
     for index, option in enumerate(question.get("options") or []):
         mark = " (recommended)" if index == recommended else ""
@@ -256,6 +263,8 @@ def question_keyboard(question):
         rows.append([InlineKeyboardButton(label[:64], callback_data=f"q:{question['id']}:{index}")])
     if question.get("multi"):
         rows.append([InlineKeyboardButton("Done", callback_data=f"q:{question['id']}:done")])
+    elif (question.get("approval") or {}).get("always"):
+        rows.append([InlineKeyboardButton(questions.WORDS["always"], callback_data=f"q:{question['id']}:always")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -288,12 +297,12 @@ async def push_questions(conv=None):
 
 
 def parse_tap(data):
-    """(question id, option index or "done") from a question button's callback data, else None."""
+    """(question id, option index, "done" or "always") from a question button's callback data, else None."""
     parts = str(data or "").split(":")
     if len(parts) != 3 or parts[0] != "q" or not parts[1]:
         return None
-    if parts[2] == "done":
-        return parts[1], "done"
+    if parts[2] in ("done", "always"):
+        return parts[1], parts[2]
     if parts[2].isdigit():
         return parts[1], int(parts[2])
     return None
@@ -341,7 +350,7 @@ async def _on_question_tap(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if question["conv"] != brains.MAIN:
         await query.answer("Answer this one in the app that asked it.")
         return
-    if question.get("multi") and tap[1] != "done":
+    if question.get("multi") and tap[1] not in ("done", "always"):
         picked = list(question.get("picked") or [])
         if tap[1] in picked:
             picked.remove(tap[1])
@@ -351,9 +360,10 @@ async def _on_question_tap(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer()
         await refresh_card(question)
         return
-    choices = list(question.get("picked") or []) if tap[1] == "done" else [tap[1]]
+    always = tap[1] == "always"
+    choices = [] if always else list(question.get("picked") or []) if tap[1] == "done" else [tap[1]]
     try:
-        answered = questions.choose(question, choices, source="telegram")
+        answered = questions.choose(question, choices, source="telegram", always=always)
     except questions.Problem as problem:
         await query.answer(problem.detail[:180])
         return
