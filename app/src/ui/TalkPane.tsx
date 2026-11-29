@@ -68,12 +68,18 @@ const Line = memo(function Line({ l, receipt }: { l: Shown; receipt: boolean }) 
  * and the input at the bottom riding on the keyboard. On a phone it is the Talk page under a
  * band; unfolded it is the right half, beside whatever is open on the left.
  */
-export function TalkPane({ band, onBack, section = MAIN }: { band: boolean; onBack?: () => void; section?: string }) {
+export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }: { band: boolean; onBack?: () => void; section?: string; placeholder?: string }) {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
   const [draft, setDraft] = useState("");
   const [limit, setLimit] = useState(PAGE);
+  // A new section is a new conversation: start again from its newest lines, at the end.
+  const [shownFor, setShownFor] = useState(section);
+  if (shownFor !== section) {
+    setShownFor(section);
+    setLimit(PAGE);
+  }
   const loading = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
@@ -147,9 +153,9 @@ export function TalkPane({ band, onBack, section = MAIN }: { band: boolean; onBa
           onSubmitEditing={send}
           submitBehavior="submit"
           returnKeyType="send"
-          placeholder={S.talk}
+          placeholder={placeholder}
           placeholderTextColor={color.dim}
-          accessibilityLabel={S.talk}
+          accessibilityLabel={placeholder}
           multiline={false}
           style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
         />

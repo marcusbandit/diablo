@@ -50,6 +50,8 @@ export type EngineState = {
   conversations: Record<string, Shown[]>;
   /** Questions that wait for him and can be answered here, newest first. */
   questions: Question[];
+  /** Keys of the asks he answered with a line in Talk; they stay out of Needs you. */
+  answered: string[];
   tasks: Task[];
   /** Every turn the hub runs right now, whatever started it. */
   busy: BusyTurn[];
@@ -130,6 +132,7 @@ export class Engine {
     sections: [],
     conversations: {},
     questions: [],
+    answered: [],
     tasks: [],
     busy: [],
     turns: {},
@@ -166,6 +169,7 @@ export class Engine {
     this.markOpen();
     this.set({
       ready: true,
+      answered: store.answered.map((a) => a.key),
       device: token ? store.device : null,
       sections: store.sections,
       questions: store.questions.filter(answerable),
@@ -211,12 +215,20 @@ export class Engine {
 
   // ---- talking --------------------------------------------------------------------------
 
-  /** Queues a line and sends it once a hub takes it. */
-  async send(text: string, section = MAIN): Promise<void> {
+  /**
+   * Queues a line and sends it once a hub takes it. A line that answers an ask names it with
+   * `answers`, so the ask stays answered across a restart until that line is thrown away.
+   */
+  async send(text: string, section = MAIN, answers?: string): Promise<void> {
     const line = text.trim();
     if (!line) return;
     await this.opened;
-    await this.store.enqueue(section, line, newClientId(this.o.source));
+    const clientId = newClientId(this.o.source);
+    if (answers) {
+      this.store.addAnswered(answers, clientId);
+      this.set({ answered: this.store.answered.map((a) => a.key) });
+    }
+    await this.store.enqueue(section, line, clientId);
     this.show(section);
     void this.flushOutbox();
   }
@@ -235,6 +247,9 @@ export class Engine {
     const line = this.store.outbox.find((l) => l.clientId === clientId);
     if (!line) return;
     await this.store.drop(clientId);
+    this.store.dropAnswered(clientId);
+    this.set({ answered: this.store.answered.map((a) => a.key) });
+    this.saveSoon();
     this.show(line.section);
   }
 
@@ -280,12 +295,12 @@ export class Engine {
     return (await this.hub?.panel(section).catch(() => null)) ?? null;
   }
 
-  /** Questions that no longer wait, newest first: answered, expired or withdrawn. Null offline. */
+  /** Questions that no longer wait, newest first: answered, expired, withdrawn or replaced. Null offline. */
   async settled(): Promise<Question[] | null> {
     const hub = this.hub;
     if (!hub) return null;
     try {
-      return (await hub.questions(["answered", "expired", "cancelled"])).filter((q) => !String(q.conv ?? "").startsWith("web-"));
+      return (await hub.questions(["answered", "expired", "cancelled", "superseded"])).filter((q) => !String(q.conv ?? "").startsWith("web-"));
     } catch {
       return null;
     }

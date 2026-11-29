@@ -203,3 +203,24 @@ describe("markdown", () => {
     expect(plain("**Done**, sir.\n\n- the lamp")).toBe("Done, sir.\nthe lamp");
   });
 });
+
+describe("markdown edges", () => {
+  test("a fence inside a quote closes, and its lines lose the quote marker", () => {
+    const md = parse("> ```\n> code\n> ```\n\nMore text");
+    expect(md).toEqual([
+      { type: "code", lang: "", text: "code" },
+      { type: "p", spans: [{ text: "More text" }], quote: false },
+    ]);
+  });
+
+  test("a line that opens and closes its own fence is inline code", () => {
+    const md = parse("```ls -la```\n\nThen this.");
+    expect(md.map((b) => b.type)).toEqual(["p", "p"]);
+    expect((md[0] as { spans: { text: string; code?: boolean }[] }).spans).toEqual([{ text: "ls -la", code: true }]);
+  });
+
+  test("a rule under a line with a bar is a rule, not a table", () => {
+    expect(parse("Tonight | after review\n\n---").map((b) => b.type)).toEqual(["p", "hr"]);
+    expect(parse("Tonight | after review\n---").some((b) => b.type === "table")).toBe(false);
+  });
+});

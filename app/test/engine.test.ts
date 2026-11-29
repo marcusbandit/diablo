@@ -387,3 +387,24 @@ describe("busy", () => {
   });
 });
 
+describe("asks answered through Talk", () => {
+  test("stay answered across a restart, and wait again once their line is thrown away", async () => {
+    const hub = fakeHub();
+    hub.down = true;
+    const disk = memoryDisk();
+    const first = engine([hub.base], { disk });
+    await first.start();
+    await until(() => first.state.link === "offline");
+    await first.send('About "Fix the example": Merge', MAIN, "t:task-1:r1");
+    expect(first.state.answered).toEqual(["t:task-1:r1"]);
+    await first.stop();
+
+    const again = engine([hub.base], { disk });
+    await again.start();
+    expect(again.state.answered).toEqual(["t:task-1:r1"]);
+    const line = again.state.conversations[MAIN].find((l) => l.state === "queued")!;
+    await again.discard(line.clientId!);
+    expect(again.state.answered).toEqual([]);
+  });
+});
+

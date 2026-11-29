@@ -123,7 +123,7 @@ export default function Den() {
         label={liveLine(s.busy, s.turns, now) ?? S.state[state]}
         height={split ? 170 : 150}
         inset={insets.top}
-        onHeadline={asks.length ? () => router.push("/needs") : undefined}
+        onHeadline={() => router.push("/needs")}
       />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingTop: space(4), gap: space(4), flexGrow: 1 }} keyboardShouldPersistTaps="handled">
         {s.pairing.confirm ? (

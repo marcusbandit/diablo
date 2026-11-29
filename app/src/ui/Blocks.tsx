@@ -178,19 +178,26 @@ function Stats({ b }: { b: B }) {
   );
 }
 
+/** Buttons from a reply. What a tap did, or why it did nothing, shows under them. */
 function Actions({ b }: { b: B }) {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
+  const tap = async (it: B) => {
+    if (it.act && typeof it.act === "object") {
+      setBusy(true);
+      const out = await engine.act(it.act as Record<string, unknown>);
+      setBusy(false);
+      setSaid("error" in out ? { text: out.error, failed: true } : out.message ? { text: out.message, failed: false } : null);
+    } else if (it.say && it.send !== false) void engine.send(str(it.say));
+  };
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
-      {arr(b.items).map((it, i) => (
-        <Chip
-          key={i}
-          label={str(it.label)}
-          onPress={() => {
-            if (it.act && typeof it.act === "object") void engine.act(it.act as Record<string, unknown>);
-            else if (it.say && it.send !== false) void engine.send(str(it.say));
-          }}
-        />
-      ))}
+    <View style={{ gap: space(1.5) }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
+        {arr(b.items).map((it, i) => (
+          <Chip key={i} label={str(it.label)} disabled={busy} onPress={() => void tap(it)} />
+        ))}
+      </View>
+      {said ? <Text style={{ ...quiet, color: said.failed ? color.attention : color.sub }}>{said.text}</Text> : null}
     </View>
   );
 }

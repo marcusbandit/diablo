@@ -126,7 +126,7 @@ export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLa
   }
 
   const headline = (
-    <Animated.Text style={[{ fontFamily: font.heavy, ...type.head, letterSpacing: -0.6, maxWidth: "80%" }, inkText]}>{mood.headline}</Animated.Text>
+    <Animated.Text style={[{ fontFamily: font.heavy, ...type.head, letterSpacing: -0.6 }, inkText]}>{mood.headline}</Animated.Text>
   );
 
   return (
@@ -156,11 +156,11 @@ export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLa
         </Animated.Text>
       )}
       {onHeadline ? (
-        <Pressable onPress={onHeadline} accessibilityRole="button" accessibilityLabel={headlineLabel ?? mood.headline} style={{ marginTop: "auto", alignSelf: "flex-start" }}>
+        <Pressable onPress={onHeadline} accessibilityRole="button" accessibilityLabel={headlineLabel ?? mood.headline} style={{ marginTop: "auto", maxWidth: "80%" }}>
           {headline}
         </Pressable>
       ) : (
-        <View style={{ marginTop: "auto" }}>{headline}</View>
+        <View style={{ marginTop: "auto", maxWidth: "80%" }}>{headline}</View>
       )}
       <WorkLine color={mood.line} width={size.w} reduce={reduce} />
     </View>

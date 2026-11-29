@@ -19,6 +19,7 @@ export const S = {
   receipt: "Got it, after this step.",
 
   talk: "Talk to Diablo",
+  talkAbout: (room: string) => `Talk about ${room}`,
   den: "Den",
   backToDen: "Back to the den",
   back: "Back",

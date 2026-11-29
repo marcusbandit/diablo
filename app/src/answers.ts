@@ -8,12 +8,12 @@ import { engine, useEngine } from "./useEngine";
 /**
  * Answers on their way, across screens: an ask leaves the list the moment he answers, and if the
  * hub refuses, it comes back with the reason under it, wherever it shows next. A task's answer
- * goes to Diablo as a line in Talk; the card keeps waiting until its thread takes it, so the ask
- * he already answered stays out of the list until the card asks something else.
+ * goes to Diablo as a line in Talk; the card keeps waiting until its thread takes it, so the
+ * engine remembers the ask as answered until the card asks something else.
  */
-type Held = { failed: ReadonlyMap<string, string>; sent: ReadonlySet<string> };
+type Held = { failed: ReadonlyMap<string, string> };
 
-let held: Held = { failed: new Map(), sent: new Set() };
+let held: Held = { failed: new Map() };
 const listeners = new Set<() => void>();
 
 function change(next: Partial<Held>) {
@@ -35,8 +35,8 @@ export async function answer(ask: Ask, picked: number[], words: string): Promise
   const failed = new Map(held.failed);
   failed.delete(ask.key);
   if (ask.from === "task") {
-    change({ failed, sent: new Set([...held.sent, ask.key]) });
-    await engine.send(taskLine(ask, picked, words), ask.section);
+    change({ failed });
+    await engine.send(taskLine(ask, picked, words), ask.section, ask.key);
     return null;
   }
   change({ failed });
@@ -49,11 +49,12 @@ export async function answer(ask: Ask, picked: number[], words: string): Promise
 
 const pickQuestions = (s: EngineState) => s.questions;
 const pickTasks = (s: EngineState) => s.tasks;
+const pickAnswered = (s: EngineState) => s.answered;
 
 /** Everything that waits on him right now, newest first. */
 export function useAsks(): Ask[] {
   const questions = useEngine(pickQuestions);
   const tasks = useEngine(pickTasks);
-  const { sent } = useAnswers();
-  return useMemo(() => collect(questions, tasks, sent), [questions, tasks, sent]);
+  const answered = useEngine(pickAnswered);
+  return useMemo(() => collect(questions, tasks, new Set(answered)), [questions, tasks, answered]);
 }

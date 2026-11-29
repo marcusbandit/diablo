@@ -133,7 +133,7 @@ export default function Workout() {
   const { width: windowWidth } = useWindowDimensions();
   const [width, setWidth] = useState(windowWidth);
   const wide = width >= WIDE;
-  // Split, Talk is the right half: the room leaves its own input to it.
+  // Split, Talk is the right half and talks in this room: the room leaves its own input to it.
   const split = useSplit();
   const s = useEngine((x) => x);
   const now = doing(s, false);

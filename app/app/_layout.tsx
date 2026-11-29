@@ -10,12 +10,20 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { MAIN } from "../src/engine/engine";
 import { SplitContext, WIDE } from "../src/layout";
+import { S } from "../src/strings";
 import { color, font, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
 import { useEngineLifecycle } from "../src/useEngine";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+/** The rooms, by route: split, Talk on the right talks in the room open on the left. */
+const ROOMS: Record<string, { section: string; name: string }> = {
+  "/workout": { section: "workout", name: S.rooms.workout },
+  "/groceries": { section: "groceries", name: S.rooms.groceries },
+};
 
 /**
  * Narrow, one page at a time. Wide (unfolded, a book fold, a browser) the screen splits in two
@@ -28,6 +36,7 @@ function Shell() {
   const [width, setWidth] = useState(windowWidth);
   const split = width >= WIDE;
   const path = usePathname();
+  const room = ROOMS[path];
   return (
     <SplitContext.Provider value={split}>
       <View style={{ flex: 1, flexDirection: "row", backgroundColor: color.bg }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
@@ -36,7 +45,11 @@ function Shell() {
         </View>
         {split ? (
           <Animated.View entering={FadeIn.duration(motion.glide)} style={{ flex: 1, minWidth: 0, borderLeftWidth: 1, borderLeftColor: color.line }}>
-            <TalkPane band={path !== "/" && path !== "/talk"} />
+            <TalkPane
+              band={path !== "/" && path !== "/talk"}
+              section={room?.section ?? MAIN}
+              placeholder={room ? S.talkAbout(room.name) : S.talk}
+            />
           </Animated.View>
         ) : null}
       </View>

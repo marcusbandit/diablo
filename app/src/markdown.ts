@@ -14,7 +14,8 @@ export type Md =
   | { type: "table"; head: Span[][]; rows: Span[][][] }
   | { type: "hr" };
 
-const FENCE = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)/;
+/** An opening fence: the marker and an info string, with no closing marker on the same line. */
+const FENCE = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
@@ -50,8 +51,10 @@ export function parse(source: string): Md[] {
     const fence = FENCE.exec(line);
     if (fence) {
       flush();
+      // Inside a quote the fence's lines carry the quote marker too: strip it before reading them.
+      const unquote = (raw: string) => (quote ? raw.replace(/^\s{0,3}>\s?/, "") : raw);
       const body: string[] = [];
-      for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) body.push(lines[i]);
+      for (i++; i < lines.length && !unquote(lines[i]).trim().startsWith(fence[1]); i++) body.push(unquote(lines[i]));
       out.push({ type: "code", lang: fence[2] ?? "", text: body.join("\n") });
       continue;
     }
@@ -71,7 +74,7 @@ export function parse(source: string): Md[] {
       continue;
     }
     const next = lines[i + 1] ?? "";
-    if (line.includes("|") && next.includes("-") && TABLE_SEP.test(next)) {
+    if (line.includes("|") && next.includes("|") && next.includes("-") && TABLE_SEP.test(next)) {
       flush();
       const head = cells(line).map(inline);
       const rows: Span[][][] = [];
@@ -145,12 +148,18 @@ function walk(text: string, style: Style, out: Span[]) {
       continue;
     }
     if (c === "`") {
-      const end = text.indexOf("`", i + 1);
+      let run = 1;
+      while (text[i + run] === "`") run++;
+      const marker = "`".repeat(run);
+      const end = text.indexOf(marker, i + run);
       if (end > i) {
-        emit({ ...style, text: text.slice(i + 1, end), code: true });
-        i = end + 1;
+        emit({ ...style, text: text.slice(i + run, end).replace(/^ (.*) $/, "$1"), code: true });
+        i = end + run;
         continue;
       }
+      buf += marker;
+      i += run;
+      continue;
     }
     const pair = rest.startsWith("**") ? "**" : rest.startsWith("__") ? "__" : rest.startsWith("~~") ? "~~" : null;
     if (pair) {
