@@ -22,6 +22,7 @@ tools and its remote t3 servers pass none of these.
 
 import hashlib
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -31,7 +32,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-STATE = Path.home() / ".local" / "state" / "diablo"
+STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
 LOG = STATE / "locked.log"
 MARK = "--lockguard-hints--"
 PROBE = (

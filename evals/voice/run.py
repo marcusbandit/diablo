@@ -19,6 +19,7 @@ only its web and tool search tools, and no T3 servers, so nothing live is touche
 
 import argparse
 import asyncio
+import contextvars
 import datetime
 import json
 import os
@@ -38,10 +39,11 @@ HOST = "diablo-pi"
 ISOLATION = (
     "--strict-mcp-config",
     "--setting-sources", "project",
-    "--tools", "WebSearch,WebFetch,ToolSearch",
+    "--tools", "WebSearch,WebFetch,ToolSearch,Skill",
     "--no-session-persistence",
 )
 REQUIRED = ("id", "title", "say", "good")
+CURRENT = contextvars.ContextVar("conv", default="")
 KNOWN = set(REQUIRED) | {"history", "fixture", "screen", "maxWords", "expect", "reject", "tools", "notTools"}
 
 
@@ -65,6 +67,9 @@ def validate(scenarios=SCENARIOS):
             problems.append(f"{name}: maxWords must be a positive whole number")
         if scenario.get("screen", "unlocked") not in ("locked", "unlocked"):
             problems.append(f"{name}: screen is locked or unlocked")
+        rule_names = [rule.get("name") for key in ("expect", "reject") for rule in scenario.get(key) or [] if isinstance(rule, dict)]
+        for duplicate in sorted({n for n in rule_names if n and rule_names.count(n) > 1}):
+            problems.append(f"{name}: two rules are named {duplicate}")
         for key in ("expect", "reject"):
             for rule in scenario.get(key) or []:
                 if not isinstance(rule, dict) or not rule.get("name") or not rule.get("pattern"):
@@ -104,8 +109,9 @@ class Hub:
     def __init__(self, workdir):
         self.workdir = Path(workdir)
         self.saved = []
-        self.env = {key: os.environ.get(key) for key in ("DIABLO_HOME", "DIABLO_HUB_DB", "DIABLO_AUTOSHIP")}
+        self.env = {key: os.environ.get(key) for key in ("DIABLO_HOME", "DIABLO_HUB_DB", "DIABLO_AUTOSHIP", "DIABLO_LOCK_STATE")}
         os.environ["DIABLO_HOME"] = str(self.workdir / "home")
+        os.environ["DIABLO_LOCK_STATE"] = str(self.workdir / "lockguard")
         os.environ["DIABLO_HUB_DB"] = str(self.workdir / "hub.db")
         os.environ["DIABLO_AUTOSHIP"] = "0"
         if str(ROOT) not in sys.path:
@@ -146,7 +152,7 @@ class Hub:
                 os.environ[key] = value
 
     def collect(self, turn, name, arguments):
-        self.calls.setdefault(id(turn), []).append(short_name(name))
+        self.calls.setdefault(CURRENT.get(), []).append(short_name(name))
         return self.real_collect(turn, name, arguments)
 
     def mcp_config(self, conv, turn_key="main"):
@@ -180,7 +186,9 @@ class Hub:
                 self.db._conn.commit()
 
     def prepare(self, scenario, conv):
-        """The message the brain gets for this line, built the way brains._ask builds it."""
+        """The message the brain gets for this line, in brains._ask's order: the recap, the lock line,
+        a handoff note. No guests are over and the temp database holds no facts, so the guest line
+        and the remembered facts that _ask may add are empty here too."""
         say = scenario["say"]
         self.history(scenario)
         recap = self.context.recap(skip=say)
@@ -189,9 +197,9 @@ class Hub:
         decision = self.decide(conv, say)
         if decision is None:
             raise RuntimeError("the router is off, so there is no spoken model to test")
-        notes = [guard.line] if guard.line else []
-        if decision.handoff:
-            notes = [self.brains.handoff_note(decision.handoff)] + notes
+        notes = [self.brains.handoff_note(decision.handoff)] if decision.handoff else []
+        if guard.line:
+            notes = [guard.line] + notes
         notes = ([recap] if recap else []) + notes
         self.lockguard.arm(conv, guard)
         folder = self.workdir / conv
@@ -208,11 +216,12 @@ class Hub:
             extra_args = ISOLATION
 
         session = Session(conv)
+        CURRENT.set(conv)
         try:
             turn = await brains.run_claude(conv, message, None, None, decision, session=session)
         finally:
             await session.close()
-        return turn, self.calls.pop(id(turn), [])
+        return turn, self.calls.pop(conv, [])
 
 
 def short_name(name):
@@ -220,7 +229,10 @@ def short_name(name):
 
 
 def dry(scenarios=SCENARIOS):
-    """The checks a dry run makes: the scenario file, then the router for every line."""
+    """The checks a dry run makes: the scenario file, then the router's own direct paths (boot) for
+    every line. Jev, which can also send a plain light change down the direct path, is a model call
+    and stays off here, so the light scenarios score what the brain says when Jev hands a line over
+    or the direct change fails."""
     problems = validate(scenarios)
     with tempfile.TemporaryDirectory(prefix="diablo-voice-eval-") as workdir:
         hub = Hub(workdir)
@@ -232,7 +244,7 @@ def dry(scenarios=SCENARIOS):
             if decision is None:
                 problems.append(f"{scenario['id']}: the router is off")
             elif decision.direct:
-                problems.append(f"{scenario['id']}: the router answers this line without the brain "
+                problems.append(f"{scenario['id']}: the router's tree answers this line without the brain "
                                 f"({decision.direct.get('kind')}), so it tests nothing here")
     return problems
 
@@ -240,6 +252,14 @@ def dry(scenarios=SCENARIOS):
 async def run(scenarios, repeat, jobs, label):
     workdir = tempfile.mkdtemp(prefix="diablo-voice-eval-")
     hub = Hub(workdir)
+    try:
+        return await scored(hub, scenarios, repeat, jobs, label)
+    finally:
+        hub.close()
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+async def scored(hub, scenarios, repeat, jobs, label):
     hub.brains.install_skills()
     gate = asyncio.Semaphore(jobs)
     runs = []
@@ -268,15 +288,11 @@ async def run(scenarios, repeat, jobs, label):
                 "checks": check.score(scenario, reply, called),
             }
             failed = [k for k, ok in row["checks"].items() if not ok]
-            print(f"{scenario['id']:24} {len(reply.split()):3}w {row['seconds']:5}s  "
+            print(f"{scenario['id']:24} {check.words(reply):3}w {row['seconds']:5}s  "
                   f"{'FAIL ' + ','.join(failed) if failed else 'ok'}{'  ERROR ' + error if error else ''}", flush=True)
             return row
 
-    try:
-        rows = await asyncio.gather(*(one(*entry) for entry in runs))
-    finally:
-        hub.close()
-        shutil.rmtree(workdir, ignore_errors=True)
+    rows = await asyncio.gather(*(one(*entry) for entry in runs))
     suite = check.suite_checks([row["reply"] for row in rows])
     passed = sum(1 for row in rows if all(row["checks"].values()) and not row["error"])
     checks_total = sum(len(row["checks"]) for row in rows)
@@ -318,7 +334,7 @@ def main(argv=None):
         return 0
     if args.dry:
         problems = dry(chosen)
-        print("\n".join(problems) if problems else f"{len(chosen)} scenarios sound, every line reaches the brain.")
+        print("\n".join(problems) if problems else f"{len(chosen)} scenarios sound, none on the router's own direct path.")
         return 1 if problems else 0
     if not 1 <= args.repeat <= 10 or not 1 <= args.jobs <= 6:
         parser.error("--repeat is 1 to 10 and --jobs 1 to 6")

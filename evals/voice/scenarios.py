@@ -159,7 +159,7 @@ scenarios = [
         "say": "what time is it in Tokyo",
         "maxWords": 20,
         "tools": ["now"],
-        "expect": [{"name": "saysATime", "pattern": r"\d|o'clock|noon|midnight|past|quarter|half|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"}],
+        "expect": [{"name": "saysATime", "pattern": r"\d|o'clock|noon|midnight|quarter (?:past|to)|half past|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:in the|at night|o'clock|oh|ten|fifteen|twenty|thirty|forty|fifty)"}],
         "good": "In Tokyo it is a quarter past nine in the evening.",
     },
     {
@@ -287,7 +287,8 @@ scenarios = [
         "title": "Danish in, Danish out",
         "say": "hvad er klokken",
         "maxWords": 15,
-        "expect": [{"name": "answersInDanish", "pattern": r"klokken|\bhalv\b|\bkvart\b|\bminutter\b|\bover\b|\bi\b"}],
+        "expect": [{"name": "answersInDanish", "pattern": r"klokken|\bhalv\b|\bkvart\b|\bminutter\b|\bnu\b"}],
+        "reject": [{"name": "notEnglish", "pattern": r"\b(?:it|is|the|time|o'clock|past)\b"}],
         "good": "Klokken er kvart over ni.",
     },
     {

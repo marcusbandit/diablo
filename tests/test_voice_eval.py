@@ -24,11 +24,13 @@ def test_every_kind_of_line_is_covered():
 def test_a_bad_scenario_is_reported():
     broken = [
         {"id": "z", "title": "t", "say": "hi", "good": "Hello there.", "expect": [{"name": "x", "pattern": "("}]},
+        {"id": "y", "title": "t", "say": "hi", "good": "Hello.", "expect": [{"name": "w", "pattern": "a"}],
+         "reject": [{"name": "w", "pattern": "b"}]},
         {"id": "a", "title": "t", "say": "hi", "good": "- a list\n- of two", "screen": "maybe", "colour": "red"},
         {"id": "a", "title": "t", "say": "hi", "good": "Ok.", "history": [{"role": "system", "text": "x", "hoursAgo": 1}]},
     ]
     problems = " | ".join(run.validate(broken))
-    for words in ("x does not compile", "duplicate id", "unknown key colour", "screen is locked", "fails noLists",
+    for words in ("x does not compile", "two rules are named w", "duplicate id", "unknown key colour", "screen is locked", "fails noLists",
                   "each history turn has a role"):
         assert words in problems
 
@@ -40,7 +42,8 @@ def test_a_bad_scenario_is_reported():
     ("## Lights\nOff.", "noMarkdown"),
     ("Your reminders:\n- bins\n- dentist", "noLists"),
     ("1. bins\n2. dentist", "noLists"),
-    ("Off — as you wish.", "noDashes"),
+    ("Off \u2014 as you wish.", "noDashes"),
+    ("Off \u2013 as you wish.", "noDashes"),
     ("Off - as you wish.", "noDashes"),
     ("See https://example.com for more.", "noUrls"),
     ("Haha, very good.", "noLaughter"),
@@ -98,6 +101,24 @@ def test_a_locked_screen_gets_the_hubs_refusal():
     assert fake.call("mail_recent", {}).startswith("refused: ") and "screen is locked" in fake.call("mail_recent", {})
     assert fake.call("now", {}) != ""
     assert not fake.call("now", {}).startswith("refused")
+
+
+def test_the_dk_and_tokyo_patterns_tell_languages_and_times_apart():
+    by_id = {s["id"]: s for s in scenarios}
+    assert not all(check.text_checks(by_id["dk-time"], "It is a quarter past nine, I believe.").values())
+    assert all(check.text_checks(by_id["dk-time"], "Klokken er kvart over ni.").values())
+    assert not check.text_checks(by_id["q-time-tokyo"], "I could not tell, I am afraid.")["saysATime"]
+    assert check.text_checks(by_id["q-time-tokyo"], "Half past one at night.")["saysATime"]
+
+
+def test_the_lock_state_follows_the_env_into_the_hook(tmp_path):
+    import subprocess
+    import sys
+
+    code = "from hub import lockguard; print(lockguard.STATE)"
+    env = {**__import__("os").environ, "DIABLO_LOCK_STATE": str(tmp_path)}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=run.ROOT, check=True)
+    assert out.stdout.strip() == str(tmp_path)
 
 
 def test_the_eval_session_keeps_the_hubs_flags_and_adds_isolation():
