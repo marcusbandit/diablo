@@ -25,6 +25,9 @@ import { engine, useEngine } from "../src/useEngine";
 import { useNow } from "../src/useNow";
 
 const EMPTY: Shown[] = [];
+/** Whether the assistant's introduction was opened in this run of the app. */
+let introOpened = false;
+
 /** How many asks the den shows before the rest wait behind Needs you. */
 const ASKS_SHOWN = 3;
 
@@ -80,8 +83,13 @@ export default function Den() {
     return () => sub.remove();
   }, []);
   useEffect(() => {
-    if (s.link !== "online" || !assistLeft) return;
-    void assistIntro.seen().then((seen) => !seen && router.push("/assistant"));
+    if (s.link !== "online" || !assistLeft || introOpened) return;
+    void assistIntro.seen().then((seen) => {
+      // The link can come back online before the first push settles; the introduction opens once.
+      if (seen || introOpened) return;
+      introOpened = true;
+      router.push("/assistant");
+    });
   }, [s.link, assistLeft]);
 
   // Back closes the open task stack first; with nothing open it leaves the app, as Android does.

@@ -50,8 +50,8 @@ function Block({ b, ink }: { b: Md; ink: string }) {
       return <Spans spans={b.spans} base={{ ...body, ...(HEAD[b.level] ?? HEAD[3]) }} />;
     case "li":
       return (
-        <View style={{ flexDirection: "row", gap: space(2), paddingLeft: b.depth * space(4) + (b.quote ? space(3) : 0) }}>
-          <Text style={{ ...body, color: color.dim, minWidth: space(4) }}>{b.checked != null ? (b.checked ? "☑" : "☐") : b.ordered ? `${b.n}.` : "•"}</Text>
+        <View style={{ flexDirection: "row", gap: space(1.5), paddingLeft: b.depth * space(4) + (b.quote ? space(3) : 0) }}>
+          <Text style={{ ...body, color: color.dim, minWidth: b.ordered ? space(5) : space(3) }}>{b.checked != null ? (b.checked ? "☑" : "☐") : b.ordered ? `${b.n}.` : "•"}</Text>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Spans spans={b.spans} base={{ ...body, ...(b.checked ? { color: color.sub, textDecorationLine: "line-through" } : null) }} />
           </View>
