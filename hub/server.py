@@ -144,6 +144,8 @@ class ScheduledIn(BaseModel):
 class FactIn(BaseModel):
     text: str
     tags: list[str] = []
+    told: Optional[bool] = None
+    source: Optional[int] = None
 
 
 class FactEdit(BaseModel):
@@ -1388,8 +1390,9 @@ def post_fact(body: FactIn, _: None = Depends(require_token)):
     text = " ".join(body.text.split())
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
-    fact_id = db.state_fact(text, body.tags)
-    publish({"kind": "memory", "change": "confirmed", "id": fact_id})
+    told = body.told if body.told is not None else "learned" not in body.tags
+    fact_id = (db.state_fact if told else db.heard_fact)(text, body.tags, source=body.source)
+    publish({"kind": "memory", "change": "confirmed" if told else "heard", "id": fact_id})
     return {"id": fact_id}
 
 

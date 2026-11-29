@@ -12,7 +12,7 @@ The stage itself is worked out in db.stage from the fact's marks.
 
 import datetime
 
-from . import db
+from . import db, events
 
 ORDER = ("mentioned", "learned", "confirmed", "let_go")
 LIMIT = 500
@@ -97,14 +97,17 @@ def clamp(limit):
 
 def view(q=None, limit=LIMIT):
     """The memory page: every stage in order with its matches, the counts over everything he holds,
-    and the reasons a person can give when letting a fact go."""
+    and the reasons a person can give when letting a fact go. `limit` caps each stage's list;
+    `count` is every match in it."""
     q = " ".join(str(q or "").split()) or None
-    found = db.get_facts(q=q, limit=clamp(limit), scope="all")
+    cap = clamp(limit) if limit is not None else None
+    found = db.get_facts(q=q, limit=None, scope="all")
     counts = db.fact_counts()
     groups = []
     for stage in ORDER:
         facts = _order([f for f in found if f["stage"] == stage], stage)
-        groups.append({"stage": stage, "label": STAGE[stage], "count": len(facts), "facts": [public(f) for f in facts]})
+        groups.append({"stage": stage, "label": STAGE[stage], "count": len(facts),
+                       "facts": [public(f) for f in facts[:cap]]})
     return {
         "q": q or "",
         "total": sum(counts[s] for s in ORDER if s != "let_go"),
@@ -154,7 +157,7 @@ def detail(fact_id):
 
 def export(q=None, now=None):
     """Everything he knows as Markdown, every stage under its own heading."""
-    page = view(q, MAX_LIMIT)
+    page = view(q, None)
     date = datetime.datetime.fromtimestamp(now or datetime.datetime.now().timestamp()).strftime("%Y-%m-%d")
     lines = [f"# {EXPORT_TITLE}", "", EXPORT_DATE.format(date=date)]
     count = 0
@@ -169,3 +172,59 @@ def export(q=None, now=None):
             lines.append(f"- {text}" + (f" ({extra.lower()})" if extra else ""))
             count += 1
     return {"markdown": "\n".join(lines) + "\n", "filename": f"diablo-memory-{date}.md", "count": count}
+
+
+TOOLS = ("save_fact", "recall_facts", "forget_fact", "confirm_fact")
+
+
+def apply(action, fact_id=None, text=None, tags=(), source=None, reason=None):
+    """One change to his memory straight to the database, and the event that tells the apps.
+    Answers the fact, or None for an unknown id."""
+    if action == "save":
+        fact, change = db.get_fact(db.state_fact(text, list(tags), source=source)), "confirmed"
+    elif action == "forget":
+        fact, change = db.let_go(fact_id, reason), "let_go"
+    else:
+        fact, change = db.confirm_fact(fact_id), "confirmed"
+    if fact is not None:
+        events.publish({"kind": "memory", "change": change, "id": fact["id"]})
+    return fact
+
+
+class Refused(Exception):
+    pass
+
+
+def tool(name, arguments, source=None, write=None):
+    """The brain's memory tools. `write` makes the change, through the hub when the caller runs
+    beside it; by default straight to the database."""
+    write = write or apply
+    arguments = arguments if isinstance(arguments, dict) else {}
+    if name == "recall_facts":
+        facts = db.get_facts(q=arguments.get("query") or None)
+        if not facts:
+            return "no matching facts"
+        return "\n".join(f"[{fact['id']}] {fact['text']} ({STAGE[fact['stage']].lower()})" for fact in facts)
+    try:
+        if name == "save_fact":
+            text = " ".join(str(arguments.get("text") or "").split())
+            if not text:
+                return "nothing to save"
+            tags = arguments.get("tags")
+            tags = [str(t) for t in tags if str(t).strip()] if isinstance(tags, list) else []
+            write("save", text=text, tags=tags, source=source)
+            return "fact saved"
+        try:
+            fact_id = int(arguments.get("id"))
+        except (TypeError, ValueError):
+            return "give the fact's id from recall_facts"
+        if name == "forget_fact":
+            reason = arguments.get("reason") if arguments.get("reason") in PICKED else "stale"
+            fact = write("forget", fact_id, reason=reason)
+        else:
+            fact = write("confirm", fact_id)
+    except Refused as refused:
+        return f"the hub refused that: {refused}"
+    if fact is None:
+        return f"no fact {fact_id}"
+    return f"{'let go' if name == 'forget_fact' else 'confirmed'}: {fact['text']}"

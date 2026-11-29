@@ -113,11 +113,11 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   useEffect(() => {
     if (!wanted) return;
     let live = true;
-    atEnd.current = false;
     void engine.reach(section, wanted.id).then((found) => {
       if (!live) return;
       clearFocus();
       if (!found) return;
+      atEnd.current = false;
       const all = engine.getState().conversations[section] ?? EMPTY;
       const need = all.length - all.findIndex((l) => l.id === wanted.id) + 2;
       seek.current = wanted.id;

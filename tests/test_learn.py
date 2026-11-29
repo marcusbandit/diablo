@@ -465,11 +465,38 @@ class TestFactPass(Facts):
             ], "again": [walks, walks, 424242, "x"]})
         with mock.patch.object(learn.quick_facts, "ask", ask):
             done = run(learn.fact_pass())
-        self.assertEqual(sorted(d[0] for d in done), ["heard", "heard"])
+        self.assertEqual([d[0] for d in done], ["heard"])
         self.assertEqual((db.get_fact(walks)["stage"], db.get_fact(walks)["sources"]), ("learned", [said]))
-        self.assertEqual(db.get_fact(wrong)["stage"], "let_go")
-        self.assertEqual(db.get_fact(old)["stage"], "let_go")
-        self.assertEqual((db.get_fact(stale)["stage"], db.get_fact(stale)["heard"]), ("learned", 2))
+        for gone in (wrong, stale, old):
+            self.assertEqual((db.get_fact(gone)["stage"], db.get_fact(gone)["heard"]), ("let_go", 1))
+
+    def test_a_replacement_keeps_how_sure_he_was_and_never_doubles_a_fact(self):
+        learn.set_marker(self.message("assistant", "earlier", ago=5000))
+        told = db.add_fact("Marcus has a red example bike", ["bike"], stated=True)
+        dup = db.add_fact("Marcus parks at the example station", ["learned"])
+        kept = db.add_fact("Marcus parks at the north example station", ["learned"])
+        db.hear_fact(kept)
+        wrong = db.add_fact("Marcus cycles to the example office", ["learned"])
+        db.let_go(wrong, "contradicted")
+        bus = db.add_fact("Marcus takes the example bus", ["learned"])
+        self.message("user", "My bike is blue now, I park at the north example station and cycle to the example office", ago=2000)
+
+        async def ask(text):
+            return json.dumps({"facts": [
+                {"text": "Marcus has a blue example bike", "replaces": told},
+                {"text": "Marcus parks at the north example station", "replaces": dup},
+                {"text": "Marcus cycles to the example office", "replaces": bus},
+            ]})
+        with mock.patch.object(learn.quick_facts, "ask", ask):
+            done = run(learn.fact_pass())
+        self.assertEqual([d[0] for d in done], ["updated", "heard"])
+        blue = db.get_fact(done[0][1])
+        self.assertEqual((blue["text"], blue["stage"]), ("Marcus has a blue example bike", "confirmed"))
+        self.assertEqual((db.get_fact(told)["reason"], db.get_fact(told)["replaced_by"]), ("replaced", blue["id"]))
+        self.assertEqual((db.get_fact(dup)["stage"], db.get_fact(dup)["replaced_by"]), ("let_go", kept))
+        self.assertEqual(db.get_fact(kept)["heard"], 3)
+        self.assertEqual(db.get_fact(bus)["stage"], "mentioned")
+        self.assertEqual(len(db.get_facts(q="example office", scope="all")), 1)
 
     def test_garbage_answer_still_moves_on_but_a_failure_does_not(self):
         start = self.message("assistant", "earlier", ago=5000)

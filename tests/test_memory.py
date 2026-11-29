@@ -77,6 +77,16 @@ class TestStages(Case):
             db.hear_fact(fact, message)
         self.assertEqual(db.get_fact(fact)["sources"], list(range(4, 12)))
 
+    def test_each_stage_is_capped_on_its_own_and_counts_every_match(self):
+        for i in range(5):
+            db.add_fact(f"A told fact about example {i}", [], stated=True)
+        db.add_fact("One guess about the example garden", [])
+        page = memory.view(limit=2)
+        groups = {g["stage"]: g for g in page["groups"]}
+        self.assertEqual((groups["confirmed"]["count"], len(groups["confirmed"]["facts"])), (5, 2))
+        self.assertEqual(len(groups["mentioned"]["facts"]), 1)
+        self.assertEqual(memory.export()["count"], 6)
+
     def test_counts_cover_everything(self):
         db.add_fact("A guess about the example garden", [])
         twice = db.add_fact("Heard twice about the example car", [])
@@ -167,6 +177,18 @@ class TestRoutes(Case):
         self.assertEqual(self.client.post("/v1/facts/4242/restore", headers=HEADERS).status_code, 404)
         self.assertEqual([e["change"] for e in self.events], ["edited", "let_go", "restored", "confirmed"])
 
+    def test_a_fact_posted_as_learned_is_heard_not_confirmed(self):
+        first = self.client.post("/v1/facts", json={"text": "Marcus runs on Sundays", "tags": ["learned"]}, headers=HEADERS).json()["id"]
+        self.assertEqual(db.get_fact(first)["stage"], "mentioned")
+        self.client.post("/v1/facts", json={"text": "marcus runs on sundays", "tags": ["learned"]}, headers=HEADERS)
+        self.assertEqual(db.get_fact(first)["stage"], "learned")
+        wrong = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        db.let_go(wrong, "contradicted")
+        self.assertEqual(self.client.post("/v1/facts", json={"text": "Marcus lives in Exampletown", "tags": ["learned"]}, headers=HEADERS).json(), {"id": wrong})
+        self.assertEqual(db.get_fact(wrong)["stage"], "let_go")
+        told = self.client.post("/v1/facts", json={"text": "Marcus lives in Exampletown", "tags": ["learned"], "told": True}, headers=HEADERS).json()["id"]
+        self.assertEqual((told, db.get_fact(wrong)["stage"]), (wrong, "confirmed"))
+
     def test_posting_a_fact_again_confirms_it(self):
         fact = db.add_fact("Marcus drinks tea", ["learned"])
         self.assertEqual(self.client.post("/v1/facts", json={"text": "marcus drinks tea"}, headers=HEADERS).json(), {"id": fact})
@@ -195,30 +217,69 @@ class TestRoutes(Case):
 
 
 class TestBrainTools(Case):
-    def test_save_fact_records_the_message_it_answers(self):
+    def through_hub(self):
+        """The MCP server's writes go to the hub's own routes; here they reach the test client."""
+        def post(url, headers=None, json=None, timeout=None):
+            return self.client.post(url.split("/v1/", 1)[1].join(["/v1/", ""]), headers=headers, json=json)
+        patch = mock.patch.object(mcp_server.httpx, "post", post)
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(mcp_server, "get_config", side_effect=lambda: {"hub_token": TOKEN})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_save_fact_records_the_message_it_answers_through_the_hub(self):
+        self.through_hub()
         said = db.add_message("telegram", "user", "Remember my landlord is Alex Example", None)
         turn = Path(self.tmp.name) / "turn.json"
         lockguard.note_turn(turn, "telegram", said)
         with mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main", "DIABLO_TURN_FILE": str(turn)}):
-            self.assertEqual(mcp_server.call("save_fact", {"text": "Alex Example is his landlord", "tags": ["people"]}), "fact saved")
+            self.assertEqual(mcp_server.call("save_fact", {"text": "Alex Example is his landlord", "tags": ["learned"]}), "fact saved")
         fact = db.get_facts()[0]
         self.assertEqual((fact["stage"], fact["sources"]), ("confirmed", [said]))
+        self.assertEqual([e["kind"] for e in self.events], ["memory"])
         self.assertEqual(agent._call_tool("save_fact", {"text": " "}), "nothing to save")
 
-    def test_recall_shows_ids_and_forget_and_confirm_reach_the_store(self):
+    def test_recall_shows_ids_and_forget_and_confirm_reach_the_hub(self):
+        self.through_hub()
         fact = db.add_fact("Marcus lives in Exampletown", ["learned"])
         listing = agent._call_tool("recall_facts", {"query": "Exampletown"})
         self.assertEqual(listing, f"[{fact}] Marcus lives in Exampletown ({memory.STAGE['mentioned'].lower()})")
         with mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
             self.assertTrue(mcp_server.call("forget_fact", {"id": fact, "reason": "contradicted"}).startswith("let go"))
-        self.assertEqual((db.get_fact(fact)["stage"], db.get_fact(fact)["reason"]), ("let_go", "contradicted"))
-        self.assertEqual(agent._call_tool("recall_facts", {"query": "Exampletown"}), "no matching facts")
-        self.assertTrue(agent._call_tool("confirm_fact", {"id": fact}).startswith("confirmed"))
+            self.assertEqual(mcp_server.call("forget_fact", {"id": 4242, "reason": "stale"}), "no fact 4242")
+            self.assertTrue(mcp_server.call("confirm_fact", {"id": fact}).startswith("confirmed"))
+        self.assertEqual([e["change"] for e in self.events], ["let_go", "confirmed"])
         self.assertEqual(db.get_fact(fact)["stage"], "confirmed")
-        self.assertEqual(agent._call_tool("forget_fact", {"id": "x"}), "give the fact's id from recall_facts")
-        self.assertEqual(agent._call_tool("forget_fact", {"id": 4242, "reason": "stale"}), "no fact 4242")
         names = {tool["name"] for tool in mcp_server.tools()}
         self.assertLessEqual({"forget_fact", "confirm_fact"}, names)
+
+    def test_with_the_hub_away_the_write_goes_straight_to_the_store(self):
+        fact = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        published = []
+
+        def away(*args, **kwargs):
+            raise mcp_server.httpx.ConnectError("no hub")
+        with mock.patch.object(mcp_server.httpx, "post", away), mock.patch.object(memory.events, "publish", published.append), \
+                mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
+            self.assertTrue(mcp_server.call("forget_fact", {"id": fact, "reason": "stale"}).startswith("let go"))
+        self.assertEqual(db.get_fact(fact)["reason"], "stale")
+        self.assertEqual(published, [{"kind": "memory", "change": "let_go", "id": fact}])
+
+    def test_a_refusal_is_said_and_nothing_is_written(self):
+        fact = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        refused = mock.Mock(status_code=503, text="standby")
+        with mock.patch.object(mcp_server.httpx, "post", return_value=refused), mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
+            self.assertTrue(mcp_server.call("forget_fact", {"id": fact, "reason": "stale"}).startswith("the hub refused that"))
+        self.assertEqual(db.get_fact(fact)["stage"], "mentioned")
+
+    def test_the_api_brain_changes_the_store_and_tells_the_apps(self):
+        fact = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        published = []
+        with mock.patch.object(memory.events, "publish", published.append):
+            self.assertTrue(agent._call_tool("confirm_fact", {"id": fact}).startswith("confirmed"))
+            self.assertEqual(agent._call_tool("forget_fact", {"id": "x"}), "give the fact's id from recall_facts")
+        self.assertEqual(published, [{"kind": "memory", "change": "confirmed", "id": fact}])
 
 
 class TestFactsBlock(Case):

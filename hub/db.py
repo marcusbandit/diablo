@@ -419,15 +419,11 @@ def _with_source(sources, source):
     return [x for x in sources if x != source][-(SOURCES_KEPT - 1):] + [source]
 
 
-def add_fact(text, tags, stated=False, source=None):
+def add_fact(text, tags, stated=False, source=None, heard=1):
     with _lock:
-        cur = _conn.execute(
-            "INSERT INTO facts (ts, text, tags) VALUES (?, ?, ?)",
-            (time.time(), text, json.dumps(tags)),
-        )
-        _mark(cur.lastrowid, heard=1, stated=int(bool(stated)), sources=json.dumps(_with_source([], source)))
+        fact_id = _insert_fact(text, tags, stated=stated, source=source, heard=heard)
         _conn.commit()
-        return cur.lastrowid
+        return fact_id
 
 
 def update_fact(fact_id, text, tags):
@@ -444,14 +440,18 @@ def get_fact(fact_id):
         return _one(fact_id)
 
 
+def _like_text(text):
+    row = _conn.execute(
+        _FACTS + " WHERE lower(trim(f.text)) = lower(trim(?)) ORDER BY m.let_go IS NOT NULL, f.id DESC LIMIT 1",
+        (str(text or ""),),
+    ).fetchone()
+    return _fact(row) if row else None
+
+
 def fact_like(text):
     """The stored fact with this text, ignoring case and spaces at the ends: a kept one before one let go."""
     with _lock:
-        row = _conn.execute(
-            _FACTS + " WHERE lower(trim(f.text)) = lower(trim(?)) ORDER BY m.let_go IS NOT NULL, f.id DESC LIMIT 1",
-            (str(text or ""),),
-        ).fetchone()
-    return _fact(row) if row else None
+        return _like_text(text)
 
 
 def same_fact(text):
@@ -470,20 +470,46 @@ def hear_fact(fact_id, source=None):
         return _one(fact_id)
 
 
+def _insert_fact(text, tags, stated=False, source=None, heard=1):
+    cur = _conn.execute("INSERT INTO facts (ts, text, tags) VALUES (?, ?, ?)", (time.time(), text, json.dumps(tags)))
+    _mark(cur.lastrowid, heard=heard, stated=int(bool(stated)), sources=json.dumps(_with_source([], source)))
+    return cur.lastrowid
+
+
 def state_fact(text, tags, source=None):
-    """A fact he was told outright: the same text kept or let go becomes confirmed, otherwise a new one."""
+    """A fact he was told outright: the same text kept or let go becomes confirmed, otherwise a new one.
+    The lookup and the write hold the lock together, so two saves of one sentence store it once."""
     text = " ".join(str(text or "").split())
-    found = fact_like(text)
-    if found is None:
-        return add_fact(text, list(tags or []), stated=True, source=source)
+    tags = list(tags or [])
     with _lock:
-        merged = list(dict.fromkeys(found["tags"] + list(tags or [])))
-        if merged != found["tags"]:
-            _conn.execute("UPDATE facts SET tags = ? WHERE id = ?", (json.dumps(merged), found["id"]))
-        _mark(found["id"], stated=1, heard=found["heard"] + 1, let_go=None, reason=None, replaced_by=None,
-              sources=json.dumps(_with_source(found["sources"], source)))
+        found = _like_text(text)
+        if found is None:
+            fact_id = _insert_fact(text, tags, stated=True, source=source)
+        else:
+            fact_id = found["id"]
+            merged = list(dict.fromkeys(found["tags"] + tags))
+            if merged != found["tags"]:
+                _conn.execute("UPDATE facts SET tags = ? WHERE id = ?", (json.dumps(merged), fact_id))
+            _mark(fact_id, stated=1, heard=found["heard"] + 1, let_go=None, reason=None, replaced_by=None,
+                  sources=json.dumps(_with_source(found["sources"], source)))
         _conn.commit()
-    return found["id"]
+    return fact_id
+
+
+def heard_fact(text, tags, source=None):
+    """A fact a machine picked out of a conversation: heard again when it is kept, left alone when it
+    was let go, otherwise a new guess."""
+    text = " ".join(str(text or "").split())
+    with _lock:
+        found = _like_text(text)
+        if found is None:
+            fact_id = _insert_fact(text, list(tags or []), source=source)
+        else:
+            fact_id = found["id"]
+            if found["stage"] != "let_go":
+                _mark(fact_id, heard=found["heard"] + 1, sources=json.dumps(_with_source(found["sources"], source)))
+        _conn.commit()
+    return fact_id
 
 
 def edit_fact(fact_id, text, tags=None):
@@ -548,6 +574,7 @@ def facts_replaced_by(fact_id):
 
 
 def get_facts(q=None, limit=20, scope="kept"):
+    """Newest first. A limit of None reads every match."""
     where = [_SCOPES.get(scope, _SCOPES["kept"])]
     args = []
     if q:
@@ -555,7 +582,7 @@ def get_facts(q=None, limit=20, scope="kept"):
         args += [_like(q), _like(q)]
     with _lock:
         rows = _conn.execute(
-            _FACTS + " WHERE " + " AND ".join(where) + " ORDER BY f.id DESC LIMIT ?", (*args, limit)
+            _FACTS + " WHERE " + " AND ".join(where) + " ORDER BY f.id DESC LIMIT ?", (*args, -1 if limit is None else limit)
         ).fetchall()
     return [_fact(row) for row in rows]
 

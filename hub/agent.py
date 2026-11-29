@@ -670,32 +670,8 @@ def _call_tool(name, arguments, ctx=None):
     if name == "guests":
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
                                      (ctx or {}).get("guard_conv") or "main")
-    if name == "save_fact":
-        text = " ".join(str(arguments.get("text") or "").split())
-        if not text:
-            return "nothing to save"
-        tags = arguments.get("tags")
-        tags = [str(t) for t in tags if str(t).strip()] if isinstance(tags, list) else []
-        db.state_fact(text, tags, source=(ctx or {}).get("message"))
-        return "fact saved"
-    if name == "recall_facts":
-        facts = db.get_facts(q=arguments.get("query") or None)
-        if not facts:
-            return "no matching facts"
-        return "\n".join(f"[{fact['id']}] {fact['text']} ({memory.STAGE[fact['stage']].lower()})" for fact in facts)
-    if name in ("forget_fact", "confirm_fact"):
-        try:
-            fact_id = int(arguments.get("id"))
-        except (TypeError, ValueError):
-            return "give the fact's id from recall_facts"
-        if name == "forget_fact":
-            reason = arguments.get("reason") if arguments.get("reason") in memory.PICKED else "stale"
-            fact = db.let_go(fact_id, reason)
-        else:
-            fact = db.confirm_fact(fact_id)
-        if fact is None:
-            return f"no fact {fact_id}"
-        return f"{'let go' if name == 'forget_fact' else 'confirmed'}: {fact['text']}"
+    if name in memory.TOOLS:
+        return memory.tool(name, arguments, source=(ctx or {}).get("message"))
     if name == "set_speech_rate":
         try:
             speed = max(0.5, min(2.0, float(arguments.get("speed", 1.0))))

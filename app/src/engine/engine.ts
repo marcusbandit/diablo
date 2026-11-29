@@ -324,9 +324,15 @@ export class Engine {
     return page;
   }
 
-  /** One fact with the lines it came from. Null while no hub answers or when it is gone. */
-  async fact(id: number): Promise<{ fact: FactDetail; reasons: Reason[] } | null> {
-    return (await this.hub?.fact(id).catch(() => null)) ?? null;
+  /** One fact with the lines it came from; "gone" when the hub has no such fact, null when it did not answer. */
+  async fact(id: number): Promise<{ fact: FactDetail; reasons: Reason[] } | "gone" | null> {
+    const hub = this.hub;
+    if (!hub) return null;
+    try {
+      return await hub.fact(id);
+    } catch (error) {
+      return error instanceof HubError && error.status === 404 ? "gone" : null;
+    }
   }
 
   /** Changes one fact on the hub: new words, let go with a reason, brought back or confirmed. */

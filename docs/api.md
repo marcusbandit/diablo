@@ -529,7 +529,7 @@ shows the same groups and words. A fact is in one stage:
 
 A reason is `replaced` (the memory pass wrote a newer version, `replaced_by` names it), `stale`
 (no longer true) or `contradicted` (never true). A fact the memory pass hears again after it was
-let go as `stale` comes back; one `replaced` or `contradicted` stays let go.
+let go stays let go: only a person brings one back.
 
 A fact as the API sends it: `{id, text, tags, stage, stage_label, about, heard, told, ts, edited,
 let_go, reason, reason_label, replaced_by, sources}`. `about` is how he came to hold it in a few
@@ -540,15 +540,19 @@ confirmed unless the memory pass tagged them `learned`.
 
 - `GET /v1/memory?q=&limit=500` answers the memory page: `{q, total, counts, groups, reasons}`.
   `groups` holds every stage in the order above as `{stage, label, count, facts}`, newest first
-  (let go ones by when they were let go); `count` counts the matches. `total` counts every kept
+  (let go ones by when they were let go); `limit` caps each stage's `facts`, and `count` counts
+  every match in it. `total` counts every kept
   fact and `counts` every stage, whatever the search. `reasons` are the ones a person picks,
   `[{id, label}]` for `stale` and `contradicted`. `q` matches the text and the tags, with `%`,
   `_` and `\` as plain characters.
 - `GET /v1/memory/export` answers `{markdown, filename, count}`: everything under a heading per
   stage.
 - `GET /v1/facts?q=&limit=20&scope=kept` lists facts newest first, `scope` `kept`, `let_go` or
-  `all`, with `counts`. `POST /v1/facts {text, tags}` stores a fact he was told outright; the same
-  text already stored becomes confirmed instead of a second copy, and answers `{id}`.
+  `all`, with `counts`. `POST /v1/facts {text, tags, told?, source?}` stores a fact and answers
+  `{id}`. Told outright (the default, unless `tags` holds `learned`), the same text already stored
+  becomes confirmed instead of a second copy. Tagged `learned` (the voice loop's own guesses), it
+  is heard again when kept, left alone when let go, or a new guess. `source` is the message it
+  came from.
 - `GET /v1/facts/{id}` answers `{fact, reasons}`, where `fact.sources` are the messages resolved,
   newest first: `{id, ts, role, who, channel, channel_label, section, text}`. `section` is where
   a client can open the line (the main conversation is `diablo`), null for a line in an old web
@@ -561,7 +565,8 @@ confirmed unless the memory pass tagged them `learned`.
 
 The brain reaches the same store through its tools: `recall_facts` answers `[id] text (stage)`,
 `forget_fact {id, reason}` and `confirm_fact {id}` change one, and `save_fact` records the message
-of the turn it ran in as the source.
+of the turn it ran in as the source. The MCP server writes through these routes, so the apps hear
+of the change at once, and straight to the database only when the hub does not answer.
 
 ## Block kinds
 

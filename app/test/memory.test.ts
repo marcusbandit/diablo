@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { memoryDisk, memorySecrets } from "../src/engine/disk";
 import { Engine, MAIN } from "../src/engine/engine";
-import { ago, day, OPEN_AT_FIRST, opensInTalk, sections } from "../src/memory";
+import type { FactDetail, Reason } from "../src/engine/wire";
+import { ago, bandLine, day, OPEN_AT_FIRST, opensInTalk, sections } from "../src/memory";
 import { FakeHub, seedMemory, until } from "./fakehub";
 
 const hubs: FakeHub[] = [];
@@ -12,6 +13,13 @@ afterEach(async () => {
   await Promise.all(engines.splice(0).map((e) => e.stop()));
   hubs.splice(0).forEach((h) => h.stop());
 });
+
+/** One fact from the engine, failing the test when the hub had none. */
+async function opened(e: Engine, id: number): Promise<{ fact: FactDetail; reasons: Reason[] }> {
+  const out = await e.fact(id);
+  if (!out || out === "gone") throw new Error(`no fact ${id}`);
+  return out;
+}
 
 async function online(): Promise<{ hub: FakeHub; e: Engine }> {
   const hub = new FakeHub();
@@ -71,11 +79,13 @@ describe("his memory", () => {
 
   test("one memory says where it came from, and changes reach the hub", async () => {
     const { hub, e } = await online();
-    const walk = await e.fact(4);
-    expect(walk?.fact.sources.map((s) => s.text)).toEqual(["Back from the walk with the dog", "I walk the example dog before work, every morning"]);
-    expect(walk?.fact.sources.every(opensInTalk)).toBe(true);
-    expect(walk?.reasons.map((r) => r.id)).toEqual(["stale", "contradicted"]);
-    expect((await e.fact(5))?.fact.replaces).toEqual([{ id: 9, text: "Marcus drinks his coffee black" }]);
+    const walk = await opened(e, 4);
+    expect(walk.fact.sources.map((s) => s.text)).toEqual(["Back from the walk with the dog", "I walk the example dog before work, every morning"]);
+    expect(walk.fact.sources.every(opensInTalk)).toBe(true);
+    expect(walk.reasons.map((r) => r.id)).toEqual(["stale", "contradicted"]);
+    expect(bandLine(walk.fact)).toBe("Learned · Heard 2 times");
+    expect((await opened(e, 5)).fact.replaces).toEqual([{ id: 9, text: "Marcus drinks his coffee black" }]);
+    expect(await e.fact(4242)).toBe("gone");
 
     const tick = e.state.memoryTick;
     const edited = await e.changeFact(1, { edit: "Marcus reads the app unfolded at his desk" });
@@ -106,7 +116,7 @@ describe("his memory", () => {
   test("Talk fetches back until the line a memory came from is held", async () => {
     const { e } = await online();
     await until(() => (e.state.conversations[MAIN]?.length ?? 0) >= 200);
-    const first = (await e.fact(4))!.fact.sources.at(-1)!;
+    const first = (await opened(e, 4)).fact.sources.at(-1)!;
     expect(e.state.conversations[MAIN]?.some((l) => l.id === first.id)).toBe(false);
     expect(await e.reach(MAIN, first.id)).toBe(true);
     expect(e.state.conversations[MAIN]?.some((l) => l.id === first.id)).toBe(true);

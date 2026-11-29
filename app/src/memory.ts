@@ -24,8 +24,10 @@ export function day(ts: number, now: number): string {
 /** When the fact last moved: when it was let go, or when it was last written. */
 export const when = (f: Pick<MemoryFact, "ts" | "let_go">) => f.let_go ?? f.ts;
 
-/** The line under one memory's words: how he came to hold it, and the day. */
-export const aboutLine = (f: Pick<MemoryFact, "about" | "ts" | "let_go">, now: number) => `${f.about} · ${day(when(f), now)}`;
+/** The band over one memory: how sure he is, and how he came to hold it when that says more. */
+export function bandLine(f: Pick<MemoryFact, "stage" | "stage_label" | "about">): string {
+  return f.stage === "mentioned" ? f.stage_label : `${f.stage_label}${S.live.sep}${f.about}`;
+}
 
 /** Whether this app can open the line a memory came from: only the main conversation, for now. */
 export const opensInTalk = (s: FactSource) => s.section === MAIN;

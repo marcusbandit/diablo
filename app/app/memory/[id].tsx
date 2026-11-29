@@ -12,7 +12,7 @@ import { MAIN } from "../../src/engine/engine";
 import type { FactDetail, FactSource, MemoryFact, Reason } from "../../src/engine/wire";
 import { focusLine } from "../../src/focus";
 import { useSplit } from "../../src/layout";
-import { aboutLine, day, opensInTalk } from "../../src/memory";
+import { bandLine, day, opensInTalk } from "../../src/memory";
 import { mood } from "../../src/mood";
 import { MoodBlock } from "../../src/MoodBlock";
 import { S } from "../../src/strings";
@@ -88,11 +88,8 @@ export default function OneMemory() {
   useEffect(() => {
     let live = true;
     void engine.fact(id).then((out) => {
-      if (!live) return;
-      if (!out) {
-        if (s.link === "online") setGone(true);
-        return;
-      }
+      if (!live || !out) return;
+      if (out === "gone") return setGone(true);
       setGone(false);
       setFact(out.fact);
       setSources(out.fact.sources);
@@ -134,7 +131,7 @@ export default function OneMemory() {
   };
 
   const letGo = fact?.stage === "let_go";
-  const label = fact?.stage_label ?? S.memory.title;
+  const label = fact ? bandLine(fact) : S.memory.title;
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
@@ -159,7 +156,6 @@ export default function OneMemory() {
                 {fact.text}
               </Text>
             )}
-            {mode !== "edit" ? <Text style={small}>{aboutLine(fact, now)}</Text> : null}
 
             {mode === "view" ? (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>

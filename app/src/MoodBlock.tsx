@@ -52,6 +52,7 @@ export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLa
   const reduce = useReducedMotion();
   const path = usePathname();
   const onFace = faceTap !== undefined ? faceTap : path.startsWith("/memory") ? null : openMemory;
+  const faceA11y = onFace ? ({ accessibilityRole: "button", accessibilityLabel: S.memory.open } as const) : {};
   const tall = band ? BAND : height;
   const [size, setSize] = useState({ w: 0, h: tall + inset });
   const [faceAt, setFaceAt] = useState<{ x: number; y: number } | null>(null);
@@ -124,7 +125,7 @@ export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLa
             {chevron}
           </Pressable>
         ) : null}
-        <Pressable onPress={onFace ?? undefined} disabled={!onFace} accessibilityRole="button" accessibilityLabel={S.memory.open} hitSlop={space(2)} onLayout={onFaceLayout}>
+        <Pressable onPress={onFace ?? undefined} disabled={!onFace} accessible={!!onFace} {...faceA11y} hitSlop={space(2)} onLayout={onFaceLayout}>
           <Animated.Image source={face(mood.face)} style={[{ width: BAND_FACE, height: BAND_FACE }, inkFace]} accessibilityIgnoresInvertColors />
         </Pressable>
         <Animated.Text numberOfLines={1} style={[{ flex: 1, minWidth: 0, fontFamily: font.heavy, ...type.body }, inkText]}>
@@ -145,8 +146,8 @@ export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLa
       <Pressable
         onPress={onFace ?? undefined}
         disabled={!onFace}
-        accessibilityRole="button"
-        accessibilityLabel={S.memory.open}
+        accessible={!!onFace}
+        {...faceA11y}
         style={{ position: "absolute", right: space(2), top: inset + space(2), width: FACE, height: FACE }}
       >
         <Animated.Image source={face(mood.face)} style={[{ width: FACE, height: FACE }, inkFace]} accessibilityIgnoresInvertColors />

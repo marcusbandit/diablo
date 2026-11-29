@@ -7,7 +7,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, modules, questions, settings, skillbook, t3link, tasks, tts
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, questions, settings, skillbook, t3link, tasks, tts
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
@@ -216,6 +216,29 @@ def turn_message():
     """The message the current turn answers, so a fact saved in it can say where it came from."""
     path = os.environ.get("DIABLO_TURN_FILE")
     return lockguard.turn_message(path) if path else None
+
+
+def write_fact(action, fact_id=None, text=None, tags=(), source=None, reason=None):
+    """A change to his memory through the hub, so the apps hear of it at once; straight to the
+    database only when the hub is away. A refusal is raised, never written behind the hub's back."""
+    token = str(get_config().get("hub_token") or "")
+    if action == "save":
+        path, body = "/v1/facts", {"text": text, "tags": list(tags), "told": True, "source": source}
+    elif action == "forget":
+        path, body = f"/v1/facts/{fact_id}/forget", {"reason": reason}
+    else:
+        path, body = f"/v1/facts/{fact_id}/confirm", {}
+    try:
+        response = httpx.post(f"{devices.public_url()}{path}", headers={"X-Diablo-Token": token}, json=body, timeout=10)
+    except httpx.HTTPError as error:
+        logger.info("hub not reachable for the memory write: %s", error)
+        return memory.apply(action, fact_id, text=text, tags=tags, source=source, reason=reason)
+    if response.status_code == 404:
+        return None
+    if response.status_code >= 400:
+        raise memory.Refused(f"{response.status_code} {response.text[:200]}")
+    data = response.json()
+    return {"id": data.get("id"), "text": text} if action == "save" else data.get("fact")
 
 
 def notify(text, kind="report"):
@@ -857,9 +880,10 @@ def call(name, arguments):
         return ask_through_hub(name, arguments, os.environ.get("DIABLO_CONVERSATION") or "main")
     if modules.owner(name) is not None:
         return modules.call(name, arguments)
+    if name in memory.TOOLS:
+        return memory.tool(name, arguments, source=turn_message(), write=write_fact)
     if name in SHARED:
-        return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch",
-                                                  **({"message": turn_message()} if name == "save_fact" else {})})
+        return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch"})
     return f"unknown tool {name}"
 
 

@@ -491,7 +491,8 @@ def source_for(text, rows):
 
 def store_facts(proposals, known, again=(), rows=()):
     """Add, replace or hear again the proposed facts. A fact replaced is let go, not overwritten,
-    so it can be brought back. Returns [(change, id, text)]."""
+    so it can be brought back; its replacement keeps how sure he was of it. A fact that was let go
+    stays let go when it is proposed again: only a person brings one back. Returns [(change, id, text)]."""
     by_id = {f["id"]: f for f in known}
     seen = {norm(f["text"]): f["id"] for f in known}
     heard = set()
@@ -504,39 +505,43 @@ def store_facts(proposals, known, again=(), rows=()):
         if db.hear_fact(fact_id, source) is not None:
             done.append(("heard", fact_id, text))
 
+    def stored(text, key):
+        """The kept fact with this text, "gone" when it was let go, or None for a new one."""
+        if key in seen:
+            return seen[key]
+        found = db.fact_like(text)
+        if found is None:
+            return None
+        return "gone" if found["stage"] == "let_go" else found["id"]
+
     for item in proposals:
         key = norm(item["text"])
         source = item.get("from") or source_for(item["text"], rows)
         tags = list(dict.fromkeys(item["tags"] + ["learned"]))
-        if item["replaces"] is not None:
-            old = by_id.get(item["replaces"])
-            if old is None:
-                continue
-            if norm(old["text"]) == key:
-                hear(old["id"], old["text"], source)
-                continue
-            fact_id = db.add_fact(item["text"], tags, source=source)
+        old = by_id.get(item["replaces"]) if item["replaces"] is not None else None
+        if item["replaces"] is not None and old is None:
+            continue
+        if old is not None and norm(old["text"]) == key:
+            hear(old["id"], old["text"], source)
+            continue
+        same = stored(item["text"], key)
+        if same == "gone":
+            continue
+        if same is not None:
+            hear(same, item["text"], source)
+            if old is not None:
+                db.let_go(old["id"], "replaced", replaced_by=same)
+            continue
+        if old is not None:
+            fact_id = db.add_fact(item["text"], tags, stated=old["stated"], source=source, heard=old["heard"])
             db.let_go(old["id"], "replaced", replaced_by=fact_id)
-            seen[key] = fact_id
-            heard.add(fact_id)
-            done.append(("updated", fact_id, item["text"]))
-            continue
-        if key in seen:
-            hear(seen[key], item["text"], source)
-            continue
-        stored = db.fact_like(item["text"])
-        if stored is not None and stored["stage"] == "let_go" and stored["reason"] != "stale":
-            continue
-        if stored is not None:
-            if stored["stage"] == "let_go":
-                db.restore_fact(stored["id"])
-            seen[key] = stored["id"]
-            hear(stored["id"], stored["text"], source)
-            continue
-        fact_id = db.add_fact(item["text"], tags, source=source)
+            change = "updated"
+        else:
+            fact_id = db.add_fact(item["text"], tags, source=source)
+            change = "created"
         seen[key] = fact_id
         heard.add(fact_id)
-        done.append(("created", fact_id, item["text"]))
+        done.append((change, fact_id, item["text"]))
     for fact_id in again:
         fact = by_id.get(fact_id)
         if fact is not None:

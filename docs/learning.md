@@ -65,8 +65,9 @@ facts that share words with them, with their ids, and answers `{"facts": [{"text
 the line of his sharing most words with it is taken), kept as the fact's source so the Memory page
 can show it. A fact with `replaces` is stored as a new fact and the old one is let go as
 `replaced`, so it can be brought back. One with the same text as a stored fact, and every id in
-`again`, counts as heard again: once is a guess (mentioned once), twice is learned. A fact let go
-as no longer true comes back when it is heard again; one replaced or never true stays let go.
+`again`, counts as heard again: once is a guess (mentioned once), twice is learned. The new
+version of a replaced fact keeps how sure he was of the old one. A fact that was let go stays let
+go when it is proposed again; only a person brings one back.
 Anything with a secret, a card number or fewer than 12 characters is dropped. At most eight per
 pass, each tagged `learned`. The stages and the API are in docs/api.md, Memory. `learn.facts.upto` holds the id of the last message read, so nothing
 is read twice. On the first run it starts at the newest message, so the old history is not mined.
