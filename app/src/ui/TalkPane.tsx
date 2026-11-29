@@ -103,6 +103,8 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
 
   const lines = s.conversations[section] ?? EMPTY;
   const shown = lines.length > limit ? lines.slice(-limit) : lines;
+  const shownLimit = useRef(limit);
+  shownLimit.current = limit;
 
   // A line asked for from elsewhere, such as where a memory came from: fetch back until it is
   // held, show enough lines to hold it, scroll to it and mark it for a moment.
@@ -117,12 +119,12 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
       clearFocus();
       if (!found) return;
       const all = engine.getState().conversations[section] ?? EMPTY;
-      const at = all.findIndex((l) => l.id === wanted.id);
-      if (at >= 0) setLimit((n) => Math.max(n, all.length - at + 2));
+      const need = all.length - all.findIndex((l) => l.id === wanted.id) + 2;
       seek.current = wanted.id;
       setMarked(wanted.id);
-      const y = places.current.get(wanted.id);
-      if (y != null) scrollTo(y);
+      // Lines added above it move it, so a window that grows waits for its new place.
+      if (need > shownLimit.current) setLimit((n) => Math.max(n, need));
+      else if (places.current.has(wanted.id)) scrollTo(places.current.get(wanted.id)!);
     });
     return () => {
       live = false;
