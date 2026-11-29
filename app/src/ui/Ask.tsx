@@ -55,7 +55,7 @@ export function ApprovalFields({ approval, brief = false }: { approval: Approval
             borderTopColor: color.line,
           }}
         >
-          <Text numberOfLines={1} style={{ width: brief ? 64 : 84, color: color.dim, fontFamily: font.medium, ...type.sub }}>
+          <Text numberOfLines={1} style={{ width: 84, color: color.dim, fontFamily: font.medium, ...type.sub }}>
             {f.label}
           </Text>
           <Text numberOfLines={brief ? 1 : undefined} style={{ flex: 1, minWidth: 0, color: brief ? color.sub : color.text, fontFamily: font.regular, ...(brief ? type.sub : type.body) }}>
@@ -64,9 +64,9 @@ export function ApprovalFields({ approval, brief = false }: { approval: Approval
         </View>
       ))}
       {!brief && approval.body ? (
-        <Text style={{ borderTopWidth: fields.length ? 1 : 0, borderTopColor: color.line, paddingTop: fields.length ? space(3) : 0, color: color.sub, fontFamily: font.regular, fontSize: 15, lineHeight: 22 }}>
-          {approval.body}
-        </Text>
+        <View style={{ borderTopWidth: fields.length ? 1 : 0, borderTopColor: color.line, paddingTop: fields.length ? space(3) : 0 }}>
+          <Text style={{ color: color.sub, fontFamily: font.regular, fontSize: 15, lineHeight: 22 }}>{approval.body}</Text>
+        </View>
       ) : null}
     </View>
   );
