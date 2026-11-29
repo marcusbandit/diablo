@@ -633,9 +633,14 @@ def play_sound(cfg):
             subprocess.Popen([player, SOUND], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+CARD_FAILED = False  # the last card crashed before anyone saw it; first-run pages must not count as seen
+
+
 def overlay(args, env=None, stop=None):
     """Run the card in its own process, so GTK never lives inside the daemon.
     When stop() turns true the card is closed and the answer is "stopped"."""
+    global CARD_FAILED
+    CARD_FAILED = False
     env = env or hypr_env()
     args = [*args, *shlex.split(os.environ.get("PUSHUP_OVERLAY_ARGS", ""))]
     proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "overlay", *args],
@@ -654,6 +659,7 @@ def overlay(args, env=None, stop=None):
                     proc.communicate()
                 return "stopped"
     lines = out.strip().splitlines()
+    CARD_FAILED = proc.returncode != 0 and not lines
     if proc.returncode != 0 and err:
         print(err.strip(), file=sys.stderr)
     return lines[-1] if lines else ""
@@ -691,6 +697,8 @@ def run_intro(env=None, page=1):
         # Only the goals that changed move: a stretch turned off by hand stays off.
         cfg["stretches"] = [s for s, v in STRETCHES.items() if v["goal"] in chosen_goals and s in catalog.MIXED_STRETCHES
                             and (s in cfg["stretches"] or v["goal"] not in goals)]
+    if CARD_FAILED:
+        return "the intro failed to show"
     save_config(cfg)
     stamp = dt.datetime.now().isoformat(timespec="seconds") + f" {choice or 'closed'}\n"
     write_text(ONBOARDED, stamp)
@@ -1342,7 +1350,8 @@ def remind(cfg, env=None, rest=None, held=None):
         if overlay(["--challenge-intro", "--spice", cfg["spice"], *extra], env, stop=session_locked) == "stopped":
             HELD_PLAYERS.extend(paused)
             return "locked"
-        write_text(SEEN_CHALLENGE, dt.datetime.now().isoformat(timespec="seconds") + "\n")
+        if not CARD_FAILED:
+            write_text(SEEN_CHALLENGE, dt.datetime.now().isoformat(timespec="seconds") + "\n")
     args = ["--options", json.dumps(offer), *extra,
             "--spice", cfg["spice"], *record_args(entries, week=week)]
     if rest:
