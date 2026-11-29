@@ -904,6 +904,29 @@ class TestStanding(MailCase):
         self.assertTrue(kept["answer"]["because"].startswith("Approved because you said always"))
         self.assertEqual(standing.listing()[0]["uses"], 1)
 
+    def test_an_older_always_rule_no_standing_rule_can_hold_keeps_working(self):
+        self.baseline()
+        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always) VALUES (?, 'all', 3, 1)", (JORBIS,))
+        self.go(mailbox.recover())
+        self.assertEqual(standing.listing(), [])
+        self.inbox.add("gmail", 2, JORBIS, "[Agent] everything")
+        self.verdicts["[Agent] everything"] = {"category": "albert", "important": True, "kind": "request",
+                                               "task": "Do it all", "task_kind": "all"}
+        before = len(self.pings)
+        with mock.patch.object(brains, "ask", new=mock.AsyncMock(return_value=mock.Mock(text="Done.\n\nDiablo", error=""))):
+            self.poll()
+            self.settle()
+        last = mailbox.query("SELECT * FROM approvals ORDER BY id DESC LIMIT 1")[0]
+        self.assertEqual(last["decided_by"], "always")
+        self.assertEqual(len(self.pings), before)
+
+    def test_a_revoked_rule_lets_the_always_offer_come_back(self):
+        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always, offered) VALUES (?, 'share-file', 3, 1, 3)", (JORBIS,))
+        self.go(mailbox.recover())
+        self.assertTrue(mailbox.approved_always(JORBIS, "share-file"))
+        standing.revoke(standing.listing()[0]["id"])
+        self.assertFalse(mailbox.approved_always(JORBIS, "share-file"))
+
     def test_older_always_rules_are_taken_over_once_and_stay_revoked(self):
         mailbox.write("INSERT INTO rules (sender, task_kind, approved, always) VALUES (?, 'share-file', 3, 1)", (JORBIS,))
         self.go(mailbox.recover())

@@ -229,13 +229,15 @@ be done before he answers:
 
     "approval": {"fields": [{"label": "To", "value": "Alex Example"}, {"label": "Subject", "value": "Friday"}],
                  "body": "Hi Alex,\n\nFriday works for me.", "cut": false, "approve": 0,
-                 "always": true, "kind": "send_mail", "target": "alex@example.com", "scope": "Send mail to Alex Example"}
+                 "always": true, "kind": "send_mail", "target": "alex@example.com", "scope": "Send mail to Alex Example",
+                 "always_label": "Always send mail to Alex Example"}
 
 `fields` are up to six label and value pairs; `body` holds the first lines of what will be sent
 (at most 12 lines and 600 characters, blank runs closed up), and `cut` says there was more, in
 which case it ends in `...`. `approve` is the option that says yes. `always` says he may answer
-Always: the yes, plus a standing rule for `kind` on `target`, described by `scope`. Draw `scope`
-and the fields as the hub sends them; the client never builds them itself.
+Always: the yes, plus a standing rule for `kind` on `target`, described by `scope`; `always_label`
+is the Always answer named with what it covers. Draw these and the fields as the hub sends them;
+the client never builds them itself. An approval is never `harmless`.
 
 The kinds a rule may have, and nothing broader (hub/standing.py):
 

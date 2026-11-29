@@ -155,6 +155,8 @@ def take_answer(message, text):
     found = replied_question(message)
     try:
         if found is not None:
+            if questions.says_always(found, text):
+                return questions.choose(found, [], source="telegram", always=True)
             return questions.choose(found, [], text, "telegram")
         found, choices = questions.match_reply(brains.MAIN, text)
         if found is not None:

@@ -134,6 +134,7 @@ def clean(arguments, kinds=standing.ASKED):
     approval = clean_approval(arguments.get("approval"), options, multi, kinds)
     if approval:
         out["approval"] = approval
+        out["harmless"] = False
     return out
 
 
@@ -198,6 +199,14 @@ def scope_label(approval):
     if not approval or not approval.get("kind"):
         return ""
     return standing.label(approval["kind"], approval["target"], approval.get("detail") or "", approval.get("name") or "")
+
+
+def always_label(approval):
+    """The Always answer with what it covers in its own words: Always merge pull requests in owner/name."""
+    scope = scope_label(approval)
+    if not scope or not (approval or {}).get("always"):
+        return WORDS["always"]
+    return WORDS["always_for"].format(scope=scope[:1].lower() + scope[1:])
 
 
 def recommended_index(value, options):
@@ -316,6 +325,7 @@ def public(question):
             "kind": approval.get("kind") or "",
             "target": approval.get("target") or "",
             "scope": scope_label(approval),
+            "always_label": always_label(approval),
         }
     if question.get("answer"):
         out["answer"] = question["answer"]
@@ -624,6 +634,7 @@ def shown_text(question):
 
 WORDS = {
     "always": "Always",
+    "always_for": "Always {scope}",
     "always_said": "{labels}, always",
     "say_always": "Or say always, and I won't ask again.",
 }

@@ -128,6 +128,15 @@ class TestQuestions(StoreCase):
         multi = questions.ask("main", dict(MERGE, multi_select=True))
         self.assertFalse(multi["approval"]["always"])
 
+    def test_an_approval_is_never_harmless(self):
+        q = questions.ask("main", dict(MERGE, harmless=True))
+        self.assertFalse(q["harmless"])
+        self.assertTrue(questions.ask("main", dict(MERGE, approval=None, harmless=True))["harmless"])
+
+    def test_the_always_answer_names_what_it_covers(self):
+        block = questions.public(questions.ask("main", MERGE))
+        self.assertEqual(block["approval"]["always_label"], "Always merge pull requests in example/widgets")
+
     def test_the_brain_cannot_name_the_mail_handlers_kinds(self):
         q = questions.ask("main", dict(MERGE, approval={"kind": "mail.task", "target": "agent@example.com", "detail": "share-file"}))
         self.assertNotIn("approval", q)
@@ -282,6 +291,13 @@ class TestTelegram(StoreCase):
         self.assertIn("Friday works for me.", card)
         answered = questions.choose(q, [], always=True)
         self.assertIn("You chose: <b>Send it, always</b>", bot.question_card(answered))
+
+    def test_a_reply_to_the_card_saying_always_counts(self):
+        q = questions.ask("main", MAIL)
+        questions.note(q["id"], telegram={"chat": 5, "message": 77})
+        answered = bot.take_answer(mock.Mock(reply_to_message=mock.Mock(message_id=77)), "yes, always")
+        self.assertTrue(answered["answer"]["always"])
+        self.assertEqual(answered["answer"]["text"], "")
 
     def test_a_typed_always_on_telegram_counts(self):
         questions.ask("main", MAIL)

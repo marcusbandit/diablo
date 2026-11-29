@@ -39,8 +39,8 @@ function Rule({ rule, busy, error, onRevoke }: { rule: ApprovalRule; busy: boole
 
 /**
  * Every standing approval the hub keeps: what he said Always to, each with Revoke. The hub owns
- * the list and its words; the page draws them. A revoked one leaves the list at once and comes
- * back with the reason if the hub did not take it.
+ * the list and its words; the page draws them. A rule leaves the list once the hub has revoked
+ * it; if the hub refuses, the reason shows under it.
  */
 export default function Approvals() {
   const insets = useSafeAreaInsets();
@@ -48,13 +48,18 @@ export default function Approvals() {
   const asks = useAsks();
   const m = mood(doing(s, false), asks.length, s.link);
   const [rules, setRules] = useState<ApprovalRule[] | null>(null);
-  const [busy, setBusy] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
   const [errors, setErrors] = useState<Record<number, string>>({});
 
   useFocusEffect(
     useCallback(() => {
       let live = true;
-      void engine.rules().then((r) => live && setRules(r));
+      void engine.rules().then((r) => {
+        if (!live) return;
+        setRules(r);
+        setFailed(r == null);
+      });
       return () => {
         live = false;
       };
@@ -62,10 +67,14 @@ export default function Approvals() {
   );
 
   const revoke = async (rule: ApprovalRule) => {
-    setBusy(rule.id);
+    setBusy((b) => new Set(b).add(rule.id));
     setErrors(({ [rule.id]: _, ...rest }) => rest);
     const error = await engine.revokeRule(rule.id);
-    setBusy(null);
+    setBusy((b) => {
+      const next = new Set(b);
+      next.delete(rule.id);
+      return next;
+    });
     if (error) {
       setErrors((e) => ({ ...e, [rule.id]: error }));
       return;
@@ -79,12 +88,12 @@ export default function Approvals() {
       <MoodBlock mood={{ ...m, headline: S.rules.title }} label={S.rules.label} height={118} inset={insets.top} onBack={back} backLabel={S.back} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingTop: space(5), paddingBottom: space(4) + insets.bottom, gap: space(4) }}>
         {rules == null ? (
-          s.link === "online" ? null : <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{S.rules.offline}</Text>
+          failed || s.link !== "online" ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{S.rules.offline}</Text> : null
         ) : rules.length ? (
           rules.map((r, i) => (
             <Fragment key={r.id}>
               {i ? <Hairline /> : null}
-              <Rule rule={r} busy={busy === r.id} error={errors[r.id]} onRevoke={() => void revoke(r)} />
+              <Rule rule={r} busy={busy.has(r.id)} error={errors[r.id]} onRevoke={() => void revoke(r)} />
             </Fragment>
           ))
         ) : (

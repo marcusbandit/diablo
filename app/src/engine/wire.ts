@@ -43,6 +43,8 @@ export type Approval = {
   kind: string;
   target: string;
   scope: string;
+  /** The Always answer with what it covers, in the hub's words. */
+  always_label?: string;
 };
 
 /** A standing yes: an approval the hub gives itself, until he revokes it. */

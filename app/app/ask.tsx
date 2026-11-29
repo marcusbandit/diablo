@@ -50,14 +50,13 @@ function Option({ o, index, on, multi, disabled, onPress }: { o: Choice; index: 
   );
 }
 
-/** Always, under the options: the hub's yes, kept for good, with the line that says what it covers. */
-function AlwaysRow({ scope, disabled, onPress }: { scope: string; disabled: boolean; onPress: () => void }) {
+/** Always, under the options: the hub's yes, kept for good, named with what it covers. */
+function AlwaysRow({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={scope ? `${S.ask.always}. ${scope}` : S.ask.always}
       style={({ pressed }) => ({
         flexDirection: "row",
         gap: space(3),
@@ -70,10 +69,7 @@ function AlwaysRow({ scope, disabled, onPress }: { scope: string; disabled: bool
       })}
     >
       <View style={{ width: 26 }} />
-      <View style={{ flex: 1, minWidth: 0, gap: space(0.5), paddingTop: 2 }}>
-        <Text style={{ color: color.text, fontFamily: font.heavy, ...type.body }}>{S.ask.always}</Text>
-        {scope ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.sub }}>{scope}</Text> : null}
-      </View>
+      <Text style={{ flex: 1, minWidth: 0, paddingTop: 2, color: color.text, fontFamily: font.heavy, ...type.body }}>{label}</Text>
     </Pressable>
   );
 }
@@ -143,7 +139,7 @@ export default function OneAsk() {
             {ask.options.map((o, i) => (
               <Option key={i} o={o} index={i} on={picked.includes(i)} multi={ask.multi} disabled={busy} onPress={() => tap(i)} />
             ))}
-            {ask.always != null ? <AlwaysRow scope={ask.approval?.scope ?? ""} disabled={busy} onPress={always} /> : null}
+            {ask.always != null ? <AlwaysRow label={ask.approval?.always_label || S.ask.always} disabled={busy} onPress={always} /> : null}
             {ask.words ? (
               <TextInput
                 value={words}

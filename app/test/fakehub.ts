@@ -377,6 +377,7 @@ export function seed(hub: FakeHub, now = Date.now() / 1000) {
       kind: "merge_pr",
       target: "example/widgets",
       scope: "Merge pull requests in example/widgets",
+      always_label: "Always merge pull requests in example/widgets",
     },
   });
   reply.meta = { ...reply.meta, objects: [merge] };
@@ -412,6 +413,7 @@ export function seed(hub: FakeHub, now = Date.now() / 1000) {
       kind: "mail.reply",
       target: "alex@example.com",
       scope: "Reply to Alex Example past the limit",
+      always_label: "Always reply to Alex Example past the limit",
     },
   });
   const lamp = question("q00000004", { state: "answered", answer: { choices: [0], labels: ["Yes"], at: now - 7200 }, created: now - 7300 });

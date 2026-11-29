@@ -717,6 +717,8 @@ def always_rule(sender, kind):
     """The standing yes that covers this kind of task from this agent, or None. A yes kept by the older
     rules table, before standing approvals, is taken over the first time it is asked about, unless he
     revoked that scope since."""
+    if standing.scope("mail.task", sender, kind) is None:
+        return None
     rule = standing.match("mail.task", sender, kind)
     if rule is None:
         legacy = rule_for(sender, kind)
@@ -725,13 +727,23 @@ def always_rule(sender, kind):
     return rule
 
 
+def legacy_always(sender, kind):
+    """The older always flag, for a sender and kind no standing rule can hold, like a kind of task named
+    all: those keep working the old way."""
+    if standing.scope("mail.task", sender, kind) is not None:
+        return False
+    legacy = rule_for(sender, kind)
+    return bool(legacy and legacy["always"])
+
+
+def approved_always(sender, kind):
+    return always_rule(sender, kind) is not None or legacy_always(sender, kind)
+
+
 def adopt_always():
     """Every yes the older rules table holds, as a standing approval, so the list in the app is whole."""
     for row in query("SELECT sender, task_kind FROM rules WHERE always = 1"):
-        try:
-            always_rule(row["sender"], row["task_kind"])
-        except ValueError:
-            log.info("mail: the rule for %s from %s makes no standing approval", row["task_kind"], row["sender"])
+        always_rule(row["sender"], row["task_kind"])
 
 
 def keep_record(conv, head, labels, rule, approval, action=None):
@@ -1346,13 +1358,11 @@ async def open_request(row, headers, body, verdict, link):
         (row["id"], sender, "task", task, kind, payload, time.time()),
     )
     approval = task_approval(row, headers, body, task, kind)
-    try:
-        rule = always_rule(sender, kind)
-    except ValueError:
-        rule = None
+    rule = always_rule(sender, kind)
     if rule is not None:
         keep_record(card_conv(approval_id), f"{row['sender_name']} asks: {task}", ("Approve", "Deny"), rule, approval,
                     action={"kind": "mail", "id": approval_id, "decisions": ["approve", "deny"]})
+    if rule is not None or legacy_always(sender, kind):
         await decide(approval_id, "approve", by="always")
         return
     panel_changed()
@@ -1446,8 +1456,8 @@ async def decide(approval_id, decision, by="marcus"):
         write("INSERT INTO rules (sender, task_kind, approved) VALUES (?, ?, 1) "
               "ON CONFLICT(sender, task_kind) DO UPDATE SET approved = approved + 1", (row["sender"], row["task_kind"]))
         rule = rule_for(row["sender"], row["task_kind"])
-        if (rule["approved"] >= number("mail.always_after", 3) and not rule["always"] and rule["offered"] < rule["approved"]
-                and always_rule(row["sender"], row["task_kind"]) is None):
+        if (rule["approved"] >= number("mail.always_after", 3) and rule["offered"] < rule["approved"]
+                and not approved_always(row["sender"], row["task_kind"])):
             write("UPDATE rules SET offered = approved WHERE sender = ? AND task_kind = ?", (row["sender"], row["task_kind"]))
             await notify(
                 f"You have approved <b>{html.escape(row['task_kind'])}</b> from {html.escape(agent_name(row['sender']))} "
@@ -1503,13 +1513,11 @@ def set_always(row, always):
     write("INSERT INTO rules (sender, task_kind, always) VALUES (?, ?, ?) "
           "ON CONFLICT(sender, task_kind) DO UPDATE SET always = excluded.always",
           (row["sender"], row["task_kind"], int(always)))
-    try:
+    if standing.scope("mail.task", row["sender"], row["task_kind"]) is not None:
         if always:
             standing.add("mail.task", row["sender"], row["task_kind"], agent_name(row["sender"]), source=f"mail request {row['id']}")
         else:
             standing.revoke_scope("mail.task", row["sender"], row["task_kind"])
-    except ValueError:
-        log.info("mail: %s from %s makes no standing approval", row["task_kind"], row["sender"])
     panel_changed()
     who = agent_name(row["sender"])
     if always:
