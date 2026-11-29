@@ -222,6 +222,24 @@ to date, so a client that fetches the message later sees the current state.
   it hangs under) and `section`. `POST /v1/questions/cancel {"id"}` withdraws one.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub.
 
+The events stream sends `{"kind": "question", "question": <block>, "message", "section"}` whenever
+a question changes, so a client patches the block under that message without a fetch. A question
+asked on a Telegram turn shows there too, as a message with an inline keyboard; a tap answers it
+and edits the message to show the pick, and a reply to that message answers in his own words.
+
+Some questions carry an action instead of a turn: a mail approval is a question of header `Mail`
+with the buttons the request offers (Approve and Deny, Send it and Don't send, Always and Keep
+asking, Let it continue and Stop it) and an `approval` block (From, Task, Subject and the mail's
+first lines for a request; To, Subject and the reply for a held reply), in a conversation of its own (`mail-approval-<id>`) so it
+never replaces one Diablo asked, open for seven days, and options only. Answering it through
+`POST /v1/questions/{id}/answer` queues the decision the way a Mail panel tap does
+(`mailbox.queue_decision`), stores his tap and the outcome line (`meta.kind` `mail`) in the main
+conversation, and answers `{"reply", "id", "section", "user_id", "objects": [], "answered"}` at once,
+with no brain turn. The mail loop carries it out within seconds; a decision that fails there says so in
+the app. A request that cannot take the decision any more leaves the card answered with the reason. A
+retried tap with the same `client_id` gets the stored reply. A decision made anywhere else, the Mail
+panel included, cancels the card.
+
 ### Approvals and Always
 
 A question that asks his yes to an action carries an `approval` block, so a client shows what will
@@ -272,28 +290,11 @@ looks at what each reply says.
 `GET /v1/approvals/rules` lists the active rules, newest first; `?revoked=true` lists the revoked
 ones too. Each rule is `{id, kind, target, detail, name, label, created, since, source, uses, last_used,
 revoked}`, where `label` is the line to show for it, `since` the day it was made as words (`29 Nov
-2026`), and `source` names the question or mail request that made it. `DELETE /v1/approvals/rules/{id}` revokes one (404 when there is no such rule) and
-answers `{"rule"}`; the next approval it covered asks him again. Revoked rules stay in the table, so
+2026`), and `source` names the question or mail request that made it.
+`DELETE /v1/approvals/rules/{id}` revokes one (404 when there is no such rule) and answers
+`{"rule"}`; the next approval it covered asks him again. Revoked rules stay in the table, so
 the record of what each one approved survives. The events stream sends `{"kind": "approval_rules"}`
 after a revoke.
-
-The events stream sends `{"kind": "question", "question": <block>, "message", "section"}` whenever
-a question changes, so a client patches the block under that message without a fetch. A question
-asked on a Telegram turn shows there too, as a message with an inline keyboard; a tap answers it
-and edits the message to show the pick, and a reply to that message answers in his own words.
-
-Some questions carry an action instead of a turn: a mail approval is a question of header `Mail`
-with the buttons the request offers (Approve and Deny, Send it and Don't send, Always and Keep
-asking, Let it continue and Stop it) and an `approval` block (From, Task, Subject and the mail's
-first lines for a request; To, Subject and the reply for a held reply), in a conversation of its own (`mail-approval-<id>`) so it
-never replaces one Diablo asked, open for seven days, and options only. Answering it through
-`POST /v1/questions/{id}/answer` queues the decision the way a Mail panel tap does
-(`mailbox.queue_decision`), stores his tap and the outcome line (`meta.kind` `mail`) in the main
-conversation, and answers `{"reply", "id", "section", "user_id", "objects": [], "answered"}` at once,
-with no brain turn. The mail loop carries it out within seconds; a decision that fails there says so in
-the app. A request that cannot take the decision any more leaves the card answered with the reason. A
-retried tap with the same `client_id` gets the stored reply. A decision made anywhere else, the Mail
-panel included, cancels the card.
 
 ## Files
 
