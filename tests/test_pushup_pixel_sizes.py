@@ -10,8 +10,15 @@ UI = Path(__file__).resolve().parent.parent / "pushup" / "pushup_ui.py"
 def test_pixel_text_sizes_are_multiples_of_nine():
     bad = []
     for node in ast.walk(ast.parse(UI.read_text())):
-        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "PixelText" and len(node.args) > 1:
-            size = node.args[1]
+        if not isinstance(node, ast.Call):
+            continue
+        name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        if name not in ("PixelText", "set_text"):
+            continue
+        sizes = [k.value for k in node.keywords if k.arg == "size"]
+        if len(node.args) > 1:
+            sizes.append(node.args[1])
+        for size in sizes:
             if isinstance(size, ast.Constant) and isinstance(size.value, int) and size.value % 9:
                 bad.append(f"line {node.lineno}: {size.value}px")
     assert not bad, bad
