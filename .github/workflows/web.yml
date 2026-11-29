@@ -4,7 +4,7 @@ name: web
 # autoship installs on diablo-pi (hub/autoship.py), since the Pi has no JavaScript toolchain.
 on:
   pull_request:
-    paths: ["web/**", "packages/**", "package.json", "bun.lock", ".github/workflows/web.yml"]
+    paths: ["web/**", "packages/**", "package.json", "bun.lock", ".github/workflows/web.yml", "scripts/check-architecture*"]
   push:
     branches: [main]
 
@@ -20,6 +20,8 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
+      - name: architecture boundaries
+        run: node scripts/check-architecture.mjs && node --test scripts/check-architecture.test.mjs
       - name: shared hub client tests
         run: bun test packages
       - name: web tests
