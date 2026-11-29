@@ -72,6 +72,8 @@ The standby hub on nemurenai runs the same hub/ with a `[standby]` table in its 
 
 - Python 3.12. The voice venv is .venv-voice. Tests: `.venv-voice/bin/python -m pytest tests/ -q` from the repo root, or `python3 -m pytest tests/ -q`.
 - No comments in code. No em dashes or en dashes anywhere. Sentence case in UI strings.
+- Layers: app/ never imports web/ or phone/, packages/hub never imports app/, web/ or phone/, web/ never imports app/ (`node scripts/check-architecture.mjs`, run in the web and app workflows), and hub/ never imports presence/, voice/ or any other top-level directory of the repo (tests/test_architecture.py).
+- How his spoken lines sound is scored by `.venv-voice/bin/python -m evals.voice`: scenarios in evals/voice/scenarios.py run through the hub's real spoken path with fake house tools. It costs a claude session per scenario, so run it on demand after changing the charter, the router's spoken models or the per-turn bracket; `--dry` checks the scenarios and the checker and runs in CI.
 - Settings and keys come from the hub's settings API and ~/.config/diablo/config.toml, never hardcoded.
 - The ears (voice/ears.py) are the only voice turn and restart into new code with `systemctl --user restart diablo-ears`. The old loop, diablo-voice, is retired (#97): it answered a second time beside the ears.
 - The healer (voice/healer.py) patches crashes at runtime with backups in ~/.local/state/diablo/heal-backups; keep its smoke import list current when you add modules.

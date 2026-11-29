@@ -338,6 +338,8 @@ def step_label(name, arguments):
 
 
 class ClaudeSession:
+    extra_args = ()
+
     def __init__(self, conv, lane=False, fork_from=None, turn_key="main"):
         self.conv = conv
         self.turn_key = turn_key
@@ -393,6 +395,7 @@ class ClaudeSession:
             "--mcp-config", str(config_path),
             "--settings", lockguard.hook_settings(self.conv),
             "--append-system-prompt", charter.charter(),
+            *self.extra_args,
         ]
         if resume:
             argv += ["--resume", resume] + (["--fork-session"] if fork else [])
