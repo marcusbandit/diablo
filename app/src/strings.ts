@@ -1,7 +1,7 @@
 import type { State } from "./tokens";
 
 /**
- * Every line the den, Talk, Needs you and One ask show, in one place so the wording can be read
+ * Every line the den, Talk, Needs you, One ask and Memory show, in one place so the wording can be read
  * and changed together. Plain words, sentence case, no dashes.
  */
 export const S = {
@@ -72,6 +72,41 @@ export const S = {
   },
 
   rooms: { workout: "Workout", groceries: "Groceries" },
+
+  /** His memory. How sure he is of each fact, and why one was let go, come from the hub in its own words. */
+  memory: {
+    open: "What I know",
+    title: "What I know",
+    search: (n: number) => `Search ${n} memories`,
+    share: "Share",
+    empty: "I don't know anything yet, sir.",
+    noMatch: "Nothing like that, sir.",
+    offline: "I can't reach the hub, sir.",
+    gone: "That one is gone, sir.",
+    came: "Where it came from",
+    change: "Change",
+    forget: "Forget",
+    why: "Why let it go, sir?",
+    keep: "Keep it",
+    save: "Save",
+    cancel: "Cancel",
+    right: "That's right",
+    restore: "Bring it back",
+    replacedBy: "Replaced by",
+    replaces: "Replaced",
+    showInTalk: "Show in Talk",
+    backToMemory: "Back to what I know",
+  },
+
+  /** How long ago, in the fewest letters: beside a memory in the list. */
+  ago: {
+    today: "today",
+    days: (n: number) => `${n} d`,
+    weeks: (n: number) => `${n} w`,
+    months: (n: number) => `${n} mo`,
+    years: (n: number) => `${n} y`,
+  },
+  months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   assist: "Hold power for Diablo",
 
   pairing: {

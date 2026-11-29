@@ -1,4 +1,4 @@
-import type { Block, BusyTurn, ChatReply, Fact, Health, HubEvent, Message, Paired, Question, Section, Task } from "./wire";
+import type { Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Section, Task } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -105,6 +105,38 @@ export class Hub {
     const query = new URLSearchParams({ limit: String(limit) });
     if (q) query.set("q", q);
     return (await this.call<{ facts?: Fact[] }>("GET", `/v1/facts?${query}`)).facts ?? [];
+  }
+
+  /** His memory by stage, searched on the hub when `q` is given. */
+  memory(q = "", limit = 500): Promise<MemoryPage> {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (q) query.set("q", q);
+    return this.call("GET", `/v1/memory?${query}`);
+  }
+
+  async fact(id: number): Promise<{ fact: FactDetail; reasons: Reason[] }> {
+    const out = await this.call<{ fact: FactDetail; reasons?: Reason[] }>("GET", `/v1/facts/${id}`);
+    return { fact: out.fact, reasons: out.reasons ?? [] };
+  }
+
+  async editFact(id: number, text: string): Promise<MemoryFact> {
+    return (await this.call<{ fact: MemoryFact }>("PATCH", `/v1/facts/${id}`, { text })).fact;
+  }
+
+  async forgetFact(id: number, reason: string): Promise<MemoryFact> {
+    return (await this.call<{ fact: MemoryFact }>("POST", `/v1/facts/${id}/forget`, { reason })).fact;
+  }
+
+  async restoreFact(id: number): Promise<MemoryFact> {
+    return (await this.call<{ fact: MemoryFact }>("POST", `/v1/facts/${id}/restore`)).fact;
+  }
+
+  async confirmFact(id: number): Promise<MemoryFact> {
+    return (await this.call<{ fact: MemoryFact }>("POST", `/v1/facts/${id}/confirm`)).fact;
+  }
+
+  exportMemory(): Promise<MemoryExport> {
+    return this.call("GET", "/v1/memory/export");
   }
 
   async panel(section: string): Promise<Block[]> {

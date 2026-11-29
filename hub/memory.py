@@ -41,7 +41,7 @@ CHANNEL = {
     "voice": "Out loud",
     "fleet": "In the fleet app",
     "schedule": "A scheduled task",
-    "api": "In a web chat",
+    "api": "In web chat",
 }
 EXPORT_TITLE = "What Diablo knows"
 EXPORT_DATE = "Exported {date}"

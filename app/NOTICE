@@ -1,7 +1,9 @@
 Diablo next (app/)
 
-The live line, the receipt for a line sent during a turn, the lettered answer choices and the
-task stack follow patterns from n8n-io/nod, adapted to this app.
+The live line, the receipt for a line sent during a turn, the lettered answer choices, the
+task stack and the memory page (facts by how sure he is, let go with a reason and brought back,
+each with the lines it came from) follow patterns from n8n-io/nod, adapted to this app and its
+hub (hub/memory.py).
 https://github.com/n8n-io/nod
 Copyright 2026 n8n GmbH
 Licensed under the Apache License, Version 2.0

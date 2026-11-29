@@ -5,6 +5,7 @@ import * as Device from "expo-device";
 import * as SecureStore from "expo-secure-store";
 import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
 import { fetch as expoFetch } from "expo/fetch";
+import { Share } from "react-native";
 
 import type { Disk, Secrets } from "./engine/disk";
 import type { EngineOptions } from "./engine/engine";
@@ -71,3 +72,8 @@ export const assistIntro = {
   seen: async () => (await SecureStore.getItemAsync("assist-intro-seen")) === "1",
   mark: () => SecureStore.setItemAsync("assist-intro-seen", "1"),
 };
+
+/** Hands a text file to the share sheet: Markdown he can keep, send or save. */
+export async function shareText(name: string, text: string): Promise<void> {
+  await Share.share({ message: text, title: name });
+}

@@ -24,7 +24,8 @@ Everything else is a room.
 | Talk | The conversation: his replies in Markdown with their steps and blocks, asks inline, "Got it, after this step." under a line sent while he works. | Typing in the input, his last word on the den |
 | Needs you | Every open ask, answered in place; a Done tab for history. | The den headline |
 | One ask | A question with its options lettered A, B, C and his pick marked, several picks with Send, his own words where they count. A waiting task's question answers through Talk. | Needs you, an ask's question, a chip of an ask that needs more than a tap |
-| Memory | What he knows: search, grouped, change or forget a memory. Reshaped by Memory V3. | Tapping his face |
+| Memory | What he knows, searched on the hub, by how sure he is: mentioned once, learned, confirmed, and what he let go folded at the end. Share sends it all as Markdown. | Tapping his face on any mood block |
+| One memory | His words for it, how he came to hold it, the lines it came from (each opens that line in Talk), and change, forget with a reason, that's right, or bring it back. | Memory |
 | Settings | Hubs, devices, notifications, about. | The den |
 | Onboarding | First launch: what he does for you, then pairing. Every step has Later. | First launch, Settings |
 | Assistant setup | His ears, the assistant role, drawing over apps: each shown, opened in Android's own page, checked on return. | Once, the first time the hub knows the phone; the den's "Hold power for Diablo" line |

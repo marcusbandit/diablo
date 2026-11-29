@@ -26,6 +26,8 @@ const WORDS: Record<string, string> = {
   notify: "messaging you",
   save_fact: "remembering",
   recall_facts: "remembering",
+  forget_fact: "forgetting",
+  confirm_fact: "remembering",
   add_reminder: "setting a reminder",
   list_reminders: "checking reminders",
   cancel_reminder: "cancelling a reminder",

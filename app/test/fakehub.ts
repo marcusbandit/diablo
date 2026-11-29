@@ -2,7 +2,7 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { Block, BusyTurn, Message, Question, Section, Task } from "../src/engine/wire";
+import type { Block, BusyTurn, FactSource, MemoryFact, Message, Question, Section, Stage, Task } from "../src/engine/wire";
 
 import library from "./exercises.json";
 
@@ -19,6 +19,22 @@ export const section = (id: string, name: string, position: number): Section => 
   deleted: false,
   updated: 0,
 });
+
+const STAGES: Stage[] = ["mentioned", "learned", "confirmed", "let_go"];
+const STAGE_LABEL: Record<Stage, string> = { mentioned: "Mentioned once", learned: "Learned", confirmed: "Confirmed", let_go: "Let go" };
+const REASON_LABEL: Record<string, string> = { replaced: "Replaced", stale: "No longer true", contradicted: "Never true" };
+
+/** A fact as the hub sends it, worked out from a few marks the way hub/memory.py does. */
+export function fact(id: number, text: string, marks: { heard?: number; told?: boolean; edited?: number | null; let_go?: number | null; reason?: string | null; replaced_by?: number | null; ts?: number; sources?: number[] } = {}): MemoryFact {
+  const f = { heard: 1, told: false, edited: null, let_go: null, reason: null, replaced_by: null, ts: 1, sources: [], ...marks };
+  return restage({ id, text, tags: [], stage: "mentioned", stage_label: "", about: "", reason_label: null, ...f });
+}
+
+function restage(f: MemoryFact): MemoryFact {
+  const stage: Stage = f.let_go ? "let_go" : f.told ? "confirmed" : f.heard >= 2 ? "learned" : "mentioned";
+  const about = stage === "let_go" ? (REASON_LABEL[f.reason ?? ""] ?? "Let go") : f.edited ? "You wrote this" : stage === "confirmed" ? "You told me" : f.heard <= 1 ? "Heard once" : `Heard ${f.heard} times`;
+  return { ...f, stage, stage_label: STAGE_LABEL[stage], about, reason_label: f.reason ? (REASON_LABEL[f.reason] ?? null) : null };
+}
 
 export class FakeHub {
   server: Server<undefined>;
@@ -53,6 +69,8 @@ export class FakeHub {
     { id: 4, name: "Lentils", state: "home" },
   ];
   groceriesOften = [{ name: "Carrots", times: 5 }, { name: "Yoghurt", times: 3 }];
+  /** What he remembers: invented facts. */
+  facts: MemoryFact[] = [];
   private nextId = 1;
   private nextDevice = 1;
   private streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -203,7 +221,34 @@ export class FakeHub {
       return this.json({ ok: true, message: "logged", panel: { objects: this.workoutPanel() } });
     }
     if (path === "/v1/busy") return this.json({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
-    if (path === "/v1/facts") return this.json({ facts: [{ id: 1, ts: 1, text: "Alex Example likes tea.", tags: [] }] });
+    if (path === "/v1/facts") return this.json({ facts: this.facts.filter((f) => f.stage !== "let_go") });
+    if (path === "/v1/memory") return this.json(this.memoryPage(url.searchParams.get("q") ?? ""));
+    if (path === "/v1/memory/export") {
+      const page = this.memoryPage("");
+      const parts = page.groups.filter((g) => g.facts.length).map((g) => `## ${g.label}\n\n${g.facts.map((f) => `- ${f.text}`).join("\n")}`);
+      return this.json({ markdown: `# What Diablo knows\n\n${parts.join("\n\n")}\n`, filename: "diablo-memory-2026-01-01.md", count: page.total });
+    }
+    const one = path.match(/^\/v1\/facts\/(\d+)(?:\/(forget|restore|confirm))?$/);
+    if (one) {
+      const at = this.facts.findIndex((f) => f.id === Number(one[1]));
+      if (at < 0) return this.json({ detail: "no such fact" }, 404);
+      const f = this.facts[at];
+      const body = req.method === "GET" ? {} : ((await req.json().catch(() => ({}))) as { text?: string; reason?: string });
+      const now = Date.now() / 1000;
+      if (req.method === "GET") return this.json({ fact: this.detail(f), reasons: [{ id: "stale", label: "No longer true" }, { id: "contradicted", label: "Never true" }] });
+      let next: MemoryFact;
+      if (req.method === "PATCH") {
+        if (!body.text?.trim()) return this.json({ detail: "empty text" }, 400);
+        next = { ...f, text: body.text.trim(), told: true, edited: now, ts: now };
+      } else if (one[2] === "forget") {
+        if (!["stale", "contradicted", "replaced"].includes(body.reason ?? "")) return this.json({ detail: "bad reason" }, 400);
+        next = { ...f, let_go: now, reason: body.reason ?? null };
+      } else if (one[2] === "restore") next = { ...f, let_go: null, reason: null, replaced_by: null };
+      else next = { ...f, told: true, let_go: null, reason: null };
+      this.facts[at] = restage(next);
+      this.push({ kind: "memory", change: one[2] ?? "edited", id: f.id });
+      return this.json({ fact: this.facts[at] });
+    }
     const device = path.match(/^\/v1\/devices\/(\d+)$/);
     if (device && req.method === "DELETE") {
       this.revoked.push(Number(device[1]));
@@ -228,6 +273,37 @@ export class FakeHub {
     this.busy = this.busy.filter((b) => b !== turn);
     this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
     this.push({ kind: "turn", section: sectionId, state: "done" });
+  }
+
+  memoryPage(q: string) {
+    const term = q.trim().toLowerCase();
+    const found = this.facts.filter((f) => !term || f.text.toLowerCase().includes(term));
+    const when = (f: MemoryFact) => f.let_go ?? f.ts;
+    const groups = STAGES.map((stage) => {
+      const facts = found.filter((f) => f.stage === stage).sort((a, b) => when(b) - when(a));
+      return { stage, label: STAGE_LABEL[stage], count: facts.length, facts };
+    });
+    const counts = Object.fromEntries(STAGES.map((st) => [st, this.facts.filter((f) => f.stage === st).length])) as Record<Stage, number>;
+    return { q, total: this.facts.length - counts.let_go, counts, groups, reasons: [{ id: "stale", label: "No longer true" }, { id: "contradicted", label: "Never true" }] };
+  }
+
+  private detail(f: MemoryFact) {
+    const channel: Record<string, string> = { telegram: "On Telegram", phone: "In the app", voice: "Out loud" };
+    const sources: FactSource[] = f.sources
+      .map((id) => this.messages.find((m) => m.id === id))
+      .filter((m): m is Message & { section: string } => !!m)
+      .reverse()
+      .map((m) => {
+        const via = String(m.meta?.via ?? "phone");
+        return { id: m.id, ts: m.ts, role: m.role, who: m.role === "user" ? "You" : "Me", channel: via, channel_label: channel[via] ?? "", section: m.section, text: m.text };
+      });
+    const newer = f.replaced_by ? this.facts.find((x) => x.id === f.replaced_by) : null;
+    return {
+      ...f,
+      sources,
+      replacement: newer ? { id: newer.id, text: newer.text } : null,
+      replaces: this.facts.filter((x) => x.replaced_by === f.id).map((x) => ({ id: x.id, text: x.text })),
+    };
   }
 
   groceriesBlock(): Block {
@@ -332,6 +408,7 @@ export async function until(check: () => boolean, ms = 3000): Promise<void> {
  * running and waiting work, and a turn in progress. Every value is invented.
  */
 export function seed(hub: FakeHub, now = Date.now() / 1000) {
+  seedMemory(hub, now);
   hub.say("Turn the corner lamp blue", "diablo", "user");
   hub.say("Done, sir. The corner lamp is blue, the others are off.", "diablo", "assistant", { steps: [{ step: "hue_light: corner lamp", tool: "lights" }] });
   hub.say("How is the example build?", "diablo", "user");
@@ -400,4 +477,40 @@ export function seed(hub: FakeHub, now = Date.now() / 1000) {
     { ...task("t-fix", "done"), title: "Fix the example", result: "Merged", started_at: now - 3000, finished_at: now - 600, updated_at: now - 600 },
   ];
   hub.busy = [{ id: 1, conv: "main", origin: "voice", since: now - 40, words: "checking mail", step: "mail_read: inbox" }];
+}
+
+/**
+ * What he remembers, in every stage, and the lines it came from: one heard long ago, far behind
+ * the newest page, so opening it fetches back through Talk. Every value is invented.
+ */
+export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
+  const day = 86400;
+  const line = (text: string, ago: number, role = "user", via = "phone") => {
+    const m = hub.say(text, "diablo", role, { via });
+    m.ts = now - ago;
+    return m.id;
+  };
+  const walk = line("I walk the example dog before work, every morning", 40 * day, "user", "voice");
+  const tea = line("Switched to green tea, coffee keeps me up", 9 * day, "user", "telegram");
+  const walkAgain = line("Back from the walk with the dog", 6 * day);
+  const shortReplies = line("Keep your replies short, the first line first", 3 * day, "user", "telegram");
+  const sam = line("Sam Example is moving in next month", 2 * day);
+  const build = line("Builds go through the build queue, never straight on the box", 1 * day);
+  const fold = line("I read the app folded most of the time", 5 * 3600);
+  for (let i = 0; i < 105; i++) {
+    line("Turn the desk lamp a little warmer", 30 * 3600 - i * 60);
+    line("Done, sir.", 30 * 3600 - i * 60 - 5, "assistant");
+  }
+  hub.facts = [
+    fact(1, "Marcus reads the app folded most of the time", { ts: now - 5 * 3600, sources: [fold] }),
+    fact(2, "Sam Example is moving in next month", { ts: now - 2 * day, sources: [sam] }),
+    fact(3, "Marcus is learning to make sourdough bread at home on weekends, and wants reminders to feed the starter on Friday evenings", { ts: now - 4 * day }),
+    fact(4, "Marcus walks the example dog before work every morning", { heard: 2, ts: now - 6 * day, sources: [walk, walkAgain] }),
+    fact(5, "Marcus drinks green tea, not coffee", { heard: 3, ts: now - 9 * day, sources: [tea] }),
+    fact(6, "Prefers short replies, the first line first", { told: true, ts: now - 3 * day, sources: [shortReplies] }),
+    fact(7, "Builds go through the build queue", { told: true, ts: now - 1 * day, sources: [build] }),
+    fact(8, "Trains push-ups, goal 100 a day", { told: true, edited: now - 7 * day, ts: now - 7 * day }),
+    fact(9, "Marcus drinks his coffee black", { heard: 2, ts: now - 40 * day, let_go: now - 9 * day, reason: "replaced", replaced_by: 5 }),
+    fact(10, "Marcus works nights at the example bakery", { ts: now - 90 * day, let_go: now - 20 * day, reason: "stale" }),
+  ];
 }
