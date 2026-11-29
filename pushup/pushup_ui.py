@@ -1452,6 +1452,8 @@ class Card:
 
     def run(self):
         self.app.run([])
+        if getattr(self, "failed", False):
+            raise SystemExit(1)
         return self.result
 
     def finish(self, result):
@@ -1463,6 +1465,16 @@ class Card:
         self.app.quit()
 
     def build(self, app):
+        # An exception inside GTK's activate handler is printed and swallowed: no window ever shows and the
+        # process waits forever. Quit instead, so the daemon sees a failed card and logs why.
+        try:
+            self.build_card(app)
+        except Exception:
+            self.failed = True
+            app.quit()
+            raise
+
+    def build_card(self, app):
         provider = Gtk.CssProvider()
         provider.load_from_string(css(self.accent, self.tier))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
@@ -2139,7 +2151,7 @@ class Card:
         body_page = vbox(0, layer_bar, region_bar, self.pain, sides)
 
         self.zoom_back_btn = button("Back to full body", "pill", self.pain_back_to_body)
-        self.zoom_title = PixelText("ARM AND ELBOW", 20, SLATE["fg10"], spacing=2)
+        self.zoom_title = PixelText("ARM AND ELBOW", 18, SLATE["fg10"], spacing=2)
         self.zoom_side_btns = {}
         for s_key, s_text in (("left", "Left"), ("right", "Right")):
             sb = button(s_text, "tab", lambda sk=s_key: self.pain_set_side(sk))
