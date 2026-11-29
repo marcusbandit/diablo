@@ -77,13 +77,24 @@ describe("the outbox", () => {
     const e = engine([hub.base]);
     await e.start();
     await until(() => e.state.link === "online");
+    // Every state the line passes through, caught as it changes: polling could miss the short
+    // wait between the refusal and the retry.
+    const seen: string[] = [];
+    const unsubscribe = e.subscribe(() => {
+      const now = texts(e).join(" ");
+      if (seen[seen.length - 1] !== now) seen.push(now);
+    });
     await e.send("still going");
-    await until(() => hub.chatFails.length === 0);
-    expect(texts(e)).toEqual(["queued:still going"]);
     // No round is asked for: the outbox tries again on its own.
     await until(() => hub.received.length === 1);
     await until(() => texts(e).length === 2);
+    unsubscribe();
     expect(texts(e)[0]).toBe("sent:still going");
+    expect(hub.attempts.length).toBe(2);
+    expect(hub.attempts[1]).toBe(hub.attempts[0]);
+    const sending = seen.indexOf("sending:still going");
+    expect(sending).toBeGreaterThanOrEqual(0);
+    expect(seen.indexOf("queued:still going", sending)).toBeGreaterThan(sending);
   });
 
   test("a line the hub refuses for good is marked failed and the next one goes", async () => {
@@ -269,7 +280,7 @@ describe("the event stream", () => {
     hub.say("Dimmed to 30.");
     const e = engine([hub.base]);
     await e.start();
-    await until(() => texts(e).length === 2);
+    await until(() => texts(e).length === 2 && hub.streaming > 0);
     const edit = hub.say("Dim it to 20", MAIN, "user", { edits: asked.id });
     hub.say("Dimmed to 20.");
     hub.push({ kind: "message", section: MAIN, id: edit.id });
@@ -349,3 +360,51 @@ describe("the headline and the link", () => {
     expect(m.fill).not.toBe(mood("resting", 2).fill);
   });
 });
+
+describe("busy", () => {
+  test("what the hub runs at connect stays once the stream opens", async () => {
+    const hub = fakeHub();
+    hub.busy = [{ id: 1, conv: "main", origin: "voice", since: Date.now() / 1000, words: "checking mail", step: "" }];
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming > 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(e.state.busy.map((b) => b.words)).toEqual(["checking mail"]);
+  });
+
+  test("a turn remembers when it began", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming > 0);
+    const before = Date.now() / 1000;
+    hub.push({ kind: "turn", section: "diablo", state: "thinking" });
+    await until(() => !!e.state.turns.diablo);
+    hub.push({ kind: "turn", section: "diablo", state: "doing", step: "hue_light: lamp", tool: "lights" });
+    await until(() => e.state.turns.diablo?.tool === "lights");
+    expect(e.state.turns.diablo.since).toBeGreaterThanOrEqual(before - 1);
+    expect(e.state.turns.diablo.since).toBeLessThanOrEqual(Date.now() / 1000);
+  });
+});
+
+describe("asks answered through Talk", () => {
+  test("stay answered across a restart, and wait again once their line is thrown away", async () => {
+    const hub = fakeHub();
+    hub.down = true;
+    const disk = memoryDisk();
+    const first = engine([hub.base], { disk });
+    await first.start();
+    await until(() => first.state.link === "offline");
+    await first.send('About "Fix the example": Merge', MAIN, "t:task-1:r1");
+    expect(first.state.answered).toEqual(["t:task-1:r1"]);
+    await first.stop();
+
+    const again = engine([hub.base], { disk });
+    await again.start();
+    expect(again.state.answered).toEqual(["t:task-1:r1"]);
+    const line = again.state.conversations[MAIN].find((l) => l.state === "queued")!;
+    await again.discard(line.clientId!);
+    expect(again.state.answered).toEqual([]);
+  });
+});
+

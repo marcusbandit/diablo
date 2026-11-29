@@ -10,7 +10,13 @@ export type Outgoing = { clientId: string; section: string; text: string; create
 /** How many of a section's newest messages survive a restart. */
 export const KEEP = 500;
 
-type Meta = { device: Device | null; hubs: string[]; cursors: Record<string, number> };
+/** An ask he answered with a line in Talk, and the line that carries the answer. */
+export type Answered = { key: string; clientId: string };
+
+/** How many answered asks the store remembers. */
+const ANSWERED_KEPT = 50;
+
+type Meta = { device: Device | null; hubs: string[]; cursors: Record<string, number>; answered: Answered[] };
 type Den = { questions: Question[]; tasks: Task[] };
 
 const parse = <T,>(text: string | null, fallback: T): T => {
@@ -47,7 +53,7 @@ export class Store {
     private readonly disk: Disk,
     raw: { meta: string | null; sections: string | null; outbox: string | null; den: string | null },
   ) {
-    this.meta = { device: null, hubs: [], cursors: {}, ...parse<Partial<Meta>>(raw.meta, {}) };
+    this.meta = { device: null, hubs: [], cursors: {}, answered: [], ...parse<Partial<Meta>>(raw.meta, {}) };
     this.sectionList = parse<Section[]>(raw.sections, []);
     this.lines = parse<Outgoing[]>(raw.outbox, []);
     this.den = { questions: [], tasks: [], ...parse<Partial<Den>>(raw.den, {}) };
@@ -84,6 +90,25 @@ export class Store {
 
   setExtraHubs(list: string[]): void {
     this.meta.hubs = list;
+    this.dirty.add("meta");
+  }
+
+  // ---- asks answered through Talk -------------------------------------------------------
+
+  /** Asks he answered with a line, newest last, so they stay answered across a restart. */
+  get answered(): Answered[] {
+    return this.meta.answered;
+  }
+
+  addAnswered(key: string, clientId: string): void {
+    this.meta.answered = [...this.meta.answered.filter((a) => a.key !== key), { key, clientId }].slice(-ANSWERED_KEPT);
+    this.dirty.add("meta");
+  }
+
+  /** The line that carried an answer is gone, so the ask waits again. */
+  dropAnswered(clientId: string): void {
+    if (!this.meta.answered.some((a) => a.clientId === clientId)) return;
+    this.meta.answered = this.meta.answered.filter((a) => a.clientId !== clientId);
     this.dirty.add("meta");
   }
 

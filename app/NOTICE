@@ -1,0 +1,8 @@
+Diablo next (app/)
+
+The live line, the receipt for a line sent during a turn, the lettered answer choices and the
+task stack follow patterns from n8n-io/nod, adapted to this app.
+https://github.com/n8n-io/nod
+Copyright 2026 n8n GmbH
+Licensed under the Apache License, Version 2.0
+https://www.apache.org/licenses/LICENSE-2.0

@@ -1,50 +1,68 @@
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { AppState, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { AppState, BackHandler, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { doing, needsYou } from "../src/engine/derive";
-import { MAIN, type Shown } from "../src/engine/engine";
 import { assist } from "../modules/diablo-assist";
+import { useAsks } from "../src/answers";
+import { doing } from "../src/engine/derive";
+import { MAIN, type Shown } from "../src/engine/engine";
+import { useSplit } from "../src/layout";
+import { liveLine } from "../src/live";
+import { plain } from "../src/markdown";
 import { mood } from "../src/mood";
-import { assistIntro } from "../src/platform";
 import { MoodBlock } from "../src/MoodBlock";
-import { color, font, radius, space, type, type State } from "../src/tokens";
+import { assistIntro } from "../src/platform";
+import { S } from "../src/strings";
+import { stack } from "../src/tasks";
+import { color, font, radius, space, type } from "../src/tokens";
+import { AskRow, Chip } from "../src/ui/Ask";
+import { TaskStack } from "../src/ui/TaskStack";
 import { engine, useEngine } from "../src/useEngine";
+import { useNow } from "../src/useNow";
 
-const LABEL: Record<State, string> = { resting: "Resting", listening: "Listening", thinking: "Thinking", speaking: "Speaking", trouble: "Trouble" };
 const EMPTY: Shown[] = [];
+/** Whether the assistant's introduction was opened in this run of the app. */
+let introOpened = false;
 
-function Chip({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={{ backgroundColor: color.raised, borderRadius: radius.control, paddingHorizontal: space(3), paddingVertical: space(2) }}>
-      <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{label}</Text>
-    </Pressable>
-  );
+/** How many asks the den shows before the rest wait behind Needs you. */
+const ASKS_SHOWN = 3;
+
+const ROOMS = [
+  { label: S.rooms.workout, href: "/workout" },
+  { label: S.rooms.groceries, href: "/groceries" },
+] as const;
+
+function Hairline() {
+  return <View style={{ height: 1, backgroundColor: color.line }} />;
 }
 
 /**
- * The den, as a frame: the mood block follows the hub, and the main conversation runs under it
- * as plain lines. Step 3 of #91 turns this into the den and Talk.
+ * Home. His mood on top, what needs him answered in place, the work he runs folded into one
+ * line, his last word as the way into Talk, the rooms, and the input at the bottom. Split, the
+ * left half is this page and Talk sits on the right.
  */
 export default function Den() {
   const insets = useSafeAreaInsets();
+  const split = useSplit();
   const [draft, setDraft] = useState("");
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const atEnd = useRef(true);
+  const [stackOpen, setStackOpen] = useState(false);
   const s = useEngine((x) => x);
+  const asks = useAsks();
+  const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
+  const now = useNow(working || stackOpen);
+  const state = doing(s, draft.length > 0);
+  const m = mood(state, asks.length, s.link);
+  const tasks = useMemo(() => stack(s.tasks, now), [s.tasks, now]);
   const lines = s.conversations[MAIN] ?? EMPTY;
-  const now = doing(s, draft.length > 0);
-  const m = mood(now, needsYou(s), s.link);
+  const last = useMemo(() => [...lines].reverse().find((l) => l.role === "assistant" && l.text.trim()), [lines]);
 
   // The screen draws edge to edge, so Android does not resize it for the keyboard: the column
   // gives up the keyboard's height frame by frame, on the UI thread, and the input rides on top.
-  // The keyboard covers the gesture bar, so the input's own bottom inset fades out as it opens.
-  // Numbers only inside the worklets: they run on the UI thread, where a plain JS function such
-  // as space() cannot be called.
+  // Numbers only inside the worklets: a plain JS function such as space() cannot run there.
   const keyboard = useReanimatedKeyboardAnimation();
   const pad = space(3.5);
   const inset = insets.bottom;
@@ -65,83 +83,117 @@ export default function Den() {
     return () => sub.remove();
   }, []);
   useEffect(() => {
-    if (s.link !== "online" || !assistLeft) return;
-    void assistIntro.seen().then((seen) => !seen && router.push("/assistant"));
+    if (s.link !== "online" || !assistLeft || introOpened) return;
+    void assistIntro.seen().then((seen) => {
+      // The link can come back online before the first push settles; the introduction opens once.
+      if (seen || introOpened) return;
+      introOpened = true;
+      router.push("/assistant");
+    });
   }, [s.link, assistLeft]);
 
+  // Back closes the open task stack first; with nothing open it leaves the app, as Android does.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (!stackOpen) return false;
+        setStackOpen(false);
+        return true;
+      });
+      return () => sub.remove();
+    }, [stackOpen]),
+  );
+
   const send = () => {
-    const text = draft;
+    const text = draft.trim();
     setDraft("");
+    if (!text) return;
     void engine.send(text);
+    router.push("/talk");
   };
 
+  const shownAsks = asks.slice(0, ASKS_SHOWN);
+  const more = asks.length - shownAsks.length;
+
   return (
-    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
+    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, split ? null : lift]}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
-      <MoodBlock mood={m} label={LABEL[now]} inset={insets.top} />
-      <ScrollView
-        ref={scroll}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ padding: space(3.5), gap: space(3) }}
-        keyboardShouldPersistTaps="handled"
-        scrollEventThrottle={32}
-        onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          atEnd.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - space(10);
-        }}
-        // New lines and a shrinking view (the keyboard, a fold) keep the newest line in view, but
-        // only while he is at the end: reading back up is never pulled down.
-        onContentSizeChange={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
-        onLayout={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
-      >
+      <MoodBlock
+        mood={m}
+        label={liveLine(s.busy, s.turns, now) ?? S.state[state]}
+        height={split ? 170 : 150}
+        inset={insets.top}
+        onHeadline={() => router.push("/needs")}
+      />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingTop: space(4), gap: space(4), flexGrow: 1 }} keyboardShouldPersistTaps="handled">
         {s.pairing.confirm ? (
           <View style={{ gap: space(2) }}>
-            <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>Pair with {s.pairing.confirm.host}?</Text>
+            <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{S.pairing.ask(s.pairing.confirm.host)}</Text>
             <View style={{ flexDirection: "row", gap: space(3) }}>
-              <Chip label="Pair" onPress={() => void engine.confirmHost(true)} />
-              <Chip label="Not now" onPress={() => void engine.confirmHost(false)} />
+              <Chip label={S.pairing.yes} onPress={() => void engine.confirmHost(true)} />
+              <Chip label={S.pairing.no} onPress={() => void engine.confirmHost(false)} />
             </View>
           </View>
         ) : null}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>
-          <Chip label="Workout" onPress={() => router.push("/workout")} />
-          <Chip label="Groceries" onPress={() => router.push("/groceries")} />
-        </View>
-        {assistLeft && s.link === "online" ? (
-          <Pressable onPress={() => router.push("/assistant")}>
-            <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>Hold power for Diablo</Text>
+        {s.pairing.working ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{S.pairing.working}</Text> : null}
+        {s.pairing.error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{s.pairing.error}</Text> : null}
+
+        {shownAsks.map((a, i) => (
+          <Fragment key={a.key}>
+            {i ? <Hairline /> : null}
+            <AskRow ask={a} />
+          </Fragment>
+        ))}
+        {more > 0 ? (
+          <Pressable onPress={() => router.push("/needs")} accessibilityRole="button" style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
+            <Text style={{ color: color.attention, fontFamily: font.medium, ...type.body }}>{S.needs.more(more)}</Text>
           </Pressable>
         ) : null}
-        {s.pairing.working ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>Pairing</Text> : null}
-        {s.pairing.error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{s.pairing.error}</Text> : null}
-        {lines.slice(-40).map((l) => (
-          // A line the hub refused shows in the attention colour; a tap sends it again.
-          <Pressable key={l.key} disabled={l.state !== "failed"} onPress={() => l.clientId && void engine.retry(l.clientId)}>
-            <Text
-              style={{
-                color: l.state === "failed" ? color.attention : l.role === "user" ? color.sub : color.text,
-                opacity: l.state === "queued" || l.state === "sending" ? 0.55 : 1,
-                fontFamily: l.role === "user" ? font.medium : font.regular,
-                ...type.body,
-              }}
-            >
-              {l.text}
+        {shownAsks.length && (tasks.running.length || tasks.finished.length || tasks.waiting.length) ? <Hairline /> : null}
+
+        <TaskStack stack={tasks} open={stackOpen} onToggle={() => setStackOpen((o) => !o)} now={now} />
+
+        {!split && last ? (
+          <Pressable onPress={() => router.push("/talk")} accessibilityRole="button" accessibilityLabel={S.talk} style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, gap: space(1) })}>
+            <Hairline />
+            <Text numberOfLines={3} style={{ color: color.sub, fontFamily: font.regular, ...type.body, paddingTop: space(3) }}>
+              {plain(last.text)}
             </Text>
           </Pressable>
-        ))}
+        ) : null}
+
+        <View style={{ marginTop: "auto", gap: space(3), paddingTop: space(4) }}>
+          {assistLeft && s.link === "online" ? (
+            <Pressable onPress={() => router.push("/assistant")}>
+              <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{S.assist}</Text>
+            </Pressable>
+          ) : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space(4.5), rowGap: space(1) }}>
+            {ROOMS.map((r) => (
+              <Pressable key={r.href} onPress={() => router.push(r.href)} accessibilityRole="button" hitSlop={space(2)} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+                <Text style={{ color: color.text, fontFamily: font.heavy, ...type.title }}>{r.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
       </ScrollView>
-      <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(3.5) }, bar]}>
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          onSubmitEditing={send}
-          submitBehavior="submit"
-          returnKeyType="send"
-          placeholder="Talk to Diablo"
-          placeholderTextColor={color.dim}
-          style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
-        />
-      </Animated.View>
+      {split ? (
+        <View style={{ height: insets.bottom }} />
+      ) : (
+        <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            onSubmitEditing={send}
+            submitBehavior="submit"
+            returnKeyType="send"
+            placeholder={S.talk}
+            placeholderTextColor={color.dim}
+            accessibilityLabel={S.talk}
+            style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
+          />
+        </Animated.View>
+      )}
     </Animated.View>
   );
 }

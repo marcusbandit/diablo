@@ -20,10 +20,10 @@ Everything else is a room.
 
 | Screen | For | Reached from |
 |---|---|---|
-| Den | Home. His mood block, what needs you, running work, the rooms, the input. | App start, back from anywhere |
-| Talk | The conversation. Asks appear inline. | Typing in the input, the den |
+| Den | Home. His mood block with the live line, the first asks answered in place, running work folded into one line ("2 working · 1 needs you") that opens into task cards, his last word, the rooms, the input. | App start, back from anywhere |
+| Talk | The conversation: his replies in Markdown with their steps and blocks, asks inline, "Got it, after this step." under a line sent while he works. | Typing in the input, his last word on the den |
 | Needs you | Every open ask, answered in place; a Done tab for history. | The den headline |
-| One ask | A question with its options and his pick, or an approval with Always. | Needs you, a notification |
+| One ask | A question with its options lettered A, B, C and his pick marked, several picks with Send, his own words where they count. A waiting task's question answers through Talk. | Needs you, an ask's question, a chip of an ask that needs more than a tap |
 | Memory | What he knows: search, grouped, change or forget a memory. Reshaped by Memory V3. | Tapping his face |
 | Settings | Hubs, devices, notifications, about. | The den |
 | Onboarding | First launch: what he does for you, then pairing. Every step has Later. | First launch, Settings |
@@ -56,6 +56,8 @@ pink trouble.
 
 ## What the block follows
 
+- **The live line**: the small line on the block says what he is doing right now and for how long
+  ("Checking mail · 40 s"), from the hub's `busy` words and the `turn` steps; his state when idle.
 - **His face and the line**: trouble when the hub stopped knowing this device; thinking while the
   hub runs any turn, from any client (the `busy` and `turn` events) or a line of his is on its way;
   speaking for a moment after a reply lands; listening while he types; resting otherwise.
@@ -89,7 +91,8 @@ from its store at once, offline too; the network only adds.
   a room, Needs you, memory), the right is always Talk, and he can point at what is on the left.
   The split sits on the hinge.
 - **Book fold**: the same as unfolded, nothing on the seam.
-- **Tabletop fold**: the conversation above the hinge, the asks and the input below it.
+- **Tabletop fold**: the conversation above the hinge, the asks and the input below it. Waits for
+  the fold sensor (#91 step 6); until then a tabletop fold shows the unfolded split.
 - **Browser**: the unfolded layout, wider.
 
 Back always steps back: something open closes first, a page returns to the one it came from, and

@@ -16,24 +16,37 @@ import type { Mood } from "./mood";
 import { font, motion, space, type } from "./tokens";
 
 const FACE = 84;
+const BAND_FACE = 34;
+const BAND = 52;
 const INK_EASE = Easing.bezier(0.3, 0.6, 0.2, 1);
+
+type Props = {
+  mood: Mood;
+  /** The small line: what he is doing, or where a back press goes. */
+  label: string;
+  height?: number;
+  inset?: number;
+  /** A way back: a chevron before the label. */
+  onBack?: () => void;
+  backLabel?: string;
+  /** The compact form on top of Talk and an opened ask: chevron, a small face and the label. */
+  band?: boolean;
+  /** A tap on the big line, when it leads somewhere. */
+  onHeadline?: () => void;
+  headlineLabel?: string;
+};
 
 /**
  * His mood on top of every screen: his face and one big line on a block that is calm while he
  * works and turns orange when something needs you. A new colour spreads out from his face like
- * ink; what he is doing runs as a thin line along the bottom edge.
+ * ink; what he is doing runs as a thin line along the bottom edge. As a band it keeps the same
+ * colour and line in one short row.
  */
-export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLabel }: {
-  mood: Mood;
-  label: string;
-  height?: number;
-  inset?: number;
-  /** A room's way back to the den: a chevron before the label. */
-  onBack?: () => void;
-  backLabel?: string;
-}) {
+export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLabel, band = false, onHeadline, headlineLabel }: Props) {
   const reduce = useReducedMotion();
-  const [size, setSize] = useState({ w: 0, h: height + inset });
+  const tall = band ? BAND : height;
+  const [size, setSize] = useState({ w: 0, h: tall + inset });
+  const [faceAt, setFaceAt] = useState<{ x: number; y: number } | null>(null);
   const [base, setBase] = useState(mood.fill);
   const [inkColor, setInkColor] = useState(mood.fill);
   const spread = useSharedValue(0);
@@ -42,9 +55,9 @@ export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLa
   const spreading = useRef<string | null>(null);
 
   // Face centre, where the ink starts, and the radius that reaches the far corner from there.
-  const cx = size.w - space(2) - FACE / 2;
-  const cy = inset + space(2) + FACE / 2;
-  const r = Math.hypot(Math.max(cx, size.w - cx), Math.max(cy, size.h - cy));
+  const cx = band ? (faceAt?.x ?? space(10)) : size.w - space(2) - FACE / 2;
+  const cy = band ? (faceAt?.y ?? inset + BAND / 2) : inset + space(2) + FACE / 2;
+  const r = Math.max(1, Math.hypot(Math.max(cx, size.w - cx), Math.max(cy, size.h - cy)));
 
   useEffect(() => {
     if (mood.fill === shown.current) return;
@@ -69,19 +82,56 @@ export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLa
     if (spreading.current === target) spreading.current = null;
   }
 
+  // Worklets read only numbers and strings captured here: a plain JS helper called inside one
+  // crashes the release build at launch.
+  const fade = motion.fade;
   const ink = useAnimatedStyle(() => ({ transform: [{ scale: spread.value }], opacity: spread.value === 0 ? 0 : 1 }));
-  const inkText = useAnimatedStyle(() => ({ color: withTiming(mood.ink, { duration: motion.fade }) }), [mood.ink]);
-  const inkLine = useAnimatedStyle(() => ({ borderColor: withTiming(mood.ink, { duration: motion.fade }) }), [mood.ink]);
-  const inkFace = useAnimatedStyle(() => ({ tintColor: withTiming(mood.ink, { duration: motion.fade }) }), [mood.ink]);
+  const inkText = useAnimatedStyle(() => ({ color: withTiming(mood.ink, { duration: fade }) }), [mood.ink]);
+  const inkLine = useAnimatedStyle(() => ({ borderColor: withTiming(mood.ink, { duration: fade }) }), [mood.ink]);
+  const inkFace = useAnimatedStyle(() => ({ tintColor: withTiming(mood.ink, { duration: fade }) }), [mood.ink]);
 
   const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
+  const onFaceLayout = (e: LayoutChangeEvent) => {
+    const { x, y, width, height: h } = e.nativeEvent.layout;
+    setFaceAt({ x: x + width / 2, y: y + h / 2 });
+  };
+
+  const chevron = <Animated.View style={[{ width: band ? 11 : 9, height: band ? 11 : 9, borderLeftWidth: 2.5, borderBottomWidth: 2.5, transform: [{ rotate: "45deg" }], marginLeft: 3 }, inkLine]} />;
+  const inkLayer = (
+    <Animated.View
+      pointerEvents="none"
+      style={[{ position: "absolute", left: cx - r, top: cy - r, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: inkColor }, ink]}
+    />
+  );
+
+  if (band) {
+    return (
+      <View
+        onLayout={onLayout}
+        style={{ height: BAND + inset, overflow: "hidden", backgroundColor: base, paddingTop: inset, paddingHorizontal: space(3), flexDirection: "row", alignItems: "center", gap: space(2.5) }}
+      >
+        {inkLayer}
+        {onBack ? (
+          <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={backLabel} hitSlop={space(3)} style={{ paddingRight: space(1), paddingVertical: space(2) }}>
+            {chevron}
+          </Pressable>
+        ) : null}
+        <Animated.Image source={face(mood.face)} onLayout={onFaceLayout} style={[{ width: BAND_FACE, height: BAND_FACE }, inkFace]} accessibilityIgnoresInvertColors />
+        <Animated.Text numberOfLines={1} style={[{ flex: 1, minWidth: 0, fontFamily: font.heavy, ...type.body }, inkText]}>
+          {label}
+        </Animated.Text>
+        <WorkLine color={mood.line} width={size.w} reduce={reduce} />
+      </View>
+    );
+  }
+
+  const headline = (
+    <Animated.Text style={[{ fontFamily: font.heavy, ...type.head, letterSpacing: -0.6 }, inkText]}>{mood.headline}</Animated.Text>
+  );
 
   return (
-    <View onLayout={onLayout} style={{ height: height + inset, overflow: "hidden", backgroundColor: base, paddingHorizontal: space(3.5), paddingTop: inset + space(3), paddingBottom: space(3) }}>
-      <Animated.View
-        pointerEvents="none"
-        style={[{ position: "absolute", left: cx - r, top: cy - r, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: inkColor }, ink]}
-      />
+    <View onLayout={onLayout} style={{ height: tall + inset, overflow: "hidden", backgroundColor: base, paddingHorizontal: space(3.5), paddingTop: inset + space(3), paddingBottom: space(3) }}>
+      {inkLayer}
       <Animated.Image
         source={face(mood.face)}
         style={[{ position: "absolute", right: space(2), top: inset + space(2), width: FACE, height: FACE }, inkFace]}
@@ -93,17 +143,25 @@ export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLa
           accessibilityRole="button"
           accessibilityLabel={backLabel}
           hitSlop={space(3)}
-          style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(1.5) }}
+          style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(1.5), maxWidth: "70%" }}
         >
-          <Animated.View style={[{ width: 9, height: 9, borderLeftWidth: 2.5, borderBottomWidth: 2.5, transform: [{ rotate: "45deg" }], marginLeft: 2 }, inkLine]} />
-          <Animated.Text style={[{ fontFamily: font.medium, ...type.small }, inkText]}>{label}</Animated.Text>
+          {chevron}
+          <Animated.Text numberOfLines={1} style={[{ fontFamily: font.medium, ...type.small }, inkText]}>
+            {label}
+          </Animated.Text>
         </Pressable>
       ) : (
-        <Animated.Text style={[{ fontFamily: font.medium, ...type.small }, inkText]}>{label}</Animated.Text>
+        <Animated.Text numberOfLines={1} style={[{ fontFamily: font.medium, ...type.small, maxWidth: "70%" }, inkText]}>
+          {label}
+        </Animated.Text>
       )}
-      <Animated.Text style={[{ fontFamily: font.heavy, ...type.head, letterSpacing: -0.6, marginTop: "auto", maxWidth: "80%" }, inkText]}>
-        {mood.headline}
-      </Animated.Text>
+      {onHeadline ? (
+        <Pressable onPress={onHeadline} accessibilityRole="button" accessibilityLabel={headlineLabel ?? mood.headline} style={{ marginTop: "auto", maxWidth: "80%" }}>
+          {headline}
+        </Pressable>
+      ) : (
+        <View style={{ marginTop: "auto", maxWidth: "80%" }}>{headline}</View>
+      )}
       <WorkLine color={mood.line} width={size.w} reduce={reduce} />
     </View>
   );
@@ -133,4 +191,3 @@ function WorkLine({ color, width, reduce }: { color: string | null; width: numbe
     </View>
   );
 }
-
