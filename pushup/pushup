@@ -266,6 +266,10 @@ def inbox_entry(e, now):
         return out
     if res == "rest_timer":
         until, n = e.get("until"), e.get("set_no")
+        if e.get("stop") == 1:
+            # A set said with no rest after it (the session's last, or one at night) ends a rest still counting.
+            out["until"] = out["ts"]
+            return out
         if isinstance(until, bool) or not isinstance(until, (int, float)) or not math.isfinite(until) \
                 or not 0 < until - ts <= 3600 or not isinstance(e.get("exercise"), str) \
                 or isinstance(n, bool) or not isinstance(n, int) or not 1 < n <= 10:
@@ -357,7 +361,9 @@ def newest_rest_timer():
         return None
     if key == _timer_cache["key"]:
         return _timer_cache["timer"]
-    best, now = None, time.time()
+    # Parsed without a clock, so a hub whose clock runs a little ahead isn't cached as nothing; pending_rest_timer
+    # judges the time.
+    best, now = None, math.inf
     for path in paths:
         try:
             lines = path.read_text().splitlines()
@@ -380,7 +386,8 @@ def pending_rest_timer(now=None):
     """A rest still to show: the newest one, not shown yet, not run out, and not in the night."""
     now = time.time() if now is None else now
     t = newest_rest_timer()
-    if not t or t.get("id") == read_text(REST_TIMER_DONE) or t["until"] <= now + 5 or night(now):
+    if not t or t.get("stop") or t["ts"] > now + 120 or t.get("id") == read_text(REST_TIMER_DONE) \
+            or t["until"] <= now + 5 or night(now):
         return None
     return t
 
@@ -419,7 +426,7 @@ def overview(entries=None, now=None):
             for name in dp["exercises"][:6]
         ],
     }
-    out = {"schema": OVERVIEW_SCHEMA, "generated": now, "day": day.isoformat(), "mode": cfg["mode"],
+    out = {"schema": OVERVIEW_SCHEMA, "generated": now, "day": day.isoformat(), "mode": cfg["mode"], "day_ends": DAY_END,
            "today": {"sets": len(sets), "line": day_line(sets),
                      "trained": [catalog.describe(e) for e in catalog.sessions(entries) if day_of(e["ts"]) == day]},
            "streak": day_streak(entries),
@@ -1616,14 +1623,14 @@ def voice_session(cfg, env, timer):
     """A set said by voice ("I did 5 of these") started a rest on the hub: the rest bubble counts it down, then the
     next set's card comes, and each set logged on that card rests again until the session's sets are done. A newer
     rest from the hub takes over, so saying the next set before the bubble ends starts that rest instead.
-    Returns a line for the daemon log."""
+    Returns a line for the daemon log, and whether the last card asked for the receipts."""
     write_text(REST_TIMER_DONE, timer.get("id") or "")
     exercise, sid, k, total = timer["exercise"], timer.get("session_id"), timer["set_no"], int(timer.get("sets") or 3)
     until = timer["until"]
     week = catalog.muscle_week(read_log(), time.time())
 
     def superseded():
-        newer = newest_rest_timer()
+        newer = newest_rest_timer()  # a newer rest, or a stop line, both end this one
         return session_locked() or bool(newer and newer.get("id") != timer.get("id") and newer["ts"] > timer["ts"])
 
     while k <= total:
@@ -1634,11 +1641,11 @@ def voice_session(cfg, env, timer):
         text = overlay(["--rest-for", str(max(1, round(until - now))), "--next", line, "--spice", cfg["spice"],
                         "--arm-delay", "0.5"], env, stop=superseded)
         if text == "stopped":
-            return "rest taken over" if not session_locked() else "locked"
+            return ("rest taken over" if not session_locked() else "locked"), False
         if parse_answer(text).get("result") != "rested":
-            return f"ended the session after set {k - 1}"
+            return f"ended the session after set {k - 1}", False
         if night(time.time()):
-            return "rest ran into the night, no next set"
+            return "rest ran into the night, no next set", False
         paused = pause_videos()
         play_sound(cfg)
         entries = read_log()
@@ -1653,20 +1660,29 @@ def voice_session(cfg, env, timer):
         text = overlay(args, env, stop=superseded)
         resume(paused)
         if text == "stopped":
-            return "set taken over" if not session_locked() else "locked"
+            return ("set taken over" if not session_locked() else "locked"), False
         answer = parse_answer(text)
+        wants = bool(answer.get("receipts"))
+        if answer.get("result") == "hurt" and isinstance(answer.get("exercise"), str):
+            spots = catalog.spots_by_part(answer.get("spots") or [])
+            for part, where in spots.items():
+                log_hurt(part, spots=where)
+            part = answer.get("part") if answer.get("part") in HURT_PARTS else hurt_part(answer["exercise"])
+            if not spots and part:
+                log_hurt(part)
+            return f"ended at set {k} of {total}: it hurts", False
         if answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0):
             answer["result"] = "pass"  # a set he chose to do on his own is never a skipped card
         if answer.get("result") not in ("done", "pass"):
-            return f"ended at set {k} of {total}"
+            return f"ended at set {k} of {total}", wants
         answer["goal"] = nxt["goal"]
         answer.setdefault("exercise", exercise)
         log_answer(answer, nxt, {"session_id": sid, "set_no": k} if sid else None)
         if answer["result"] != "done":
-            return f"ended at set {k} of {total}"
+            return f"ended at set {k} of {total}", wants
         k += 1
         until = time.time() + float(timer.get("minutes") or VOICE_REST_MIN) * 60
-    return f"all {total} sets"
+    return f"all {total} sets", wants
 
 
 VOICE_REST_MIN = 5
@@ -1746,11 +1762,15 @@ def cmd_daemon(_):
         written = read_float(NEXT_DUE)
         if written and abs(written - due) > 1:
             due = written  # moved from outside, by `pushup challenge start`
-        timer = None if locked else pending_rest_timer(now)
+        timer = None if locked or read_float(PAUSED_UNTIL) > now else pending_rest_timer(now)
+        if timer and discord_call():
+            timer = None  # held like every other card; the rest runs out on its own if the call outlasts it
         if timer:
             print(f"pushup: rest from a set said to Diablo, set {timer['set_no']} of {timer.get('sets')} "
                   f"at {fmt_clock(timer['until'])}", flush=True)
-            said = voice_session(cfg, None, timer)
+            said, wants = voice_session(cfg, None, timer)
+            if wants and said != "locked":
+                after_receipts(receipts(stop=session_locked), stop=session_locked)
             last_tick = time.time()
             quiet_at = 0.0
             # The session counts as this stretch's card: the next one keeps the usual gap after it.

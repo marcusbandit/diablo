@@ -79,6 +79,36 @@ class TestHubRest(ModuleCase):
         [session] = workout.sessions(workout.inbox_lines())
         self.assertEqual(session["sets"], [5])
 
+    def test_the_sessions_last_set_said_during_a_rest_stops_that_rest(self):
+        call_at(DAYTIME, {"kind": "sets", "exercise": "push-ups", "reps": [8, 7]})
+        call_at(DAYTIME + 120, {"kind": "set", "did": 6})
+        last = timers(workout.inbox_lines())[-1]
+        self.assertEqual(last.get("stop"), 1)
+
+    def test_no_stop_line_when_nothing_is_counting(self):
+        call_at(DAYTIME, {"kind": "set", "exercise": "push-ups", "did": 5, "rest_minutes": 0})
+        self.assertEqual(timers(workout.inbox_lines()), [])
+
+    def test_a_long_named_rest_keeps_the_session_open(self):
+        call_at(DAYTIME, {"kind": "set", "exercise": "push-ups", "did": 8, "rest_minutes": 28})
+        call_at(DAYTIME + 28 * 60, {"kind": "set", "did": 7})
+        [session] = workout.sessions(workout.inbox_lines())
+        self.assertEqual(session["sets"], [8, 7])
+
+    def test_night_follows_pushups_own_day_end(self):
+        one_thirty = dt.datetime(2026, 3, 5, 1, 30).timestamp()
+        self.assertFalse(workout.night(one_thirty))
+        self.assertTrue(workout.night(one_thirty, {"day_ends": 1}))
+        self.assertTrue(workout.night(dt.datetime(2026, 3, 4, 23, 30).timestamp(), {"day_ends": 23}))
+        self.assertFalse(workout.night(dt.datetime(2026, 3, 4, 15, 0).timestamp(), {"day_ends": 23}))
+        self.write_overview()
+        data = json.loads((self.state / "overview.json").read_text())
+        data["day_ends"] = 1
+        (self.state / "overview.json").write_text(json.dumps(data))
+        said = call_at(one_thirty, {"kind": "set", "exercise": "push-ups", "did": 5})
+        self.assertIn("tomorrow", said)
+        self.assertEqual(timers(workout.inbox_lines()), [])
+
 
 class TestDesktopRest(unittest.TestCase):
     def setUp(self):
@@ -118,6 +148,26 @@ class TestDesktopRest(unittest.TestCase):
         self.assertFalse(m.night(noon))
         self.assertTrue(m.night(m.day_end_ts(m.day_of(noon)) + 600))
 
+    def test_a_stop_line_ends_the_rest_and_is_never_pending(self):
+        self.write_timer(self.now - 20, self.now + 280)
+        timer = self.m.pending_rest_timer(self.now)
+        with open(self.m.INBOX / "diablo-hub.jsonl", "a") as handle:
+            handle.write(json.dumps({"id": "stop1", "ts": self.now - 5, "result": "rest_timer", "stop": 1}) + "\n")
+        self.assertIsNone(self.m.pending_rest_timer(self.now))
+        stops = []
+
+        def overlay(args, env=None, stop=None):
+            stops.append(stop())
+            return "stopped"
+        self.m.overlay = overlay
+        self.m.session_locked = lambda: False
+        said, _ = self.m.voice_session(self.m.load_config(), None, timer)
+        self.assertEqual((said, stops), ("rest taken over", [True]))
+
+    def test_a_hub_clock_a_little_ahead_still_shows(self):
+        self.write_timer(self.now + 3, self.now + 303)
+        self.assertIsNotNone(self.m.pending_rest_timer(self.now))
+
     def test_the_bubble_then_the_next_card_logs_the_set_and_rests_again(self):
         self.write_timer(self.now - 10, self.now + 290)
         timer = self.m.pending_rest_timer(self.now)
@@ -126,10 +176,11 @@ class TestDesktopRest(unittest.TestCase):
                         json.dumps({"result": "done", "did": 6, "exercise": "push-ups"}),
                         json.dumps({"result": "ended"})])
         self.m.overlay = lambda args, env=None, stop=None: shown.append(args) or next(answers)
+        self.m.session_locked = lambda: False
         self.m.play_sound = lambda cfg: None
         self.m.pause_videos = lambda: []
-        said = self.m.voice_session(self.m.load_config(), None, timer)
-        self.assertEqual(said, "ended the session after set 2")
+        said, wants = self.m.voice_session(self.m.load_config(), None, timer)
+        self.assertEqual((said, wants), ("ended the session after set 2", False))
         self.assertIn("--rest-for", shown[0])
         self.assertIn("Next: set 2 of 3", shown[0][shown[0].index("--next") + 1])
         self.assertIn("--options", shown[1])
@@ -142,3 +193,14 @@ class TestDesktopRest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRingText(unittest.TestCase):
+    def test_short_rests_stay_seconds_and_long_ones_read_as_a_clock(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pushup"))
+        try:
+            import pushup_ui
+        except (ImportError, ValueError) as error:
+            self.skipTest(f"no GTK here: {error}")
+        self.assertEqual([pushup_ui.clock_left(n) for n in (45, 90, 99, 100, 300)], ["45", "90", "99", "1:40", "5:00"])
+        self.assertEqual([pushup_ui.ring_size(t) for t in ("45", "90", "5:00")], [36, 36, 18])

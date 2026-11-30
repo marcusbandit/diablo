@@ -352,6 +352,12 @@ def sessions(lines, tail=None):
             session["weight_kg"] = w_val
             session["weight_kind"] = entry.get("weight_kind") or "total"
         session["end"] = max(session["end"], entry["ts"])
+    for entry in lines:
+        # A rest still counting keeps its session open past the gap, so a long named rest stays one session.
+        if entry.get("result") == "rest_timer" and entry.get("session_id") in by_id and not entry.get("stop"):
+            until = entry.get("until")
+            if isinstance(until, (int, float)) and not isinstance(until, bool):
+                by_id[entry["session_id"]]["rest_until"] = max(by_id[entry["session_id"]].get("rest_until", 0), until)
     return out
 
 
@@ -361,7 +367,7 @@ def current(lines, now):
     if not found:
         return None
     session = max(found, key=lambda s: s["end"])
-    if session["closed"] or now - session["end"] > gap_s():
+    if session["closed"] or now - max(session["end"], session.get("rest_until", 0)) > gap_s():
         return None
     return session
 
@@ -598,7 +604,8 @@ def entries_for(arguments, now, lines=None, data=None, source="diablo"):
     open_now = current(lines, now)
     first_ts = ts - SET_SPACING_S * (len(reps) - 1)
     step = SET_SPACING_S
-    if open_now and open_now["exercise"] == ident and first_ts - open_now["end"] <= gap_s() and ts + 1 >= open_now["start"]:
+    if open_now and open_now["exercise"] == ident and first_ts - max(open_now["end"], open_now.get("rest_until", 0)) <= gap_s() \
+            and ts + 1 >= open_now["start"]:
         sid, start_no = open_now["id"], len(open_now["sets"]) + 1
         if first_ts <= open_now["end"]:
             first_ts = open_now["end"] + 0.001
@@ -681,10 +688,16 @@ def logged_text(entries, lines_after, now):
     return said + "; pushup counts it when it next reads its inbox"
 
 
-def night(ts):
-    """Between the end of his day and the morning: no rest counts and no next set then."""
-    end_h = int(_number("workout.day_ends", DAY_END_H, 0, DAY_ROLL_H))
-    return end_h <= dt.datetime.fromtimestamp(ts).hour < DAY_ROLL_H
+def night(ts, data=None):
+    """Between the end of his day and the morning: no rest counts and no next set then. The day's end is pushup's
+    own (overview.json carries it), so the hub never promises a rest the desktop won't show."""
+    end_h = (data or {}).get("day_ends")
+    if isinstance(end_h, bool) or not isinstance(end_h, int) or not 0 <= end_h <= 23:
+        end_h = _number("workout.day_ends", DAY_END_H, 0, 23)
+    hour = dt.datetime.fromtimestamp(ts).hour
+    if end_h < DAY_ROLL_H:
+        return end_h <= hour < DAY_ROLL_H
+    return hour >= end_h or hour < DAY_ROLL_H
 
 
 def _rest_minutes(arguments):
@@ -700,19 +713,24 @@ def rest_after(entries, arguments, now, lines_after=None):
     """After a set said just now: a rest line in the inbox, which pushup on the desktop shows as the rest bubble and
     follows with the next set's card. Returns what to tell him about it, or "" when no rest starts."""
     first = entries[0]
-    if first.get("result") != "manual" or (arguments.get("minutes_ago") or 0) > 0:
+    if first.get("result") != "manual":
+        return ""
+    lines = inbox_lines() if lines_after is None else lines_after
+    if (arguments.get("minutes_ago") or 0) > 0:
         return ""
     minutes = _rest_minutes(arguments)
-    if not minutes:
-        return ""
     last = entries[-1]
     total = int(_number("workout.sets", SESSION_SETS, 1, 10))
-    if last["set_no"] >= total:
-        return f"that's the session, {plural(last['set_no'], 'set')}"
     until = now + minutes * 60
-    if night(now) or night(until):
+    data = overview()
+    if not minutes or last["set_no"] >= total or night(now, data) or night(until, data):
+        stop_running_rest(lines, now)
+        if not minutes:
+            return ""
+        if last["set_no"] >= total:
+            return f"that's the session, {plural(last['set_no'], 'set')}"
         return "no rest count this late, the next set is for tomorrow"
-    session = next((x for x in sessions(inbox_lines() if lines_after is None else lines_after) if x["id"] == last["session_id"]), None)
+    session = next((x for x in sessions(lines) if x["id"] == last["session_id"]), None)
     entry = _base(now, now, "diablo")
     entry.update(result="rest_timer", until=round(until, 3), minutes=minutes, exercise=last["exercise"],
                  session_id=last["session_id"], set_no=last["set_no"] + 1, sets=total, did=last["did"],
@@ -720,6 +738,17 @@ def rest_after(entries, arguments, now, lines_after=None):
     _append([entry])
     at = dt.datetime.fromtimestamp(until).strftime("%H:%M")
     return f"rest {minutes:g} min, set {last['set_no'] + 1} at {at}"
+
+
+def stop_running_rest(lines, now):
+    """A set said with no rest after it ends a rest still counting on the desktop, so its next-set card never comes
+    for a set he already did."""
+    rests = [e for e in lines if e.get("result") == "rest_timer"]
+    newest = rests[-1] if rests else None
+    if newest and not newest.get("stop") and isinstance(newest.get("until"), (int, float)) and newest["until"] > now:
+        entry = _base(now, now, "diablo")
+        entry.update(result="rest_timer", stop=1, session_id=newest.get("session_id"))
+        _append([entry])
 
 
 def _append(entries):

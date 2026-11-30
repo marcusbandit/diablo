@@ -1279,9 +1279,14 @@ class TimelineChart(Gtk.DrawingArea):
 
 
 def clock_left(seconds):
-    """Seconds under a minute as they are ('45'), longer as minutes and seconds ('4:58')."""
+    """Under 100 seconds as they are ('90', '45'), longer as minutes and seconds ('4:58')."""
     n = int(math.ceil(max(0.0, seconds)))
-    return str(n) if n < 60 else f"{n // 60}:{n % 60:02d}"
+    return str(n) if n < 100 else f"{n // 60}:{n % 60:02d}"
+
+
+def ring_size(text):
+    """The biggest Monocraft size that fits the ring: two digits big, three smaller, a clock smallest."""
+    return {1: 36, 2: 36, 3: 27}.get(len(text), 18)
 
 
 class RestRing(Gtk.DrawingArea):
@@ -1293,14 +1298,15 @@ class RestRing(Gtk.DrawingArea):
         super().__init__()
         self.total, self.left = total, total
         first = clock_left(total)
-        self.number = PixelText(first, {1: 36, 2: 36, 3: 27}.get(len(first), 18), SLATE["fg10"])
+        self.number = PixelText(first, ring_size(first), SLATE["fg10"])
         self.set_content_width(self.SIZE)
         self.set_content_height(self.SIZE)
         self.set_draw_func(self.draw)
 
     def show_left(self, left):
         self.left = max(0.0, left)
-        self.number.set_text(clock_left(self.left))
+        text = clock_left(self.left)
+        self.number.set_text(text, ring_size(text))
         self.queue_draw()
 
     def draw(self, _area, cr, width, height):
