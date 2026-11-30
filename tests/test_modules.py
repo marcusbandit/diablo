@@ -475,7 +475,7 @@ class TestPanelsApi(ModuleCase):
     def test_modules_are_listed(self):
         body = self.client.get("/v1/modules", headers=HEADERS).json()
         ids = [m["id"] for m in body["modules"]]
-        self.assertEqual(ids, ["today", "workout", "groceries", "lights", "reminders", "mail", "jorbis", "network", "machines", "usage"])
+        self.assertEqual(ids, ["today", "workout", "groceries", "lights", "reminders", "mail", "parcels", "jorbis", "network", "machines", "usage"])
 
 
 class TestReminders(ModuleCase):

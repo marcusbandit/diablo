@@ -62,6 +62,9 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
      30 minutes. Past that a courtesy note is dropped and a real answer waits for Marcus with a ping, so
      two agents can never loop
 
+11. Every sorted mail outside Spam, promotions and newsletters is read for parcels (docs/parcels.md). An important
+   mail that pinged also shows beside the orb on the desktop as an Important mail card, unless he already said he has seen it.
+
 A mail that fails to sort is tried again on the next polls; after 3 failures Marcus gets one ping
 naming it. The envelope list is sorted by date, not uid, so a poll pages on until a page holds nothing
 new, which also covers a long downtime.
