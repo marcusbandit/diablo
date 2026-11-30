@@ -34,6 +34,10 @@ DAY_ROLL_H = 7
 PUSH_UPS = ("pushups", "declinepushups", "widepushups", "diamondpushups", "inclinepushups", "pseudoplanchepushups")
 WRITES = ("workout_log", "workout_config")
 MAX_SETS = 20
+REST_DEFAULT_MIN = 5
+REST_MAX_MIN = 30
+SESSION_SETS = 3
+DAY_END_H = 3
 SET_SPACING_S = 90
 LOG_TAIL = 256 * 1024
 PLAN_GROUPS = ("push", "legs", "pull", "core")
@@ -81,6 +85,9 @@ TOOLS = [
             "descriptions like 'lying leg raises' for lifting straight legs on your back), and any new exercise is "
             "automatically added to his custom library with inferred or provided muscles, tendons, and group. "
             "kind set logs one set (did = reps or seconds, optional weight_kg and weight_kind: total/added/assisted). "
+            "'I did 5 of these' is kind set, did 5, no exercise: it goes to the open or last exercise. "
+            "After a set or sets said just now, a rest starts on his desktop (5 minutes, or rest_minutes when he names "
+            "another length) and the next set comes up when it ends, until the session's sets are done. "
             "kind sets logs several sets at once (reps = list of numbers, optional weight_kg). "
             "kind close ends the open session. "
             "kind session logs training like climbing, bouldering, gym, or running with minutes and effort. "
@@ -109,6 +116,7 @@ TOOLS = [
                 "where": {"type": "string", "description": "for hurt/healed: e.g. 'left finger pulley', 'right medial elbow', 'both wrist tendons', 'left front delts', or 'arms'"},
                 "spots": {"type": "array", "items": {"type": "array"}, "description": "for hurt/healed: list of [name, side, kind] like [['finger pulleys', 'left', 'tendon']]"},
                 "minutes_ago": {"type": "integer", "description": "when it ended, in minutes before now; 0 or left out for just now"},
+                "rest_minutes": {"type": "integer", "description": "for set and sets: the rest before the next set, only when he names one ('rest 10 minutes'); default 5, 0 for no rest"},
             },
             "required": ["kind"],
         },
@@ -627,11 +635,7 @@ def entry_for(arguments, now):
 def log(arguments, now=None, source="diablo"):
     now = time.time() if now is None else now
     entries = entries_for(arguments, now, data=overview(), source=source)
-    path = own_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a") as handle:
-        for entry in entries:
-            handle.write(json.dumps(entry) + "\n")
+    _append(entries)
     return entries
 
 
@@ -675,6 +679,55 @@ def logged_text(entries, lines_after, now):
     if session and len(session["sets"]) > len(entries):
         said += f" (this session: {reps_text(session)})"
     return said + "; pushup counts it when it next reads its inbox"
+
+
+def night(ts):
+    """Between the end of his day and the morning: no rest counts and no next set then."""
+    end_h = int(_number("workout.day_ends", DAY_END_H, 0, DAY_ROLL_H))
+    return end_h <= dt.datetime.fromtimestamp(ts).hour < DAY_ROLL_H
+
+
+def _rest_minutes(arguments):
+    raw = arguments.get("rest_minutes")
+    if raw is None or raw == "":
+        return REST_DEFAULT_MIN
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 <= raw <= REST_MAX_MIN:
+        raise ValueError(f"rest_minutes must be from 0 to {REST_MAX_MIN}")
+    return raw
+
+
+def rest_after(entries, arguments, now, lines_after=None):
+    """After a set said just now: a rest line in the inbox, which pushup on the desktop shows as the rest bubble and
+    follows with the next set's card. Returns what to tell him about it, or "" when no rest starts."""
+    first = entries[0]
+    if first.get("result") != "manual" or (arguments.get("minutes_ago") or 0) > 0:
+        return ""
+    minutes = _rest_minutes(arguments)
+    if not minutes:
+        return ""
+    last = entries[-1]
+    total = int(_number("workout.sets", SESSION_SETS, 1, 10))
+    if last["set_no"] >= total:
+        return f"that's the session, {plural(last['set_no'], 'set')}"
+    until = now + minutes * 60
+    if night(now) or night(until):
+        return "no rest count this late, the next set is for tomorrow"
+    session = next((x for x in sessions(inbox_lines() if lines_after is None else lines_after) if x["id"] == last["session_id"]), None)
+    entry = _base(now, now, "diablo")
+    entry.update(result="rest_timer", until=round(until, 3), minutes=minutes, exercise=last["exercise"],
+                 session_id=last["session_id"], set_no=last["set_no"] + 1, sets=total, did=last["did"],
+                 timed=int(bool(session and session["timed"])))
+    _append([entry])
+    at = dt.datetime.fromtimestamp(until).strftime("%H:%M")
+    return f"rest {minutes:g} min, set {last['set_no'] + 1} at {at}"
+
+
+def _append(entries):
+    path = own_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as handle:
+        for entry in entries:
+            handle.write(json.dumps(entry) + "\n")
 
 
 def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
@@ -926,13 +979,23 @@ def stats_text(data, waiting, lines=(), now=None):
 
 def call(name, arguments):
     if name == "workout_log":
+        arguments = arguments or {}
+        now = time.time()
         try:
-            entries = log(arguments)
+            if arguments.get("kind") in ("set", "sets"):
+                _rest_minutes(arguments)  # a bad rest length stops the call before anything is written
+            entries = log(arguments, now)
         except ValueError as error:
             return f"not logged: {error}"
         except OSError as error:
             return f"not logged, the inbox is not writable here: {error}"
-        return logged_text(entries, inbox_lines(), time.time())
+        lines = inbox_lines()
+        said = logged_text(entries, lines, now)
+        try:
+            rest = rest_after(entries, arguments, now, lines)
+        except OSError as error:
+            rest = f"no rest started, the inbox is not writable here: {error}"
+        return f"{said}; {rest}" if rest else said
     if name == "workout_stats":
         data = overview()
         lines = inbox_lines()

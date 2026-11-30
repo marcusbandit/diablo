@@ -264,6 +264,14 @@ def inbox_entry(e, now):
         return out
     if res in ("rest", "resume_day"):
         return out
+    if res == "rest_timer":
+        until, n = e.get("until"), e.get("set_no")
+        if isinstance(until, bool) or not isinstance(until, (int, float)) or not math.isfinite(until) \
+                or not 0 < until - ts <= 3600 or not isinstance(e.get("exercise"), str) \
+                or isinstance(n, bool) or not isinstance(n, int) or not 1 < n <= 10:
+            return None
+        out["exercise"] = catalog.current(catalog.find(e["exercise"]) or e["exercise"])
+        return out
     if res == "config":
         for key in ("split", "goals", "gear"):
             if key in e:
@@ -324,7 +332,62 @@ def read_inbox(local=()):
             seen.add(key)
             out.append({**e, "source": e.get("source") or path.stem})
     apply_inbox_config(out)
-    return [e for e in out if e.get("result") != "config"]
+    return [e for e in out if e.get("result") not in ("config", "rest_timer")]
+
+
+def read_text(path):
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return ""
+
+
+REST_TIMER_DONE = STATE_DIR / "rest_timer_done"
+_timer_cache = {"key": None, "timer": None}
+
+
+def newest_rest_timer():
+    """The newest rest a Diablo hub started after a set said by voice ("I did 5 of these"), from the inbox."""
+    if not INBOX.is_dir():
+        return None
+    paths = sorted(INBOX.glob("diablo-*.jsonl"))
+    try:
+        key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
+    except OSError:
+        return None
+    if key == _timer_cache["key"]:
+        return _timer_cache["timer"]
+    best, now = None, time.time()
+    for path in paths:
+        try:
+            lines = path.read_text().splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in lines:
+            if '"rest_timer"' not in line:
+                continue
+            try:
+                e = inbox_entry(json.loads(line), now)
+            except ValueError:
+                continue
+            if e and e.get("result") == "rest_timer" and (best is None or e["ts"] > best["ts"]):
+                best = e
+    _timer_cache.update(key=key, timer=best)
+    return best
+
+
+def pending_rest_timer(now=None):
+    """A rest still to show: the newest one, not shown yet, not run out, and not in the night."""
+    now = time.time() if now is None else now
+    t = newest_rest_timer()
+    if not t or t.get("id") == read_text(REST_TIMER_DONE) or t["until"] <= now + 5 or night(now):
+        return None
+    return t
+
+
+def night(now):
+    """Past the end of the day and before the morning: nothing counts down then."""
+    return now > day_end_ts(day_of(now))
 
 
 def overview(entries=None, now=None):
@@ -1549,6 +1612,65 @@ def run_session(cfg, env, exercise, sid, week, paused=None):
     return f"all {total} sets", wants
 
 
+def voice_session(cfg, env, timer):
+    """A set said by voice ("I did 5 of these") started a rest on the hub: the rest bubble counts it down, then the
+    next set's card comes, and each set logged on that card rests again until the session's sets are done. A newer
+    rest from the hub takes over, so saying the next set before the bubble ends starts that rest instead.
+    Returns a line for the daemon log."""
+    write_text(REST_TIMER_DONE, timer.get("id") or "")
+    exercise, sid, k, total = timer["exercise"], timer.get("session_id"), timer["set_no"], int(timer.get("sets") or 3)
+    until = timer["until"]
+    week = catalog.muscle_week(read_log(), time.time())
+
+    def superseded():
+        newer = newest_rest_timer()
+        return session_locked() or bool(newer and newer.get("id") != timer.get("id") and newer["ts"] > timer["ts"])
+
+    while k <= total:
+        now = time.time()
+        entries = read_log()
+        nxt = {**next_offer(cfg, entries, exercise, now), "set_of": total}
+        line = f"Next: set {k} of {total}, {nxt['goal']} {catalog.unit(exercise, nxt['goal'])}"
+        text = overlay(["--rest-for", str(max(1, round(until - now))), "--next", line, "--spice", cfg["spice"],
+                        "--arm-delay", "0.5"], env, stop=superseded)
+        if text == "stopped":
+            return "rest taken over" if not session_locked() else "locked"
+        if parse_answer(text).get("result") != "rested":
+            return f"ended the session after set {k - 1}"
+        if night(time.time()):
+            return "rest ran into the night, no next set"
+        paused = pause_videos()
+        play_sound(cfg)
+        entries = read_log()
+        args = ["--options", json.dumps([nxt]), "--spice", cfg["spice"], *record_args(entries, week=week),
+                "--set-no", str(k), "--set-of", str(total)]
+        if paused:
+            args += ["--paused", ", ".join(dict.fromkeys(pretty_player(p) for p in paused))]
+        if challenge_on(cfg):
+            args += challenge_args(challenge(cfg, entries, time.time()))
+        if not cfg.get("sound"):
+            args += ["--quiet"]
+        text = overlay(args, env, stop=superseded)
+        resume(paused)
+        if text == "stopped":
+            return "set taken over" if not session_locked() else "locked"
+        answer = parse_answer(text)
+        if answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0):
+            answer["result"] = "pass"  # a set he chose to do on his own is never a skipped card
+        if answer.get("result") not in ("done", "pass"):
+            return f"ended at set {k} of {total}"
+        answer["goal"] = nxt["goal"]
+        answer.setdefault("exercise", exercise)
+        log_answer(answer, nxt, {"session_id": sid, "set_no": k} if sid else None)
+        if answer["result"] != "done":
+            return f"ended at set {k} of {total}"
+        k += 1
+        until = time.time() + float(timer.get("minutes") or VOICE_REST_MIN) * 60
+    return f"all {total} sets"
+
+
+VOICE_REST_MIN = 5
+
 slider_top = catalog.slider_top
 
 
@@ -1624,6 +1746,18 @@ def cmd_daemon(_):
         written = read_float(NEXT_DUE)
         if written and abs(written - due) > 1:
             due = written  # moved from outside, by `pushup challenge start`
+        timer = None if locked else pending_rest_timer(now)
+        if timer:
+            print(f"pushup: rest from a set said to Diablo, set {timer['set_no']} of {timer.get('sets')} "
+                  f"at {fmt_clock(timer['until'])}", flush=True)
+            said = voice_session(cfg, None, timer)
+            last_tick = time.time()
+            quiet_at = 0.0
+            # The session counts as this stretch's card: the next one keeps the usual gap after it.
+            due = max(due, last_tick + next_interval(cfg, session=True))
+            write_text(NEXT_DUE, str(due))
+            print(f"pushup: {said}, next set at {fmt_clock(due)}", flush=True)
+            continue
         if challenge_on(cfg) and not locked:
             # The day starts when you're back after a night; past day_ends it goes quiet once the target is done.
             if now - read_float(LAST_ACTIVE) >= AWAY:

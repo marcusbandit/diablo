@@ -99,3 +99,17 @@ few sets of one exercise:
 - A session stays open until a `close` line names it or `workout.session_gap_min` (20) minutes
   pass without a set. pushup ignores `close` lines, since only `session` and `manual` count.
 - Older lines without `session_id` still count and still show, each as a session of one set.
+
+### A rest after a set said to Diablo
+
+"I did 5 of these" logs the set as above, then the hub writes a `rest_timer` line, unless the set
+was from earlier (`minutes_ago`), it was the session's last set (`workout.sets`, 3), or the rest
+would run into the night (from `workout.day_ends`, 3, to 07:00):
+
+    {"id": "diablo-2b3c4d5e6f7a", "ts": 1793903700, "logged": 1793903700, "result": "rest_timer", "until": 1793904000, "minutes": 5, "exercise": "push-ups", "session_id": "s-0a1b2c3d4e", "set_no": 3, "sets": 3, "did": 10, "timed": 0, "source": "diablo"}
+
+- `until` is when the rest ends: 5 minutes, or `rest_minutes` when he names another length.
+- pushup's daemon shows the newest one it has not shown yet as the rest bubble, then set `set_no`'s
+  card. A set logged on that card rests again, until `sets` are done. A newer `rest_timer` takes
+  over from one still running, so saying the next set early starts that rest instead.
+- It never counts as training: `read_inbox` leaves it out of the entries.
