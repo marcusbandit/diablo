@@ -8,7 +8,9 @@ as "diablo" can never wake him.
 Training data, all under DATA:
 - samples/pos: Marcus saying the name, one short WAV each, recorded by `diablo-ears train`
 - samples/speech: Marcus reading a passage full of near misses (diabolical, Pablo, viable)
-- samples/room: the room with nobody talking
+- samples/room: the room with nobody talking, and the breaks between names in a setup
+- samples/live-pos, samples/live-neg: wakes from everyday use, his real calls and misfires,
+  labelled by what followed (voice/ears.py wake_label)
 - acav_head.bin: about 214 hours of other speech, music and noise as ready features, the
   first 600k rows of openWakeWord's public ACAV100M set, used as negatives
 - validation_set_features.npy: about 11 hours more of the same, never trained on. The
@@ -170,7 +172,7 @@ def judge(audio, typical=None):
     floor = float(np.percentile(db, 20))
     out["floor"] = round(floor, 1)
     picks = np.array_split(db, 64)
-    out["envelope"] = [round(float(np.clip((p.max() + 60) / 60, 0, 1)), 3) for p in picks]
+    out["envelope"] = [round(float(np.clip((p.max() + 60) / 60, 0, 1)), 3) if len(p) else 0.0 for p in picks]
     segs = segments(db, floor)
     if not segs:
         out.update(code="nothing", why="I didn't hear anything. Check that the microphone bar moves when you talk.",
@@ -209,6 +211,120 @@ def judge(audio, typical=None):
             detail += " Faint, which is fine for a far take."
         out.update(ok=True, code="ok", detail=detail)
     return out
+
+
+# A sound this long can be the name; shorter is a click, longer is two names run together or talk.
+NAME_MIN_S, NAME_MAX_S = 0.3, 1.6
+# Room kept on each side of a name cut out of a long recording, never more than half the break.
+NAME_CONTEXT_S = 0.3
+
+
+def name_spans(db):
+    """Each separate sound in the loudness curve of the name said again and again.
+
+    (start, end) in 20 ms frames. The quiet between two sounds is the break, so nothing has
+    to say when a take starts or ends. Sounds cut off by the recording's own start or end,
+    too short to be a word, or far longer than his usual name are left out.
+    """
+    if len(db) == 0:
+        return []
+    floor = float(np.percentile(db, 20))
+    spans = [(a, b) for a, b in segments(db, floor)
+             if a > 1 and b < len(db) - 1 and NAME_MIN_S <= (b - a) * HOP / RATE <= NAME_MAX_S]
+    if len(spans) >= 5:
+        usual = float(np.median([b - a for a, b in spans]))
+        spans = [(a, b) for a, b in spans if b - a <= usual * 1.8]
+    return spans
+
+
+def quiet_s(db):
+    """Seconds since the last sound well over the room, the same bar name_spans uses."""
+    if len(db) == 0:
+        return 0.0
+    loud = np.where(db > max(float(np.percentile(db, 20)) + 12, -52))[0]
+    last = loud[-1] + 1 if len(loud) else 0
+    return (len(db) - last) * HOP / RATE
+
+
+def sounds(db):
+    """Every run of sound in the loudness curve, the names and everything left out, in frames."""
+    if len(db) == 0:
+        return []
+    return segments(db, float(np.percentile(db, 20)))
+
+
+def cut_names(audio, spans, around=None):
+    """The audio of each span with a little of the room around it, never reaching another sound.
+
+    around is every sound in the recording (sounds()), so a pad stops short of a click or a
+    name that was left out as well as of the next name kept."""
+    pad = int(NAME_CONTEXT_S * RATE)
+    edges = sorted((a * HOP, b * HOP) for a, b in (around if around is not None else spans))
+    out = []
+    for a, b in ((a * HOP, b * HOP) for a, b in spans):
+        before = a - max((e for _, e in edges if e <= a), default=0)
+        after = min((s for s, _ in edges if s >= b), default=len(audio)) - b
+        out.append(audio[max(a - min(pad, before // 2), 0): b + min(pad, after // 2)])
+    return out
+
+
+def between_names(audio, db):
+    """Everything in the recording that is not a sound: his room and the mic itself.
+
+    Every sound is cut out, not only the names kept: two names run together or one cut off
+    at the end is still his name, and the room is trained as not the name."""
+    keep = np.ones(len(audio), dtype=bool)
+    for a, b in sounds(db):
+        keep[max(a * HOP - HOP * 4, 0): b * HOP + HOP * 4] = False
+    return audio[keep]
+
+
+# Wakes from everyday use, kept to learn from: the name he really said, and misfires.
+LIVE_KINDS = {"pos": "live-pos", "neg": "live-neg"}
+LIVE_KEEP = 2000
+
+
+def keep_live(audio, label, at=None):
+    """Saves the 2 s the detector fired on as "pos" or "neg". Returns the path or None."""
+    folder = SAMPLES / LIVE_KINDS[label]
+    path = folder / f"{int((at or time.time()) * 1000)}.wav"
+    try:
+        # Written aside and moved in whole: a learning may be reading the folder right now.
+        part = path.with_suffix(".part")
+        write_wav(part, audio)
+        part.replace(path)
+        old = sorted(folder.glob("*.wav"))
+        for stale in old[: max(len(old) - LIVE_KEEP, 0)]:
+            stale.unlink(missing_ok=True)
+    except (OSError, ValueError) as error:
+        log.warning("live wake not kept: %s", error)
+        return None
+    return path
+
+
+def live_counts(since=0.0):
+    """How many live wakes of each label are saved, only those after since (epoch seconds)."""
+    counts = {}
+    for label, kind in LIVE_KINDS.items():
+        stamps = [int(p.stem) for p in (SAMPLES / kind).glob("*.wav") if p.stem.isdigit()]
+        counts[label] = sum(1 for s in stamps if s / 1000 > since)
+    return counts
+
+
+def vary(clip, rng, noise=None):
+    """A copy of a 2 s clip at another level with some room or pink noise under it."""
+    total = int(CLIP_S * RATE)
+    clip = np.pad(clip, (max(total - len(clip), 0), 0))[-total:].astype(np.float32)
+    peak = np.max(np.abs(clip)) + 1e-9
+    clip = clip * min(rng.uniform(0.5, 1.5), 0.95 / peak)
+    if noise is not None and len(noise) > total and rng.random() < 0.6:
+        start = rng.integers(0, len(noise) - total)
+        bed = noise[start: start + total]
+        bed = bed / (np.std(bed) + 1e-9)
+    else:
+        bed = _pink(total, rng)
+    rms = np.sqrt(np.mean(clip ** 2)) + 1e-9
+    return (clip + bed * rms / (10 ** (rng.uniform(15, 35) / 20))).astype(np.float32)
 
 
 def to_int16(audio):
@@ -521,11 +637,19 @@ def load_samples():
         if kind != "confusable":
             ensure_clean(SAMPLES / kind, read_wav, write_wav)
         files = sorted((SAMPLES / kind).glob("*.wav"))
-        return [read_wav(p) for p in (files[-newest:] if newest else files)]
+        out = []
+        for path in files[-newest:] if newest else files:
+            # The ears keep and prune live wakes while a learning runs: one gone is skipped.
+            try:
+                out.append(read_wav(path))
+            except (OSError, EOFError, ValueError, wave.Error) as error:
+                log.warning("skipped %s: %s", path.name, error)
+        return out
 
     mine = {
         "speech": wavs("speech"), "room": wavs("room"), "noise": wavs("noise"),
         "notname": wavs("notname"), "ambient": wavs("ambient", AMBIENT_USED),
+        "live-pos": wavs("live-pos"), "live-neg": wavs("live-neg"),
     }
     return wavs("pos"), mine, wavs("confusable")
 
@@ -548,11 +672,47 @@ def synth_confusables(piper_dir, progress=print):
                        timeout=60, check=False)
 
 
+LIVE_COPIES = 8
+# Live wakes beyond this many copies in all get fewer copies each, so a year of use stays quick.
+LIVE_BUDGET = 8000
+
+
+LIVE_CHUNK = 500
+
+
+def _live_copies(clips, rng, noise):
+    """Each live wake as the detector heard it, plus copies at other levels over other noise."""
+    if not clips:
+        return []
+    copies = max(min(LIVE_COPIES, LIVE_BUDGET // len(clips)), 1)
+    out = []
+    for clip in clips:
+        out.append(np.pad(clip, (max(int(CLIP_S * RATE) - len(clip), 0), 0))[-int(CLIP_S * RATE):])
+        out += [vary(clip, rng, noise) for _ in range(copies - 1)]
+    return out
+
+
+def _embed_live(clips, rng, noise):
+    """The features of _live_copies, made LIVE_CHUNK wakes at a time.
+
+    Two full folders as 2 s float clips would be about 2 GB at once; as features they are
+    under 100 MB, so only one chunk of audio is ever held."""
+    parts = [embed(_live_copies(clips[i: i + LIVE_CHUNK], rng, noise)) for i in range(0, len(clips), LIVE_CHUNK)]
+    return np.concatenate(parts) if parts else np.zeros((0, FRAMES, 96), dtype=np.float32)
+
+
 def _build(pos_words, mine, confusable, rng, per_word=60):
     beds = mine["room"] + mine["noise"] + mine["ambient"]
     noise = np.concatenate(beds) if beds else None
     lead = np.concatenate(mine["speech"]) if mine["speech"] else None
-    pos = embed([place(w, rng, noise, lead, tail=True) for w in pos_words for _ in range(per_word)])
+    # Wakes he answered for real go in as they fired, the closest thing to how he calls.
+    pos = np.concatenate([embed([place(w, rng, noise, lead, tail=True) for w in pos_words for _ in range(per_word)]),
+                          _embed_live(mine.get("live-pos", []), rng, noise)])
+    # Misfires go in the same way, as the most useful negatives there are. They come first in
+    # hard, and the calibration leaves them out: a misfire is only ever a guess from what
+    # followed it, so one wrong guess must not set the threshold.
+    live_hard = _embed_live(mine.get("live-neg", []), rng, noise)
+    live_neg = len(live_hard)
     hard_clips = []
     for rec in mine["speech"] + mine["room"] + mine["noise"]:
         hard_clips += windows(rec)
@@ -571,8 +731,8 @@ def _build(pos_words, mine, confusable, rng, per_word=60):
     for w in pos_words:
         cut = w[: int(len(w) * rng.uniform(0.35, 0.6))]
         hard_clips += [place(cut, rng, noise, lead, tail=True) for _ in range(4)]
-    hard = embed(hard_clips)
-    return pos, hard
+    hard = np.concatenate([live_hard, embed(hard_clips)])
+    return pos, hard, live_neg
 
 
 def train(progress=print, steps=6000, seed=0):
@@ -580,6 +740,7 @@ def train(progress=print, steps=6000, seed=0):
     started = time.time()
     rng = np.random.default_rng(seed)
     random.seed(seed)
+    samples_at = time.time()
     pos_raw, mine, confusable = load_samples()
     # The name itself, found the same way the setup judged it; takes cut off at either
     # end (the setup saved some before it could tell) are left out and counted.
@@ -612,7 +773,7 @@ def train(progress=print, steps=6000, seed=0):
 
     progress(f"{len(pos_words)} takes of the name; from this mic: " + ", ".join(f"{len(v)} {k}" for k, v in mine.items()))
     progress("checking on recordings held out of training")
-    pos, hard = _build(kept, mine, confusable, rng)
+    pos, hard, _ = _build(kept, mine, confusable, rng)
     hard = np.concatenate([hard, talk_windows])
     net = _fit_mined(pos, hard, acav, steps=steps, seed=seed, progress=progress)
     beds = mine["room"] + mine["noise"] + mine["ambient"]
@@ -621,7 +782,7 @@ def train(progress=print, steps=6000, seed=0):
     held_noisy = _held_peaks(net, held, rng, noise)
 
     progress("training on every recording")
-    pos, hard = _build(pos_words, mine, confusable, rng)
+    pos, hard, live_neg = _build(pos_words, mine, confusable, rng)
     hard = np.concatenate([hard, talk_windows])
     net = _fit_mined(pos, hard, acav, steps=steps, seed=seed + 1, progress=progress)
 
@@ -631,7 +792,7 @@ def train(progress=print, steps=6000, seed=0):
     # Hard negatives are separate clips, so the highest single score is the bar to clear.
     # The talk windows are left out here: one stray high window in hours of his talk would
     # lift the floor with no patience applied. His held out talk has its own check below.
-    near = hard[: len(hard) - len(talk_windows)]
+    near = hard[live_neg: len(hard) - len(talk_windows)]
     hard_peak = float(_score(net, near).max()) if len(near) else 0.0
     # The lowest threshold with zero wakes on the 11 hours, at the shortest patience that
     # gets there under the cap. A model that cannot is marked not ready.
@@ -647,6 +808,8 @@ def train(progress=print, steps=6000, seed=0):
     hours = len(val) * 0.08 / 3600
     metrics = {
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        # When the samples were read: wakes kept after this were not in this model.
+        "samples_at": round(samples_at, 3),
         "threshold": threshold,
         "patience": patience,
         "recordings": len(pos_words),
@@ -669,6 +832,8 @@ def train(progress=print, steps=6000, seed=0):
         "talk_peak": float(max((_peak_run(t, patience) for t in talk_scores), default=0.0)),
         "dictation": dictation.summary(talk_index),
         "mine": {k: len(v) for k, v in mine.items()},
+        "live": {"pos": len(mine.get("live-pos", [])), "neg": len(mine.get("live-neg", []))},
+        "live_neg_quiet": _share_under(net, hard[:live_neg], threshold),
         "seconds": round(time.time() - started, 1),
     }
     metrics["ready"] = (metrics["validation_fires"] == 0 and metrics["talk_fires"] == 0
@@ -693,6 +858,13 @@ def train(progress=print, steps=6000, seed=0):
     tmp.replace(META)
     _export(net, MODEL)
     return metrics
+
+
+def _share_under(net, rows, threshold):
+    """Share of these windows the model keeps quiet on, or None for none."""
+    if not len(rows):
+        return None
+    return round(float(np.mean(_score(net, rows) < threshold)), 3)
 
 
 def _talk_fires(streams, threshold, patience):

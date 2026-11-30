@@ -99,6 +99,7 @@ Rectangle {
     }
     readonly property var session: panel.ears?.session ?? null
     readonly property var model: panel.ears?.model ?? null
+    readonly property int liveWakes: (panel.ears?.live_wakes?.pos ?? 0) + (panel.ears?.live_wakes?.neg ?? 0)
 
     function request(method: string, path: string, body: var, done: var) {
         const xhr = new XMLHttpRequest();
@@ -665,11 +666,13 @@ Rectangle {
                 width: parent.width
                 visible: !panel.session?.active
                 text: !panel.ears ? ""
-                    : !panel.ears.trained ? "He does not know your voice yet. Teaching him takes about ten minutes: his name 20 times from anywhere, a few sentences, and ten seconds of quiet."
+                    : !panel.ears.trained ? "He does not know your voice yet. Say his name a few dozen times to teach him."
                     : `He learned your voice from ${panel.model?.recordings ?? 0} recordings on ${(panel.model?.trained_at ?? "").slice(0, 10)}. `
                       + `He catches ${Math.round((panel.model?.held_out_recall_clean ?? 0) * 100)}% of your calls in a quiet room and `
                       + `${Math.round((panel.model?.held_out_recall_noisy ?? 0) * 100)}% over noise, and woke ${panel.model?.validation_fires ?? 0} times in `
                       + `${Math.round(panel.model?.validation_hours ?? 0)} hours of other sound.`
+                      + (panel.liveWakes > 0 ? ` Since then he has kept ${panel.ears?.live_wakes?.pos ?? 0} of your calls and `
+                         + `${panel.ears?.live_wakes?.neg ?? 0} misfires to learn from.` : "")
                 color: panel.style.text
                 font.family: panel.style.family
                 font.pixelSize: panel.style.body + 1
@@ -705,29 +708,7 @@ Rectangle {
                         wrapMode: Text.WordWrap
                     }
 
-                    // The word or sentence to say, large, the words he has heard lit.
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-                        visible: (panel.session?.passage ?? "") !== "" || (panel.session?.word ?? "") !== ""
-
-                        Repeater {
-                            model: (panel.session?.passage || panel.session?.word || "").split(" ")
-
-                            Text {
-                                required property string modelData
-                                required property int index
-
-                                text: modelData
-                                color: (panel.session?.marks ?? [])[index] === "hit" ? panel.style.speaking
-                                    : (panel.session?.marks ?? [])[index] === "miss" ? panel.style.trouble : panel.style.text
-                                font.family: panel.style.family
-                                font.pixelSize: 32
-                            }
-                        }
-                    }
-
-                    // One dot per take of the name: green kept, pink thrown out.
+                    // One dot per name he has heard so far.
                     Flow {
                         width: parent.width
                         spacing: 5
@@ -801,6 +782,13 @@ Rectangle {
                     text: "Start over"
                     visible: !panel.session?.active && !!panel.ears?.trained
                     onClicked: panel.act("/v1/ears/train", { fresh: true }, true)
+                }
+
+                PillButton {
+                    text: "Done"
+                    accent: true
+                    visible: !!panel.session?.active && panel.session?.stage === "names"
+                    onClicked: panel.act("/v1/ears/train/done", {}, true)
                 }
 
                 PillButton {

@@ -99,6 +99,32 @@ AWAY_QUESTION = {"away": {"type": "choice", "instructions": "Is Marcus telling D
                                        "dismiss, shut up, that's all, disappear, die, kill yourself said to Diablo"),
                               "other": "anything else, including a question about how to make someone or something go away"}}}
 AWAY_SURE = 0.8
+# "I didn't say it", "the video did", "false alarm": the wake was not him. Straight after the name
+# it sends him back to sleep without touching anything he works on, and the wake is kept as a
+# misfire to learn from. "Never mind" is different: he did call, he just changed his mind.
+MISFIRE_SOURCE = (r"(?:the |that |a |my |some )?(?:video|tv|telly|youtube|stream|streamer|game|show|movie|film|podcast|"
+                  r"speakers?|computer|song|music|clip|phone|guy|someone else|somebody else)")
+MISFIRE_FILLER = r"(?:no|nah|nope|oh|sorry|um|uh|ah|hey|diablo|ok(?:ay)?)"
+MISFIRE_CLAUSE = (
+    r"(?:(?:i|we) (?:didn'?t|did not|never) (?:say|said|call|called|mean|meant) "
+    r"(?:it|that|anything|your name|you|diablo|him|nothing|a word)"
+    r"|(?:i|we) (?:wasn'?t|was not|weren'?t|were not) (?:talking|speaking|calling) (?:to )?you"
+    r"|(?:that|it|this)(?: was ?n'?t| was not| is ?n'?t| is not|'s not) (?:me|for you)"
+    r"|(?:that|it|this)(?: was| is|'s) " + MISFIRE_SOURCE +
+    r"|" + MISFIRE_SOURCE + r" (?:said|says|did|called|woke)(?: it| that| you| your name| diablo| so)?"
+    r"|(?:was ?n'?t|was not|not) (?:me|you|talking to you|for you)"
+    r"|false (?:alarm|wake|start|positive|trigger)"
+    r"|(?:nobody|no one|no-one) (?:called|said|asked)(?: you| for you| your name| anything| diablo)?"
+    r"|misfire|wrong (?:wake|call)|you misheard|you heard wrong)"
+)
+# The whole line is made of these and nothing else: "false alarm, turn on the lights" is a request.
+MISFIRE = re.compile(
+    r"^\W*(?:" + MISFIRE_FILLER + r"\W+)*" + MISFIRE_CLAUSE
+    + r"(?:\W+(?:" + MISFIRE_FILLER + r"\W+)*" + MISFIRE_CLAUSE + r")*"
+    + r"(?:\W+(?:sir|sorry|mate|then|there|again))*\W*$",
+    re.I,
+)
+MISFIRE_MAX_WORDS = 10
 # After an answer that ends with a question he can just answer: the mic stays open this long for
 # a reply without the name (setting ears.follow_s, 0 turns it off). Any other answer ends the
 # talk, so nothing said in the room afterwards reaches him without the name.
@@ -1497,6 +1523,28 @@ def dismissed(text, early=None):
     return bool(found) and found.get("away") == "away" and found.get("away_confidence", 0) >= AWAY_SURE
 
 
+def misfired(text):
+    """He says the wake was not him: a short line like "I didn't say it" or "the video did"."""
+    words = " ".join(str(text or "").split())
+    return 0 < len(words.split()) <= MISFIRE_MAX_WORDS and bool(MISFIRE.match(words))
+
+
+# What a turn's timeline says about the wake that started it: a misfire, his real call, or unsure.
+MISFIRE_OUTCOMES = ("heard nothing", "noise", "misfire")
+UNSURE_OUTCOMES = ("speech to text failed", "failed")
+
+
+def wake_label(info):
+    """"neg" when nothing came after the name or he said it was not him, "pos" when he spoke to
+    Diablo (a request, "never mind" and "dismiss" included), None when the turn cannot tell."""
+    outcome = str(info.get("outcome") or "")
+    if outcome in MISFIRE_OUTCOMES:
+        return "neg"
+    if outcome in UNSURE_OUTCOMES or outcome.startswith("refused"):
+        return None
+    return "pos" if info.get("text") else None
+
+
 def dismiss(cfg, speaker, tl):
     """Sent away: whatever he was still working on or about to say is dropped, then a cached
     goodbye, his reply cards off the screen, and back to sleep."""
@@ -1693,6 +1741,13 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             chime.play("never")
         return False
     log.info("heard: %s", text)
+    if not window and not in_loop and "fired" in tl.points and misfired(text):
+        # Only a turn the name started can be a misfire; nothing he works on is touched.
+        log.info("misfire, he says: %s", text)
+        tl.note(outcome="misfire")
+        chime.play("never")
+        set_state("asleep")
+        return False
     if dismissed(text):
         sent = dismiss(cfg, speaker, tl)
         return STOP if in_loop else sent
@@ -2186,9 +2241,11 @@ def run():
             if ears["detector"] is not None:
                 log.info("wake model loaded, threshold %.3f", ears["detector"].threshold)
 
-        def start_session(fresh, retrain):
-            set_state("training")
-            return Session(cfg, mic, settings, live=live, tap=ears["tap"], fresh=fresh, retrain=retrain).start()
+        def start_session(fresh, retrain, quiet=False):
+            if not retrain:
+                set_state("training")
+            return Session(cfg, mic, settings, live=live, tap=ears["tap"], fresh=fresh, retrain=retrain,
+                           quiet=quiet).start()
 
         def speaker_level():
             tap = ears["tap"]
@@ -2222,15 +2279,29 @@ def timed_turn(tl, *args, **kwargs):
             tl.save()
 
 
+AUTOLEARN_CHECK_S = 60.0
+
+
+def keep_wake(clip, label):
+    """A wake kept to learn from, so every call and every misfire teaches the next learning."""
+    if label is None or clip is None:
+        return None
+    path = wake.keep_live(clip, label)
+    if path is not None:
+        log.info("wake kept as %s", "his call" if label == "pos" else "a misfire")
+    return path
+
+
 def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dictation=None):
     history, highs, training, untrained_at = [], [], False, 0.0
+    autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S
     ambient = Ambient()
     while True:
         controller.handover()
         SETUP_ASKED.clear()
         session = controller.session
-        if session is not None and session.active:
-            # The session reads the mic now; the loop only waits for it to finish.
+        if session is not None and session.holds_mic:
+            # The session reads the mic now; the loop only waits for it to hand it back.
             training = True
             set_state("training")
             time.sleep(0.1)
@@ -2268,6 +2339,12 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             reload()
             continue
         set_state("asleep")
+        if time.monotonic() >= autolearn_at:
+            autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S
+            try:
+                controller.autolearn()
+            except Exception:
+                log.exception("the check for a learning from everyday wakes failed")
         tap = ears["tap"]
         if PENDING.has_speech():
             try:
@@ -2301,7 +2378,8 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             continue
         score = detector.last
         backlog = mic.backlog()
-        clip = ears_api.keep_clip(np.concatenate(history))
+        heard_clip = np.concatenate(history)
+        clip = ears_api.keep_clip(heard_clip)
         checks = {"read": read_at, "clip": time.monotonic()}
         # The fire comes a few blocks after the word ends (the patience). What he said in
         # those blocks is the start of the request: from the first block of the run over
@@ -2323,6 +2401,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             # The name came out of the speakers: a video, a voice note, his own voice.
             log.info("wake %.3f refused, the speakers said it", score)
             live.wake(score, None, "echo", clip)
+            keep_wake(heard_clip, "neg")
             detector.reset()
             continue
         checks["echo"] = time.monotonic()
@@ -2334,7 +2413,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             live.wake(score, voice, "voice", clip)
             detector.reset()
             continue
-        if controller.session is not None and controller.session.active:
+        if controller.session is not None and controller.session.holds_mic:
             detector.reset()
             continue
         log.info("wake %.3f, voice %s", score, f"{voice:.3f}" if voice is not None else "unchecked")
@@ -2350,7 +2429,10 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         try:
             # A reply cut off with the name goes straight into the next turn.
             woke_at = stamp
-            result = timed_turn(tl, mic, settings, speaker, vad, detector, tap, woke_at, lead)
+            try:
+                result = timed_turn(tl, mic, settings, speaker, vad, detector, tap, woke_at, lead)
+            finally:
+                keep_wake(heard_clip, wake_label(tl.info))
             while result or (result is False and follow_up(settings.get())):
                 mic.drain()
                 detector.reset()
