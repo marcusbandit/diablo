@@ -16,14 +16,18 @@ class TestMisfire(unittest.TestCase):
         for line in ("I didn't say it.", "I didn't say your name", "No, I didn't call you.", "That wasn't me",
                      "It was the video.", "The video said it", "the TV did", "False alarm.", "Not you.",
                      "I wasn't talking to you", "Nobody called you.", "Sorry, that was YouTube.",
-                     "That's not for you", "Oh, the speakers did.", "That was someone else."):
+                     "That's not for you", "Oh, the speakers did.", "That was someone else.",
+                     "No, I didn't call you, the video did.", "Misfire.", "You misheard."):
             self.assertTrue(ears.misfired(line), line)
 
     def test_requests_and_a_change_of_mind_are_not_misfires(self):
         for line in ("Never mind.", "Dismiss.", "Turn the lights off.", "What did the video say about Rust?",
                      "Play the last video.", "I didn't say goodbye to Alex yesterday", "The video was too loud.",
                      "That was the game I told you about.", "It was the video I watched yesterday, find it",
-                     "Not now.", ""):
+                     "Not now.", "", "I didn't want to watch this, skip it.",
+                     "I didn't want it that loud, turn it down.", "False alarm, actually turn on the lights.",
+                     "I didn't mean that, I meant the kitchen lights.", "Nobody asked, but what's the weather?",
+                     "You misheard, I said lights off."):
             self.assertFalse(ears.misfired(line), line)
 
     def test_a_long_line_is_never_a_misfire(self):
@@ -118,10 +122,23 @@ class TestAutolearn(unittest.TestCase):
         self.assertEqual(self.started, [(False, True, True)])
         # Not again so soon, even with more wakes and the last one done.
         self.controller.session.active = False
-        self.wakes(5)
+        self.wakes(ears_api.AUTO_LEARN_AFTER, ago=-10)
         self.assertFalse(self.controller.autolearn(now=self.now + 60))
         self.assertEqual(len(self.started), 1)
         self.assertTrue(self.controller.autolearn(now=self.now + ears_api.AUTO_LEARN_EVERY_S + 1))
+
+    def test_a_try_that_kept_the_old_model_needs_new_wakes(self):
+        self.wakes(ears_api.AUTO_LEARN_AFTER)
+        self.assertTrue(self.controller.autolearn(now=self.now))
+        self.controller.session.active = False
+        # The model was not replaced: the same wakes never start another learning.
+        self.assertFalse(self.controller.autolearn(now=self.now + ears_api.AUTO_LEARN_EVERY_S + 1))
+        self.assertEqual(len(self.started), 1)
+
+    def test_wakes_kept_during_a_learning_count_for_the_next(self):
+        with mock.patch.object(wake, "meta", lambda: {"trained_at": "2030-01-01T00:00:00", "samples_at": self.now - 120}):
+            self.wakes(ears_api.AUTO_LEARN_AFTER)
+            self.assertTrue(self.controller.autolearn(now=self.now))
 
     def test_too_few_or_only_old_wakes_wait(self):
         self.wakes(ears_api.AUTO_LEARN_AFTER - 1)

@@ -42,6 +42,7 @@ LEARNED_NOISY = "I have finished, but I still woke on other sounds. More recordi
 LEARNED_MISSES = "I have finished, but I missed some of your recordings. A few more would help."
 LEARNED = "I have finished. I know your voice better now."
 PAUSED_LINE = "I've paused what was playing, so I only hear you. It comes back when we're done."
+BLEED_LINE = "I could hear the computer playing something over every one. Pause it, and we'll go again."
 
 NAMES_MAX_S = 300.0
 NAMES_ENOUGH = 10
@@ -52,6 +53,8 @@ NAMES_NONE_S = 45.0
 COUNT_EVERY_S = 0.3
 # Digital level of the computer's own output during a name above which that name is left out.
 BLEED_RMS = 0.004
+# Output still buffered behind his last spoken line reaches the tap this long after it ends.
+TAP_GRACE_S = 0.3
 REPO = Path(__file__).resolve().parent.parent
 # Lines of the learning that move its progress bar: four fits of six logged steps each,
 # then the calibration line. See wake.train and wake._fit.
@@ -105,6 +108,7 @@ class Session:
         self.done = threading.Event()
         self.lock = threading.Lock()
         self.thread = None
+        self.bled, self.began = 0, 0.0
         self.state = {
             "active": False, "stage": "starting", "said": "", "recording": False,
             "holds_mic": not retrain, "names": 0, "heard_s": 0.0, "last": None,
@@ -148,9 +152,12 @@ class Session:
         self.speaker.stop_now()
 
     def finish(self):
-        """Done was pressed: the name step ends and keeps every name it heard."""
+        """Done was pressed: the name step ends and keeps every name it heard. Only while it
+        records, so a press during the intro cannot end it before it starts."""
+        if not (self.state["stage"] == "names" and self.state["recording"]):
+            return False
         self.done.set()
-        return self.state["stage"] == "names"
+        return True
 
     def _check(self):
         if self.cancel.is_set():
@@ -184,13 +191,14 @@ class Session:
         names = list((wake.SAMPLES / "pos").glob("*.wav"))
         # Numbered after the highest one, so a deleted take never gets a good one overwritten.
         n = max((int(p.stem) for p in names if p.stem.isdigit()), default=-1) + 1
-        self._set(stage="names", names=0, heard_s=0.0, takes=[])
+        self._set(names=0, heard_s=0.0, takes=[])
         self.say(NAMES_INTRO)
         self.mic.drain()
-        began = time.monotonic()
+        self.began = began = time.monotonic()
         loud = _Loudness()
         blocks, first, counted, spans, lost = [], None, 0.0, [], None
-        self._set(recording=True)
+        self.done.clear()
+        self._set(stage="names", recording=True)
         try:
             while not self.done.is_set() and not self.cancel.is_set():
                 try:
@@ -226,14 +234,16 @@ class Session:
         if not blocks:
             return 0
         audio = np.concatenate(blocks)
-        spans = wake.name_spans(wake.envelope_db(audio))
+        db = wake.envelope_db(audio)
+        spans = wake.name_spans(db)
         clean = [s for s in spans if not self._bleed(first, s)]
+        self.bled = len(spans) - len(clean)
         takes = []
-        for word, (a, b) in zip(wake.cut_names(audio, clean), clean):
+        for word, (a, b) in zip(wake.cut_names(audio, clean, around=wake.sounds(db)), clean):
             wake.write_wav(wake.SAMPLES / "pos" / f"{n:03d}.wav", word)
             takes.append({"ok": True, "seconds": round((b - a) * wake.HOP / wake.RATE, 2), "file": f"{n:03d}.wav"})
             n += 1
-        room = wake.between_names(audio, spans)
+        room = wake.between_names(audio, db)
         if len(room) >= int(wake.CLIP_S * wake.RATE):
             wake.write_wav(wake.SAMPLES / "room" / f"{time.strftime('%Y%m%d-%H%M%S')}-names.wav", room)
         self._set(takes=takes, names=len(takes), last=takes[-1] if takes else None)
@@ -244,8 +254,10 @@ class Session:
         if self.tap is None or first is None:
             return False
         a, b = span
-        since = first + a * wake.HOP / wake.RATE
+        since = max(first + a * wake.HOP / wake.RATE, self.began + TAP_GRACE_S)
         until = first + b * wake.HOP / wake.RATE
+        if until <= since:
+            return False
         return self.tap.level(since=since, until=until) > BLEED_RMS
 
     def run_learning(self):
@@ -293,7 +305,7 @@ class Session:
                         self.say(PAUSED_LINE)
                     self.say(MORE_INTRO.format(have=have) if have else FIRST_INTRO)
                     if not self.record_names():
-                        self.say(NONE_HEARD)
+                        self.say(BLEED_LINE if self.bled else NONE_HEARD)
                         self._set(stage="done")
                         return
                     chime.play("done")

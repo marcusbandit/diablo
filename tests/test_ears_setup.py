@@ -173,8 +173,15 @@ class Setup(unittest.TestCase):
         state = s.snapshot()
         self.assertEqual(state["stage"], "done")
         self.assertEqual(list((wake.SAMPLES / "pos").glob("*.wav")), [])
-        self.assertIn(ears_train.NONE_HEARD, s.speaker.said)
+        self.assertIn(ears_train.BLEED_LINE, s.speaker.said)
         self.assertEqual(learned, [])
+
+    def test_done_during_the_intro_is_ignored(self):
+        s = self.session()
+        self.assertFalse(s.finish())
+        s._set(stage="names")
+        self.assertFalse(s.finish())
+        self.assertFalse(s.done.is_set())
 
     def test_nothing_said_ends_the_step(self):
         s = self.session(mic=WordMic(names=0))
@@ -250,7 +257,22 @@ class TestNameSpans(unittest.TestCase):
         spans = self.spans(audio)
         first, second = wake.cut_names(audio, spans)
         self.assertLessEqual(len(first), int(0.5 * wake.RATE) + int(0.3 * wake.RATE) + int(0.15 * wake.RATE) + 2 * wake.HOP)
-        self.assertEqual(len(wake.between_names(audio, spans)) < len(audio), True)
+        self.assertLess(len(wake.between_names(audio, wake.envelope_db(audio))), len(audio))
+
+    def test_a_pad_stops_short_of_a_sound_left_out(self):
+        audio = self.take((1.0, 0.5), (1.7, 0.08))
+        db = wake.envelope_db(audio)
+        spans = self.spans(audio)
+        self.assertEqual(len(spans), 1)
+        word = wake.cut_names(audio, spans, around=wake.sounds(db))[0]
+        self.assertTrue(wake.judge(word)["ok"])
+        self.assertLess(len(word), int(0.5 * wake.RATE) + int(0.3 * wake.RATE) + int(0.12 * wake.RATE))
+
+    def test_names_left_out_never_end_up_in_the_room(self):
+        bursts = [(0.5 + i * 1.1, 0.55) for i in range(6)] + [(7.5, 0.55), (8.12, 0.55), (11.7, 0.4)]
+        audio = self.take(*bursts)
+        room = wake.between_names(audio, wake.envelope_db(audio))
+        self.assertLess(float(np.max(np.abs(room))), 0.05)
 
 
 class TestJudge(unittest.TestCase):

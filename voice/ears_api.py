@@ -165,7 +165,7 @@ class Controller:
             "trained": info is not None,
             "model": info,
             "samples": ears_train.saved(),
-            "live_wakes": wake.live_counts(_trained_at(info or {})),
+            "live_wakes": wake.live_counts(_model_since(info or {})),
             # The meters come from GET /v1/ears/live; reading the mic here would reset its peak.
             "live": {
                 "speakers": self.speaker_level(),
@@ -240,7 +240,9 @@ class Controller:
                 return False
             if not wake.trained() or now - _last_autolearn() < AUTO_LEARN_EVERY_S:
                 return False
-            since = _trained_at(wake.meta())
+            # From the last try as well: one that kept the old model, or crashed, would otherwise
+            # see the same wakes as new every time and learn again four times a day.
+            since = max(_model_since(wake.meta()), _last_autolearn())
             if sum(wake.live_counts(since).values()) < AUTO_LEARN_AFTER:
                 return False
             _mark_autolearn(now)
@@ -348,6 +350,14 @@ def _trained_at(info):
         return time.mktime(time.strptime(str(info.get("trained_at")), "%Y-%m-%dT%H:%M:%S"))
     except (TypeError, ValueError, OverflowError):
         return 0.0
+
+
+def _model_since(info):
+    """When the model's samples were read, so wakes kept during its learning still count as new."""
+    try:
+        return float(info["samples_at"])
+    except (KeyError, TypeError, ValueError):
+        return _trained_at(info)
 
 
 def _last_autolearn():

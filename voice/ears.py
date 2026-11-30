@@ -104,20 +104,24 @@ AWAY_SURE = 0.8
 # misfire to learn from. "Never mind" is different: he did call, he just changed his mind.
 MISFIRE_SOURCE = (r"(?:the |that |a |my |some )?(?:video|tv|telly|youtube|stream|streamer|game|show|movie|film|podcast|"
                   r"speakers?|computer|song|music|clip|phone|guy|someone else|somebody else)")
-MISFIRE_END = r"(?:\W+(?:it|that|you|your name|diablo|sir|sorry|mate|so|then|there))*\W*$"
+MISFIRE_FILLER = r"(?:no|nah|nope|oh|sorry|um|uh|ah|hey|diablo|ok(?:ay)?)"
+MISFIRE_CLAUSE = (
+    r"(?:(?:i|we) (?:didn'?t|did not|never) (?:say|said|call|called|mean|meant) "
+    r"(?:it|that|anything|your name|you|diablo|him|nothing|a word)"
+    r"|(?:i|we) (?:wasn'?t|was not|weren'?t|were not) (?:talking|speaking|calling) (?:to )?you"
+    r"|(?:that|it|this)(?: was ?n'?t| was not| is ?n'?t| is not|'s not) (?:me|for you)"
+    r"|(?:that|it|this)(?: was| is|'s) " + MISFIRE_SOURCE +
+    r"|" + MISFIRE_SOURCE + r" (?:said|says|did|called|woke)(?: it| that| you| your name| diablo| so)?"
+    r"|(?:was ?n'?t|was not|not) (?:me|you|talking to you|for you)"
+    r"|false (?:alarm|wake|start|positive|trigger)"
+    r"|(?:nobody|no one|no-one) (?:called|said|asked)(?: you| for you| your name| anything| diablo)?"
+    r"|misfire|wrong (?:wake|call)|you misheard|you heard wrong)"
+)
+# The whole line is made of these and nothing else: "false alarm, turn on the lights" is a request.
 MISFIRE = re.compile(
-    r"^\W*(?:(?:no|nah|nope|oh|sorry|um|uh|ah|hey|diablo|ok(?:ay)?)\W+)*(?:"
-    r"(?:i|we) (?:didn'?t|did not|never) (?:say|said|call|called|mean|meant|want|wanted) "
-    r"(?:it|that|anything|your name|you|diablo|him|nothing|a word|to)\b"
-    r"|(?:i|we) (?:wasn'?t|was not|weren'?t|were not) (?:talking|speaking|calling) (?:to )?you\b"
-    r"|(?:that|it|this)(?: was ?n'?t| was not| is ?n'?t| is not|'s not) (?:me|for you)" + MISFIRE_END +
-    r"|(?:that|it|this)(?: was| is|'s) " + MISFIRE_SOURCE + MISFIRE_END +
-    r"|" + MISFIRE_SOURCE + r" (?:said|says|did|called|woke)" + MISFIRE_END +
-    r"|(?:was ?n'?t|was not|not) (?:me|you|talking to you|for you)" + MISFIRE_END +
-    r"|false (?:alarm|wake|start|positive|trigger)\b"
-    r"|(?:nobody|no one|no-one) (?:called|said|asked|wants|was talking)\b"
-    r"|misfire|wrong (?:wake|call)\b|you misheard|you heard wrong"
-    r")",
+    r"^\W*(?:" + MISFIRE_FILLER + r"\W+)*" + MISFIRE_CLAUSE
+    + r"(?:\W+(?:" + MISFIRE_FILLER + r"\W+)*" + MISFIRE_CLAUSE + r")*"
+    + r"(?:\W+(?:sir|sorry|mate|then|there|again))*\W*$",
     re.I,
 )
 MISFIRE_MAX_WORDS = 10

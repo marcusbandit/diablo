@@ -246,22 +246,35 @@ def quiet_s(db):
     return (len(db) - last) * HOP / RATE
 
 
-def cut_names(audio, spans):
-    """The audio of each span with a little of the room around it, never reaching a neighbour."""
+def sounds(db):
+    """Every run of sound in the loudness curve, the names and everything left out, in frames."""
+    if len(db) == 0:
+        return []
+    return segments(db, float(np.percentile(db, 20)))
+
+
+def cut_names(audio, spans, around=None):
+    """The audio of each span with a little of the room around it, never reaching another sound.
+
+    around is every sound in the recording (sounds()), so a pad stops short of a click or a
+    name that was left out as well as of the next name kept."""
     pad = int(NAME_CONTEXT_S * RATE)
-    edges = [(a * HOP, b * HOP) for a, b in spans]
+    edges = sorted((a * HOP, b * HOP) for a, b in (around if around is not None else spans))
     out = []
-    for i, (a, b) in enumerate(edges):
-        before = a - (edges[i - 1][1] if i else 0)
-        after = (edges[i + 1][0] if i + 1 < len(edges) else len(audio)) - b
+    for a, b in ((a * HOP, b * HOP) for a, b in spans):
+        before = a - max((e for _, e in edges if e <= a), default=0)
+        after = min((s for s, _ in edges if s >= b), default=len(audio)) - b
         out.append(audio[max(a - min(pad, before // 2), 0): b + min(pad, after // 2)])
     return out
 
 
-def between_names(audio, spans):
-    """Everything in the recording that is not a name: his room, breaths and the mic itself."""
+def between_names(audio, db):
+    """Everything in the recording that is not a sound: his room and the mic itself.
+
+    Every sound is cut out, not only the names kept: two names run together or one cut off
+    at the end is still his name, and the room is trained as not the name."""
     keep = np.ones(len(audio), dtype=bool)
-    for a, b in spans:
+    for a, b in sounds(db):
         keep[max(a * HOP - HOP * 4, 0): b * HOP + HOP * 4] = False
     return audio[keep]
 
@@ -276,7 +289,10 @@ def keep_live(audio, label, at=None):
     folder = SAMPLES / LIVE_KINDS[label]
     path = folder / f"{int((at or time.time()) * 1000)}.wav"
     try:
-        write_wav(path, audio)
+        # Written aside and moved in whole: a learning may be reading the folder right now.
+        part = path.with_suffix(".part")
+        write_wav(part, audio)
+        part.replace(path)
         old = sorted(folder.glob("*.wav"))
         for stale in old[: max(len(old) - LIVE_KEEP, 0)]:
             stale.unlink(missing_ok=True)
@@ -621,7 +637,14 @@ def load_samples():
         if kind != "confusable":
             ensure_clean(SAMPLES / kind, read_wav, write_wav)
         files = sorted((SAMPLES / kind).glob("*.wav"))
-        return [read_wav(p) for p in (files[-newest:] if newest else files)]
+        out = []
+        for path in files[-newest:] if newest else files:
+            # The ears keep and prune live wakes while a learning runs: one gone is skipped.
+            try:
+                out.append(read_wav(path))
+            except (OSError, EOFError, ValueError, wave.Error) as error:
+                log.warning("skipped %s: %s", path.name, error)
+        return out
 
     mine = {
         "speech": wavs("speech"), "room": wavs("room"), "noise": wavs("noise"),
@@ -654,6 +677,9 @@ LIVE_COPIES = 8
 LIVE_BUDGET = 8000
 
 
+LIVE_CHUNK = 500
+
+
 def _live_copies(clips, rng, noise):
     """Each live wake as the detector heard it, plus copies at other levels over other noise."""
     if not clips:
@@ -666,18 +692,28 @@ def _live_copies(clips, rng, noise):
     return out
 
 
+def _embed_live(clips, rng, noise):
+    """The features of _live_copies, made LIVE_CHUNK wakes at a time.
+
+    Two full folders as 2 s float clips would be about 2 GB at once; as features they are
+    under 100 MB, so only one chunk of audio is ever held."""
+    parts = [embed(_live_copies(clips[i: i + LIVE_CHUNK], rng, noise)) for i in range(0, len(clips), LIVE_CHUNK)]
+    return np.concatenate(parts) if parts else np.zeros((0, FRAMES, 96), dtype=np.float32)
+
+
 def _build(pos_words, mine, confusable, rng, per_word=60):
     beds = mine["room"] + mine["noise"] + mine["ambient"]
     noise = np.concatenate(beds) if beds else None
     lead = np.concatenate(mine["speech"]) if mine["speech"] else None
     # Wakes he answered for real go in as they fired, the closest thing to how he calls.
-    pos = embed([place(w, rng, noise, lead, tail=True) for w in pos_words for _ in range(per_word)]
-                + _live_copies(mine.get("live-pos", []), rng, noise))
+    pos = np.concatenate([embed([place(w, rng, noise, lead, tail=True) for w in pos_words for _ in range(per_word)]),
+                          _embed_live(mine.get("live-pos", []), rng, noise)])
     # Misfires go in the same way, as the most useful negatives there are. They come first in
     # hard, and the calibration leaves them out: a misfire is only ever a guess from what
     # followed it, so one wrong guess must not set the threshold.
-    hard_clips = _live_copies(mine.get("live-neg", []), rng, noise)
-    live_neg = len(hard_clips)
+    live_hard = _embed_live(mine.get("live-neg", []), rng, noise)
+    live_neg = len(live_hard)
+    hard_clips = []
     for rec in mine["speech"] + mine["room"] + mine["noise"]:
         hard_clips += windows(rec)
     # Everyday clips are 2 s already: each is one window, as the mic heard it.
@@ -695,7 +731,7 @@ def _build(pos_words, mine, confusable, rng, per_word=60):
     for w in pos_words:
         cut = w[: int(len(w) * rng.uniform(0.35, 0.6))]
         hard_clips += [place(cut, rng, noise, lead, tail=True) for _ in range(4)]
-    hard = embed(hard_clips)
+    hard = np.concatenate([live_hard, embed(hard_clips)])
     return pos, hard, live_neg
 
 
@@ -704,6 +740,7 @@ def train(progress=print, steps=6000, seed=0):
     started = time.time()
     rng = np.random.default_rng(seed)
     random.seed(seed)
+    samples_at = time.time()
     pos_raw, mine, confusable = load_samples()
     # The name itself, found the same way the setup judged it; takes cut off at either
     # end (the setup saved some before it could tell) are left out and counted.
@@ -771,6 +808,8 @@ def train(progress=print, steps=6000, seed=0):
     hours = len(val) * 0.08 / 3600
     metrics = {
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        # When the samples were read: wakes kept after this were not in this model.
+        "samples_at": round(samples_at, 3),
         "threshold": threshold,
         "patience": patience,
         "recordings": len(pos_words),
