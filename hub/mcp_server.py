@@ -739,7 +739,7 @@ TIMELINE_TOOL = {
         "stays after the last item, 20 by default). A run of one kind sits on one line and a new kind starts the next. "
         "At most 24 items and 60 s. A bad document is refused with the item and field that is wrong, so fix that and "
         "call again. Use draw_diagram for boxes and arrows you explain beat by beat while you talk; this is for a "
-        "visual with its own timing."
+        "visual with its own timing. It only shows on his desktop; for his phone or the browser use emit_object."
     ),
     "inputSchema": {
         "type": "object",

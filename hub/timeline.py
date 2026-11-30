@@ -56,6 +56,7 @@ GAP_X = 96
 GAP_Y = 84
 MIN_SCALE = 0.5
 SHORT_LABEL = 40
+SHOWN = 16
 
 SAMPLE = {
     "title": "Where a spoken answer spends its time",
@@ -164,6 +165,8 @@ def clean_item(i, item, last_at):
     out = {"kind": kind}
     if item.get("at") is None:
         out["at"] = last_at if i == 1 else last_at + STEP_MS
+        if out["at"] > MAX_AT:
+            return f"{name} comes {STEP_MS} ms after the item above, past {MAX_AT} ms; give it an at"
     else:
         at = number(item["at"])
         if at is None or not 0 <= at <= MAX_AT:
@@ -196,6 +199,8 @@ def clean_item(i, item, last_at):
         if value is None or value < 0:
             return f"{name}: value must be a number, 0 or more"
         out["value"] = value
+        if len(shown(value)) + len(out.get("unit", "")) + 1 > SHOWN:
+            return f"{name}: value {shown(value)} is too long to show; at most {SHOWN} characters with its unit"
         if item.get("max") is not None:
             top = number(item["max"])
             if top is None or top <= 0:
@@ -227,6 +232,16 @@ def link(items):
             return int(key)
         return None
 
+    chart, run, prev = {}, 0, None
+    for item in items:
+        if item["kind"] == "label":
+            continue
+        if item["kind"] == "bar":
+            if prev != "bar":
+                run += 1
+            chart[item["id"]] = run
+        prev = item["kind"]
+
     for i, item in enumerate(items, 1):
         name = f"item {i} ({item['kind']})"
         if item["kind"] == "connector":
@@ -246,6 +261,8 @@ def link(items):
                 item[end] = items[at - 1]["id"]
             if item["from"] == item["to"]:
                 return f"{name}: from and to are both \"{item['from']}\""
+            if item["from"] in chart and chart[item["from"]] == chart.get(item["to"]):
+                return f"{name}: \"{item['from']}\" and \"{item['to']}\" are bars of the same chart; a connector joins separate items"
         if item["kind"] == "label" and "near" in item:
             at = find(item["near"])
             if at is None:
@@ -285,12 +302,15 @@ def blocks_of(items):
             blocks[-1]["items"].append(item)
             owner[item["id"]] = blocks[-1]
             continue
+        if kind == "label":
+            if "near" in item:
+                continue
         if blocks and blocks[-1]["kind"] == "bars":
             blocks[-1]["open"] = False
         if kind in ("card", "step"):
             label, detail = faces(item)
             w = CARD_W if kind == "card" else STEP_W
-            h = (HEAD_H if label else PAD) + lines_of(detail, w) * LINE_H + PAD if detail else ONLY_LABEL_H
+            h = (HEAD_H if label or kind == "step" else PAD) + lines_of(detail, w) * LINE_H + PAD if detail else ONLY_LABEL_H
             block = {"kind": kind, "items": [item], "w": w, "h": h, "notes": []}
         elif kind == "bar":
             block = {"kind": "bars", "items": [item], "w": BAR_W, "h": 0, "notes": [], "open": True}
@@ -428,7 +448,9 @@ def route(a, b, others):
 
 
 def shown(value):
-    return str(int(value)) if float(value).is_integer() else f"{value:.3g}"
+    if float(value).is_integer():
+        return str(int(value))
+    return f"{value:.2f}".rstrip("0").rstrip(".")
 
 
 def plan(doc, screen=None, show=None):

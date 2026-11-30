@@ -87,6 +87,11 @@ class Validate(unittest.TestCase):
             (items({"text": "a"}, {"kind": "label", "text": "n", "near": "zz"}), 'item 2 (label): near "zz" names no item'),
             (items({"id": "a", "text": "a"}, {"id": "a", "text": "b"}), 'item 2 (card): id "a" is already item 1\'s'),
             (items({"id": "x" * 25, "text": "a"}), "id is a short name or number"),
+            (items({"at": 59800, "text": "a"}, {"text": "b"}), "item 2 (card) comes 600 ms after the item above, past 60000 ms"),
+            (items({"kind": "bar", "text": "x", "value": 10 ** 20}), "is too long to show; at most 16 characters"),
+            (items({"kind": "bar", "id": "a", "text": "a", "value": 1}, {"kind": "label", "text": "n"},
+                   {"kind": "bar", "id": "b", "text": "b", "value": 2}, {"kind": "connector", "from": "a", "to": "b"}),
+             '"a" and "b" are bars of the same chart'),
         ]
         for doc, words in cases:
             with self.subTest(doc=str(doc)[:60]):
@@ -143,6 +148,21 @@ class Plan(unittest.TestCase):
         self.assertEqual(bars[2]["value"], "1400 ms")
         capped = [m for m in played(items({"kind": "bar", "text": "a", "value": 5, "max": 10}))["marks"] if m["kind"] == "bar"]
         self.assertEqual(capped[0]["fill"], 0.5)
+
+    def test_a_label_under_a_bar_keeps_the_chart_whole(self):
+        doc = items({"kind": "bar", "id": "a", "text": "A", "value": 10}, {"kind": "label", "text": "small"},
+                    {"kind": "bar", "text": "B", "value": 1000})
+        bars = [m for m in played(doc)["marks"] if m["kind"] == "bar"]
+        self.assertEqual([b["fill"] for b in bars], [0.01, 1.0])
+        self.assertEqual(bars[0]["box"]["x"], bars[1]["box"]["x"])
+
+    def test_values_show_plainly(self):
+        self.assertEqual([timeline.shown(v) for v in (1400, 1234.5, 0.25, 2.0)], ["1400", "1234.5", "0.25", "2"])
+
+    def test_an_untitled_long_step_leaves_room_for_its_number(self):
+        step = played(items({"kind": "step", "text": "Turn the spoken question into words with Whisper"}))["marks"][0]
+        self.assertEqual((step["text"], step["num"]), ("", 1))
+        self.assertGreaterEqual(step["box"]["h"], timeline.HEAD_H + timeline.LINE_H + timeline.PAD)
 
     def test_a_connector_runs_between_the_borders_of_its_two_cards(self):
         beat = played(timeline.SAMPLE)

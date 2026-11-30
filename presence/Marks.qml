@@ -575,7 +575,7 @@ Item {
                 Pen {
                     strokeColor: marksRoot.style.ember
                     strokeWidth: choice.numbered ? 2.4 : 0
-                    trim.end: Mk.phase(choice.t, 0.35, 0.75)
+                    trim.end: choice.numbered ? Mk.phase(choice.t, 0.35, 0.75) : 0
 
                     PathSvg {
                         path: choice.ring.first
@@ -643,7 +643,8 @@ Item {
 
             Text {
                 x: choice.box.x + choice.pad
-                y: choiceLabel.y + choiceLabel.height + choice.pad * 0.3
+                y: choiceLabel.text === "" && choice.numbered ? choice.badge.y + choice.badge.h + choice.pad * 0.3
+                    : choiceLabel.y + choiceLabel.height + choice.pad * 0.3
                 width: choice.box.w - choice.pad * 2
                 height: choice.box.y + choice.box.h - choice.pad * 0.7 - y
                 visible: text !== ""
