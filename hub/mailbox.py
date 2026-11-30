@@ -1025,7 +1025,10 @@ def repeat_of_recent(row, headers, machine, hours=6):
 async def ping(row, account_email, link, due=None, lead=""):
     if await notify(ping_text(row, account_email, link, due, lead)):
         write("UPDATE mails SET pinged = 1 WHERE id = ?", (row["id"],))
-        desk_card(row, due, lead)
+        try:
+            desk_card(row, due, lead)
+        except Exception:
+            log.exception("mail #%s: no desktop card", row["id"])
 
 
 def desk_card(row, due=None, lead="", now=None):

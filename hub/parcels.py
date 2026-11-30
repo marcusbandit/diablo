@@ -26,12 +26,14 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from . import events, localenv, settings
 
 log = logging.getLogger(__name__)
 
 STATE = Path.home() / ".local" / "state" / "diablo"
+COPENHAGEN = ZoneInfo("Europe/Copenhagen")
 
 DEFAULTS = {
     "parcels.enabled": "1",
@@ -102,11 +104,12 @@ CARRIERS = {
               "link": "https://tracking.bring.com/tracking/{n}"},
 }
 
-CARRIER_RE = re.compile(r"\b(GLS|Post\s?Nord|DHL(?:\s+Express)?|DAO|Bring)\b", re.I)
+CARRIER_NAMES = r"(GLS|Post\s?[Nn]ord|POSTNORD|DHL(?:\s+Express)?|DAO|Bring|BRING)"
+CARRIER_RE = re.compile(rf"\b{CARRIER_NAMES}\b")
 NAMED_CARRIER_RE = re.compile(
-    r"(?:transportør|fragtfirma|leverandør|carrier|courier|shipping (?:method|provider|carrier)|forsendelsesmetode|leveringsmetode)"
-    r"\s*[:\-]?\s*\**\s*(GLS|Post\s?Nord|DHL(?:\s+Express)?|DAO|Bring)\b"
-    r"|(?:via|with|med|by|using)\s+(GLS|Post\s?Nord|DHL(?:\s+Express)?|DAO|Bring)\b", re.I)
+    r"(?i:transportør|fragtfirma|leverandør|carrier|courier|shipping (?:method|provider|carrier)|forsendelsesmetode|leveringsmetode)"
+    rf"\s*[:\-]?\s*\**\s*{CARRIER_NAMES}\b"
+    rf"|(?i:via|with|med|by|using)\s+{CARRIER_NAMES}\b")
 URL_RE = [
     (re.compile(r"track\.shipmondo\.com/(gls|postnord|pdk|dhl\w*|dao|bring)/([A-Z0-9]{8,35})", re.I), None),
     (re.compile(r"gls-group\.(?:eu|com)/[^\s)\]>\"']*?[?&]match=(\d{11,14})\b", re.I), "gls"),
@@ -267,15 +270,38 @@ def state_of(text):
     return ""
 
 
-def plausible(value, before=""):
-    """A tracking number, not an order number, a phone number or a date."""
+IFFY_RE = re.compile(r"\b(?:hvis|if|kan|may|might|could|can|in case|i tilfælde|eventuelt|i perioder|should|skulle|unless|medmindre)\b", re.I)
+SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def lead_state(body, limit=700):
+    """The state the opening of a mail body states outright. A sentence that only says what might happen
+    ("if your parcel could not be delivered", "delivery may be delayed") never counts."""
+    found = set()
+    for sentence in SENTENCE_RE.split(str(body or "")[:limit]):
+        if sentence.strip() and not IFFY_RE.search(sentence):
+            state = state_of(sentence)
+            if state:
+                found.add(state)
+    return next((state for state, _ in STATE_WORDS if state in found), "")
+
+
+def dated(value):
+    """A number that starts with a real date, like 20261130 or 202611301415."""
+    found = re.fullmatch(r"(19|20)\d\d(\d\d)(\d\d)(\d{4,6})?", value)
+    return bool(found) and 1 <= int(found.group(2)) <= 12 and 1 <= int(found.group(3)) <= 31
+
+
+def plausible(value, before="", linked=False):
+    """A tracking number, not an order number, a phone number or a date. A number from a tracking link is
+    the carrier's own, so only a bare number is checked for a date."""
     value = value.upper()
-    if ORDER_BEFORE_RE.search(before[-40:]):
+    if not linked and ORDER_BEFORE_RE.search(before[-40:]):
         return False
     digits = sum(ch.isdigit() for ch in value)
     if digits < 8 or len(value) < 10:
         return False
-    return not re.fullmatch(r"(19|20)\d{6}(\d{4,6})?", value)
+    return linked or not dated(value)
 
 
 def numbers(text):
@@ -283,17 +309,17 @@ def numbers(text):
     text = str(text or "")
     found = []
 
-    def add(carrier, value, at):
+    def add(carrier, value, at, linked=False):
         value = value.upper()
-        if plausible(value, text[max(0, at - 60):at]) and value not in [n for _, n in found]:
+        if plausible(value, text[max(0, at - 60):at], linked) and value not in [n for _, n in found]:
             found.append((carrier, value))
 
     for pattern, carrier in URL_RE:
         for hit in pattern.finditer(text):
             if carrier is None:
-                add(carrier_key(hit.group(1)), hit.group(2), hit.start())
+                add(carrier_key(hit.group(1)), hit.group(2), hit.start(), True)
             else:
-                add(carrier, hit.group(1), hit.start())
+                add(carrier, hit.group(1), hit.start(), True)
     for pattern in (LABEL_RE, PARCEL_WORD_RE):
         for hit in pattern.finditer(text):
             add("", hit.group(1), hit.start(1))
@@ -334,7 +360,7 @@ def detect(sender, sender_name, subject, body, verified=True):
     named = NAMED_CARRIER_RE.search(head)
     mentioned = CARRIER_RE.search(head)
     guess = own or carrier_key((named.group(1) or named.group(2)) if named else "") or carrier_key(mentioned.group(1) if mentioned else "")
-    state = state_of(subject) or state_of(body[:700]) or "shipped"
+    state = state_of(subject) or lead_state(body) or "shipped"
     shop = shop_from(subject, body, sender_name, sender, bool(own))
     out = []
     for carrier, value in found:
@@ -345,13 +371,16 @@ def detect(sender, sender_name, subject, body, verified=True):
     return out
 
 
-def moves(old, new):
-    """Whether a parcel at state old moves to new: forward only, a problem at any point before delivery, and
-    from a problem to anything but another problem."""
+def moves(old, new, top=0):
+    """Whether a parcel at state old moves to new: forward only and a problem at any point before delivery.
+    From a problem it moves only past top, the furthest it got before, so a late shipped mail never makes a
+    stuck parcel look on its way again."""
     if not new or new == old or old == "delivered":
         return False
-    if new == "problem" or old == "problem":
+    if new == "problem":
         return True
+    if old == "problem":
+        return RANK.get(new, 0) > top
     return RANK.get(new, 0) > RANK.get(old, 0)
 
 
@@ -384,7 +413,12 @@ def record(carrier, value, shop="", state="shipped", detail="", source="mail", a
             parcel_id = row["id"]
             if shop and not row["shop"]:
                 db.execute("UPDATE parcels SET shop = ? WHERE id = ?", (shop[:60], parcel_id))
-            if moves(row["state"], state) and row["closed"] in ("", "stale"):
+            if row["closed"] == "stale" and source == "mail":
+                db.execute("UPDATE parcels SET closed = '', updated = ? WHERE id = ?", (now, parcel_id))
+                row = db.execute("SELECT * FROM parcels WHERE id = ?", (parcel_id,)).fetchone()
+            reached = [r[0] for r in db.execute("SELECT state FROM steps WHERE parcel_id = ?", (parcel_id,))]
+            top = max((RANK.get(s, 0) for s in reached), default=0)
+            if moves(row["state"], state, top) and row["closed"] == "":
                 db.execute("UPDATE parcels SET state = ?, detail = ?, updated = ?, closed = ? WHERE id = ?",
                            (state, detail[:200], now, "delivered" if state == "delivered" else "", parcel_id))
                 step = db.execute("INSERT INTO steps (parcel_id, state, detail, source, at) VALUES (?, ?, ?, ?, ?)",
@@ -542,8 +576,8 @@ def shop_name(row):
 
 
 def when(ts, now=None):
-    moment = dt.datetime.fromtimestamp(ts)
-    today = dt.datetime.fromtimestamp(now or time.time()).date()
+    moment = dt.datetime.fromtimestamp(ts, COPENHAGEN)
+    today = dt.datetime.fromtimestamp(now or time.time(), COPENHAGEN).date()
     if moment.date() == today:
         return moment.strftime("%H:%M")
     return f"{moment.strftime('%a')} {moment.day} {moment.strftime('%b')}, {moment.strftime('%H:%M')}"
@@ -708,18 +742,27 @@ def unheard(ids):
         _held.pop(int(step_id), None)
 
 
-def forget(target):
-    """Stop following a parcel Marcus is done with, by its id, its tracking number or the shop's name."""
+FORGET_STOP = {"the", "my", "parcel", "parcels", "package", "pakke", "pakken", "pakken", "from", "fra", "order", "ordre"}
+
+
+def forget(target, exact=False):
+    """Stop following a parcel Marcus is done with, by its #id or tracking number, or by the shop's name when
+    every word he gave is in it. An id or a number never falls back to a shop, and exact allows only those."""
     target = str(target or "").strip().lstrip("#")
     if not target:
         return []
     rows = query("SELECT * FROM parcels WHERE closed != 'forgotten'")
-    chosen = [row for row in rows if str(row["id"]) == target or row["number"] == target.upper()]
-    if not chosen:
-        wanted = target.lower()
-        chosen = [row for row in rows if row["shop"] and (wanted in row["shop"].lower() or row["shop"].lower() in wanted)]
+    looks_like_id = target.isdigit() or sum(ch.isdigit() for ch in target) >= 8
+    if exact or looks_like_id:
+        chosen = [row for row in rows if str(row["id"]) == target or row["number"] == target.upper()]
+    else:
+        wanted = {word for word in re.findall(r"[^\W_]+", target.lower()) if word not in FORGET_STOP}
+        chosen = [row for row in rows if wanted and wanted <= set(re.findall(r"[^\W_]+", row["shop"].lower()))]
+    now = time.time()
     for row in chosen:
         write("UPDATE parcels SET closed = 'forgotten' WHERE id = ?", (row["id"],))
         write("UPDATE steps SET told = COALESCE(told, ?), spoken = COALESCE(spoken, ?) WHERE parcel_id = ?",
-              (time.time(), time.time(), row["id"]))
+              (now, now, row["id"]))
+    if chosen:
+        events.publish({"kind": "panel", "modules": ["mail", "parcels"]})
     return chosen

@@ -59,6 +59,25 @@ class TestDetect(unittest.TestCase):
         self.assertEqual(parcels.detect("info@shop.example", "Example Shop", "Your order is on its way",
                                         "Tracking number: 123456789012"), [])
 
+    def test_what_a_mail_says_might_happen_is_not_a_delivery_problem(self):
+        found = parcels.detect("info@shop.example", "Example Shop", "Ordre 1234",
+                               "Vi har sendt din pakke med GLS. Sporingsnummer: 029400000005.\n"
+                               "I perioder kan levering være forsinket. Hvis pakken ikke kunne leveres, ring til os.")
+        self.assertEqual(found[0]["state"], "shipped")
+        found = parcels.detect("info@shop.example", "Example Shop", "Ordre 1234",
+                               "Din pakke kunne ikke leveres. Sporingsnummer: 029400000005, GLS.")
+        self.assertEqual(found[0]["state"], "problem")
+
+    def test_the_verb_bring_is_not_a_carrier(self):
+        self.assertEqual(parcels.detect("info@shop.example", "Example Shop", "Your order is on its way",
+                                        "Tracking number: 123456789012\nWe hope to bring you more soon."), [])
+        self.assertEqual(parcels.detect("info@shop.example", "Example Shop", "Your order is on its way",
+                                        "Sent with Bring. Tracking number: 123456789012")[0]["carrier"], "bring")
+
+    def test_a_tracking_link_number_that_looks_like_a_date_is_still_a_parcel(self):
+        self.assertEqual(parcels.numbers("Track it: https://gls-group.eu/track?match=201234567890"), [("gls", "201234567890")])
+        self.assertEqual(parcels.numbers("Pakkenummer 20261130141500"), [])
+
     def test_the_states_the_words_name(self):
         cases = {
             "Din pakke er leveret": "delivered",
@@ -81,6 +100,8 @@ class TestDetect(unittest.TestCase):
         self.assertFalse(parcels.moves("out_for_delivery", "shipped"))
         self.assertTrue(parcels.moves("in_transit", "problem"))
         self.assertTrue(parcels.moves("problem", "in_transit"))
+        self.assertFalse(parcels.moves("problem", "shipped", top=parcels.RANK["in_transit"]))
+        self.assertTrue(parcels.moves("problem", "delivered", top=parcels.RANK["in_transit"]))
         self.assertFalse(parcels.moves("delivered", "problem"))
         self.assertFalse(parcels.moves("shipped", "shipped"))
 
@@ -221,6 +242,19 @@ class TestPolling(ParcelCase):
         self.go(parcels.announce(self.now + 120))
         self.assertEqual(len(self.told), 1)
 
+    def test_a_late_shipped_mail_never_undoes_a_delivery_problem(self):
+        self.run_tick(gls_reply("INTRANSIT", retour=True), self.now)
+        told = len(self.told)
+        parcels.record("gls", "029400000001", state="shipped", source="mail", now=self.now + 60)
+        self.go(parcels.announce(self.now + 60))
+        self.assertEqual(parcels.query("SELECT state FROM parcels")[0]["state"], "problem")
+        self.assertEqual(len(self.told), told)
+
+    def test_a_stale_parcel_opens_again_when_a_mail_names_it(self):
+        parcels.write("UPDATE parcels SET closed = 'stale'")
+        parcels.record("gls", "029400000001", state="shipped", source="mail", now=self.now)
+        self.assertEqual(len(parcels.due(self.now)), 1)
+
     def test_a_parcel_that_never_moves_is_given_up(self):
         parcels.write("UPDATE parcels SET updated = ?", (self.now - 31 * 86400,))
         self.go(parcels.tick(now=self.now, get=lambda url, **kw: self.fail("asked gls")))
@@ -283,6 +317,21 @@ class TestVoiceAndDesk(ParcelCase):
         listed = next(b for b in blocks if b.get("title") == "Parcels")
         self.assertEqual(listed["items"][0]["detail"], "Out for delivery")
         self.assertIn("#1 from Example Shop ApS, GLS 029400000001: out for delivery", parcel_module.call("parcels", {}))
+
+    def test_stop_tracking_never_forgets_another_parcel(self):
+        parcels.record("gls", "029400000021", "Shop 21", now=self.now)
+        self.assertEqual(parcel_module.act("forget", {"id": 1}), "No longer followed.")
+        with self.assertRaises(Exception):
+            parcel_module.act("forget", {"id": 1})
+        self.assertEqual(parcels.forget("1"), [])
+        self.assertEqual(parcels.forget("shop 2"), [])
+        self.assertEqual(len(parcels.recent(now=self.now)), 1)
+        self.assertIn({"kind": "panel", "modules": ["mail", "parcels"]}, self.published)
+
+    def test_times_are_copenhagen_time(self):
+        import datetime as dt
+        moment = dt.datetime(2026, 11, 30, 9, 30, tzinfo=parcels.COPENHAGEN).timestamp()
+        self.assertEqual(parcels.when(moment, moment), "09:30")
 
     def test_a_parcel_he_is_done_with_never_comes_up_again(self):
         self.assertIn("No longer followed", parcel_module.call("parcel_forget", {"parcel": "example shop"}))

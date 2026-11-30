@@ -90,7 +90,7 @@ def panel(section):
 def act(action, args):
     if action != "forget":
         raise ValueError(f"parcels has no action {action}")
-    gone = parcels.forget(str(args.get("id") or ""))
+    gone = parcels.forget(str(args.get("id") or ""), exact=True)
     if not gone:
         raise ActFailed("That parcel is not followed any more.")
     return "No longer followed."
