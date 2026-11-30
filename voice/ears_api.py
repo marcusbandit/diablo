@@ -192,7 +192,7 @@ class Controller:
         with self.lock:
             if self.session is not None and self.session.active:
                 if not self.session.holds_mic:
-                    return 409, {"error": "He is still learning from the last one."}
+                    return 409, {"error": "He is still learning from the last recording."}
                 return 409, {"error": "A setup is already running."}
             if body.get("retrain") and ears_samples_short():
                 return 400, {"error": "Not enough saved takes to learn from yet. Record them first."}

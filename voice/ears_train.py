@@ -33,14 +33,14 @@ from . import chime, wake
 
 log = logging.getLogger("diablo.train")
 
-FIRST_INTRO = "I'm going to learn how you say my name, so I answer you and nobody else."
-MORE_INTRO = "I already have {have} recordings of my name. Let's add more."
-NAMES_INTRO = "Say my name as many times as you like, with a short break each time. Press Done when you've had enough."
-NONE_HEARD = "I didn't hear my name, so nothing changed."
-LEARN_LINE = "I'll learn it now. You can talk to me while I do."
-LEARNED_NOISY = "I learned it, but I still woke on other sounds. More takes would help."
-LEARNED_MISSES = "I learned it, but I missed some of your own takes. A few more would help."
-LEARNED = "Done. I know your voice a little better now."
+FIRST_INTRO = "I will learn how you say my name, so I answer only you."
+MORE_INTRO = "I already have {have} recordings of my name. Let us add more."
+NAMES_INTRO = "Say my name as many times as you like, with a short pause between each. Press Done when you are finished."
+NONE_HEARD = "I did not hear my name, so nothing has changed."
+LEARN_LINE = "I will learn your voice now. You may speak to me while I do."
+LEARNED_NOISY = "I have finished, but I still woke on other sounds. More recordings would help."
+LEARNED_MISSES = "I have finished, but I missed some of your recordings. A few more would help."
+LEARNED = "I have finished. I know your voice better now."
 PAUSED_LINE = "I've paused what was playing, so I only hear you. It comes back when we're done."
 
 NAMES_MAX_S = 300.0
@@ -305,7 +305,7 @@ class Session:
         except Stopped:
             self._set(stage="stopped", said="Stopped. Every name so far is kept.")
         except queue.Empty:
-            self._set(stage="failed", error="No audio from the microphone. The names so far are kept.")
+            self._set(stage="failed", error="No audio from the microphone. Any names so far are kept.")
         except Exception as error:
             log.exception("setup failed")
             self._set(stage="failed", error=str(error))

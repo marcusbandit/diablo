@@ -666,12 +666,12 @@ Rectangle {
                 width: parent.width
                 visible: !panel.session?.active
                 text: !panel.ears ? ""
-                    : !panel.ears.trained ? "He does not know your voice yet. Say his name a few dozen times and he learns it."
+                    : !panel.ears.trained ? "He does not know your voice yet. Say his name a few dozen times to teach him."
                     : `He learned your voice from ${panel.model?.recordings ?? 0} recordings on ${(panel.model?.trained_at ?? "").slice(0, 10)}. `
                       + `He catches ${Math.round((panel.model?.held_out_recall_clean ?? 0) * 100)}% of your calls in a quiet room and `
                       + `${Math.round((panel.model?.held_out_recall_noisy ?? 0) * 100)}% over noise, and woke ${panel.model?.validation_fires ?? 0} times in `
                       + `${Math.round(panel.model?.validation_hours ?? 0)} hours of other sound.`
-                      + (panel.liveWakes > 0 ? ` Since then he kept ${panel.ears?.live_wakes?.pos ?? 0} of your calls and `
+                      + (panel.liveWakes > 0 ? ` Since then he has kept ${panel.ears?.live_wakes?.pos ?? 0} of your calls and `
                          + `${panel.ears?.live_wakes?.neg ?? 0} misfires to learn from.` : "")
                 color: panel.style.text
                 font.family: panel.style.family

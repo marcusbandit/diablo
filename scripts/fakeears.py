@@ -53,7 +53,7 @@ def status():
         out["state"] = "untrained"
     elif SCENE == "names":
         out["state"] = "training"
-        out["session"] = session("names", said="Say my name as many times as you like, with a short break each time. Press Done when you've had enough.",
+        out["session"] = session("names", said="Say my name as many times as you like, with a short pause between each. Press Done when you are finished.",
                                  recording=True, names=14, heard_s=31.4, takes=takes(14), paused=["spotify"])
         out["live"]["mic"] = 0.09
     elif SCENE == "waiting":
@@ -63,7 +63,7 @@ def status():
         out["session"] = {"active": True, "stage": "waiting", "said": "One moment while I finish speaking.", "retrain": False}
     elif SCENE == "learning":
         out.update(state="asleep", trained=True, model=MODEL)
-        out["session"] = session("learning", said="I'll learn it now. You can talk to me while I do.", progress=0.61,
+        out["session"] = session("learning", said="I will learn your voice now. You may speak to me while I do.", progress=0.61,
                                  holds_mic=False, names=26, takes=takes(26),
                                  log=["26 takes of the name; from this mic: 2 speech, 3 room", "checking on recordings held out of training",
                                       "  step 2000/4000, loss 0.0017"])
@@ -74,7 +74,7 @@ def status():
     elif SCENE == "done":
         out.update(state="asleep", trained=True, model=MODEL, samples={"pos": 46, "speech": 2, "room": 3})
         out["live"].update(threshold=0.77, voice_min=0.86)
-        out["session"] = session("done", active=False, holds_mic=False, said="Done. I know your voice a little better now.",
+        out["session"] = session("done", active=False, holds_mic=False, said="I have finished. I know your voice better now.",
                                  names=26, takes=takes(26), metrics=MODEL, progress=1.0)
     elif SCENE in ("trained", "refuses"):
         model = dict(MODEL, talk_fires=2, talk_fire_clips=[
