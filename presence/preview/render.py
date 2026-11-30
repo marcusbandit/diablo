@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SCENES = ["orb-listening", "orb-thinking", "orb-speaking", "act-speaking", "act-surprised", "act-sorry", "act-delighted", "moons-0", "moons-1", "moons-3", "moons-9",
           "live-working", "live-thinking", "live-long", "live-receipt", "needs-count", "needs-awake", "needs-hover", "needs-hover-flip", "card-below", "card-above", "card-right-edge",
           "two-cards", "card-long-reply", "panel-settings", "panel-voice", "panel-voice-waiting", "panel-training", "panel-now", "panel-tasks", "panel-tasks-calm", "panel-tasks-empty", "panel-list", "panel-list-desk", "panel-list-wide", "panel-list-long", "panel-history", "panel-history-search",
-          "marks-all", "marks-spotlight", "marks-steps", "diagram-early", "diagram-last", "choices-early", "choices-all", "choices-four"]
+          "marks-all", "marks-spotlight", "marks-steps", "diagram-early", "diagram-last", "choices-early", "choices-all", "choices-four",
+          "timeline-early", "timeline-mid", "timeline-all"]
 EARS = {"panel-settings": "trained", "panel-voice": "trained", "panel-voice-waiting": "waiting", "panel-training": "speech", "panel-now": "trained"}
 PORT = 18758
 HUB_PORT = 18755
@@ -62,7 +63,19 @@ def choice_beats(scene, screen=(1920, 1080)):
     return json.dumps([pointing.clean_payload(beat) for beat in beats])
 
 
+def timeline_beats(screen=(1920, 1080)):
+    """The sample timeline as the hub would send it: one beat, every piece with its own start time."""
+    sys.path.insert(0, str(ROOT))
+    from hub import pointing, timeline
+
+    doc = timeline.validate(timeline.SAMPLE)
+    beat = timeline.plan(doc, {"x": 0, "y": 0, "w": screen[0], "h": screen[1]}, show="preview")
+    return json.dumps([pointing.clean_payload(beat)])
+
+
 def beats_for(scene):
+    if scene.startswith("timeline"):
+        return timeline_beats()
     if scene.startswith("diagram"):
         return diagram_beats()
     if scene.startswith("choices"):

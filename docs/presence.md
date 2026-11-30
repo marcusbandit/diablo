@@ -211,6 +211,11 @@ model: the time (local), the weather at home (Open-Meteo, about 80 ms) and the n
 the hub settings `bus.stop_id`, `bus.line` and `bus.toward` override the stop. Without them
 those questions go to the hub. Every spoken reply is shown too.
 
+Cards and the central card read at desk distance on the 5120 by 1440 monitor: body text is
+`Style.body` (18 px), captions `Style.caption` (15 px), a card's big figure `Style.display`
+(40 px), and a card is `Style.cardWidth` (400 px) wide. The orb's pill, the live line and the
+Needs you count keep the smaller `Style.small` and `Style.normal`.
+
 Cost, measured on the desktop box: a second Quickshell instance idles at about 95 MB and 0% CPU.
 
 ## A take, acted out
@@ -345,6 +350,17 @@ since.
 
 `scripts/presence-shots.sh choices-early choices-all choices-four` draws `choices.SAMPLE` over the
 made-up document window: the title and first card, all three, and a four card variant.
+
+## Timed visuals
+
+Anything else that builds up on the screen, cards, numbered steps, a bar chart, short labels and
+the arrows between them, is one JSON document the brain writes in one `show_timeline` call: the
+items in order, each with its start time in milliseconds. The hub checks it, lays it out on the
+focused monitor and sends it as one marks beat; every piece carries its own `at`, and `Marks.qml`
+starts drawing each one at that moment. Cards and steps are drawn as `choice` cards (a step with
+its number), bars as `bar` and labels as `note`. The schema, the defaults, what is refused and a
+worked example are in docs/timeline.md. `scripts/presence-shots.sh timeline-early timeline-mid
+timeline-all` draws the example at three moments.
 
 ## Lists in the central card
 

@@ -1032,7 +1032,7 @@ ShellRoot {
                 { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, { w: follow.width, h: follow.height },
                 follow.edge, 10)
 
-            width: 300
+            width: theme.cardWidth
             height: cardColumn.implicitHeight
             readonly property bool showing: root.cardsUp && !root.panelOpen
 

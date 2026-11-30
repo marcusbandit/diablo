@@ -238,14 +238,14 @@ Item {
         id: bar
 
         width: parent.width
-        height: Math.max(36, chips.implicitHeight)
+        height: Math.max(44, chips.implicitHeight)
 
         Rectangle {
             id: field
 
-            width: Math.min(280, parent.width * 0.34)
-            height: 36
-            radius: 18
+            width: Math.min(340, parent.width * 0.34)
+            height: 44
+            radius: 22
             color: search.activeFocus ? history.style.base : (fieldMouse.containsMouse ? history.style.raised : "transparent")
             border.width: 1
             border.color: search.activeFocus ? history.style.quiet : history.style.line
@@ -268,7 +268,7 @@ Item {
                 color: history.style.strong
                 selectionColor: history.style.line
                 font.family: history.style.family
-                font.pixelSize: history.style.normal
+                font.pixelSize: history.style.body
                 clip: true
                 onTextChanged: typing.restart()
                 Keys.onEscapePressed: event => {
@@ -297,7 +297,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "✕"
                 color: clearMouse.containsMouse ? history.style.strong : history.style.quiet
-                font.pixelSize: 12
+                font.pixelSize: 15
 
                 MouseArea {
                     id: clearMouse
@@ -330,9 +330,9 @@ Item {
                     readonly property int count: modelData ? (history.channels[modelData] ?? 0)
                         : Object.values(history.channels).reduce((a, b) => a + b, 0)
 
-                    implicitWidth: chipText.implicitWidth + 24
-                    height: 32
-                    radius: 16
+                    implicitWidth: chipText.implicitWidth + 28
+                    height: 40
+                    radius: 20
                     color: chip.chosen ? history.style.line : (chipMouse.containsMouse ? history.style.raised : "transparent")
                     border.width: 1
                     border.color: history.style.line
@@ -346,7 +346,7 @@ Item {
                             + (chipMouse.containsMouse || chip.chosen ? `&nbsp;&nbsp;<font color="${history.style.quiet}">${chip.count}</font>` : "")
                         color: chip.chosen ? history.style.strong : history.style.text
                         font.family: history.style.family
-                        font.pixelSize: history.style.normal
+                        font.pixelSize: history.style.body
                     }
 
                     MouseArea {
@@ -394,7 +394,7 @@ Item {
             required property string day
             readonly property bool mine: line.role === "user"
             readonly property bool firstOfDay: line.index === rows.count - 1 || rows.get(line.index + 1).day !== line.day
-            readonly property bool long: message.implicitHeight > 260
+            readonly property bool long: message.implicitHeight > 330
             property bool open: false
 
             width: list.width
@@ -437,7 +437,7 @@ Item {
                         text: history.dayTitle(line.ts)
                         color: history.style.quiet
                         font.family: history.style.family
-                        font.pixelSize: history.style.small
+                        font.pixelSize: history.style.caption
                         font.letterSpacing: 1
                         font.capitalization: Font.AllUppercase
                     }
@@ -474,7 +474,7 @@ Item {
 
                         Item {
                             width: parent.width
-                            height: 20
+                            height: 26
 
                             Row {
                                 spacing: 8
@@ -484,16 +484,16 @@ Item {
                                     text: line.mine ? "You" : "Diablo"
                                     color: line.mine ? history.style.strong : history.style.speaking
                                     font.family: history.style.family
-                                    font.pixelSize: history.style.normal
+                                    font.pixelSize: history.style.body
                                     font.weight: Font.DemiBold
                                 }
 
                                 Rectangle {
                                     visible: line.mine
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: howText.implicitWidth + 14
-                                    height: 18
-                                    radius: 9
+                                    width: howText.implicitWidth + 16
+                                    height: 22
+                                    radius: 11
                                     color: "transparent"
                                     border.width: 1
                                     border.color: line.spoken ? history.style.listening : history.style.faint
@@ -505,7 +505,7 @@ Item {
                                         text: line.spoken ? "spoken" : "typed"
                                         color: line.spoken ? history.style.listening : history.style.quiet
                                         font.family: history.style.family
-                                        font.pixelSize: history.style.small
+                                        font.pixelSize: history.style.caption
                                     }
                                 }
 
@@ -514,7 +514,7 @@ Item {
                                     text: history.nameOf(line.channel)
                                     color: history.style.quiet
                                     font.family: history.style.family
-                                    font.pixelSize: history.style.small + 1
+                                    font.pixelSize: history.style.caption + 1
                                 }
                             }
 
@@ -525,13 +525,13 @@ Item {
                                     : Qt.formatTime(new Date(line.ts * 1000), "HH:mm")
                                 color: hover.hovered ? history.style.text : history.style.quiet
                                 font.family: history.style.family
-                                font.pixelSize: history.style.small + 1
+                                font.pixelSize: history.style.caption + 1
                             }
                         }
 
                         Item {
                             width: parent.width
-                            height: line.long && !line.open ? 240 : message.implicitHeight
+                            height: line.long && !line.open ? 300 : message.implicitHeight
                             clip: true
 
                             TextEdit {
@@ -547,15 +547,15 @@ Item {
                                 selectionColor: history.style.line
                                 selectedTextColor: history.style.strong
                                 font.family: history.style.family
-                                font.pixelSize: 15
+                                font.pixelSize: 19
                             }
                         }
 
                         Rectangle {
                             visible: line.long
-                            width: moreText.implicitWidth + 24
-                            height: 28
-                            radius: 14
+                            width: moreText.implicitWidth + 28
+                            height: 34
+                            radius: 17
                             color: moreMouse.containsMouse ? history.style.line : "transparent"
                             border.width: 1
                             border.color: history.style.line
@@ -567,7 +567,7 @@ Item {
                                 text: line.open ? "Show less" : "Show all"
                                 color: history.style.text
                                 font.family: history.style.family
-                                font.pixelSize: history.style.small + 1
+                                font.pixelSize: history.style.caption + 1
                             }
 
                             MouseArea {
@@ -605,6 +605,6 @@ Item {
         text: history.error || (history.query || history.channel ? "Nothing matches." : "Nothing said yet.")
         color: history.error ? history.style.trouble : history.style.quiet
         font.family: history.style.family
-        font.pixelSize: 16
+        font.pixelSize: 20
     }
 }

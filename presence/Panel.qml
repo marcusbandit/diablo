@@ -34,8 +34,8 @@ Rectangle {
     readonly property alias pageArea: pageArea
     // Its usual size and the most of the screen it may take (Place.panelRect, Place.panelRoom).
     // A list asks for what it needs between the two in `want`, which shell.qml sizes it by.
-    property var base: ({ w: 980, h: 720 })
-    property var room: ({ w: 980, h: 720 })
+    property var base: ({ w: 1240, h: 900 })
+    property var room: ({ w: 1240, h: 900 })
     readonly property bool listing: (panel.card?.sections ?? []).length > 0
     // Now's margins, which a list's size is worked out from: its sides, and above and below it.
     readonly property int nowSide: 32
@@ -220,7 +220,7 @@ Rectangle {
             text: "Diablo"
             color: panel.style.strong
             font.family: panel.style.family
-            font.pixelSize: 22
+            font.pixelSize: 27
             font.weight: Font.DemiBold
         }
 
@@ -229,9 +229,9 @@ Rectangle {
             id: waitingChip
 
             Layout.leftMargin: 6
-            implicitWidth: waitingText.implicitWidth + 26
-            implicitHeight: 28
-            radius: 14
+            implicitWidth: waitingText.implicitWidth + 30
+            implicitHeight: 36
+            radius: 18
             color: panel.waiting > 0 ? Qt.rgba(panel.style.listening.r, panel.style.listening.g, panel.style.listening.b, waitingMouse.containsMouse ? 0.3 : 0.18)
                 : (waitingMouse.containsMouse ? panel.style.raised : "transparent")
             border.width: 1
@@ -244,7 +244,7 @@ Rectangle {
                 text: panel.waiting > 0 ? panel.words.waitingChip.replace("{n}", panel.waiting) : panel.words.nothingWaitingChip
                 color: panel.waiting > 0 ? panel.style.strong : panel.style.quiet
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal - 1
+                font.pixelSize: panel.style.body - 1
                 font.weight: panel.waiting > 0 ? Font.DemiBold : Font.Normal
             }
 
@@ -267,9 +267,9 @@ Rectangle {
                 required property var modelData
                 readonly property bool lit: panel.view === modelData.id || (modelData.id === "now" && panel.view === "tasks")
 
-                implicitWidth: tabText.implicitWidth + 28
-                implicitHeight: 32
-                radius: 16
+                implicitWidth: tabText.implicitWidth + 34
+                implicitHeight: 42
+                radius: 21
                 color: lit ? panel.style.line : (tabMouse.containsMouse ? panel.style.raised : "transparent")
                 border.width: 1
                 border.color: panel.style.line
@@ -281,7 +281,7 @@ Rectangle {
                     text: modelData.label
                     color: parent.lit ? panel.style.strong : panel.style.text
                     font.family: panel.style.family
-                    font.pixelSize: panel.style.normal
+                    font.pixelSize: panel.style.body
                 }
 
                 MouseArea {
@@ -296,16 +296,16 @@ Rectangle {
         }
 
         Rectangle {
-            implicitWidth: 32
-            implicitHeight: 32
-            radius: 16
+            implicitWidth: 42
+            implicitHeight: 42
+            radius: 21
             color: closeMouse.containsMouse ? panel.style.line : "transparent"
 
             Text {
                 anchors.centerIn: parent
                 text: "✕"
                 color: panel.style.text
-                font.pixelSize: 15
+                font.pixelSize: 19
             }
 
             MouseArea {
@@ -322,8 +322,8 @@ Rectangle {
     // Now holds two things: the card shown big, and Tasks.
     Row {
         x: 136
-        y: 62
-        spacing: 18
+        y: 80
+        spacing: 22
         visible: panel.view === "now" || panel.view === "tasks"
 
         Repeater {
@@ -337,7 +337,7 @@ Rectangle {
 
                 visible: modelData.id !== "now" || panel.card !== null
                 implicitWidth: subText.implicitWidth
-                implicitHeight: 24
+                implicitHeight: 32
 
                 Text {
                     id: subText
@@ -345,7 +345,7 @@ Rectangle {
                     text: subTab.modelData.label
                     color: subTab.lit ? panel.style.strong : (subMouse.containsMouse ? panel.style.text : panel.style.quiet)
                     font.family: panel.style.family
-                    font.pixelSize: panel.style.normal
+                    font.pixelSize: panel.style.body
                     font.weight: subTab.lit ? Font.DemiBold : Font.Normal
                 }
 
@@ -375,7 +375,7 @@ Rectangle {
         id: tasksPage
 
         x: 32
-        y: 96
+        y: 124
         width: parent.width - 64
         height: parent.height - y - 20
         visible: panel.view === "tasks"
@@ -394,7 +394,7 @@ Rectangle {
         readonly property int foot: 28
 
         x: panel.nowSide
-        y: 96
+        y: 124
         width: parent.width - 2 * panel.nowSide
         height: parent.height - y - nowPage.foot
         visible: panel.view === "now"
@@ -416,7 +416,7 @@ Rectangle {
                 visible: text.length > 0
                 color: panel.style.quiet
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal
+                font.pixelSize: panel.style.body
                 font.letterSpacing: 1
             }
 
@@ -426,7 +426,7 @@ Rectangle {
                 visible: text.length > 0
                 color: panel.style.strong
                 font.family: panel.style.family
-                font.pixelSize: 56
+                font.pixelSize: 68
                 font.weight: Font.DemiBold
                 wrapMode: Text.WordWrap
             }
@@ -441,7 +441,7 @@ Rectangle {
                     text: modelData
                     color: panel.style.text
                     font.family: panel.style.family
-                    font.pixelSize: 18
+                    font.pixelSize: 22
                     wrapMode: Text.WordWrap
                 }
             }
@@ -500,7 +500,7 @@ Rectangle {
             text: "Nothing to show yet. Ask me to show you something, or to enlarge a card."
             color: panel.style.quiet
             font.family: panel.style.family
-            font.pixelSize: 16
+            font.pixelSize: 20
         }
     }
 
@@ -509,7 +509,7 @@ Rectangle {
         id: historyPage
 
         x: 32
-        y: 96
+        y: 104
         width: parent.width - 64
         height: parent.height - y - 20
         visible: panel.view === "history"
@@ -524,7 +524,7 @@ Rectangle {
         id: settingsPage
 
         x: 32
-        y: 96
+        y: 104
         width: parent.width - 64
         height: parent.height - y - 20
         visible: panel.view === "settings"
@@ -558,7 +558,7 @@ Rectangle {
 
             Item {
                 width: settingsColumn.width
-                implicitHeight: 40
+                implicitHeight: 50
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -567,7 +567,7 @@ Rectangle {
                         : `${Math.abs(panel.mouthDelayMs)} ms ${panel.mouthDelayMs > 0 ? "after" : "before"} his voice`
                     color: panel.style.strong
                     font.family: panel.style.family
-                    font.pixelSize: panel.style.normal + 1
+                    font.pixelSize: panel.style.body + 1
                     elide: Text.ElideRight
                 }
 
@@ -589,7 +589,7 @@ Rectangle {
                 text: panel.earsError
                 color: panel.style.trouble
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal
+                font.pixelSize: panel.style.body
                 wrapMode: Text.WordWrap
             }
 
@@ -610,7 +610,7 @@ Rectangle {
 
             Item {
                 width: settingsColumn.width
-                implicitHeight: 40
+                implicitHeight: 50
                 visible: panel.ears?.duck?.on ?? false
 
                 Text {
@@ -618,7 +618,7 @@ Rectangle {
                     text: "Down to"
                     color: panel.style.text
                     font.family: panel.style.family
-                    font.pixelSize: panel.style.normal + 1
+                    font.pixelSize: panel.style.body + 1
                 }
 
                 Row {
@@ -672,7 +672,7 @@ Rectangle {
                       + `${Math.round(panel.model?.validation_hours ?? 0)} hours of other sound.`
                 color: panel.style.text
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal + 1
+                font.pixelSize: panel.style.body + 1
                 wrapMode: Text.WordWrap
                 lineHeight: 1.2
             }
@@ -701,7 +701,7 @@ Rectangle {
                         visible: text.length > 0
                         color: panel.style.strong
                         font.family: panel.style.family
-                        font.pixelSize: 17
+                        font.pixelSize: 21
                         wrapMode: Text.WordWrap
                     }
 
@@ -722,7 +722,7 @@ Rectangle {
                                 color: (panel.session?.marks ?? [])[index] === "hit" ? panel.style.speaking
                                     : (panel.session?.marks ?? [])[index] === "miss" ? panel.style.trouble : panel.style.text
                                 font.family: panel.style.family
-                                font.pixelSize: 26
+                                font.pixelSize: 32
                             }
                         }
                     }
@@ -770,7 +770,7 @@ Rectangle {
                         text: panel.session?.error ?? ""
                         color: panel.style.trouble
                         font.family: panel.style.family
-                        font.pixelSize: panel.style.normal
+                        font.pixelSize: panel.style.body
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -782,7 +782,7 @@ Rectangle {
                 text: panel.voiceError
                 color: panel.style.trouble
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal
+                font.pixelSize: panel.style.body
                 wrapMode: Text.WordWrap
             }
 
@@ -817,7 +817,7 @@ Rectangle {
         topPadding: 6
         color: panel.style.quiet
         font.family: panel.style.family
-        font.pixelSize: panel.style.small
+        font.pixelSize: panel.style.caption
         font.letterSpacing: 1
         font.capitalization: Font.AllUppercase
     }
@@ -831,13 +831,13 @@ Rectangle {
         signal toggled(bool on)
 
         width: settingsColumn.width
-        implicitHeight: Math.max(40, rowText.implicitHeight)
+        implicitHeight: Math.max(50, rowText.implicitHeight)
         opacity: row.enabled ? 1 : 0.5
 
         Column {
             id: rowText
 
-            width: parent.width - 70
+            width: parent.width - 84
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
@@ -845,7 +845,7 @@ Rectangle {
                 text: row.label
                 color: panel.style.strong
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal + 1
+                font.pixelSize: panel.style.body + 1
             }
 
             Text {
@@ -854,7 +854,7 @@ Rectangle {
                 visible: text.length > 0
                 color: panel.style.quiet
                 font.family: panel.style.family
-                font.pixelSize: panel.style.small + 1
+                font.pixelSize: panel.style.caption + 1
                 wrapMode: Text.WordWrap
             }
         }
@@ -862,9 +862,9 @@ Rectangle {
         Rectangle {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: 46
-            height: 26
-            radius: 13
+            width: 56
+            height: 32
+            radius: 16
             color: row.on ? panel.style.speaking : panel.style.line
 
             Behavior on color { ColorAnimation { duration: 150 } }
@@ -872,9 +872,9 @@ Rectangle {
             Rectangle {
                 x: row.on ? parent.width - width - 3 : 3
                 anchors.verticalCenter: parent.verticalCenter
-                width: 20
-                height: 20
-                radius: 10
+                width: 26
+                height: 26
+                radius: 13
                 color: panel.style.strong
 
                 Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
@@ -898,25 +898,25 @@ Rectangle {
         property color hue
 
         width: settingsColumn.width
-        implicitHeight: 22
+        implicitHeight: 30
 
         Text {
-            width: 150
+            width: 200
             anchors.verticalCenter: parent.verticalCenter
             text: meter.label
             color: panel.style.text
             font.family: panel.style.family
-            font.pixelSize: panel.style.normal
+            font.pixelSize: panel.style.body
         }
 
         Rectangle {
             id: track
 
-            x: 160
+            x: 210
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 160
-            height: 8
-            radius: 4
+            width: parent.width - 210
+            height: 10
+            radius: 5
             color: panel.style.line
 
             Rectangle {
@@ -931,9 +931,9 @@ Rectangle {
             Rectangle {
                 visible: meter.mark >= 0
                 x: track.width * meter.mark - 1
-                y: -4
+                y: -5
                 width: 2
-                height: 16
+                height: 20
                 color: panel.style.strong
             }
         }
@@ -946,9 +946,9 @@ Rectangle {
         property bool accent: false
         signal clicked
 
-        implicitWidth: buttonText.implicitWidth + 30
-        implicitHeight: 36
-        radius: 18
+        implicitWidth: buttonText.implicitWidth + 36
+        implicitHeight: 44
+        radius: 22
         opacity: button.enabled ? 1 : 0.5
         color: button.accent ? (buttonMouse.containsMouse ? Qt.lighter(panel.style.speaking, 1.1) : panel.style.speaking)
             : (buttonMouse.containsMouse ? panel.style.line : panel.style.raised)
@@ -962,7 +962,7 @@ Rectangle {
             text: button.text
             color: button.accent ? panel.style.base : panel.style.text
             font.family: panel.style.family
-            font.pixelSize: panel.style.normal
+            font.pixelSize: panel.style.body
             font.weight: button.accent ? Font.DemiBold : Font.Normal
         }
 

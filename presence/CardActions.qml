@@ -21,9 +21,9 @@ Row {
         Rectangle {
             required property var modelData
 
-            width: label.implicitWidth + 22
-            height: 26
-            radius: 13
+            width: label.implicitWidth + 26
+            height: 32
+            radius: 16
             color: button.containsMouse ? actions.style.line : actions.style.raised
             border.width: 1
             border.color: actions.style.line
@@ -35,7 +35,7 @@ Row {
                 text: modelData.label
                 color: actions.style.text
                 font.family: actions.style.family
-                font.pixelSize: actions.style.small
+                font.pixelSize: actions.style.caption
             }
 
             Process {

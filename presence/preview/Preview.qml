@@ -20,8 +20,8 @@ Window {
     readonly property var diagram: { try { return JSON.parse(args[5] ?? "[]"); } catch (e) { return []; } }
 
     readonly property bool panelScene: scene.startsWith("panel")
-    readonly property bool marksScene: scene.startsWith("marks") || scene.startsWith("diagram") || scene.startsWith("choices")
-    readonly property bool diagramScene: scene.startsWith("diagram") || scene.startsWith("choices")
+    readonly property bool marksScene: scene.startsWith("marks") || diagramScene
+    readonly property bool diagramScene: scene.startsWith("diagram") || scene.startsWith("choices") || scene.startsWith("timeline")
     width: s.screen?.[0] ?? (panelScene || marksScene ? 1280 : 760)
     height: s.screen?.[1] ?? (panelScene ? 860 : marksScene ? 800 : 560)
     visible: true
@@ -103,7 +103,10 @@ Window {
         "diagram-last": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
         "choices-early": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 2 },
         "choices-all": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
-        "choices-four": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 }
+        "choices-four": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
+        "timeline-early": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 1300 },
+        "timeline-mid": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 4400 },
+        "timeline-all": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 7500 }
     })
     readonly property var s: scenes[scene] ?? scenes["card-below"]
     // Made-up task cards, timed from now, in the shape busy.py prints them.
@@ -290,18 +293,18 @@ Window {
         id: cards
 
         readonly property var spot: Place.cardRect({ x: group.x, y: group.y, w: group.width, h: group.height },
-            { w: 300, h: Math.max(1, column.implicitHeight) }, { w: win.width, h: win.height }, 12, 10)
+            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, { w: win.width, h: win.height }, 12, 10)
 
         visible: win.cardsUp
         x: spot.x
         y: spot.y
-        width: 300
+        width: theme.cardWidth
         height: column.implicitHeight
 
         Column {
             id: column
 
-            width: 300
+            width: theme.cardWidth
             spacing: 10
 
             Repeater {
@@ -341,7 +344,7 @@ Window {
     }
 
     Timer {
-        interval: win.panelScene || win.marksScene ? 2600 : 1400
+        interval: win.s.grab ?? (win.panelScene || win.marksScene ? 2600 : 1400)
         running: true
         onTriggered: win.contentItem.grabToImage(result => {
             result.saveToFile(win.out);
