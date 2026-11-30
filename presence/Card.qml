@@ -14,8 +14,8 @@ Rectangle {
     property string said: ""
     signal dismiss(string id)
 
-    width: 300
-    implicitHeight: column.implicitHeight + 28
+    width: style.cardWidth
+    implicitHeight: column.implicitHeight + 36
     height: implicitHeight
     radius: style.radius
     color: Qt.rgba(0.06, 0.07, 0.08, 0.92)
@@ -34,10 +34,10 @@ Rectangle {
     Column {
         id: column
 
-        x: 16
-        y: 14
-        width: parent.width - 32
-        spacing: 3
+        x: 20
+        y: 18
+        width: parent.width - 40
+        spacing: 6
 
         Text {
             width: parent.width
@@ -45,7 +45,7 @@ Rectangle {
             visible: text.length > 0
             color: card.style.quiet
             font.family: card.style.family
-            font.pixelSize: card.style.small - 1
+            font.pixelSize: card.style.caption - 1
             font.letterSpacing: 0.8
             elide: Text.ElideRight
         }
@@ -56,7 +56,7 @@ Rectangle {
             visible: text.length > 0
             color: card.style.strong
             font.family: card.style.family
-            font.pixelSize: card.style.big
+            font.pixelSize: card.style.display
             font.weight: Font.DemiBold
             elide: Text.ElideRight
         }
@@ -120,14 +120,14 @@ Rectangle {
             text: card.said
             color: card.style.quiet
             font.family: card.style.family
-            font.pixelSize: card.style.small
+            font.pixelSize: card.style.caption
         }
 
         Rectangle {
             id: pageSlot
 
             width: parent.width
-            height: card.page !== "" ? 190 : 0
+            height: card.page !== "" ? 250 : 0
             visible: card.page !== ""
             radius: 8
             color: card.style.base
@@ -143,7 +143,7 @@ Rectangle {
                 text: modelData
                 color: card.style.text
                 font.family: card.style.family
-                font.pixelSize: card.style.normal - 1
+                font.pixelSize: card.style.body
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
             }

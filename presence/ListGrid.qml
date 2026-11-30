@@ -14,7 +14,7 @@ Item {
     property int maxColumns: 3
     property real baseHeight: 560
     property real roomHeight: 560
-    readonly property int columnWidth: 280
+    readonly property int columnWidth: 340
     readonly property int columnGap: 24
     readonly property var gaps: ({ pad: 14, block: 14 })
     signal toggled(int section, int item, bool done)
@@ -143,7 +143,7 @@ Item {
                     visible: text !== ""
                     color: grid.style.quiet
                     font.family: grid.style.family
-                    font.pixelSize: grid.style.normal
+                    font.pixelSize: grid.style.body
                     font.letterSpacing: 1
                     font.capitalization: Font.AllUppercase
                     wrapMode: Text.WordWrap
@@ -174,16 +174,16 @@ Item {
         readonly property bool done: !!check.item.done
 
         width: parent?.width ?? 0
-        implicitHeight: Math.max(30, label.implicitHeight + 10)
+        implicitHeight: Math.max(36, label.implicitHeight + 10)
         radius: 8
         color: mouse.containsMouse ? grid.style.line : "transparent"
 
         Rectangle {
             x: 6
-            y: 6
-            width: 18
-            height: 18
-            radius: 5
+            y: 7
+            width: 22
+            height: 22
+            radius: 6
             color: check.done ? grid.style.speaking : "transparent"
             border.width: check.done ? 0 : 1.5
             border.color: mouse.containsMouse ? grid.style.text : grid.style.faint
@@ -193,7 +193,7 @@ Item {
                 visible: check.done
                 text: "✓"
                 color: grid.style.base
-                font.pixelSize: 13
+                font.pixelSize: 16
                 font.weight: Font.Bold
             }
         }
@@ -201,14 +201,14 @@ Item {
         Text {
             id: label
 
-            x: 34
+            x: 40
             y: 5
             width: parent.width - x - 6
             text: String(check.item.text ?? "")
             color: grid.style.text
             opacity: check.done ? 0.45 : 1
             font.family: grid.style.family
-            font.pixelSize: 16
+            font.pixelSize: 20
             font.strikeout: check.done
             wrapMode: Text.WordWrap
         }

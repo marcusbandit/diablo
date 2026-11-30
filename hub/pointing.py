@@ -23,12 +23,13 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 KINDS = ("ring", "underline", "arrow", "label", "spotlight", "highlight", "num", "check", "cross")
-DRAWN = ("node", "edge", "title", "choice")
+DRAWN = ("node", "edge", "title", "choice", "bar", "note")
 SHAPES = ("box", "round", "diamond")
 MAX_BEATS = 8
 MAX_MARKS = 8
 MAX_PIECES = 40
 MAX_LINGER = 120
+MAX_AT = 60000
 FIND_SECONDS = 12
 LIMIT = 100000
 
@@ -83,8 +84,9 @@ def font_size(raw):
 
 def clean_piece(raw):
     """A diagram piece as presence draws it: a node or title box with its words, an option card
-    of a question with its number, description and whether it is the recommended one, or an edge
-    between two points with an optional control point and label."""
+    of a question with its number, description and whether it is the recommended one, a bar of a
+    chart with how full it is and its value, a hand-written note, or an edge between two points with
+    an optional control point and label. `at` is when it starts drawing, in ms after the beat."""
     kind = raw["kind"]
     out = {"kind": kind}
     if kind == "edge":
@@ -100,14 +102,20 @@ def clean_piece(raw):
             out["text"] = text
     else:
         box = clean_box(raw.get("box"))
-        text = words(raw.get("text"), {"node": 28, "choice": 48}.get(kind, 60))
-        if not box or not text:
+        text = words(raw.get("text"), {"node": 28, "choice": 48, "bar": 28}.get(kind, 60))
+        detail = words(raw.get("detail"), 140) if kind == "choice" else ""
+        if not box or not (text or detail):
             return None
         out.update(box=box, text=text)
         if kind == "node":
             out["shape"] = raw.get("shape") if raw.get("shape") in SHAPES else "box"
+        if kind == "bar":
+            fill = number(raw.get("fill"))
+            out["fill"] = round(min(1.0, max(0.0, fill)), 3) if fill is not None else 0.0
+            value = words(raw.get("value"), 16)
+            if value:
+                out["value"] = value
         if kind == "choice":
-            detail = words(raw.get("detail"), 140)
             if detail:
                 out["detail"] = detail
             num = number(raw.get("num"))
@@ -116,6 +124,9 @@ def clean_piece(raw):
             out["pick"] = raw.get("pick") is True
     if font_size(raw):
         out["size"] = font_size(raw)
+    at = number(raw.get("at"))
+    if at is not None and 0 <= at <= MAX_AT:
+        out["at"] = int(at)
     return out
 
 

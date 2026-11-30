@@ -36,5 +36,9 @@ QtObject {
     readonly property int small: 12
     readonly property int normal: 14
     readonly property int big: 30
+    readonly property int caption: 15
+    readonly property int body: 18
+    readonly property int display: 40
+    readonly property int cardWidth: 400
     readonly property int radius: 14
 }
