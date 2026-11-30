@@ -193,30 +193,53 @@ def host_line():
 
 
 def mail_note(conv, machine, guard):
-    """Important mail Marcus has not opened, for a turn he is part of. Never on a locked screen, where someone else
+    """Important mail Marcus has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
     may hear it, never on the standby, and never in a turn of its own that a mail started. Each mail is named once,
     ever (hub/mailack.py)."""
     if machine or guard.restricted or str(conv).startswith("mail-") or standby.is_standby():
         return "", []
+    notes, ids = [], []
     try:
         from . import mailbox
 
-        return mailbox.note_for_turn()
+        text, mail_ids = mailbox.note_for_turn()
+        if text:
+            notes.append(text)
+            ids.extend(mail_ids)
     except Exception:
         logger.exception("unread mail note failed")
-        return "", []
+    try:
+        from . import parcels
+
+        text, step_ids = parcels.note_for_turn()
+        if text:
+            notes.append(text)
+            ids.extend(f"p{step_id}" for step_id in step_ids)
+    except Exception:
+        logger.exception("parcel note failed")
+    return "\n".join(notes), ids
 
 
 def mail_heard(ids, said):
     """After the turn: mail it named counts as heard when it answered, and comes back next turn when it did not."""
     if not ids:
         return
+    mail_ids = [i for i in ids if not str(i).startswith("p")]
+    step_ids = [int(str(i)[1:]) for i in ids if str(i).startswith("p")]
     try:
         from . import mailbox
 
-        mailbox.heard(ids) if said else mailbox.unheard(ids)
+        if mail_ids:
+            mailbox.heard(mail_ids) if said else mailbox.unheard(mail_ids)
     except Exception:
         logger.exception("could not record the mail the turn named")
+    try:
+        from . import parcels
+
+        if step_ids:
+            parcels.heard(step_ids) if said else parcels.unheard(step_ids)
+    except Exception:
+        logger.exception("could not record the parcels the turn named")
 
 
 def prefix(origin, notes=None):

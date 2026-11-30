@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from . import events, localenv, mailack, settings
+from . import events, localenv, mailack, parcels, settings
 
 log = logging.getLogger(__name__)
 
@@ -315,6 +315,7 @@ def reset_for_tests():
     _tasks.clear()
     _spam_folders.clear()
     mailack.reset_for_tests()
+    parcels.reset_for_tests()
     _held.clear()
     global _last_unread_check
     _last_unread_check = 0.0
@@ -993,6 +994,10 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
          verdict["model"]),
     )
     row = mail_row(mail_id)
+    try:
+        await parcels.on_mail(row, headers, body, verified(headers, sender), box == SPAM)
+    except Exception:
+        log.exception("parcels: could not read mail #%s", mail_id)
     link = gmail_link(account_email, message_id)
     due = due_at(verdict.get("due"))
     if acts_here:
@@ -1020,6 +1025,27 @@ def repeat_of_recent(row, headers, machine, hours=6):
 async def ping(row, account_email, link, due=None, lead=""):
     if await notify(ping_text(row, account_email, link, due, lead)):
         write("UPDATE mails SET pinged = 1 WHERE id = ?", (row["id"],))
+        try:
+            desk_card(row, due, lead)
+        except Exception:
+            log.exception("mail #%s: no desktop card", row["id"])
+
+
+def desk_card(row, due=None, lead="", now=None):
+    """An important mail beside the orb on Marcus's desktop, with the same words as the ping. Mail he already
+    said he has seen never gets one."""
+    if mailack.known(row):
+        return False
+    now = now or time.time()
+    lines = [plain(row["sender_name"] or row["sender"], 80), plain(row["summary"], 300)]
+    if due:
+        lines.insert(0, f"Due {due_words(due, now)}")
+    if lead:
+        lines.append(plain(lead, 80))
+    events.publish({"kind": "screen", "size": "small",
+                    "card": {"id": f"mail{row['id']}", "kind": "mail", "title": "Important mail", "big": "",
+                             "lines": [line for line in lines if line], "ttl": 45.0}})
+    return True
 
 
 def quiet_range():
@@ -1565,6 +1591,10 @@ async def tick():
         await check_nudges()
     except Exception:
         log.exception("mail: nudge check failed")
+    try:
+        await parcels.tick()
+    except Exception:
+        log.exception("parcels: tick failed")
 
 
 async def run():
