@@ -3,7 +3,7 @@
 
     fakeears.py PORT SCENE
 
-SCENE is one of untrained, waiting, names, speech, room, learning, trying, done, trained, refuses (every action fails), failed,
+SCENE is one of untrained, waiting, names, learning, done, trained, refuses (every action fails), failed,
 or cycle: a turn every 18.5 s for the chat's presence mark, asleep, the name, listening,
 thinking and speaking, then a call that never becomes a request, with the mic and speaker
 levels of a voice.
@@ -17,11 +17,6 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, SCENE = int(sys.argv[1]), sys.argv[2]
-SENTENCE = "Diego drew a diagram of the bubble, then said the able one should have known better than that."
-
-
-def env(start, end, loud=0.7, n=64, take_s=2.6):
-    return [round(loud * (0.6 + 0.4 * math.sin(i)) if start <= (i + 0.5) / n * take_s <= end else 0.08 + 0.03 * (i % 3), 3) for i in range(n)]
 
 
 MODEL = {
@@ -33,25 +28,14 @@ MODEL = {
 }
 
 
-def takes(n, misses=0):
-    out = []
-    for i in range(n):
-        sec = 0.52 + 0.03 * (i % 5)
-        out.append({"ok": True, "code": "ok", "why": "", "seconds": sec, "start": 0.4, "end": 0.4 + sec,
-                    "file": f"{i:03d}.wav", "take_s": 2.6, "envelope": env(0.4, 0.4 + sec),
-                    "detail": f"The name took {sec:.2f} s, at -14 dB over a room at -48 dB."})
-        if i == 7 and misses:
-            out.append({"ok": False, "code": "early", "why": "You started before I was listening.", "seconds": 0.4,
-                        "start": 0.0, "end": 0.4, "take_s": 2.6, "envelope": env(0.0, 0.4),
-                        "detail": "The name was already going when the take began, so its start is missing. Say it just after the tick."})
-    return out
+def takes(n):
+    return [{"ok": True, "seconds": round(0.52 + 0.03 * (i % 5), 2), "file": f"{i:03d}.wav"} for i in range(n)]
 
 
 def session(stage, **kw):
-    base = {"active": True, "stage": stage, "said": "", "passage": "", "recording": False, "take_s": 2.6,
-            "take_left": 0.0, "group": "", "round": 0, "rounds": 20, "takes": [], "tries": [], "progress": 0.0,
-            "log": [], "metrics": None, "error": "", "paused": [], "retrain": False, "started": time.time() - 60,
-            "last": None, "prompt": "", "word": "", "notname": [], "heard": "", "marks": []}
+    base = {"active": True, "stage": stage, "said": "", "recording": False, "holds_mic": True, "names": 0,
+            "heard_s": 0.0, "takes": [], "progress": 0.0, "log": [], "metrics": None, "error": "", "paused": [],
+            "retrain": False, "quiet": False, "started": time.time() - 60, "last": None}
     base.update(kw)
     return base
 
@@ -69,56 +53,34 @@ def status():
         out["state"] = "untrained"
     elif SCENE == "names":
         out["state"] = "training"
-        t = takes(8, misses=1)
-        out["session"] = session("names", said="After each tick, say my name the way you'd call me. Wherever you are is fine, and any way you'd say it.", round=9,
-                                 recording=True, take_left=1.1, takes=t, last=t[-2], paused=["spotify"])
+        out["session"] = session("names", said="Say my name as many times as you like, with a short break each time. Press Done when you've had enough.",
+                                 recording=True, names=14, heard_s=31.4, takes=takes(14), paused=["spotify"])
         out["live"]["mic"] = 0.09
     elif SCENE == "waiting":
         out["state"] = "speaking"
         out["trained"] = True
         out["model"] = MODEL
         out["session"] = {"active": True, "stage": "waiting", "said": "One moment while I finish speaking.", "retrain": False}
-    elif SCENE == "notname":
-        out["state"] = "training"
-        out["session"] = session("notname", said="Now some words that are not my name. Say each word on screen after the tick.",
-                                 word="Diego", recording=True, take_s=2.2, take_left=1.4, takes=takes(20),
-                                 notname=[{"word": "Diplo", "seconds": 0.5, "envelope": []}, {"word": "Tableau", "seconds": 0.6, "envelope": []}])
-    elif SCENE == "speech":
-        out["state"] = "training"
-        words = SENTENCE.split()
-        marks = ["hit"] * 7 + ["miss"] + ["hit"] * 4 + [""] * (len(words) - 12)
-        out["session"] = session("speech", said="Now read each sentence on screen out loud. The words light up as I hear them.",
-                                 passage=SENTENCE, prompt="sentence", round=1, recording=True, take_s=9.0, take_left=5.2,
-                                 takes=takes(20), marks=marks, heard="diego drew a diagram of the bubble said the able one")
-    elif SCENE == "room":
-        out["state"] = "training"
-        out["session"] = session("room", said="Last one. Stay quiet for ten seconds while I listen to the room.",
-                                 recording=True, take_s=10.0, take_left=6.4, takes=takes(20))
-        out["live"]["mic"] = 0.002
     elif SCENE == "learning":
-        out["state"] = "training"
-        out["session"] = session("learning", said="Give me a minute while I learn it.", progress=0.61, takes=takes(20),
-                                 log=["20 recordings of the name, 2 of speech, 1 of the room", "checking on recordings held out of training",
+        out.update(state="asleep", trained=True, model=MODEL)
+        out["session"] = session("learning", said="I'll learn it now. You can talk to me while I do.", progress=0.61,
+                                 holds_mic=False, names=26, takes=takes(26),
+                                 log=["26 takes of the name; from this mic: 2 speech, 3 room", "checking on recordings held out of training",
                                       "  step 2000/4000, loss 0.0017"])
     elif SCENE == "notready":
         bad = dict(MODEL, ready=False, validation_fires=138, threshold=0.97, held_out_recall_clean=0.75, left_out={"early": 8, "late": 1})
         out.update(state="asleep", trained=True, model=bad, samples={"pos": 42, "speech": 2, "room": 1})
         out["live"].update(threshold=0.97, voice_min=0.73)
-    elif SCENE == "trying":
-        out.update(state="training", trained=True, model=MODEL)
-        out["live"].update(threshold=0.77, voice_min=0.86, score=0.93 * wobble, peak=0.95)
-        out["session"] = session("trying", said="Say my name whenever you like, and I'll chime when I hear it. Three tries.",
-                                 takes=takes(20), metrics=MODEL, progress=1.0,
-                                 tries=[{"score": 0.98, "voice": 0.94, "ok": True}, {"score": 0.91, "voice": 0.96, "ok": True}])
     elif SCENE == "done":
-        out.update(state="asleep", trained=True, model=MODEL, samples={"pos": 20, "speech": 2, "room": 1})
+        out.update(state="asleep", trained=True, model=MODEL, samples={"pos": 46, "speech": 2, "room": 3})
         out["live"].update(threshold=0.77, voice_min=0.86)
-        out["session"] = session("done", active=False, said="That works. From now on, say my name, wait for the chime, and talk.",
-                                 takes=takes(20), metrics=MODEL, progress=1.0)
+        out["session"] = session("done", active=False, holds_mic=False, said="Done. I know your voice a little better now.",
+                                 names=26, takes=takes(26), metrics=MODEL, progress=1.0)
     elif SCENE in ("trained", "refuses"):
         model = dict(MODEL, talk_fires=2, talk_fire_clips=[
             {"clip": "1794100000.1.wav", "end_s": 3.84}, {"clip": "1794100100.2.wav", "end_s": 11.2}])
-        out.update(state="asleep", trained=True, model=model, samples={"pos": 20, "speech": 2, "room": 1})
+        out.update(state="asleep", trained=True, model=model, samples={"pos": 20, "speech": 2, "room": 1},
+                   live_wakes={"pos": 31, "neg": 4})
         out["live"].update(threshold=0.77, voice_min=0.86, score=0.12 * wobble, peak=0.31, speakers=0.05)
         out["wakes"] = [
             {"at": t - 3600, "score": 0.97, "voice": 0.95, "outcome": "answered", "clip": "1794200000000"},
@@ -129,8 +91,8 @@ def status():
     elif SCENE == "failed":
         out["state"] = "untrained"
         out["samples"] = {"pos": 6, "speech": 0, "room": 0}
-        out["session"] = session("failed", active=False, takes=takes(6),
-                                 error="The computer kept playing sound during every take. Stop it, a game, a call or a tab, and start again. The takes so far are kept.")
+        out["session"] = session("failed", active=False, holds_mic=False, takes=takes(6), names=6,
+                                 error="only 6 usable recordings of the name, 10 or more needed")
     return out
 
 

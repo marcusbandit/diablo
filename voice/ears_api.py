@@ -4,6 +4,7 @@
     GET  /v1/ears/live               only the meters and the state, polled about 30 times a second
     POST /v1/ears/train              {"fresh", "retrain"} starts a setup session; pressed while
                                      he is in a turn, it starts as soon as the turn is over
+    POST /v1/ears/train/done         ends the name step and keeps every name it heard
     POST /v1/ears/train/stop         stops it, or the start still waiting; takes saved are kept
     POST /v1/ears/listen             {"on": bool} turns listening for the name on or off
     POST /v1/ears/play               {"kind": "wake", "id"} or {"kind": "talk", "clip", "end_s"}
@@ -164,6 +165,7 @@ class Controller:
             "trained": info is not None,
             "model": info,
             "samples": ears_train.saved(),
+            "live_wakes": wake.live_counts(_trained_at(info or {})),
             # The meters come from GET /v1/ears/live; reading the mic here would reset its peak.
             "live": {
                 "speakers": self.speaker_level(),
@@ -189,6 +191,8 @@ class Controller:
         # One at a time, even when two requests land together.
         with self.lock:
             if self.session is not None and self.session.active:
+                if not self.session.holds_mic:
+                    return 409, {"error": "He is still learning from the last one."}
                 return 409, {"error": "A setup is already running."}
             if body.get("retrain") and ears_samples_short():
                 return 400, {"error": "Not enough saved takes to learn from yet. Record them first."}
@@ -215,6 +219,37 @@ class Controller:
                 log.exception("the setup asked for during a turn did not start")
                 self.session, self.failed = None, str(error) or type(error).__name__
                 return False
+            return True
+
+    def done(self):
+        session = self.session
+        if session is None or not session.active:
+            return 200, {"ok": True, "running": False}
+        return 200, {"ok": True, "running": True, "names": session.finish()}
+
+    def autolearn(self, now=None):
+        """Starts a quiet learning once enough new wakes from everyday use are saved.
+
+        AUTO_LEARN_AFTER of them since the model was trained, at most once every
+        AUTO_LEARN_EVERY_S, and only when no setup runs. The ears keep answering through it.
+        Returns True when one started.
+        """
+        now = time.time() if now is None else now
+        with self.lock:
+            if self.waiting is not None or (self.session is not None and self.session.active):
+                return False
+            if not wake.trained() or now - _last_autolearn() < AUTO_LEARN_EVERY_S:
+                return False
+            since = _trained_at(wake.meta())
+            if sum(wake.live_counts(since).values()) < AUTO_LEARN_AFTER:
+                return False
+            _mark_autolearn(now)
+            try:
+                self.session = self.start_session(fresh=False, retrain=True, quiet=True)
+            except Exception:
+                log.exception("the learning from everyday wakes did not start")
+                return False
+            log.info("learning from the wakes saved since %s", wake.meta().get("trained_at"))
             return True
 
     def stop(self):
@@ -303,6 +338,33 @@ class Controller:
                              daemon=True).start()
 
 
+AUTO_LEARN_AFTER = 20
+AUTO_LEARN_EVERY_S = 6 * 3600
+AUTO_LEARN_FILE = Path.home() / ".local/state/diablo/autolearn.json"
+
+
+def _trained_at(info):
+    try:
+        return time.mktime(time.strptime(str(info.get("trained_at")), "%Y-%m-%dT%H:%M:%S"))
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
+def _last_autolearn():
+    try:
+        return float(json.loads(AUTO_LEARN_FILE.read_text())["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+
+
+def _mark_autolearn(at):
+    try:
+        AUTO_LEARN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        AUTO_LEARN_FILE.write_text(json.dumps({"at": at}))
+    except OSError as error:
+        log.warning("could not note the learning: %s", error)
+
+
 def ears_samples_short():
     """Fewer than 10 takes training would actually use, judged the way training judges them."""
     usable = 0
@@ -363,6 +425,8 @@ def handler_for(controller):
             try:
                 if path == "/v1/ears/train":
                     return self._send(*controller.train(body))
+                if path == "/v1/ears/train/done":
+                    return self._send(*controller.done())
                 if path == "/v1/ears/train/stop":
                     return self._send(*controller.stop())
                 if path == "/v1/ears/listen":
