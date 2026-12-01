@@ -129,6 +129,9 @@ MISFIRE_MAX_WORDS = 10
 # a reply without the name (setting ears.follow_s, 0 turns it off). Any other answer ends the
 # talk, so nothing said in the room afterwards reaches him without the name.
 FOLLOW_UP_S = 8.0
+# After a question he asked with ask_user, read aloud with its numbered options: the mic always
+# reopens, for longer, since he has options to weigh (setting ears.question_follow_s).
+QUESTION_FOLLOW_S = 12.0
 REPLIED = threading.Event()
 # The voice setup was asked for during a turn: he finishes what he is saying, but no follow-up
 # window or speech control keeps the mic after it, so the loop can hand it over. Cleared there.
@@ -1372,6 +1375,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         reply = sentences.unsaid(reply, heard + first)
     tl.note(outcome=f"answered by {found.get('backend') or 'the hub'}")
     left = SPOKEN_CHARS - sum(len(w) + 1 for w in first)
+    asking(found.get("say"))
     return said_aloud("" if capped else reply, found.get("say"), left)
 
 
@@ -1627,24 +1631,66 @@ def follow_up_s(cfg):
         return FOLLOW_UP_S
 
 
+def question_follow_s(cfg):
+    try:
+        return max(float(cfg.get("ears.question_follow_s", QUESTION_FOLLOW_S)), 0.0)
+    except (TypeError, ValueError):
+        return QUESTION_FOLLOW_S
+
+
+ASKED = {"text": ""}
+
+
+def _plain(text):
+    return " ".join(re.findall(r"[a-z0-9']+", str(text or "").lower()))
+
+
+def asking(say):
+    """Keeps the ask_user question the hub sent to be read aloud, so the window opens after it."""
+    ASKED["text"] = _plain(say)
+
+
+def asked_question():
+    """Whether his last spoken line ended with an ask_user question and its options."""
+    asked = ASKED["text"]
+    return bool(asked) and _plain(LAST_LINE["text"]).endswith(asked)
+
+
 def asked_back():
     """Whether his last spoken line asked Marcus something, so an answer is due."""
-    return LAST_LINE["text"].rstrip().rstrip('"\'”’)').endswith("?")
+    return asked_question() or LAST_LINE["text"].rstrip().rstrip('"\'”’)').endswith("?")
 
 
 def follow_up(cfg):
     """Seconds to listen for a follow-up without the name, once an answer has been said to the end
-    and nothing else is on its way; 0 for none."""
+    and nothing else is on its way; 0 for none. After an ask_user question it is always open."""
     if not REPLIED.is_set():
         return 0.0
     REPLIED.clear()
+    question = asked_question()
+    ASKED["text"] = ""
     if SETUP_ASKED.is_set():
         return 0.0
-    if not asked_back():
+    if not question and not asked_back():
         return 0.0
-    if PENDING.thinking() or PENDING.has_speech() or STICKY.get("loop") or STICKY.get("dictation"):
+    if STICKY.get("loop") or STICKY.get("dictation"):
+        return 0.0
+    if question:
+        return question_follow_s(cfg) if follow_up_s(cfg) else 0.0
+    if PENDING.thinking() or PENDING.has_speech():
         return 0.0
     return follow_up_s(cfg)
+
+
+def again(result, cfg):
+    """(go on, window) after a turn: another turn follows without the name when he cut the reply
+    off with it (no window), or when the answer asked him something (the follow-up window)."""
+    if result:
+        return True, None
+    if result is False:
+        window = follow_up(cfg)
+        return bool(window), window
+    return False, None
 
 
 def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lead=None, tl=None, window=None,
@@ -2349,10 +2395,12 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         if PENDING.has_speech():
             try:
                 cut = say_ready(mic, speaker, settings.get(), detector, tap)
-                while cut or (cut is False and follow_up(settings.get())):
+                while True:
+                    go, window = again(cut, settings.get())
+                    if not go:
+                        break
                     mic.drain()
                     detector.reset()
-                    window = None if cut else follow_up_s(settings.get())
                     cut = timed_turn(timeline.Timeline("follow-up"), mic, settings, speaker, vad, detector, tap,
                                      window=window)
                     if cut == LOOP:
@@ -2433,13 +2481,16 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
                 result = timed_turn(tl, mic, settings, speaker, vad, detector, tap, woke_at, lead)
             finally:
                 keep_wake(heard_clip, wake_label(tl.info))
-            while result or (result is False and follow_up(settings.get())):
+            while True:
+                looping = result == LOOP
+                go, window = again(result, settings.get())
+                if not go:
+                    break
                 mic.drain()
                 detector.reset()
-                if result == LOOP:
+                if looping:
                     result = voice_loop(mic, settings, speaker, vad, detector, tap, dictation)
                 else:
-                    window = None if result else follow_up_s(settings.get())
                     result = timed_turn(timeline.Timeline("follow-up"), mic, settings, speaker, vad, detector, tap,
                                         window=window)
         except Exception:
