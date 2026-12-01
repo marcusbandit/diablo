@@ -379,3 +379,23 @@ class TestVoiceContext(ApiCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReminders(ApiCase):
+    def test_lists_upcoming_reminders(self):
+        rows = [{"id": 3, "text": "Tea", "kind": "remind", "repeats": "once", "next_local": "2030-01-01T10:00",
+                 "next_due_utc": "2030-01-01T09:00:00Z", "next": "Tuesday 1 January at 10:00", "status": "active"}]
+        with mock.patch.object(server.modules.reminders, "upcoming", return_value=rows):
+            response = self.client.get("/v1/reminders", headers=HEADERS)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["reminders"], [{"id": 3, "text": "Tea", "kind": "remind", "repeats": "once",
+                                                         "next_local": "2030-01-01T10:00",
+                                                         "next_due_utc": "2030-01-01T09:00:00Z"}])
+
+    def test_reminder_service_down_is_503(self):
+        with mock.patch.object(server.modules.reminders, "upcoming", return_value=None):
+            response = self.client.get("/v1/reminders", headers=HEADERS)
+        self.assertEqual(response.status_code, 503)
+
+    def test_needs_token(self):
+        self.assertEqual(self.client.get("/v1/reminders").status_code, 403)
