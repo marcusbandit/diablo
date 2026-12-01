@@ -377,10 +377,6 @@ class TestVoiceContext(ApiCase):
         self.assertNotIn(chr(0x2013), text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestReminders(ApiCase):
     def test_lists_upcoming_reminders(self):
         rows = [{"id": 3, "text": "Tea", "kind": "remind", "repeats": "once", "next_local": "2030-01-01T10:00",
@@ -399,3 +395,7 @@ class TestReminders(ApiCase):
 
     def test_needs_token(self):
         self.assertEqual(self.client.get("/v1/reminders").status_code, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -360,7 +360,8 @@ A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 50
 
 `GET /v1/reminders` lists the reminders that are set, soonest first: `{"reminders": [{id, text, kind,
 repeats, next_local, next_due_utc}], "now"}`. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or
-`task`. A 503 means the reminder service did not answer.
+`task`; it is null on a row with no next time. `now` is the hub's clock in Unix seconds. A 503 means the
+reminder service did not answer, and that answer is kept for 10 s.
 
 Any block can carry two layout hints that older clients ignore: `bare` asks a client to draw it
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's
