@@ -157,7 +157,7 @@ class TestWindow(Case):
         self.turn("old TTML question", "Old TTML answer.", self.ttml, ago=3 * 3600)
         self.turn("fresh TTML question", "Fresh TTML answer.", self.ttml, ago=60)
         self.turn("lights off", "Off, sir.", self.lights, ago=30)
-        _, ids = rolling.for_turn()
+        _, ids, _ = rolling.for_turn()
         picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
         text = threads.assemble(picked, said="more on that", recent_ids=ids)
         self.assertIn("old TTML question", text)
@@ -170,10 +170,63 @@ class TestWindow(Case):
     def test_held_needs_the_same_line_close_in_time(self):
         seen = {}
         rolling.mark(seen, None, "yes", now=time.time())
-        turn = {"said": "Yes.", "ids": [5], "ts": time.time() - 30}
+        turn = {"said": "Yes.", "ids": [5], "ts": time.time() - 30, "backend": "claude"}
         self.assertTrue(rolling.held(turn, seen))
         turn["ts"] = time.time() - 3 * 3600
         self.assertFalse(rolling.held(turn, seen))
+
+    def test_the_same_words_answered_by_another_brain_are_not_held(self):
+        seen = {}
+        rolling.mark(seen, None, "yes", now=time.time())
+        self.assertFalse(rolling.held({"said": "yes", "ids": [5], "ts": time.time() - 30, "backend": "api"}, seen))
+
+    def test_a_turn_a_bracket_carried_in_full_is_held_next_time(self):
+        self.turn("what is the weather", "Rain at four.", None, ago=60, source="phone", backend="api")
+        seen = {}
+        text, ids, in_full = rolling.for_turn(seen=seen)
+        self.assertNotIn("(held)", text)
+        rolling.carried(seen, in_full)
+        text, _, in_full = rolling.for_turn(seen=seen)
+        self.assertIn("(held)", text)
+        self.assertEqual(in_full, [])
+
+    def test_turns_left_out_for_length_are_not_hidden_from_retrieval(self):
+        for i in range(6):
+            self.turn(f"TTML step {i} " + "x" * 400, f"reply {i} " + "y" * 400, self.ttml, ago=600 - i * 60)
+        with mock.patch.object(rolling, "WINDOW_CHARS", 1500):
+            text, ids, _ = rolling.for_turn()
+        self.assertIn("left out for length", text)
+        self.assertIn("TTML step 5", text)
+        self.assertNotIn("TTML step 0", text)
+        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
+        retrieved = threads.assemble(picked, said="more on that", recent_ids=ids)
+        self.assertIn("TTML step", retrieved)
+        self.assertNotIn("TTML step 5", retrieved)
+
+    def test_the_newest_turn_outlasts_the_summary_and_earlier_turns(self):
+        self.put(3, 4 * 3600, step=60)
+        self.turn("the line he answers", "the reply", None, ago=30)
+        db.set_setting("memory.summary", json.dumps({"text": "s" * 600, "upto": time.time() - 5 * 3600, "at": time.time()}))
+        text = rolling.block(max_chars=700)
+        self.assertLessEqual(len(text), 700)
+        self.assertIn("the line he answers", text)
+        self.assertNotIn("Earlier turns", text)
+
+    def test_a_fold_takes_the_oldest_turns_first(self):
+        self.put(50, 6 * 3600, step=60)
+        self.put(2, 120, step=60, source="telegram")
+        prompts = []
+
+        async def haiku(self_, prompt):
+            prompts.append(prompt)
+            return "Summary so far."
+
+        with mock.patch.object(threads.Quick, "ask", haiku):
+            self.assertTrue(asyncio.run(rolling.fold()))
+            self.assertIn("line 0", prompts[0])
+            self.assertNotIn("line 49", prompts[0])
+            self.assertTrue(asyncio.run(rolling.fold()))
+            self.assertIn("line 49", prompts[1])
 
 
 if __name__ == "__main__":

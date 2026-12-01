@@ -6,10 +6,11 @@ client and section, so a line about B right after A still sees A.
 
     the window      the newest turns, oldest first: at most memory.window_turns (30) and only
                     those within memory.window_s (45 minutes), whichever is fewer, but never fewer
-                    than memory.window_min (2). In full, except turns the warm claude session ran
-                    itself, which it already holds: those are one short line each, so the order
-                    across clients stays visible without paying for them twice. It is cut from
-                    the oldest end at memory.window_chars.
+                    than memory.window_min (2). In full, except turns the warm claude session
+                    already holds, because it ran them or an earlier bracket carried them in
+                    full: those are one short "held" line each, so the order across clients
+                    stays visible without paying for them twice. Over memory.window_chars it
+                    gives way from the oldest end (compose).
     earlier         turns older than the window, within the recap horizon (12 hours): a short
                     rolling summary that a background Haiku pass (fold) keeps in memory.summary,
                     plus short lines for the turns that left the window since its last fold.
@@ -98,14 +99,26 @@ def mark(seen, message_id, said, now=None):
 
 
 def held(turn, seen):
-    """Whether the warm session ran this turn itself: by his line's id, or by its words when the
-    caller had no id, within HELD_S of the line."""
+    """Whether the warm session has this turn in full: it ran the turn itself, or a bracket
+    carried it in full (carried). By his line's id, or, for a claude turn whose caller had no
+    id, by its words within HELD_S of the line."""
     if not seen or turn.get("said") is None or not turn.get("ids"):
         return False
     if ("id", turn["ids"][0]) in seen:
         return True
+    if turn.get("backend") != "claude":
+        return False
     at = seen.get(("said", _key(turn["said"])))
     return at is not None and 0 <= at - (turn["ts"] or 0) <= HELD_S
+
+
+def carried(seen, turns, now=None):
+    """Notes in a session's seen the answered turns a bracket it ran carried in full, so the
+    next bracket gives them as short held lines instead of sending them again."""
+    now = time.time() if now is None else now
+    for turn in turns:
+        if turn.get("said") is not None and turn.get("reply") is not None and turn.get("ids"):
+            seen[("id", turn["ids"][0])] = now
 
 
 def line(turn, full, seen=()):
@@ -133,49 +146,71 @@ def unfolded(older, now=None):
     return [t for t in older if (t["ts"] or 0) > upto]
 
 
-def block(now=None, skip=None, seen=(), rows=None, max_chars=None):
-    """The rolling conversation for one turn's bracket, or None when nothing has been said yet.
+def compose(now=None, skip=None, seen=(), rows=None, max_chars=None):
+    """(text, kept) for one turn's bracket: text is None when nothing has been said yet, kept
+    the window turns it carries, oldest first, and whether each went in full.
 
-    seen is the warm session's record of the turns it ran itself (mark)."""
+    Over max_chars it gives way in this order: the older window lines go short, the earlier
+    turns go, the oldest window turns go (never the newest), and last the summary."""
     now = time.time() if now is None else now
     max_chars = int(max_chars or _num("memory.window_chars", WINDOW_CHARS))
     window, older = split(now, skip, rows)
     kept = summary(now)
-    loose = unfolded(older, now)
-    earlier = []
-    if kept:
-        earlier.append("Earlier, in short: " + context._clip(kept["text"], SUMMARY_CHARS))
-    if loose:
-        shown = loose[:EARLIER_LINES]
-        earlier.append("Earlier turns not in that summary yet:" if kept else "Earlier turns:")
-        if len(loose) > len(shown):
-            earlier.append(f"- {len(loose) - len(shown)} older turns left out; thread_history finds them")
-        earlier += [line(t, False, seen) for t in reversed(shown)]
+    loose = unfolded(older, now)[:EARLIER_LINES]
+    left = len(unfolded(older, now)) - len(loose)
     full = [not held(t, seen) for t in window]
+    dropped = [0]
 
     def build():
-        recent = ["Recent turns, oldest first:"] + [line(t, f, seen) for t, f in zip(window, full)] if window else []
+        earlier = ["Earlier, in short: " + context._clip(kept["text"], SUMMARY_CHARS)] if kept else []
+        if loose:
+            earlier.append("Earlier turns not in that summary yet:" if kept else "Earlier turns:")
+            if left:
+                earlier.append(f"- {left} older turns left out; thread_history finds them")
+            earlier += [line(t, False, seen) for t in reversed(loose)]
+        recent = []
+        if window:
+            recent.append("Recent turns, oldest first:")
+            if dropped[0]:
+                recent.append(f"- {dropped[0]} turns before these left out for length; thread_history finds them")
+            recent += [line(t, f, seen) for t, f in zip(window, full)]
+        if not earlier and not recent:
+            return None
         return "\n".join([HEAD] + earlier + recent) + ")"
 
     out = build()
-    while len(out) > max_chars and window:
+    while out is not None and len(out) > max_chars:
         if any(full[:-1]):
             full[full.index(True)] = False
-        else:
+        elif loose:
+            loose.pop()
+            left += 1
+        elif len(window) > 1:
             window.pop(0)
             full.pop(0)
+            dropped[0] += 1
+        elif kept:
+            kept = {}
+        else:
+            out = out[:max_chars - 1] + ")"
+            break
         out = build()
-    if not window and not earlier:
-        return None
-    return out if len(out) <= max_chars else out[:max_chars - 1] + ")"
+    return out, list(zip(window, full))
+
+
+def block(now=None, skip=None, seen=(), rows=None, max_chars=None):
+    """The rolling conversation for one turn's bracket, or None when nothing has been said yet.
+
+    seen is the warm session's record of the turns it holds (mark, carried)."""
+    return compose(now, skip, seen, rows, max_chars)[0]
 
 
 def for_turn(skip=None, seen=(), now=None):
-    """(block, ids) for one turn from one read of the history: the rolling conversation, and the
-    message ids of its window, which retrieved threads need not repeat."""
-    rows = db.get_messages(SCAN)
-    window, _ = split(now, skip, rows)
-    return block(now, skip, seen, rows), {i for t in window for i in t["ids"]}
+    """(block, ids, carried) for one turn from one read of the history: the rolling conversation,
+    the message ids of the window turns it carries, which retrieved threads need not repeat, and
+    the turns it carries in full."""
+    text, kept = compose(now, skip, seen, db.get_messages(SCAN))
+    return text, {i for t, _ in kept for i in t["ids"]}, [t for t, f in kept if f]
 
 
 def fold_prompt(previous, turns):
@@ -196,10 +231,11 @@ def quick():
 
 
 async def fold(now=None):
-    """Folds the turns that left the window into the rolling summary. True when it changed."""
+    """Folds the oldest turns that left the window into the rolling summary, FOLD_TURNS at a time,
+    so a long backlog catches up over a few folds. True when it changed."""
     now = time.time() if now is None else now
     _, older = split(now)
-    loose = list(reversed(unfolded(older, now)))[-FOLD_TURNS:]
+    loose = list(reversed(unfolded(older, now)))[:FOLD_TURNS]
     if not loose:
         return False
     previous = summary(now).get("text") or ""

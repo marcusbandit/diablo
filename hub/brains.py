@@ -1766,7 +1766,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             if not beside:
                 lockguard.note_turn(lockguard.turn_path(conv), origin)
                 asking = questions.turns[conv] = uuid.uuid4().hex
-            session, seeded = None, False
+            session, seeded, in_full = None, False, []
             if chosen == "claude" and laned(conv) and not beside:
                 if filed:
                     cap = threads._num("threads.session_tokens", 80000)
@@ -1778,7 +1778,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 session = await conv_session(conv)
             if rolling.enabled():
                 try:
-                    recent, recent_ids = rolling.for_turn(skip=said, seen=session.seen if session is not None else {})
+                    recent, recent_ids, in_full = rolling.for_turn(skip=said, seen=session.seen if session is not None else {})
                     beyond = threads.assemble(picked, said=said, lamps_line=lamps_line(lamps), recent_ids=recent_ids) if filed else None
                     retrieved = "\n".join(x for x in (recent, beyond) if x) or None
                 except Exception:
@@ -1854,6 +1854,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         context.answered(said, turn.text, turn.did, turn.backend)
     if session is not None and not beside and turn.backend == "claude" and turn.text:
         rolling.mark(session.seen, message_id, said)
+        rolling.carried(session.seen, in_full)
     rolling.fold_soon()
     if remembered is not None and not beside and turn.text:
         learn.facts_seen(remembered, turn.session_id)
