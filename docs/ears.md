@@ -23,7 +23,14 @@ an older install, which hung off `default.target`, over to the session.
    `POST /v1/chat` with source `voice`: the same brain and conversation as the desktop app,
    so the exchange shows up there too.
 5. He speaks the reply without code or links, and stops near 700 characters with "the rest
-   is in the chat". Then he sleeps until the next "Diablo". One wake gives one turn.
+   is in the chat". Then he sleeps until the next "Diablo". One wake gives one turn, with
+   two exceptions that keep the mic open without the name. A reply whose last spoken line
+   ends in a question mark listens for `ears.follow_s` (8 s) for an answer, unless more is
+   still on its way. A question Diablo asked with ask_user always does: the hub sends it back
+   as `say`, he reads it with its numbered options, and the mic reopens for
+   `ears.question_follow_s` (12 s) even while other work is still running. "One", "option
+   two" or an option's label then answers the open question in the hub (`questions.match_reply`).
+   `ears.follow_s` 0 turns both off.
 
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's

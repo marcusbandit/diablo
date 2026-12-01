@@ -598,6 +598,7 @@ class FollowUp(unittest.TestCase):
     def setUp(self):
         ears.REPLIED.clear()
         self.addCleanup(ears.REPLIED.clear)
+        self.addCleanup(ears.asking, "")
 
     def test_only_a_question_keeps_him_listening(self):
         ears.LAST_LINE["text"] = "Withdrawing, as you wish."
@@ -624,6 +625,48 @@ class FollowUp(unittest.TestCase):
         with mock.patch.object(ears.PENDING, "thinking", return_value=0), \
                 mock.patch.object(ears.PENDING, "has_speech", return_value=False):
             self.assertEqual(ears.follow_up({"ears.follow_s": "0"}), 0.0)
+
+    def test_an_ask_user_question_always_reopens_the_mic(self):
+        say = "Which lamp? One, corner lamp. Two, ceiling panel. I would pick one."
+        ears.asking(say)
+        ears.LAST_LINE["text"] = "Let me ask. " + say
+        ears.REPLIED.set()
+        with mock.patch.object(ears.PENDING, "thinking", return_value=1), \
+                mock.patch.object(ears.PENDING, "has_speech", return_value=False):
+            self.assertEqual(ears.again(False, {}), (True, ears.QUESTION_FOLLOW_S))
+            self.assertEqual(ears.again(False, {}), (False, 0.0))
+
+    def test_a_question_said_on_an_earlier_turn_opens_nothing_later(self):
+        ears.asking("Which lamp? One, corner lamp. Two, ceiling panel.")
+        ears.LAST_LINE["text"] = "Done, the lights are on."
+        ears.REPLIED.set()
+        with mock.patch.object(ears.PENDING, "thinking", return_value=0), \
+                mock.patch.object(ears.PENDING, "has_speech", return_value=False):
+            self.assertEqual(ears.follow_up({}), 0.0)
+        self.assertEqual(ears.ASKED["text"], "")
+
+    def test_the_question_window_has_its_own_length_and_follows_the_off_switch(self):
+        say = "Ship it? One, tonight. Two, tomorrow."
+        for cfg, want in (({"ears.question_follow_s": "20"}, 20.0), ({"ears.follow_s": "0"}, 0.0)):
+            ears.asking(say)
+            ears.LAST_LINE["text"] = say
+            ears.REPLIED.set()
+            with mock.patch.object(ears.PENDING, "thinking", return_value=0), \
+                    mock.patch.object(ears.PENDING, "has_speech", return_value=False):
+                self.assertEqual(ears.follow_up(cfg), want, cfg)
+
+    def test_the_hubs_question_is_kept_when_the_answer_is_worded(self):
+        found = {"reply": "A choice for you.", "backend": "claude", "say": "Which one? One, red. Two, blue."}
+        with mock.patch.object(ears, "ask", return_value=found):
+            words = ears.answer_words({}, "pick a colour", None, None, None, tl=timeline.Timeline())
+        self.assertTrue(words.endswith("Which one? One, red. Two, blue."))
+        ears.LAST_LINE["text"] = words
+        self.assertTrue(ears.asked_question())
+
+    def test_a_cut_reply_goes_on_without_a_window(self):
+        self.assertEqual(ears.again(True, {}), (True, None))
+        self.assertEqual(ears.again(ears.LOOP, {}), (True, None))
+        self.assertEqual(ears.again(None, {}), (False, None))
 
     def test_say_answer_marks_a_reply_heard_to_the_end(self):
         def spoken(mic, speaker, words, cfg, detector, tap, tl=None, first=False):

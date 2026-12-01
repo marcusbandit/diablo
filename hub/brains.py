@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, context, db, events, hue, jev, lockguard, modules, questions, route, sentences, settings, standby, t3link, threads, usage
+from . import agent, character, charter, context, db, events, hue, jev, lockguard, modules, questions, rolling, route, sentences, settings, standby, t3link, threads, usage
 from . import boot, diagram, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -374,6 +374,7 @@ class ClaudeSession:
         self.lane = None
         self.used = False
         self.tokens = 0
+        self.seen = {}
         self.proc = None
         self.signature = None
         self.session_id = ""
@@ -458,6 +459,16 @@ class ClaudeSession:
         except asyncio.TimeoutError:
             proc.kill()
             await proc.wait()
+
+    async def fresh(self):
+        """Ends the session for a new one on the next turn, which gets the rolling conversation in
+        full: how a long session is split for cost without losing anything recent."""
+        await self.close()
+        if not self.side:
+            settings.set_setting(session_key("claude", self.conv), "")
+        self.used = False
+        self.tokens = 0
+        self.seen.clear()
 
     def kill(self):
         if self.alive():
@@ -781,7 +792,20 @@ def lanes_for(conv):
 
 
 def laned(conv):
-    return conv == MAIN and threads.enabled() and backend() == "claude"
+    """The old split of the main conversation into one claude session per thread, kept behind
+    memory.rolling off; the rolling conversation keeps one session (hub/rolling.py)."""
+    return conv == MAIN and threads.enabled() and backend() == "claude" and not rolling.enabled()
+
+
+async def conv_session(conv):
+    """The conversation's one claude session; past memory.session_tokens it starts over fresh."""
+    session = _sessions.get(conv)
+    if session is None:
+        session = _sessions[conv] = ClaudeSession(conv)
+    if session.used and not session.busy and session.tokens >= rolling.session_tokens():
+        logger.info("%s: claude session at %d tokens, starting a fresh one with the rolling conversation", conv, session.tokens)
+        await session.fresh()
+    return session
 
 
 _sessions = {}
@@ -959,8 +983,9 @@ async def keep_warm():
     if backend() != "claude" or lock(MAIN).locked() or not standby.serving():
         return
     await asyncio.to_thread(t3link.mcp_servers)
-    if laned(MAIN):
+    if threads.enabled():
         threads.quick_pick.prepare()
+    if laned(MAIN):
         lanes = lanes_for(MAIN)
         async with lock(MAIN):
             try:
@@ -1033,6 +1058,7 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
         logger.warning("stored claude session for %s is gone, starting fresh", conv)
         settings.set_setting(session_key("claude", conv), "")
         session.used = False
+        session.seen.clear()
         await session.close()
         said = result
         result = await session.turn(content, model, effort_level, on_step, None if said.said else on_say)
@@ -1495,6 +1521,8 @@ def record_turn(conv, said, turn):
 
 def recap_for(said):
     try:
+        if rolling.enabled():
+            return rolling.block(skip=said)
         return context.recap(skip=said)
     except Exception:
         logger.exception("could not build the recap")
@@ -1746,7 +1774,17 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                     extra.update(lane=picked.lane, seeded=seeded)
                 else:
                     session = lanes_for(conv).current()
-            if filed:
+            elif chosen == "claude" and not beside and rolling.enabled():
+                session = await conv_session(conv)
+            if rolling.enabled():
+                try:
+                    recent, recent_ids = rolling.for_turn(skip=said, seen=session.seen if session is not None else {})
+                    beyond = threads.assemble(picked, said=said, lamps_line=lamps_line(lamps), recent_ids=recent_ids) if filed else None
+                    retrieved = "\n".join(x for x in (recent, beyond) if x) or None
+                except Exception:
+                    logger.exception("could not build the rolling conversation")
+                    retrieved = None
+            elif filed:
                 retrieved = threads.assemble(picked, said=said, lamps_line=lamps_line(lamps),
                                              held=None if seeded or session is None else picked.lane)
             else:
@@ -1763,7 +1801,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                                       **({"on_say": on_say} if on_say else {}))
             elif chosen == "claude":
                 turn = await run_claude(conv, message, images, on_step, decision,
-                                        **({"session": session} if session else {}), **({"on_say": on_say} if on_say else {}))
+                                        **({"session": session} if session and laned(conv) else {}), **({"on_say": on_say} if on_say else {}))
             elif chosen == "opencode":
                 turn = await run_opencode(conv, message, on_step)
             else:
@@ -1814,6 +1852,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if turn.error != "stopped":
         record_turn(conv, said, turn)
         context.answered(said, turn.text, turn.did, turn.backend)
+    if session is not None and not beside and turn.backend == "claude" and turn.text:
+        rolling.mark(session.seen, message_id, said)
+    rolling.fold_soon()
     if remembered is not None and not beside and turn.text:
         learn.facts_seen(remembered, turn.session_id)
     learn.after_turn(conv, said, turn, machine, started=started)
