@@ -15,7 +15,7 @@ import httpx
 
 from . import captions, chime, eyes, hubclient, interrupt, mouth, playback
 from . import state as vstate
-from hub import saying
+from hub import personas, saying
 
 log = logging.getLogger("diablo.tts")
 
@@ -129,6 +129,9 @@ class Speaker:
         # Breath between sentences of one reply; the turn gap is for separate replies.
         self.pause = 0.25
         self._killed = threading.Event()
+        # Who is speaking, Diablo or Milim: every line is fetched in that persona's voice, the
+        # one the hub's settings name for them (hub/personas.py).
+        self.persona = personas.DIABLO
 
     def stop_now(self):
         """Kills whatever is playing this instant. Nothing happens when he is silent."""
@@ -445,7 +448,7 @@ class Speaker:
         eyes only when they are already in, so the first line of a reply never waits on them."""
         spoken = interrupt.scrub(text)
         looks = eyes.tag_soon(spoken)  # beside the speech fetch, so the reply does not wait for it
-        wav = self._fetch(text, cfg)
+        wav = self._fetch(text, personas.voiced(cfg or {}, self.persona))
         if not wav:
             return None
         wait = 0.0 if self._killed.is_set() else eyes_wait

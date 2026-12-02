@@ -320,10 +320,11 @@ class TestApi(unittest.TestCase):
         self.live = ears_api.Live()
         self.started = []
 
-        def start(fresh, retrain, quiet=False):
+        def start(fresh, retrain, quiet=False, word="diablo"):
             session = mock.Mock(active=True, holds_mic=True)
             session.snapshot.return_value = {"stage": "intro"}
-            self.started.append((fresh, retrain) if not quiet else (fresh, retrain, "quiet"))
+            started = (fresh, retrain) if not quiet else (fresh, retrain, "quiet")
+            self.started.append(started if word == "diablo" else started + (word,))
             return session
 
         self.on = [True]

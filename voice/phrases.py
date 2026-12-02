@@ -17,6 +17,8 @@ from pathlib import Path
 
 import httpx
 
+from hub import personas
+
 ROOT = Path.home() / ".local/share/diablo/phrases"
 
 ACKS = [
@@ -220,7 +222,7 @@ def after_beat(line):
 
 
 def watch(live_settings_fn, speaker, log, sleep=time.sleep, stop=None):
-    """Keep the bank complete for whatever voice the hub currently names.
+    """Keep the bank complete for the voices the hub currently names, Diablo's and Milim's.
 
     Meant for a daemon thread. Re-reads live settings every minute so a voice
     change regenerates the set without a restart. `stop` is an optional Event
@@ -228,7 +230,9 @@ def watch(live_settings_fn, speaker, log, sleep=time.sleep, stop=None):
     """
     while True:
         try:
-            ensure(live_settings_fn(), speaker, log)
+            live = live_settings_fn()
+            for persona in personas.PERSONAS:
+                ensure(personas.voiced(live, persona), speaker, log)
         except Exception:
             log.exception("phrase bank refresh failed")
         if stop is not None and stop.is_set():

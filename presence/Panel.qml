@@ -103,6 +103,9 @@ Rectangle {
     readonly property var session: panel.ears?.session ?? null
     readonly property var model: panel.ears?.model ?? null
     readonly property int liveWakes: (panel.ears?.live_wakes?.pos ?? 0) + (panel.ears?.live_wakes?.neg ?? 0)
+    // Milim, the second name he wakes on: her own model and takes, trained the same way.
+    readonly property var milim: panel.ears?.words?.milim ?? null
+    readonly property var milimModel: panel.milim?.model ?? null
 
     function request(method: string, path: string, body: var, done: var) {
         const xhr = new XMLHttpRequest();
@@ -611,7 +614,9 @@ Rectangle {
 
             SwitchRow {
                 label: "Listening for his name"
-                detail: !panel.ears ? "" : panel.ears.listening ? `Awake to "Diablo". He is ${panel.ears.state}.` : "Not listening. Nothing reaches him by voice."
+                detail: !panel.ears ? "" : !panel.ears.listening ? "Not listening. Nothing reaches him by voice."
+                    : panel.milim?.trained ? `Awake to "Diablo" and "Milim". He is ${panel.ears.state}.`
+                    : `Awake to "Diablo". He is ${panel.ears.state}.`
                 on: panel.ears?.listening ?? false
                 enabled: panel.ears !== null
                 onToggled: on => panel.act("/v1/ears/listen", { on: on }, false)
@@ -810,6 +815,45 @@ Rectangle {
                     text: "Stop the setup"
                     visible: !!panel.session?.active
                     onClicked: panel.act("/v1/ears/train/stop", {}, true)
+                }
+            }
+
+            SectionTitle {
+                id: milimTitle
+
+                text: "Milim's name"
+            }
+
+            Text {
+                width: parent.width
+                visible: !panel.session?.active && !!panel.milim?.trained
+                text: !panel.milim?.trained ? ""
+                    : `She learned your voice from ${panel.milimModel?.recordings ?? 0} recordings on ${(panel.milimModel?.trained_at ?? "").slice(0, 10)}. `
+                      + `She catches ${Math.round((panel.milimModel?.held_out_recall_clean ?? 0) * 100)}% of your calls in a quiet room and `
+                      + `${Math.round((panel.milimModel?.held_out_recall_noisy ?? 0) * 100)}% over noise, and woke ${panel.milimModel?.validation_fires ?? 0} times in `
+                      + `${Math.round(panel.milimModel?.validation_hours ?? 0)} hours of other sound.`
+                color: panel.style.text
+                font.family: panel.style.family
+                font.pixelSize: panel.style.body + 1
+                wrapMode: Text.WordWrap
+                lineHeight: 1.2
+            }
+
+            Row {
+                spacing: 8
+                visible: !panel.session?.active
+
+                PillButton {
+                    text: panel.milim?.trained ? "Teach her again" : "Teach her your voice"
+                    accent: true
+                    enabled: panel.ears !== null
+                    onClicked: panel.act("/v1/ears/train", { word: "milim" }, true)
+                }
+
+                PillButton {
+                    text: "Start over"
+                    visible: !!panel.milim?.trained
+                    onClicked: panel.act("/v1/ears/train", { fresh: true, word: "milim" }, true)
                 }
             }
         }

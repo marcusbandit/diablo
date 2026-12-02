@@ -188,6 +188,7 @@ class NameWhilePlaying:
     """Says his name once the speaker has started the given line."""
 
     threshold = 0.8
+    word = "diablo"
 
     def __init__(self, speaker, line):
         self.speaker, self.line, self.last = speaker, line, 0.0
@@ -511,7 +512,7 @@ class TestBeatFor(unittest.TestCase):
         with mock.patch.object(ears.phrases, "pick", return_value=("At once.", b"wav")) as pick:
             self.assertEqual(ears.beat_for(speaker, {}, tl)(), "At once.")
             self.assertTrue(speaker.done.wait(2))
-        pick.assert_called_with({}, "beat")
+        pick.assert_called_with({"tts_voice_id": ""}, "beat")
         self.assertEqual(speaker.played, [b"wav"])
         self.assertIn("beat_audio", tl.points)
 

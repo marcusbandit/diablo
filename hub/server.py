@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, hearing, jev, llm, hue, lockguard, modules, newthread, questions, releases, route, sections, selfrestart, sentences, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
+from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, hearing, jev, llm, hue, lockguard, modules, newthread, personas, questions, releases, route, sections, selfrestart, sentences, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
 from . import settings as app_settings
 from .config import get_config
 
@@ -84,6 +84,9 @@ class ChatIn(BaseModel):
     stream: bool = False
     # The box whose ears heard a spoken turn; banditbox when left out.
     host: str = ""
+    # Who he addressed: "milim" or "diablo", the wake word the ears heard. Left out, the hub
+    # picks by a name that opens the words, then by the kind of request (hub/personas.py).
+    persona: Optional[str] = None
 
 
 CONTEXT_LINES, CONTEXT_CHARS = 12, 400
@@ -374,12 +377,15 @@ SPEECH_MAX_CHARS = 4000
 class SpeechIn(BaseModel):
     text: str
     language: str = "en"
+    # Whose voice: "diablo" or "milim", the persona on the reply. Left out, whoever answered last.
+    persona: Optional[str] = None
 
 
 @app.post("/v1/speech")
 async def speech(body: SpeechIn, _: dict = Depends(require_token)):
-    """His reply in his own voice, the one the desk speaks with (tts_provider, tts_voice_id), as a wav.
-    The phone plays this instead of whatever voice Android would pick."""
+    """The reply in the voice of the persona that gave it, the one the desk speaks with
+    (tts_provider, and tts_voice_id or milim.voice_id), as a wav. The phone plays this instead of
+    whatever voice Android would pick."""
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
@@ -388,7 +394,7 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     if app_settings.get("tts_provider") not in ("cartesia", "openai"):
         raise HTTPException(status_code=503, detail="no voice set up")
     try:
-        audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone")
+        audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona)
     except Exception:
         logger.exception("speech failed")
         raise HTTPException(status_code=502, detail="the voice failed")
@@ -614,6 +620,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 "section": section["id"],
                 "user_id": earlier["id"] if earlier else (answered["meta"] or {}).get("question"),
                 "objects": (answered["meta"] or {}).get("objects") or [],
+                "persona": (answered["meta"] or {}).get("persona") or personas.DIABLO,
             }
         if question is not None and (section["id"], str(body.client_id)) in AGAIN_RUNNING:
             raise HTTPException(status_code=409, detail="still answering this message")
@@ -662,6 +669,9 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         notes = list(notes or []) + [edit_note(edited["text"])]
     if again is not None:
         notes = list(notes or []) + [again_note(again["text"])]
+    persona = personas.spoke(personas.route(text, body.persona))
+    if persona != personas.DIABLO:
+        notes = [personas.note(persona)] + list(notes or [])
     seen, images = client_context(body)
     if seen:
         notes = list(notes or []) + seen
@@ -717,7 +727,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             # Every sentence streamed was said already; the voice says only the ones left.
             rest = sentences.unsaid(rest, turn.said)
     meta = {"section": section["id"], "client_id": body.client_id, "objects": turn.objects, "backend": turn.backend,
-            "did": turn.did}
+            "did": turn.did, "persona": persona}
     if turn.act:
         meta["act"] = turn.act
     if turn.steps:
@@ -740,6 +750,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         "user_id": user_id,
         "objects": turn.objects,
         "threads": thread_refs(turn.threads),
+        "persona": persona,
     }
     if turn.act:
         out["act"] = turn.act

@@ -98,15 +98,16 @@ class TestAutolearn(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.started = []
 
-        def start(fresh, retrain, quiet=False):
-            self.started.append((fresh, retrain, quiet))
+        def start(fresh, retrain, quiet=False, word="diablo"):
+            self.started.append((fresh, retrain, quiet) if word == "diablo" else (fresh, retrain, quiet, word))
             return mock.Mock(active=True, holds_mic=False)
 
         self.controller = ears_api.Controller(ears_api.Live(), start, lambda: True, lambda v: None,
                                               lambda: 0.0, lambda: 0.0)
         self.now = time.time()
         trained = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self.now - 3600))
-        for name, value in (("trained", lambda: True), ("meta", lambda: {"trained_at": trained})):
+        for name, value in (("trained", lambda word=None: wake.word_of(word).name == "diablo"),
+                            ("meta", lambda word=None: {"trained_at": trained})):
             patch = mock.patch.object(wake, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -136,7 +137,7 @@ class TestAutolearn(unittest.TestCase):
         self.assertEqual(len(self.started), 1)
 
     def test_wakes_kept_during_a_learning_count_for_the_next(self):
-        with mock.patch.object(wake, "meta", lambda: {"trained_at": "2030-01-01T00:00:00", "samples_at": self.now - 120}):
+        with mock.patch.object(wake, "meta", lambda word=None: {"trained_at": "2030-01-01T00:00:00", "samples_at": self.now - 120}):
             self.wakes(ears_api.AUTO_LEARN_AFTER)
             self.assertTrue(self.controller.autolearn(now=self.now))
 

@@ -16,6 +16,9 @@ from everyday use are saved (see Controller.autolearn in voice/ears_api.py).
 The learning itself runs as a separate process in a capped systemd scope
 (`python -m voice.ears learn`), so the service stays small; it reports progress as JSON
 lines on stdout.
+
+Each name trains on its own: a Session for word "milim" records and learns Milim, and speaks
+in her voice, while Diablo's model keeps answering.
 """
 
 import json
@@ -67,9 +70,10 @@ class Stopped(Exception):
     pass
 
 
-def saved():
+def saved(word=None):
+    samples = wake.word_of(word).samples
     kinds = ("pos", "speech", "room", *wake.LIVE_KINDS.values())
-    return {kind: len(list((wake.SAMPLES / kind).glob("*.wav"))) for kind in kinds}
+    return {kind: len(list((samples / kind).glob("*.wav"))) for kind in kinds}
 
 
 class _Loudness:
@@ -92,18 +96,21 @@ class Session:
     """One setup run. The service hands it the mic while holds_mic is true, and only then."""
 
     def __init__(self, cfg, mic, settings, live=None, tap=None, fresh=False, retrain=False,
-                 speaker=None, learn=None, quiet=False):
+                 speaker=None, learn=None, quiet=False, word=None):
         from .ears import _Quiet
 
         self.cfg, self.mic, self.settings, self.live, self.tap = cfg, mic, settings, live, tap
         self.fresh, self.retrain, self.quiet = fresh, retrain, quiet
+        self.word = wake.word_of(word)
         if speaker is None:
             from .tts import Speaker
 
             speaker = Speaker(cfg, _Quiet())
             speaker._gap = lambda: 0.3
+            # Milim asks for her own name in her own voice.
+            speaker.persona = self.word.name
         self.speaker = speaker
-        self.learn = learn or learn_in_scope
+        self.learn = learn or (lambda cancel: learn_in_scope(cancel, self.word.name))
         self.cancel = threading.Event()
         self.done = threading.Event()
         self.lock = threading.Lock()
@@ -114,6 +121,7 @@ class Session:
             "holds_mic": not retrain, "names": 0, "heard_s": 0.0, "last": None,
             "takes": [], "progress": 0.0, "log": [], "metrics": None, "error": "",
             "paused": [], "retrain": retrain, "quiet": quiet, "started": time.time(),
+            "word": self.word.name,
         }
 
     # ------------------------------------------------------------ state
@@ -188,7 +196,7 @@ class Session:
 
     def record_names(self):
         """His name, over and over, in one recording; saves each one found. Returns how many."""
-        names = list((wake.SAMPLES / "pos").glob("*.wav"))
+        names = list((self.word.samples / "pos").glob("*.wav"))
         # Numbered after the highest one, so a deleted take never gets a good one overwritten.
         n = max((int(p.stem) for p in names if p.stem.isdigit()), default=-1) + 1
         self._set(names=0, heard_s=0.0, takes=[])
@@ -240,12 +248,12 @@ class Session:
         self.bled = len(spans) - len(clean)
         takes = []
         for word, (a, b) in zip(wake.cut_names(audio, clean, around=wake.sounds(db)), clean):
-            wake.write_wav(wake.SAMPLES / "pos" / f"{n:03d}.wav", word)
+            wake.write_wav(self.word.samples / "pos" / f"{n:03d}.wav", word)
             takes.append({"ok": True, "seconds": round((b - a) * wake.HOP / wake.RATE, 2), "file": f"{n:03d}.wav"})
             n += 1
         room = wake.between_names(audio, db)
         if len(room) >= int(wake.CLIP_S * wake.RATE):
-            wake.write_wav(wake.SAMPLES / "room" / f"{time.strftime('%Y%m%d-%H%M%S')}-names.wav", room)
+            wake.write_wav(self.word.samples / "room" / f"{time.strftime('%Y%m%d-%H%M%S')}-names.wav", room)
         self._set(takes=takes, names=len(takes), last=takes[-1] if takes else None)
         return len(takes)
 
@@ -295,10 +303,10 @@ class Session:
             if not self.retrain:
                 if self.fresh:
                     # Set aside, never deleted: a start over that gets stopped loses nothing.
-                    old = wake.SAMPLES / "pos"
+                    old = self.word.samples / "pos"
                     if old.exists() and any(old.iterdir()):
-                        old.rename(wake.SAMPLES / f"pos.before-{time.strftime('%Y%m%d-%H%M%S')}")
-                have = saved()["pos"]
+                        old.rename(self.word.samples / f"pos.before-{time.strftime('%Y%m%d-%H%M%S')}")
+                have = saved(self.word)["pos"]
                 with speakers.Hush() as hush:
                     self._set(paused=list(hush.paused), stage="intro")
                     if hush.paused:
@@ -325,11 +333,11 @@ class Session:
             self._set(active=False, recording=False, holds_mic=False)
 
 
-def learn_in_scope(cancel):
-    """Runs `python -m voice.ears learn` in a capped scope and yields its JSON events."""
+def learn_in_scope(cancel, word="diablo"):
+    """Runs `python -m voice.ears learn --word <name>` in a capped scope and yields its JSON events."""
     command = [
         "systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8000M", "-p", "MemorySwapMax=0",
-        sys.executable, "-m", "voice.ears", "learn",
+        sys.executable, "-m", "voice.ears", "learn", "--word", wake.word_of(word).name,
     ]
     proc = subprocess.Popen(command, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     def stopper():
@@ -351,16 +359,17 @@ def learn_in_scope(cancel):
         yield {"error": f"The learning stopped with exit code {proc.returncode}."}
 
 
-def learn_main():
-    """`python -m voice.ears learn`: train from the saved takes, one JSON event per line."""
+def learn_main(word=None):
+    """`python -m voice.ears learn [--word milim]`: train from the saved takes, one JSON event per line."""
     from .config import load_config
 
     def emit(event):
         print(json.dumps(event), flush=True)
 
     try:
-        wake.synth_confusables(load_config()["piper_dir"], progress=lambda s: emit({"log": s}))
-        metrics = wake.train(progress=lambda s: emit({"log": s}))
+        word = wake.word_of(word)
+        wake.synth_confusables(load_config()["piper_dir"], progress=lambda s: emit({"log": s}), word=word)
+        metrics = wake.train(progress=lambda s: emit({"log": s}), word=word)
         emit({"metrics": metrics})
         return 0
     except Exception as error:
