@@ -811,9 +811,8 @@ Rectangle {
 
             Text {
                 width: parent.width
-                visible: !panel.session?.active
-                text: !panel.ears ? ""
-                    : !panel.milim?.trained ? "She does not know your voice yet. Say her name a few dozen times to teach her."
+                visible: !panel.session?.active && !!panel.milim?.trained
+                text: !panel.milim?.trained ? ""
                     : `She learned your voice from ${panel.milimModel?.recordings ?? 0} recordings on ${(panel.milimModel?.trained_at ?? "").slice(0, 10)}. `
                       + `She catches ${Math.round((panel.milimModel?.held_out_recall_clean ?? 0) * 100)}% of your calls in a quiet room and `
                       + `${Math.round((panel.milimModel?.held_out_recall_noisy ?? 0) * 100)}% over noise, and woke ${panel.milimModel?.validation_fires ?? 0} times in `

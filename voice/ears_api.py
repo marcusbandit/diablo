@@ -158,20 +158,21 @@ class Controller:
         from . import ears_train
 
         live = self.live.snapshot()
-        info = wake.meta() if wake.trained() else None
         words = {}
         for name in wake.WORDS:
             own = wake.meta(name) if wake.trained(name) else None
             words[name] = {"trained": own is not None, "model": own, "samples": ears_train.saved(name),
                            "live_wakes": wake.live_counts(_model_since(own or {}), name)}
+        diablo = words["diablo"]
+        info = diablo["model"]
         return {
             "state": live["state"],
             "holding": live["holding"],
             "listening": self.listening(),
-            "trained": info is not None,
+            "trained": diablo["trained"],
             "model": info,
-            "samples": ears_train.saved(),
-            "live_wakes": wake.live_counts(_model_since(info or {})),
+            "samples": diablo["samples"],
+            "live_wakes": diablo["live_wakes"],
             # The meters come from GET /v1/ears/live; reading the mic here would reset its peak.
             "live": {
                 "speakers": self.speaker_level(),

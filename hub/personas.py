@@ -34,7 +34,7 @@ CALLS = r"(?:(?:hey|hi|hello|ok|okay|hej|yo|oi)\W+)?"
 EVERYDAY = re.compile(
     r"\b(?:remind(?:er|ers)?|påmind\w*|husk(?:e)? mig|timer|alarm|wake me|"
     r"meals?|dinner|lunch|breakfast|supper|snack|eat|eating|hungry|food|recipe|cook\w*|bake|groceries|grocery|"
-    r"shopping list|fridge|kitchen|aftensmad|frokost|morgenmad|mad|sulten|indkøb\w*|opskrift|"
+    r"shopping list|fridge|kitchen|aftensmad|frokost|morgenmad|sulten|indkøb\w*|opskrift|"
     r"lights?|lamps?|bright(?:er|ness)?|dim(?:mer)?|lys(?:et)?|lamper?n?e?|"
     r"weather|rain|umbrella|vejr(?:et)?|"
     r"laundry|dishes|tidy|clean(?:ing)?|vacuum|errand\w*|parcel|package|"

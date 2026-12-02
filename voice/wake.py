@@ -830,7 +830,10 @@ def train(progress=print, steps=6000, seed=0, word=None):
     from . import dictation
 
     talk_index = dictation.double_check(dictation.import_new(progress), progress)
-    talk_train, talk_held, held_names = dictation.wake_streams(talk_index, names=True)
+    from hub import personas
+
+    talk_train, talk_held, held_names = dictation.wake_streams(
+        talk_index, names=True, said=None if word.name == "diablo" else personas.SAID[word.name])
     talk_windows = (np.concatenate([stream_windows(s)[::TALK_STRIDE] for s in talk_train if len(s) >= FRAMES])
                     if talk_train else np.zeros((0, FRAMES, 96), dtype=np.float32))
     progress(f"{len(talk_train)} dictations to learn from, {len(talk_held)} kept back to check on")

@@ -79,7 +79,8 @@ minutes, else Diablo. Her turns carry `[speaking as Milim]` (his carry nothing n
 charter's Milim section says how she speaks. The reply (`persona` on the chat answer and in the
 assistant message's `meta.persona`, on Telegram too) names who spoke, so an app can show the right
 name. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
-the desk's ears, `POST /v1/speech`, Telegram voice notes and `send_voice`.
+the desk's ears, `POST /v1/speech`, Telegram voice notes and `send_voice`. Two voices need
+Cartesia: with `tts_provider` openai both speak with the same voice.
 
 ## One memory, many sections
 

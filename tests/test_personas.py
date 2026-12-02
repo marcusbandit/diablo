@@ -187,6 +187,58 @@ class TestEars(unittest.TestCase):
         ears.address("diablo")
 
 
+class TestVoiceAfterBackground(unittest.TestCase):
+    def tearDown(self):
+        ears.address("diablo")
+        ears.SPEAKER["speaker"] = None
+
+    def test_a_background_answer_leaves_the_voice_with_whoever_he_talks_to(self):
+        from voice import timeline
+
+        speaker = mock.Mock(persona="diablo")
+        ears.SPEAKER["speaker"] = speaker
+        ears.address("milim")
+        old = timeline.Timeline("wake")
+        old.note(persona="diablo")
+        heard = []
+
+        def say(mic, spk, words, cfg, detector, tap, tl=None, first=False):
+            heard.append(spk.persona)
+            return False
+
+        group = mock.Mock()
+        group.take_early.return_value = []
+        group.take.return_value = ([{"tl": old, "early": [], "words": "Done.", "said": "x"}], None)
+        group.jobs = []
+        with mock.patch.object(ears, "PENDING", group), mock.patch.object(ears, "say_answer", side_effect=say), \
+                mock.patch.object(ears, "thinking_changed"), mock.patch.object(ears.burst, "quiet_s", return_value=1):
+            ears.say_ready(None, speaker, {}, None, None)
+        self.assertEqual(heard, ["diablo"])
+        self.assertEqual(speaker.persona, "milim")
+
+    def test_a_name_opening_the_words_moves_the_turn(self):
+        from voice import timeline
+
+        tl = timeline.Timeline("follow-up")
+        tl.note(persona="diablo")
+        with mock.patch.object(ears, "ask", side_effect=ValueError("down")):
+            ears.answer_words({}, "Milim, what should I cook tonight", None, None, None, tl)
+        self.assertEqual(tl.info["persona"], "milim")
+        self.assertEqual(ears.ADDRESSED["persona"], "milim")
+
+    def test_his_dictations_that_say_her_name_never_train_her(self):
+        from voice import dictation
+
+        index = {"clips": {"a.wav": {"text": "tell Melim to remind me"}, "b.wav": {"text": "plain words"}}}
+        with mock.patch.object(dictation, "usable", return_value=True), \
+                mock.patch.object(dictation, "held", return_value=False), \
+                mock.patch.object(Path, "exists", return_value=True), \
+                mock.patch.object(dictation.np, "load", return_value=np.zeros((20, 96), dtype=np.float16)):
+            mine, _ = dictation.wake_streams(index, said=personas.SAID["milim"])
+            his, _ = dictation.wake_streams(index)
+        self.assertEqual((len(mine), len(his)), (1, 2))
+
+
 class TestWords(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

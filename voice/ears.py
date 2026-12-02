@@ -114,14 +114,14 @@ MISFIRE_SOURCE = (r"(?:the |that |a |my |some )?(?:video|tv|telly|youtube|stream
 MISFIRE_FILLER = r"(?:no|nah|nope|oh|sorry|um|uh|ah|hey|" + NAME_WORDS + r"|ok(?:ay)?)"
 MISFIRE_CLAUSE = (
     r"(?:(?:i|we) (?:didn'?t|did not|never) (?:say|said|call|called|mean|meant) "
-    r"(?:it|that|anything|your name|you|diablo|him|nothing|a word)"
+    r"(?:it|that|anything|your name|you|" + NAME_WORDS + r"|him|her|nothing|a word)"
     r"|(?:i|we) (?:wasn'?t|was not|weren'?t|were not) (?:talking|speaking|calling) (?:to )?you"
     r"|(?:that|it|this)(?: was ?n'?t| was not| is ?n'?t| is not|'s not) (?:me|for you)"
     r"|(?:that|it|this)(?: was| is|'s) " + MISFIRE_SOURCE +
-    r"|" + MISFIRE_SOURCE + r" (?:said|says|did|called|woke)(?: it| that| you| your name| diablo| so)?"
+    r"|" + MISFIRE_SOURCE + r" (?:said|says|did|called|woke)(?: it| that| you| your name| " + NAME_WORDS + r"| so)?"
     r"|(?:was ?n'?t|was not|not) (?:me|you|talking to you|for you)"
     r"|false (?:alarm|wake|start|positive|trigger)"
-    r"|(?:nobody|no one|no-one) (?:called|said|asked)(?: you| for you| your name| anything| diablo)?"
+    r"|(?:nobody|no one|no-one) (?:called|said|asked)(?: you| for you| your name| anything| " + NAME_WORDS + r")?"
     r"|misfire|wrong (?:wake|call)|you misheard|you heard wrong)"
 )
 # The whole line is made of these and nothing else: "false alarm, turn on the lights" is a request.
@@ -842,6 +842,14 @@ def answer_or_background(work, tl, said):
 
 
 def say_ready(mic, speaker, cfg, detector, tap):
+    """_say_ready, with the voice given back afterwards to whoever he is talking to now."""
+    try:
+        return _say_ready(mic, speaker, cfg, detector, tap)
+    finally:
+        address(ADDRESSED["persona"])
+
+
+def _say_ready(mic, speaker, cfg, detector, tap):
     """Speaks what is ready: a lone job's sentences while it works, as one reply for as long as
     they keep coming, a lone job's answer once it is in, or a burst's one merged reply. True when
     he cut it off with the name, so a turn follows. A cut reply is never said again, the lines
@@ -1341,6 +1349,10 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     a first line that only acknowledges is then not said again. on_work() runs each time a tool
     starts, which ends the reply being spoken once its lines are said."""
     tl = tl or timeline.Timeline()
+    named = personas.named(text)
+    if named:
+        # "Milim, ..." after a Diablo turn: her turn, so an answer spoken later is in her voice.
+        tl.note(persona=address(named))
     tl.mark("hub_sent")
     first, heard = [], []
     capped, beat = [], []
@@ -1743,7 +1755,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     for it. tl, a Timeline, collects where the time went."""
     tl = tl or timeline.Timeline("follow-up")
     tl.mark("name")
-    tl.note(persona=ADDRESSED["persona"])
+    # A background answer spoken since may have left the speaker in the other voice.
+    tl.note(persona=address(ADDRESSED["persona"]))
     set_state("listening", holding=False)
     if window:
         tl.note(follow_up=True)
@@ -1841,15 +1854,13 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     if in_loop and commands.loop_intent(text, active=True) == "stop":
         tl.note(outcome="speech control off")
         return STOP
-    if in_loop and bare_name(text):
-        tl.note(outcome="name again")
-        return True
     if bare_name(text):
-        # The name alone only opens his ears: the next line is the request, and nothing runs now.
+        # The name alone only opens the ears: the next line is the request, for whoever was named,
+        # and nothing runs now.
         named = personas.said(text)
         if named:
             tl.note(persona=address(named[-1]))
-        tl.note(outcome="name alone, listening")
+        tl.note(outcome="name again" if in_loop else "name alone, listening")
         return True
     if commands.loop_intent(text) == "start":
         tl.note(outcome="speech control on")

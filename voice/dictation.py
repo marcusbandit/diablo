@@ -326,14 +326,18 @@ def summary(index=None):
     return out
 
 
-def wake_streams(index=None, names=False):
+def wake_streams(index=None, names=False, said=None):
     """(train, held) lists of (T, 96) feature streams from the usable clips.
 
-    With names, also the clip name of each held stream, in the same order."""
+    With names, also the clip name of each held stream, in the same order. said is a pattern
+    for another name than Diablo's, Milim's: a clip whose text says it is left out, so her
+    model never learns her own name as "not the name"."""
     index = index or load_index()
     train, check, check_names = [], [], []
     for name, entry in sorted(index["clips"].items()):
         path = STORE / Path(name).with_suffix(".wake.npy").name
+        if said is not None and said.search(f"{entry.get('text', '')} {entry.get('heard', '')}"):
+            continue
         if usable(entry) and path.exists():
             stream = np.load(path).astype(np.float32)
             if held(name):
