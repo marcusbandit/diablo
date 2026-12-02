@@ -1,4 +1,6 @@
+import base64
 import io
+import json
 import logging
 import queue
 import random
@@ -11,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from . import chime, eyes, hubclient, interrupt, mouth, playback
+from . import captions, chime, eyes, hubclient, interrupt, mouth, playback
 from . import state as vstate
 from hub import saying
 
@@ -51,6 +53,49 @@ GAP_SECONDS = (1.5, 2.5)
 # Jev tags the eyes while the speech is fetched and is usually back first (about 0.3 s against
 # 0.5 s). Once the audio is in, he waits at most this much longer, then speaks with neutral eyes.
 EYES_WAIT = 0.3
+
+
+class TimedWav(bytes):
+    """WAV bytes with the speech service's word timestamps riding along: `words` is
+    [(word, start, end)] in seconds from the clip start, or None."""
+
+    words = None
+
+
+def _wav(pcm, rate):
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(pcm)
+    return buf.getvalue()
+
+
+def cartesia_events(lines):
+    """PCM and word timestamps out of Cartesia's /tts/sse stream: (pcm bytes, [(word, start,
+    end)]). Raises ValueError on an error event or a stream that never said it was done."""
+    pcm, words, done = bytearray(), [], False
+    for line in lines:
+        if not line or not line.startswith("data:"):
+            continue
+        event = json.loads(line[5:])
+        kind = event.get("type")
+        if kind == "chunk" and event.get("data"):
+            pcm += base64.b64decode(event["data"])
+        elif kind == "timestamps":
+            stamps = event.get("word_timestamps") or {}
+            words += list(zip(stamps.get("words") or [], stamps.get("start") or [], stamps.get("end") or []))
+        elif kind == "done":
+            done = True
+        elif kind == "error":
+            raise ValueError(str(event.get("error") or event.get("title") or "speech failed"))
+    if not done or not pcm:
+        raise ValueError("the speech stream ended early")
+    return bytes(pcm), [(str(w), float(a), float(b)) for w, a, b in words]
+
+
+CARTESIA_RATE = 24000
 
 
 def _spawn_player(path):
@@ -95,31 +140,7 @@ class Speaker:
     def _cloud_wav(self, text, cfg):
         provider = cfg.get("tts_provider") or "none"
         if provider == "cartesia":
-            response = httpx.post(
-                "https://api.cartesia.ai/tts/bytes",
-                headers={
-                    "X-API-Key": cfg.get("tts_api_key", ""),
-                    "Cartesia-Version": "2026-08-14",
-                },
-                json={
-                    "model_id": cfg.get("tts_model") or "sonic-latest",
-                    "transcript": saying.for_speech(text),
-                    "voice": cfg.get("tts_voice_id") or "",
-                    "speed": float(cfg.get("speech_rate") or 1.0)
-                    if str(cfg.get("utterance_language") or "en").startswith("en")
-                    else 1.0,
-                    "output_format": {
-                        "container": "wav",
-                        "encoding": "pcm_s16le",
-                        "sample_rate": 24000,
-                    },
-                },
-                timeout=60,
-            )
-            hubclient.report_usage(cfg, "cartesia", cfg.get("tts_model") or "sonic-latest", "characters", len(text),
-                                   "desk", ok=response.is_success)
-            response.raise_for_status()
-            return response.content
+            return self._cartesia(text, cfg)
         if provider == "openai":
             response = httpx.post(
                 "https://api.openai.com/v1/audio/speech",
@@ -130,6 +151,34 @@ class Speaker:
             response.raise_for_status()
             return response.content
         return None
+
+    def _cartesia(self, text, cfg):
+        """One line from Cartesia's streaming endpoint, with the timestamp of every word. The
+        stream is read whole: the reply plays a line once it is in, as it always has."""
+        model = cfg.get("tts_model") or "sonic-latest"
+        body = {
+            "model_id": model,
+            "transcript": saying.for_speech(text),
+            "voice": cfg.get("tts_voice_id") or "",
+            "speed": float(cfg.get("speech_rate") or 1.0)
+            if str(cfg.get("utterance_language") or "en").startswith("en")
+            else 1.0,
+            "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": CARTESIA_RATE},
+            "add_timestamps": True,
+        }
+        headers = {"X-API-Key": cfg.get("tts_api_key", ""), "Cartesia-Version": "2026-08-14"}
+        ok = False
+        try:
+            with httpx.stream("POST", "https://api.cartesia.ai/tts/sse", headers=headers, json=body,
+                              timeout=60) as response:
+                response.raise_for_status()
+                pcm, words = cartesia_events(response.iter_lines())
+            ok = True
+        finally:
+            hubclient.report_usage(cfg, "cartesia", model, "characters", len(text), "desk", ok=ok)
+        wav = TimedWav(_wav(pcm, CARTESIA_RATE))
+        wav.words = words
+        return wav
 
     def _piper_wav(self, text, cfg):
         piper_dir = Path(cfg["piper_dir"])
@@ -188,6 +237,14 @@ class Speaker:
                 return True
             self._sleep(min(remaining, 0.005))
 
+    @staticmethod
+    def _caption(track, at):
+        if isinstance(track, dict) and track.get("caption"):
+            try:
+                captions.heard(track["caption"], at)
+            except Exception:
+                log.exception("the reply card could not follow this line")
+
     def _play(self, wav_bytes, interruptible, duration, track=None, on_heard=None):
         if self._output is not None:
             try:
@@ -217,6 +274,7 @@ class Speaker:
         if clip.heard_at is None:
             return "interrupted", 0.0, duration
         mouth.playing(track, clip.seconds, at=clip.heard_wall)
+        self._caption(track, clip.heard_wall)
         state = "done"
         if on_heard is not None and self._until(clip.heard_at, interruptible):
             try:
@@ -247,6 +305,7 @@ class Speaker:
             proc = self._spawn(path)
             started = self._clock()
             mouth.playing(track, duration, self._latency())
+            self._caption(track, time.time() + self._latency())
             if on_heard is not None:
                 on_heard()
             # Hold for the clip's full measured length even if the player exits
@@ -310,11 +369,14 @@ class Speaker:
             self._wait_for_turn()
             self._killed.clear()
             began = False
+            first_line = None
             try:
                 for item in wavs:
                     wav, track = item if isinstance(item, tuple) else (item, None)
                     if not wav:
                         continue
+                    if first_line is None and isinstance(track, dict) and track.get("caption"):
+                        first_line = track["caption"].get("text")
                     if self._killed.is_set() or vstate.is_muted():
                         break
                     if began:
@@ -334,6 +396,13 @@ class Speaker:
                     if state == "interrupted":
                         break
             finally:
+                try:
+                    if captions.bound():
+                        captions.finish()
+                    elif first_line is not None or not began:
+                        captions.unheard(first_line)
+                except Exception:
+                    log.exception("closing the reply card's captions failed")
                 if began and on_done is not None:
                     try:
                         on_done()
@@ -358,11 +427,13 @@ class Speaker:
     def say(self, text, cfg, interruptible=True, on_heard=None, on_done=None):
         from . import state as vstate
         if vstate.is_deaf():
+            captions.unheard(interrupt.scrub(text))
             return ("unspoken", 0.0, 0.0)
         self.cfg = cfg
         self.prime()
         fetched = self.fetch_face(text, cfg)
         if fetched is None:
+            captions.unheard(interrupt.scrub(text))
             return ("unspoken", 0.0, 0.0)
         return self._speak([fetched], interruptible, cfg, on_heard=on_heard, on_done=on_done)
 
@@ -378,7 +449,10 @@ class Speaker:
         if not wav:
             return None
         wait = 0.0 if self._killed.is_set() else eyes_wait
-        return wav, mouth.face_for(spoken, wav, looks(wait), load=False)
+        face = dict(mouth.face_for(spoken, wav, looks(wait), load=False))
+        words, source = captions.timings(spoken, mouth.seconds(wav), face.get("starts"), getattr(wav, "words", None))
+        face["caption"] = {"text": spoken, "words": words, "source": source}
+        return wav, face
 
     def play_wav(self, wav, interruptible=False, on_heard=None):
         """Plays audio already in hand, such as a cached acknowledgement."""
@@ -401,6 +475,7 @@ class Speaker:
         if vstate.is_deaf():
             for _ in parts:
                 pass
+            captions.unheard()
             return ("unspoken", 0.0, 0.0)
         self.cfg = cfg
         self.prime()

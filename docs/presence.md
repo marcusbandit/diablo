@@ -99,7 +99,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | File | Written by | Holds |
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
-| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three |
+| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three; a spoken reply adds `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
 
 ## His face
@@ -210,6 +210,28 @@ model: the time (local), the weather at home (Open-Meteo, about 80 ms) and the n
 (`home_name`, `home_lat`, `home_lon`, `bus_stop_id`, `bus_stop_name`, `bus_line`, `bus_toward`);
 the hub settings `bus.stop_id`, `bus.line` and `bus.toward` override the stop. Without them
 those questions go to the hub. Every spoken reply is shown too.
+
+A reply he says aloud is read along with his voice. The ears put its card up `voiced`
+(`presence.show_reply`), and the card stays away until his first line is heard. Each line then
+comes in just before he starts saying it (`lead`, 0.3 s), the line he is saying is in focus at
+`Style.read` (23 px) with the lines before it dimmed above, and a green mark under the word he
+is saying moves word by word, gliding along a row and jumping to the next. Lines past what the
+card can hold scroll, following the newest line until the wheel takes over (`WheelStep.qml`).
+Enlarged, the central card reads along the same way at 30 px.
+
+The times are the playback's own. `voice/captions.py` takes every clip the moment its first
+sample is heard (`playback.Clip.heard_wall`, device latency included, or the pw-play start delay
+`mouth_latency_ms`), splits it into sentences and adds them to the card as `said`:
+`[{text, at, words: [[start, end], ...]}]`, `at` on the wall clock and the words in seconds from
+it. Sentences that are fetched and played one by one as a reply streams each arrive as their clip
+starts. The card plays them against the wall clock less the saved lipsync delay, the same clock
+as his mouth (`presence/captions.js`, `node --test tests/presence/captions.test.mjs`). The word
+times come from the clip itself when the mouth aligner measured it, else from Cartesia's own
+word timestamps (`/tts/sse` with `add_timestamps`, mapped onto the shown words past the
+pronunciation table), else from the clip's length spread over its words. A cut drops the lines he
+never started and stops the mark (`until`); a reply nothing could say (deaf, muted, no speech
+came back) shows its whole text at once, and so does a voiced card with no line after 6 s.
+`scripts/presence-shots.sh card-captions panel-captions` draws both mid-sentence.
 
 Cards and the central card read at desk distance on the 5120 by 1440 monitor: body text is
 `Style.body` (18 px), captions `Style.caption` (15 px), a card's big figure `Style.display`

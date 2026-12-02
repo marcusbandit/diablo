@@ -12,6 +12,10 @@ Rectangle {
     readonly property string page: info.page ?? ""
     readonly property alias pageSlot: pageSlot
     property string said: ""
+    // A reply he says aloud follows his voice line by line (Captions.qml) instead of showing
+    // its whole text at once; one that never got a line shows its text.
+    readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
+    property real lipsyncDelay: 0
     signal dismiss(string id)
 
     width: style.cardWidth
@@ -133,8 +137,18 @@ Rectangle {
             color: card.style.base
         }
 
+        Captions {
+            width: parent.width
+            height: implicitHeight
+            visible: card.voiced
+            style: card.style
+            lines: card.info.said ?? []
+            until: card.info.until ?? 0
+            delay: card.lipsyncDelay
+        }
+
         Repeater {
-            model: card.info.lines ?? []
+            model: card.voiced ? [] : (card.info.lines ?? [])
 
             Text {
                 required property string modelData

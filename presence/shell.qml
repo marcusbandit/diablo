@@ -273,7 +273,22 @@ ShellRoot {
         onTriggered: root.moment = ""
     }
 
-    readonly property var shown: root.cards.filter(c => c && !root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10))
+    readonly property var shown: root.cards.filter(c => c && !root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10)
+        && !root.waitingForVoice(c))
+    readonly property bool cardsLive: root.cards.some(c => c && !root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10))
+
+    // A reply about to be spoken comes up with its first line, as he starts saying it, not with
+    // the whole text before; if no line comes it shows its text after a few seconds anyway.
+    function waitingForVoice(c) {
+        return c.voiced === true && !(c.said ?? []).length && root.now < (c.at ?? 0) + 6;
+    }
+
+    // The live lines of a card shown big: the card on screen with the same id, as it grows.
+    function liveCard(card) {
+        if (!card?.id)
+            return card;
+        return root.cards.find(c => c && c.id === card.id) ?? card;
+    }
 
     // The cards on screen, kept by id: `shown` is a new array on every clock tick, and a
     // Repeater over it would rebuild every card each time, restarting a playing video.
@@ -494,9 +509,9 @@ ShellRoot {
     Timer {
         interval: 500
         repeat: true
-        running: root.shown.length > 0
+        running: root.cardsLive
         onTriggered: {
-            if (!cardArea.containsMouse)
+            if (!cardArea.containsMouse || root.shown.length === 0)
                 root.now = Date.now() / 1000;
         }
     }
@@ -975,7 +990,8 @@ ShellRoot {
             visible: root.panelOpen || panelGrow.xScale > 0.05
             opacity: root.panelOpen ? 1 : 0
             view: root.panelState.view ?? "settings"
-            card: root.panelState.card ?? null
+            card: root.liveCard(root.panelState.card ?? null)
+            lipsyncDelay: root.mouthDelayMs / 1000
             base: Place.panelRect({ w: follow.width, h: follow.height }, follow.edge)
             room: Place.panelRoom({ w: follow.width, h: follow.height }, follow.edge)
             onItemToggled: (section, item, done) => root.tick(section, item, done)
@@ -1080,6 +1096,7 @@ ShellRoot {
                         required property string json
 
                         style: theme
+                        lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
                         // A card after the first grows out of the stack the same way.
                         transformOrigin: cards.spot.below ? Item.Top : Item.Bottom
