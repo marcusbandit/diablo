@@ -19,6 +19,20 @@ Window {
     readonly property string hub: args[4] ?? "http://127.0.0.1:18755"
     readonly property var diagram: { try { return JSON.parse(args[5] ?? "[]"); } catch (e) { return []; } }
 
+    // A spoken reply part way through, for the read-along scenes: the first line said, the second
+    // being said with its fourth word under way at the moment of the grab, the third still to come.
+    readonly property real t0: Date.now() / 1000
+    function captionLines(grabS) {
+        const now = win.t0 + grabS;
+        const spans = n => Array.from({ length: n }, (_, i) => i < 3 ? [i * 0.25, (i + 1) * 0.25] : i === 3 ? [0.75, 2.6] : [2.6 + (i - 4) * 0.3, 2.9 + (i - 4) * 0.3]);
+        return [
+            { text: "Good evening, sir.", at: now - 4, words: spans(3) },
+            { text: "The build finished and every test passed on the first try.", at: now - 1.2, words: spans(11) },
+            { text: "Shall I open the pull request?", at: now + 6, words: spans(6) }
+        ];
+    }
+    readonly property var replyText: ["Good evening, sir. The build finished and every test passed on the first try. Shall I open the pull request?"]
+
     readonly property bool panelScene: scene.startsWith("panel")
     readonly property bool marksScene: scene.startsWith("marks") || diagramScene
     readonly property bool diagramScene: scene.startsWith("diagram") || scene.startsWith("choices") || scene.startsWith("timeline")
@@ -74,6 +88,8 @@ Window {
         "two-cards": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] },
             { id: "b", title: "Diablo", big: "", lines: ["Here is the weather for today, sir."] }] },
         "card-long-reply": { mood: "speaking", at: [240, 100], screen: [760, 1440], cards: [{ id: "a", title: "Diablo", big: "", lines: ["Here is how the build cache works, sir. Every crate is compiled once and kept, so the next build in any checkout picks it up instead of starting over. First, the cache sits in its own folder beside the builds and keeps the newest twenty gigabytes. Second, a build that changes only the interface skips the cache entirely and costs nothing. Third, when a build fails the cache is left as it was, so a broken change never poisons it. To see what it holds, run cache stats in the terminal, or open https://example.com/docs/build-cache/what-it-keeps-and-for-how-long-in-every-checkout to read the whole page. That is all there is to it, and it should make every build after the first one a good deal quicker."] }] },
+        "card-captions": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4) }] },
+        "panel-captions": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", voiced: true, lines: win.replyText, said: win.captionLines(2.6) } } },
         "panel-settings": { mood: "asleep", panel: { view: "settings" } },
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },
         "panel-voice-waiting": { mood: "speaking", panel: { view: "settings", page: "voice", short: true } },

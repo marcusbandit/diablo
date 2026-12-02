@@ -1,0 +1,240 @@
+"""Read-along captions: word times for each clip, the lines on the reply card as he says them."""
+
+import base64
+import io
+import json
+import tempfile
+import time
+import unittest
+import wave
+from pathlib import Path
+from unittest import mock
+
+from voice import captions, presence, tts
+
+
+def make_wav(seconds, rate=24000):
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(b"\x00\x00" * int(seconds * rate))
+    return buf.getvalue()
+
+
+class TestTimings(unittest.TestCase):
+    def test_the_measured_starts_win_when_they_cover_the_words(self):
+        times, source = captions.timings("Good evening, sir.", 1.2, measured=[0.1, 0.35, 0.8],
+                                         words=[("Good", 0.0, 0.3), ("evening,", 0.3, 0.6), ("sir.", 0.6, 1.0)])
+        self.assertEqual(source, "audio")
+        self.assertEqual([s for s, _ in times], [0.1, 0.35, 0.8])
+        self.assertEqual(times[0][1], 0.35)
+        self.assertEqual(times[-1][1], 1.0)
+
+    def test_the_service_timestamps_stand_in_when_the_clip_was_not_measured(self):
+        times, source = captions.timings("Good evening, sir.", 1.2, measured=None,
+                                         words=[("Good", 0.04, 0.28), ("evening,", 0.28, 0.6), ("sir.", 0.6, 1.0)])
+        self.assertEqual(source, "service")
+        self.assertEqual([s for s, _ in times], [0.04, 0.28, 0.6])
+
+    def test_service_words_after_the_pronunciation_table_still_line_up(self):
+        times, source = captions.timings("It is 25 degrees in Aarhus.", 2.0,
+                                         words=[("It", 0.0, 0.1), ("is", 0.1, 0.2), ("twenty", 0.2, 0.5), ("five", 0.5, 0.7),
+                                                ("degrees", 0.7, 1.1), ("in", 1.1, 1.2), ("Orhoos.", 1.2, 1.7)])
+        self.assertEqual(source, "service")
+        starts = [s for s, _ in times]
+        self.assertEqual(starts[:2], [0.0, 0.1])
+        self.assertEqual(starts[3:5], [0.7, 1.1])
+        self.assertTrue(starts[1] < starts[2] < starts[3])
+        self.assertTrue(starts[4] < starts[5] < 2.0)
+
+    def test_nothing_timed_spreads_the_words_over_the_clip_by_length(self):
+        times, source = captions.timings("a considerably longer word", 3.0)
+        self.assertEqual(source, "estimate")
+        starts = [s for s, _ in times]
+        self.assertEqual(starts, sorted(starts))
+        self.assertLess(starts[1] - starts[0], starts[2] - starts[1])
+        self.assertLessEqual(times[-1][1], 3.0)
+
+    def test_gaps_in_the_measured_starts_are_filled_in_order(self):
+        times, _ = captions.timings("one two three four five", 2.0, measured=[0.1, None, 0.9, 1.2, 1.5])
+        starts = [s for s, _ in times]
+        self.assertTrue(0.1 < starts[1] < 0.9)
+        self.assertEqual(starts, sorted(starts))
+
+    def test_no_text_has_no_times(self):
+        self.assertEqual(captions.timings("", 1.0), ([], "none"))
+
+
+class TestLines(unittest.TestCase):
+    def test_a_clip_splits_into_sentences_with_times_from_their_first_word(self):
+        text = "Good evening, sir. The kettle is on! Tea?"
+        times = [[0.0, 0.3], [0.3, 0.6], [0.6, 1.1], [1.2, 1.3], [1.3, 1.6], [1.6, 1.7], [1.7, 2.0], [2.2, 2.6]]
+        got = captions.lines(text, times)
+        self.assertEqual([t for t, _, _ in got], ["Good evening, sir.", "The kettle is on!", "Tea?"])
+        self.assertEqual([o for _, o, _ in got], [0.0, 1.2, 2.2])
+        self.assertEqual(got[1][2][0], [0.0, 0.1])
+        self.assertEqual(got[2][2], [[0.0, 0.4]])
+
+    def test_a_line_with_no_full_stop_is_one_line(self):
+        got = captions.lines("on it", [[0.0, 0.2], [0.2, 0.4]])
+        self.assertEqual(got, [("on it", 0.0, [[0.0, 0.2], [0.2, 0.4]])])
+
+
+class StateDir(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file = Path(tmp.name) / "presence.json"
+        for patcher in (mock.patch.object(presence, "FILE", self.file),
+                        mock.patch.object(presence, "STATE_DIR", Path(tmp.name)),
+                        mock.patch.dict(presence._voiced, {"id": None, "at": 0.0, "taken": None}),
+                        mock.patch.dict(captions._bound, {"id": None, "lines": 0})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def card(self):
+        return json.loads(self.file.read_text())["cards"][-1]
+
+
+class TestReplyCard(StateDir):
+    caption = {"text": "Good evening, sir. The kettle is on.",
+               "words": [[0.0, 0.3], [0.3, 0.6], [0.6, 1.0], [1.2, 1.3], [1.3, 1.6], [1.6, 1.7], [1.7, 2.0]]}
+
+    def test_a_voiced_reply_card_gets_its_lines_as_they_are_heard(self):
+        card = presence.show_reply("Good evening, sir. The kettle is on.", voiced=True)
+        self.assertTrue(self.card()["voiced"])
+        self.assertNotIn("said", self.card())
+        at = time.time() + 0.05
+        captions.heard(self.caption, at)
+        said = self.card()["said"]
+        self.assertEqual(self.card()["id"], card)
+        self.assertEqual([line["text"] for line in said], ["Good evening, sir.", "The kettle is on."])
+        self.assertAlmostEqual(said[0]["at"], at, places=2)
+        self.assertAlmostEqual(said[1]["at"], at + 1.2, places=2)
+        self.assertEqual(said[1]["words"][0], [0.0, 0.1])
+        card_ends = self.card()["at"] + self.card()["ttl"]
+        self.assertGreaterEqual(card_ends, at + 2.0 + captions.AFTER_S - 0.01)
+
+    def test_growing_the_reply_keeps_the_lines_already_said(self):
+        card = presence.show_reply("Good evening, sir.", voiced=True)
+        captions.heard({"text": "Good evening, sir.", "words": [[0, 0.3], [0.3, 0.6], [0.6, 1.0]]}, time.time())
+        presence.show_reply("Good evening, sir. The kettle is on.", card_id=card, voiced=True)
+        self.assertEqual(len(self.card()["said"]), 1)
+        self.assertEqual(self.card()["lines"], ["Good evening, sir. The kettle is on."])
+
+    def test_a_card_he_has_started_on_is_never_handed_to_the_next_thing_he_says(self):
+        card = presence.show_reply("First reply.", voiced=True)
+        captions.heard({"text": "First reply.", "words": [[0, 0.3], [0.3, 0.6]]}, time.time())
+        presence.show_reply("First reply. And more.", card_id=card, voiced=True)
+        captions.finish()
+        self.assertIsNone(presence.take_voiced(30))
+
+    def test_a_cut_drops_the_lines_he_never_started(self):
+        presence.show_reply("Good evening, sir. The kettle is on.", voiced=True)
+        at = time.time()
+        captions.heard(self.caption, at)
+        captions.finish(now=at + 0.5)
+        card = self.card()
+        self.assertEqual([line["text"] for line in card["said"]], ["Good evening, sir."])
+        self.assertEqual(card["spoken"], "done")
+        self.assertAlmostEqual(card["until"], at + 0.5, places=2)
+
+    def test_a_reply_nothing_could_say_shows_its_whole_text(self):
+        presence.show_reply("Nobody heard this.", voiced=True)
+        captions.unheard()
+        self.assertFalse(self.card()["voiced"])
+        self.assertEqual(self.card()["spoken"], "unspoken")
+
+    def test_speech_with_no_voiced_card_writes_nothing(self):
+        captions.heard(self.caption, time.time())
+        captions.finish()
+        self.assertFalse(self.file.exists())
+
+    def test_a_stale_voiced_card_is_not_taken(self):
+        presence.show_reply("Long ago.", voiced=True)
+        presence._voiced["at"] = time.time() - 120
+        captions.heard(self.caption, time.time())
+        self.assertNotIn("said", self.card())
+
+
+def sse(*events):
+    return [line for event in events for line in (f"event: {event.get('type')}", "data: " + json.dumps(event), "")]
+
+
+class TestCartesiaStream(unittest.TestCase):
+    def test_audio_and_word_times_come_out_of_the_stream(self):
+        pcm = b"\x01\x00" * 480
+        lines = sse({"type": "chunk", "data": base64.b64encode(pcm[:400]).decode()},
+                    {"type": "timestamps", "word_timestamps": {"words": ["Good"], "start": [0.04], "end": [0.28]}},
+                    {"type": "chunk", "data": base64.b64encode(pcm[400:]).decode()},
+                    {"type": "timestamps", "word_timestamps": {"words": ["evening."], "start": [0.28], "end": [0.6]}},
+                    {"type": "done"})
+        got, words = tts.cartesia_events(lines)
+        self.assertEqual(got, pcm)
+        self.assertEqual(words, [("Good", 0.04, 0.28), ("evening.", 0.28, 0.6)])
+
+    def test_a_stream_that_stops_early_fails_so_the_fallback_speaks(self):
+        lines = sse({"type": "chunk", "data": base64.b64encode(b"\x00\x00").decode()})
+        with self.assertRaises(ValueError):
+            tts.cartesia_events(lines)
+
+    def test_an_error_event_fails(self):
+        with self.assertRaises(ValueError):
+            tts.cartesia_events(sse({"type": "error", "error": "bad voice"}))
+
+    def test_the_line_comes_back_as_a_wav_carrying_its_words(self):
+        pcm = b"\x00\x00" * 2400
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def raise_for_status(self):
+                pass
+
+            def iter_lines(self):
+                return iter(sse({"type": "chunk", "data": base64.b64encode(pcm).decode()},
+                                {"type": "timestamps", "word_timestamps": {"words": ["Hi."], "start": [0.0], "end": [0.1]}},
+                                {"type": "done"}))
+
+        speaker = tts.Speaker({}, None, spawn=lambda path: None)
+        with mock.patch("httpx.stream", return_value=Response()) as stream, \
+                mock.patch("voice.hubclient.report_usage"):
+            wav = speaker._cloud_wav("Hi.", {"tts_provider": "cartesia", "tts_voice_id": "v"})
+        body = stream.call_args.kwargs["json"]
+        self.assertTrue(body["add_timestamps"])
+        self.assertEqual(body["output_format"]["container"], "raw")
+        self.assertEqual(wav.words, [("Hi.", 0.0, 0.1)])
+        with wave.open(io.BytesIO(wav)) as handle:
+            self.assertEqual(handle.getnframes(), 2400)
+            self.assertEqual(handle.getframerate(), tts.CARTESIA_RATE)
+
+
+class TestFetchCaption(unittest.TestCase):
+    def test_a_fetched_line_carries_its_caption(self):
+        wav = tts.TimedWav(make_wav(1.0))
+        wav.words = [("Hello", 0.05, 0.4), ("sir.", 0.4, 0.9)]
+        speaker = tts.Speaker({}, None, spawn=lambda path: None)
+        speaker._cloud_wav = lambda text, cfg: wav
+        with mock.patch("voice.eyes.tag_soon", return_value=lambda wait: []), \
+                mock.patch("voice.mouth.face_for", return_value={"mouth": [], "eyes": [], "starts": None}):
+            _, face = speaker.fetch_face("Hello sir.", {})
+        self.assertEqual(face["caption"]["text"], "Hello sir.")
+        self.assertEqual(face["caption"]["source"], "service")
+        self.assertEqual(face["caption"]["words"][0], [0.05, 0.4])
+
+    def test_heard_lines_reach_captions_at_the_playback_clock(self):
+        speaker = tts.Speaker({}, None, spawn=lambda path: None)
+        with mock.patch.object(captions, "heard") as heard:
+            speaker._caption({"mouth": [], "caption": {"text": "Hi.", "words": [[0, 0.2]]}}, 123.0)
+            speaker._caption({"mouth": []}, 124.0)
+        heard.assert_called_once_with({"text": "Hi.", "words": [[0, 0.2]]}, 123.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

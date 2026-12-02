@@ -303,7 +303,8 @@ def spaced(text, lang):
 
 
 def face_for(text, wav_bytes, looks=None, lang="en", load=True):
-    """The whole face track for a clip: {"mouth": cues, "eyes": cues}. `looks` is one eye
+    """The whole face track for a clip: {"mouth": cues, "eyes": cues, "starts": where each word of
+    text.split() starts, or None when the clip was not measured}. `looks` is one eye
     look per clause (voice/eyes.py); without them the eyes stay neutral. `lang` is one of
     LANGS; Japanese text should have gone through spaced() first. `load` as in measure()."""
     from . import eyes
@@ -312,7 +313,8 @@ def face_for(text, wav_bytes, looks=None, lang="en", load=True):
     mouth_cues, word_starts = measured if measured else (by_loudness(wav_bytes), None)
     duration = seconds(wav_bytes)
     looks = looks or [eyes.NEUTRAL] * len(eyes.clauses(text))
-    return {"mouth": mouth_cues, "eyes": eyes.cues(text, looks, word_starts, duration) if text else []}
+    return {"mouth": mouth_cues, "eyes": eyes.cues(text, looks, word_starts, duration) if text else [],
+            "starts": word_starts}
 
 
 _warming = []

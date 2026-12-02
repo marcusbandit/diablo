@@ -38,6 +38,8 @@ QtObject {
     readonly property int big: 30
     readonly property int caption: 15
     readonly property int body: 18
+    // A reply read along with his voice, line by line.
+    readonly property int read: 23
     readonly property int display: 40
     readonly property int cardWidth: 400
     readonly property int radius: 14

@@ -1856,7 +1856,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         if not first:
             tl.note(reply=words[:300])
         if shows:
-            presence.show_reply(words)
+            presence.show_reply(words, voiced=True)
     else:
         words = told(words, tl, first, shows)
     after = "listening" if STICKY.get("loop") else "asleep"
@@ -1909,7 +1909,7 @@ def told(lines, tl, first, shows):
         spoke(tl, line)
         log.info("%s: %s", "first" if first else "reply", line[:200])
         if shows:
-            card = presence.show_reply(" ".join(said), card_id=card)
+            card = presence.show_reply(" ".join(said), card_id=card, voiced=True)
         if not first:
             tl.note(reply=" ".join(said)[:300])
         yield line

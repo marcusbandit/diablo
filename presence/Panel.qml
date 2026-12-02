@@ -13,6 +13,9 @@ Rectangle {
     required property var style
     property string view: "settings"       // "now", "tasks" (part of Now), "history" or "settings"
     property var card: null                // what "Now" shows: {title, big, lines, page?, sections?}
+    property real lipsyncDelay: 0
+    // A reply he says aloud reads along with his voice here too, as big as the panel allows.
+    readonly property var spokenLines: panel.card?.voiced === true ? (panel.card?.said ?? []) : []
     // A Settings page asked for from outside: "settings" scrolls to the top, "voice" to Your
     // voice. pageAt is when it was asked (panel.json's page_at), so asking twice moves it again.
     property string page: ""
@@ -432,8 +435,20 @@ Rectangle {
                 wrapMode: Text.WordWrap
             }
 
+            Captions {
+                width: nowText.width
+                height: implicitHeight
+                visible: panel.spokenLines.length > 0
+                style: panel.style
+                lines: panel.spokenLines
+                until: panel.card?.until ?? 0
+                delay: panel.lipsyncDelay
+                size: 30
+                maxHeight: Math.max(200, nowPage.height - 160)
+            }
+
             Repeater {
-                model: panel.card?.lines ?? []
+                model: panel.spokenLines.length > 0 ? [] : (panel.card?.lines ?? [])
 
                 Text {
                     required property string modelData

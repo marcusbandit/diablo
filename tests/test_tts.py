@@ -198,7 +198,8 @@ class TestFetchFace(unittest.TestCase):
         with mock.patch("voice.eyes.tag_soon", return_value=lambda wait: ["happy"]), \
                 mock.patch("voice.mouth.face_for", return_value=track) as face_for:
             wav, got = speaker.fetch_face("hello sir", {})
-        self.assertEqual(got, track)
+        self.assertEqual({k: got[k] for k in track}, track)
+        self.assertEqual(got["caption"]["text"], "hello sir")
         self.assertEqual(face_for.call_args.args[0], "hello sir")
         self.assertEqual(face_for.call_args.args[1], wav)
         self.assertEqual(face_for.call_args.args[2], ["happy"])

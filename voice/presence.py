@@ -38,49 +38,118 @@ def _file_lock():
     return handle
 
 
-def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None):
+def _write(cards):
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"cards": cards}))
+        tmp.replace(FILE)
+    except OSError:
+        pass
+
+
+_SPOKEN_KEYS = ("said", "voiced", "spoken")
+
+
+def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False):
     """Puts a card beside the orb. Returns its id. With `video` (a file path) the card plays
     it once and offers copy, save and open. With card_id of a card still up, that card grows
-    in place instead of a new one joining it."""
+    in place instead of a new one joining it. A `voiced` card is about to be spoken: it shows
+    nothing until his first line is heard, then each line as he says it (voice/captions.py)."""
     card = {"id": card_id or uuid.uuid4().hex[:10], "kind": kind, "title": str(title or "")[:60], "big": str(big or "")[:24],
             "lines": [str(line) for line in lines if str(line).strip()][:6], "at": time.time(), "ttl": float(ttl)}
     if video:
         card["video"] = str(video)
+    if voiced:
+        card["voiced"] = True
     with _lock, _file_lock():
         cards = _read()
         at = next((i for i, c in enumerate(cards) if c.get("id") == card["id"]), None)
         if at is None:
             cards = (cards + [card])[-KEEP:]
         else:
+            old = cards[at]
+            card.update({k: old[k] for k in _SPOKEN_KEYS if k in old})
+            card["at"] = old.get("at", card["at"])
+            card["ttl"] = max(float(old.get("ttl") or 0) + float(old.get("at") or 0), card["at"] + card["ttl"]) - card["at"]
             cards[at] = card
-        try:
-            STATE_DIR.mkdir(parents=True, exist_ok=True)
-            tmp = FILE.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"cards": cards}))
-            tmp.replace(FILE)
-        except OSError:
-            pass
+        _write(cards)
+        if voiced and card["id"] != _voiced["taken"]:
+            _voiced.update(id=card["id"], at=time.time())
     return card["id"]
+
+
+_voiced = {"id": None, "at": 0.0, "taken": None}
+
+
+def take_voiced(fresh_s):
+    """The voiced reply card waiting for his voice, taken once, or None when there is none put
+    up in the last fresh_s seconds. A card once taken never waits again, so a reply that grows
+    while he says it is not handed to the next thing he says."""
+    with _lock:
+        card, at = _voiced["id"], _voiced["at"]
+        _voiced.update(id=None, at=0.0)
+        if card is not None:
+            _voiced["taken"] = card
+    return card if card is not None and time.time() - at < fresh_s else None
+
+
+def _change(card_id, change):
+    with _lock, _file_lock():
+        cards = _read()
+        for card in cards:
+            if card.get("id") == card_id:
+                change(card)
+                _write(cards)
+                return True
+    return False
+
+
+def _hold_until(card, until):
+    card["ttl"] = round(max(float(card.get("ttl") or TTL_S), until - float(card.get("at") or until)), 3)
+
+
+def add_said(card_id, said, linger=8.0):
+    """Lines of the card heard aloud, each {text, at, words}: the card stays up until a little
+    after the last of them."""
+    def change(card):
+        card["said"] = (card.get("said") or []) + said
+        card["voiced"] = True
+        card["spoken"] = "speaking"
+        last = said[-1]
+        words = last.get("words") or [[0, 0]]
+        _hold_until(card, float(last["at"]) + float(words[-1][1]) + linger)
+    return _change(card_id, change)
+
+
+def end_said(card_id, spoke=True, linger=8.0, now=None):
+    """He is done with the card's reply, heard to the end or cut: lines a cut kept him from
+    starting go, and the card stops following his voice at `now`. One that never got a line
+    (nothing could be heard) shows its whole text instead."""
+    now = time.time() if now is None else now
+
+    def change(card):
+        card["said"] = [line for line in card.get("said") or [] if float(line.get("at") or 0) <= now]
+        card["spoken"] = "done" if spoke and card["said"] else "unspoken"
+        card["until"] = round(now, 3)
+        if card["spoken"] == "unspoken":
+            card["voiced"] = False
+        _hold_until(card, now + linger)
+    return _change(card_id, change)
 
 
 def clear(kind="reply"):
     """Takes his cards of one kind off the screen at once: he was sent away."""
     with _lock, _file_lock():
-        cards = [c for c in _read() if c.get("kind") != kind]
-        try:
-            STATE_DIR.mkdir(parents=True, exist_ok=True)
-            tmp = FILE.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"cards": cards}))
-            tmp.replace(FILE)
-        except OSError:
-            pass
+        _write([c for c in _read() if c.get("kind") != kind])
 
 
-def show_reply(words, ttl=None, card_id=None):
+def show_reply(words, ttl=None, card_id=None, voiced=False):
     """What he says, to read as well: a card that stays about as long as it takes to say. With
-    card_id the reply already on screen grows instead of a second card appearing."""
+    card_id the reply already on screen grows instead of a second card appearing. `voiced` when
+    he is about to say it: the card then follows his voice line by line (voice/captions.py)."""
     words = " ".join(str(words or "").split())
     if not words:
         return None
     seconds = ttl if ttl is not None else max(TTL_S, len(words) / 14 + 6)
-    return show("Diablo", "", [words], kind="reply", ttl=seconds, card_id=card_id)
+    return show("Diablo", "", [words], kind="reply", ttl=seconds, card_id=card_id, voiced=voiced)
