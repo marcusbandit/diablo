@@ -31,8 +31,9 @@ from . import duck, wake
 
 log = logging.getLogger("diablo.speakers")
 
-# The speaker detector counts "Diablo" at a lower bar than the mic: refusing an echo
-# costs nothing, missing one costs a loose firing.
+# The speaker detector counts a name at a lower bar than the mic: refusing an echo
+# costs nothing, missing one costs a loose firing. Scores are kept as a share of each
+# name's own threshold (Detector.level), so one bar fits Diablo and Milim alike.
 ECHO_FACTOR = 0.5
 REOPEN_S = 30.0
 
@@ -113,7 +114,7 @@ class Speakers:
         if self.detector is not None:
             # Only this reader thread touches the detector, so inference runs outside the lock.
             self.detector.feed(wake.to_int16(block))
-            score = self.detector.last
+            score = self.detector.level
         with self.lock:
             self.levels.append((now, rms))
             if score is not None:
@@ -125,7 +126,7 @@ class Speakers:
         if self.detector is None:
             return False
         at = time.monotonic() if at is None else at
-        bar = self.detector.threshold * ECHO_FACTOR
+        bar = ECHO_FACTOR
         with self.lock:
             return any(score >= bar for when, score in self.scores if at - seconds <= when <= at + 0.5)
 

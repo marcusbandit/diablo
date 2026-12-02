@@ -9,7 +9,7 @@ from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Inp
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-from . import agent, brains, db, devices, questions, settings, stt, t3link, tts
+from . import agent, brains, db, devices, personas, questions, settings, stt, t3link, tts
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -174,11 +174,12 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
     said_id = db.add_message("telegram", "user", text, meta)
     said = questions.answer_line(answering) if answering is not None else text
     hint = {"thread_hint": answering["threads"]} if answering is not None and answering.get("threads") else {}
+    persona = personas.spoke(personas.route(text))
     progress = Progress(message, getattr(context, "bot", None))
     progress.start()
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
-                                message_id=said_id, **hint)
+                                notes=personas.notes(persona), message_id=said_id, **hint)
     except BaseException:
         if answering is not None:
             questions.reopen(answering)
@@ -194,7 +195,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
         reply = agent.FALLBACK if not turn.error else f"That failed, sir: {turn.error[:600]}"
     if turn.note:
         reply += f"\n\n({turn.note})"
-    meta = {"backend": turn.backend, "did": turn.did}
+    meta = {"backend": turn.backend, "did": turn.did, "persona": persona}
     if turn.threads:
         meta["threads"] = turn.threads
     if turn.objects:
@@ -539,8 +540,10 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await context.bot.send_chat_action(message.chat_id, ChatAction.RECORD_VOICE)
         said = questions.answer_line(answering) if answering else text
         hint = {"thread_hint": answering["threads"]} if answering and answering.get("threads") else {}
+        persona = personas.spoke(personas.route(text))
         try:
-            turn = await brains.ask(brains.MAIN, said, origin="telegram voice note", notes=[VOICE_BRIEF], message_id=said_id, **hint)
+            turn = await brains.ask(brains.MAIN, said, origin="telegram voice note",
+                                    notes=[VOICE_BRIEF] + (personas.notes(persona) or []), message_id=said_id, **hint)
         except BaseException:
             if answering:
                 questions.reopen(answering)
@@ -548,11 +551,13 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if answering and turn.error and not turn.text.strip():
             questions.reopen(answering)
         reply = turn.text.strip() or agent.FALLBACK
-        kept = {"backend": turn.backend, "did": turn.did, **({"threads": turn.threads} if turn.threads else {}),
+        kept = {"backend": turn.backend, "did": turn.did, "persona": persona,
+                **({"threads": turn.threads} if turn.threads else {}),
                 **({"objects": turn.objects} if turn.objects else {})}
         asked = [questions.get(o["id"]) for o in turn.objects or [] if isinstance(o, dict) and o.get("kind") == "question"]
         try:
-            audio = await asyncio.to_thread(tts.speak, " ".join([reply] + [questions.spoken_text(q) for q in asked if q]), True, language)
+            audio = await asyncio.to_thread(tts.speak, " ".join([reply] + [questions.spoken_text(q) for q in asked if q]), True,
+                                            language, "voice note", persona)
             db.add_message("telegram", "assistant", reply, dict(kept, voice_reply=True))
             await message.reply_voice(InputFile(io.BytesIO(audio), filename="reply.ogg"))
         except Exception:

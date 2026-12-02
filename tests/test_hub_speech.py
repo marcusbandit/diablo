@@ -37,7 +37,7 @@ class SpeechEndpointTest(unittest.TestCase):
         self.assertEqual(answer.status_code, 200)
         self.assertEqual(answer.headers["content-type"], "audio/wav")
         self.assertEqual(answer.content, b"RIFFwav")
-        self.assertEqual(spoke.call_args.args, ("Lights on, sir.", False, "en", "phone"))
+        self.assertEqual(spoke.call_args.args, ("Lights on, sir.", False, "en", "phone", None))
 
     def test_the_cartesia_call_carries_the_chosen_voice(self):
         db.set_setting("tts_provider", "cartesia")

@@ -8,13 +8,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from . import pronunciation, saying, settings, usage
+from . import personas, pronunciation, saying, settings, usage
 
 log = logging.getLogger("diablo.tts")
 
 CARTESIA_BASE = "https://api.cartesia.ai"
 
-def _cartesia(text, language="en", origin="voice note"):
+def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO):
     speed = float(settings.get("speech_rate") or 1.0) if language.startswith("en") else 1.0
     response = httpx.post(
         f"{CARTESIA_BASE}/tts/bytes",
@@ -22,7 +22,7 @@ def _cartesia(text, language="en", origin="voice note"):
         json={
             "model_id": settings.get("tts_model") or "sonic-latest",
             "transcript": saying.for_speech(text),
-            "voice": settings.get("tts_voice_id"),
+            "voice": personas.voice(settings, persona),
             "speed": speed,
             "language": language,
             "output_format": {"container": "wav", "encoding": "pcm_s16le", "sample_rate": 24000},
@@ -115,11 +115,11 @@ def joined_wav(clips):
     return _wav(found[0][0], b"".join(kept))
 
 
-def _cartesia_runs(text, language, origin):
+def _cartesia_runs(text, language, origin, persona=personas.DIABLO):
     """Listed words in their own language (hub/pronunciation.py), each run its own request."""
     runs = [(code, run.strip()) for code, run in pronunciation.segments(text, language) if run.strip()]
     if not runs:
-        return _cartesia(text, language, origin)
+        return _cartesia(text, language, origin, persona)
     if len(runs) > 1 or runs[0][0] != language:
         log.info("speech in %d runs: %s", len(runs),
                  "; ".join(f"{code}: {run!r}" if code != language else f"{code}: {len(run)} chars" for code, run in runs))
@@ -127,12 +127,12 @@ def _cartesia_runs(text, language, origin):
     def render(run):
         code, words = run
         try:
-            return _cartesia(words, code, origin)
+            return _cartesia(words, code, origin, persona)
         except httpx.HTTPStatusError as error:
             if code == language or error.response.status_code not in (400, 422):
                 raise
             log.warning("cartesia refused language %s (%s), said in %s", code, error.response.status_code, language)
-            return _cartesia(words, language, origin)
+            return _cartesia(words, language, origin, persona)
 
     if len(runs) == 1:
         return render(runs[0])
@@ -140,10 +140,11 @@ def _cartesia_runs(text, language, origin):
         return joined_wav(list(pool.map(render, runs)))
 
 
-def speak(text, voice_note=False, language="en", origin="voice note"):
+def speak(text, voice_note=False, language="en", origin="voice note", persona=None):
+    """The text in a persona's voice; with none named, in the voice of whoever answered last."""
     provider = settings.get("tts_provider")
     if provider == "cartesia":
-        audio = _cartesia_runs(text, language, origin)
+        audio = _cartesia_runs(text, language, origin, personas.valid(persona) or personas.current())
     elif provider == "openai":
         audio = _openai(text)
     else:

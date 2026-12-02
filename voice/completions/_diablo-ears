@@ -18,7 +18,9 @@ _diablo-ears() {
   if (( CURRENT == 2 )); then
     _describe -t commands 'diablo-ears command' commands
   elif [[ $words[2] == train ]]; then
-    _values -w 'option' '--fresh[drop the saved recordings of the name first]'
+    _arguments '--fresh[drop the saved recordings of the name first]' '--word[which name to teach]:name:(diablo milim)'
+  elif [[ $words[2] == retrain ]]; then
+    _arguments '--word[which name to learn again]:name:(diablo milim)'
   elif [[ $words[2] == recheck ]]; then
     local -a ids
     ids=(last ${(f)"$(ls ~/.local/share/diablo/turns/*.wav(N:t:r) 2>/dev/null | tail -20)"})

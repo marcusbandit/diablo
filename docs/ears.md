@@ -8,6 +8,18 @@ session hands over no `WAYLAND_DISPLAY` or `HYPRLAND_INSTANCE_SIGNATURE`, the ea
 of each in `XDG_RUNTIME_DIR` as they start (`window.fill_session`). `deploy/ears-install.sh` moves
 an older install, which hung off `default.target`, over to the session.
 
+## Two names
+
+"Milim" wakes the ears as well as "Diablo". Each name has its own model, trained the same way from
+its own takes: Diablo's under `~/.local/share/diablo/wake`, Milim's under `wake/milim`. Every
+trained name runs on the same audio (`wake.Detector`), and the one that fired is who the turn
+goes to: the hub gets it as `persona`, and the answer, the beat before it and the goodbye are
+spoken in that persona's voice (docs/api.md, Two personas). Follow-ups without a name stay with
+whoever was called. Each name's takes are near misses for the other, so "Milim" is never a weak
+"Diablo". The Voice page teaches both: Your voice for Diablo, Milim's name for her, and
+`diablo-ears train --word milim` does it from a terminal. The name alone, either one, only opens
+the ears: the chime plays again and the next line is the request.
+
 ## A turn
 
 1. The wake word model (`voice/wake.py`) reads the raw microphone, 80 ms at a time. It

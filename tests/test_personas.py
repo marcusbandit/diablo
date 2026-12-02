@@ -1,0 +1,298 @@
+"""Diablo and Milim: names as Whisper spells them, who answers a turn, and whose voice speaks it."""
+
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+from hub import personas
+from voice import ears, ears_api, wake
+
+GEMMA = "voice-milim"
+ARCHIE = "voice-diablo"
+
+
+class TestNames(unittest.TestCase):
+    def test_milim_and_her_misheard_spellings_are_her(self):
+        for said in ("Milim, lights off", "Melim lights off", "Mellim?", "milym", "Meelim, hi", "hey Milim"):
+            self.assertEqual(personas.named(said), personas.MILIM, said)
+
+    def test_diablo_is_diablo(self):
+        for said in ("Diablo, open T3", "hey diablo", "Diabolo."):
+            self.assertEqual(personas.named(said), personas.DIABLO, said)
+
+    def test_danish_mellem_and_other_words_are_not_her(self):
+        for said in ("mellem os", "Emily called", "milk please", "the lights"):
+            self.assertIsNone(personas.named(said), said)
+
+    def test_a_name_inside_the_line_is_said_but_does_not_open_it(self):
+        self.assertIsNone(personas.named("tell Milim hello"))
+        self.assertEqual(personas.said("tell Milim hello"), [personas.MILIM])
+
+    def test_strip_name(self):
+        self.assertEqual(personas.strip_name("Melim, turn the lights off"), "turn the lights off")
+        self.assertEqual(personas.strip_name("turn the lights off"), "turn the lights off")
+
+
+class TestRoute(unittest.TestCase):
+    def setUp(self):
+        personas.spoke(personas.DIABLO, at=0)
+
+    def test_the_name_he_called_answers(self):
+        self.assertEqual(personas.route("remind me to buy milk", addressed="diablo"), personas.DIABLO)
+        self.assertEqual(personas.route("open the diablo repo", addressed="milim"), personas.MILIM)
+
+    def test_a_name_that_opens_the_line_answers(self):
+        self.assertEqual(personas.route("Milim, what is on the fleet"), personas.MILIM)
+
+    def test_everyday_goes_to_milim(self):
+        for line in ("remind me to call mum at five", "what should I have for dinner", "turn the lights off",
+                     "good morning", "sluk lyset", "I'm so tired today"):
+            self.assertEqual(personas.route(line), personas.MILIM, line)
+
+    def test_serious_work_stays_with_diablo(self):
+        for line in ("open a PR for the hub fix", "what is running on the build server", "start a T3 thread on the repo",
+                     "remind me to review the pull request"):
+            self.assertEqual(personas.route(line), personas.DIABLO, line)
+
+    def test_a_line_with_nothing_to_go_by_stays_with_whoever_just_answered(self):
+        personas.spoke(personas.MILIM, at=1000)
+        self.assertEqual(personas.route("and tomorrow?", now=1060), personas.MILIM)
+        self.assertEqual(personas.route("and tomorrow?", now=1000 + personas.FOLLOW_S + 1), personas.DIABLO)
+
+    def test_current_voice_follows_the_last_reply_for_a_while(self):
+        personas.spoke(personas.MILIM, at=1000)
+        self.assertEqual(personas.current(now=1100), personas.MILIM)
+        self.assertEqual(personas.current(now=1000 + personas.CURRENT_S + 1), personas.DIABLO)
+
+
+class TestVoice(unittest.TestCase):
+    def tearDown(self):
+        personas.spoke(personas.DIABLO, at=0)
+
+    def test_each_persona_has_its_voice_from_one_settings_source(self):
+        settings = {"tts_voice_id": ARCHIE, "milim.voice_id": GEMMA}
+        self.assertEqual(personas.voice(settings, "diablo"), ARCHIE)
+        self.assertEqual(personas.voice(settings, "milim"), GEMMA)
+        self.assertEqual(personas.voiced(settings, "milim")["tts_voice_id"], GEMMA)
+        self.assertEqual(personas.voiced(settings, "diablo")["tts_voice_id"], ARCHIE)
+
+    def test_milim_without_a_voice_speaks_in_his(self):
+        self.assertEqual(personas.voice({"tts_voice_id": ARCHIE, "milim.voice_id": ""}, "milim"), ARCHIE)
+
+    def test_the_hub_speaks_each_persona_in_its_voice(self):
+        from hub import tts
+
+        sent = []
+
+        class Response:
+            is_success = True
+            content = b"RIFF"
+
+            def raise_for_status(self):
+                pass
+
+        values = {"tts_provider": "cartesia", "tts_voice_id": ARCHIE, "milim.voice_id": GEMMA, "tts_api_key": "k"}
+        with mock.patch.object(tts.settings, "get", side_effect=lambda key: values.get(key, "")), \
+                mock.patch.object(tts.httpx, "post", side_effect=lambda *a, **k: sent.append(k["json"]["voice"]) or Response()), \
+                mock.patch.object(tts.usage, "record_speech"), \
+                mock.patch.object(tts.pronunciation, "segments", side_effect=lambda text, lang: [(lang, text)]):
+            tts.speak("Good evening.", persona="milim")
+            tts.speak("Good evening.", persona="diablo")
+            personas.spoke("milim")
+            tts.speak("Good evening.")
+        self.assertEqual(sent, [GEMMA, ARCHIE, GEMMA])
+
+    def test_the_desk_speaker_fetches_in_the_persona_voice(self):
+        from voice import tts
+
+        speaker = tts.Speaker({}, None, spawn=lambda path: None)
+        asked = []
+        speaker._fetch = lambda text, cfg: asked.append(cfg["tts_voice_id"]) or None
+        cfg = {"tts_voice_id": ARCHIE, "milim.voice_id": GEMMA}
+        speaker.fetch_face("Hello.", cfg)
+        speaker.persona = "milim"
+        speaker.fetch_face("Hello.", cfg)
+        self.assertEqual(asked, [ARCHIE, GEMMA])
+
+
+class TestEars(unittest.TestCase):
+    def test_either_name_alone_is_a_bare_name(self):
+        for said in ("Milim.", "Hey Mellim?", "Diablo.", "Milim, Milim."):
+            self.assertTrue(ears.bare_name(said), said)
+        self.assertFalse(ears.bare_name("Milim, lights off"))
+
+    def test_the_name_alone_only_opens_the_ears(self):
+        from voice import timeline
+
+        heard = ears.Heard(np.full(1600, 0.5, dtype=np.float32), True, "Milim.")
+        tl = timeline.Timeline("wake")
+        tl.mark("fired")
+        with mock.patch.object(ears, "record", return_value=heard), \
+                mock.patch.object(ears, "talk_ok", return_value=(True, 1.0)), \
+                mock.patch.object(ears, "sound_slack", return_value=0.0), \
+                mock.patch.object(ears, "set_state"), mock.patch.object(ears, "chime"), \
+                mock.patch.object(ears, "recordings"), mock.patch.object(ears, "surroundings") as around, \
+                mock.patch.object(ears.speakers, "Hold"), \
+                mock.patch.object(ears, "answer_or_background") as answer:
+            around.Snapshot.return_value.get.return_value = ([], None)
+            got = ears.turn(None, mock.Mock(get=lambda: {}), None, None, woke_at=10.0, tl=tl)
+        self.assertIs(got, True)
+        answer.assert_not_called()
+        self.assertEqual(tl.info["outcome"], "name alone, listening")
+        self.assertEqual(tl.info["persona"], "milim")
+        ears.address("diablo")
+
+    def test_thanks_milim_dismisses_like_thanks_diablo(self):
+        self.assertTrue(ears.DISMISS.match("thanks, Milim"))
+        self.assertTrue(ears.CANCEL.match("Melim, never mind"))
+
+    def test_the_hub_is_told_who_he_addressed(self):
+        bodies = []
+
+        class Stream:
+            headers = {"content-type": "application/json"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def raise_for_status(self):
+                pass
+
+            def read(self):
+                pass
+
+            def json(self):
+                return {"reply": "ok", "persona": bodies[-1]["persona"]}
+
+        def stream(method, url, headers, json, timeout):
+            bodies.append(json)
+            return Stream()
+
+        cfg = {"hub_url": "http://100.64.0.1:8765", "hub_token": "t"}
+        with mock.patch.object(ears.httpx, "stream", side_effect=stream), \
+                mock.patch.object(ears.commands, "recent_lines", return_value=[]):
+            ears.address("milim")
+            ears.ask(cfg, "what is for dinner")
+            ears.ask(cfg, "Diablo, open T3")
+            ears.ask(cfg, "and the fleet")
+        self.assertEqual([b["persona"] for b in bodies], ["milim", "diablo", "diablo"])
+        ears.address("diablo")
+
+
+class TestWords(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        for name, value in (("DATA", root), ("SAMPLES", root / "samples"), ("MODEL", root / "diablo.onnx"),
+                            ("META", root / "diablo.json"), ("TALK_PRINT", root / "talk.npy")):
+            patch = mock.patch.object(wake, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.root = root
+
+    def test_milim_keeps_her_own_takes_and_model(self):
+        milim = wake.WORDS["milim"]
+        self.assertEqual(milim.samples, self.root / "milim" / "samples")
+        self.assertEqual(milim.model, self.root / "milim" / "milim.onnx")
+        self.assertEqual(wake.WORDS["diablo"].samples, self.root / "samples")
+        self.assertEqual(wake.WORDS["diablo"].speaker_print, self.root / "speaker.npy")
+        self.assertEqual(milim.speaker_print, self.root / "milim" / "speaker.npy")
+
+    def test_trained_words_and_live_wakes_per_name(self):
+        self.assertEqual(wake.trained_words(), [])
+        for path in (wake.WORDS["milim"].model, wake.WORDS["milim"].meta_path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+        self.assertEqual([w.name for w in wake.trained_words()], ["milim"])
+        wake.keep_live(np.zeros(1600, dtype=np.float32), "pos", at=1000, word="milim")
+        self.assertEqual(wake.live_counts(word="milim"), {"pos": 1, "neg": 0})
+        self.assertEqual(wake.live_counts(), {"pos": 0, "neg": 0})
+
+    def test_the_talk_print_is_only_written_by_diablo(self):
+        prints = {"speaker": np.ones(4, dtype=np.float32), "talk": np.ones(4, dtype=np.float32)}
+        wake._save_prints(prints, "milim")
+        self.assertTrue((self.root / "milim" / "speaker.npy").exists())
+        self.assertFalse(wake.TALK_PRINT.exists())
+        wake._save_prints(prints, "diablo")
+        self.assertTrue(wake.TALK_PRINT.exists())
+
+    def test_the_setup_takes_a_name(self):
+        started = []
+
+        def start(fresh, retrain, quiet=False, word="diablo"):
+            started.append(word)
+            return mock.Mock(active=True, holds_mic=True)
+
+        controller = ears_api.Controller(ears_api.Live(), start, lambda: True, lambda v: None, lambda: 0.0, lambda: 0.0)
+        self.assertEqual(controller.train({"word": "milim"})[0], 200)
+        controller.session.active = False
+        self.assertEqual(controller.train({"word": "nobody"})[0], 400)
+        self.assertEqual(started, ["milim"])
+        status = controller.status()
+        self.assertEqual(set(status["words"]), {"diablo", "milim"})
+
+
+class FakeModel:
+    """openWakeWord's Model, scoring each name from a script."""
+
+    script = []
+
+    def __init__(self, wakeword_models, inference_framework):
+        self.names = [Path(p).stem for p in wakeword_models]
+
+    def predict(self, chunk):
+        return FakeModel.script.pop(0)
+
+    def reset(self):
+        pass
+
+
+class TestDetector(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        for name, value in (("DATA", root), ("SAMPLES", root / "samples"), ("MODEL", root / "diablo.onnx"),
+                            ("META", root / "diablo.json")):
+            patch = mock.patch.object(wake, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for word, threshold in (("diablo", 0.8), ("milim", 0.6)):
+            w = wake.WORDS[word]
+            w.model.parent.mkdir(parents=True, exist_ok=True)
+            w.model.write_bytes(b"onnx")
+            w.meta_path.write_text(f'{{"threshold": {threshold}, "patience": 2}}')
+        model = types.ModuleType("openwakeword.model")
+        model.Model = FakeModel
+        utils = types.ModuleType("openwakeword.utils")
+        utils.download_models = lambda model_names: None
+        patch = mock.patch.dict(sys.modules, {"openwakeword": types.ModuleType("openwakeword"),
+                                              "openwakeword.model": model, "openwakeword.utils": utils})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_says_which_name_fired(self):
+        detector = wake.Detector()
+        FakeModel.script = [{"diablo": 0.1, "milim": 0.7}, {"diablo": 0.2, "milim": 0.65},
+                            {"diablo": 0.9, "milim": 0.1}, {"diablo": 0.85, "milim": 0.0}]
+        self.assertFalse(detector.feed(None))
+        self.assertTrue(detector.feed(None))
+        self.assertEqual(detector.word, "milim")
+        self.assertEqual(detector.threshold, 0.6)
+        self.assertFalse(detector.feed(None))
+        self.assertTrue(detector.feed(None))
+        self.assertEqual(detector.word, "diablo")
+        self.assertAlmostEqual(detector.level, 0.85 / 0.8)
+
+
+if __name__ == "__main__":
+    unittest.main()

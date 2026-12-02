@@ -18,6 +18,10 @@ Training data, all under DATA:
 
 The speaker check is a second, separate gate: a resemblyzer voiceprint of the wake clip
 against the average of Marcus's own wake recordings.
+
+Each name is its own Word with its own takes and model: Diablo's live straight under DATA, as
+they always have, and Milim's under DATA/milim. The ears run every trained one on the same
+audio (Detector) and know which name fired. Each name's takes train the other as a near miss.
 """
 
 import json
@@ -67,6 +71,51 @@ CONFUSABLES = [
     "the bubble", "diagram", "Diego", "the able one", "diablo three",
     "dia de los muertos", "deal though", "D A blow", "Fabio", "via blog",
 ]
+MILIM_CONFUSABLES = [
+    "Emily", "Millie", "milk", "Melissa", "my limb", "Milan", "Miriam", "the lime", "mellem",
+    "Malin", "Selim", "Willem", "film", "mill him", "Mimi", "a limb", "Kim", "medium",
+]
+
+
+class Word:
+    """One wake word: where its takes, model and voiceprint live. Paths are read from the module
+    each time, so Diablo's follow DATA, SAMPLES, MODEL and META wherever they point."""
+
+    def __init__(self, name, confusables):
+        self.name = name
+        self.confusables = confusables
+
+    def _root(self):
+        return DATA / self.name
+
+    @property
+    def samples(self):
+        return SAMPLES if self.name == "diablo" else self._root() / "samples"
+
+    @property
+    def model(self):
+        return MODEL if self.name == "diablo" else self._root() / f"{self.name}.onnx"
+
+    @property
+    def meta_path(self):
+        return META if self.name == "diablo" else self._root() / f"{self.name}.json"
+
+    @property
+    def speaker_print(self):
+        return (DATA if self.name == "diablo" else self._root()) / "speaker.npy"
+
+    def __repr__(self):
+        return f"Word({self.name})"
+
+
+WORDS = {"diablo": Word("diablo", CONFUSABLES), "milim": Word("milim", MILIM_CONFUSABLES)}
+
+
+def word_of(word=None):
+    """The Word for a name or a Word, Diablo when None. Raises KeyError for an unknown name."""
+    if isinstance(word, Word):
+        return word
+    return WORDS[str(word or "diablo").strip().lower()]
 
 
 # ---------------------------------------------------------------- audio helpers
@@ -284,9 +333,9 @@ LIVE_KINDS = {"pos": "live-pos", "neg": "live-neg"}
 LIVE_KEEP = 2000
 
 
-def keep_live(audio, label, at=None):
+def keep_live(audio, label, at=None, word=None):
     """Saves the 2 s the detector fired on as "pos" or "neg". Returns the path or None."""
-    folder = SAMPLES / LIVE_KINDS[label]
+    folder = word_of(word).samples / LIVE_KINDS[label]
     path = folder / f"{int((at or time.time()) * 1000)}.wav"
     try:
         # Written aside and moved in whole: a learning may be reading the folder right now.
@@ -302,11 +351,12 @@ def keep_live(audio, label, at=None):
     return path
 
 
-def live_counts(since=0.0):
+def live_counts(since=0.0, word=None):
     """How many live wakes of each label are saved, only those after since (epoch seconds)."""
     counts = {}
+    samples = word_of(word).samples
     for label, kind in LIVE_KINDS.items():
-        stamps = [int(p.stem) for p in (SAMPLES / kind).glob("*.wav") if p.stem.isdigit()]
+        stamps = [int(p.stem) for p in (samples / kind).glob("*.wav") if p.stem.isdigit()]
         counts[label] = sum(1 for s in stamps if s / 1000 > since)
     return counts
 
@@ -620,9 +670,11 @@ def _export(net, path):
 
 
 AMBIENT_USED = 1500
+# Takes of the other names, newest first, trained as near misses of this one.
+OTHER_USED = 60
 
 
-def load_samples():
+def load_samples(word=None):
     """Takes of the name, and everything from this mic that is not the name.
 
     The second part is what keeps the model from learning "this microphone" instead of
@@ -631,12 +683,15 @@ def load_samples():
     """
     from .denoise import ensure_clean
 
-    def wavs(kind, newest=None):
+    word = word_of(word)
+
+    def wavs(kind, newest=None, samples=None):
+        samples = samples or word.samples
         # Recordings from before the noise filter get cleaned once, so training hears what
         # the live mic hears. Piper's near misses are synthetic and stay as they are.
         if kind != "confusable":
-            ensure_clean(SAMPLES / kind, read_wav, write_wav)
-        files = sorted((SAMPLES / kind).glob("*.wav"))
+            ensure_clean(samples / kind, read_wav, write_wav)
+        files = sorted((samples / kind).glob("*.wav"))
         out = []
         for path in files[-newest:] if newest else files:
             # The ears keep and prune live wakes while a learning runs: one gone is skipped.
@@ -646,26 +701,32 @@ def load_samples():
                 log.warning("skipped %s: %s", path.name, error)
         return out
 
+    # The room, his talk and everyday sound are the same for every name: Diablo's are used.
+    shared = WORDS["diablo"].samples
     mine = {
-        "speech": wavs("speech"), "room": wavs("room"), "noise": wavs("noise"),
-        "notname": wavs("notname"), "ambient": wavs("ambient", AMBIENT_USED),
+        "speech": wavs("speech", samples=shared), "room": wavs("room", samples=shared) + ([] if word.samples == shared else wavs("room")),
+        "noise": wavs("noise", samples=shared),
+        "notname": wavs("notname"), "ambient": wavs("ambient", AMBIENT_USED, samples=shared),
         "live-pos": wavs("live-pos"), "live-neg": wavs("live-neg"),
+        "other": [clip for other in WORDS.values() if other is not word
+                  for clip in wavs("pos", OTHER_USED, samples=other.samples)],
     }
     return wavs("pos"), mine, wavs("confusable")
 
 
-def synth_confusables(piper_dir, progress=print):
+def synth_confusables(piper_dir, progress=print, word=None):
     """Near miss phrases in the local piper voice, written to samples/confusable once."""
     import subprocess
 
+    word = word_of(word)
     piper_dir = Path(piper_dir)
     binary, model = piper_dir / "piper", piper_dir / "voice.onnx"
-    target = SAMPLES / "confusable"
+    target = word.samples / "confusable"
     if not binary.exists() or not model.exists() or (target.exists() and any(target.glob("*.wav"))):
         return
     target.mkdir(parents=True, exist_ok=True)
     progress("speaking near misses in the piper voice")
-    for i, phrase in enumerate(CONFUSABLES):
+    for i, phrase in enumerate(word.confusables):
         out = target / f"{i:02d}.wav"
         subprocess.run([str(binary), "--model", str(model), "--output_file", str(out)],
                        input=phrase.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -727,6 +788,11 @@ def _build(pos_words, mine, confusable, rng, per_word=60):
         word = trim(rec)
         if len(word):
             hard_clips += [place(word, rng, noise, lead, tail=True) for _ in range(20)]
+    # The other names in his own voice: "Milim" must never wake Diablo, nor the other way round.
+    for rec in mine.get("other", []):
+        word = judge(rec)["word"]
+        if len(word):
+            hard_clips += [place(word, rng, noise, lead, tail=True) for _ in range(8)]
     # The name cut off before its end, so half a word never counts.
     for w in pos_words:
         cut = w[: int(len(w) * rng.uniform(0.35, 0.6))]
@@ -735,13 +801,14 @@ def _build(pos_words, mine, confusable, rng, per_word=60):
     return pos, hard, live_neg
 
 
-def train(progress=print, steps=6000, seed=0):
-    """Trains, calibrates and writes MODEL and META. Returns the metrics dict."""
+def train(progress=print, steps=6000, seed=0, word=None):
+    """Trains, calibrates and writes the word's model and meta. Returns the metrics dict."""
+    word = word_of(word)
     started = time.time()
     rng = np.random.default_rng(seed)
     random.seed(seed)
     samples_at = time.time()
-    pos_raw, mine, confusable = load_samples()
+    pos_raw, mine, confusable = load_samples(word)
     # The name itself, found the same way the setup judged it; takes cut off at either
     # end (the setup saved some before it could tell) are left out and counted.
     left_out = {}
@@ -807,6 +874,7 @@ def train(progress=print, steps=6000, seed=0):
             break
     hours = len(val) * 0.08 / 3600
     metrics = {
+        "word": word.name,
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         # When the samples were read: wakes kept after this were not in this model.
         "samples_at": round(samples_at, 3),
@@ -841,22 +909,22 @@ def train(progress=print, steps=6000, seed=0):
     prints = {}
     metrics.update(speaker_profile(pos_words, dictation.voice_parts(talk_index),
                                    dictation.voice_parts(talk_index, held_out=True), prints=prints))
-    old = meta() if trained() else {}
+    old = meta(word) if trained(word) else {}
     better = (not old or metrics["ready"] or not old.get("ready", old.get("validation_fires", 1) == 0)
               and metrics["validation_fires"] <= old.get("validation_fires", 10 ** 9))
     if not better:
         # Kept beside the working model for a look, never loaded by the service.
         metrics["installed"] = False
-        _export(net, MODEL.with_name("diablo.candidate.onnx"))
-        MODEL.with_name("diablo.candidate.json").write_text(json.dumps(metrics, indent=1))
+        _export(net, word.model.with_name(f"{word.name}.candidate.onnx"))
+        word.model.with_name(f"{word.name}.candidate.json").write_text(json.dumps(metrics, indent=1))
         return metrics
     metrics["installed"] = True
     # The prints go with the model they were measured with, never ahead of it.
-    _save_prints(prints)
-    tmp = META.with_suffix(".tmp")
+    _save_prints(prints, word)
+    tmp = word.meta_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(metrics, indent=1))
-    tmp.replace(META)
-    _export(net, MODEL)
+    tmp.replace(word.meta_path)
+    _export(net, word.model)
     return metrics
 
 
@@ -956,14 +1024,17 @@ def speaker_profile(words, talk=None, talk_held=None, prints=None):
     return out
 
 
-def _save_prints(prints):
-    """Writes the voiceprints atomically: the service may be loading one mid write."""
-    for name, path in (("speaker", DATA / "speaker.npy"), ("talk", TALK_PRINT)):
-        if name not in prints:
+def _save_prints(prints, word=None):
+    """Writes the voiceprints atomically: the service may be loading one mid write. The talk print
+    is his voice, not a name, so only Diablo's learning writes it."""
+    word = word_of(word)
+    for name, path in (("speaker", word.speaker_print), ("talk", TALK_PRINT)):
+        if name not in prints or (name == "talk" and word.name != "diablo"):
             continue
         if prints[name] is None:
             path.unlink(missing_ok=True)
             continue
+        path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp.npy")
         np.save(tmp, prints[name])
         tmp.replace(path)
@@ -999,8 +1070,8 @@ def talk_embedding(audio):
     return emb / (np.linalg.norm(emb) + 1e-9)
 
 
-def speaker_score(audio):
-    path = DATA / "speaker.npy"
+def speaker_score(audio, word=None):
+    path = word_of(word).speaker_print
     if not path.exists():
         return None
     emb = _voice_embed(audio, timeout=voiceid.LIVE_TIMEOUT_S)
@@ -1012,49 +1083,92 @@ def speaker_score(audio):
 
 # ---------------------------------------------------------------- live detection
 
-def trained():
-    return MODEL.exists() and META.exists()
+def trained(word=None):
+    word = word_of(word)
+    return word.model.exists() and word.meta_path.exists()
 
 
-def meta():
+def trained_words():
+    """The names with a model, Diablo first."""
+    return [w for w in WORDS.values() if trained(w)]
+
+
+def meta(word=None):
     try:
-        return json.loads(META.read_text())
+        return json.loads(word_of(word).meta_path.read_text())
     except (OSError, ValueError):
         return {}
 
 
 class Detector:
-    """Feed 80 ms of int16 audio at a time; feed() returns True on a wake."""
+    """Feed 80 ms of int16 audio at a time; feed() returns True on a wake, and word says which
+    name it was. Every trained name runs on one openWakeWord model, so the features are made
+    once. last and threshold are those of the name closest to waking, or of the one that just
+    fired; level is that closeness as a share of its own threshold."""
 
-    def __init__(self, threshold=None, patience=None):
+    def __init__(self, threshold=None, patience=None, words=None):
         from openwakeword.model import Model
 
         from openwakeword.utils import download_models
 
-        info = meta()
-        self.threshold = float(threshold if threshold is not None else info.get("threshold", 0.8))
-        self.patience = int(patience or info.get("patience", PATIENCE))
+        self.words = [word_of(w) for w in (words or trained_words() or [WORDS["diablo"]])]
+        self.thresholds, self.patiences = {}, {}
+        for w in self.words:
+            info = meta(w)
+            self.thresholds[w.name] = float(threshold if threshold is not None else info.get("threshold", 0.8))
+            self.patiences[w.name] = int(patience or info.get("patience", PATIENCE))
         download_models(model_names=["__none__"])
-        self.model = Model(wakeword_models=[str(MODEL)], inference_framework="onnx")
-        self.name = MODEL.stem
-        self.run = 0
-        self.last = 0.0
-        self.mtime = MODEL.stat().st_mtime
+        self.model = Model(wakeword_models=[str(w.model) for w in self.words], inference_framework="onnx")
+        self.scores = {w.name: 0.0 for w in self.words}
+        self.runs = {w.name: 0 for w in self.words}
+        self.word = self.words[0].name
+        self.mtimes = {w.name: w.model.stat().st_mtime for w in self.words}
+        self.known = {w.name for w in self.words}
+
+    @property
+    def lead(self):
+        return max(self.scores, key=lambda n: self.scores[n] / self.thresholds[n])
+
+    @property
+    def last(self):
+        return self.scores[self.word]
+
+    @property
+    def threshold(self):
+        return self.thresholds[self.word]
+
+    @property
+    def level(self):
+        return self.scores[self.lead] / self.thresholds[self.lead]
 
     def feed(self, chunk):
-        self.last = float(self.model.predict(chunk)[self.name])
-        self.run = self.run + 1 if self.last >= self.threshold else 0
-        if self.run >= self.patience:
-            self.run = 0
+        found = self.model.predict(chunk)
+        fired = None
+        for w in self.words:
+            name = w.name
+            self.scores[name] = float(found[w.model.stem])
+            self.runs[name] = self.runs[name] + 1 if self.scores[name] >= self.thresholds[name] else 0
+            if self.runs[name] >= self.patiences[name] and (fired is None or self.scores[name] / self.thresholds[name]
+                                                            > self.scores[fired] / self.thresholds[fired]):
+                fired = name
+        if fired is not None:
+            for name in self.runs:
+                self.runs[name] = 0
+            self.word = fired
             return True
+        self.word = self.lead
         return False
 
     def reset(self):
         self.model.reset()
-        self.run = 0
+        for name in self.runs:
+            self.runs[name] = 0
 
     def stale(self):
+        """A model retrained, or a name trained for the first time, since this one loaded."""
         try:
-            return MODEL.stat().st_mtime != self.mtime
+            if any(w.model.stat().st_mtime != self.mtimes[w.name] for w in self.words):
+                return True
         except OSError:
             return False
+        return any(w.name not in self.known for w in trained_words())
