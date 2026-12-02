@@ -23,6 +23,7 @@ from . import presence
 FRESH_S = 30.0
 AFTER_S = 8.0
 _ENDS = re.compile(r"[.!?…。！？][\"'”’)\]]*$")
+_SHORT = {"mr.", "mrs.", "ms.", "dr.", "st.", "vs.", "etc.", "e.g.", "i.e.", "no.", "approx.", "jr.", "sr."}
 _lock = threading.Lock()
 _bound = {"id": None, "lines": 0}
 
@@ -128,7 +129,10 @@ def lines(text, times):
     tokens = text.split()
     out, begin = [], 0
     for i, token in enumerate(tokens):
-        if _ENDS.search(token) or i == len(tokens) - 1:
+        last = i == len(tokens) - 1
+        follows = tokens[i + 1] if not last else ""
+        ends = _ENDS.search(token) and token.lower() not in _SHORT and not follows[:1].islower()
+        if ends or last:
             part = tokens[begin:i + 1]
             spans = times[begin:i + 1]
             zero = spans[0][0]
@@ -144,7 +148,7 @@ def heard(caption, at):
     with _lock:
         card = _bound["id"]
         if card is None:
-            card = presence.take_voiced(FRESH_S)
+            card = presence.take_voiced(FRESH_S, caption["text"])
             _bound.update(id=card, lines=0)
         if card is None:
             return
@@ -165,9 +169,16 @@ def finish(now=None):
         presence.end_said(card, spoke=count > 0, linger=AFTER_S, now=time.time() if now is None else now)
 
 
-def unheard():
-    """Nothing of the reply could be heard (deaf, muted, no speech came back): the voiced card
-    waiting for his voice shows its whole text at once."""
-    card = presence.take_voiced(FRESH_S)
+def unheard(text=None):
+    """Nothing of a reply could be heard (deaf, muted, no speech came back, a cut before the first
+    sound): the voiced card waiting for his voice shows its whole text at once. With `text` only
+    the card holding that line."""
+    card = presence.take_voiced(FRESH_S, text)
     if card is not None:
         presence.end_said(card, spoke=False, linger=AFTER_S)
+
+
+def bound():
+    """Whether the reply playing now has a card following it."""
+    with _lock:
+        return _bound["id"] is not None

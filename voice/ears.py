@@ -32,7 +32,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, chime, commands, duck, tour, ears_api, endturn, feedback, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import sentences
 from .dictation import NAME as SAID_NAME
@@ -2169,6 +2169,7 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
                     tl.mark(marks[1])
                 return
             if vstate.is_deaf():
+                captions.unheard(words)
                 return
             # Fetch, then play, so a cut during the fetch means nothing plays at all.
             speaker.prime()
@@ -2179,6 +2180,8 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
                 speaker._speak([fetched], False, cfg, on_heard=on_heard, on_done=on_done)
                 if tl is not None:
                     tl.mark(marks[1])
+            else:
+                captions.unheard(words)
         except Exception:
             log.exception("turn failed while speaking")
         finally:

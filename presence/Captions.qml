@@ -34,12 +34,30 @@ Item {
 
     // Once more after the last word, so nothing stays underlined.
     onLiveChanged: root.clock = Date.now() / 1000 - root.delay
-    onLinesChanged: root.clock = Date.now() / 1000 - root.delay
 
-    onCountChanged: {
-        root.following = true;
-        follow.restart();
+    // The lines as rows that are only ever appended, so a new line never rebuilds the ones on
+    // screen; a new reply, or a cut that took lines back, starts over from where they differ.
+    ListModel {
+        id: rows
     }
+
+    function sync() {
+        const lines = root.lines ?? [];
+        let same = 0;
+        while (same < rows.count && same < lines.length && rows.get(same).text === lines[same].text
+            && rows.get(same).at === lines[same].at)
+            same += 1;
+        if (same === 0 && rows.count > 0)
+            root.following = true;
+        while (rows.count > same)
+            rows.remove(rows.count - 1);
+        for (let i = same; i < lines.length; i++)
+            rows.append({ text: String(lines[i].text ?? ""), at: Number(lines[i].at ?? 0), words: JSON.stringify(lines[i].words ?? []) });
+    }
+
+    onLinesChanged: root.sync()
+    Component.onCompleted: root.sync()
+    onCountChanged: follow.restart()
 
     Timer {
         id: follow
@@ -76,21 +94,25 @@ Item {
             spacing: 10
 
             Repeater {
-                model: root.count
+                model: rows
 
                 Item {
                     id: line
 
                     required property int index
-                    readonly property var info: root.lines[line.index] ?? ({ text: "", at: 0, words: [] })
+                    required property string text
+                    required property real at
+                    required property string words
+                    readonly property var info: ({ at: line.at, words: JSON.parse(line.words) })
+                    readonly property bool shown: line.index < root.count
                     readonly property bool inFocus: line.index === root.current
-                    readonly property var tokens: String(line.info.text ?? "").split(" ").filter(t => t.length > 0)
+                    readonly property var tokens: line.text.split(" ").filter(t => t.length > 0)
                     readonly property int word: line.inFocus ? Cap.wordAt(line.info, root.clock, root.until) : -1
 
                     width: column.width
                     height: flow.implicitHeight + 6
-                    opacity: 0
-                    Component.onCompleted: opacity = Qt.binding(() => line.inFocus ? 1 : 0.42)
+                    visible: line.shown
+                    opacity: line.shown ? (line.inFocus ? 1 : 0.42) : 0
 
                     Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
@@ -100,7 +122,7 @@ Item {
                         width: parent.width
 
                         Repeater {
-                            id: words
+                            id: wordItems
 
                             model: line.tokens
 
@@ -129,7 +151,7 @@ Item {
                     Rectangle {
                         id: mark
 
-                        readonly property Item target: line.word >= 0 ? words.itemAt(line.word) : null
+                        readonly property Item target: line.word >= 0 && line.word < wordItems.count ? wordItems.itemAt(line.word) : null
 
                         // Along a row it glides to the next word; onto the next row it jumps
                         // there, never sweeping back across the line.

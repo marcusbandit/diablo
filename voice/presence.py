@@ -7,6 +7,7 @@ figure, and a few lines, gone after ttl seconds or a click.
 
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -48,7 +49,7 @@ def _write(cards):
         pass
 
 
-_SPOKEN_KEYS = ("said", "voiced", "spoken")
+_SPOKEN_KEYS = ("said", "voiced", "spoken", "until")
 
 
 def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False):
@@ -70,8 +71,9 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
         else:
             old = cards[at]
             card.update({k: old[k] for k in _SPOKEN_KEYS if k in old})
-            card["at"] = old.get("at", card["at"])
-            card["ttl"] = max(float(old.get("ttl") or 0) + float(old.get("at") or 0), card["at"] + card["ttl"]) - card["at"]
+            began = float(old.get("at") or card["at"])
+            ends = max(began + float(old.get("ttl") or 0), card["at"] + card["ttl"])
+            card["at"], card["ttl"] = began, round(ends - began, 3)
             cards[at] = card
         _write(cards)
         if voiced and card["id"] != _voiced["taken"]:
@@ -82,16 +84,37 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
 _voiced = {"id": None, "at": 0.0, "taken": None}
 
 
-def take_voiced(fresh_s):
+def _words(text):
+    return [w for w in (re.sub(r"[^\w]", "", t.lower()) for t in str(text or "").split()) if w]
+
+
+def _belongs(card, text):
+    """Whether a spoken line is part of the reply on the card: most of its words are."""
+    words = _words(text)
+    if not words:
+        return False
+    on_card = set(_words(" ".join(card.get("lines") or [])))
+    return sum(1 for w in words if w in on_card) >= 0.7 * len(words)
+
+
+def take_voiced(fresh_s, text=None):
     """The voiced reply card waiting for his voice, taken once, or None when there is none put
-    up in the last fresh_s seconds. A card once taken never waits again, so a reply that grows
-    while he says it is not handed to the next thing he says."""
+    up in the last fresh_s seconds. With `text`, only a card whose reply holds that line: anything
+    else he says meanwhile (a reminder, a training line) never lands on it. A card once taken
+    never waits again, so a reply that grows while he says it is not handed to the next thing
+    he says."""
     with _lock:
         card, at = _voiced["id"], _voiced["at"]
-        _voiced.update(id=None, at=0.0)
-        if card is not None:
-            _voiced["taken"] = card
-    return card if card is not None and time.time() - at < fresh_s else None
+        if card is None or time.time() - at >= fresh_s:
+            _voiced.update(id=None, at=0.0)
+            return None
+        if text is not None:
+            with _file_lock():
+                shown = next((c for c in _read() if c.get("id") == card), None)
+            if shown is None or not _belongs(shown, text):
+                return None
+        _voiced.update(id=None, at=0.0, taken=card)
+    return card
 
 
 def _change(card_id, change):

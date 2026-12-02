@@ -369,11 +369,14 @@ class Speaker:
             self._wait_for_turn()
             self._killed.clear()
             began = False
+            first_line = None
             try:
                 for item in wavs:
                     wav, track = item if isinstance(item, tuple) else (item, None)
                     if not wav:
                         continue
+                    if first_line is None and isinstance(track, dict) and track.get("caption"):
+                        first_line = track["caption"].get("text")
                     if self._killed.is_set() or vstate.is_muted():
                         break
                     if began:
@@ -394,7 +397,10 @@ class Speaker:
                         break
             finally:
                 try:
-                    captions.finish() if began else captions.unheard()
+                    if captions.bound():
+                        captions.finish()
+                    elif first_line is not None or not began:
+                        captions.unheard(first_line)
                 except Exception:
                     log.exception("closing the reply card's captions failed")
                 if began and on_done is not None:
@@ -421,13 +427,13 @@ class Speaker:
     def say(self, text, cfg, interruptible=True, on_heard=None, on_done=None):
         from . import state as vstate
         if vstate.is_deaf():
-            captions.unheard()
+            captions.unheard(interrupt.scrub(text))
             return ("unspoken", 0.0, 0.0)
         self.cfg = cfg
         self.prime()
         fetched = self.fetch_face(text, cfg)
         if fetched is None:
-            captions.unheard()
+            captions.unheard(interrupt.scrub(text))
             return ("unspoken", 0.0, 0.0)
         return self._speak([fetched], interruptible, cfg, on_heard=on_heard, on_done=on_done)
 

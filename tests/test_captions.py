@@ -77,6 +77,12 @@ class TestLines(unittest.TestCase):
         self.assertEqual(got[1][2][0], [0.0, 0.1])
         self.assertEqual(got[2][2], [[0.0, 0.4]])
 
+    def test_abbreviations_and_lower_case_followers_do_not_end_a_line(self):
+        text = "Mr. Smith is here, sir. He says approx. ten minutes. Shall I?"
+        times = [[i * 0.2, i * 0.2 + 0.2] for i in range(len(text.split()))]
+        got = [t for t, _, _ in captions.lines(text, times)]
+        self.assertEqual(got, ["Mr. Smith is here, sir.", "He says approx. ten minutes.", "Shall I?"])
+
     def test_a_line_with_no_full_stop_is_one_line(self):
         got = captions.lines("on it", [[0.0, 0.2], [0.2, 0.4]])
         self.assertEqual(got, [("on it", 0.0, [[0.0, 0.2], [0.2, 0.4]])])
@@ -151,6 +157,38 @@ class TestReplyCard(StateDir):
         captions.heard(self.caption, time.time())
         captions.finish()
         self.assertFalse(self.file.exists())
+
+    def test_something_else_he_says_never_lands_on_the_reply_card(self):
+        presence.show_reply("The kettle is on.", voiced=True)
+        captions.heard({"text": "Sir, wait for the beep.", "words": [[0, 0.2]] * 5}, time.time())
+        self.assertNotIn("said", self.card())
+        captions.heard({"text": "The kettle is on.", "words": [[0, 0.2], [0.2, 0.4], [0.4, 0.5], [0.5, 0.8]]}, time.time())
+        self.assertEqual(len(self.card()["said"]), 1)
+
+    def test_a_reply_cut_before_its_first_sound_shows_its_text(self):
+        presence.show_reply("The kettle is on.", voiced=True)
+        captions.unheard("Something else entirely.")
+        self.assertTrue(self.card()["voiced"])
+        captions.unheard("The kettle is on.")
+        self.assertFalse(self.card()["voiced"])
+
+    def test_growing_after_a_cut_keeps_the_mark_stopped(self):
+        card = presence.show_reply("Good evening, sir.", voiced=True)
+        at = time.time()
+        captions.heard({"text": "Good evening, sir.", "words": [[0, 0.3], [0.3, 0.6], [0.6, 1.0]]}, at)
+        captions.finish(now=at + 0.4)
+        presence.show_reply("Good evening, sir. More.", card_id=card, voiced=True)
+        self.assertAlmostEqual(self.card()["until"], at + 0.4, places=2)
+
+    def test_growing_a_card_keeps_it_up_for_the_new_text(self):
+        card = presence.show_reply("Short.", ttl=10)
+        presence._read()
+        cards = json.loads(self.file.read_text())["cards"]
+        cards[0]["at"] -= 8
+        self.file.write_text(json.dumps({"cards": cards}))
+        presence.show_reply("Short. And now a good deal longer.", card_id=card, ttl=10)
+        grown = self.card()
+        self.assertGreaterEqual(grown["at"] + grown["ttl"], time.time() + 9.5)
 
     def test_a_stale_voiced_card_is_not_taken(self):
         presence.show_reply("Long ago.", voiced=True)

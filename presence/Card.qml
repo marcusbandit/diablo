@@ -13,8 +13,8 @@ Rectangle {
     readonly property alias pageSlot: pageSlot
     property string said: ""
     // A reply he says aloud follows his voice line by line (Captions.qml) instead of showing
-    // its whole text at once.
-    readonly property bool voiced: card.info.voiced === true
+    // its whole text at once; one that never got a line shows its text.
+    readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
     property real lipsyncDelay: 0
     signal dismiss(string id)
 
