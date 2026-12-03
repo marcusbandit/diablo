@@ -107,6 +107,8 @@ Item {
                     readonly property bool shown: line.index < root.count
                     readonly property bool inFocus: line.index === root.current
                     readonly property var tokens: line.text.split(" ").filter(t => t.length > 0)
+                    readonly property var parts: Cap.pieces(line.tokens, t => metrics.advanceWidth(t), Math.floor(flow.width) - 1)
+                    readonly property int firstPart: line.word < 0 ? -1 : line.parts.findIndex(p => p.word === line.word)
                     readonly property int word: line.inFocus ? Cap.wordAt(line.info, root.clock, root.until) : -1
 
                     width: column.width
@@ -124,20 +126,44 @@ Item {
                         Repeater {
                             id: wordItems
 
-                            model: line.tokens
+                            model: line.parts
 
                             Text {
-                                required property string modelData
+                                id: part
+
+                                required property var modelData
                                 required property int index
 
-                                text: modelData
-                                rightPadding: space.advanceWidth
+                                text: part.modelData.text
+                                width: Math.min(part.implicitWidth, flow.width + part.rightPadding)
+                                rightPadding: part.modelData.last ? space.advanceWidth : 0
+                                wrapMode: Text.Wrap
                                 color: line.inFocus ? root.style.strong : root.style.text
                                 font.family: root.style.family
                                 font.pixelSize: root.size
                                 textFormat: Text.PlainText
+
+                                // The rest of a word cut across rows is underlined where it lies;
+                                // the gliding mark below holds its first piece.
+                                Rectangle {
+                                    y: part.height + 1
+                                    width: part.contentWidth
+                                    height: 3
+                                    radius: 1.5
+                                    color: root.style.speaking
+                                    opacity: !part.modelData.first && part.modelData.word === line.word ? 1 : 0
+
+                                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                                }
                             }
                         }
+                    }
+
+                    FontMetrics {
+                        id: metrics
+
+                        font.family: root.style.family
+                        font.pixelSize: root.size
                     }
 
                     TextMetrics {
@@ -151,7 +177,7 @@ Item {
                     Rectangle {
                         id: mark
 
-                        readonly property Item target: line.word >= 0 && line.word < wordItems.count ? wordItems.itemAt(line.word) : null
+                        readonly property Item target: line.firstPart >= 0 && line.firstPart < wordItems.count ? wordItems.itemAt(line.firstPart) : null
 
                         // Along a row it glides to the next word; onto the next row it jumps
                         // there, never sweeping back across the line.

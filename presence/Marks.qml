@@ -283,7 +283,7 @@ Item {
                     y: 6
                     width: label.caption ? Math.min(implicitWidth, 380) : implicitWidth
                     text: label.mark.text ?? ""
-                    wrapMode: label.caption ? Text.WordWrap : Text.NoWrap
+                    wrapMode: label.caption ? Text.Wrap : Text.NoWrap
                     color: marksRoot.style.ink
                     font.family: marksRoot.style.family
                     font.pixelSize: label.caption ? marksRoot.style.normal + 1 : marksRoot.style.normal
@@ -494,7 +494,7 @@ Item {
                 text: node.mark.text ?? ""
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
                 maximumLineCount: 2
                 lineHeight: 0.85
                 fontSizeMode: Text.Fit
@@ -630,7 +630,7 @@ Item {
                 opacity: choice.words
                 text: choice.mark.text ?? ""
                 verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
                 maximumLineCount: 2
                 lineHeight: 0.85
                 fontSizeMode: Text.Fit
@@ -650,7 +650,7 @@ Item {
                 visible: text !== ""
                 opacity: choice.words * 0.92
                 text: choice.mark.detail ?? ""
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
                 maximumLineCount: 6
                 lineHeight: 0.9
                 fontSizeMode: Text.Fit

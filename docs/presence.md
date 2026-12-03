@@ -218,6 +218,11 @@ comes in just before he starts saying it (`lead`, 0.3 s), the line he is saying 
 is saying moves word by word, gliding along a row and jumping to the next. Lines past what the
 card can hold scroll, following the newest line until the wheel takes over (`WheelStep.qml`).
 Enlarged, the central card reads along the same way at 30 px.
+A word wider than the line, a long link or path, is cut into pieces that each fit
+(`captions.js`, `pieces`), so it breaks across rows and the card grows taller instead of the
+text running past its edge; the mark holds its first piece and the rest is underlined where it
+lies. Every other text in a card or the central card wraps with `Text.Wrap`, which breaks
+inside a word only when the word alone is wider than the line.
 
 The times are the playback's own. `voice/captions.py` takes every clip the moment its first
 sample is heard (`playback.Clip.heard_wall`, device latency included, or the pw-play start delay
@@ -231,7 +236,8 @@ word timestamps (`/tts/sse` with `add_timestamps`, mapped onto the shown words p
 pronunciation table), else from the clip's length spread over its words. A cut drops the lines he
 never started and stops the mark (`until`); a reply nothing could say (deaf, muted, no speech
 came back) shows its whole text at once, and so does a voiced card with no line after 6 s.
-`scripts/presence-shots.sh card-captions panel-captions` draws both mid-sentence.
+`scripts/presence-shots.sh card-captions panel-captions` draws both mid-sentence, and
+`card-captions-link` and `panel-captions-link` draw them saying a link wider than the line.
 
 Cards and the central card read at desk distance on the 5120 by 1440 monitor: body text is
 `Style.body` (18 px), captions `Style.caption` (15 px), a card's big figure `Style.display`

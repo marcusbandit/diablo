@@ -125,6 +125,8 @@ Rectangle {
             color: card.style.quiet
             font.family: card.style.family
             font.pixelSize: card.style.caption
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
         }
 
         Rectangle {

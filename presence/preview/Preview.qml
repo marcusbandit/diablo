@@ -31,6 +31,17 @@ Window {
             { text: "Shall I open the pull request?", at: now + 6, words: spans(6) }
         ];
     }
+    // A reply with a link wider than the card, so the caption has to break inside it, the link
+    // being said at the moment of the grab.
+    function linkLines(grabS) {
+        const now = win.t0 + grabS;
+        const spans = n => Array.from({ length: n }, (_, i) => i < 7 ? [i * 0.3, (i + 1) * 0.3] : i === 7 ? [2.1, 4.6] : [4.6 + (i - 8) * 0.3, 4.9 + (i - 8) * 0.3]);
+        return [
+            { text: "Checking whether the last step went through.", at: now - 5, words: [[0, 0.3], [0.3, 0.6], [0.6, 0.9], [0.9, 1.2], [1.2, 1.5], [1.5, 1.8], [1.8, 2.1]] },
+            { text: "The page is up, and the link example.com/someone/a-rather-long-project-name/pulls/42 is on your clipboard.", at: now - 3, words: spans(12) }
+        ];
+    }
+    readonly property var linkText: ["Checking whether the last step went through. The page is up, and the link example.com/someone/a-rather-long-project-name/pulls/42 is on your clipboard."]
     readonly property var replyText: ["Good evening, sir. The build finished and every test passed on the first try. Shall I open the pull request?"]
 
     readonly property bool panelScene: scene.startsWith("panel")
@@ -89,6 +100,8 @@ Window {
             { id: "b", title: "Diablo", big: "", lines: ["Here is the weather for today, sir."] }] },
         "card-long-reply": { mood: "speaking", at: [240, 100], screen: [760, 1440], cards: [{ id: "a", title: "Diablo", big: "", lines: ["Here is how the build cache works, sir. Every crate is compiled once and kept, so the next build in any checkout picks it up instead of starting over. First, the cache sits in its own folder beside the builds and keeps the newest twenty gigabytes. Second, a build that changes only the interface skips the cache entirely and costs nothing. Third, when a build fails the cache is left as it was, so a broken change never poisons it. To see what it holds, run cache stats in the terminal, or open https://example.com/docs/build-cache/what-it-keeps-and-for-how-long-in-every-checkout to read the whole page. That is all there is to it, and it should make every build after the first one a good deal quicker."] }] },
         "card-captions": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4) }] },
+        "card-captions-link": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", big: "", voiced: true, lines: win.linkText, said: win.linkLines(1.4) }] },
+        "panel-captions-link": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", voiced: true, lines: win.linkText, said: win.linkLines(2.6) } } },
         "panel-captions": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", voiced: true, lines: win.replyText, said: win.captionLines(2.6) } } },
         "panel-settings": { mood: "asleep", panel: { view: "settings" } },
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },

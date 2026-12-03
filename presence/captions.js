@@ -39,3 +39,32 @@ function endsAt(lines) {
     const words = last.words || [];
     return (last.at ?? 0) + (words.length ? words[words.length - 1][1] : 0);
 }
+
+// A line's words as the pieces the caption lays out, [{text, word, first, last}], `word` the index of
+// the word each piece belongs to. A word wider than the line, a long link or path, is cut into
+// pieces that each fit, so it breaks across rows instead of running past the card. `measure`
+// gives a string's width in pixels.
+function pieces(tokens, measure, width) {
+    const out = [];
+    (tokens || []).forEach((token, word) => {
+        if (width <= 0 || measure(token) <= width) {
+            out.push({ text: token, word: word, first: true, last: true });
+            return;
+        }
+        let rest = token;
+        while (rest.length > 0) {
+            let lo = 1;
+            let hi = rest.length;
+            while (lo < hi) {
+                const mid = Math.ceil((lo + hi) / 2);
+                if (measure(rest.slice(0, mid)) <= width)
+                    lo = mid;
+                else
+                    hi = mid - 1;
+            }
+            out.push({ text: rest.slice(0, lo), word: word, first: rest.length === token.length, last: lo === rest.length });
+            rest = rest.slice(lo);
+        }
+    });
+    return out;
+}
