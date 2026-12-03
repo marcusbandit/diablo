@@ -32,8 +32,13 @@ Item {
         onTriggered: root.clock = Date.now() / 1000 - root.delay
     }
 
-    // Once more after the last word, so nothing stays underlined.
-    onLiveChanged: root.clock = Date.now() / 1000 - root.delay
+    // Once more after the last word, so nothing stays underlined. Later, not inside the change,
+    // since `live` reads the clock and would run into its own binding.
+    onLiveChanged: Qt.callLater(root.tick)
+
+    function tick() {
+        root.clock = Date.now() / 1000 - root.delay;
+    }
 
     // The lines as rows that are only ever appended, so a new line never rebuilds the ones on
     // screen; a new reply, or a cut that took lines back, starts over from where they differ.
@@ -107,7 +112,20 @@ Item {
                     readonly property bool shown: line.index < root.count
                     readonly property bool inFocus: line.index === root.current
                     readonly property var tokens: line.text.split(" ").filter(t => t.length > 0)
+                    property var parts: []
+                    readonly property int firstPart: line.word < 0 ? -1 : line.parts.findIndex(p => p.word === line.word)
                     readonly property int word: line.inFocus ? Cap.wordAt(line.info, root.clock, root.until) : -1
+
+                    // Laid out again only when the cut changes, so a resize that moves no cut
+                    // keeps the words on screen and the mark on its word.
+                    function cut() {
+                        const next = Cap.pieces(line.tokens, t => metrics.advanceWidth(t), Math.floor(flow.width) - 1);
+                        if (JSON.stringify(next) !== JSON.stringify(line.parts))
+                            line.parts = next;
+                    }
+
+                    onTokensChanged: line.cut()
+                    Component.onCompleted: line.cut()
 
                     width: column.width
                     height: flow.implicitHeight + 6
@@ -120,24 +138,52 @@ Item {
                         id: flow
 
                         width: parent.width
+                        onWidthChanged: line.cut()
 
                         Repeater {
                             id: wordItems
 
-                            model: line.tokens
+                            property int built: 0
+
+                            model: line.parts
+                            onItemAdded: wordItems.built += 1
 
                             Text {
-                                required property string modelData
+                                id: part
+
+                                required property var modelData
                                 required property int index
 
-                                text: modelData
-                                rightPadding: space.advanceWidth
+                                text: part.modelData.text
+                                width: Math.min(part.implicitWidth, flow.width + part.rightPadding)
+                                rightPadding: part.modelData.last ? space.advanceWidth : 0
+                                wrapMode: Text.Wrap
                                 color: line.inFocus ? root.style.strong : root.style.text
                                 font.family: root.style.family
                                 font.pixelSize: root.size
                                 textFormat: Text.PlainText
+
+                                // The rest of a word cut across rows is underlined where it lies;
+                                // the gliding mark below holds its first piece.
+                                Rectangle {
+                                    y: part.height + 1
+                                    width: part.contentWidth
+                                    height: 3
+                                    radius: 1.5
+                                    color: root.style.speaking
+                                    opacity: !part.modelData.first && part.modelData.word === line.word ? 1 : 0
+
+                                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                                }
                             }
                         }
+                    }
+
+                    FontMetrics {
+                        id: metrics
+
+                        font.family: root.style.family
+                        font.pixelSize: root.size
                     }
 
                     TextMetrics {
@@ -151,7 +197,7 @@ Item {
                     Rectangle {
                         id: mark
 
-                        readonly property Item target: line.word >= 0 && line.word < wordItems.count ? wordItems.itemAt(line.word) : null
+                        readonly property Item target: wordItems.built > 0 && line.firstPart >= 0 && line.firstPart < wordItems.count ? wordItems.itemAt(line.firstPart) : null
 
                         // Along a row it glides to the next word; onto the next row it jumps
                         // there, never sweeping back across the line.

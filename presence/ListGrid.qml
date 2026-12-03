@@ -146,7 +146,7 @@ Item {
                     font.pixelSize: grid.style.body
                     font.letterSpacing: 1
                     font.capitalization: Font.AllUppercase
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                 }
             }
 
@@ -210,7 +210,7 @@ Item {
             font.family: grid.style.family
             font.pixelSize: 20
             font.strikeout: check.done
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
 
         MouseArea {

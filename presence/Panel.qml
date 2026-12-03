@@ -425,6 +425,7 @@ Rectangle {
                 font.family: panel.style.family
                 font.pixelSize: panel.style.body
                 font.letterSpacing: 1
+                wrapMode: Text.Wrap
             }
 
             Text {
@@ -435,7 +436,7 @@ Rectangle {
                 font.family: panel.style.family
                 font.pixelSize: 68
                 font.weight: Font.DemiBold
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
 
             Captions {
@@ -461,7 +462,7 @@ Rectangle {
                     color: panel.style.text
                     font.family: panel.style.family
                     font.pixelSize: 22
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                 }
             }
         }
@@ -609,7 +610,7 @@ Rectangle {
                 color: panel.style.trouble
                 font.family: panel.style.family
                 font.pixelSize: panel.style.body
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
 
             SwitchRow {
@@ -696,7 +697,7 @@ Rectangle {
                 color: panel.style.text
                 font.family: panel.style.family
                 font.pixelSize: panel.style.body + 1
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
                 lineHeight: 1.2
             }
 
@@ -725,7 +726,7 @@ Rectangle {
                         color: panel.style.strong
                         font.family: panel.style.family
                         font.pixelSize: 21
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                     }
 
                     // One dot per name he has heard so far.
@@ -772,7 +773,7 @@ Rectangle {
                         color: panel.style.trouble
                         font.family: panel.style.family
                         font.pixelSize: panel.style.body
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                     }
                 }
             }
@@ -784,7 +785,7 @@ Rectangle {
                 color: panel.style.trouble
                 font.family: panel.style.family
                 font.pixelSize: panel.style.body
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
 
             Row {
@@ -835,7 +836,7 @@ Rectangle {
                 color: panel.style.text
                 font.family: panel.style.family
                 font.pixelSize: panel.style.body + 1
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
                 lineHeight: 1.2
             }
 
@@ -902,7 +903,7 @@ Rectangle {
                 color: panel.style.quiet
                 font.family: panel.style.family
                 font.pixelSize: panel.style.caption + 1
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
         }
 

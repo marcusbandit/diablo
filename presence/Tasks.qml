@@ -166,7 +166,7 @@ Item {
                             color: row.waiting ? list.style.listening : list.style.text
                             font.family: list.style.family
                             font.pixelSize: list.style.body
-                            wrapMode: Text.WordWrap
+                            wrapMode: Text.Wrap
                             maximumLineCount: 2
                             elide: Text.ElideRight
                         }

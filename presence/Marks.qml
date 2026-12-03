@@ -283,7 +283,7 @@ Item {
                     y: 6
                     width: label.caption ? Math.min(implicitWidth, 380) : implicitWidth
                     text: label.mark.text ?? ""
-                    wrapMode: label.caption ? Text.WordWrap : Text.NoWrap
+                    wrapMode: label.caption ? Text.Wrap : Text.NoWrap
                     color: marksRoot.style.ink
                     font.family: marksRoot.style.family
                     font.pixelSize: label.caption ? marksRoot.style.normal + 1 : marksRoot.style.normal
