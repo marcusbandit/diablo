@@ -277,15 +277,28 @@ reaches the cards. `code.js` splits the code into coloured pieces
 (`node --test tests/presence/code.test.mjs`). More than 10 lines or 400 characters opens the central
 card, where it scrolls.
 
-A shell block with `run` true has its folder and an Execute button above it. Only `show_on_screen`
-sets `run`; code in lines or an HTML page never gets a button. One click runs
-`terminal.py run CODE FOLDER`: a new foot window in that folder, the whole block in one interactive
-shell, then a prompt, so the output stays. The code is one argument the whole way, so nothing expands
-it before his shell does, and the hub refuses a command with invisible or control characters, so what
-he reads is what runs. The window gets a systemd scope of its own and outlives a restart of the orb.
-Nothing starts unless the hub's lock probe, run locally, says the screen is unlocked; a refused click
-rings the button red, and a folder that is not there turns red. A start closes the card, so the
-terminal is in view. `python3 -m pytest tests/test_terminal.py` checks all of it but the window.
+A shell block with `run` true has its folder, Execute and an icon button above it. Only
+`show_on_screen` sets `run`; code in lines or an HTML page never gets a button, and a turn from a
+locked screen may not put one up. Both buttons ignore clicks for the first 0.8 s.
+
+- **Execute** runs the block and shows its output under it as it arrives (`terminal.py run`), ANSI
+  colours in his palette, with Running, Done, Failed or Stopped above it. While it runs the button is
+  Stop, which ends everything the command started. The output follows its newest line until the wheel
+  takes over and keeps the last 2000 rows.
+- **The icon** runs it in a new foot window and leaves a prompt there (`terminal.py open`).
+
+In the card a command writes to a terminal but has no keyboard and no controlling one, so a password
+prompt fails at once. A program that takes the whole screen or the keyboard (an editor, a pager) is
+stopped, the state says Needs a terminal, and the icon gets a ring.
+
+The runs live in `Commands.qml`, not in the cards: a card stays up while its command runs and two
+minutes after, and one that is closed or replaced in the central card while it runs moves beside the
+orb. Commands run in a systemd scope of their own, outside the orb's memory cap.
+
+The code is one argument the whole way to the block's own shell (bash when it names none), started
+from his login shell for his PATH, so nothing expands it before. The hub refuses a command with
+invisible or control characters, so what he reads is what runs. Nothing starts unless the hub's lock
+probe, run locally, says the screen is unlocked. `python3 -m pytest tests/test_terminal.py` checks it.
 
 ## Pointing at the real screen
 

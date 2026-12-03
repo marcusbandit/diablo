@@ -16,6 +16,7 @@ Rectangle {
     // its whole text at once; one that never got a line shows its text.
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
     property real lipsyncDelay: 0
+    property var commands: null            // Commands.qml, for the code blocks he can run
     signal dismiss(string id)
 
     width: style.cardWidth
@@ -174,8 +175,8 @@ Rectangle {
                 width: column.width
                 style: card.style
                 block: modelData
-                onRan: if (card.info.code.filter(b => b.run === true).length === 1)
-                    card.dismiss(card.info.id)
+                owner: card.info
+                commands: card.commands
             }
         }
     }

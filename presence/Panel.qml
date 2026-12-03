@@ -14,6 +14,7 @@ Rectangle {
     property string view: "settings"       // "now", "tasks" (part of Now), "history" or "settings"
     property var card: null                // what "Now" shows: {title, big, lines, page?, sections?}
     property real lipsyncDelay: 0
+    property var commands: null
     // A reply he says aloud reads along with his voice here too, as big as the panel allows.
     readonly property var spokenLines: panel.card?.voiced === true ? (panel.card?.said ?? []) : []
     // A Settings page asked for from outside: "settings" scrolls to the top, "voice" to Your
@@ -504,7 +505,10 @@ Rectangle {
                         style: panel.style
                         block: modelData
                         size: 21
-                        onRan: panel.closeRequested()
+                        owner: panel.card
+                        commands: panel.commands
+                        outputMost: Math.max(160, Math.min(480, (panel.room.h - panel.chrome - nowPage.below) * 0.45))
+                        onOpened: panel.closeRequested()
                     }
                 }
             }

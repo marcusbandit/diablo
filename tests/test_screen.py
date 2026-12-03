@@ -102,6 +102,7 @@ class TestEndpoint(ApiCase):
 
     def test_code_that_would_not_run_as_shown_is_refused(self):
         bad = [{"code": "ls \u202e", "run": True}, {"code": "ls\u200b", "run": True}, {"code": "ls\rrm", "run": True}, {"code": "ls\x1b[2K", "run": True},
+               {"code": "ls a\u3164", "run": True}, {"code": "ls a\ufe0f", "run": True},
                {"code": "ls\u2028rm x", "run": True}, {"code": "print(1)", "language": "python", "run": True}, {"code": "x" * 9000},
                {"code": "ls", "run": True, "cwd": "Projects"}, {"code": " "}, {"run": True}, "ls"]
         for block in bad:

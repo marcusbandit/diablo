@@ -30,7 +30,7 @@ LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
     {
         "name": "show_on_screen",
-        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it an Execute button: his click opens a terminal on his desktop and runs exactly that text. Never click it for him.",
+        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -62,7 +62,7 @@ EXTRA = [
                         "properties": {
                             "language": {"type": "string", "description": "bash, python, json, diff..."},
                             "code": {"type": "string", "description": "the exact text, real values filled in, no prompt signs"},
-                            "run": {"type": "boolean", "description": "true for a shell command he should run: adds the Execute button"},
+                            "run": {"type": "boolean", "description": "true for a shell command he should run: adds the Execute and terminal buttons"},
                             "cwd": {"type": "string", "description": "the folder on his desktop to run it in, absolute or starting with ~/; his home when left out"},
                         },
                         "required": ["code"],

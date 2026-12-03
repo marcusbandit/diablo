@@ -1689,12 +1689,14 @@ def screen_card(body):
 
 
 SCREEN_BLOCKS, SCREEN_CODE = 8, 8000
+# Letters and marks that draw nothing, beside the control, format and space characters.
+BLANKS = set("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0") | {chr(n) for n in (*range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0))}
 SHELLS = ("sh", "bash", "zsh", "shell")
 
 
 def screen_code(raw):
     """Code blocks as the cards draw them, [{language, code, cwd, run}], or why they cannot be shown.
-    Code is never shortened or cleaned up: what he reads is what his terminal runs, so a block that
+    Code is never shortened or cleaned up: what he reads is what runs, so a block that
     is too long, or a command with characters he could not see, is refused."""
     import unicodedata
 
@@ -1712,7 +1714,7 @@ def screen_code(raw):
             return f"a code block is over {SCREEN_CODE} characters"
         if run and language not in SHELLS:
             return f"only shell code can run: language is one of {', '.join(SHELLS)}"
-        if run and any(ch not in " \n\t" and unicodedata.category(ch)[0] in "CZ" for ch in code + cwd):
+        if run and any(ch in BLANKS or (ch not in " \n\t" and unicodedata.category(ch)[0] in "CZ") for ch in code + cwd):
             return "a command to run has invisible or control characters in it; write it in plain text"
         if cwd and not cwd.startswith(("/", "~/")) and cwd != "~":
             return "cwd is an absolute folder on his desktop, or one starting with ~/"
