@@ -58,3 +58,9 @@ test("a line with no width yet is left whole, and a narrow one still moves forwa
     assert.deepEqual(cap.pieces(["abcdef"], mono, 0), [{ text: "abcdef", word: 0, first: true, last: true }]);
     assert.deepEqual(cap.pieces(["abc"], mono, 5).map(p => p.text), ["a", "b", "c"]);
 });
+
+test("a cut never lands inside a character made of two code units", () => {
+    const wide = text => Array.from(text).length * 10;
+    const parts = cap.pieces(["ab\u{1F600}cd\u{1F600}ef"], wide, 30);
+    assert.deepEqual(parts.map(p => p.text), ["ab\u{1F600}", "cd\u{1F600}", "ef"]);
+});

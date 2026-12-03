@@ -494,7 +494,7 @@ Item {
                 text: node.mark.text ?? ""
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.Wrap
+                wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 lineHeight: 0.85
                 fontSizeMode: Text.Fit
@@ -630,7 +630,7 @@ Item {
                 opacity: choice.words
                 text: choice.mark.text ?? ""
                 verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.Wrap
+                wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 lineHeight: 0.85
                 fontSizeMode: Text.Fit
@@ -650,7 +650,7 @@ Item {
                 visible: text !== ""
                 opacity: choice.words * 0.92
                 text: choice.mark.detail ?? ""
-                wrapMode: Text.Wrap
+                wrapMode: Text.WordWrap
                 maximumLineCount: 6
                 lineHeight: 0.9
                 fontSizeMode: Text.Fit

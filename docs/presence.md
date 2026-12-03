@@ -221,8 +221,9 @@ Enlarged, the central card reads along the same way at 30 px.
 A word wider than the line, a long link or path, is cut into pieces that each fit
 (`captions.js`, `pieces`), so it breaks across rows and the card grows taller instead of the
 text running past its edge; the mark holds its first piece and the rest is underlined where it
-lies. Every other text in a card or the central card wraps with `Text.Wrap`, which breaks
-inside a word only when the word alone is wider than the line.
+lies. The other body and caption texts in a card and the central card wrap with `Text.Wrap`,
+which breaks inside a word only when the word alone is wider than the line; a card's title and
+big figure stay on one line and elide, and diagram labels that shrink to fit keep whole words.
 
 The times are the playback's own. `voice/captions.py` takes every clip the moment its first
 sample is heard (`playback.Clip.heard_wall`, device latency included, or the pw-play start delay
