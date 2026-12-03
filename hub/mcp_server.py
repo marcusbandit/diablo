@@ -30,7 +30,7 @@ LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
     {
         "name": "show_on_screen",
-        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there.",
+        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -52,6 +52,20 @@ EXTRA = [
                             }},
                         },
                         "required": ["items"],
+                    },
+                },
+                "code": {
+                    "type": "array",
+                    "description": "code blocks, coloured like his terminal. Commands that belong together go in one block, a line each: they run in order in one shell",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "language": {"type": "string", "description": "bash, python, json, diff..."},
+                            "code": {"type": "string", "description": "the exact text, real values filled in, no prompt signs"},
+                            "run": {"type": "boolean", "description": "true for a shell command he should run: adds the Execute and terminal buttons"},
+                            "cwd": {"type": "string", "description": "the folder on his desktop to run it in, absolute or starting with ~/; his home when left out"},
+                        },
+                        "required": ["code"],
                     },
                 },
                 "size": {"type": "string", "enum": ["small", "large"]},
@@ -419,12 +433,14 @@ def screen_post(path, body):
 
 
 def show_on_screen(arguments):
-    body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "size", "ttl") if arguments.get(key) is not None}
+    body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "code", "size", "ttl") if arguments.get(key) is not None}
     if isinstance(body.get("lines"), str):
         body["lines"] = [body["lines"]]
     failed = screen_post("/v1/screen", body)
     if failed:
         return failed if failed.startswith("could not") else f"not shown: {failed}"
+    if body.get("code"):
+        return "shown on his desktop"
     size = "large" if body.get("sections") else body.get("size") or "small"
     return "shown in the central card" if size == "large" else "shown beside the orb; he can say enlarge this"
 

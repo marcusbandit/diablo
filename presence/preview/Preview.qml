@@ -54,7 +54,26 @@ Window {
 
     Style {
         id: theme
+
+        terminalConfig: ({ background: "#101216", foreground: "#d4d7dc", color1: "#ee8f9d", color2: "#88cc99", color3: "#d6bb70",
+            color4: "#77bdee", color5: "#d49fda", color6: "#60cbc8" })
     }
+
+    // Made-up commands to run, one of them longer than any card, and a piece of code that has no button.
+    readonly property var commands: [{ language: "bash", run: true, cwd: "~/Projects/example",
+        code: "git fetch origin && git status --short\n# then the long one\nrsync -a --exclude 'node_modules' \"$HOME/Pictures/holiday-2020/originals\" backup.example.com:/srv/archive/pictures/a-rather-long-folder-name-without-a-break > sync.log 2>&1\necho \"done <b>&amp;</b>\"" }]
+    ListModel {
+        id: sampleRows
+    }
+
+    // Output as CommandRun.qml keeps it, part way through or ended as the scene says.
+    readonly property var sampleRuns: ({ unopened: {}, runs: win.s.run ? { "a/0": { phase: win.s.run, rows: sampleRows, why: 0 } } : {} })
+    Component.onCompleted: {
+        for (let i = 1; i <= 24; i++)
+            sampleRows.append({ html: i % 5 === 0 ? `<span style="color:#d6bb70">warning</span>: skipping <span style="color:#77bdee;font-weight:600">picture-${i}.png</span>, already there`
+                : `   <span style="color:#88cc99">copied</span> originals/picture-${i}.png` });
+    }
+    readonly property var snippet: { "language": "python", "run": false, "cwd": "", "code": "def greet(name: str) -> str:\n    # said out loud\n    return f\"Good evening, {name}\" * 2" }
 
     // A made-up packing list the size of a real one: four sections, 24 items, some ticked.
     readonly property var packing: [
@@ -99,6 +118,11 @@ Window {
         "two-cards": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] },
             { id: "b", title: "Diablo", big: "", lines: ["Here is the weather for today, sir."] }] },
         "card-long-reply": { mood: "speaking", at: [240, 100], screen: [760, 1440], cards: [{ id: "a", title: "Diablo", big: "", lines: ["Here is how the build cache works, sir. Every crate is compiled once and kept, so the next build in any checkout picks it up instead of starting over. First, the cache sits in its own folder beside the builds and keeps the newest twenty gigabytes. Second, a build that changes only the interface skips the cache entirely and costs nothing. Third, when a build fails the cache is left as it was, so a broken change never poisons it. To see what it holds, run cache stats in the terminal, or open https://example.com/docs/build-cache/what-it-keeps-and-for-how-long-in-every-checkout to read the whole page. That is all there is to it, and it should make every build after the first one a good deal quicker."] }] },
+        "card-code": { mood: "asleep", at: [240, 40], cards: [{ id: "a", title: "Back up the pictures", code: win.commands }] },
+        "card-run": { mood: "asleep", at: [240, 20], screen: [760, 760], run: "running", cards: [{ id: "a", title: "Back up the pictures", code: win.commands }] },
+        "panel-run": { mood: "asleep", run: "terminal", panel: { view: "now", card: { id: "a", title: "Back up the pictures", code: win.commands } } },
+        "card-code-plain": { mood: "asleep", at: [240, 120], cards: [{ id: "a", title: "Greeting", code: [win.snippet] }] },
+        "panel-code": { mood: "asleep", panel: { view: "now", card: { title: "Back up the pictures", code: win.commands.concat([win.snippet]) } } },
         "card-captions": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4) }] },
         "card-captions-link": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", big: "", voiced: true, lines: win.linkText, said: win.linkLines(1.4) }] },
         "panel-captions-link": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", voiced: true, lines: win.linkText, said: win.linkLines(2.6) } } },
@@ -345,6 +369,7 @@ Window {
 
                     style: theme
                     info: modelData
+                    commands: win.sampleRuns
                 }
             }
         }
@@ -369,6 +394,7 @@ Window {
         hubUrl: win.hub
         hubToken: "preview-token"
         tasks: win.sampleTasks(win.s.panel?.tasks ?? "none")
+        commands: win.sampleRuns
         Component.onCompleted: if (win.s.panel?.query)
             historySearch(win.s.panel.query)
     }

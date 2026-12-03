@@ -16,6 +16,7 @@ Rectangle {
     // its whole text at once; one that never got a line shows its text.
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
     property real lipsyncDelay: 0
+    property var commands: null            // Commands.qml, for the code blocks he can run
     signal dismiss(string id)
 
     width: style.cardWidth
@@ -162,6 +163,20 @@ Rectangle {
                 font.pixelSize: card.style.body
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
+            }
+        }
+
+        Repeater {
+            model: card.info.code ?? []
+
+            CodeBlock {
+                required property var modelData
+
+                width: column.width
+                style: card.style
+                block: modelData
+                owner: card.info
+                commands: card.commands
             }
         }
     }
