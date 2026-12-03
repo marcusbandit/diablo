@@ -32,8 +32,13 @@ Item {
         onTriggered: root.clock = Date.now() / 1000 - root.delay
     }
 
-    // Once more after the last word, so nothing stays underlined.
-    onLiveChanged: root.clock = Date.now() / 1000 - root.delay
+    // Once more after the last word, so nothing stays underlined. Later, not inside the change,
+    // since `live` reads the clock and would run into its own binding.
+    onLiveChanged: Qt.callLater(root.tick)
+
+    function tick() {
+        root.clock = Date.now() / 1000 - root.delay;
+    }
 
     // The lines as rows that are only ever appended, so a new line never rebuilds the ones on
     // screen; a new reply, or a cut that took lines back, starts over from where they differ.
