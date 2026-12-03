@@ -165,6 +165,7 @@ class ScreenIn(BaseModel):
     lines: list[str] = []
     html: str = ""
     sections: list = []
+    code: list = []
     size: str = "small"
     ttl: float = 0
 
@@ -1667,15 +1668,56 @@ def screen_card(body):
     sections = screen_sections(body.sections)
     if sections and html.strip():
         return "give sections or html, not both: a list goes in sections"
-    if not (body.title.strip() or body.big.strip() or lines or html.strip() or sections):
-        return "nothing to show: give a title, a big figure, lines, sections or html"
-    ttl = body.ttl if body.ttl > 0 else (60.0 if html or sections else max(10.0, min(60.0, 6 + sum(len(x) for x in lines) / 14)))
+    code = screen_code(body.code)
+    if isinstance(code, str):
+        return code
+    if code and (sections or html.strip()):
+        return "give code on its own, without sections or html"
+    if not (body.title.strip() or body.big.strip() or lines or html.strip() or sections or code):
+        return "nothing to show: give a title, a big figure, lines, code, sections or html"
+    ttl = body.ttl if body.ttl > 0 else (300.0 if code else 60.0 if html or sections else max(10.0, min(60.0, 6 + sum(len(x) for x in lines) / 14)))
     card = {"id": uuid.uuid4().hex[:10], "kind": "shown", "title": body.title.strip()[:60], "big": body.big.strip()[:24],
             "lines": lines, "html": html, "ttl": min(ttl, 3600.0), "size": size}
     if sections:
         card["sections"] = sections
         card["size"] = "large"
+    if code:
+        card["code"] = code
+        if sum(len(block["code"]) for block in code) > 400 or sum(block["code"].count("\n") + 1 for block in code) > 10:
+            card["size"] = "large"
     return card
+
+
+SCREEN_BLOCKS, SCREEN_CODE = 8, 8000
+SHELLS = ("sh", "bash", "zsh", "shell")
+
+
+def screen_code(raw):
+    """Code blocks as the cards draw them, [{language, code, cwd, run}], or why they cannot be shown.
+    Code is never shortened or cleaned up: what he reads is what his terminal runs, so a block that
+    is too long, or a command with characters he could not see, is refused."""
+    import unicodedata
+
+    if len(raw) > SCREEN_BLOCKS:
+        return f"at most {SCREEN_BLOCKS} code blocks"
+    blocks = []
+    for given in raw:
+        if not isinstance(given, dict) or not isinstance(given.get("code"), str) or not given["code"].strip():
+            return "each code block is {language, code, cwd, run} with the code as text"
+        code = given["code"].replace("\r\n", "\n").strip("\n")
+        run = given.get("run") is True
+        language = str(given.get("language") or ("bash" if run else "")).strip().lower()[:20]
+        cwd = str(given.get("cwd") or "").strip() if run else ""
+        if len(code) > SCREEN_CODE:
+            return f"a code block is over {SCREEN_CODE} characters"
+        if run and language not in SHELLS:
+            return f"only shell code can run: language is one of {', '.join(SHELLS)}"
+        if run and any(ch not in " \n\t" and unicodedata.category(ch)[0] in "CZ" for ch in code + cwd):
+            return "a command to run has invisible or control characters in it; write it in plain text"
+        if cwd and not cwd.startswith(("/", "~/")) and cwd != "~":
+            return "cwd is an absolute folder on his desktop, or one starting with ~/"
+        blocks.append({"language": language, "code": code, "cwd": cwd, "run": run})
+    return blocks
 
 
 SCREEN_SECTIONS, SCREEN_ITEMS = 16, 160

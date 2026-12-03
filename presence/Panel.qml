@@ -40,11 +40,12 @@ Rectangle {
     property var base: ({ w: 1240, h: 900 })
     property var room: ({ w: 1240, h: 900 })
     readonly property bool listing: (panel.card?.sections ?? []).length > 0
+    readonly property bool coding: (panel.card?.code ?? []).length > 0
     // Now's margins, which a list's size is worked out from: its sides, and above and below it.
     readonly property int nowSide: 32
     readonly property real chrome: nowPage.y + nowPage.foot
-    readonly property var want: panel.listing && panel.view === "now"
-        ? { w: listGrid.implicitWidth + 2 * panel.nowSide, h: panel.chrome + nowPage.below + listGrid.implicitHeight } : null
+    readonly property var want: panel.view !== "now" ? null : panel.coding ? { w: 0, h: panel.chrome + nowPage.below + codeColumn.implicitHeight }
+        : panel.listing ? { w: listGrid.implicitWidth + 2 * panel.nowSide, h: panel.chrome + nowPage.below + listGrid.implicitHeight } : null
     signal itemToggled(int section, int item, bool done)
     signal closeRequested
     signal viewRequested(string view)
@@ -67,7 +68,7 @@ Rectangle {
             historyPage.key(event);
         else if (panel.view === "tasks")
             tasksPage.key(event);
-        else if (panel.view === "now" && panel.listing)
+        else if (panel.view === "now" && (panel.listing || panel.coding))
             panel.listKey(event);
     }
 
@@ -467,16 +468,16 @@ Rectangle {
             }
         }
 
-        // A list, in columns: it stands whole when the card has room, else it scrolls.
+        // A list, in columns, or code: it stands whole when the card has room, else it scrolls.
         Flickable {
             id: listView
 
             y: nowPage.below
             width: parent.width
             height: parent.height - y
-            visible: panel.listing
+            visible: panel.listing || panel.coding
             contentWidth: width
-            contentHeight: listGrid.implicitHeight
+            contentHeight: panel.coding ? codeColumn.implicitHeight : listGrid.implicitHeight
             interactive: contentHeight > height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -485,6 +486,27 @@ Rectangle {
                 id: listWheel
 
                 flick: listView
+            }
+
+            Column {
+                id: codeColumn
+
+                width: listView.width
+                spacing: 16
+
+                Repeater {
+                    model: panel.coding ? panel.card.code : []
+
+                    CodeBlock {
+                        required property var modelData
+
+                        width: codeColumn.width
+                        style: panel.style
+                        block: modelData
+                        size: 21
+                        onRan: panel.closeRequested()
+                    }
+                }
             }
 
             ListGrid {

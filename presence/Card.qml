@@ -164,6 +164,20 @@ Rectangle {
                 textFormat: Text.PlainText
             }
         }
+
+        Repeater {
+            model: card.info.code ?? []
+
+            CodeBlock {
+                required property var modelData
+
+                width: column.width
+                style: card.style
+                block: modelData
+                onRan: if (card.info.code.filter(b => b.run === true).length === 1)
+                    card.dismiss(card.info.id)
+            }
+        }
     }
 
 }

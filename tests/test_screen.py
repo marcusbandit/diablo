@@ -77,6 +77,38 @@ class TestEndpoint(ApiCase):
         self.assertEqual(reply.status_code, 400)
         self.assertIn("sections", reply.json()["detail"])
 
+    def post_code(self, *blocks, **more):
+        with mock.patch.object(server, "publish") as published:
+            reply = self.client.post("/v1/screen", headers=HEADERS, json={"code": list(blocks), **more})
+        return reply, (published.call_args.args[0] if published.called else None)
+
+    def test_a_command_goes_out_exactly_as_written(self):
+        code = "cd /srv  &&  echo \"$HOME\" '<b>'\n\tls -la | wc -l  "
+        reply, event = self.post_code({"code": code, "run": True, "cwd": "~/Projects/example"}, {"language": "Python", "code": "x = 1", "cwd": "/srv"})
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(event["card"]["code"], [
+            {"language": "bash", "code": code, "cwd": "~/Projects/example", "run": True},
+            {"language": "python", "code": "x = 1", "cwd": "", "run": False},
+        ])
+        self.assertEqual((event["size"], event["card"]["ttl"]), ("small", 300.0))
+
+    def test_long_code_opens_the_central_card(self):
+        self.assertEqual(self.post_code({"code": "echo hi\n" * 12})[1]["size"], "large")
+        self.assertEqual(self.post_code({"code": "echo " + "x" * 500})[1]["size"], "large")
+
+    def test_only_a_block_marked_to_run_can_run(self):
+        for run in (None, "true", 1, False):
+            self.assertIs(self.post_code({"code": "ls", "language": "bash", "run": run})[1]["card"]["code"][0]["run"], False)
+
+    def test_code_that_would_not_run_as_shown_is_refused(self):
+        bad = [{"code": "ls \u202e", "run": True}, {"code": "ls\u200b", "run": True}, {"code": "ls\rrm", "run": True}, {"code": "ls\x1b[2K", "run": True},
+               {"code": "ls\u2028rm x", "run": True}, {"code": "print(1)", "language": "python", "run": True}, {"code": "x" * 9000},
+               {"code": "ls", "run": True, "cwd": "Projects"}, {"code": " "}, {"run": True}, "ls"]
+        for block in bad:
+            reply, event = self.post_code(block)
+            self.assertEqual((reply.status_code, event), (400, None), block)
+        self.assertEqual(self.post_code({"code": "ls"}, html="<p>a</p>")[0].status_code, 400)
+
     def test_only_the_hub_token_may_show(self):
         self.assertEqual(self.client.post("/v1/screen", json={"title": "x"}).status_code, 403)
 
@@ -178,6 +210,16 @@ class TestTool(unittest.TestCase):
         tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")
         self.assertIn("sections", tool["inputSchema"]["properties"])
         self.assertIn("never in html", tool["description"])
+
+    def test_the_tool_passes_code_on(self):
+        blocks = [{"language": "bash", "code": "ls", "run": True, "cwd": "~"}]
+        with mock.patch.object(mcp_server, "get_config", return_value={"hub_token": "t"}), \
+                mock.patch.object(mcp_server.httpx, "post", return_value=mock.Mock(status_code=200)) as post:
+            mcp_server.call("show_on_screen", {"title": "List it", "code": blocks})
+        self.assertEqual(post.call_args.kwargs["json"], {"title": "List it", "code": blocks})
+        tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")
+        self.assertEqual(set(tool["inputSchema"]["properties"]["code"]["items"]["properties"]), {"language", "code", "run", "cwd"})
+        self.assertIn("run true", tool["description"])
 
     def test_the_tool_is_listed_and_allowed_while_locked(self):
         from hub import lockguard

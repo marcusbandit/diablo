@@ -334,6 +334,32 @@ ShellRoot {
         id: theme
     }
 
+    // His terminal's colours, read when the shell starts and again while code is on screen, so a
+    // theme change reaches the cards too.
+    readonly property bool codeUp: root.panelOpen ? (root.panelState.card?.code ?? []).length > 0 : root.shown.some(c => (c.code ?? []).length > 0)
+
+    Process {
+        id: terminalColors
+
+        command: ["python3", "-I", Quickshell.shellPath("terminal.py"), "palette"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => {
+                const got = root.parse(line, null);
+                if (got && JSON.stringify(got) !== JSON.stringify(theme.terminalConfig))
+                    theme.terminalConfig = got;
+            }
+        }
+    }
+
+    Timer {
+        interval: 5000
+        repeat: true
+        triggeredOnStart: true
+        running: root.codeUp
+        onTriggered: terminalColors.running = true
+    }
+
     // The web view for HTML pages (webcard.py, its own GTK process: Quickshell cannot host
     // Qt WebEngine). It starts with the first page and stays; it gets one JSON line per change:
     // which page, and where the spot kept free for it is, in the monitor's coordinates.

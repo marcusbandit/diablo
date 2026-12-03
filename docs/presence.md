@@ -268,6 +268,25 @@ ears' own cards and a large one into `panel.json`, which opens the central card 
 page is saved under `pages/` in the state dir, the newest 20 kept, and the card carries its path.
 "Enlarge this" then moves a small one into the central card like any other.
 
+### Code, and commands he runs with a click
+
+`code` on `show_on_screen` is a list of blocks, `{language, code, cwd, run}` (`CodeBlock.qml`). They
+are coloured in his terminal's own colours and font: `presence/terminal.py palette` reads foot's
+config, includes followed, at the start and every 5 s while code is on screen, so a theme change
+reaches the cards. `code.js` splits the code into coloured pieces
+(`node --test tests/presence/code.test.mjs`). More than 10 lines or 400 characters opens the central
+card, where it scrolls.
+
+A shell block with `run` true has its folder and an Execute button above it. Only `show_on_screen`
+sets `run`; code in lines or an HTML page never gets a button. One click runs
+`terminal.py run CODE FOLDER`: a new foot window in that folder, the whole block in one interactive
+shell, then a prompt, so the output stays. The code is one argument the whole way, so nothing expands
+it before his shell does, and the hub refuses a command with invisible or control characters, so what
+he reads is what runs. The window gets a systemd scope of its own and outlives a restart of the orb.
+Nothing starts unless the hub's lock probe, run locally, says the screen is unlocked; a refused click
+rings the button red, and a folder that is not there turns red. A start closes the card, so the
+terminal is in view. `python3 -m pytest tests/test_terminal.py` checks all of it but the window.
+
 ## Pointing at the real screen
 
 "Where is the export button?", "show me how to export this" and "explain this" get marks drawn

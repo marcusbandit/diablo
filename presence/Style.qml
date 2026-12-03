@@ -32,6 +32,11 @@ QtObject {
     readonly property color halo: Qt.rgba(0.075, 0.067, 0.071, 0.5)
     readonly property color scrim: Qt.rgba(0.024, 0.016, 0.02, 0.6)
 
+    // The terminal's own colours for code (terminal.py), these where its config names none.
+    property var terminalConfig: ({})
+    readonly property var terminal: Object.assign({ background: String(base), foreground: String(text), color1: String(fail), color2: String(ok),
+        color3: String(warn), color4: String(listening), color5: String(control), color6: String(speaking), font: "monospace" }, terminalConfig)
+
     readonly property string family: Qt.application.font.family
     readonly property int small: 12
     readonly property int normal: 14
