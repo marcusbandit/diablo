@@ -5,14 +5,16 @@
     terminal.py open CODE LANGUAGE FOLDER          runs CODE in a new foot window, left open afterwards
 
 CODE is a single argument all the way to the shell that runs it, so nothing on the way reads or
-expands it. His own shell starts first, for his PATH, and hands over to the block's shell. Nothing
+expands it. The block's own shell runs it, with the environment his login shell sets up. Nothing
 starts unless the screen is known to be unlocked.
 
 `run` prints {"first", "from", "rows"}: rows `from` and on are now these, as rich text, and the ones
 before `first` are gone. It ends with {"end": "done", "failed", "stopped" or "terminal"}; "terminal"
 means the command wants a real one. Its output is a terminal, so it keeps its colours, but it has no
 keyboard and no controlling terminal, so a password prompt fails at once instead of waiting. A program
-that takes the whole screen, or the keyboard, is stopped. SIGTERM stops the command and all it started.
+that takes the whole screen, or the keyboard, is stopped. SIGTERM stops the command and all it started,
+and so does anything that ends this process: a reload of the orb kills it with no warning, and the
+guard then reads the end of its pipe.
 """
 
 import codecs
@@ -29,6 +31,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 from pathlib import Path
@@ -38,7 +41,9 @@ COLOR = re.compile(r"[0-9a-fA-F]{6}")
 SHELLS = ("sh", "bash", "zsh")
 INNER = 'exec "$0" -c "$1"'
 WINDOW = 'trap : INT; "$SHELL" -i +m -c \'' + INNER + '\' "$1" "$2"; exec "$SHELL" -i'
-KEEP_ROWS, KEEP_COLUMNS = 2000, 2000
+GUARD = 'read -r _; exec systemctl --user stop "$1"'
+KEEP_ROWS = 2000
+MARK = "diablo-environment"
 FLUSH_S = 0.06
 STOP_S = 3
 
@@ -91,8 +96,8 @@ class Screen:
     TOKEN = re.compile(r"\x1b\[([0-9;:?<=>]*)[ -/]*([@-~])|\x1b[\]PX^_].*?(?:\x07|\x1b\\)|\x1b[()*+][0-9A-Za-z]|\x1b[^\[\]PX^_()*+]|([\x00-\x1a\x1c-\x1f\x7f])|([^\x00-\x1f\x7f]+)", re.S)
     ALTERNATE = {"47", "1047", "1049"}
 
-    def __init__(self, colors=None):
-        self.colors = colors or {}
+    def __init__(self, colors=None, columns=80):
+        self.colors, self.columns = colors or {}, columns
         self.rows, self.first, self.row, self.column = [[]], 0, 0, 0
         self.style, self.left, self.dirty, self.full_screen = {}, "", 0, False
 
@@ -117,7 +122,7 @@ class Screen:
 
     def write(self, text):
         for ch in text:
-            if self.column >= KEEP_COLUMNS:
+            if self.column >= self.columns:
                 self.control("\n")
                 self.column = 0
             row = self.rows[self.row]
@@ -144,14 +149,14 @@ class Screen:
         elif ch == "\b":
             self.column = max(0, self.column - 1)
         elif ch == "\t":
-            self.column = min(KEEP_COLUMNS, self.column // 8 * 8 + 8)
+            self.column = min(self.columns, self.column // 8 * 8 + 8)
 
     def sequence(self, given, kind):
         if given.startswith("?"):
             self.full_screen = self.full_screen or (kind == "h" and bool(self.ALTERNATE & set(given[1:].split(";"))))
             return
         numbers = [int(part) if part.isdigit() else 0 for part in re.split("[;:]", given)]
-        count = max(1, min(numbers[0], KEEP_COLUMNS))
+        count = max(1, min(numbers[0], self.columns))
         if kind == "m":
             self.paint(numbers)
         elif kind in "AF":
@@ -159,7 +164,7 @@ class Screen:
         elif kind in "BE":
             self.row = min(len(self.rows) - 1, self.row + count)
         elif kind == "C":
-            self.column = min(KEEP_COLUMNS, self.column + count)
+            self.column = min(self.columns, self.column + count)
         elif kind == "D":
             self.column = max(0, self.column - count)
         elif kind == "G":
@@ -241,8 +246,7 @@ class Screen:
         if start >= self.first + len(self.rows):
             return None
         self.dirty = self.first + len(self.rows)
-        rows = [self.rich(row) for row in self.rows[start - self.first:]]
-        return {"first": self.first, "from": start, "rows": rows if rows[-1] else rows[:-1]}
+        return {"first": self.first, "from": start, "rows": [self.rich(row) for row in self.rows[start - self.first:]]}
 
 
 def unlocked():
@@ -267,8 +271,23 @@ def scope(*more):
     return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", *more, "--"]
 
 
-def environment(**more):
-    return {"SHELL": "/bin/sh", **os.environ, "NO_TMUX": "1", **more}
+def environment():
+    return {"SHELL": "/bin/sh", **os.environ, "NO_TMUX": "1"}
+
+
+def his_environment():
+    """What his own shell sets up, his PATH above all. Into a file, so nothing his shell leaves
+    running can hold this up."""
+    env = environment()
+    with tempfile.TemporaryFile() as out:
+        try:
+            subprocess.run([env["SHELL"], "-i", "+m", "-c", f"printf '\\0{MARK}\\0'; exec env -0"], env=env, timeout=10, start_new_session=True,
+                           stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return env
+        out.seek(0)
+        found = os.fsdecode(out.read()).partition(f"\0{MARK}\0")[2]
+    return dict(part.split("=", 1) for part in found.split("\0") if "=" in part) or env
 
 
 def window(code, language, folder):
@@ -309,35 +328,49 @@ def run(code, language, folder, columns, wrap=scope, emit=say):
     signal.signal(signal.SIGTERM, lambda *_: stopped.append("stopped"))
     master, output = pty.openpty()
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
-    env = environment(TERM="xterm-256color", COLORTERM="truecolor", PAGER="cat", GIT_PAGER="cat", SYSTEMD_PAGER="cat")
-    inner = f"{INNER} >&{output} 2>&1 {output}>&-"
-    job = subprocess.Popen([*wrap(f"--unit={unit}", f"--property=TimeoutStopSec={STOP_S}"), env["SHELL"], "-i", "+m", "-c", inner, shell_of(language), code],
-                           cwd=folder, env=env, pass_fds=(output,), start_new_session=True,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    screen, sent, killed = Screen(palette()), 0.0, False
+    env = {**his_environment(), "TERM": "xterm-256color", "COLORTERM": "truecolor", "PAGER": "cat", "GIT_PAGER": "cat", "SYSTEMD_PAGER": "cat"}
+    job = subprocess.Popen([*wrap(f"--unit={unit}", f"--property=TimeoutStopSec={STOP_S}"), shell_of(language), "-c", code],
+                           cwd=folder, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+    os.close(output)
+    guard = subprocess.Popen(["sh", "-c", GUARD, "sh", unit], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        status = follow(master, job, unit, Screen(palette(), columns), stopped, emit)
+    except BaseException:
+        end(unit, job)
+        raise
+    finally:
+        os.close(master)
+        guard.stdin.close()
+        guard.wait()
+    emit({"end": stopped[0] if stopped else "failed" if status else "done"})
+    return status
+
+
+def follow(master, job, unit, screen, stopped, emit):
+    """Until the command and all that still writes here are gone. Its exit status."""
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
-    while True:
-        ready = select.select([master], [], [], FLUSH_S)[0]
-        if ready:
-            screen.feed(decoder.decode(os.read(master, 65536)))
-        if not stopped and (screen.full_screen or wants_keyboard(master)):
+    writing, killed, sent = True, False, 0.0
+    while writing or job.poll() is None:
+        if not writing:
+            time.sleep(FLUSH_S)
+        elif select.select([master], [], [], FLUSH_S)[0]:
+            try:
+                screen.feed(decoder.decode(os.read(master, 65536)))
+            except OSError:
+                writing = False
+        if writing and not stopped and (screen.full_screen or wants_keyboard(master)):
             stopped.append("terminal")
         if stopped and not killed:
             killed = True
             end(unit, job)
-        if time.monotonic() - sent >= FLUSH_S:
+        if time.monotonic() - sent >= FLUSH_S or not writing:
             sent = time.monotonic()
             changed = screen.changes()
             if changed:
                 emit(changed)
-        if not ready and job.poll() is not None:
-            break
-    status = job.wait()
-    changed = screen.changes()
-    if changed:
-        emit(changed)
-    emit({"end": stopped[0] if stopped else "failed" if status else "done"})
-    return status
+    if not screen.rows[-1]:
+        emit({"first": screen.first, "from": screen.first + len(screen.rows) - 1, "rows": []})
+    return job.wait()
 
 
 def end(unit, job):

@@ -29,13 +29,22 @@ Rectangle {
         running: { word: "Running", color: view.term.color4 }, done: { word: "Done", color: view.term.color2 },
         failed: { word: "Failed", color: view.term.color1 }, stopped: { word: "Stopped", color: view.term.color3 },
         terminal: { word: "Needs a terminal", color: view.term.color3 } })
-    signal opened
 
     function execute() {
+        if (!view.armed)
+            return;
         if (view.running)
             view.job.stop();
         else
             view.commands.start(view.owner, view.key, view.block, Math.max(20, Math.floor(output.width / cell.advanceWidth)));
+        view.armed = false;
+        arm.restart();
+    }
+
+    function openTerminal() {
+        if (!view.armed)
+            return;
+        view.commands.open(view.key, view.block);
         view.armed = false;
         arm.restart();
     }
@@ -124,8 +133,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (view.armed)
-                        view.execute()
+                    onClicked: view.execute()
                 }
             }
 
@@ -141,7 +149,7 @@ Rectangle {
                 border.color: view.unopened !== 0 ? view.term.color1 : view.phase === "terminal" ? view.term.color3 : view.style.line
                 Accessible.role: Accessible.Button
                 Accessible.name: "Open in terminal"
-                Accessible.onPressAction: externalMouse.open()
+                Accessible.onPressAction: view.openTerminal()
 
                 Shape {
                     anchors.centerIn: parent
@@ -166,18 +174,10 @@ Rectangle {
                 MouseArea {
                     id: externalMouse
 
-                    function open() {
-                        view.commands.open(view.key, view.block);
-                        view.armed = false;
-                        arm.restart();
-                        view.opened();
-                    }
-
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (view.armed)
-                        externalMouse.open()
+                    onClicked: view.openTerminal()
                 }
             }
         }
@@ -241,6 +241,7 @@ Rectangle {
             id: output
 
             property bool following: true
+            property real endBefore: 0
 
             function follow() {
                 if (output.following)
@@ -255,13 +256,30 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             clip: true
             onContentHeightChanged: Qt.callLater(output.follow)
-            onAtYEndChanged: if (output.atYEnd)
-                output.following = true
-            onMovementStarted: output.following = false
+            onMovementStarted: output.steered()
+
+            function steered() {
+                if (output.following)
+                    output.endBefore = output.originY + output.contentHeight;
+                output.following = false;
+                settled.restart();
+            }
+
+            Timer {
+                id: settled
+
+                interval: 300
+                onTriggered: {
+                    if (output.moving)
+                        settled.restart();
+                    else
+                        output.following = output.atYEnd || output.contentY + output.height >= output.endBefore - 2;
+                }
+            }
 
             WheelStep {
                 flick: output
-                onBegan: output.following = false
+                onBegan: output.steered()
             }
 
             delegate: Text {

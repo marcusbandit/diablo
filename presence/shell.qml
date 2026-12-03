@@ -279,7 +279,7 @@ ShellRoot {
     readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
 
     function alive(c: var): bool {
-        return !!c && !root.dismissed[c.id] && (root.now < (c.at ?? 0) + (c.ttl ?? 10) || cardCommands.holds(c.id, root.now));
+        return !!c && (cardCommands.holds(c.id, root.now) || (!root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10)));
     }
 
     // The central card closed: output he has seen goes with it, a running command moves beside the orb.
@@ -348,6 +348,12 @@ ShellRoot {
 
     Commands {
         id: cardCommands
+
+        // A terminal opened from the central card would be behind it.
+        onOpened: card => {
+            if (root.panelOpen && root.panelState.card?.id === card)
+                root.setPanel({ open: false, page: "" });
+        }
     }
 
     // His terminal's colours, read when the shell starts and again while code is on screen, so a
@@ -1157,6 +1163,7 @@ ShellRoot {
                         onDismiss: id => {
                             if (cardCommands.running(id))
                                 return;
+                            cardCommands.release(id);
                             const next = Object.assign({}, root.dismissed);
                             next[id] = true;
                             root.dismissed = next;

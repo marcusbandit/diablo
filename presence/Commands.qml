@@ -9,6 +9,7 @@ QtObject {
 
     property var runs: ({})       // "card id/block" to CommandRun
     property var unopened: ({})   // the same keys, to why a terminal did not open
+    signal opened(string card)
     readonly property int keptS: 120
     readonly property int most: 8
 
@@ -22,13 +23,11 @@ QtObject {
 
             onExited: (code, status) => {
                 commands.unopened = Object.assign({}, commands.unopened, { [key]: code });
+                if (code === 0)
+                    commands.opened(key.split("/")[0]);
                 destroy();
             }
         }
-    }
-
-    function of(key: string): var {
-        return commands.runs[key] ?? null;
     }
 
     function start(card: var, key: string, block: var, columns: int) {

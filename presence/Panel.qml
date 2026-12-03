@@ -508,7 +508,6 @@ Rectangle {
                         owner: panel.card
                         commands: panel.commands
                         outputMost: Math.max(160, Math.min(480, (panel.room.h - panel.chrome - nowPage.below) * 0.45))
-                        onOpened: panel.closeRequested()
                     }
                 }
             }

@@ -130,6 +130,19 @@ class TestRun(unittest.TestCase):
                            ("read x </dev/tty", "failed"), ("read x", "failed")):
             self.assertEqual(self.run_it(code)[1], ends, code)
 
+    def test_blank_lines_and_progress_land_on_their_own_rows(self):
+        code = "echo a; sleep 0.15; echo; sleep 0.15; echo b; for i in 1 2 3; do printf \"\\r$i%%\"; sleep 0.1; done; echo"
+        self.assertEqual(self.run_it(code), (["a", "", "b", "3%"], "done"))
+
+    def test_what_it_leaves_writing_is_still_followed(self):
+        self.assertEqual(self.run_it("(sleep 0.5; echo late) & echo now"), (["now", "late"], "done"))
+
+    def test_a_card_that_went_away_takes_the_command_with_it(self):
+        with mock.patch.object(terminal, "unlocked", return_value=True), self.assertRaises(BrokenPipeError):
+            terminal.run("echo $$ > pid; echo hi; sleep 49", "bash", str(self.dir), 80, lambda *_: [], mock.Mock(side_effect=BrokenPipeError))
+        state = Path(f"/proc/{int((self.dir / 'pid').read_text())}/stat")
+        self.assertTrue(not state.exists() or state.read_text().rsplit(")", 1)[1].split()[0] == "Z")
+
     def test_stop_ends_everything_it_started(self):
         threading.Timer(0.8, os.kill, (os.getpid(), signal.SIGTERM)).start()
         rows, end = self.run_it("sleep 47 & echo $!; sleep 48")
@@ -149,11 +162,14 @@ class TestScreen(unittest.TestCase):
         screen = terminal.Screen(COLORS)
         for part in parts:
             screen.feed(part)
-        return (screen.changes() or {"rows": []})["rows"]
+        return [row for row in screen.changes()["rows"] if row]
 
     def test_returns_erases_and_cursor_moves_redraw_rows(self):
         self.assertEqual(self.rows("10%\r20%\r\x1b[Kdone\r\n"), ["done"])
         self.assertEqual(self.rows("a\r\nb\r\n\x1b[2A\x1b[2KA\r\n"), ["A", "b"])
+
+    def test_a_long_line_wraps_at_the_width_it_was_given(self):
+        self.assertEqual(self.rows("x" * 200), ["x" * 80, "x" * 80, "x" * 40])
 
     def test_a_sequence_cut_in_two_is_still_one(self):
         self.assertEqual(self.rows("\x1b[3", "2mhi\x1b", "[0m"), ['<span style="color:#00ff00">hi</span>'])
@@ -167,7 +183,7 @@ class TestScreen(unittest.TestCase):
         screen = terminal.Screen()
         screen.feed("".join(f"{n}\r\n" for n in range(5000)))
         got = screen.changes()
-        self.assertEqual((got["first"], got["rows"][-1], len(got["rows"])), (5001 - terminal.KEEP_ROWS, "4999", terminal.KEEP_ROWS - 1))
+        self.assertEqual((got["first"], got["rows"][-2:], len(got["rows"])), (5001 - terminal.KEEP_ROWS, ["4999", ""], terminal.KEEP_ROWS))
         self.assertIsNone(screen.changes())
 
 

@@ -295,8 +295,8 @@ The runs live in `Commands.qml`, not in the cards: a card stays up while its com
 minutes after, and one that is closed or replaced in the central card while it runs moves beside the
 orb. Commands run in a systemd scope of their own, outside the orb's memory cap.
 
-The code is one argument the whole way to the block's own shell (bash when it names none), started
-from his login shell for his PATH, so nothing expands it before. The hub refuses a command with
+The code is one argument the whole way to the block's own shell (bash when it names none), with
+the environment his login shell sets up, so nothing expands it before. The hub refuses a command with
 invisible or control characters, so what he reads is what runs. Nothing starts unless the hub's lock
 probe, run locally, says the screen is unlocked. `python3 -m pytest tests/test_terminal.py` checks it.
 
