@@ -6,6 +6,8 @@ import type { Block, Question } from "../engine/wire";
 import { color, font, space, state, type } from "../tokens";
 import { engine } from "../useEngine";
 import { AskRow, Chip } from "./Ask";
+import { bubble } from "./Bubble";
+import { Code, columns } from "./Markdown";
 
 type B = Block & Record<string, unknown>;
 
@@ -16,7 +18,7 @@ const arr = <T = B,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 const body = { color: color.text, fontFamily: font.regular, ...type.body } as const;
 const quiet = { color: color.sub, fontFamily: font.regular, ...type.sub } as const;
-const small = { color: color.dim, fontFamily: font.medium, ...type.small } as const;
+const small = { color: color.sub, fontFamily: font.medium, ...type.small } as const;
 
 function Title({ text }: { text: string }) {
   return text ? <Text style={{ color: color.text, fontFamily: font.heavy, ...type.body }}>{text}</Text> : null;
@@ -24,9 +26,16 @@ function Title({ text }: { text: string }) {
 
 function QuestionBlock({ b }: { b: B }) {
   const q = b as unknown as Question;
-  if (!q.state || q.state === "pending") return <AskRow ask={fromQuestion(q)} inline showKind={false} />;
+  const open = !q.state || q.state === "pending";
+  const shape = [bubble(false, true), { width: "94%", borderWidth: 2, borderColor: open ? color.attention : color.his }] as const;
+  if (open)
+    return (
+      <View style={shape}>
+        <AskRow ask={fromQuestion(q)} showKind={false} />
+      </View>
+    );
   return (
-    <View style={{ gap: space(1), borderLeftWidth: 3, borderLeftColor: color.line, paddingLeft: space(3) }}>
+    <View style={[...shape, { gap: space(1) }]}>
       <Text style={{ ...body, color: color.sub }}>{q.question}</Text>
       <Text style={small}>{settledLine(q)}</Text>
     </View>
@@ -49,15 +58,11 @@ function Readout({ b }: { b: B }) {
   );
 }
 
-function Code({ text, lang }: { text: string; lang?: string }) {
+function CodeBlock({ b }: { b: B }) {
   return (
     <View style={{ gap: space(1) }}>
-      {lang ? <Text style={small}>{lang}</Text> : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ borderLeftWidth: 2, borderLeftColor: color.line }} contentContainerStyle={{ paddingLeft: space(3) }}>
-        <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 18, color: color.sub }}>
-          {text}
-        </Text>
-      </ScrollView>
+      {b.lang ? <Text style={small}>{str(b.lang)}</Text> : null}
+      <Code text={str(b.code)} />
     </View>
   );
 }
@@ -67,12 +72,12 @@ function Diff({ b }: { b: B }) {
   return (
     <View style={{ gap: space(1) }}>
       <Title text={str(b.title)} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
         <View>
           {lines.map((l, i) => (
             <Text
               key={i}
-              style={{ fontFamily: MONO, fontSize: 12, lineHeight: 17, color: l.startsWith("+") ? state.speaking : l.startsWith("-") ? state.trouble : l.startsWith("@@") ? color.dim : color.sub }}
+              style={{ fontFamily: MONO, fontSize: 12, lineHeight: 17, color: l.startsWith("+") ? state.speaking : l.startsWith("-") ? state.trouble : color.sub }}
             >
               {l || " "}
             </Text>
@@ -86,19 +91,20 @@ function Diff({ b }: { b: B }) {
 function Table({ b }: { b: B }) {
   const head = arr<string>(b.head);
   const rows = arr<unknown[]>(b.rows);
+  const widths = columns([head, ...rows.map((r) => arr(r))].map((r) => r.map(str)));
   const cell = (v: unknown, i: number, strong: boolean) => (
-    <Text key={i} style={{ width: 132, paddingVertical: space(1.5), paddingRight: space(3), ...(strong ? { color: color.text, fontFamily: font.medium, ...type.sub } : quiet) }}>
+    <Text key={i} style={{ width: widths[i], paddingVertical: space(1.5), paddingRight: space(3), ...(strong ? { color: color.text, fontFamily: font.medium, ...type.sub } : quiet) }}>
       {str(v)}
     </Text>
   );
   return (
     <View style={{ gap: space(1) }}>
       <Title text={str(b.title)} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
         <View>
-          {head.length ? <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: color.line }}>{head.map((c, i) => cell(c, i, true))}</View> : null}
+          {head.length ? <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: color.hisLine }}>{head.map((c, i) => cell(c, i, true))}</View> : null}
           {rows.map((r, k) => (
-            <View key={k} style={{ flexDirection: "row", borderBottomWidth: k === rows.length - 1 ? 0 : 1, borderBottomColor: color.line }}>
+            <View key={k} style={{ flexDirection: "row", borderBottomWidth: k === rows.length - 1 ? 0 : 1, borderBottomColor: color.hisLine }}>
               {arr(r).map((c, i) => cell(c, i, false))}
             </View>
           ))}
@@ -117,7 +123,7 @@ function Rows({ title, items }: { title: string; items: { title: string; detail?
           key={i}
           disabled={!it.url}
           onPress={() => it.url && void Linking.openURL(it.url).catch(() => undefined)}
-          style={{ flexDirection: "row", gap: space(3), paddingVertical: space(2), borderTopWidth: i === 0 && !title ? 0 : 1, borderTopColor: color.line }}
+          style={{ flexDirection: "row", gap: space(3), paddingVertical: space(2), borderTopWidth: i === 0 && !title ? 0 : 1, borderTopColor: color.hisLine }}
         >
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ ...body, fontFamily: font.medium }}>{it.title}</Text>
@@ -164,7 +170,7 @@ function Progress({ b }: { b: B }) {
           {value} / {max}
         </Text>
       </View>
-      <View style={{ height: 6, borderRadius: 3, backgroundColor: color.line }}>
+      <View style={{ height: 6, borderRadius: 3, backgroundColor: color.hisLine }}>
         <View style={{ width: `${frac * 100}%`, height: 6, borderRadius: 3, backgroundColor: color.text }} />
       </View>
       {b.caption ? <Text style={small}>{str(b.caption)}</Text> : null}
@@ -194,10 +200,10 @@ function Actions({ b }: { b: B }) {
     <View style={{ gap: space(1.5) }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
         {arr(b.items).map((it, i) => (
-          <Chip key={i} label={str(it.label)} disabled={busy} onPress={() => void tap(it)} />
+          <Chip key={i} label={str(it.label)} onBubble disabled={busy} onPress={() => void tap(it)} />
         ))}
       </View>
-      {said ? <Text style={{ ...quiet, color: said.failed ? color.attention : color.sub }}>{said.text}</Text> : null}
+      {said ? <Text style={{ ...quiet, color: said.failed ? state.trouble : color.sub }}>{said.text}</Text> : null}
     </View>
   );
 }
@@ -206,7 +212,7 @@ function Notice({ b }: { b: B }) {
   return (
     <View style={{ gap: space(0.5) }}>
       {b.title ? <Text style={small}>{str(b.title)}</Text> : null}
-      <Text style={{ ...quiet, color: b.tone === "fail" ? color.attention : color.sub }}>{str(b.text)}</Text>
+      <Text style={{ ...quiet, color: b.tone === "fail" ? state.trouble : color.sub }}>{str(b.text)}</Text>
     </View>
   );
 }
@@ -214,7 +220,7 @@ function Notice({ b }: { b: B }) {
 const KINDS: Record<string, (props: { b: B }) => ReactNode> = {
   question: QuestionBlock,
   readout: Readout,
-  code: ({ b }) => <Code text={str(b.code)} lang={str(b.lang)} />,
+  code: CodeBlock,
   diff: Diff,
   table: Table,
   list: ({ b }) => <Rows title={str(b.title)} items={arr(b.items).map((it) => ({ title: str(it.title), detail: str(it.detail), trailing: str(it.trailing), url: str(it.url) }))} />,
@@ -230,9 +236,12 @@ const KINDS: Record<string, (props: { b: B }) => ReactNode> = {
   html: ({ b }) => (b.title ? <Text style={small}>{str(b.title)}</Text> : null),
 };
 
-/** The blocks a reply carries, drawn as type and hairlines. Kinds this app does not know are skipped. */
+/** The blocks of a reply this app knows how to draw. */
+export const drawn = (blocks: Block[]) => blocks.filter((b) => b && typeof b.kind === "string" && KINDS[b.kind]);
+
+/** The blocks a reply carries, drawn as type and hairlines in his bubble; a question gets a bubble of its own. */
 export const Blocks = memo(function Blocks({ blocks }: { blocks: Block[] }) {
-  const shown = blocks.filter((b) => b && typeof b.kind === "string" && KINDS[b.kind]);
+  const shown = drawn(blocks);
   if (!shown.length) return null;
   return (
     <View style={{ gap: space(3) }}>

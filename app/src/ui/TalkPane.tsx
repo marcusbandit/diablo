@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
-import { type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
+import { Image, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,58 +8,69 @@ import { useAsks } from "../answers";
 import { doing } from "../engine/derive";
 import { MAIN, type Shown } from "../engine/engine";
 import type { Block } from "../engine/wire";
+import { face } from "../faces";
 import { clearFocus, useFocus } from "../focus";
 import { liveLine, receiptFor, stepsLine, turnSince } from "../live";
 import { mood } from "../mood";
 import { MoodBlock } from "../MoodBlock";
 import { S } from "../strings";
-import { color, font, radius, space, type } from "../tokens";
+import { color, font, space, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
 import { useNow } from "../useNow";
-import { Blocks } from "./Blocks";
+import { Blocks, drawn } from "./Blocks";
+import { bubble, His, Working } from "./Bubble";
+import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 
 const EMPTY: Shown[] = [];
 const PAGE = 40;
 /** How long a line brought into view stays marked. */
 const MARKED_MS = 4000;
+/** The conversation stays a column a person can read, however wide the browser is. */
+const COLUMN = 760;
 
 const small = { color: color.dim, fontFamily: font.medium, ...type.small } as const;
 
 /** A line, with a bar beside it while it is the one brought into view, and its place reported. */
-function Placed({ l, receipt, marked, onPlace }: { l: Shown; receipt: boolean; marked: boolean; onPlace: (id: number, y: number) => void }) {
+function Placed({ l, receipt, marked, joined, tail, onPlace }: { l: Shown; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void }) {
   const id = l.id;
   return (
-    <View onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
+    <View style={{ marginTop: joined ? space(1) : space(3.5) }} onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
       {marked ? <View style={{ position: "absolute", left: -space(2.5), top: 0, bottom: 0, width: 3, borderRadius: 2, backgroundColor: color.sub }} /> : null}
-      <Line l={l} receipt={receipt} />
+      <Line l={l} receipt={receipt} tail={tail} />
     </View>
   );
 }
 
-const Line = memo(function Line({ l, receipt }: { l: Shown; receipt: boolean }) {
+const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boolean; tail: boolean }) {
   if (l.role === "user") {
     const failed = l.state === "failed";
+    const waiting = l.state === "queued";
     return (
       <View style={{ alignItems: "flex-end", gap: space(1) }}>
         <Pressable
           disabled={!failed}
           onPress={() => l.clientId && void engine.retry(l.clientId)}
+          accessibilityRole={failed ? "button" : undefined}
           accessibilityLabel={failed ? `${l.text}. ${S.retry}` : undefined}
-          style={{ maxWidth: "84%" }}
+          style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space(2), maxWidth: "84%" }}
         >
-          <Text
-            selectable={!failed}
-            style={{
-              textAlign: "right",
-              color: failed ? color.attention : color.sub,
-              opacity: l.state === "queued" || l.state === "sending" ? 0.55 : 1,
-              fontFamily: font.medium,
-              ...type.body,
-            }}
+          {failed ? (
+            <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: color.attention, alignItems: "center", justifyContent: "center" }}>
+              <Text style={{ color: color.attentionInk, fontFamily: font.heavy, ...type.body }}>!</Text>
+            </View>
+          ) : null}
+          <View
+            style={[
+              bubble(true, tail),
+              { flexShrink: 1, backgroundColor: failed ? color.bg : color.mine, opacity: waiting ? 0.6 : 1 },
+              failed ? { borderWidth: 2, borderColor: color.attention } : null,
+            ]}
           >
-            {l.text}
-          </Text>
+            <Text selectable={!failed} style={{ color: failed ? color.text : color.mineInk, fontFamily: font.medium, ...type.chat }}>
+              {l.text}
+            </Text>
+          </View>
         </Pressable>
         {receipt ? <Text style={small}>{S.receipt}</Text> : null}
       </View>
@@ -68,11 +79,22 @@ const Line = memo(function Line({ l, receipt }: { l: Shown; receipt: boolean }) 
   if (l.role !== "assistant") return l.text.trim() ? <Text style={{ ...small, textAlign: "center" }}>{l.text}</Text> : null;
   const steps = stepsLine(l.meta);
   const objects = Array.isArray(l.meta?.objects) ? (l.meta.objects as Block[]) : [];
+  const asked = objects.filter((b) => b?.kind === "question");
+  const rest = drawn(objects.filter((b) => b?.kind !== "question"));
+  const said = l.text.trim().length > 0;
+  const did = steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null;
   return (
-    <View style={{ gap: space(1.5), paddingRight: space(2) }}>
-      {steps ? <Text style={small}>{steps}</Text> : null}
-      {l.text.trim() ? <Markdown text={l.text} /> : null}
-      {objects.length ? <Blocks blocks={objects} /> : null}
+    <View style={{ gap: space(1.5) }}>
+      {said || rest.length ? (
+        <His tail={tail && !asked.length} wide={rest.length > 0}>
+          {did}
+          {said ? <Markdown text={l.text} /> : null}
+          {rest.length ? <Blocks blocks={rest} /> : null}
+        </His>
+      ) : (
+        did
+      )}
+      {asked.length ? <Blocks blocks={asked} /> : null}
     </View>
   );
 });
@@ -97,6 +119,11 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const loading = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
+  const lastY = useRef(0);
+  useLayoutEffect(() => {
+    atEnd.current = true;
+    lastY.current = 0;
+  }, [section]);
   const places = useRef(new Map<number, number>());
   const seek = useRef<number | null>(null);
   const [marked, setMarked] = useState<number | null>(null);
@@ -151,7 +178,9 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const now = useNow(working);
   const state = doing(s, draft.length > 0);
   const m = mood(state, asks.length, s.link);
-  const receipt = receiptFor(shown, turnSince(s.busy, s.turns, section));
+  const since = turnSince(s.busy, s.turns, section);
+  const receipt = receiptFor(shown, since);
+  const live = liveLine(s.busy, s.turns, now, section);
 
   // Numbers only inside the worklets: they run on the UI thread, where a plain JS function such
   // as space() cannot be called.
@@ -164,7 +193,13 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-      atEnd.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - space(10);
+      // Only scrolling up leaves the end: a line or the working bubble that just landed does not.
+      const y = contentOffset.y;
+      const end = y + layoutMeasurement.height >= contentSize.height - space(10);
+      const up = y < lastY.current - 1;
+      if (end) atEnd.current = true;
+      else if (up) atEnd.current = false;
+      if (end || up || y > lastY.current) lastY.current = y;
       if (contentOffset.y > space(50) || loading.current || contentSize.height <= layoutMeasurement.height) return;
       if (lines.length > limit) return setLimit((n) => n + PAGE);
       loading.current = true;
@@ -186,14 +221,14 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
       {band ? (
-        <MoodBlock band mood={m} label={liveLine(s.busy, s.turns, now, section) ?? S.state[state]} inset={insets.top} onBack={onBack} backLabel={S.backToDen} />
+        <MoodBlock band mood={m} label={since == null ? (live ?? S.state[state]) : S.state[state]} inset={insets.top} onBack={onBack} backLabel={S.backToDen} />
       ) : (
         <View style={{ height: insets.top }} />
       )}
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
-        contentContainerStyle={{ padding: space(3.5), paddingTop: space(4), gap: space(4), flexGrow: 1, justifyContent: "flex-end" }}
+        contentContainerStyle={{ padding: space(3.5), paddingTop: 0, flexGrow: 1, justifyContent: "flex-end", width: "100%", maxWidth: COLUMN, alignSelf: "center" }}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
@@ -203,23 +238,27 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
         onContentSizeChange={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
         onLayout={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
       >
-        {shown.map((l) => (
-          <Placed key={l.key} l={l} receipt={l.key === receipt} marked={l.id != null && l.id === marked} onPlace={onPlace} />
+        {shown.map((l, i) => (
+          <Placed
+            key={l.key}
+            l={l}
+            receipt={l.key === receipt}
+            marked={l.id != null && l.id === marked}
+            joined={i > 0 && shown[i - 1].role === l.role}
+            tail={shown[i + 1]?.role !== l.role}
+            onPlace={onPlace}
+          />
         ))}
+        {since != null && live ? (
+          <View style={{ marginTop: space(3.5) }}>
+            <Working words={live} />
+          </View>
+        ) : s.ready && !shown.length ? (
+          <Image source={face(m.face)} style={{ width: 148, height: 148, tintColor: color.hisLine, alignSelf: "center", marginVertical: "auto" }} accessibilityIgnoresInvertColors />
+        ) : null}
       </ScrollView>
-      <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          onSubmitEditing={send}
-          submitBehavior="submit"
-          returnKeyType="send"
-          placeholder={placeholder}
-          placeholderTextColor={color.dim}
-          accessibilityLabel={placeholder}
-          multiline={false}
-          style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
-        />
+      <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
+        <Composer value={draft} onChange={setDraft} onSend={send} placeholder={placeholder} />
       </Animated.View>
     </Animated.View>
   );

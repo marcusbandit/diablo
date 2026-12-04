@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { AppState, BackHandler, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { AppState, BackHandler, Pressable, ScrollView, Text, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,8 +18,9 @@ import { MoodBlock } from "../src/MoodBlock";
 import { assistIntro } from "../src/platform";
 import { S } from "../src/strings";
 import { stack } from "../src/tasks";
-import { color, font, radius, space, type } from "../src/tokens";
+import { color, font, space, type } from "../src/tokens";
 import { AskRow, Chip } from "../src/ui/Ask";
+import { Composer } from "../src/ui/Composer";
 import { TaskStack } from "../src/ui/TaskStack";
 import { engine, useEngine } from "../src/useEngine";
 import { useNow } from "../src/useNow";
@@ -181,17 +182,7 @@ export default function Den() {
         <View style={{ height: insets.bottom }} />
       ) : (
         <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={send}
-            submitBehavior="submit"
-            returnKeyType="send"
-            placeholder={S.talk}
-            placeholderTextColor={color.dim}
-            accessibilityLabel={S.talk}
-            style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
-          />
+          <Composer value={draft} onChange={setDraft} onSend={send} placeholder={S.talk} />
         </Animated.View>
       )}
     </Animated.View>

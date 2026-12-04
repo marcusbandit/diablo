@@ -23,6 +23,20 @@ describe("colours read", () => {
     expect(contrast(color.dim, color.bg)).toBeGreaterThanOrEqual(3);
   });
 
+  test("both bubbles stand out from the background and from each other", () => {
+    expect(contrast(color.his, color.bg)).toBeGreaterThanOrEqual(1.5);
+    expect(contrast(color.mine, color.bg)).toBeGreaterThanOrEqual(7);
+    expect(contrast(color.mine, color.his)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("text on a bubble passes AA", () => {
+    expect(contrast(color.text, color.his)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(color.sub, color.his)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(color.mineInk, color.mine)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(state.trouble, color.his)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(state.speaking, color.his)).toBeGreaterThanOrEqual(4.5);
+  });
+
   test("the block's ink passes AA on both fills", () => {
     expect(contrast(color.calmInk, color.calm)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(color.attentionInk, color.attention)).toBeGreaterThanOrEqual(4.5);

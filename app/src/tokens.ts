@@ -13,6 +13,12 @@ export const color = {
   sub: "#b9bec4",
   dim: "#8d939a",
 
+  /** Talk's bubbles: his in slate with hairlines that show on it, yours light with dark ink. */
+  his: "#3d454d",
+  hisLine: "#5a646e",
+  mine: "#d9dfe5",
+  mineInk: "#1b1f23",
+
   /** The mood block while nothing needs you. */
   calm: "#2e3338",
   calmInk: "#eef0f2",
@@ -43,6 +49,7 @@ export const type = {
   small: { fontSize: 12, lineHeight: 16 },
   sub: { fontSize: 13, lineHeight: 17 },
   body: { fontSize: 15, lineHeight: 19 },
+  chat: { fontSize: 16, lineHeight: 22 },
   title: { fontSize: 22, lineHeight: 26 },
   head: { fontSize: 30, lineHeight: 34 },
   big: { fontSize: 56, lineHeight: 62 },
@@ -54,6 +61,9 @@ export const space = (n: number) => n * 4;
 export const radius = {
   control: 6,
   field: 10,
+  bubble: 18,
+  /** The corner of a bubble that points at whoever said it. */
+  tail: 5,
 } as const;
 
 /** Durations in ms. Every animation also honours the system's reduce-motion setting. */
@@ -64,6 +74,8 @@ export const motion = {
   fade: 1000,
   /** One pass of the working line under the block. */
   sweep: 1400,
+  /** One dot of the working bubble, rising and falling. */
+  dot: 420,
   /** Panes moving when the posture or the layout changes. */
   glide: 240,
 } as const;
