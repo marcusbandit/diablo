@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import { Linking, Platform, ScrollView, Text, View, type TextStyle } from "react-native";
+import { Linking, PixelRatio, Platform, ScrollView, Text, View, type TextStyle } from "react-native";
 
 import { parse, type Md, type Span } from "../markdown";
 import { color, font, radius, space, type } from "../tokens";
@@ -84,10 +84,11 @@ export function Code({ text }: { text: string }) {
   );
 }
 
-/** How wide each column of a table is, from its longest cell. */
+/** How wide each column of a table is, from its longest cell and the system's font size. */
 export function columns(rows: string[][]): number[] {
   const out: number[] = [];
-  for (const row of rows) row.forEach((c, i) => (out[i] = Math.max(out[i] ?? 0, Math.min(190, Math.max(48, c.length * 7.6 + space(4))))));
+  const scale = PixelRatio.getFontScale();
+  for (const row of rows) row.forEach((c, i) => (out[i] = Math.max(out[i] ?? 0, Math.min(190 * scale, Math.max(48, c.length * 9.2 * scale + space(3))))));
   return out;
 }
 

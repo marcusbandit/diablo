@@ -15,6 +15,7 @@ const ENTER_SENDS = Platform.OS === "web" && typeof window !== "undefined" && !w
 export function Composer({ value, onChange, onSend, placeholder }: { value: string; onChange: (text: string) => void; onSend: () => void; placeholder: string }) {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
+  const [width, setWidth] = useState(0);
   const ready = value.trim().length > 0;
 
   // A browser's text area keeps its height; let it follow the text the way the phone's does.
@@ -23,8 +24,8 @@ export function Composer({ value, onChange, onSend, placeholder }: { value: stri
     const el = input.current as unknown as HTMLTextAreaElement | null;
     if (!el?.style) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(TALLEST, el.scrollHeight)}px`;
-  }, [value]);
+    el.style.height = `${Math.min(TALLEST, el.scrollHeight + el.offsetHeight - el.clientHeight)}px`;
+  }, [value, width]);
 
   const send = () => {
     if (!ready) return;
@@ -34,13 +35,13 @@ export function Composer({ value, onChange, onSend, placeholder }: { value: stri
 
   const onKeyPress = (e: TextInputKeyPressEvent) => {
     const key = e.nativeEvent as unknown as KeyboardEvent;
-    if (key.key !== "Enter" || key.shiftKey || key.isComposing) return;
+    if (key.key !== "Enter" || key.shiftKey || key.isComposing || key.keyCode === 229) return;
     e.preventDefault();
     send();
   };
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space(2) }}>
+    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: "row", alignItems: "flex-end", gap: space(2) }}>
       <TextInput
         ref={input}
         value={value}

@@ -33,6 +33,8 @@ describe("colours read", () => {
     expect(contrast(color.text, color.his)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(color.sub, color.his)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(color.mineInk, color.mine)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(state.trouble, color.his)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(state.speaking, color.his)).toBeGreaterThanOrEqual(4.5);
   });
 
   test("the block's ink passes AA on both fills", () => {

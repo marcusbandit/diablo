@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import { Image, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
@@ -82,15 +82,18 @@ const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boole
   const asked = objects.filter((b) => b?.kind === "question");
   const rest = drawn(objects.filter((b) => b?.kind !== "question"));
   const said = l.text.trim().length > 0;
+  const did = steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null;
   return (
     <View style={{ gap: space(1.5) }}>
       {said || rest.length ? (
         <His tail={tail && !asked.length} wide={rest.length > 0}>
-          {steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null}
+          {did}
           {said ? <Markdown text={l.text} /> : null}
           {rest.length ? <Blocks blocks={rest} /> : null}
         </His>
-      ) : null}
+      ) : (
+        did
+      )}
       {asked.length ? <Blocks blocks={asked} /> : null}
     </View>
   );
@@ -117,6 +120,10 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
   const lastY = useRef(0);
+  useLayoutEffect(() => {
+    atEnd.current = true;
+    lastY.current = 0;
+  }, [section]);
   const places = useRef(new Map<number, number>());
   const seek = useRef<number | null>(null);
   const [marked, setMarked] = useState<number | null>(null);
@@ -187,9 +194,12 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
       // Only scrolling up leaves the end: a line or the working bubble that just landed does not.
-      if (contentOffset.y + layoutMeasurement.height >= contentSize.height - space(10)) atEnd.current = true;
-      else if (contentOffset.y < lastY.current - 1) atEnd.current = false;
-      lastY.current = contentOffset.y;
+      const y = contentOffset.y;
+      const end = y + layoutMeasurement.height >= contentSize.height - space(10);
+      const up = y < lastY.current - 1;
+      if (end) atEnd.current = true;
+      else if (up) atEnd.current = false;
+      if (end || up || y > lastY.current) lastY.current = y;
       if (contentOffset.y > space(50) || loading.current || contentSize.height <= layoutMeasurement.height) return;
       if (lines.length > limit) return setLimit((n) => n + PAGE);
       loading.current = true;

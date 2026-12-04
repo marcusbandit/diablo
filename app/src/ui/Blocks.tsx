@@ -77,7 +77,7 @@ function Diff({ b }: { b: B }) {
           {lines.map((l, i) => (
             <Text
               key={i}
-              style={{ fontFamily: MONO, fontSize: 12, lineHeight: 17, color: l.startsWith("+") ? state.speaking : l.startsWith("-") ? state.trouble : l.startsWith("@@") ? color.dim : color.sub }}
+              style={{ fontFamily: MONO, fontSize: 12, lineHeight: 17, color: l.startsWith("+") ? state.speaking : l.startsWith("-") ? state.trouble : color.sub }}
             >
               {l || " "}
             </Text>
@@ -203,7 +203,7 @@ function Actions({ b }: { b: B }) {
           <Chip key={i} label={str(it.label)} onBubble disabled={busy} onPress={() => void tap(it)} />
         ))}
       </View>
-      {said ? <Text style={{ ...quiet, color: said.failed ? color.attention : color.sub }}>{said.text}</Text> : null}
+      {said ? <Text style={{ ...quiet, color: said.failed ? state.trouble : color.sub }}>{said.text}</Text> : null}
     </View>
   );
 }
@@ -212,7 +212,7 @@ function Notice({ b }: { b: B }) {
   return (
     <View style={{ gap: space(0.5) }}>
       {b.title ? <Text style={small}>{str(b.title)}</Text> : null}
-      <Text style={{ ...quiet, color: b.tone === "fail" ? color.attention : color.sub }}>{str(b.text)}</Text>
+      <Text style={{ ...quiet, color: b.tone === "fail" ? state.trouble : color.sub }}>{str(b.text)}</Text>
     </View>
   );
 }
