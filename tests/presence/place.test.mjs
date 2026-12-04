@@ -59,7 +59,7 @@ test("the central card sits in the middle and fits the screen", () => {
     const p = place.panelRect(screen);
     assert.equal(p.x * 2 + p.w, screen.w);
     assert.equal(p.y * 2 + p.h, screen.h);
-    assert.ok(p.w <= 980 && p.h <= 720);
+    assert.ok(p.w <= 1240 && p.h <= 900);
     const small = place.panelRect({ w: 800, h: 500 });
     assert.ok(small.w <= 776 && small.h <= 476);
 });
@@ -163,7 +163,7 @@ test("the central card grows to what its content asks for, up to a share of the 
     const huge = place.panelRect(screen, 12, { w: 9000, h: 9000 });
     assert.equal(huge.w, room.w);
     assert.equal(huge.h, room.h);
-    assert.ok(room.h <= screen.h * 0.86 && room.w <= 1720);
+    assert.ok(room.h <= screen.h * 0.86 && room.w <= 2100);
 });
 
 test("columns are counted from the room they have", () => {

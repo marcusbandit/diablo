@@ -8,6 +8,18 @@ session hands over no `WAYLAND_DISPLAY` or `HYPRLAND_INSTANCE_SIGNATURE`, the ea
 of each in `XDG_RUNTIME_DIR` as they start (`window.fill_session`). `deploy/ears-install.sh` moves
 an older install, which hung off `default.target`, over to the session.
 
+## Two names
+
+"Milim" wakes the ears as well as "Diablo". Each name has its own model, trained the same way from
+its own takes: Diablo's under `~/.local/share/diablo/wake`, Milim's under `wake/milim`. Every
+trained name runs on the same audio (`wake.Detector`), and the one that fired is who the turn
+goes to: the hub gets it as `persona`, and the answer, the beat before it and the goodbye are
+spoken in that persona's voice (docs/api.md, Two personas). Follow-ups without a name stay with
+whoever was called. Each name's takes are near misses for the other, so "Milim" is never a weak
+"Diablo". The Voice page teaches both: Your voice for Diablo, Milim's name for her, and
+`diablo-ears train --word milim` does it from a terminal. The name alone, either one, only opens
+the ears: the chime plays again and the next line is the request.
+
 ## A turn
 
 1. The wake word model (`voice/wake.py`) reads the raw microphone, 80 ms at a time. It
@@ -23,7 +35,14 @@ an older install, which hung off `default.target`, over to the session.
    `POST /v1/chat` with source `voice`: the same brain and conversation as the desktop app,
    so the exchange shows up there too.
 5. He speaks the reply without code or links, and stops near 700 characters with "the rest
-   is in the chat". Then he sleeps until the next "Diablo". One wake gives one turn.
+   is in the chat". Then he sleeps until the next "Diablo". One wake gives one turn, with
+   two exceptions that keep the mic open without the name. A reply whose last spoken line
+   ends in a question mark listens for `ears.follow_s` (8 s) for an answer, unless more is
+   still on its way. A question Diablo asked with ask_user always does: the hub sends it back
+   as `say`, he reads it with its numbered options, and the mic reopens for
+   `ears.question_follow_s` (12 s) even while other work is still running. "One", "option
+   two" or an option's label then answers the open question in the hub (`questions.match_reply`).
+   `ears.follow_s` 0 turns both off.
 
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's
@@ -453,17 +472,19 @@ and sends one desktop notification per boot that points at the app.
 The setup page (in the old desktop app, being rebuilt around the orb) shows his state, how well he knows the
 voice, live bars for the mic, the speakers and the wake score against its threshold, the last
 wakes and why each was answered or refused, and the setup itself: what he is saying, a dot
-per take of the name, the sentence to read, the quiet countdown, the learning's progress and
-the three tries. He speaks every prompt too.
+per name heard so far, a Done button, and the learning's progress.
 
 The setup runs inside the service (`voice/ears_train.py`, a `Session`), which hands it the
-mic. The learning runs as `python -m voice.ears learn` in a capped scope and reports JSON
-lines. The page talks to the service's control panel, `voice/ears_api.py`:
+mic only while it records. The learning runs as `python -m voice.ears learn` in a capped scope
+and reports JSON lines, with the mic back in the ears' hands: he answers as usual while he
+learns, and the new model loads by itself when it is written. The page talks to the service's
+control panel, `voice/ears_api.py`:
 
 | Call | What |
 |---|---|
-| `GET /v1/ears` | state, model numbers, live levels, last wakes, the session |
+| `GET /v1/ears` | state, model numbers, live levels, last wakes, wakes kept since the last learning, the session |
 | `POST /v1/ears/train` | `{"fresh", "retrain"}` starts a session; during a turn it starts once he has finished his reply |
+| `POST /v1/ears/train/done` | ends the name step and keeps every name it heard |
 | `POST /v1/ears/train/stop` | stops it, or the start still waiting, takes kept |
 | `POST /v1/ears/listen` | `{"on"}` turns listening for the name on or off |
 
@@ -473,14 +494,20 @@ over the same API.
 
 ## What the setup records
 
-1. The name 20 times, from wherever you are; nothing asks you to move. Each take starts at a 90 ms tick and gets a verdict: started early, still
-   talking at the end, two sounds, too short, too long next to your usual length, or
-   nothing heard. The page draws the take with the name marked.
-2. Near words in your own voice, Diplo always and five more from a rotating list.
-3. Ten seconds of noise you make: rubbing the mic, tapping, typing.
-4. Two sentences from a pool of 24 that never repeats until it runs out, each word lighting
-   up green as gvoice hears it and red when passed over, then ten seconds of free talk.
-5. Ten seconds of the quiet room.
+One open recording of his name, said as many times as he likes with a short break each time.
+There is no tick and no verdict on a take, and nothing is said about one. The loudness curve
+does the splitting (`wake.name_spans`): every run of sound 12 dB over the room is one name, and
+the quiet between two is the break. A sound cut off by the start or end of the recording,
+shorter than 0.3 s, longer than 1.6 s, or more than 1.8 times his usual name (two run
+together) is left out, and so is a name said while the computer played sound. Each name is
+saved with up to 0.3 s of room on each side, never reaching the next one, and the breaks are
+saved as this room (`samples/room/*-names.wav`).
+
+The step ends on Done, after 10 s of quiet once he has said it 10 times, after 45 s with no name
+at all, or at five minutes. Stopping keeps every name heard so far.
+
+Takes from older setups stay and keep training: near words in his voice (`samples/notname`),
+noise he made (`samples/noise`), read sentences and free talk (`samples/speech`) and the room.
 
 The service also keeps a 2 s clip of everyday sound about every 20 s while asleep, when
 something happened and nothing scored like the name (`samples/ambient`, newest 4000 kept).
@@ -489,6 +516,28 @@ microphone" instead of "Diablo".
 
 RNNoise (`voice/denoise.py`) cleans the mic stream before anything listens, and every
 recording before training, so training hears what the live mic hears.
+
+## Every wake teaches him
+
+Every wake that gets as far as a turn keeps the 2 s the detector fired on, labelled by what
+came after it (`ears.wake_label`):
+
+- Nothing said within the 6 s, or only noise: a misfire, `samples/live-neg`.
+- He says it was not him, a short line such as "I didn't say it", "the video did", "that
+  wasn't me" or "false alarm" (`ears.misfired`): a misfire too. Diablo plays the low note and
+  goes back to sleep, and nothing he is working on is touched.
+- Anything else he says, a request, "never mind" and "dismiss" included: he really called,
+  `samples/live-pos`.
+- A request refused by the voice check, or speech to text that failed: kept as neither.
+
+A wake refused because the speakers said the name is a misfire as well. The newest 2000 of
+each are kept. Training puts each in as the detector heard it plus copies at other levels over
+other noise: calls as the name, misfires as the hardest negatives. Misfires never set the
+threshold, since their label is only a guess from what followed.
+
+Once 20 wakes have been kept since the model was trained, the ears start a quiet learning by
+themselves (`Controller.autolearn`), at most once every 6 hours and never beside a setup. It
+says nothing, and he keeps answering through it.
 
 ## His dictations
 
@@ -524,6 +573,7 @@ Everything lives in `~/.local/share/diablo/wake/`:
 | What | Where |
 |---|---|
 | his recordings of the name | `samples/pos/*.wav` |
+| wakes from everyday use | `samples/live-pos`, `samples/live-neg` |
 | his near miss sentences, the room | `samples/speech`, `samples/room` |
 | near misses in the piper voice | `samples/confusable` |
 | 214 h of other audio as features, negatives | `acav_head.bin`, the first 600k rows of openWakeWord's ACAV100M set |

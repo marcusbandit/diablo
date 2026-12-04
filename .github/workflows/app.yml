@@ -2,10 +2,10 @@ name: app
 
 on:
   pull_request:
-    paths: ["app/**", "assets/faces/**", "package.json", "bun.lock", ".github/workflows/app.yml"]
+    paths: ["app/**", "assets/faces/**", "package.json", "bun.lock", ".github/workflows/app.yml", "scripts/check-architecture*"]
   push:
     branches: [main]
-    paths: ["app/**", "assets/faces/**", "package.json", "bun.lock", ".github/workflows/app.yml"]
+    paths: ["app/**", "assets/faces/**", "package.json", "bun.lock", ".github/workflows/app.yml", "scripts/check-architecture*"]
 
 jobs:
   check:
@@ -19,6 +19,8 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
+      - name: architecture boundaries
+        run: node scripts/check-architecture.mjs && node --test scripts/check-architecture.test.mjs
       - name: typecheck
         run: bun run --filter diablo-app typecheck
       - name: tests

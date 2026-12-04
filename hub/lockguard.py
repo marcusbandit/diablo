@@ -22,6 +22,7 @@ tools and its remote t3 servers pass none of these.
 
 import hashlib
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -31,7 +32,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-STATE = Path.home() / ".local" / "state" / "diablo"
+STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
 LOG = STATE / "locked.log"
 MARK = "--lockguard-hints--"
 PROBE = (
@@ -284,6 +285,7 @@ def allowed(name, arguments=None):
     """Whether a tool may run while locked. Takes bare house names and Claude's mcp__server__tool names.
 
     A reminder may be set, but not one that runs as a task: that turn would start later with no lock on it.
+    Nor may a command with an Execute button go up, to wait there for his click once he is back.
     """
     name = str(name or "")
     short = name
@@ -301,6 +303,9 @@ def allowed(name, arguments=None):
         return False
     if short in LATER_TURNS and isinstance(arguments, dict) and arguments.get("task"):
         return False
+    if short == "show_on_screen" and isinstance(arguments, dict):
+        blocks = arguments.get("code")
+        return not any(isinstance(block, dict) and block.get("run") for block in blocks) if isinstance(blocks, list) else not blocks
     return True
 
 

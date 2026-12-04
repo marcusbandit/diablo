@@ -157,12 +157,14 @@ someone doing 100 a day for a month, at a slightly kinder pace.
 ### In the banditshell launcher
 
 `install.sh` links `banditshell-plugin/` into `~/.config/banditshell/plugins/pushup` (the plugin
-host is banditshell PR #423). Type `pu` in the launcher: today's count and the next set (Enter
-opens the month), a set now, logging, the day's Bulgarians and rows, feet up on and off, pause. Typing a
+host is banditshell PR #423). Type `workout` (or `pu`) in the launcher: today's count and the next set (Enter
+opens the month), today's plan and the days ahead (Enter opens the Week tab), a set now, logging, the day's Bulgarians and rows, feet up on and off, pause. Typing a
 number logs it: `pu 15` is 15 push-ups, `pu 8 d` feet-up push-ups, `pu 6 b` Bulgarians, 6 each leg,
 `pu 3x10 rows` three sets of inverted rows. Pull-ups, dips and pike ups work the same way. A plain
 search for overview, status, stats, progress or muscles, no `pu` needed, offers the training
-overview and the muscle groups over time.
+overview, the muscle groups over time, and a search for plan, week or schedule offers the week.
+The receipts' Week tab (`pushup graph --tab week`) shows Monday to Sunday, each day's focus and what got done.
+A rest day sends calm stretch cards while stretches are on, and nothing while they are off.
 `pushup status --json` is what it reads.
 
 ## Install

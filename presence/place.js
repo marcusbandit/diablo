@@ -41,8 +41,8 @@ function restSpot(resting, needed, fullscreen) {
 // smaller than its usual size.
 function panelRect(screen, edge, want) {
     edge = edge === undefined ? 12 : edge;
-    let w = Math.min(980, Math.max(320, screen.w * 0.62), screen.w - 2 * edge);
-    let h = Math.min(720, Math.max(240, screen.h * 0.72), screen.h - 2 * edge);
+    let w = Math.min(1240, Math.max(320, screen.w * 0.62), screen.w - 2 * edge);
+    let h = Math.min(900, Math.max(240, screen.h * 0.72), screen.h - 2 * edge);
     if (want) {
         const room = panelRoom(screen, edge);
         w = Math.max(w, Math.min(want.w || 0, room.w));
@@ -55,7 +55,7 @@ function panelRect(screen, edge, want) {
 function panelRoom(screen, edge) {
     edge = edge === undefined ? 12 : edge;
     return {
-        w: Math.round(Math.min(1720, Math.max(320, screen.w * 0.86), screen.w - 2 * edge)),
+        w: Math.round(Math.min(2100, Math.max(320, screen.w * 0.86), screen.w - 2 * edge)),
         h: Math.round(Math.min(1240, Math.max(240, screen.h * 0.86), screen.h - 2 * edge)),
     };
 }

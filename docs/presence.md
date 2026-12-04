@@ -99,7 +99,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | File | Written by | Holds |
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
-| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three |
+| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three; a spoken reply adds `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
 
 ## His face
@@ -211,6 +211,40 @@ model: the time (local), the weather at home (Open-Meteo, about 80 ms) and the n
 the hub settings `bus.stop_id`, `bus.line` and `bus.toward` override the stop. Without them
 those questions go to the hub. Every spoken reply is shown too.
 
+A reply he says aloud is read along with his voice. The ears put its card up `voiced`
+(`presence.show_reply`), and the card stays away until his first line is heard. Each line then
+comes in just before he starts saying it (`lead`, 0.3 s), the line he is saying is in focus at
+`Style.read` (23 px) with the lines before it dimmed above, and a green mark under the word he
+is saying moves word by word, gliding along a row and jumping to the next. Lines past what the
+card can hold scroll, following the newest line until the wheel takes over (`WheelStep.qml`).
+Enlarged, the central card reads along the same way at 30 px.
+A word wider than the line, a long link or path, is cut into pieces that each fit
+(`captions.js`, `pieces`), so it breaks across rows and the card grows taller instead of the
+text running past its edge; the mark holds its first piece and the rest is underlined where it
+lies. The other body and caption texts in a card and the central card wrap with `Text.Wrap`,
+which breaks inside a word only when the word alone is wider than the line; a card's title and
+big figure stay on one line and elide, and diagram labels that shrink to fit keep whole words.
+
+The times are the playback's own. `voice/captions.py` takes every clip the moment its first
+sample is heard (`playback.Clip.heard_wall`, device latency included, or the pw-play start delay
+`mouth_latency_ms`), splits it into sentences and adds them to the card as `said`:
+`[{text, at, words: [[start, end], ...]}]`, `at` on the wall clock and the words in seconds from
+it. Sentences that are fetched and played one by one as a reply streams each arrive as their clip
+starts. The card plays them against the wall clock less the saved lipsync delay, the same clock
+as his mouth (`presence/captions.js`, `node --test tests/presence/captions.test.mjs`). The word
+times come from the clip itself when the mouth aligner measured it, else from Cartesia's own
+word timestamps (`/tts/sse` with `add_timestamps`, mapped onto the shown words past the
+pronunciation table), else from the clip's length spread over its words. A cut drops the lines he
+never started and stops the mark (`until`); a reply nothing could say (deaf, muted, no speech
+came back) shows its whole text at once, and so does a voiced card with no line after 6 s.
+`scripts/presence-shots.sh card-captions panel-captions` draws both mid-sentence, and
+`card-captions-link` and `panel-captions-link` draw them saying a link wider than the line.
+
+Cards and the central card read at desk distance on the 5120 by 1440 monitor: body text is
+`Style.body` (18 px), captions `Style.caption` (15 px), a card's big figure `Style.display`
+(40 px), and a card is `Style.cardWidth` (400 px) wide. The orb's pill, the live line and the
+Needs you count keep the smaller `Style.small` and `Style.normal`.
+
 Cost, measured on the desktop box: a second Quickshell instance idles at about 95 MB and 0% CPU.
 
 ## A take, acted out
@@ -233,6 +267,38 @@ same process that follows the hub's turns, writes a small one into `presence.jso
 ears' own cards and a large one into `panel.json`, which opens the central card on Now. An HTML
 page is saved under `pages/` in the state dir, the newest 20 kept, and the card carries its path.
 "Enlarge this" then moves a small one into the central card like any other.
+
+### Code, and commands he runs with a click
+
+`code` on `show_on_screen` is a list of blocks, `{language, code, cwd, run}` (`CodeBlock.qml`). They
+are coloured in his terminal's own colours and font: `presence/terminal.py palette` reads foot's
+config, includes followed, at the start and every 5 s while code is on screen, so a theme change
+reaches the cards. `code.js` splits the code into coloured pieces
+(`node --test tests/presence/code.test.mjs`). More than 10 lines or 400 characters opens the central
+card, where it scrolls.
+
+A shell block with `run` true has its folder, Execute and an icon button above it. Only
+`show_on_screen` sets `run`; code in lines or an HTML page never gets a button, and a turn from a
+locked screen may not put one up. Both buttons ignore clicks for the first 0.8 s.
+
+- **Execute** runs the block and shows its output under it as it arrives (`terminal.py run`), ANSI
+  colours in his palette, with Running, Done, Failed or Stopped above it. While it runs the button is
+  Stop, which ends everything the command started. The output follows its newest line until the wheel
+  takes over and keeps the last 2000 rows.
+- **The icon** runs it in a new foot window and leaves a prompt there (`terminal.py open`).
+
+In the card a command writes to a terminal but has no keyboard and no controlling one, so a password
+prompt fails at once. A program that takes the whole screen or the keyboard (an editor, a pager) is
+stopped, the state says Needs a terminal, and the icon gets a ring.
+
+The runs live in `Commands.qml`, not in the cards: a card stays up while its command runs and two
+minutes after, and one that is closed or replaced in the central card while it runs moves beside the
+orb. Commands run in a systemd scope of their own, outside the orb's memory cap.
+
+The code is one argument the whole way to the block's own shell (bash when it names none), with
+the environment his login shell sets up, so nothing expands it before. The hub refuses a command with
+invisible or control characters, so what he reads is what runs. Nothing starts unless the hub's lock
+probe, run locally, says the screen is unlocked. `python3 -m pytest tests/test_terminal.py` checks it.
 
 ## Pointing at the real screen
 
@@ -345,6 +411,17 @@ since.
 
 `scripts/presence-shots.sh choices-early choices-all choices-four` draws `choices.SAMPLE` over the
 made-up document window: the title and first card, all three, and a four card variant.
+
+## Timed visuals
+
+Anything else that builds up on the screen, cards, numbered steps, a bar chart, short labels and
+the arrows between them, is one JSON document the brain writes in one `show_timeline` call: the
+items in order, each with its start time in milliseconds. The hub checks it, lays it out on the
+focused monitor and sends it as one marks beat; every piece carries its own `at`, and `Marks.qml`
+starts drawing each one at that moment. Cards and steps are drawn as `choice` cards (a step with
+its number), bars as `bar` and labels as `note`. The schema, the defaults, what is refused and a
+worked example are in docs/timeline.md. `scripts/presence-shots.sh timeline-early timeline-mid
+timeline-all` draws the example at three moments.
 
 ## Lists in the central card
 

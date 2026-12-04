@@ -30,8 +30,10 @@ answers `{"text", "language", "backend"}`, transcribed the way voice notes are. 
 is a 503. Ears on a box without a GPU use it (`stt_via = "hub"`), and the desk's ears send a clip
 here with `X-Stt-Skip: local` when gvoice failed, so Groq transcribes it.
 
-`POST /v1/speech {"text", "language"}` with a token answers his reply as `audio/wav`, rendered with
-the voice the desk speaks with (`tts_provider`, `tts_voice_id`, `speech_rate`). The phone's
+`POST /v1/speech {"text", "language", "persona"}` with a token answers the reply as `audio/wav`,
+rendered with the voice the desk speaks with for that persona (`tts_provider`, `speech_rate`, and
+`tts_voice_id` for Diablo or `milim.voice_id` for Milim). Without `persona` it is whoever answered
+in the last ten minutes (see Two personas below). The phone's
 assistant plays this, so it never speaks in a voice Android picks. No voice set up is a 503, the
 provider failing a 502, an empty text a 400 and over 4000 characters a 413.
 
@@ -65,6 +67,20 @@ them and over the conversational ones that ran no tool; `diablo-ears timings --h
 The hub's own split rides in the reply's `timing`: `guarded_ms`, `picked_ms`, `locked_ms`,
 `context_ms`, `warmed_ms`, `sent_ms`, `first_token_ms`, `first_text_token_ms` and `said_ms`, all from
 the moment the request arrived.
+
+## Two personas
+
+One butler session speaks with two names and two voices (hub/personas.py). Diablo takes code, T3,
+the fleet and serious work; Milim takes reminders, meals, the lights, small talk and errands at
+home. Who answers a turn: the `persona` the client sends on `POST /v1/chat` (the ears send the
+wake word they heard, "diablo" or "milim"), else a name that opens the words ("Milim, ...", with
+Whisper's Melim, Mellim, Milym), else the kind of request, else whoever answered in the last three
+minutes, else Diablo. Her turns carry `[speaking as Milim]` (his carry nothing new) and the
+charter's Milim section says how she speaks. The reply (`persona` on the chat answer and in the
+assistant message's `meta.persona`, on Telegram too) names who spoke, so an app can show the right
+name. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
+the desk's ears, `POST /v1/speech`, Telegram voice notes and `send_voice`. Two voices need
+Cartesia: with `tts_provider` openai both speak with the same voice.
 
 ## One memory, many sections
 
@@ -414,6 +430,11 @@ The `lights` module takes these taps, each with `{module: "lights", action, args
 A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 502.
 
 `GET /v1/modules` lists the modules, their brain tools and whether they take actions.
+
+`GET /v1/reminders` lists the reminders that are set, soonest first: `{"reminders": [{id, text, kind,
+repeats, next_local, next_due_utc}], "now"}`. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or
+`task`; it is null on a row with no next time. `now` is the hub's clock in Unix seconds. A 503 means the
+reminder service did not answer, and that answer is kept for 10 s.
 
 Any block can carry two layout hints that older clients ignore: `bare` asks a client to draw it
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's

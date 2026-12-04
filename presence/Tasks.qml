@@ -109,7 +109,7 @@ Item {
                     readonly property string step: list.stepOf(row.modelData)
 
                     width: rowColumn.width
-                    implicitHeight: rowText.implicitHeight + 28
+                    implicitHeight: rowText.implicitHeight + 32
                     radius: list.style.radius
                     color: rowMouse.containsMouse ? list.style.line : list.style.raised
                     border.width: 1
@@ -122,11 +122,11 @@ Item {
                     Rectangle {
                         id: chip
 
-                        x: 16
-                        y: 15
-                        width: 92
-                        height: 24
-                        radius: 12
+                        x: 18
+                        y: 18
+                        width: 112
+                        height: 30
+                        radius: 15
                         color: Qt.rgba(list.hue(row.modelData.state).r, list.hue(row.modelData.state).g, list.hue(row.modelData.state).b, 0.16)
                         border.width: 1
                         border.color: list.hue(row.modelData.state)
@@ -136,7 +136,7 @@ Item {
                             text: list.words[row.modelData.state] ?? row.modelData.state
                             color: list.hue(row.modelData.state)
                             font.family: list.style.family
-                            font.pixelSize: list.style.small
+                            font.pixelSize: list.style.caption
                             font.weight: Font.DemiBold
                         }
                     }
@@ -144,8 +144,8 @@ Item {
                     Column {
                         id: rowText
 
-                        x: chip.x + chip.width + 16
-                        y: 14
+                        x: chip.x + chip.width + 18
+                        y: 16
                         width: row.width - x - took.width - 32
                         spacing: 4
 
@@ -154,7 +154,7 @@ Item {
                             text: row.modelData.title || row.modelData.id
                             color: list.style.strong
                             font.family: list.style.family
-                            font.pixelSize: 16
+                            font.pixelSize: 20
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
@@ -165,8 +165,8 @@ Item {
                             visible: text.length > 0
                             color: row.waiting ? list.style.listening : list.style.text
                             font.family: list.style.family
-                            font.pixelSize: list.style.normal
-                            wrapMode: Text.WordWrap
+                            font.pixelSize: list.style.body
+                            wrapMode: Text.Wrap
                             maximumLineCount: 2
                             elide: Text.ElideRight
                         }
@@ -176,12 +176,12 @@ Item {
                         id: took
 
                         anchors.right: parent.right
-                        anchors.rightMargin: 16
-                        y: 17
+                        anchors.rightMargin: 18
+                        y: 20
                         text: row.modelData.started_at ? TaskRows.taken(TaskRows.takenSeconds(row.modelData, list.now), list.words) : ""
                         color: list.style.quiet
                         font.family: list.style.family
-                        font.pixelSize: list.style.normal
+                        font.pixelSize: list.style.body
                         font.features: { "tnum": 1 }
                     }
 
@@ -218,7 +218,7 @@ Item {
                             text: parent.detail
                             color: list.style.text
                             font.family: list.style.family
-                            font.pixelSize: list.style.small
+                            font.pixelSize: list.style.caption
                             lineHeight: 1.2
                         }
                     }
@@ -233,6 +233,6 @@ Item {
         text: list.words.emptyList
         color: list.style.quiet
         font.family: list.style.family
-        font.pixelSize: 16
+        font.pixelSize: 20
     }
 }

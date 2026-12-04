@@ -26,6 +26,7 @@ DEFAULTS = {
     "tts_api_key": "",
     "tts_model": "sonic-latest",
     "tts_voice_id": "",
+    "milim.voice_id": "62ae83ad-4f6a-430b-af41-a9bede9286ca",
     "speech_rate": "1.0",
     "ack_base_url": "",
     "ack_api_key": "",
