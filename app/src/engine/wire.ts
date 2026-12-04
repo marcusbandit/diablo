@@ -4,6 +4,12 @@
 /** A block from a reply's `objects` or a panel, told apart by `kind`. Unknown kinds are skipped. */
 export type Block = { kind: string; [field: string]: unknown };
 
+/** A file the hub keeps, from `POST /v1/files`. */
+export type Attached = { id: string; name: string; size: number; media_type: string };
+
+/** What the hub writes as his line when he sent files and no words (ATTACHED_ONLY in hub/server.py). */
+export const NO_WORDS = "What do you make of this?";
+
 export type Section = {
   id: string;
   name: string;

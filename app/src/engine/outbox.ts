@@ -20,7 +20,7 @@ export function verdict(status: number): Verdict {
 export function turnMessages(line: Outgoing, reply: ChatReply, now = Date.now() / 1000): Message[] {
   const out: Message[] = [];
   const meta = { section: line.section, client_id: line.clientId };
-  if (reply.user_id > 0) out.push({ id: reply.user_id, role: "user", text: line.text, ts: line.created, meta });
+  if (reply.user_id > 0) out.push({ id: reply.user_id, role: "user", text: line.text, ts: line.created, meta: line.files ? { ...meta, attachments: line.files } : meta });
   if (reply.id > 0) out.push({ id: reply.id, role: "assistant", text: reply.reply, ts: now, meta: { ...meta, objects: reply.objects } });
   return out;
 }

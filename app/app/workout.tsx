@@ -151,7 +151,6 @@ export default function Workout() {
   const [weightText, setWeightText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [draft, setDraft] = useState("");
 
   const logger = useMemo(() => readLogger(blocks), [blocks]);
   const open = logger?.current ?? null;
@@ -250,12 +249,6 @@ export default function Workout() {
   const inset = insets.bottom;
   const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
   const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
-
-  const send = () => {
-    const text = draft.trim();
-    setDraft("");
-    if (text) void engine.send(text, SECTION);
-  };
 
   const hits = logger && query ? searchExercises(logger.library, query) : [];
 
@@ -447,7 +440,7 @@ export default function Workout() {
         <View style={{ height: insets.bottom }} />
       ) : (
       <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
-        <Composer value={draft} onChange={setDraft} onSend={send} placeholder={T.talk} />
+        <Composer section={SECTION} placeholder={T.talk} />
       </Animated.View>
       )}
     </Animated.View>

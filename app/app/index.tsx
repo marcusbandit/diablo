@@ -23,6 +23,7 @@ import { AskRow, Chip } from "../src/ui/Ask";
 import { Composer } from "../src/ui/Composer";
 import { TaskStack } from "../src/ui/TaskStack";
 import { engine, useEngine } from "../src/useEngine";
+import { useDraft } from "../src/useDraft";
 import { useNow } from "../src/useNow";
 
 const EMPTY: Shown[] = [];
@@ -49,13 +50,13 @@ function Hairline() {
 export default function Den() {
   const insets = useSafeAreaInsets();
   const split = useSplit();
-  const [draft, setDraft] = useState("");
+  const typed = useDraft(MAIN).text;
   const [stackOpen, setStackOpen] = useState(false);
   const s = useEngine((x) => x);
   const asks = useAsks();
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working || stackOpen);
-  const state = doing(s, draft.length > 0);
+  const state = doing(s, typed.length > 0);
   const m = mood(state, asks.length, s.link);
   const tasks = useMemo(() => stack(s.tasks, now), [s.tasks, now]);
   const lines = s.conversations[MAIN] ?? EMPTY;
@@ -104,14 +105,6 @@ export default function Den() {
       return () => sub.remove();
     }, [stackOpen]),
   );
-
-  const send = () => {
-    const text = draft.trim();
-    setDraft("");
-    if (!text) return;
-    void engine.send(text);
-    router.push("/talk");
-  };
 
   const shownAsks = asks.slice(0, ASKS_SHOWN);
   const more = asks.length - shownAsks.length;
@@ -182,7 +175,7 @@ export default function Den() {
         <View style={{ height: insets.bottom }} />
       ) : (
         <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
-          <Composer value={draft} onChange={setDraft} onSend={send} placeholder={S.talk} />
+          <Composer placeholder={S.talk} onSent={() => router.push("/talk")} />
         </Animated.View>
       )}
     </Animated.View>

@@ -59,6 +59,23 @@ describe("the outbox", () => {
     expect(hub.received.map((r) => r.text)).toEqual(["Dim the lights"]);
   });
 
+  test("a file reaches the hub byte for byte, behind the token, and stays with his line", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    const bytes = new Uint8Array([137, 80, 0, 255, 10]);
+    const kept = await e.upload("small boat.png", "image/png", bytes);
+    expect(kept).toEqual({ id: "file-1", name: "small boat.png", size: 5, media_type: "image/png" });
+    expect(new Uint8Array(hub.files.get("file-1")!.bytes)).toEqual(bytes);
+    await e.send("", MAIN, undefined, [kept]);
+    await until(() => hub.received.length === 1 && texts(e).length === 2);
+    expect(hub.received[0].attachments).toEqual(["file-1"]);
+    expect(e.state.conversations[MAIN][0].meta?.attachments).toEqual([kept]);
+    const bare = await fetch(`${hub.base}/v1/files?name=x`, { method: "POST", body: "x" });
+    expect(bare.status).toBe(403);
+  });
+
   test("lines leave in the order he wrote them", async () => {
     const hub = fakeHub();
     hub.down = true;

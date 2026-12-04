@@ -2,8 +2,9 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { ApprovalRule, Block, BusyTurn, FactSource, MemoryFact, Message, Question, Section, Stage, Task } from "../src/engine/wire";
+import type { ApprovalRule, Attached, Block, BusyTurn, FactSource, MemoryFact, Message, Question, Section, Stage, Task } from "../src/engine/wire";
 
+import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
 
 export const CODE = "ABCD-EFGH";
@@ -53,7 +54,11 @@ export class FakeHub {
   /** The client id of every chat call, the refused ones too, in order. */
   attempts: string[] = [];
   /** Every line chat received, in order, with its client id. */
-  received: { text: string; clientId: string }[] = [];
+  received: { text: string; clientId: string; attachments?: string[] }[] = [];
+  /** What was uploaded, by id, with the bytes as they arrived. */
+  files = new Map<string, Attached & { bytes: ArrayBuffer }>();
+  /** The next uploads answer with these statuses, one each, instead of being stored. */
+  uploadFails: number[] = [];
   revoked: number[] = [];
   /** Sections whose messages answer 404, like one deleted between two calls. */
   broken = new Set<string>();
@@ -168,15 +173,33 @@ export class FakeHub {
       list = after > 0 ? list.slice(0, limit) : list.slice(-limit);
       return this.json({ messages: list.map(({ section: _s, ...m }) => m) });
     }
+    if (path === "/v1/files" && req.method === "POST") {
+      const bytes = await req.arrayBuffer();
+      const fail = this.uploadFails.shift();
+      if (fail) return this.json({ detail: `failed with ${fail}` }, fail);
+      if (!bytes.byteLength) return this.json({ detail: "empty" }, 400);
+      if (bytes.byteLength > 20 * 1024 * 1024) return this.json({ detail: "too big" }, 413);
+      const kept = { id: `file-${this.files.size + 1}`, name: (url.searchParams.get("name") ?? "file").split("/").pop()!, size: bytes.byteLength, media_type: req.headers.get("Content-Type") ?? "application/octet-stream" };
+      this.files.set(kept.id, { ...kept, bytes });
+      return this.json(kept);
+    }
+    const stored = path.match(/^\/v1\/files\/([^/]+)$/);
+    if (stored) {
+      const f = this.files.get(stored[1]);
+      return f ? new Response(f.bytes, { headers: { "Content-Type": f.media_type } }) : this.json({ detail: "no such file" }, 404);
+    }
     if (path === "/v1/chat" && req.method === "POST") {
-      const body = (await req.json()) as { text: string; section: string; client_id: string };
+      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[] };
       this.attempts.push(body.client_id);
       const fail = this.chatFails.shift();
       if (fail) return this.json({ detail: `failed with ${fail}` }, fail);
       const again = this.seen.get(body.client_id);
       if (again) return this.json({ ...again, section: body.section, objects: [] });
-      this.received.push({ text: body.text, clientId: body.client_id });
-      const user = this.say(body.text, body.section, "user", { client_id: body.client_id });
+      const files = (body.attachments ?? []).map((id) => this.files.get(id));
+      if (files.some((f) => !f)) return this.json({ detail: "no such file" }, 404);
+      this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}) });
+      const attachments = files.map((f) => ({ id: f!.id, name: f!.name, size: f!.size, media_type: f!.media_type }));
+      const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, ...(files.length ? { attachments } : {}) });
       if (this.chatDelayMs) await this.slowTurn(body.section);
       const reply = this.say(`Heard: ${body.text}`, body.section);
       const out = { id: reply.id, user_id: user.id, reply: reply.text };

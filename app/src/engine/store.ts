@@ -1,11 +1,11 @@
 import type { Disk } from "./disk";
-import type { Block, Message, Question, Section, Task } from "./wire";
+import type { Attached, Block, Message, Question, Section, Task } from "./wire";
 
 /** The device this app is paired as, and the hub that paired it. */
 export type Device = { id: number; name: string; hub: string };
 
 /** A line he wrote that the hub has not taken yet. */
-export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null };
+export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Attached[] };
 
 /** How many of a section's newest messages survive a restart. */
 export const KEEP = 500;
@@ -210,8 +210,8 @@ export class Store {
     return this.lines;
   }
 
-  async enqueue(section: string, text: string, clientId: string, created = Date.now() / 1000): Promise<Outgoing> {
-    const line: Outgoing = { clientId, section, text, created, state: "queued", error: null };
+  async enqueue(section: string, text: string, clientId: string, files: Attached[] = [], created = Date.now() / 1000): Promise<Outgoing> {
+    const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}) };
     this.lines = [...this.lines, line];
     await this.writeOutbox();
     return line;
