@@ -351,7 +351,8 @@ class TestChatSections(SectionCase):
         self.assertEqual(rows[0]["id"], body["user_id"])
         self.assertEqual(rows[1]["id"], body["id"])
         self.assertEqual(rows[0]["meta"], {"section": "workout", "client_id": "c9"})
-        self.assertEqual(rows[1]["meta"], {"section": "workout", "client_id": "c9", "objects": [{"kind": "readout"}], "backend": "claude", "did": ""})
+        self.assertEqual(rows[1]["meta"], {"section": "workout", "client_id": "c9", "objects": [{"kind": "readout"}], "backend": "claude", "did": "",
+                                           "persona": "diablo"})
 
     def test_every_stored_message_publishes_an_event(self):
         with mock.patch.object(events, "publish") as publish:

@@ -2,8 +2,10 @@
 
     GET  /v1/ears                    everything the page draws, polled about 3 times a second
     GET  /v1/ears/live               only the meters and the state, polled about 30 times a second
-    POST /v1/ears/train              {"fresh", "retrain"} starts a setup session; pressed while
-                                     he is in a turn, it starts as soon as the turn is over
+    POST /v1/ears/train              {"fresh", "retrain", "word"} starts a setup session for a name,
+                                     "diablo" (the default) or "milim"; pressed while he is in a
+                                     turn, it starts as soon as the turn is over
+    POST /v1/ears/train/done         ends the name step and keeps every name it heard
     POST /v1/ears/train/stop         stops it, or the start still waiting; takes saved are kept
     POST /v1/ears/listen             {"on": bool} turns listening for the name on or off
     POST /v1/ears/play               {"kind": "wake", "id"} or {"kind": "talk", "clip", "end_s"}
@@ -98,12 +100,12 @@ class Live:
             # Peak hold with a slow fall, so a 160 ms wake is visible on a 10 Hz poll.
             self._peak = max(self._peak * 0.9, self._score)
 
-    def wake(self, score, voice, outcome, clip=None):
+    def wake(self, score, voice, outcome, clip=None, word=None):
         with self.lock:
             self.wakes = (self.wakes + [{
                 "at": time.time(), "score": round(float(score), 3),
                 "voice": None if voice is None else round(float(voice), 3), "outcome": outcome,
-                "clip": clip,
+                "clip": clip, "word": word or "diablo",
             }])[-WAKES_KEPT:]
             wakes = list(self.wakes)
         try:
@@ -156,14 +158,21 @@ class Controller:
         from . import ears_train
 
         live = self.live.snapshot()
-        info = wake.meta() if wake.trained() else None
+        words = {}
+        for name in wake.WORDS:
+            own = wake.meta(name) if wake.trained(name) else None
+            words[name] = {"trained": own is not None, "model": own, "samples": ears_train.saved(name),
+                           "live_wakes": wake.live_counts(_model_since(own or {}), name)}
+        diablo = words["diablo"]
+        info = diablo["model"]
         return {
             "state": live["state"],
             "holding": live["holding"],
             "listening": self.listening(),
-            "trained": info is not None,
+            "trained": diablo["trained"],
             "model": info,
-            "samples": ears_train.saved(),
+            "samples": diablo["samples"],
+            "live_wakes": diablo["live_wakes"],
             # The meters come from GET /v1/ears/live; reading the mic here would reset its peak.
             "live": {
                 "speakers": self.speaker_level(),
@@ -173,6 +182,8 @@ class Controller:
                 "voice_min": (info or {}).get("speaker_min"),
             },
             "wakes": live["wakes"],
+            # Every name he wakes on, Diablo and Milim, each with its own model and takes.
+            "words": words,
             "session": self.session_snapshot(),
             "duck": duck.DUCK.status(),
         }
@@ -180,7 +191,8 @@ class Controller:
     def session_snapshot(self):
         with self.lock:
             if self.waiting is not None:
-                return {"active": True, "stage": "waiting", "said": WAITING_LINE, "retrain": self.waiting["retrain"]}
+                return {"active": True, "stage": "waiting", "said": WAITING_LINE, "retrain": self.waiting["retrain"],
+                        "word": self.waiting["word"]}
             if self.failed:
                 return {"active": False, "stage": "failed", "error": self.failed}
             return self.session.snapshot() if self.session is not None else None
@@ -189,10 +201,15 @@ class Controller:
         # One at a time, even when two requests land together.
         with self.lock:
             if self.session is not None and self.session.active:
+                if not self.session.holds_mic:
+                    return 409, {"error": "He is still learning from the last recording."}
                 return 409, {"error": "A setup is already running."}
-            if body.get("retrain") and ears_samples_short():
+            word = str(body.get("word") or "diablo").strip().lower()
+            if word not in wake.WORDS:
+                return 400, {"error": f"No name {word!r} to learn."}
+            if body.get("retrain") and ears_samples_short(word):
                 return 400, {"error": "Not enough saved takes to learn from yet. Record them first."}
-            asked = {"fresh": bool(body.get("fresh")), "retrain": bool(body.get("retrain"))}
+            asked = {"fresh": bool(body.get("fresh")), "retrain": bool(body.get("retrain")), "word": word}
             self.failed = ""
             if self.waiting is not None or self.live.snapshot()["state"] in BUSY:
                 # The mic is the turn's until it ends: he finishes his reply, then the setup starts.
@@ -216,6 +233,41 @@ class Controller:
                 self.session, self.failed = None, str(error) or type(error).__name__
                 return False
             return True
+
+    def done(self):
+        session = self.session
+        if session is None or not session.active:
+            return 200, {"ok": True, "running": False}
+        return 200, {"ok": True, "running": True, "names": session.finish()}
+
+    def autolearn(self, now=None):
+        """Starts a quiet learning once enough new wakes from everyday use are saved for a name.
+
+        AUTO_LEARN_AFTER of them since that name's model was trained, at most once every
+        AUTO_LEARN_EVERY_S per name, and only when no setup runs. The ears keep answering
+        through it. Returns True when one started.
+        """
+        now = time.time() if now is None else now
+        with self.lock:
+            if self.waiting is not None or (self.session is not None and self.session.active):
+                return False
+            for word in wake.WORDS:
+                if not wake.trained(word) or now - _last_autolearn(word) < AUTO_LEARN_EVERY_S:
+                    continue
+                # From the last try as well: one that kept the old model, or crashed, would otherwise
+                # see the same wakes as new every time and learn again four times a day.
+                since = max(_model_since(wake.meta(word)), _last_autolearn(word))
+                if sum(wake.live_counts(since, word).values()) < AUTO_LEARN_AFTER:
+                    continue
+                _mark_autolearn(now, word)
+                try:
+                    self.session = self.start_session(fresh=False, retrain=True, quiet=True, word=word)
+                except Exception:
+                    log.exception("the learning from everyday wakes did not start")
+                    return False
+                log.info("learning %s from the wakes saved since %s", word, wake.meta(word).get("trained_at"))
+                return True
+            return False
 
     def stop(self):
         with self.lock:
@@ -303,10 +355,55 @@ class Controller:
                              daemon=True).start()
 
 
-def ears_samples_short():
+AUTO_LEARN_AFTER = 20
+AUTO_LEARN_EVERY_S = 6 * 3600
+AUTO_LEARN_FILE = Path.home() / ".local/state/diablo/autolearn.json"
+
+
+def _trained_at(info):
+    try:
+        return time.mktime(time.strptime(str(info.get("trained_at")), "%Y-%m-%dT%H:%M:%S"))
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
+def _model_since(info):
+    """When the model's samples were read, so wakes kept during its learning still count as new."""
+    try:
+        return float(info["samples_at"])
+    except (KeyError, TypeError, ValueError):
+        return _trained_at(info)
+
+
+def _autolearn_key(word):
+    return "at" if word in (None, "diablo") else f"at_{word}"
+
+
+def _last_autolearn(word=None):
+    try:
+        return float(json.loads(AUTO_LEARN_FILE.read_text())[_autolearn_key(word)])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+
+
+def _mark_autolearn(at, word=None):
+    try:
+        AUTO_LEARN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            marks = json.loads(AUTO_LEARN_FILE.read_text())
+        except (OSError, ValueError):
+            marks = {}
+        marks = marks if isinstance(marks, dict) else {}
+        marks[_autolearn_key(word)] = at
+        AUTO_LEARN_FILE.write_text(json.dumps(marks))
+    except OSError as error:
+        log.warning("could not note the learning: %s", error)
+
+
+def ears_samples_short(word=None):
     """Fewer than 10 takes training would actually use, judged the way training judges them."""
     usable = 0
-    for path in (wake.SAMPLES / "pos").glob("*.wav"):
+    for path in (wake.word_of(word).samples / "pos").glob("*.wav"):
         try:
             usable += wake.judge(wake.read_wav(path))["ok"]
         except (OSError, ValueError):
@@ -363,6 +460,8 @@ def handler_for(controller):
             try:
                 if path == "/v1/ears/train":
                     return self._send(*controller.train(body))
+                if path == "/v1/ears/train/done":
+                    return self._send(*controller.done())
                 if path == "/v1/ears/train/stop":
                     return self._send(*controller.stop())
                 if path == "/v1/ears/listen":

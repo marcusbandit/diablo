@@ -360,6 +360,12 @@ button.tile-btn:disabled {{ opacity: 0.55; background-color: transparent; border
 .tab.on {{ background-color: alpha({s['mid']}, 0.16); color: {s['bright']}; font-weight: 700; }}
 button.choice.picked:active, .tab.on:active {{ background-color: alpha({s['mid']}, 0.26); }}
 .legend {{ color: {s['fg8']}; font-size: 14px; }}
+.day-cell {{ background-color: {s['bg5']}; border-radius: 12px; padding: 14px 14px 16px 14px; border: 2px solid transparent; }}
+.day-cell.today {{ border-color: {s['mid']}; background-color: alpha({s['mid']}, 0.10); }}
+.day-cell.rest .day-focus {{ color: {s['fg8']}; }}
+.day-focus {{ color: {s['fg10']}; font-size: 18px; font-weight: 700; }}
+.day-done {{ color: {s['fg9']}; font-size: 14px; }}
+.day-none {{ color: {s['fg8']}; font-size: 14px; }}
 .muscle-name {{ color: {s['fg9']}; font-size: 14px; }}
 .muscle-name.low {{ color: {s['fg6']}; }}
 .mbar {{ background-color: {WORKED}; border-radius: 3px; min-height: 6px; }}
@@ -1272,6 +1278,17 @@ class TimelineChart(Gtk.DrawingArea):
                 text_at(cr, text, x, y, SLATE["fg10"] if i == n - 1 else SLATE["fg7"], 14, align=0.5 if i < n - 1 else 0.75)
 
 
+def clock_left(seconds):
+    """Under 100 seconds as they are ('90', '45'), longer as minutes and seconds ('4:58')."""
+    n = int(math.ceil(max(0.0, seconds)))
+    return str(n) if n < 100 else f"{n // 60}:{n % 60:02d}"
+
+
+def ring_size(text):
+    """The biggest Monocraft size that fits the ring: two digits big, three smaller, a clock smallest."""
+    return {1: 36, 2: 36, 3: 27}.get(len(text), 18)
+
+
 class RestRing(Gtk.DrawingArea):
     """The rest's countdown: the seconds left in Monocraft inside a ring that drains as they go."""
 
@@ -1280,14 +1297,16 @@ class RestRing(Gtk.DrawingArea):
     def __init__(self, total):
         super().__init__()
         self.total, self.left = total, total
-        self.number = PixelText(str(int(math.ceil(total))), 36 if total < 100 else 27, SLATE["fg10"])
+        first = clock_left(total)
+        self.number = PixelText(first, ring_size(first), SLATE["fg10"])
         self.set_content_width(self.SIZE)
         self.set_content_height(self.SIZE)
         self.set_draw_func(self.draw)
 
     def show_left(self, left):
         self.left = max(0.0, left)
-        self.number.set_text(str(int(math.ceil(self.left))))
+        text = clock_left(self.left)
+        self.number.set_text(text, ring_size(text))
         self.queue_draw()
 
     def draw(self, _area, cr, width, height):
@@ -1435,6 +1454,7 @@ class Card:
         self.history = [int(x) for x in args.history.split(",") if x.strip().isdigit()] if args.history else []
         self.done_today = [tuple(d) for d in json.loads(getattr(args, "done", "") or "[]")]
         self.stats = json.loads(args.stats) if getattr(args, "stats", "") else {}
+        self.week = json.loads(args.week) if getattr(args, "week", "") else {}
         self.momentum = self.stats.get("momentum", 0)
         self.holding = None
         self.pending = None
@@ -1452,6 +1472,8 @@ class Card:
 
     def run(self):
         self.app.run([])
+        if getattr(self, "failed", False):
+            raise SystemExit(1)
         return self.result
 
     def finish(self, result):
@@ -1463,6 +1485,16 @@ class Card:
         self.app.quit()
 
     def build(self, app):
+        # An exception inside GTK's activate handler is printed and swallowed: no window ever shows and the
+        # process waits forever. Quit instead, so the daemon sees a failed card and logs why.
+        try:
+            self.build_card(app)
+        except Exception:
+            self.failed = True
+            app.quit()
+            raise
+
+    def build_card(self, app):
         provider = Gtk.CssProvider()
         provider.load_from_string(css(self.accent, self.tier))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
@@ -2139,7 +2171,7 @@ class Card:
         body_page = vbox(0, layer_bar, region_bar, self.pain, sides)
 
         self.zoom_back_btn = button("Back to full body", "pill", self.pain_back_to_body)
-        self.zoom_title = PixelText("ARM AND ELBOW", 20, SLATE["fg10"], spacing=2)
+        self.zoom_title = PixelText("ARM AND ELBOW", 18, SLATE["fg10"], spacing=2)
         self.zoom_side_btns = {}
         for s_key, s_text in (("left", "Left"), ("right", "Right")):
             sb = button(s_text, "tab", lambda sk=s_key: self.pain_set_side(sk))
@@ -2750,7 +2782,8 @@ class Card:
         self.receipt_stack.set_hhomogeneous(True)
         self.receipt_tabs = {}
         for key, (name, build) in enumerate((("Overview", self.overview_panel), ("Body", self.body_panel),
-                                             ("Moves", self.moves_panel), ("Timeline", self.timeline_panel)), 1):
+                                             ("Moves", self.moves_panel), ("Timeline", self.timeline_panel),
+                                             ("Week", self.week_panel)), 1):
             page = build()
             page.set_valign(Gtk.Align.START)
             page.set_hexpand(True)
@@ -2918,6 +2951,33 @@ class Card:
         head = hbox(18, label(title, "panel-title", xalign=0), label(sub, "meta", xalign=0), center=False)
         foot = label(note, "legend", xalign=0)
         panel = vbox(10, head, MonthChart(cols, self.accent, 1140, 140), foot)
+        panel.add_css_class("panel")
+        return panel
+
+    def week_panel(self):
+        """Monday to Sunday: what each day is for, and what got done on the days so far."""
+        w = self.week
+        today = w.get("today") or {}
+        sub = today.get("reason") or (f"Today is a {today['label'].lower()}" if today.get("label") else "")
+        head = hbox(18, label("This week", "panel-title", xalign=0), label(sub, "meta", xalign=0), center=False)
+        grid = Gtk.Grid(column_spacing=10, column_homogeneous=True)
+        for i, d in enumerate(w.get("days") or []):
+            eyebrow = PixelText(d["day"].upper(), 18, EYEBROW_COLOR[0] if d["today"] else SLATE["fg8"], spacing=3)
+            eyebrow.set_halign(Gtk.Align.START)
+            focus = d["label"].removesuffix(" day")
+            cell = vbox(8, eyebrow, label(focus, "day-focus", xalign=0))
+            if d["past"] or d["today"]:
+                lines = d["done"] or (["Rested"] if d.get("rest") else ["Nothing logged"])
+                for line in lines:
+                    cell.append(label(line, "day-done" if d["done"] else "day-none", xalign=0, wrap=True, width=14))
+            cell.set_valign(Gtk.Align.FILL)
+            cell.add_css_class("day-cell")
+            if d["today"]:
+                cell.add_css_class("today")
+            if d.get("rest"):
+                cell.add_css_class("rest")
+            grid.attach(cell, i, 0, 1, 1)
+        panel = vbox(14, head, grid)
         panel.add_css_class("panel")
         return panel
 

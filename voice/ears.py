@@ -1,5 +1,8 @@
 """Diablo's ears: say his name, hear a chime, talk, hear a second chime, he answers.
 
+Two names wake them: "Diablo", and "Milim", the everyday voice of the same assistant. The turn
+goes to whichever name was said, and the answer is spoken in that persona's voice.
+
 One wake gives one turn. He sleeps on the wake word model (voice/wake.py), and when it
 fires and the voice is Marcus's, he plays the listening chime and records until Marcus
 has been quiet long enough (voice/endturn.py). The done chime says he stopped listening. The words
@@ -32,11 +35,15 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, chime, commands, duck, tour, ears_api, endturn, feedback, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
-from hub import sentences
-from .dictation import NAME as SAID_NAME
+from hub import personas, sentences
+from .dictation import NAME as DIABLO_SAID
 from .config import load_config
+
+# Either name as Whisper spells it: Diablo's spellings, and Milim's (Melim, Mellim, Milym...).
+SAID_NAME = re.compile(f"(?:{DIABLO_SAID.pattern})|(?:{personas.SAID[personas.MILIM].pattern})", re.I)
+NAME_WORDS = r"(?:diablo|m(?:i|ee|e|y)l{1,2}(?:i|y|ee)m{1,2})"
 
 log = logging.getLogger("diablo.ears")
 
@@ -81,9 +88,9 @@ DISMISS_PHRASE = (
     r"never ?mind|forget it|die|drop dead|be ?gone|begone|get lost|piss off|fuck off|"
     r"that'?s enough|that'?s all|that is all|that'?ll be all|that will be all|that'?s it|that is it|i'?m done|"
     r"we'?re done|i'?m good|nothing else|no more|thanks?|thank you|cheers|bye|goodbye|good night|see you|later)"
-    r"(?:\W+(?:thanks?|thank you|diablo|sir|mate|for now|for today|then|please))*"
+    r"(?:\W+(?:thanks?|thank you|" + NAME_WORDS + r"|sir|mate|for now|for today|then|please))*"
 )
-DISMISS = re.compile(r"^\W*(?:diablo\W+)?" + DISMISS_PHRASE + r"(?:\W+" + DISMISS_PHRASE + r")*\W*$", re.I)
+DISMISS = re.compile(r"^\W*(?:" + NAME_WORDS + r"\W+)?" + DISMISS_PHRASE + r"(?:\W+" + DISMISS_PHRASE + r")*\W*$", re.I)
 # Lines that may be him sending Diablo away in other words; Jev reads each one to tell "I said go
 # away" from "how would I make someone go away" before anything is done.
 MAYBE_AWAY = re.compile(
@@ -99,10 +106,39 @@ AWAY_QUESTION = {"away": {"type": "choice", "instructions": "Is Marcus telling D
                                        "dismiss, shut up, that's all, disappear, die, kill yourself said to Diablo"),
                               "other": "anything else, including a question about how to make someone or something go away"}}}
 AWAY_SURE = 0.8
+# "I didn't say it", "the video did", "false alarm": the wake was not him. Straight after the name
+# it sends him back to sleep without touching anything he works on, and the wake is kept as a
+# misfire to learn from. "Never mind" is different: he did call, he just changed his mind.
+MISFIRE_SOURCE = (r"(?:the |that |a |my |some )?(?:video|tv|telly|youtube|stream|streamer|game|show|movie|film|podcast|"
+                  r"speakers?|computer|song|music|clip|phone|guy|someone else|somebody else)")
+MISFIRE_FILLER = r"(?:no|nah|nope|oh|sorry|um|uh|ah|hey|" + NAME_WORDS + r"|ok(?:ay)?)"
+MISFIRE_CLAUSE = (
+    r"(?:(?:i|we) (?:didn'?t|did not|never) (?:say|said|call|called|mean|meant) "
+    r"(?:it|that|anything|your name|you|" + NAME_WORDS + r"|him|her|nothing|a word)"
+    r"|(?:i|we) (?:wasn'?t|was not|weren'?t|were not) (?:talking|speaking|calling) (?:to )?you"
+    r"|(?:that|it|this)(?: was ?n'?t| was not| is ?n'?t| is not|'s not) (?:me|for you)"
+    r"|(?:that|it|this)(?: was| is|'s) " + MISFIRE_SOURCE +
+    r"|" + MISFIRE_SOURCE + r" (?:said|says|did|called|woke)(?: it| that| you| your name| " + NAME_WORDS + r"| so)?"
+    r"|(?:was ?n'?t|was not|not) (?:me|you|talking to you|for you)"
+    r"|false (?:alarm|wake|start|positive|trigger)"
+    r"|(?:nobody|no one|no-one) (?:called|said|asked)(?: you| for you| your name| anything| " + NAME_WORDS + r")?"
+    r"|misfire|wrong (?:wake|call)|you misheard|you heard wrong)"
+)
+# The whole line is made of these and nothing else: "false alarm, turn on the lights" is a request.
+MISFIRE = re.compile(
+    r"^\W*(?:" + MISFIRE_FILLER + r"\W+)*" + MISFIRE_CLAUSE
+    + r"(?:\W+(?:" + MISFIRE_FILLER + r"\W+)*" + MISFIRE_CLAUSE + r")*"
+    + r"(?:\W+(?:sir|sorry|mate|then|there|again))*\W*$",
+    re.I,
+)
+MISFIRE_MAX_WORDS = 10
 # After an answer that ends with a question he can just answer: the mic stays open this long for
 # a reply without the name (setting ears.follow_s, 0 turns it off). Any other answer ends the
 # talk, so nothing said in the room afterwards reaches him without the name.
 FOLLOW_UP_S = 8.0
+# After a question he asked with ask_user, read aloud with its numbered options: the mic always
+# reopens, for longer, since he has options to weigh (setting ears.question_follow_s).
+QUESTION_FOLLOW_S = 12.0
 REPLIED = threading.Event()
 # The voice setup was asked for during a turn: he finishes what he is saying, but no follow-up
 # window or speech control keeps the mic after it, so the loop can hand it over. Cleared there.
@@ -694,8 +730,11 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     the moment the hub says the full brain has the turn, on_work each time a tool starts."""
     import base64
 
+    named = personas.named(text)
+    if named:
+        address(named)
     body = {"text": text, "section": "", "source": "voice", "client_id": f"ears-{uuid.uuid4()}",
-            "host": socket.gethostname()}
+            "host": socket.gethostname(), "persona": ADDRESSED["persona"]}
     recent = commands.recent_lines()
     if recent:
         # What he just had Diablo do by voice: "down to 40" after three quieters is the volume.
@@ -751,8 +790,32 @@ def read_lines(lines, on_say, on_brain=None, on_work=None):
 
 PENDING = burst.Burst()
 
+# Who he is talking to: the name that woke the ears, kept for the follow-ups that need no name.
+# SPEAKER is the service's one Speaker, so its voice follows.
+ADDRESSED = {"persona": personas.DIABLO}
+SPEAKER = {"speaker": None}
+
+
+def address(persona):
+    """He called this persona: her or his voice speaks from here on. Returns the persona."""
+    persona = personas.valid(persona) or personas.DIABLO
+    ADDRESSED["persona"] = persona
+    speaker = SPEAKER["speaker"]
+    if speaker is not None:
+        speaker.persona = persona
+    return persona
+
+
+def voice_of(tl):
+    """Speaks a turn's answer in the voice of the persona the turn went to, even when a newer turn
+    went to the other one while it was thinking."""
+    persona = personas.valid((getattr(tl, "info", None) or {}).get("persona"))
+    speaker = SPEAKER["speaker"]
+    if persona and speaker is not None:
+        speaker.persona = persona
+
 # "Never mind", "cancel that", "stop thinking": drops what Diablo is still thinking on.
-CANCEL = re.compile(r"^\W*(?:diablo\W+)?(?:never\s*mind|cancel(?:\s+(?:that|it|this))?|forget\s+(?:it|that)|stop\s+thinking)\W*$", re.I)
+CANCEL = re.compile(r"^\W*(?:" + NAME_WORDS + r"\W+)?(?:never\s*mind|cancel(?:\s+(?:that|it|this))?|forget\s+(?:it|that)|stop\s+thinking)\W*$", re.I)
 
 
 def answer_or_background(work, tl, said):
@@ -779,6 +842,14 @@ def answer_or_background(work, tl, said):
 
 
 def say_ready(mic, speaker, cfg, detector, tap):
+    """_say_ready, with the voice given back afterwards to whoever he is talking to now."""
+    try:
+        return _say_ready(mic, speaker, cfg, detector, tap)
+    finally:
+        address(ADDRESSED["persona"])
+
+
+def _say_ready(mic, speaker, cfg, detector, tap):
     """Speaks what is ready: a lone job's sentences while it works, as one reply for as long as
     they keep coming, a lone job's answer once it is in, or a burst's one merged reply. True when
     he cut it off with the name, so a turn follows. A cut reply is never said again, the lines
@@ -786,6 +857,7 @@ def say_ready(mic, speaker, cfg, detector, tap):
     reply after his next turn."""
     PENDING.quiet_s = burst.quiet_s(cfg)
     for job, early in PENDING.take_early():
+        voice_of(job["tl"])
         if say_answer(mic, speaker, following(job, early), cfg, detector, tap, job["tl"], first=True):
             PENDING.drop(job)
             return True
@@ -795,6 +867,7 @@ def say_ready(mic, speaker, cfg, detector, tap):
     thinking_changed()
     last = jobs[-1]
     tl = last["tl"] or timeline.Timeline()
+    voice_of(tl)
     try:
         if merged is None:
             lines, last["early"] = [w for w in list(last["early"]) + [last["words"]] if w and w.strip()], []
@@ -1245,7 +1318,7 @@ def beat_for(speaker, cfg, tl):
     def beat():
         if speaker is None or not beat_on(cfg) or PENDING.size() > 1 or speaker.speaking or vstate.is_muted():
             return ""
-        cached = phrases.pick(cfg, "beat")
+        cached = phrases.pick(personas.voiced(cfg, getattr(speaker, "persona", None)), "beat")
         if not cached:
             return ""
         said, wav = cached
@@ -1276,6 +1349,10 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     a first line that only acknowledges is then not said again. on_work() runs each time a tool
     starts, which ends the reply being spoken once its lines are said."""
     tl = tl or timeline.Timeline()
+    named = personas.named(text)
+    if named:
+        # "Milim, ..." after a Diablo turn: her turn, so an answer spoken later is in her voice.
+        tl.note(persona=address(named))
     tl.mark("hub_sent")
     first, heard = [], []
     capped, beat = [], []
@@ -1346,6 +1423,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         reply = sentences.unsaid(reply, heard + first)
     tl.note(outcome=f"answered by {found.get('backend') or 'the hub'}")
     left = SPOKEN_CHARS - sum(len(w) + 1 for w in first)
+    asking(found.get("say"))
     return said_aloud("" if capped else reply, found.get("say"), left)
 
 
@@ -1412,14 +1490,15 @@ class Settings:
         return self.live
 
 
-def speaker_ok(audio, cfg, slack=0.0):
-    """(passed, score). Passes when the check is off or cannot run."""
+def speaker_ok(audio, cfg, slack=0.0, word=None):
+    """(passed, score) against the print of how he says the name that woke the ears. Passes when
+    the check is off or cannot run."""
     if str(cfg.get("ears_speaker_check", "1")).lower() in ("0", "false", "no", "off"):
         return True, None
-    minimum = wake.meta().get("speaker_min")
+    minimum = wake.meta(word).get("speaker_min")
     if minimum is None:
         return True, None
-    score = wake.speaker_score(audio)
+    score = wake.speaker_score(audio, word)
     if score is None:
         return True, None
     return score >= minimum - slack, score
@@ -1497,6 +1576,28 @@ def dismissed(text, early=None):
     return bool(found) and found.get("away") == "away" and found.get("away_confidence", 0) >= AWAY_SURE
 
 
+def misfired(text):
+    """He says the wake was not him: a short line like "I didn't say it" or "the video did"."""
+    words = " ".join(str(text or "").split())
+    return 0 < len(words.split()) <= MISFIRE_MAX_WORDS and bool(MISFIRE.match(words))
+
+
+# What a turn's timeline says about the wake that started it: a misfire, his real call, or unsure.
+MISFIRE_OUTCOMES = ("heard nothing", "noise", "misfire")
+UNSURE_OUTCOMES = ("speech to text failed", "failed")
+
+
+def wake_label(info):
+    """"neg" when nothing came after the name or he said it was not him, "pos" when he spoke to
+    Diablo (a request, "never mind" and "dismiss" included), None when the turn cannot tell."""
+    outcome = str(info.get("outcome") or "")
+    if outcome in MISFIRE_OUTCOMES:
+        return "neg"
+    if outcome in UNSURE_OUTCOMES or outcome.startswith("refused"):
+        return None
+    return "pos" if info.get("text") else None
+
+
 def dismiss(cfg, speaker, tl):
     """Sent away: whatever he was still working on or about to say is dropped, then a cached
     goodbye, his reply cards off the screen, and back to sleep."""
@@ -1516,7 +1617,7 @@ def dismiss(cfg, speaker, tl):
         tour.Screen(cfg).clear_marks()
     except Exception:
         log.exception("could not clear the marks")
-    cached = phrases.pick(cfg, "bye") if speaker is not None else None
+    cached = phrases.pick(personas.voiced(cfg, getattr(speaker, "persona", None)), "bye") if speaker is not None else None
     if cached:
         said, wav = cached
         spoke(tl, said)
@@ -1579,24 +1680,66 @@ def follow_up_s(cfg):
         return FOLLOW_UP_S
 
 
+def question_follow_s(cfg):
+    try:
+        return max(float(cfg.get("ears.question_follow_s", QUESTION_FOLLOW_S)), 0.0)
+    except (TypeError, ValueError):
+        return QUESTION_FOLLOW_S
+
+
+ASKED = {"text": ""}
+
+
+def _plain(text):
+    return " ".join(re.findall(r"[a-z0-9']+", str(text or "").lower()))
+
+
+def asking(say):
+    """Keeps the ask_user question the hub sent to be read aloud, so the window opens after it."""
+    ASKED["text"] = _plain(say)
+
+
+def asked_question():
+    """Whether his last spoken line ended with an ask_user question and its options."""
+    asked = ASKED["text"]
+    return bool(asked) and _plain(LAST_LINE["text"]).endswith(asked)
+
+
 def asked_back():
     """Whether his last spoken line asked Marcus something, so an answer is due."""
-    return LAST_LINE["text"].rstrip().rstrip('"\'”’)').endswith("?")
+    return asked_question() or LAST_LINE["text"].rstrip().rstrip('"\'”’)').endswith("?")
 
 
 def follow_up(cfg):
     """Seconds to listen for a follow-up without the name, once an answer has been said to the end
-    and nothing else is on its way; 0 for none."""
+    and nothing else is on its way; 0 for none. After an ask_user question it is always open."""
     if not REPLIED.is_set():
         return 0.0
     REPLIED.clear()
+    question = asked_question()
+    ASKED["text"] = ""
     if SETUP_ASKED.is_set():
         return 0.0
-    if not asked_back():
+    if not question and not asked_back():
         return 0.0
-    if PENDING.thinking() or PENDING.has_speech() or STICKY.get("loop") or STICKY.get("dictation"):
+    if STICKY.get("loop") or STICKY.get("dictation"):
+        return 0.0
+    if question:
+        return question_follow_s(cfg) if follow_up_s(cfg) else 0.0
+    if PENDING.thinking() or PENDING.has_speech():
         return 0.0
     return follow_up_s(cfg)
+
+
+def again(result, cfg):
+    """(go on, window) after a turn: another turn follows without the name when he cut the reply
+    off with it (no window), or when the answer asked him something (the follow-up window)."""
+    if result:
+        return True, None
+    if result is False:
+        window = follow_up(cfg)
+        return bool(window), window
+    return False, None
 
 
 def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lead=None, tl=None, window=None,
@@ -1612,6 +1755,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     for it. tl, a Timeline, collects where the time went."""
     tl = tl or timeline.Timeline("follow-up")
     tl.mark("name")
+    # A background answer spoken since may have left the speaker in the other voice.
+    tl.note(persona=address(ADDRESSED["persona"]))
     set_state("listening", holding=False)
     if window:
         tl.note(follow_up=True)
@@ -1693,6 +1838,13 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             chime.play("never")
         return False
     log.info("heard: %s", text)
+    if not window and not in_loop and "fired" in tl.points and misfired(text):
+        # Only a turn the name started can be a misfire; nothing he works on is touched.
+        log.info("misfire, he says: %s", text)
+        tl.note(outcome="misfire")
+        chime.play("never")
+        set_state("asleep")
+        return False
     if dismissed(text):
         sent = dismiss(cfg, speaker, tl)
         return STOP if in_loop else sent
@@ -1702,8 +1854,13 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     if in_loop and commands.loop_intent(text, active=True) == "stop":
         tl.note(outcome="speech control off")
         return STOP
-    if in_loop and bare_name(text):
-        tl.note(outcome="name again")
+    if bare_name(text):
+        # The name alone only opens the ears: the next line is the request, for whoever was named,
+        # and nothing runs now.
+        named = personas.said(text)
+        if named:
+            tl.note(persona=address(named[-1]))
+        tl.note(outcome="name again" if in_loop else "name alone, listening")
         return True
     if commands.loop_intent(text) == "start":
         tl.note(outcome="speech control on")
@@ -1755,7 +1912,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         if not first:
             tl.note(reply=words[:300])
         if shows:
-            presence.show_reply(words)
+            presence.show_reply(words, voiced=True)
     else:
         words = told(words, tl, first, shows)
     after = "listening" if STICKY.get("loop") else "asleep"
@@ -1808,7 +1965,7 @@ def told(lines, tl, first, shows):
         spoke(tl, line)
         log.info("%s: %s", "first" if first else "reply", line[:200])
         if shows:
-            card = presence.show_reply(" ".join(said), card_id=card)
+            card = presence.show_reply(" ".join(said), card_id=card, voiced=True)
         if not first:
             tl.note(reply=" ".join(said)[:300])
         yield line
@@ -2068,6 +2225,7 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
                     tl.mark(marks[1])
                 return
             if vstate.is_deaf():
+                captions.unheard(words)
                 return
             # Fetch, then play, so a cut during the fetch means nothing plays at all.
             speaker.prime()
@@ -2078,6 +2236,8 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
                 speaker._speak([fetched], False, cfg, on_heard=on_heard, on_done=on_done)
                 if tl is not None:
                     tl.mark(marks[1])
+            else:
+                captions.unheard(words)
         except Exception:
             log.exception("turn failed while speaking")
         finally:
@@ -2102,14 +2262,15 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
         # Under a second in, the clip is mostly his own voice and a voiceprint of it means
         # little; the speaker tap above is the guard there.
         if len(history) >= MIN_BARGE_BLOCKS:
-            ok, voice = speaker_ok(np.concatenate(history), cfg, slack=BARGE_SLACK)
+            ok, voice = speaker_ok(np.concatenate(history), cfg, slack=BARGE_SLACK, word=detector.word)
         else:
             ok, voice = True, None
         if not ok:
             log.info("name over the reply refused, voice %.3f", voice)
             detector.reset()
             continue
-        log.info("interrupted at %.3f", detector.last)
+        log.info("interrupted at %.3f by %s", detector.last, detector.word)
+        address(detector.word)
         if tl is not None:
             tl.mark(marks[1])
             tl.note(cut_off=True)
@@ -2155,6 +2316,7 @@ def run():
         log.exception("direct Jev unavailable, every Jev call goes through the hub")
     vad = SileroVAD(cfg["silero_path"])
     speaker = Speaker(cfg, _Quiet())
+    SPEAKER["speaker"] = speaker
     # The cached lines for the current voice, the beat among them; missing ones are fetched once.
     phrases.start(settings.get, speaker, log)
     # Every model a wake or a reply uses is loaded and run once before the mic opens, so
@@ -2182,13 +2344,16 @@ def run():
             if ears["tap"] is not None:
                 ears["tap"].close()
             ears["tap"] = speakers.Speakers()
-            ears["detector"] = wake.Detector() if wake.trained() else None
+            ears["detector"] = wake.Detector() if wake.trained_words() else None
             if ears["detector"] is not None:
-                log.info("wake model loaded, threshold %.3f", ears["detector"].threshold)
+                log.info("wake models loaded: %s", ", ".join(
+                    f"{name} at {threshold:.3f}" for name, threshold in ears["detector"].thresholds.items()))
 
-        def start_session(fresh, retrain):
-            set_state("training")
-            return Session(cfg, mic, settings, live=live, tap=ears["tap"], fresh=fresh, retrain=retrain).start()
+        def start_session(fresh, retrain, quiet=False, word=None):
+            if not retrain:
+                set_state("training")
+            return Session(cfg, mic, settings, live=live, tap=ears["tap"], fresh=fresh, retrain=retrain,
+                           quiet=quiet, word=word).start()
 
         def speaker_level():
             tap = ears["tap"]
@@ -2222,15 +2387,30 @@ def timed_turn(tl, *args, **kwargs):
             tl.save()
 
 
+AUTOLEARN_CHECK_S = 60.0
+
+
+def keep_wake(clip, label, word=None):
+    """A wake kept to learn from, so every call and every misfire teaches the next learning of
+    the name that fired."""
+    if label is None or clip is None:
+        return None
+    path = wake.keep_live(clip, label, word=word)
+    if path is not None:
+        log.info("wake kept as %s", "his call" if label == "pos" else "a misfire")
+    return path
+
+
 def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dictation=None):
     history, highs, training, untrained_at = [], [], False, 0.0
+    autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S
     ambient = Ambient()
     while True:
         controller.handover()
         SETUP_ASKED.clear()
         session = controller.session
-        if session is not None and session.active:
-            # The session reads the mic now; the loop only waits for it to finish.
+        if session is not None and session.holds_mic:
+            # The session reads the mic now; the loop only waits for it to hand it back.
             training = True
             set_state("training")
             time.sleep(0.1)
@@ -2258,7 +2438,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             # Untrained: look for a model and point at the setup every 20 s, not every block.
             if time.monotonic() - untrained_at >= 20:
                 untrained_at = time.monotonic()
-                if wake.trained():
+                if wake.trained_words():
                     reload()
                     continue
                 notify_untrained()
@@ -2268,14 +2448,22 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             reload()
             continue
         set_state("asleep")
+        if time.monotonic() >= autolearn_at:
+            autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S
+            try:
+                controller.autolearn()
+            except Exception:
+                log.exception("the check for a learning from everyday wakes failed")
         tap = ears["tap"]
         if PENDING.has_speech():
             try:
                 cut = say_ready(mic, speaker, settings.get(), detector, tap)
-                while cut or (cut is False and follow_up(settings.get())):
+                while True:
+                    go, window = again(cut, settings.get())
+                    if not go:
+                        break
                     mic.drain()
                     detector.reset()
-                    window = None if cut else follow_up_s(settings.get())
                     cut = timed_turn(timeline.Timeline("follow-up"), mic, settings, speaker, vad, detector, tap,
                                      window=window)
                     if cut == LOOP:
@@ -2300,8 +2488,10 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             ambient.feed(history, detector.last)
             continue
         score = detector.last
+        word = detector.word
         backlog = mic.backlog()
-        clip = ears_api.keep_clip(np.concatenate(history))
+        heard_clip = np.concatenate(history)
+        clip = ears_api.keep_clip(heard_clip)
         checks = {"read": read_at, "clip": time.monotonic()}
         # The fire comes a few blocks after the word ends (the patience). What he said in
         # those blocks is the start of the request: from the first block of the run over
@@ -2315,29 +2505,30 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         if dictation is not None and dictation.busy():
             # First, before anything else: his name in a dictated sentence is not a call.
             log.info("wake %.3f ignored, dictation is on", score)
-            live.wake(score, None, "dictation", clip)
+            live.wake(score, None, "dictation", clip, word)
             detector.reset()
             continue
         checks["dictation"] = time.monotonic()
         if tap.said_name(at=stamp):
             # The name came out of the speakers: a video, a voice note, his own voice.
             log.info("wake %.3f refused, the speakers said it", score)
-            live.wake(score, None, "echo", clip)
+            live.wake(score, None, "echo", clip, word)
+            keep_wake(heard_clip, "neg", word)
             detector.reset()
             continue
         checks["echo"] = time.monotonic()
         ok, voice = speaker_ok(np.concatenate(history[-20:]), settings.get(),
-                               slack=sound_slack(tap, since=stamp - 2.0, until=stamp))
+                               slack=sound_slack(tap, since=stamp - 2.0, until=stamp), word=word)
         checks["voiceprint"] = time.monotonic()
         if not ok:
             log.info("wake %.3f refused, voice %.3f", score, voice)
-            live.wake(score, voice, "voice", clip)
+            live.wake(score, voice, "voice", clip, word)
             detector.reset()
             continue
-        if controller.session is not None and controller.session.active:
+        if controller.session is not None and controller.session.holds_mic:
             detector.reset()
             continue
-        log.info("wake %.3f, voice %s", score, f"{voice:.3f}" if voice is not None else "unchecked")
+        log.info("wake %s %.3f, voice %s", word, score, f"{voice:.3f}" if voice is not None else "unchecked")
         # The fire lands `run` blocks after the name ended; the clock starts at the name.
         tl = timeline.Timeline("wake", start=stamp - max(run - 1, 0) * len(block) / wake.RATE)
         tl.mark("name", at=tl.t0)
@@ -2345,19 +2536,25 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         for point, at in checks.items():
             tl.mark(point, at=at)
         tl.note(wake=round(score, 3), voice=round(voice, 3) if voice is not None else None,
-                backlog=backlog or None)
-        live.wake(score, voice, "answered", clip)
+                backlog=backlog or None, persona=address(word))
+        live.wake(score, voice, "answered", clip, word)
         try:
             # A reply cut off with the name goes straight into the next turn.
             woke_at = stamp
-            result = timed_turn(tl, mic, settings, speaker, vad, detector, tap, woke_at, lead)
-            while result or (result is False and follow_up(settings.get())):
+            try:
+                result = timed_turn(tl, mic, settings, speaker, vad, detector, tap, woke_at, lead)
+            finally:
+                keep_wake(heard_clip, wake_label(tl.info), word)
+            while True:
+                looping = result == LOOP
+                go, window = again(result, settings.get())
+                if not go:
+                    break
                 mic.drain()
                 detector.reset()
-                if result == LOOP:
+                if looping:
                     result = voice_loop(mic, settings, speaker, vad, detector, tap, dictation)
                 else:
-                    window = None if result else follow_up_s(settings.get())
                     result = timed_turn(timeline.Timeline("follow-up"), mic, settings, speaker, vad, detector, tap,
                                         window=window)
         except Exception:
@@ -2415,10 +2612,10 @@ def status():
     return 0
 
 
-def train_cli(fresh=False, retrain=False):
+def train_cli(fresh=False, retrain=False, word="diablo"):
     """The setup from a terminal: the same session the desktop app shows, printed."""
     try:
-        _api("/v1/ears/train", {"fresh": fresh, "retrain": retrain})
+        _api("/v1/ears/train", {"fresh": fresh, "retrain": retrain, "word": word})
     except OSError as error:
         print(f"could not start: {error}")
         return 1
@@ -2453,13 +2650,14 @@ def train_cli(fresh=False, retrain=False):
         return 1
 
 
-USAGE = """diablo-ears: say Diablo, hear a chime, talk, he answers.
+USAGE = """diablo-ears: say Diablo or Milim, hear a chime, talk, he or she answers.
 
 The setup and the meter live in the desktop app: Settings, then Voice.
 
   diablo-ears status      model, threshold, measured false wakes, service state
-  diablo-ears train       the setup from a terminal (--fresh drops saved takes of the name)
-  diablo-ears retrain     learn again from the takes already saved
+  diablo-ears train       the setup from a terminal (--fresh drops saved takes of the name,
+                          --word milim teaches Milim's name instead of Diablo's)
+  diablo-ears retrain     learn again from the takes already saved (--word milim for hers)
   diablo-ears chimes      play every sound he makes, one after another
   diablo-ears mouth       tune his mouth to his voice by eye (show, set MS)
   diablo-ears timings     where each recent turn's time went (--last N, --html FILE, --medians, --hub)
@@ -2601,12 +2799,16 @@ def main(argv=None):
     if command == "run":
         run()
         return 0
+    word = argv[argv.index("--word") + 1] if "--word" in argv[:-1] else "diablo"
+    if word not in wake.WORDS:
+        print(f"no name {word!r}: one of {', '.join(wake.WORDS)}")
+        return 1
     if command == "learn":
         from .ears_train import learn_main
 
-        return learn_main()
+        return learn_main(word)
     if command in ("train", "retrain"):
-        return train_cli(fresh="--fresh" in argv, retrain=command == "retrain")
+        return train_cli(fresh="--fresh" in argv, retrain=command == "retrain", word=word)
     if command == "status":
         return status()
     if command == "timings":

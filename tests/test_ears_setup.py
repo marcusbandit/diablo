@@ -16,24 +16,23 @@ from voice import ears_api, ears_train, wake
 
 
 class WordMic:
-    """Each take hears one short word in the middle of silence."""
+    """His name, a half second word every 2.64 s, said names times and then only the quiet room."""
 
-    def __init__(self, word_s=0.5, loud=0.3):
-        self.word_s, self.loud = word_s, loud
+    def __init__(self, names=None, word_s=0.5, loud=0.3):
+        self.names, self.word_s, self.loud = names, word_s, loud
         self.n = 0
 
     def read(self, timeout=1.0):
         self.n += 1
         block = np.zeros(wake.CHUNK, dtype=np.float32)
-        phase = self.n % 33
-        if 10 <= phase < 10 + int(self.word_s / 0.08):
+        said, phase = divmod(self.n, 33)
+        if 10 <= phase < 10 + int(self.word_s / 0.08) and (self.names is None or said < self.names):
             block += self.loud * np.sin(np.arange(wake.CHUNK) / 3.0).astype(np.float32)
         # Stamped a second ahead: a fake mic answers at once, and a real block always
-        # arrives after the tick that started the take.
+        # arrives after the line that started the take.
         return time.monotonic() + 1.0, block
 
     def drain(self):
-        # Every take starts at a drain, so the word sits in the middle of each take.
         self.n = 0
 
 
@@ -69,67 +68,92 @@ class Setup(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved_samples = wake.SAMPLES
         wake.SAMPLES = Path(self.tmp.name)
+        self.chime = mock.patch.object(ears_train.chime, "play", return_value=mock.Mock(wait=lambda: None))
         patches = [
-            mock.patch.object(ears_train.chime, "play", return_value=mock.Mock(wait=lambda: None)),
-            mock.patch.object(ears_train, "PASSAGE_S", 0.4),
-            mock.patch.object(ears_train, "ROOM_S", 0.4),
+            self.chime,
+            mock.patch.object(ears_train, "NAMES_QUIET_S", 2.5),
+            mock.patch.object(ears_train, "NAMES_NONE_S", 3.0),
             mock.patch("voice.speakers._playerctl", return_value=""),
-            mock.patch("voice.ears.transcribe", return_value="the words he heard"),
         ]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        # A real `cancel.wait(0.35)` between takes would make this slow.
         self.addCleanup(self.tmp.cleanup)
 
     def tearDown(self):
         wake.SAMPLES = self.saved_samples
 
-    def session(self, **kw):
+    def session(self, mic=None, **kw):
         kw.setdefault("learn", fake_learn)
-        return ears_train.Session({}, WordMic(), Settings(), speaker=QuietSpeaker(), **kw)
+        return ears_train.Session({}, mic or WordMic(names=12), Settings(), speaker=QuietSpeaker(), **kw)
 
-    def test_the_whole_setup_records_learns_and_ends(self):
+    def wait_for(self, s, names):
+        deadline = time.monotonic() + 10
+        while s.snapshot()["names"] < names and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    def test_the_name_said_over_and_over_is_split_and_learned(self):
         s = self.session()
-        with mock.patch.object(ears_train.Session, "try_it", lambda self: self._set(stage="trying")):
-            s.start().thread.join(30)
+        s.start().thread.join(30)
         state = s.snapshot()
         self.assertEqual(state["stage"], "done", state["error"])
         self.assertFalse(state["active"])
-        self.assertEqual(sum(1 for t in state["takes"] if t["ok"]), 20)
-        self.assertEqual(len(list((wake.SAMPLES / "pos").glob("*.wav"))), 20)
-        # Two sentences and the free talk; near words in his voice; the noise; the room.
-        self.assertEqual(len(list((wake.SAMPLES / "speech").glob("*.wav"))), 3)
-        self.assertEqual(len(list((wake.SAMPLES / "notname").glob("*.wav"))), ears_train.NOT_NAME_EACH)
-        self.assertEqual(state["notname"][0]["word"], "Diplo")
-        self.assertEqual(len(list((wake.SAMPLES / "noise").glob("*.wav"))), 1)
-        self.assertEqual(len(list((wake.SAMPLES / "room").glob("*.wav"))), 1)
+        self.assertFalse(s.holds_mic)
+        self.assertEqual(state["names"], 12)
+        files = sorted((wake.SAMPLES / "pos").glob("*.wav"))
+        self.assertEqual(len(files), 12)
+        # Training judges every take again: each name cut out of the long take must pass.
+        self.assertTrue(all(wake.judge(wake.read_wav(f))["ok"] for f in files))
+        self.assertAlmostEqual(np.median([t["seconds"] for t in state["takes"]]), 0.48, delta=0.06)
+        # The breaks between names are this room.
+        self.assertEqual(len(list((wake.SAMPLES / "room").glob("*-names.wav"))), 1)
         self.assertEqual(state["metrics"], METRICS)
         self.assertEqual(state["progress"], 1.0)
-        # One intro for all the takes of the name, and nothing that sends him anywhere.
-        self.assertEqual(sum(1 for line in s.speaker.said if line == ears_train.NAMES_INTRO), 1)
-        self.assertFalse([line for line in s.speaker.said if "your bed" in line or "your desk" in line.lower()
-                          or "across the room" in line or "I'm there" in line])
-        self.assertNotIn("place", state["takes"][0])
-        self.assertEqual(len(state["takes"][0]["envelope"]), 64)
+        # No tick, no verdict, nothing said about a take: the intro once and that is all.
+        self.assertNotIn(mock.call("tick"), ears_train.chime.play.call_args_list)
+        self.assertEqual(s.speaker.said.count(ears_train.NAMES_INTRO), 1)
+        self.assertEqual(s.speaker.said, [ears_train.FIRST_INTRO, ears_train.NAMES_INTRO,
+                                          ears_train.LEARN_LINE, ears_train.LEARNED])
 
-    def test_sentences_do_not_repeat_until_the_pool_runs_out(self):
-        seen = []
-        for _ in range(len(ears_train.SENTENCES) // 2):
-            seen += ears_train.pick_sentences()
-        self.assertEqual(sorted(seen), sorted(ears_train.SENTENCES))
-
-    def test_stop_keeps_the_takes_so_far(self):
-        s = self.session()
+    def test_done_ends_the_names_and_keeps_every_one(self):
+        s = self.session(mic=WordMic())
         s.start()
-        while len(s.snapshot()["takes"]) < 3:
-            time.sleep(0.01)
-        s.stop()
+        self.wait_for(s, 3)
+        self.assertTrue(s.holds_mic)
+        self.assertTrue(s.finish())
         s.thread.join(10)
         state = s.snapshot()
-        self.assertEqual(state["stage"], "stopped")
-        kept = len(list((wake.SAMPLES / "pos").glob("*.wav")))
-        self.assertGreaterEqual(kept, 3)
+        self.assertEqual(state["stage"], "done", state["error"])
+        self.assertGreaterEqual(len(list((wake.SAMPLES / "pos").glob("*.wav"))), 3)
+
+    def test_the_mic_goes_back_to_the_ears_before_the_learning(self):
+        held = []
+
+        def learn(cancel):
+            held.append(s.holds_mic)
+            yield from fake_learn(cancel)
+
+        s = self.session(learn=learn)
+        s.start().thread.join(30)
+        self.assertEqual(held, [False])
+        self.assertEqual(s.snapshot()["stage"], "done")
+
+    def test_a_learned_line_waits_for_the_ears_to_be_idle(self):
+        live = mock.Mock()
+        live.snapshot.return_value = {"state": "speaking"}
+        s = self.session(retrain=True, live=live)
+        s.start().thread.join(10)
+        self.assertEqual(s.speaker.said, [])
+        self.assertEqual(s.snapshot()["said"], ears_train.LEARNED)
+
+    def test_stop_keeps_the_names_so_far(self):
+        s = self.session(mic=WordMic())
+        s.start()
+        self.wait_for(s, 3)
+        s.stop()
+        s.thread.join(10)
+        self.assertEqual(s.snapshot()["stage"], "stopped")
+        self.assertGreaterEqual(len(list((wake.SAMPLES / "pos").glob("*.wav"))), 3)
 
     def test_new_takes_never_overwrite_old_ones(self):
         pos = wake.SAMPLES / "pos"
@@ -137,42 +161,57 @@ class Setup(unittest.TestCase):
         for n in (0, 1, 7):
             wake.write_wav(pos / f"{n:03d}.wav", np.zeros(100, dtype=np.float32))
         s = self.session()
-        s.start()
-        while not s.snapshot()["takes"]:
-            time.sleep(0.01)
-        s.stop()
-        s.thread.join(10)
+        s.start().thread.join(30)
         self.assertEqual(s.snapshot()["takes"][0]["file"], "008.wav")
+        self.assertIn(ears_train.MORE_INTRO.format(have=3), s.speaker.said)
 
-    def test_sound_from_the_computer_ends_after_three_takes(self):
+    def test_names_said_over_computer_sound_are_left_out(self):
         tap = mock.Mock(level=mock.Mock(return_value=0.2))
-        s = self.session(tap=tap)
-        s.start().thread.join(10)
+        learned = []
+        s = self.session(tap=tap, learn=lambda cancel: learned.append(1) or iter(()))
+        s.start().thread.join(30)
         state = s.snapshot()
-        self.assertEqual(state["stage"], "failed")
-        self.assertIn("kept playing sound", state["error"])
-        self.assertEqual(s.speaker.said.count(ears_train.BLEED_LINE), ears_train.BLEED_TRIES)
+        self.assertEqual(state["stage"], "done")
+        self.assertEqual(list((wake.SAMPLES / "pos").glob("*.wav")), [])
+        self.assertIn(ears_train.BLEED_LINE, s.speaker.said)
+        self.assertEqual(learned, [])
+
+    def test_done_during_the_intro_is_ignored(self):
+        s = self.session()
+        self.assertFalse(s.finish())
+        s._set(stage="names")
+        self.assertFalse(s.finish())
+        self.assertFalse(s.done.is_set())
+
+    def test_nothing_said_ends_the_step(self):
+        s = self.session(mic=WordMic(names=0))
+        s.start().thread.join(30)
+        self.assertEqual(s.snapshot()["stage"], "done")
+        self.assertIn(ears_train.NONE_HEARD, s.speaker.said)
 
     def test_start_over_sets_the_old_takes_aside(self):
         pos = wake.SAMPLES / "pos"
         pos.mkdir(parents=True)
         wake.write_wav(pos / "000.wav", np.zeros(100, dtype=np.float32))
         s = self.session(fresh=True)
-        s.start()
-        while not s.snapshot()["takes"]:
-            time.sleep(0.01)
-        s.stop()
-        s.thread.join(10)
+        s.start().thread.join(30)
         aside = list(wake.SAMPLES.glob("pos.before-*/000.wav"))
         self.assertEqual(len(aside), 1)
         self.assertEqual(s.snapshot()["takes"][0]["file"], "000.wav")
 
-    def test_retrain_skips_the_recording(self):
+    def test_retrain_skips_the_recording_and_never_takes_the_mic(self):
         s = self.session(retrain=True)
+        self.assertFalse(s.holds_mic)
         s.start().thread.join(10)
         state = s.snapshot()
         self.assertEqual(state["stage"], "done")
         self.assertEqual(state["takes"], [])
+
+    def test_a_quiet_learning_says_nothing(self):
+        s = self.session(retrain=True, quiet=True)
+        s.start().thread.join(10)
+        self.assertEqual(s.snapshot()["stage"], "done")
+        self.assertEqual(s.speaker.said, [])
 
     def test_a_failed_learning_says_why(self):
         def broken(cancel):
@@ -182,6 +221,58 @@ class Setup(unittest.TestCase):
         s.start().thread.join(10)
         self.assertEqual(s.snapshot()["stage"], "failed")
         self.assertIn("10 or more", s.snapshot()["error"])
+
+
+class TestNameSpans(unittest.TestCase):
+    """The loudness curve alone finds each name in one long take."""
+
+    def take(self, *bursts, seconds=12.0):
+        audio = np.random.default_rng(0).normal(0, 0.002, int(seconds * wake.RATE)).astype(np.float32)
+        for start, length in bursts:
+            a = int(start * wake.RATE)
+            n = min(int(length * wake.RATE), len(audio) - a)
+            audio[a:a + n] += 0.3 * np.sin(np.arange(n) / 3)
+        return audio
+
+    def spans(self, audio):
+        return wake.name_spans(wake.envelope_db(audio))
+
+    def test_each_name_between_breaks_is_one(self):
+        audio = self.take(*[(0.5 + i * 1.1, 0.55) for i in range(8)])
+        spans = self.spans(audio)
+        self.assertEqual(len(spans), 8)
+        words = wake.cut_names(audio, spans)
+        self.assertTrue(all(wake.judge(w)["ok"] for w in words))
+
+    def test_a_cut_off_name_a_click_and_a_run_of_talk_are_left_out(self):
+        audio = self.take((0.0, 0.4), (1.5, 0.55), (2.8, 0.08), (4.0, 0.55), (5.5, 3.0), (9.5, 0.55), (11.8, 0.2))
+        self.assertEqual([round(a * wake.HOP / wake.RATE, 1) for a, _ in self.spans(audio)], [1.5, 4.0, 9.5])
+
+    def test_two_names_run_together_are_left_out(self):
+        bursts = [(0.5 + i * 1.1, 0.55) for i in range(6)] + [(7.5, 0.55), (8.12, 0.55)]
+        self.assertEqual(len(self.spans(self.take(*bursts))), 6)
+
+    def test_a_cut_never_reaches_the_next_name(self):
+        audio = self.take((1.0, 0.5), (1.8, 0.5))
+        spans = self.spans(audio)
+        first, second = wake.cut_names(audio, spans)
+        self.assertLessEqual(len(first), int(0.5 * wake.RATE) + int(0.3 * wake.RATE) + int(0.15 * wake.RATE) + 2 * wake.HOP)
+        self.assertLess(len(wake.between_names(audio, wake.envelope_db(audio))), len(audio))
+
+    def test_a_pad_stops_short_of_a_sound_left_out(self):
+        audio = self.take((1.0, 0.5), (1.7, 0.08))
+        db = wake.envelope_db(audio)
+        spans = self.spans(audio)
+        self.assertEqual(len(spans), 1)
+        word = wake.cut_names(audio, spans, around=wake.sounds(db))[0]
+        self.assertTrue(wake.judge(word)["ok"])
+        self.assertLess(len(word), int(0.5 * wake.RATE) + int(0.3 * wake.RATE) + int(0.12 * wake.RATE))
+
+    def test_names_left_out_never_end_up_in_the_room(self):
+        bursts = [(0.5 + i * 1.1, 0.55) for i in range(6)] + [(7.5, 0.55), (8.12, 0.55), (11.7, 0.4)]
+        audio = self.take(*bursts)
+        room = wake.between_names(audio, wake.envelope_db(audio))
+        self.assertLess(float(np.max(np.abs(room))), 0.05)
 
 
 class TestJudge(unittest.TestCase):
@@ -217,10 +308,6 @@ class TestJudge(unittest.TestCase):
         audio[8000:16000] = np.clip(3.0 * np.sin(np.arange(8000) / 3), -1, 1)
         self.assertTrue(wake.judge(audio)["ok"])
 
-    def test_the_words_light_up_in_order(self):
-        marks = ears_train.align("Give me a minute while I learn it.", "give me a minute I learn it")
-        self.assertEqual(marks, ["hit", "hit", "hit", "hit", "miss", "hit", "hit", "hit"])
-        self.assertEqual(ears_train.align("Give me a minute.", "give"), ["hit", "", "", ""])
 
 class TestApi(unittest.TestCase):
     def setUp(self):
@@ -233,10 +320,11 @@ class TestApi(unittest.TestCase):
         self.live = ears_api.Live()
         self.started = []
 
-        def start(fresh, retrain):
-            session = mock.Mock(active=True)
+        def start(fresh, retrain, quiet=False, word="diablo"):
+            session = mock.Mock(active=True, holds_mic=True)
             session.snapshot.return_value = {"stage": "intro"}
-            self.started.append((fresh, retrain))
+            started = (fresh, retrain) if not quiet else (fresh, retrain, "quiet")
+            self.started.append(started if word == "diablo" else started + (word,))
             return session
 
         self.on = [True]
@@ -325,6 +413,20 @@ class TestApi(unittest.TestCase):
         self.assertEqual(caught.exception.code, 403)
         self.assertEqual(self.started, [])
 
+
+    def test_done_ends_the_name_step(self):
+        self.call("/v1/ears/train", {})
+        self.controller.session.finish.return_value = True
+        code, body = self.call("/v1/ears/train/done", {})
+        self.assertEqual((code, body["names"]), (200, True))
+        self.controller.session.finish.assert_called_once()
+
+    def test_a_press_while_he_learns_says_so(self):
+        self.call("/v1/ears/train", {})
+        self.controller.session.holds_mic = False
+        code, body = self.call("/v1/ears/train", {})
+        self.assertEqual(code, 409)
+        self.assertIn("learning", body["error"])
 
     def test_listening_switch(self):
         code, body = self.call("/v1/ears/listen", {"on": False})

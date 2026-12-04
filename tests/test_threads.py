@@ -346,6 +346,7 @@ class FakeSession:
     def __init__(self, conv, lane=False):
         self.conv, self.lane, self.used, self.tokens, self.busy = conv, None, False, 0, False
         self.closed = False
+        self.seen = {}
 
     def alive(self):
         return not self.closed
@@ -480,6 +481,12 @@ class TestApi(Case):
 
 
 class TestAskUsesThreads(Case):
+    """The old split into one claude session per thread, behind memory.rolling off."""
+
+    def setUp(self):
+        super().setUp()
+        db.set_setting("memory.rolling", "off")
+
     def run_ask(self, text, message_id=None, machine=False, haiku=None):
         db.set_setting("brain.backend", "claude")
         db.set_setting("jev.enabled", "off")

@@ -304,8 +304,8 @@ def _origin(turn):
     return where
 
 
-def _turn_line(turn, full):
-    said_limit, reply_limit, did_limit = (360, 280, 240) if full else (110, 90, 90)
+def _turn_line(turn, full, limits=None):
+    said_limit, reply_limit, did_limit = limits or ((360, 280, 240) if full else (110, 90, 90))
     parts = []
     if turn["said"] is not None:
         parts.append(f"he said \"{_clip(turn['said'], said_limit)}\"")

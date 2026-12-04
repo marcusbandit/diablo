@@ -273,7 +273,34 @@ ShellRoot {
         onTriggered: root.moment = ""
     }
 
-    readonly property var shown: root.cards.filter(c => c && !root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10))
+    // A card whose command runs stays up, also once its file entry is gone or the central card closed.
+    readonly property var allCards: root.cards.concat(cardCommands.cards().filter(k => cardCommands.holds(k.id, root.now) && !root.cards.some(c => c?.id === k.id)))
+    readonly property var shown: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c))
+    readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
+
+    function alive(c: var): bool {
+        return !!c && (cardCommands.holds(c.id, root.now) || (!root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10)));
+    }
+
+    // The central card closed: output he has seen goes with it, a running command moves beside the orb.
+    onPanelOpenChanged: {
+        const id = root.panelState.card?.id;
+        if (!root.panelOpen && id && !cardCommands.running(id))
+            cardCommands.release(id);
+    }
+
+    // A reply about to be spoken comes up with its first line, as he starts saying it, not with
+    // the whole text before; if no line comes it shows its text after a few seconds anyway.
+    function waitingForVoice(c) {
+        return c.voiced === true && !(c.said ?? []).length && root.now < (c.at ?? 0) + 6;
+    }
+
+    // The live lines of a card shown big: the card on screen with the same id, as it grows.
+    function liveCard(card) {
+        if (!card?.id)
+            return card;
+        return root.cards.find(c => c && c.id === card.id) ?? card;
+    }
 
     // The cards on screen, kept by id: `shown` is a new array on every clock tick, and a
     // Repeater over it would rebuild every card each time, restarting a playing video.
@@ -317,6 +344,42 @@ ShellRoot {
 
     Style {
         id: theme
+    }
+
+    Commands {
+        id: cardCommands
+
+        // A terminal opened from the central card would be behind it.
+        onOpened: card => {
+            if (root.panelOpen && root.panelState.card?.id === card)
+                root.setPanel({ open: false, page: "" });
+        }
+    }
+
+    // His terminal's colours, read when the shell starts and again while code is on screen, so a
+    // theme change reaches the cards too.
+    readonly property bool codeUp: root.panelOpen ? (root.panelState.card?.code ?? []).length > 0 : root.shown.some(c => (c.code ?? []).length > 0)
+
+    Process {
+        id: terminalColors
+
+        command: ["python3", "-I", Quickshell.shellPath("terminal.py"), "palette"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => {
+                const got = root.parse(line, null);
+                if (got && JSON.stringify(got) !== JSON.stringify(theme.terminalConfig))
+                    theme.terminalConfig = got;
+            }
+        }
+    }
+
+    Timer {
+        interval: 5000
+        repeat: true
+        triggeredOnStart: true
+        running: root.codeUp
+        onTriggered: terminalColors.running = true
     }
 
     // The web view for HTML pages (webcard.py, its own GTK process: Quickshell cannot host
@@ -494,9 +557,9 @@ ShellRoot {
     Timer {
         interval: 500
         repeat: true
-        running: root.shown.length > 0
+        running: root.cardsLive
         onTriggered: {
-            if (!cardArea.containsMouse)
+            if (!cardArea.containsMouse || root.shown.length === 0)
                 root.now = Date.now() / 1000;
         }
     }
@@ -975,7 +1038,9 @@ ShellRoot {
             visible: root.panelOpen || panelGrow.xScale > 0.05
             opacity: root.panelOpen ? 1 : 0
             view: root.panelState.view ?? "settings"
-            card: root.panelState.card ?? null
+            card: root.liveCard(root.panelState.card ?? null)
+            lipsyncDelay: root.mouthDelayMs / 1000
+            commands: cardCommands
             base: Place.panelRect({ w: follow.width, h: follow.height }, follow.edge)
             room: Place.panelRoom({ w: follow.width, h: follow.height }, follow.edge)
             onItemToggled: (section, item, done) => root.tick(section, item, done)
@@ -1032,7 +1097,7 @@ ShellRoot {
                 { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, { w: follow.width, h: follow.height },
                 follow.edge, 10)
 
-            width: 300
+            width: theme.cardWidth
             height: cardColumn.implicitHeight
             readonly property bool showing: root.cardsUp && !root.panelOpen
 
@@ -1080,7 +1145,9 @@ ShellRoot {
                         required property string json
 
                         style: theme
+                        lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
+                        commands: cardCommands
                         // A card after the first grows out of the stack the same way.
                         transformOrigin: cards.spot.below ? Item.Top : Item.Bottom
                         scale: 0.6
@@ -1094,6 +1161,9 @@ ShellRoot {
                         Behavior on opacity { NumberAnimation { duration: 180 } }
 
                         onDismiss: id => {
+                            if (cardCommands.running(id))
+                                return;
+                            cardCommands.release(id);
                             const next = Object.assign({}, root.dismissed);
                             next[id] = true;
                             root.dismissed = next;

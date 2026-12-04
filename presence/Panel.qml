@@ -13,6 +13,10 @@ Rectangle {
     required property var style
     property string view: "settings"       // "now", "tasks" (part of Now), "history" or "settings"
     property var card: null                // what "Now" shows: {title, big, lines, page?, sections?}
+    property real lipsyncDelay: 0
+    property var commands: null
+    // A reply he says aloud reads along with his voice here too, as big as the panel allows.
+    readonly property var spokenLines: panel.card?.voiced === true ? (panel.card?.said ?? []) : []
     // A Settings page asked for from outside: "settings" scrolls to the top, "voice" to Your
     // voice. pageAt is when it was asked (panel.json's page_at), so asking twice moves it again.
     property string page: ""
@@ -34,14 +38,15 @@ Rectangle {
     readonly property alias pageArea: pageArea
     // Its usual size and the most of the screen it may take (Place.panelRect, Place.panelRoom).
     // A list asks for what it needs between the two in `want`, which shell.qml sizes it by.
-    property var base: ({ w: 980, h: 720 })
-    property var room: ({ w: 980, h: 720 })
+    property var base: ({ w: 1240, h: 900 })
+    property var room: ({ w: 1240, h: 900 })
     readonly property bool listing: (panel.card?.sections ?? []).length > 0
+    readonly property bool coding: (panel.card?.code ?? []).length > 0
     // Now's margins, which a list's size is worked out from: its sides, and above and below it.
     readonly property int nowSide: 32
     readonly property real chrome: nowPage.y + nowPage.foot
-    readonly property var want: panel.listing && panel.view === "now"
-        ? { w: listGrid.implicitWidth + 2 * panel.nowSide, h: panel.chrome + nowPage.below + listGrid.implicitHeight } : null
+    readonly property var want: panel.view !== "now" ? null : panel.coding ? { w: 0, h: panel.chrome + nowPage.below + codeColumn.implicitHeight }
+        : panel.listing ? { w: listGrid.implicitWidth + 2 * panel.nowSide, h: panel.chrome + nowPage.below + listGrid.implicitHeight } : null
     signal itemToggled(int section, int item, bool done)
     signal closeRequested
     signal viewRequested(string view)
@@ -64,7 +69,7 @@ Rectangle {
             historyPage.key(event);
         else if (panel.view === "tasks")
             tasksPage.key(event);
-        else if (panel.view === "now" && panel.listing)
+        else if (panel.view === "now" && (panel.listing || panel.coding))
             panel.listKey(event);
     }
 
@@ -99,6 +104,10 @@ Rectangle {
     }
     readonly property var session: panel.ears?.session ?? null
     readonly property var model: panel.ears?.model ?? null
+    readonly property int liveWakes: (panel.ears?.live_wakes?.pos ?? 0) + (panel.ears?.live_wakes?.neg ?? 0)
+    // Milim, the second name he wakes on: her own model and takes, trained the same way.
+    readonly property var milim: panel.ears?.words?.milim ?? null
+    readonly property var milimModel: panel.milim?.model ?? null
 
     function request(method: string, path: string, body: var, done: var) {
         const xhr = new XMLHttpRequest();
@@ -220,7 +229,7 @@ Rectangle {
             text: "Diablo"
             color: panel.style.strong
             font.family: panel.style.family
-            font.pixelSize: 22
+            font.pixelSize: 27
             font.weight: Font.DemiBold
         }
 
@@ -229,9 +238,9 @@ Rectangle {
             id: waitingChip
 
             Layout.leftMargin: 6
-            implicitWidth: waitingText.implicitWidth + 26
-            implicitHeight: 28
-            radius: 14
+            implicitWidth: waitingText.implicitWidth + 30
+            implicitHeight: 36
+            radius: 18
             color: panel.waiting > 0 ? Qt.rgba(panel.style.listening.r, panel.style.listening.g, panel.style.listening.b, waitingMouse.containsMouse ? 0.3 : 0.18)
                 : (waitingMouse.containsMouse ? panel.style.raised : "transparent")
             border.width: 1
@@ -244,7 +253,7 @@ Rectangle {
                 text: panel.waiting > 0 ? panel.words.waitingChip.replace("{n}", panel.waiting) : panel.words.nothingWaitingChip
                 color: panel.waiting > 0 ? panel.style.strong : panel.style.quiet
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal - 1
+                font.pixelSize: panel.style.body - 1
                 font.weight: panel.waiting > 0 ? Font.DemiBold : Font.Normal
             }
 
@@ -267,9 +276,9 @@ Rectangle {
                 required property var modelData
                 readonly property bool lit: panel.view === modelData.id || (modelData.id === "now" && panel.view === "tasks")
 
-                implicitWidth: tabText.implicitWidth + 28
-                implicitHeight: 32
-                radius: 16
+                implicitWidth: tabText.implicitWidth + 34
+                implicitHeight: 42
+                radius: 21
                 color: lit ? panel.style.line : (tabMouse.containsMouse ? panel.style.raised : "transparent")
                 border.width: 1
                 border.color: panel.style.line
@@ -281,7 +290,7 @@ Rectangle {
                     text: modelData.label
                     color: parent.lit ? panel.style.strong : panel.style.text
                     font.family: panel.style.family
-                    font.pixelSize: panel.style.normal
+                    font.pixelSize: panel.style.body
                 }
 
                 MouseArea {
@@ -296,16 +305,16 @@ Rectangle {
         }
 
         Rectangle {
-            implicitWidth: 32
-            implicitHeight: 32
-            radius: 16
+            implicitWidth: 42
+            implicitHeight: 42
+            radius: 21
             color: closeMouse.containsMouse ? panel.style.line : "transparent"
 
             Text {
                 anchors.centerIn: parent
                 text: "✕"
                 color: panel.style.text
-                font.pixelSize: 15
+                font.pixelSize: 19
             }
 
             MouseArea {
@@ -322,8 +331,8 @@ Rectangle {
     // Now holds two things: the card shown big, and Tasks.
     Row {
         x: 136
-        y: 62
-        spacing: 18
+        y: 80
+        spacing: 22
         visible: panel.view === "now" || panel.view === "tasks"
 
         Repeater {
@@ -337,7 +346,7 @@ Rectangle {
 
                 visible: modelData.id !== "now" || panel.card !== null
                 implicitWidth: subText.implicitWidth
-                implicitHeight: 24
+                implicitHeight: 32
 
                 Text {
                     id: subText
@@ -345,7 +354,7 @@ Rectangle {
                     text: subTab.modelData.label
                     color: subTab.lit ? panel.style.strong : (subMouse.containsMouse ? panel.style.text : panel.style.quiet)
                     font.family: panel.style.family
-                    font.pixelSize: panel.style.normal
+                    font.pixelSize: panel.style.body
                     font.weight: subTab.lit ? Font.DemiBold : Font.Normal
                 }
 
@@ -375,7 +384,7 @@ Rectangle {
         id: tasksPage
 
         x: 32
-        y: 96
+        y: 124
         width: parent.width - 64
         height: parent.height - y - 20
         visible: panel.view === "tasks"
@@ -394,7 +403,7 @@ Rectangle {
         readonly property int foot: 28
 
         x: panel.nowSide
-        y: 96
+        y: 124
         width: parent.width - 2 * panel.nowSide
         height: parent.height - y - nowPage.foot
         visible: panel.view === "now"
@@ -416,8 +425,9 @@ Rectangle {
                 visible: text.length > 0
                 color: panel.style.quiet
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal
+                font.pixelSize: panel.style.body
                 font.letterSpacing: 1
+                wrapMode: Text.Wrap
             }
 
             Text {
@@ -426,13 +436,25 @@ Rectangle {
                 visible: text.length > 0
                 color: panel.style.strong
                 font.family: panel.style.family
-                font.pixelSize: 56
+                font.pixelSize: 68
                 font.weight: Font.DemiBold
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
+            }
+
+            Captions {
+                width: nowText.width
+                height: implicitHeight
+                visible: panel.spokenLines.length > 0
+                style: panel.style
+                lines: panel.spokenLines
+                until: panel.card?.until ?? 0
+                delay: panel.lipsyncDelay
+                size: 30
+                maxHeight: Math.max(200, nowPage.height - 160)
             }
 
             Repeater {
-                model: panel.card?.lines ?? []
+                model: panel.spokenLines.length > 0 ? [] : (panel.card?.lines ?? [])
 
                 Text {
                     required property string modelData
@@ -441,22 +463,22 @@ Rectangle {
                     text: modelData
                     color: panel.style.text
                     font.family: panel.style.family
-                    font.pixelSize: 18
-                    wrapMode: Text.WordWrap
+                    font.pixelSize: 22
+                    wrapMode: Text.Wrap
                 }
             }
         }
 
-        // A list, in columns: it stands whole when the card has room, else it scrolls.
+        // A list, in columns, or code: it stands whole when the card has room, else it scrolls.
         Flickable {
             id: listView
 
             y: nowPage.below
             width: parent.width
             height: parent.height - y
-            visible: panel.listing
+            visible: panel.listing || panel.coding
             contentWidth: width
-            contentHeight: listGrid.implicitHeight
+            contentHeight: panel.coding ? codeColumn.implicitHeight : listGrid.implicitHeight
             interactive: contentHeight > height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -465,6 +487,29 @@ Rectangle {
                 id: listWheel
 
                 flick: listView
+            }
+
+            Column {
+                id: codeColumn
+
+                width: listView.width
+                spacing: 16
+
+                Repeater {
+                    model: panel.coding ? panel.card.code : []
+
+                    CodeBlock {
+                        required property var modelData
+
+                        width: codeColumn.width
+                        style: panel.style
+                        block: modelData
+                        size: 21
+                        owner: panel.card
+                        commands: panel.commands
+                        outputMost: Math.max(160, Math.min(480, (panel.room.h - panel.chrome - nowPage.below) * 0.45))
+                    }
+                }
             }
 
             ListGrid {
@@ -500,7 +545,7 @@ Rectangle {
             text: "Nothing to show yet. Ask me to show you something, or to enlarge a card."
             color: panel.style.quiet
             font.family: panel.style.family
-            font.pixelSize: 16
+            font.pixelSize: 20
         }
     }
 
@@ -509,7 +554,7 @@ Rectangle {
         id: historyPage
 
         x: 32
-        y: 96
+        y: 104
         width: parent.width - 64
         height: parent.height - y - 20
         visible: panel.view === "history"
@@ -524,7 +569,7 @@ Rectangle {
         id: settingsPage
 
         x: 32
-        y: 96
+        y: 104
         width: parent.width - 64
         height: parent.height - y - 20
         visible: panel.view === "settings"
@@ -558,7 +603,7 @@ Rectangle {
 
             Item {
                 width: settingsColumn.width
-                implicitHeight: 40
+                implicitHeight: 50
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -567,7 +612,7 @@ Rectangle {
                         : `${Math.abs(panel.mouthDelayMs)} ms ${panel.mouthDelayMs > 0 ? "after" : "before"} his voice`
                     color: panel.style.strong
                     font.family: panel.style.family
-                    font.pixelSize: panel.style.normal + 1
+                    font.pixelSize: panel.style.body + 1
                     elide: Text.ElideRight
                 }
 
@@ -589,13 +634,15 @@ Rectangle {
                 text: panel.earsError
                 color: panel.style.trouble
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal
-                wrapMode: Text.WordWrap
+                font.pixelSize: panel.style.body
+                wrapMode: Text.Wrap
             }
 
             SwitchRow {
                 label: "Listening for his name"
-                detail: !panel.ears ? "" : panel.ears.listening ? `Awake to "Diablo". He is ${panel.ears.state}.` : "Not listening. Nothing reaches him by voice."
+                detail: !panel.ears ? "" : !panel.ears.listening ? "Not listening. Nothing reaches him by voice."
+                    : panel.milim?.trained ? `Awake to "Diablo" and "Milim". He is ${panel.ears.state}.`
+                    : `Awake to "Diablo". He is ${panel.ears.state}.`
                 on: panel.ears?.listening ?? false
                 enabled: panel.ears !== null
                 onToggled: on => panel.act("/v1/ears/listen", { on: on }, false)
@@ -610,7 +657,7 @@ Rectangle {
 
             Item {
                 width: settingsColumn.width
-                implicitHeight: 40
+                implicitHeight: 50
                 visible: panel.ears?.duck?.on ?? false
 
                 Text {
@@ -618,7 +665,7 @@ Rectangle {
                     text: "Down to"
                     color: panel.style.text
                     font.family: panel.style.family
-                    font.pixelSize: panel.style.normal + 1
+                    font.pixelSize: panel.style.body + 1
                 }
 
                 Row {
@@ -665,15 +712,17 @@ Rectangle {
                 width: parent.width
                 visible: !panel.session?.active
                 text: !panel.ears ? ""
-                    : !panel.ears.trained ? "He does not know your voice yet. Teaching him takes about ten minutes: his name 20 times from anywhere, a few sentences, and ten seconds of quiet."
+                    : !panel.ears.trained ? "He does not know your voice yet. Say his name a few dozen times to teach him."
                     : `He learned your voice from ${panel.model?.recordings ?? 0} recordings on ${(panel.model?.trained_at ?? "").slice(0, 10)}. `
                       + `He catches ${Math.round((panel.model?.held_out_recall_clean ?? 0) * 100)}% of your calls in a quiet room and `
                       + `${Math.round((panel.model?.held_out_recall_noisy ?? 0) * 100)}% over noise, and woke ${panel.model?.validation_fires ?? 0} times in `
                       + `${Math.round(panel.model?.validation_hours ?? 0)} hours of other sound.`
+                      + (panel.liveWakes > 0 ? ` Since then he has kept ${panel.ears?.live_wakes?.pos ?? 0} of your calls and `
+                         + `${panel.ears?.live_wakes?.neg ?? 0} misfires to learn from.` : "")
                 color: panel.style.text
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal + 1
-                wrapMode: Text.WordWrap
+                font.pixelSize: panel.style.body + 1
+                wrapMode: Text.Wrap
                 lineHeight: 1.2
             }
 
@@ -701,33 +750,11 @@ Rectangle {
                         visible: text.length > 0
                         color: panel.style.strong
                         font.family: panel.style.family
-                        font.pixelSize: 17
-                        wrapMode: Text.WordWrap
+                        font.pixelSize: 21
+                        wrapMode: Text.Wrap
                     }
 
-                    // The word or sentence to say, large, the words he has heard lit.
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-                        visible: (panel.session?.passage ?? "") !== "" || (panel.session?.word ?? "") !== ""
-
-                        Repeater {
-                            model: (panel.session?.passage || panel.session?.word || "").split(" ")
-
-                            Text {
-                                required property string modelData
-                                required property int index
-
-                                text: modelData
-                                color: (panel.session?.marks ?? [])[index] === "hit" ? panel.style.speaking
-                                    : (panel.session?.marks ?? [])[index] === "miss" ? panel.style.trouble : panel.style.text
-                                font.family: panel.style.family
-                                font.pixelSize: 26
-                            }
-                        }
-                    }
-
-                    // One dot per take of the name: green kept, pink thrown out.
+                    // One dot per name he has heard so far.
                     Flow {
                         width: parent.width
                         spacing: 5
@@ -770,8 +797,8 @@ Rectangle {
                         text: panel.session?.error ?? ""
                         color: panel.style.trouble
                         font.family: panel.style.family
-                        font.pixelSize: panel.style.normal
-                        wrapMode: Text.WordWrap
+                        font.pixelSize: panel.style.body
+                        wrapMode: Text.Wrap
                     }
                 }
             }
@@ -782,8 +809,8 @@ Rectangle {
                 text: panel.voiceError
                 color: panel.style.trouble
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal
-                wrapMode: Text.WordWrap
+                font.pixelSize: panel.style.body
+                wrapMode: Text.Wrap
             }
 
             Row {
@@ -804,9 +831,55 @@ Rectangle {
                 }
 
                 PillButton {
+                    text: "Done"
+                    accent: true
+                    visible: !!panel.session?.active && panel.session?.stage === "names"
+                    onClicked: panel.act("/v1/ears/train/done", {}, true)
+                }
+
+                PillButton {
                     text: "Stop the setup"
                     visible: !!panel.session?.active
                     onClicked: panel.act("/v1/ears/train/stop", {}, true)
+                }
+            }
+
+            SectionTitle {
+                id: milimTitle
+
+                text: "Milim's name"
+            }
+
+            Text {
+                width: parent.width
+                visible: !panel.session?.active && !!panel.milim?.trained
+                text: !panel.milim?.trained ? ""
+                    : `She learned your voice from ${panel.milimModel?.recordings ?? 0} recordings on ${(panel.milimModel?.trained_at ?? "").slice(0, 10)}. `
+                      + `She catches ${Math.round((panel.milimModel?.held_out_recall_clean ?? 0) * 100)}% of your calls in a quiet room and `
+                      + `${Math.round((panel.milimModel?.held_out_recall_noisy ?? 0) * 100)}% over noise, and woke ${panel.milimModel?.validation_fires ?? 0} times in `
+                      + `${Math.round(panel.milimModel?.validation_hours ?? 0)} hours of other sound.`
+                color: panel.style.text
+                font.family: panel.style.family
+                font.pixelSize: panel.style.body + 1
+                wrapMode: Text.Wrap
+                lineHeight: 1.2
+            }
+
+            Row {
+                spacing: 8
+                visible: !panel.session?.active
+
+                PillButton {
+                    text: panel.milim?.trained ? "Teach her again" : "Teach her your voice"
+                    accent: true
+                    enabled: panel.ears !== null
+                    onClicked: panel.act("/v1/ears/train", { word: "milim" }, true)
+                }
+
+                PillButton {
+                    text: "Start over"
+                    visible: !!panel.milim?.trained
+                    onClicked: panel.act("/v1/ears/train", { fresh: true, word: "milim" }, true)
                 }
             }
         }
@@ -817,7 +890,7 @@ Rectangle {
         topPadding: 6
         color: panel.style.quiet
         font.family: panel.style.family
-        font.pixelSize: panel.style.small
+        font.pixelSize: panel.style.caption
         font.letterSpacing: 1
         font.capitalization: Font.AllUppercase
     }
@@ -831,13 +904,13 @@ Rectangle {
         signal toggled(bool on)
 
         width: settingsColumn.width
-        implicitHeight: Math.max(40, rowText.implicitHeight)
+        implicitHeight: Math.max(50, rowText.implicitHeight)
         opacity: row.enabled ? 1 : 0.5
 
         Column {
             id: rowText
 
-            width: parent.width - 70
+            width: parent.width - 84
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
@@ -845,7 +918,7 @@ Rectangle {
                 text: row.label
                 color: panel.style.strong
                 font.family: panel.style.family
-                font.pixelSize: panel.style.normal + 1
+                font.pixelSize: panel.style.body + 1
             }
 
             Text {
@@ -854,17 +927,17 @@ Rectangle {
                 visible: text.length > 0
                 color: panel.style.quiet
                 font.family: panel.style.family
-                font.pixelSize: panel.style.small + 1
-                wrapMode: Text.WordWrap
+                font.pixelSize: panel.style.caption + 1
+                wrapMode: Text.Wrap
             }
         }
 
         Rectangle {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: 46
-            height: 26
-            radius: 13
+            width: 56
+            height: 32
+            radius: 16
             color: row.on ? panel.style.speaking : panel.style.line
 
             Behavior on color { ColorAnimation { duration: 150 } }
@@ -872,9 +945,9 @@ Rectangle {
             Rectangle {
                 x: row.on ? parent.width - width - 3 : 3
                 anchors.verticalCenter: parent.verticalCenter
-                width: 20
-                height: 20
-                radius: 10
+                width: 26
+                height: 26
+                radius: 13
                 color: panel.style.strong
 
                 Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
@@ -898,25 +971,25 @@ Rectangle {
         property color hue
 
         width: settingsColumn.width
-        implicitHeight: 22
+        implicitHeight: 30
 
         Text {
-            width: 150
+            width: 200
             anchors.verticalCenter: parent.verticalCenter
             text: meter.label
             color: panel.style.text
             font.family: panel.style.family
-            font.pixelSize: panel.style.normal
+            font.pixelSize: panel.style.body
         }
 
         Rectangle {
             id: track
 
-            x: 160
+            x: 210
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 160
-            height: 8
-            radius: 4
+            width: parent.width - 210
+            height: 10
+            radius: 5
             color: panel.style.line
 
             Rectangle {
@@ -931,9 +1004,9 @@ Rectangle {
             Rectangle {
                 visible: meter.mark >= 0
                 x: track.width * meter.mark - 1
-                y: -4
+                y: -5
                 width: 2
-                height: 16
+                height: 20
                 color: panel.style.strong
             }
         }
@@ -946,9 +1019,9 @@ Rectangle {
         property bool accent: false
         signal clicked
 
-        implicitWidth: buttonText.implicitWidth + 30
-        implicitHeight: 36
-        radius: 18
+        implicitWidth: buttonText.implicitWidth + 36
+        implicitHeight: 44
+        radius: 22
         opacity: button.enabled ? 1 : 0.5
         color: button.accent ? (buttonMouse.containsMouse ? Qt.lighter(panel.style.speaking, 1.1) : panel.style.speaking)
             : (buttonMouse.containsMouse ? panel.style.line : panel.style.raised)
@@ -962,7 +1035,7 @@ Rectangle {
             text: button.text
             color: button.accent ? panel.style.base : panel.style.text
             font.family: panel.style.family
-            font.pixelSize: panel.style.normal
+            font.pixelSize: panel.style.body
             font.weight: button.accent ? Font.DemiBold : Font.Normal
         }
 

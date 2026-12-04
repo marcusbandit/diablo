@@ -29,14 +29,14 @@ Item {
             required property var modelData
             required property int index
             readonly property var mark: modelData
-            readonly property int delay: index * marksRoot.stagger
+            readonly property int delay: modelData.at !== undefined ? modelData.at : index * marksRoot.stagger
 
             anchors.fill: parent
-            z: modelData.kind === "spotlight" ? -1 : modelData.kind === "highlight" ? -0.5 : modelData.kind === "node" || modelData.kind === "choice" ? 0.5 : 0
+            z: modelData.kind === "spotlight" ? -1 : modelData.kind === "highlight" ? -0.5 : ["node", "choice", "bar", "note"].indexOf(modelData.kind) >= 0 ? 0.5 : 0
             sourceComponent: ({
                 ring: ringMark, underline: underlineMark, arrow: arrowMark, label: labelMark, spotlight: spotlightMark,
                 highlight: highlightMark, num: numMark, check: tickMark, cross: tickMark, node: nodeMark, edge: edgeMark,
-                title: titleMark, choice: choiceMark
+                title: titleMark, choice: choiceMark, bar: barMark, note: noteMark
             })[modelData.kind] ?? null
         }
     }
@@ -283,7 +283,7 @@ Item {
                     y: 6
                     width: label.caption ? Math.min(implicitWidth, 380) : implicitWidth
                     text: label.mark.text ?? ""
-                    wrapMode: label.caption ? Text.WordWrap : Text.NoWrap
+                    wrapMode: label.caption ? Text.Wrap : Text.NoWrap
                     color: marksRoot.style.ink
                     font.family: marksRoot.style.family
                     font.pixelSize: label.caption ? marksRoot.style.normal + 1 : marksRoot.style.normal
@@ -514,9 +514,11 @@ Item {
             id: choice
 
             readonly property bool pick: choice.mark.pick === true
+            readonly property bool numbered: choice.mark.num !== undefined && choice.mark.num !== null
             readonly property real size: choice.mark.size ?? 20
             readonly property real pad: Math.round(choice.size * 0.9)
-            readonly property var badge: ({ x: choice.box.x + choice.pad, y: choice.box.y + choice.pad, w: choice.size * 1.9, h: choice.size * 1.9 })
+            readonly property var badge: ({ x: choice.box.x + choice.pad, y: choice.box.y + choice.pad, w: choice.numbered ? choice.size * 1.9 : 0,
+                h: choice.size * 1.9 })
             readonly property var sk: Mk.sketchNode(choice.box, "box", choice.mark.text ?? "")
             readonly property var outer: Mk.sketchNode({ x: choice.box.x - 8, y: choice.box.y - 8, w: choice.box.w + 16, h: choice.box.h + 16 }, "box",
                 (choice.mark.text ?? "") + "|pick")
@@ -572,8 +574,8 @@ Item {
 
                 Pen {
                     strokeColor: marksRoot.style.ember
-                    strokeWidth: 2.4
-                    trim.end: Mk.phase(choice.t, 0.35, 0.75)
+                    strokeWidth: choice.numbered ? 2.4 : 0
+                    trim.end: choice.numbered ? Mk.phase(choice.t, 0.35, 0.75) : 0
 
                     PathSvg {
                         path: choice.ring.first
@@ -606,6 +608,7 @@ Item {
                 y: choice.badge.y
                 width: choice.badge.w
                 height: choice.badge.h
+                visible: choice.numbered
                 opacity: choice.words
                 text: `${choice.mark.num ?? ""}`
                 horizontalAlignment: Text.AlignHCenter
@@ -619,10 +622,11 @@ Item {
             Text {
                 id: choiceLabel
 
-                x: choice.badge.x + choice.badge.w + choice.pad * 0.7
+                x: choice.numbered ? choice.badge.x + choice.badge.w + choice.pad * 0.7 : choice.box.x + choice.pad
                 y: choice.box.y + choice.pad * 0.6
                 width: choice.box.x + choice.box.w - choice.pad - x
-                height: choice.badge.h + choice.pad * 0.4
+                height: text !== "" ? choice.badge.h + choice.pad * 0.4 : 0
+                visible: text !== ""
                 opacity: choice.words
                 text: choice.mark.text ?? ""
                 verticalAlignment: Text.AlignVCenter
@@ -639,14 +643,15 @@ Item {
 
             Text {
                 x: choice.box.x + choice.pad
-                y: choiceLabel.y + choiceLabel.height + choice.pad * 0.3
+                y: choiceLabel.text === "" && choice.numbered ? choice.badge.y + choice.badge.h + choice.pad * 0.3
+                    : choiceLabel.y + choiceLabel.height + choice.pad * 0.3
                 width: choice.box.w - choice.pad * 2
                 height: choice.box.y + choice.box.h - choice.pad * 0.7 - y
                 visible: text !== ""
                 opacity: choice.words * 0.92
                 text: choice.mark.detail ?? ""
                 wrapMode: Text.WordWrap
-                maximumLineCount: 4
+                maximumLineCount: 6
                 lineHeight: 0.9
                 fontSizeMode: Text.Fit
                 minimumPixelSize: 15
@@ -853,6 +858,120 @@ Item {
                     PathSvg {
                         path: heading.under.second
                     }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: barMark
+
+        Drawn {
+            id: bar
+
+            readonly property real size: bar.mark.size ?? 20
+            readonly property real labelW: bar.box.w * 0.34
+            readonly property real valueW: bar.box.w * 0.2
+            readonly property real track: Math.max(0, bar.box.w - bar.labelW - bar.valueW - 16)
+            readonly property real grow: Mk.phase(bar.t, 0.25, 1)
+            duration: 900
+            easing: Easing.OutCubic
+
+            Rectangle {
+                x: bar.box.x
+                y: bar.box.y + 3
+                width: bar.box.w
+                height: bar.box.h - 6
+                radius: 10
+                opacity: Mk.phase(bar.t, 0, 0.25)
+                color: marksRoot.ground
+            }
+
+            Text {
+                x: bar.box.x + 12
+                y: bar.box.y
+                width: bar.labelW - 12
+                height: bar.box.h
+                opacity: Mk.phase(bar.t, 0.05, 0.35)
+                text: bar.mark.text ?? ""
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 14
+                color: marksRoot.style.strong
+                font.family: marksRoot.hand
+                font.pixelSize: Math.round(bar.size * 1.3)
+                font.weight: Font.Bold
+            }
+
+            Rectangle {
+                x: bar.box.x + bar.labelW
+                y: bar.box.y + bar.box.h / 2 - height / 2
+                width: Math.max(height, bar.track * (bar.mark.fill ?? 0) * bar.grow)
+                height: Math.round(bar.box.h * 0.4)
+                radius: height / 2
+                opacity: Mk.phase(bar.t, 0.2, 0.3)
+                color: marksRoot.style.ember
+            }
+
+            Text {
+                x: bar.box.x + bar.labelW + Math.max(bar.box.h * 0.4, bar.track * (bar.mark.fill ?? 0) * bar.grow) + 10
+                y: bar.box.y
+                height: bar.box.h
+                opacity: Mk.phase(bar.t, 0.7, 1)
+                text: bar.mark.value ?? ""
+                verticalAlignment: Text.AlignVCenter
+                color: marksRoot.style.ink
+                font.family: marksRoot.hand
+                font.pixelSize: Math.round(bar.size * 1.2)
+                font.weight: Font.Bold
+            }
+        }
+    }
+
+    Component {
+        id: noteMark
+
+        Drawn {
+            id: note
+
+            readonly property real textX: note.box.x + note.box.w / 2 - scrawl.contentWidth / 2
+            duration: 800
+            easing: Easing.OutSine
+
+            Rectangle {
+                x: note.textX - 16
+                y: note.box.y + 2
+                width: scrawl.contentWidth + 32
+                height: note.box.h - 4
+                radius: height / 2
+                rotation: -1.5
+                opacity: Math.min(1, note.t * 3)
+                color: marksRoot.ground
+                border.width: 1.5
+                border.color: Qt.rgba(marksRoot.style.ember.r, marksRoot.style.ember.g, marksRoot.style.ember.b, 0.6)
+            }
+
+            Item {
+                x: note.textX
+                y: note.box.y
+                width: scrawl.contentWidth * note.t
+                height: note.box.h
+                clip: true
+
+                Text {
+                    id: scrawl
+
+                    width: note.box.w - 32
+                    height: note.box.h
+                    text: note.mark.text ?? ""
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 14
+                    color: marksRoot.style.ink
+                    font.family: marksRoot.hand
+                    font.pixelSize: Math.round((note.mark.size ?? 20) * 1.3)
+                    font.weight: Font.Bold
                 }
             }
         }

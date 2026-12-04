@@ -134,7 +134,7 @@ def _alt(*parts):
     return re.compile(r"(?<!\w)(?:" + body + r")(?!\w)")
 
 
-_WAKE_RE = re.compile(r"^(?:(?:hey|hi|ok|okay|hej|yo)\s+)?(?:diablo|dia)\b[\s,.!:]*")
+_WAKE_RE = re.compile(r"^(?:(?:hey|hi|ok|okay|hej|yo)\s+)?(?:diablo|dia|m(?:i|ee|e|y)l{1,2}(?:i|y|ee)m{1,2})\b[\s,.!:]*")
 _PREFIX_RE = re.compile(r"^\[[^\]]*\]\s*")
 _PUNCT_RE = re.compile(r"[^\w\s'?%+*/=-]")
 _POLITE_RE = re.compile(
@@ -659,7 +659,7 @@ BOOT_VERB = (r"(?:boot|wake|start|turn on|power on|switch on|fire up|tænd(?: fo
              r"(?: up| op)?")
 BOOT_NOUNS = r"pc|computer|desktop|machine|pc'en|pcen|computeren|maskinen|desktoppen"
 BOOT_TAIL = r"(?:\s+(?:up|on|op|now|please|sir|nu|tak|for mig))*"
-BOOT_ASK = r"(?:(?:hey\s+)?diablo,?\s+|please\s+|can you\s+|could you\s+|kan du\s+|vil du\s+|gider du\s+)*"
+BOOT_ASK = r"(?:(?:hey\s+)?(?:diablo|m(?:i|ee|e|y)l{1,2}(?:i|y|ee)m{1,2}),?\s+|please\s+|can you\s+|could you\s+|kan du\s+|vil du\s+|gider du\s+)*"
 BOOT_WORDS = 10
 
 

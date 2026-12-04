@@ -12,7 +12,7 @@ ID = "reminders"
 TITLE = "Reminders"
 NAMES = ("add_reminder", "list_reminders", "cancel_reminder")
 WRITES = ("add_reminder", "cancel_reminder")
-_cache = Cache(10)
+_cache = Cache(10, keep_none=True)
 CACHES = (_cache,)
 
 TOOLS = [

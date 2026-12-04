@@ -60,3 +60,14 @@ def mouth_off_the_live_orb(tmp_path, monkeypatch):
     monkeypatch.setattr(mouth, "TRACK_FILE", tmp_path / "mouth.json")
     monkeypatch.setattr(mouth._aligner, "_ready", False)
     monkeypatch.setattr(mouth._aligner, "_retry_at", float("inf"))
+
+
+@pytest.fixture(autouse=True)
+def diablo_speaks_first():
+    """Who answered last is process state (hub/personas.py); each test starts with nobody, so a
+    turn routed to Milim in one test never changes the voice another one hears."""
+    from hub import personas
+
+    personas.spoke(personas.DIABLO, at=0)
+    yield
+    personas.spoke(personas.DIABLO, at=0)

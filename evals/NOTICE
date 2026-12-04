@@ -1,0 +1,7 @@
+The spoken-reply eval in voice/ follows scripts/voice-eval.ts and scripts/voice-scenarios.ts from
+n8n-io/nod: scenarios with a user line, optional history and checks (word limit, expect and reject
+patterns, tools used), scored per run, adapted to Diablo's hub and his spoken lines.
+https://github.com/n8n-io/nod
+Copyright 2026 n8n GmbH
+Licensed under the Apache License, Version 2.0
+https://www.apache.org/licenses/LICENSE-2.0

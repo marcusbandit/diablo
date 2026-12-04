@@ -344,10 +344,14 @@ class TestNameInSpeechControl(unittest.TestCase):
     def test_a_woken_turn_outside_speech_control_is_unchanged(self):
         from unittest import mock
 
-        got, answer, cfg, early = self.turn_on("Diablo?", False)
+        got, answer, cfg, early = self.turn_on("Diablo, what time is it?", False)
         self.assertIs(got, False)
         answer.assert_called_once()
         self.assertEqual(cfg["ears.turn_max_s"], 20)
+        # The name alone only opens the ears again: nothing goes to the hub.
+        got, answer, _, _ = self.turn_on("Diablo?", False)
+        self.assertIs(got, True)
+        answer.assert_not_called()
         with mock.patch.object(ears, "control", return_value={}) as jev:
             early("Diablo")
         jev.assert_called_once()
@@ -574,10 +578,15 @@ class TestDeadMic(unittest.TestCase):
 
 class FakeDetector:
     threshold = 0.8
+    word = "diablo"
 
     def __init__(self, scores):
         self.scores = list(scores)
         self.last = 0.0
+
+    @property
+    def level(self):
+        return self.last / self.threshold
 
     def feed(self, chunk):
         self.last = self.scores.pop(0) if self.scores else 0.0
@@ -688,6 +697,7 @@ class FiringDetector:
     """Fires on the given block index, like Marcus saying the name over the reply."""
 
     threshold = 0.8
+    word = "diablo"
 
     def __init__(self, fire_at):
         self.fire_at, self.n, self.last = fire_at, 0, 0.0

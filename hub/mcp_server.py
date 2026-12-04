@@ -30,7 +30,7 @@ LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
     {
         "name": "show_on_screen",
-        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there.",
+        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -52,6 +52,20 @@ EXTRA = [
                             }},
                         },
                         "required": ["items"],
+                    },
+                },
+                "code": {
+                    "type": "array",
+                    "description": "code blocks, coloured like his terminal. Commands that belong together go in one block, a line each: they run in order in one shell",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "language": {"type": "string", "description": "bash, python, json, diff..."},
+                            "code": {"type": "string", "description": "the exact text, real values filled in, no prompt signs"},
+                            "run": {"type": "boolean", "description": "true for a shell command he should run: adds the Execute and terminal buttons"},
+                            "cwd": {"type": "string", "description": "the folder on his desktop to run it in, absolute or starting with ~/; his home when left out"},
+                        },
+                        "required": ["code"],
                     },
                 },
                 "size": {"type": "string", "enum": ["small", "large"]},
@@ -448,12 +462,14 @@ def screen_post(path, body):
 
 
 def show_on_screen(arguments):
-    body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "size", "ttl") if arguments.get(key) is not None}
+    body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "code", "size", "ttl") if arguments.get(key) is not None}
     if isinstance(body.get("lines"), str):
         body["lines"] = [body["lines"]]
     failed = screen_post("/v1/screen", body)
     if failed:
         return failed if failed.startswith("could not") else f"not shown: {failed}"
+    if body.get("code"):
+        return "shown on his desktop"
     size = "large" if body.get("sections") else body.get("size") or "small"
     return "shown in the central card" if size == "large" else "shown beside the orb; he can say enlarge this"
 
@@ -753,6 +769,55 @@ DIAGRAM_TOOL = {
 }
 EXTRA.append(DIAGRAM_TOOL)
 
+TIMELINE_TOOL = {
+    "name": "show_timeline",
+    "description": (
+        "Play a visual on Marcus's real screen, item by item at set times, so it builds up in the order you choose instead "
+        "of all at once. Write the whole visual as one JSON document in one call: items in the order they appear, each with "
+        "at (milliseconds from the start, never earlier than the item above it; left out, it comes 600 ms after the one above) "
+        "and kind. card {title?, text?}: a box with a heading and up to 140 characters. step {text, title?}: a numbered "
+        "card, numbered in order. bar {text, value, max?, unit?}: one bar of a chart; bars in a row form one chart scaled to "
+        "its largest value or max. label {text, near?}: a short hand-written note under the card, step or bar named in "
+        "near, else under the item above it. connector {from?, to?, text?}: an arrow between two items, by default from the "
+        "item above it to the one below it. Any item may carry an id for near, from and to; without one its id is its place "
+        "in the list, from 1. Top level: items, title?, direction? (right, the default, or down) and hold? (seconds it "
+        "stays after the last item, 20 by default). A run of one kind sits on one line and a new kind starts the next. "
+        "At most 24 items and 60 s. A bad document is refused with the item and field that is wrong, so fix that and "
+        "call again. Use draw_diagram for boxes and arrows you explain beat by beat while you talk; this is for a "
+        "visual with its own timing. It only shows on his desktop; for his phone or the browser use emit_object."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "description": "a few words above the visual, at most 60 characters"},
+            "direction": {"type": "string", "enum": ["right", "down"]},
+            "hold": {"type": "number", "description": "seconds it stays after the last item, 1 to 60"},
+            "items": {
+                "type": "array",
+                "description": "in the order they appear, at most 24",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "at": {"type": "number", "description": "ms from the start, 0 to 60000"},
+                        "kind": {"type": "string", "enum": ["card", "step", "bar", "label", "connector"]},
+                        "id": {"type": "string"},
+                        "title": {"type": "string", "description": "card or step, at most 40 characters"},
+                        "text": {"type": "string"},
+                        "value": {"type": "number", "description": "bar"},
+                        "max": {"type": "number", "description": "bar"},
+                        "unit": {"type": "string", "description": "bar, at most 8 characters"},
+                        "near": {"type": "string", "description": "label: the item it sits under"},
+                        "from": {"type": "string", "description": "connector"},
+                        "to": {"type": "string", "description": "connector"},
+                    },
+                },
+            },
+        },
+        "required": ["items"],
+    },
+}
+EXTRA.append(TIMELINE_TOOL)
+
 
 def desktop_screen(run=None):
     """The focused monitor in global logical pixels, from the hands' front on the desktop, or None."""
@@ -785,6 +850,19 @@ def draw_diagram(arguments, screen=None, send=None):
             break
         sent.append(beat["n"])
     return diagram.summary(sent, beats, notes, failed)
+
+
+def show_timeline(arguments, screen=None, send=None):
+    """Checks the timeline, lays it out on the focused monitor and sends it as one beat; presence
+    draws each item at its own time."""
+    from . import timeline
+
+    doc = timeline.validate(arguments)
+    if isinstance(doc, str):
+        return f"not shown: {doc}"
+    beat = timeline.plan(doc, screen if screen is not None else desktop_screen())
+    failed = (send or (lambda body: screen_post("/v1/screen/marks", body)))(beat)
+    return timeline.summary(doc, failed)
 
 
 def restart(arguments):
@@ -863,6 +941,8 @@ def call(name, arguments):
         return point_on_screen(arguments)
     if name == "draw_diagram":
         return draw_diagram(arguments)
+    if name == "show_timeline":
+        return show_timeline(arguments)
     if name == "send_voice":
         return send_voice(arguments.get("text"), arguments.get("language"))
     if name == "watch_t3_thread":

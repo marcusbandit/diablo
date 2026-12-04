@@ -41,6 +41,13 @@ class Case(unittest.TestCase):
 
 
 class TestParse(unittest.TestCase):
+    def test_a_command_with_a_button_never_goes_up_while_locked(self):
+        for name in ("show_on_screen", "mcp__diablo__show_on_screen"):
+            self.assertTrue(lockguard.allowed(name, {"title": "hi"}))
+            self.assertTrue(lockguard.allowed(name, {"code": [{"code": "ls"}]}))
+            self.assertFalse(lockguard.allowed(name, {"code": [{"code": "ls"}, {"code": "ls", "run": True}]}))
+            self.assertFalse(lockguard.allowed(name, {"code": '[{"code": "ls", "run": true}]'}))
+
     def test_the_compositor_saying_true_is_locked(self):
         self.assertEqual(lockguard.parse(HYPR_LOCKED), "locked")
 

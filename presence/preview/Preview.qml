@@ -19,9 +19,34 @@ Window {
     readonly property string hub: args[4] ?? "http://127.0.0.1:18755"
     readonly property var diagram: { try { return JSON.parse(args[5] ?? "[]"); } catch (e) { return []; } }
 
+    // A spoken reply part way through, for the read-along scenes: the first line said, the second
+    // being said with its fourth word under way at the moment of the grab, the third still to come.
+    readonly property real t0: Date.now() / 1000
+    function captionLines(grabS) {
+        const now = win.t0 + grabS;
+        const spans = n => Array.from({ length: n }, (_, i) => i < 3 ? [i * 0.25, (i + 1) * 0.25] : i === 3 ? [0.75, 2.6] : [2.6 + (i - 4) * 0.3, 2.9 + (i - 4) * 0.3]);
+        return [
+            { text: "Good evening, sir.", at: now - 4, words: spans(3) },
+            { text: "The build finished and every test passed on the first try.", at: now - 1.2, words: spans(11) },
+            { text: "Shall I open the pull request?", at: now + 6, words: spans(6) }
+        ];
+    }
+    // A reply with a link wider than the card, so the caption has to break inside it, the link
+    // being said at the moment of the grab.
+    function linkLines(grabS) {
+        const now = win.t0 + grabS;
+        const spans = n => Array.from({ length: n }, (_, i) => i < 7 ? [i * 0.3, (i + 1) * 0.3] : i === 7 ? [2.1, 4.6] : [4.6 + (i - 8) * 0.3, 4.9 + (i - 8) * 0.3]);
+        return [
+            { text: "Checking whether the last step went through.", at: now - 5, words: [[0, 0.3], [0.3, 0.6], [0.6, 0.9], [0.9, 1.2], [1.2, 1.5], [1.5, 1.8], [1.8, 2.1]] },
+            { text: "The page is up, and the link example.com/someone/a-rather-long-project-name/pulls/42 is on your clipboard.", at: now - 3, words: spans(12) }
+        ];
+    }
+    readonly property var linkText: ["Checking whether the last step went through. The page is up, and the link example.com/someone/a-rather-long-project-name/pulls/42 is on your clipboard."]
+    readonly property var replyText: ["Good evening, sir. The build finished and every test passed on the first try. Shall I open the pull request?"]
+
     readonly property bool panelScene: scene.startsWith("panel")
-    readonly property bool marksScene: scene.startsWith("marks") || scene.startsWith("diagram") || scene.startsWith("choices")
-    readonly property bool diagramScene: scene.startsWith("diagram") || scene.startsWith("choices")
+    readonly property bool marksScene: scene.startsWith("marks") || diagramScene
+    readonly property bool diagramScene: scene.startsWith("diagram") || scene.startsWith("choices") || scene.startsWith("timeline")
     width: s.screen?.[0] ?? (panelScene || marksScene ? 1280 : 760)
     height: s.screen?.[1] ?? (panelScene ? 860 : marksScene ? 800 : 560)
     visible: true
@@ -29,7 +54,26 @@ Window {
 
     Style {
         id: theme
+
+        terminalConfig: ({ background: "#101216", foreground: "#d4d7dc", color1: "#ee8f9d", color2: "#88cc99", color3: "#d6bb70",
+            color4: "#77bdee", color5: "#d49fda", color6: "#60cbc8" })
     }
+
+    // Made-up commands to run, one of them longer than any card, and a piece of code that has no button.
+    readonly property var commands: [{ language: "bash", run: true, cwd: "~/Projects/example",
+        code: "git fetch origin && git status --short\n# then the long one\nrsync -a --exclude 'node_modules' \"$HOME/Pictures/holiday-2020/originals\" backup.example.com:/srv/archive/pictures/a-rather-long-folder-name-without-a-break > sync.log 2>&1\necho \"done <b>&amp;</b>\"" }]
+    ListModel {
+        id: sampleRows
+    }
+
+    // Output as CommandRun.qml keeps it, part way through or ended as the scene says.
+    readonly property var sampleRuns: ({ unopened: {}, runs: win.s.run ? { "a/0": { phase: win.s.run, rows: sampleRows, why: 0 } } : {} })
+    Component.onCompleted: {
+        for (let i = 1; i <= 24; i++)
+            sampleRows.append({ html: i % 5 === 0 ? `<span style="color:#d6bb70">warning</span>: skipping <span style="color:#77bdee;font-weight:600">picture-${i}.png</span>, already there`
+                : `   <span style="color:#88cc99">copied</span> originals/picture-${i}.png` });
+    }
+    readonly property var snippet: { "language": "python", "run": false, "cwd": "", "code": "def greet(name: str) -> str:\n    # said out loud\n    return f\"Good evening, {name}\" * 2" }
 
     // A made-up packing list the size of a real one: four sections, 24 items, some ticked.
     readonly property var packing: [
@@ -74,10 +118,20 @@ Window {
         "two-cards": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] },
             { id: "b", title: "Diablo", big: "", lines: ["Here is the weather for today, sir."] }] },
         "card-long-reply": { mood: "speaking", at: [240, 100], screen: [760, 1440], cards: [{ id: "a", title: "Diablo", big: "", lines: ["Here is how the build cache works, sir. Every crate is compiled once and kept, so the next build in any checkout picks it up instead of starting over. First, the cache sits in its own folder beside the builds and keeps the newest twenty gigabytes. Second, a build that changes only the interface skips the cache entirely and costs nothing. Third, when a build fails the cache is left as it was, so a broken change never poisons it. To see what it holds, run cache stats in the terminal, or open https://example.com/docs/build-cache/what-it-keeps-and-for-how-long-in-every-checkout to read the whole page. That is all there is to it, and it should make every build after the first one a good deal quicker."] }] },
+        "card-code": { mood: "asleep", at: [240, 40], cards: [{ id: "a", title: "Back up the pictures", code: win.commands }] },
+        "card-run": { mood: "asleep", at: [240, 20], screen: [760, 760], run: "running", cards: [{ id: "a", title: "Back up the pictures", code: win.commands }] },
+        "panel-run": { mood: "asleep", run: "terminal", panel: { view: "now", card: { id: "a", title: "Back up the pictures", code: win.commands } } },
+        "card-code-plain": { mood: "asleep", at: [240, 120], cards: [{ id: "a", title: "Greeting", code: [win.snippet] }] },
+        "panel-code": { mood: "asleep", panel: { view: "now", card: { title: "Back up the pictures", code: win.commands.concat([win.snippet]) } } },
+        "card-captions": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4) }] },
+        "card-captions-link": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", big: "", voiced: true, lines: win.linkText, said: win.linkLines(1.4) }] },
+        "panel-captions-link": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", voiced: true, lines: win.linkText, said: win.linkLines(2.6) } } },
+        "panel-captions": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", voiced: true, lines: win.replyText, said: win.captionLines(2.6) } } },
         "panel-settings": { mood: "asleep", panel: { view: "settings" } },
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },
         "panel-voice-waiting": { mood: "speaking", panel: { view: "settings", page: "voice", short: true } },
-        "panel-training": { mood: "listening", panel: { view: "settings" } },
+        "panel-training": { mood: "listening", panel: { view: "settings", page: "voice" } },
+        "panel-learning": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-history": { mood: "asleep", panel: { view: "history" } },
         "panel-history-search": { mood: "asleep", panel: { view: "history", query: "basil" } },
         "panel-tasks": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "all" } },
@@ -103,7 +157,10 @@ Window {
         "diagram-last": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
         "choices-early": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 2 },
         "choices-all": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
-        "choices-four": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 }
+        "choices-four": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
+        "timeline-early": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 1300 },
+        "timeline-mid": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 4400 },
+        "timeline-all": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 7500 }
     })
     readonly property var s: scenes[scene] ?? scenes["card-below"]
     // Made-up task cards, timed from now, in the shape busy.py prints them.
@@ -290,18 +347,18 @@ Window {
         id: cards
 
         readonly property var spot: Place.cardRect({ x: group.x, y: group.y, w: group.width, h: group.height },
-            { w: 300, h: Math.max(1, column.implicitHeight) }, { w: win.width, h: win.height }, 12, 10)
+            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, { w: win.width, h: win.height }, 12, 10)
 
         visible: win.cardsUp
         x: spot.x
         y: spot.y
-        width: 300
+        width: theme.cardWidth
         height: column.implicitHeight
 
         Column {
             id: column
 
-            width: 300
+            width: theme.cardWidth
             spacing: 10
 
             Repeater {
@@ -312,6 +369,7 @@ Window {
 
                     style: theme
                     info: modelData
+                    commands: win.sampleRuns
                 }
             }
         }
@@ -336,12 +394,13 @@ Window {
         hubUrl: win.hub
         hubToken: "preview-token"
         tasks: win.sampleTasks(win.s.panel?.tasks ?? "none")
+        commands: win.sampleRuns
         Component.onCompleted: if (win.s.panel?.query)
             historySearch(win.s.panel.query)
     }
 
     Timer {
-        interval: win.panelScene || win.marksScene ? 2600 : 1400
+        interval: win.s.grab ?? (win.panelScene || win.marksScene ? 2600 : 1400)
         running: true
         onTriggered: win.contentItem.grabToImage(result => {
             result.saveToFile(win.out);

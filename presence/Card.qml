@@ -12,10 +12,15 @@ Rectangle {
     readonly property string page: info.page ?? ""
     readonly property alias pageSlot: pageSlot
     property string said: ""
+    // A reply he says aloud follows his voice line by line (Captions.qml) instead of showing
+    // its whole text at once; one that never got a line shows its text.
+    readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
+    property real lipsyncDelay: 0
+    property var commands: null            // Commands.qml, for the code blocks he can run
     signal dismiss(string id)
 
-    width: 300
-    implicitHeight: column.implicitHeight + 28
+    width: style.cardWidth
+    implicitHeight: column.implicitHeight + 36
     height: implicitHeight
     radius: style.radius
     color: Qt.rgba(0.06, 0.07, 0.08, 0.92)
@@ -34,10 +39,10 @@ Rectangle {
     Column {
         id: column
 
-        x: 16
-        y: 14
-        width: parent.width - 32
-        spacing: 3
+        x: 20
+        y: 18
+        width: parent.width - 40
+        spacing: 6
 
         Text {
             width: parent.width
@@ -45,7 +50,7 @@ Rectangle {
             visible: text.length > 0
             color: card.style.quiet
             font.family: card.style.family
-            font.pixelSize: card.style.small - 1
+            font.pixelSize: card.style.caption - 1
             font.letterSpacing: 0.8
             elide: Text.ElideRight
         }
@@ -56,7 +61,7 @@ Rectangle {
             visible: text.length > 0
             color: card.style.strong
             font.family: card.style.family
-            font.pixelSize: card.style.big
+            font.pixelSize: card.style.display
             font.weight: Font.DemiBold
             elide: Text.ElideRight
         }
@@ -120,21 +125,33 @@ Rectangle {
             text: card.said
             color: card.style.quiet
             font.family: card.style.family
-            font.pixelSize: card.style.small
+            font.pixelSize: card.style.caption
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
         }
 
         Rectangle {
             id: pageSlot
 
             width: parent.width
-            height: card.page !== "" ? 190 : 0
+            height: card.page !== "" ? 250 : 0
             visible: card.page !== ""
             radius: 8
             color: card.style.base
         }
 
+        Captions {
+            width: parent.width
+            height: implicitHeight
+            visible: card.voiced
+            style: card.style
+            lines: card.info.said ?? []
+            until: card.info.until ?? 0
+            delay: card.lipsyncDelay
+        }
+
         Repeater {
-            model: card.info.lines ?? []
+            model: card.voiced ? [] : (card.info.lines ?? [])
 
             Text {
                 required property string modelData
@@ -143,9 +160,23 @@ Rectangle {
                 text: modelData
                 color: card.style.text
                 font.family: card.style.family
-                font.pixelSize: card.style.normal - 1
+                font.pixelSize: card.style.body
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
+            }
+        }
+
+        Repeater {
+            model: card.info.code ?? []
+
+            CodeBlock {
+                required property var modelData
+
+                width: column.width
+                style: card.style
+                block: modelData
+                owner: card.info
+                commands: card.commands
             }
         }
     }

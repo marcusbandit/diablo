@@ -108,7 +108,7 @@ class TestThenTheLights(Case):
         self.assertIn("telegram", handed)
         self.assertIn("used remind: call mum", handed)
         self.assertIn("desktop, section workout", handed)
-        self.assertLess(handed.index("how is the squat"), handed.index("remind me to call mum"))
+        self.assertLess(handed.index("remind me to call mum"), handed.index("how is the squat"))
 
     def test_the_answer_records_what_the_brain_did(self):
         async def claude(conv, message, images, on_step, decision=None):
