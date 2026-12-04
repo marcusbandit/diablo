@@ -112,6 +112,11 @@ export default function NeedsYou() {
         ) : settled ? (
           <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{S.needs.nothingDone}</Text>
         ) : null}
+        {tab === "done" ? (
+          <Pressable onPress={() => router.push("/approvals")} accessibilityRole="button" hitSlop={space(2)} style={({ pressed }) => ({ marginTop: space(2), opacity: pressed ? 0.7 : 1 })}>
+            <Text style={{ color: color.text, fontFamily: font.heavy, ...type.body }}>{S.rules.open}</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
     </View>
   );

@@ -29,6 +29,43 @@ export type Message = {
 
 export type QuestionState = "pending" | "answered" | "expired" | "cancelled" | "superseded";
 
+/**
+ * What a yes on an approval does, as the hub shows it: fields such as To and Subject, the first
+ * lines of what will be sent, the option that says yes, and whether Always is offered with the
+ * line that says what Always would cover.
+ */
+export type Approval = {
+  fields: { label: string; value: string }[];
+  body: string;
+  cut: boolean;
+  approve: number | null;
+  always: boolean;
+  kind: string;
+  target: string;
+  scope: string;
+  /** The Always answer with what it covers, in the hub's words. */
+  always_label?: string;
+};
+
+/** A standing yes: an approval the hub gives itself, until he revokes it. */
+export type ApprovalRule = {
+  id: number;
+  kind: string;
+  target: string;
+  detail: string;
+  name: string;
+  /** What it lets the hub approve, as the line to show. */
+  label: string;
+  /** Unix seconds. */
+  created: number;
+  /** The day it was made, as words. */
+  since: string;
+  source: string;
+  uses: number;
+  last_used: number | null;
+  revoked: number | null;
+};
+
 /** A question Diablo asked with choices, and where it was asked. A mail approval is one too. */
 export type Question = Block & {
   id: string;
@@ -44,8 +81,10 @@ export type Question = Block & {
   section?: string | null;
   message?: number | null;
   conv?: string | null;
-  /** How he answered, once he has. */
-  answer?: { choices?: number[]; labels?: string[]; text?: string; source?: string; at?: number } | null;
+  /** How he answered, once he has. `always` when he said Always; source `always` with `because` when a standing yes answered it. */
+  answer?: { choices?: number[]; labels?: string[]; text?: string; source?: string; at?: number; always?: boolean; because?: string; rule?: number } | null;
+  /** On an approval, what the yes does. */
+  approval?: Approval | null;
 };
 
 export type TaskState = "queued" | "working" | "waiting" | "done" | "failed";

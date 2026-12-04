@@ -15,7 +15,7 @@ import html
 import logging
 import re
 
-from . import db, questions, sections, settings
+from . import db, questions, sections, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -119,12 +119,16 @@ async def _telegram(text, markup, buttons, objects):
     return sent
 
 
-def choice(conv, header, question, labels, action):
+def choice(conv, header, question, labels, action, approval=None):
     """A question block whose answer runs action instead of a brain turn. Its own conv, so it never
-    replaces a question Diablo asked, and he cannot answer it from a typed reply."""
-    asked = questions.ask(conv, {"header": header, "question": question,
-                                 "options": [{"label": label} for label in labels], "allow_text": False},
-                          ttl_s=ACTION_TTL_S, action=action)
+    replaces a question Diablo asked, and he cannot answer it from a typed reply. approval is the
+    approval block's raw form (questions.clean_approval), any standing kind allowed: the hub's own
+    approvals name the mail kinds."""
+    arguments = {"header": header, "question": question, "options": [{"label": label} for label in labels],
+                 "allow_text": False}
+    if approval:
+        arguments["approval"] = approval
+    asked = questions.ask(conv, arguments, ttl_s=ACTION_TTL_S, action=action, kinds=standing.KINDS)
     return questions.public(asked)
 
 
@@ -169,15 +173,16 @@ def answered_before(question, client_id):
             "answered": question["id"]}
 
 
-async def answer_action(question, choices, text="", source="fleet", client_id=None):
+async def answer_action(question, choices, text="", source="fleet", client_id=None, always=False):
     """A tap on an action question: record it, hand it on, keep both lines in the main conversation.
     A retried tap (the same client_id) gets the stored reply. Raises questions.Problem when the answer
     cannot count. An action that refuses leaves the card answered with its reason; only a failure before
-    anything was written puts the question back."""
+    anything was written puts the question back. always is the approval's Always: the yes, and a standing
+    rule kept by questions.choose."""
     stored = answered_before(question, client_id)
     if stored is not None:
         return stored
-    answered = questions.choose(question, choices, text, source)
+    answered = questions.choose(question, choices, text, source, always=always)
     kind = (answered.get("action") or {}).get("kind") or "action"
     base = {"section": sections.MAIN_ID, "answers": answered["id"]}
     if client_id is not None:

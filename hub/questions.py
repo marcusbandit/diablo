@@ -22,6 +22,12 @@ threads, that starts with a structured line (answer_line):
 
 Answers come from a tap (the desktop card, Telegram's keyboard, the phone and web cards) or
 from a typed or spoken reply that names an option or its number (match_reply).
+
+An approval is a question with an approval block: fields that show what will be done (To,
+Subject, Repo, Pull request), the first lines of what will be sent, and which option says yes.
+When it also names a kind and target that hub/standing.py knows, he may answer Always: the yes
+option, and a standing rule for that kind on that target. A later approval that a rule covers is
+never asked; ask() stores it answered by the rule, with the because line, so the record shows it.
 """
 
 import json
@@ -30,7 +36,7 @@ import re
 import secrets
 import time
 
-from . import db, events, settings
+from . import db, events, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +49,12 @@ DESCRIPTION_CHARS = 140
 TEXT_CHARS = 1000
 OPTIONS_MIN, OPTIONS_MAX = 2, 4
 REPLY_WORDS = 8
+FIELDS_MAX = 6
+FIELD_LABEL_CHARS = 24
+FIELD_VALUE_CHARS = 200
+BODY_CHARS = 600
+BODY_LINES = 12
+ALWAYS_SOURCE = "always"
 
 listeners = []
 
@@ -80,7 +92,7 @@ def _truthy(value):
     return bool(value)
 
 
-def clean(arguments):
+def clean(arguments, kinds=standing.ASKED):
     """The question as stored, from ask_user's arguments. Raises ValueError with a reason Diablo can act on."""
     arguments = arguments if isinstance(arguments, dict) else {}
     question = _flat(arguments.get("question"), QUESTION_CHARS)
@@ -109,15 +121,92 @@ def clean(arguments):
         raise ValueError(f"give two to four options with distinct labels, not {len(options)}")
     recommended = recommended_index(arguments.get("recommended"), options)
     header = _flat(arguments.get("header"), HEADER_CHARS) or "Question"
-    return {
+    multi = _truthy(arguments.get("multi_select") or arguments.get("multi"))
+    out = {
         "header": header,
         "question": question,
         "options": options,
         "recommended": recommended,
-        "multi": _truthy(arguments.get("multi_select") or arguments.get("multi")),
+        "multi": multi,
         "allow_text": _truthy(arguments.get("allow_text", True)),
         "harmless": _truthy(arguments.get("harmless")),
     }
+    approval = clean_approval(arguments.get("approval"), options, multi, kinds)
+    if approval:
+        out["approval"] = approval
+        out["harmless"] = False
+    return out
+
+
+def _body(value):
+    """The first lines of what will be sent, blank runs closed up: (text, cut)."""
+    lines = []
+    for raw in str(value or "").replace("\r", "").split("\n"):
+        line = " ".join(raw.split())
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    while lines and not lines[-1]:
+        lines.pop()
+    kept, size, cut = [], 0, False
+    for line in lines:
+        if len(kept) == BODY_LINES or size + len(line) > BODY_CHARS:
+            cut = True
+            room = BODY_CHARS - size
+            if len(kept) < BODY_LINES and room > 40:
+                kept.append(line[:room].rsplit(" ", 1)[0])
+            break
+        kept.append(line)
+        size += len(line) + 1
+    text = "\n".join(kept).strip()
+    if cut and text:
+        text = text.rstrip(" .,;:") + "..."
+    return text, cut
+
+
+def clean_approval(raw, options, multi=False, kinds=standing.ASKED):
+    """An approval block from ask_user's approval argument, or None. kinds are the standing kinds it may
+    name; the brain may name only standing.ASKED, the hub's own mail handler any of standing.KINDS."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = None
+    if not isinstance(raw, dict):
+        return None
+    fields, seen = [], set()
+    for entry in raw.get("fields") or []:
+        if not isinstance(entry, dict) or len(fields) == FIELDS_MAX:
+            continue
+        label = _flat(entry.get("label"), FIELD_LABEL_CHARS)
+        value = _flat(entry.get("value"), FIELD_VALUE_CHARS)
+        if label and value and label.lower() not in seen:
+            seen.add(label.lower())
+            fields.append({"label": label, "value": value})
+    body, cut = _body(raw.get("body"))
+    approve = recommended_index(raw.get("approve"), options) if raw.get("approve") not in (None, "") else 0
+    kind = str(raw.get("kind") or "").strip()
+    found = standing.scope(kind, raw.get("target"), raw.get("detail") or "") if kind in kinds else None
+    if not (fields or body or found):
+        return None
+    out = {"fields": fields, "body": body, "cut": cut, "approve": approve, "always": bool(found and approve is not None and not multi)}
+    if found:
+        out.update(kind=found[0], target=found[1], detail=found[2],
+                   name=_flat(raw.get("name"), standing.NAME_CHARS) or found[1])
+    return out
+
+
+def scope_label(approval):
+    if not approval or not approval.get("kind"):
+        return ""
+    return standing.label(approval["kind"], approval["target"], approval.get("detail") or "", approval.get("name") or "")
+
+
+def always_label(approval):
+    """The Always answer with what it covers in its own words: Always merge pull requests in owner/name."""
+    scope = scope_label(approval)
+    if not scope or not (approval or {}).get("always"):
+        return WORDS["always"]
+    return WORDS["always_for"].format(scope=scope[:1].lower() + scope[1:])
 
 
 def recommended_index(value, options):
@@ -225,6 +314,19 @@ def public(question):
         "created": question.get("created"),
         "expires": question.get("expires"),
     }
+    approval = question.get("approval")
+    if approval:
+        out["approval"] = {
+            "fields": list(approval.get("fields") or []),
+            "body": approval.get("body") or "",
+            "cut": bool(approval.get("cut")),
+            "approve": approval.get("approve"),
+            "always": bool(approval.get("always")),
+            "kind": approval.get("kind") or "",
+            "target": approval.get("target") or "",
+            "scope": scope_label(approval),
+            "always_label": always_label(approval),
+        }
     if question.get("answer"):
         out["answer"] = question["answer"]
     return out
@@ -233,18 +335,27 @@ def public(question):
 turns = {}
 
 
-def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""):
+def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED):
     """Store a new pending question in conv; any pending one there is superseded. Raises ValueError.
 
     turn names the brain turn that asked, so only that turn's reply carries it; in the hub process it
     comes from turns, which the brain fills while a turn holds the conversation. ttl_s overrides
     questions.ttl_s. action, like {"kind": "mail", "id": 4, "decisions": ["approve", "deny"]}, makes an
     answer run that action (hub/deliver.py) instead of a brain turn. origin is where the turn that asked
-    came from, as its turn file says, so a listener can tell a question asked at his desk."""
+    came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
+    standing approval kinds its approval block may name.
+
+    An approval with no action that a standing rule covers is not asked: it comes back answered by the
+    rule (answered_by_rule()), and nothing pending is touched."""
     now = time.time() if now is None else now
-    body = clean(arguments)
+    body = clean(arguments, kinds)
     conv = str(conv or "main")
     turn = turn if turn is not None else turns.get(conv)
+    approval = body.get("approval") or {}
+    if approval.get("always") and not action:
+        rule = standing.match(approval["kind"], approval["target"], approval.get("detail") or "")
+        if rule is not None:
+            return record(conv, body, rule, now=now, turn=turn, origin=origin)
     for old in pending(conv, now):
         _change(old, "superseded", now, expect="pending")
     question = dict(body, id=new_id(), conv=conv, state="pending", created=now, updated=now, turn=turn,
@@ -256,6 +367,33 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     _put(question, now)
     _announce(question)
     return question
+
+
+def record(conv, body, rule, now=None, turn=None, origin="", action=None):
+    """Store an approval a standing rule answered, so the record shows it: answered, by the yes option,
+    with source always and the rule's because line. body is clean()'s question. The question."""
+    now = time.time() if now is None else now
+    if not isinstance(body, dict) or "options" not in body or "question" not in body:
+        raise ValueError("record takes a cleaned question")
+    approval = body.get("approval") or {}
+    yes = approval.get("approve") if isinstance(approval.get("approve"), int) else 0
+    rule = standing.use(rule, now) or rule
+    answer = {"choices": [yes], "labels": [body["options"][yes]["label"]], "text": "", "source": ALWAYS_SOURCE,
+              "at": now, "rule": rule["id"], "because": standing.because(rule)}
+    question = dict(body, id=new_id(), conv=str(conv or "main"), state="answered", created=now, updated=now, turn=turn,
+                    expires=now, claimed=True, message=None, section=None, threads=[], answer=answer)
+    if action:
+        question["action"] = action
+    if origin:
+        question["origin"] = str(origin)[:160]
+    _put(question, now)
+    _announce(question)
+    return question
+
+
+def answered_by_rule(question):
+    """Whether a standing rule answered this question, with no ask."""
+    return (question.get("answer") or {}).get("source") == ALWAYS_SOURCE
 
 
 def note(question_id, **fields):
@@ -391,8 +529,11 @@ def sweep(now=None):
     return gone
 
 
-def choose(question, choices=None, text="", source="", now=None):
-    """Record an answer on a pending question. Raises Problem with an HTTP status when it cannot count."""
+def choose(question, choices=None, text="", source="", now=None, always=False):
+    """Record an answer on a pending question. Raises Problem with an HTTP status when it cannot count.
+
+    always answers an approval that allows it with its yes option and keeps a standing rule for its
+    kind and target, so the same approval is never asked again."""
     now = time.time() if now is None else now
     if question is None:
         raise Problem(404, "no such question")
@@ -401,6 +542,17 @@ def choose(question, choices=None, text="", source="", now=None):
     if question["state"] != "pending":
         raise Problem(410 if question["state"] == "expired" else 409, f"that question is {question['state']}")
     options = question.get("options") or []
+    approval = question.get("approval") or {}
+    if always:
+        if not approval.get("always"):
+            raise Problem(400, "this question cannot be answered always")
+        try:
+            given = [int(c) for c in choices or []]
+        except (TypeError, ValueError):
+            raise Problem(400, "choices are option numbers from 0")
+        if given and given != [approval["approve"]]:
+            raise Problem(400, "always goes with the option that says yes")
+        choices = [approval["approve"]]
     picked = []
     for value in choices or []:
         try:
@@ -420,19 +572,33 @@ def choose(question, choices=None, text="", source="", now=None):
         raise Problem(400, "pick an option or write an answer")
     answer = {"choices": picked, "labels": [options[i]["label"] for i in picked], "text": text,
               "source": str(source or ""), "at": now}
+    if always:
+        answer["always"] = True
     fresh = get(question["id"], now) or question
     answered = _change(dict(fresh, picked=[]), "answered", now, expect="pending", answer=answer)
     if answered is None:
         current = get(question["id"], now) or question
         raise Problem(410 if current["state"] == "expired" else 409, f"that question is {current['state']}")
+    if always:
+        try:
+            standing.add(approval["kind"], approval["target"], approval.get("detail") or "", approval.get("name") or "",
+                         source=f"question {answered['id']}", now=now)
+        except ValueError:
+            logger.exception("could not keep the standing approval for %s", answered["id"])
     return answered
 
 
 def reopen(question, now=None):
-    """Put an answer back to pending when the turn that carried it failed, unless its time ran out."""
+    """Put an answer back to pending when the turn that carried it failed, unless its time ran out. An
+    Always that came with it is taken back too."""
     current = get(question["id"], now)
     if current is None or current["state"] != "answered":
         return current
+    approval = current.get("approval") or {}
+    if (current.get("answer") or {}).get("always") and approval.get("kind"):
+        rule = standing.match(approval["kind"], approval["target"], approval.get("detail") or "")
+        if rule is not None and rule.get("source") == f"question {current['id']}":
+            standing.revoke(rule["id"], now)
     current.pop("answer", None)
     state = "expired" if is_stale(current, now) else "pending"
     return _change(current, state, now, expect="answered") or get(question["id"], now)
@@ -443,6 +609,10 @@ def answer_line(question):
     answer = question.get("answer") or {}
     labels = "; ".join(answer.get("labels") or [])
     text = answer.get("text") or ""
+    if answer.get("always"):
+        scope = scope_label(question.get("approval")) or "this"
+        return (f"[answer to question {question['id']}: {labels}, always] He said yes for good: from now on the hub "
+                f"approves this itself without asking him ({scope}).")
     if labels and text:
         return f"[answer to question {question['id']}: {labels}] He added: {text}"
     if labels:
@@ -454,10 +624,23 @@ def shown_text(question):
     """What the chat shows as his message for a tapped answer."""
     answer = question.get("answer") or {}
     labels = ", ".join(answer.get("labels") or [])
+    if answer.get("always"):
+        labels = WORDS["always_said"].format(labels=labels) if labels else WORDS["always"]
     text = answer.get("text") or ""
     if labels and text:
         return f"{labels}. {text}"
     return labels or text
+
+
+WORDS = {
+    "always": "Always",
+    "always_for": "Always {scope}",
+    "always_said": "{labels}, always",
+    "say_always": "Or say always, and I won't ask again.",
+}
+ALWAYS_WORDS = {"always", "altid"}
+ALWAYS_WITH = set("""approve approved approves allow allowed do that this from now on for good ja go ahead""".split())
+NOT_WORDS = {"not", "never", "no", "don't", "dont", "ikke", "aldrig", "nej", "ask", "asking", "but", "except", "only", "once"}
 
 
 NUMBER_WORDS = {
@@ -509,12 +692,34 @@ def parse_reply(question, text):
     return None
 
 
+def says_always(question, text):
+    """Whether a short typed or spoken reply answers this approval Always: "always", "yes, always",
+    "always approve", "merge it, always". Never with a no or a limit in it, never past a few words."""
+    approval = (question or {}).get("approval") or {}
+    if not approval.get("always"):
+        return False
+    words = _words(text)
+    if not words or len(words) > REPLY_WORDS or not ALWAYS_WORDS.intersection(words) or NOT_WORDS.intersection(words):
+        return False
+    options = question.get("options") or []
+    yes = approval.get("approve")
+    label = set(_words(options[yes]["label"])) if isinstance(yes, int) and 0 <= yes < len(options) else set()
+    return all(w in FILLER or w in ALWAYS_WORDS or w in ALWAYS_WITH or w in label for w in words)
+
+
+def parse_answer(question, text):
+    """(option indices, always) a short reply names, or (None, False) when it is not an answer."""
+    if says_always(question, text):
+        return [question["approval"]["approve"]], True
+    return parse_reply(question, text), False
+
+
 def match_reply(conv, text, now=None):
     """The newest pending question in conv and the options this reply names, or (None, None)."""
     found = pending(conv, now)
     if not found:
         return None, None
-    choices = parse_reply(found[0], text)
+    choices, _ = parse_answer(found[0], text)
     if choices is None:
         return None, None
     return found[0], choices
@@ -529,6 +734,8 @@ def spoken_text(question):
     recommended = question.get("recommended")
     if isinstance(recommended, int) and 0 <= recommended < len(options):
         parts.append(f"I would pick {SPOKEN_NUMBERS[recommended].lower()}.")
+    if (question.get("approval") or {}).get("always"):
+        parts.append(WORDS["say_always"])
     return " ".join(p.strip() for p in parts if p.strip())
 
 
@@ -545,6 +752,11 @@ def numbered_text(question):
 
 
 def tool_text(question):
+    if answered_by_rule(question):
+        scope = (question.get("approval") or {}).get("scope") or scope_label(question.get("approval")) or "this"
+        return (f"Not asked: he already said always to this ({scope}), so the hub approved it: "
+                f"{(question.get('answer') or {}).get('because') or ''} Go ahead with it now, without asking him, "
+                "and say in a few words that his standing yes covered it.")
     return (f"Asked as question {question['id']}. The hub shows it to him with its options: a card in the apps, "
             "a keyboard on Telegram, read aloud with numbers on a spoken turn. End your turn now with at most one "
             "short line; do not repeat the question or the options. His answer comes as a new turn starting "
@@ -596,6 +808,29 @@ ASK_TOOL = {
             "multi_select": {"type": "boolean", "description": "true when he may pick more than one"},
             "allow_text": {"type": "boolean", "description": "false when only the options make sense; by default he may also answer in his own words"},
             "harmless": {"type": "boolean", "description": "true only when every option is safe to take from a locked banditbox, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
+            "approval": {
+                "type": "object",
+                "description": (
+                    "When the question asks his yes to an action: what will be done, shown above the options. With kind "
+                    "and target he may also answer Always, and from then on the hub approves that kind of action on that "
+                    "one target itself: ask_user then answers at once that it is approved, and you go ahead."
+                ),
+                "properties": {
+                    "kind": {"type": "string", "enum": list(standing.ASKED),
+                             "description": "merge_pr: merging pull requests in one repo. send_mail: sending mail to one address. Leave it out for anything else"},
+                    "target": {"type": "string", "description": "the one thing it acts on: the repo as owner/name, or the mail address"},
+                    "name": {"type": "string", "description": "how he knows the target, like the person's name"},
+                    "approve": {"type": "integer", "description": "the number of the option that says yes, from 1; the first when left out"},
+                    "fields": {
+                        "type": "array",
+                        "maxItems": FIELDS_MAX,
+                        "description": "what will be done, label and value: To, Subject for a mail; Repo, Pull request, Title for a merge",
+                        "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
+                                  "required": ["label", "value"]},
+                    },
+                    "body": {"type": "string", "description": "the text that will be sent, like the mail itself; he sees its first lines"},
+                },
+            },
         },
         "required": ["question", "header", "options", "recommended"],
     },

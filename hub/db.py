@@ -140,6 +140,19 @@ CREATE TABLE IF NOT EXISTS groceries (
     source TEXT
 );
 CREATE INDEX IF NOT EXISTS groceries_state ON groceries (state, key);
+CREATE TABLE IF NOT EXISTS approval_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    uses INTEGER NOT NULL DEFAULT 0,
+    last_used REAL,
+    revoked REAL
+);
+CREATE INDEX IF NOT EXISTS approval_rules_scope ON approval_rules (kind, target, detail);
 """
 
 

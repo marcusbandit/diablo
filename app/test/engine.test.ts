@@ -322,6 +322,26 @@ describe("the event stream", () => {
     expect(needsYou(e.state)).toBe(0);
     expect(texts(e)).toEqual(["sent:Noted."]);
   });
+
+  test("Always answers with the hub's yes and keeps a standing approval that can be revoked", async () => {
+    const hub = fakeHub();
+    hub.questions = [
+      question("q00000003", {
+        options: [{ label: "Send it" }, { label: "Don't send" }],
+        approval: { fields: [], body: "", cut: false, approve: 0, always: true, kind: "send_mail", target: "alex@example.com", scope: "Send mail to Alex Example" },
+      }),
+    ];
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    expect(await e.answer(e.state.questions[0], { choices: [0], always: true })).toBeNull();
+    expect(hub.questions[0].answer?.always).toBe(true);
+    const rules = await e.rules();
+    expect(rules?.map((r) => r.label)).toEqual(["Send mail to Alex Example"]);
+    expect(await e.revokeRule(rules![0].id)).toBeNull();
+    expect(await e.rules()).toEqual([]);
+    expect(await e.revokeRule(99)).toBe("no such rule");
+  });
 });
 
 describe("reading the wire", () => {

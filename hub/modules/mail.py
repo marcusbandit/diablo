@@ -121,7 +121,7 @@ def buttons(row, module=ID):
         return [dict(target, label="Let it continue", action="continue", primary=True), dict(target, label="Stop it", action="deny")]
     out = [dict(target, label="Allow", action="approve", primary=True), dict(target, label="Deny", action="deny")]
     rule = mailbox.rule_for(row["sender"], row["task_kind"])
-    if rule and rule["offered"] and not rule["always"]:
+    if rule and rule["offered"] and not mailbox.approved_always(row["sender"], row["task_kind"]):
         out.append(dict(target, label="Always allow this", action="always"))
     return out
 

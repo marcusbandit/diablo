@@ -1,5 +1,5 @@
 import { MAIN } from "./engine/engine";
-import type { Question, Task } from "./engine/wire";
+import type { Approval, Question, Task } from "./engine/wire";
 import { S } from "./strings";
 
 /** One option of an ask, with whether it is the one he would pick. */
@@ -26,6 +26,10 @@ export type Ask = {
   section: string;
   /** Unix seconds, for ordering. */
   created: number;
+  /** On an approval, what the yes does, as the hub shows it. */
+  approval?: Approval;
+  /** The option Always answers with, or null when the hub offers no Always on it. */
+  always: number | null;
   q?: Question;
   task?: Task;
 };
@@ -49,8 +53,18 @@ export function fromQuestion(q: Question): Ask {
     words: !!q.allow_text,
     section: q.section ?? MAIN,
     created: q.created ?? 0,
+    approval: q.approval ?? undefined,
+    always: alwaysOption(q),
     q,
   };
+}
+
+/** The option an Always answers with: the hub's yes, when it offers Always and that option exists. */
+function alwaysOption(q: Question): number | null {
+  const a = q.approval;
+  if (!a?.always || q.multi) return null;
+  const yes = typeof a.approve === "number" ? a.approve : 0;
+  return yes >= 0 && yes < (q.options?.length ?? 0) ? yes : null;
 }
 
 /** The ask a waiting card carries, or null when it carries none. */
@@ -70,6 +84,7 @@ export function fromTask(t: Task): Ask | null {
     words: true,
     section: MAIN,
     created: t.updated_at ?? t.started_at ?? 0,
+    always: null,
     task: t,
   };
 }
@@ -113,10 +128,12 @@ export function taskLine(ask: Ask, picked: number[], words: string): string {
 /** How a settled question ended, in a few words. */
 export function settledLine(q: Question): string {
   if (q.state === "answered") {
+    if (q.answer?.source === "always" && q.answer.because) return q.answer.because;
     const labels = q.answer?.labels?.length
       ? q.answer.labels.join(", ")
       : (q.answer?.choices ?? []).map((i) => q.options?.[i]?.label).filter(Boolean).join(", ");
-    const said = [labels, q.answer?.text?.trim()].filter(Boolean).join(". ");
+    const picked = q.answer?.always ? S.ask.withAlways(labels) : labels;
+    const said = [picked, q.answer?.text?.trim()].filter(Boolean).join(". ");
     return said ? S.ask.picked(said) : S.ask.answered;
   }
   if (q.state === "expired") return S.ask.expired;
