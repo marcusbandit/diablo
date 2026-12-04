@@ -2,7 +2,7 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { Block, BusyTurn, FactSource, MemoryFact, Message, Question, Section, Stage, Task } from "../src/engine/wire";
+import type { ApprovalRule, Block, BusyTurn, FactSource, MemoryFact, Message, Question, Section, Stage, Task } from "../src/engine/wire";
 
 import library from "./exercises.json";
 
@@ -46,6 +46,8 @@ export class FakeHub {
   sections: Section[] = [section("diablo", "Diablo", 0), section("workout", "Workout", 1)];
   messages: (Message & { section: string })[] = [];
   questions: Question[] = [];
+  /** Standing approvals, newest first, revoked ones too. */
+  rules: ApprovalRule[] = [];
   tasks: Task[] = [];
   busy: BusyTurn[] = [];
   /** The client id of every chat call, the refused ones too, in order. */
@@ -190,12 +192,23 @@ export class FakeHub {
       const q = this.questions.find((x) => x.id === answer[1]);
       if (!q) return this.json({ detail: "no such question" }, 404);
       if (q.state !== "pending") return this.json({ detail: "already answered" }, 409);
-      const given = (await req.json().catch(() => ({}))) as { choices?: number[]; text?: string };
+      const given = (await req.json().catch(() => ({}))) as { choices?: number[]; text?: string; always?: boolean };
+      if (given.always && !q.approval?.always) return this.json({ detail: "this question cannot be answered always" }, 400);
+      const choices = given.always ? [q.approval?.approve ?? 0] : (given.choices ?? []);
       q.state = "answered";
-      q.answer = { choices: given.choices ?? [], labels: (given.choices ?? []).map((i) => q.options[i]?.label ?? ""), text: given.text ?? "", at: Date.now() / 1000 };
+      q.answer = { choices, labels: choices.map((i) => q.options[i]?.label ?? ""), text: given.text ?? "", at: Date.now() / 1000, ...(given.always ? { always: true } : {}) };
+      if (given.always && q.approval) this.rules.unshift(rule(this.rules.length + 1, q.approval.kind, q.approval.target, q.approval.scope, Date.now() / 1000));
       this.push({ kind: "question", question: q, section: q.section });
       const reply = this.say("Noted.", q.section ?? "diablo");
       return this.json({ reply: reply.text, id: reply.id, user_id: 0, section: q.section, objects: [] });
+    }
+    if (path === "/v1/approvals/rules") return this.json({ rules: this.rules.filter((r) => r.revoked == null) });
+    const revoke = path.match(/^\/v1\/approvals\/rules\/(\d+)$/);
+    if (revoke && req.method === "DELETE") {
+      const r = this.rules.find((x) => x.id === Number(revoke[1]));
+      if (!r) return this.json({ detail: "no such rule" }, 404);
+      r.revoked ??= Date.now() / 1000;
+      return this.json({ rule: r });
     }
     if (path === "/v1/tasks") return this.json({ tasks: this.tasks });
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
@@ -375,6 +388,10 @@ export function question(id: string, extra: Partial<Question> = {}): Question {
   };
 }
 
+export function rule(id: number, kind: string, target: string, label: string, created: number, uses = 0): ApprovalRule {
+  return { id, kind, target, detail: "", name: "", label, created, since: "28 Nov 2026", source: "question q0", uses, last_used: null, revoked: null };
+}
+
 export function task(id: string, state: Task["state"]): Task {
   return {
     id,
@@ -425,6 +442,20 @@ export function seed(hub: FakeHub, now = Date.now() / 1000) {
     recommended: 0,
     message: reply.id,
     created: now - 120,
+    approval: {
+      fields: [
+        { label: "Repo", value: "example/widgets" },
+        { label: "Pull request", value: "#42 Fix the example build" },
+      ],
+      body: "",
+      cut: false,
+      approve: 0,
+      always: true,
+      kind: "merge_pr",
+      target: "example/widgets",
+      scope: "Merge pull requests in example/widgets",
+      always_label: "Always merge pull requests in example/widgets",
+    },
   });
   reply.meta = { ...reply.meta, objects: [merge] };
   const rooms = question("q00000002", {
@@ -447,9 +478,35 @@ export function seed(hub: FakeHub, now = Date.now() / 1000) {
     recommended: null,
     conv: "mail-approval-3",
     created: now - 1800,
+    approval: {
+      fields: [
+        { label: "To", value: "Alex Example <alex@example.com>" },
+        { label: "Subject", value: "Re: Friday" },
+      ],
+      body: "Hi Alex,\n\nFriday at ten works. I will bring the drawings and the sample board.\n\nDiablo",
+      cut: false,
+      approve: 0,
+      always: true,
+      kind: "mail.reply",
+      target: "alex@example.com",
+      scope: "Reply to Alex Example past the limit",
+      always_label: "Always reply to Alex Example past the limit",
+    },
   });
   const lamp = question("q00000004", { state: "answered", answer: { choices: [0], labels: ["Yes"], at: now - 7200 }, created: now - 7300 });
-  hub.questions = [merge, rooms, mail, lamp];
+  const ruled = question("q00000005", {
+    header: "Merge",
+    question: "Merge #41 into main?",
+    options: [{ label: "Merge" }, { label: "Later" }],
+    state: "answered",
+    answer: { choices: [0], labels: ["Merge"], source: "always", rule: 1, because: "Approved because you said always on 28 Nov 2026.", at: now - 5400 },
+    created: now - 5400,
+  });
+  hub.questions = [merge, rooms, mail, lamp, ruled];
+  hub.rules = [
+    rule(2, "send_mail", "sam@example.com", "Send mail to Sam Example", now - 3600),
+    rule(1, "merge_pr", "example/gadgets", "Merge pull requests in example/gadgets", now - 86400, 3),
+  ];
   hub.tasks = [
     { ...task("t-mail", "working"), title: "Sorting mail", step: "Reading the inbox", started_at: now - 240, updated_at: now - 30 },
     {

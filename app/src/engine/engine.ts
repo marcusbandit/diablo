@@ -3,7 +3,7 @@ import { Hub, HubError, type Fetch } from "./hub";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device } from "./store";
-import type { Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Section, Task } from "./wire";
+import type { ApprovalRule, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Section, Task } from "./wire";
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -265,7 +265,7 @@ export class Engine {
    * Answers a question and waits for the turn it starts. Null when it went through, else why
    * not. The question leaves Needs you at once and comes back if the hub did not take it.
    */
-  async answer(question: Question, answer: { choices?: number[]; text?: string }): Promise<string | null> {
+  async answer(question: Question, answer: { choices?: number[]; text?: string; always?: boolean }): Promise<string | null> {
     const hub = this.hub;
     if (!hub) return "The hub has to be there to take an answer.";
     const section = question.section ?? MAIN;
@@ -306,6 +306,23 @@ export class Engine {
       return (await hub.questions(["answered", "expired", "cancelled", "superseded"])).filter((q) => !String(q.conv ?? "").startsWith("web-"));
     } catch {
       return null;
+    }
+  }
+
+  /** His standing approvals, newest first, or null while no hub answers. */
+  async rules(): Promise<ApprovalRule[] | null> {
+    return (await this.hub?.rules().catch(() => null)) ?? null;
+  }
+
+  /** Revokes a standing approval. Null when it went, else why not. */
+  async revokeRule(id: number): Promise<string | null> {
+    const hub = this.hub;
+    if (!hub) return "The hub has to be there for that.";
+    try {
+      await hub.revokeRule(id);
+      return null;
+    } catch (error) {
+      return error instanceof HubError ? error.message : "That did nothing.";
     }
   }
 

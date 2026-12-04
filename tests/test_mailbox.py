@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import datetime as dt
 import time
 
-from hub import brains, db, lockguard, mailack, mailbox, settings
+from hub import brains, db, lockguard, mailack, mailbox, questions, settings, standing
 from hub.modules import jorbis, mail
 
 JORBIS = "jorbis@example.com"
@@ -94,6 +94,7 @@ class MailCase(unittest.TestCase):
         self.inbox = Inbox()
         self.calls = []
         self.pings = []
+        self.approvals = []
         self.verdicts = {}
         self.second = {}
         self.replies = {}
@@ -123,8 +124,9 @@ class MailCase(unittest.TestCase):
             return {"reply": self.replies.get(subject, ""), "why": ""}
         return {"ok": self.check[0], "why": self.check[1]}
 
-    async def fake_notify(self, text, choice=None):
+    async def fake_notify(self, text, choice=None, approval=None):
         self.pings.append((text, choice))
+        self.approvals.append(approval)
         return True
 
     def go(self, coro):
@@ -835,6 +837,105 @@ class TestApprovals(MailCase):
     def test_the_brain_has_no_tool_that_decides(self):
         self.assertEqual([tool["name"] for tool in mail.TOOLS], ["mail_recent", "mail_agent", "mail_acknowledge", "mail_approvals"])
         self.assertEqual(mail.WRITES, ())
+
+
+
+class TestStanding(MailCase):
+    def busy(self, uids):
+        for uid in uids:
+            subject = f"[Agent] q{uid}"
+            self.inbox.add("gmail", uid, JORBIS, subject)
+            self.verdicts[subject] = {"kind": "question"}
+            self.replies[subject] = f"Answer {uid}.\n\nDiablo"
+        self.poll()
+
+    def test_a_reply_held_by_the_limit_shows_what_it_sends_and_offers_always(self):
+        self.baseline()
+        self.busy((2, 3, 4, 5))
+        held = mailbox.pending()[0]
+        approval = self.approvals[-1]
+        self.assertEqual((approval["kind"], approval["target"], approval["detail"]), ("mail.reply", JORBIS, "limit"))
+        self.assertEqual(approval["fields"][1], {"label": "Subject", "value": "Re: [Agent] q5"})
+        self.assertIn("Answer 5.", approval["body"])
+        self.assertEqual(mailbox.buttons(self.pings[-1][1], always=True)[0][-1], ("Always", f"mail:approve-always:{held['id']}"))
+        self.assertEqual(self.go(mailbox.decide(held["id"], "approve-always")), "Sent.")
+        self.assertEqual(len(self.inbox.sent), 4)
+        self.assertIsNotNone(standing.match("mail.reply", JORBIS, "limit"))
+        before = len(self.pings)
+        self.busy((6,))
+        self.assertEqual(len(self.inbox.sent), 5)
+        self.assertEqual(len(self.pings), before)
+        kept = questions.listed(("answered",))[0]
+        self.assertTrue(questions.answered_by_rule(kept))
+        self.assertEqual(kept["header"], "Mail")
+
+    def test_a_reply_the_self_check_held_shows_its_fields_but_never_always(self):
+        self.baseline()
+        self.inbox.add("gmail", 2, JORBIS, "[Agent] where is he")
+        self.verdicts["[Agent] where is he"] = {"kind": "question"}
+        self.replies["[Agent] where is he"] = "He is at home tonight."
+        self.check = (False, "shares his schedule")
+        self.poll()
+        held = mailbox.pending()[0]
+        self.assertNotIn("kind", self.approvals[-1])
+        self.assertEqual(self.approvals[-1]["body"], "He is at home tonight.")
+        self.assertIn("cannot be approved always", self.go(mailbox.decide(held["id"], "approve-always")))
+
+    def test_always_on_a_request_approves_the_next_one_with_a_record(self):
+        self.baseline()
+        turn = mock.Mock(text="Done.\n\nDiablo", error="")
+        with mock.patch.object(brains, "ask", new=mock.AsyncMock(return_value=turn)), \
+                mock.patch.object(mailbox, "answers_lately", return_value=0):
+            row = TestApprovals.request(self, 2)
+            approval = self.approvals[-1]
+            self.assertEqual((approval["kind"], approval["detail"]), ("mail.task", "share-file"))
+            self.assertEqual(approval["fields"][1], {"label": "Task", "value": "Send the design kit again"})
+            said = self.go(mailbox.decide(row["id"], "approve-always"))
+            self.settle()
+            self.assertIn("Approved", said)
+            before = len(self.pings)
+            TestApprovals.request(self, 3, "[Agent] kit 3")
+            self.settle()
+        self.assertEqual(len(self.pings), before)
+        last = mailbox.query("SELECT * FROM approvals ORDER BY id DESC LIMIT 1")[0]
+        self.assertEqual((last["status"], last["decided_by"]), ("done", "always"))
+        kept = questions.listed(("answered",))[0]
+        self.assertEqual(kept["conv"], mailbox.card_conv(last["id"]))
+        self.assertTrue(kept["answer"]["because"].startswith("Approved because you said always"))
+        self.assertEqual(standing.listing()[0]["uses"], 1)
+
+    def test_an_older_always_rule_no_standing_rule_can_hold_keeps_working(self):
+        self.baseline()
+        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always) VALUES (?, 'all', 3, 1)", (JORBIS,))
+        self.go(mailbox.recover())
+        self.assertEqual(standing.listing(), [])
+        self.inbox.add("gmail", 2, JORBIS, "[Agent] everything")
+        self.verdicts["[Agent] everything"] = {"category": "albert", "important": True, "kind": "request",
+                                               "task": "Do it all", "task_kind": "all"}
+        before = len(self.pings)
+        with mock.patch.object(brains, "ask", new=mock.AsyncMock(return_value=mock.Mock(text="Done.\n\nDiablo", error=""))):
+            self.poll()
+            self.settle()
+        last = mailbox.query("SELECT * FROM approvals ORDER BY id DESC LIMIT 1")[0]
+        self.assertEqual(last["decided_by"], "always")
+        self.assertEqual(len(self.pings), before)
+
+    def test_a_revoked_rule_lets_the_always_offer_come_back(self):
+        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always, offered) VALUES (?, 'share-file', 3, 1, 3)", (JORBIS,))
+        self.go(mailbox.recover())
+        self.assertTrue(mailbox.approved_always(JORBIS, "share-file"))
+        standing.revoke(standing.listing()[0]["id"])
+        self.assertFalse(mailbox.approved_always(JORBIS, "share-file"))
+
+    def test_older_always_rules_are_taken_over_once_and_stay_revoked(self):
+        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always) VALUES (?, 'share-file', 3, 1)", (JORBIS,))
+        self.go(mailbox.recover())
+        rules = standing.listing()
+        self.assertEqual([(r["kind"], r["target"], r["detail"]) for r in rules], [("mail.task", JORBIS, "share-file")])
+        standing.revoke(rules[0]["id"])
+        self.go(mailbox.recover())
+        self.assertEqual(standing.listing(), [])
+        self.assertIsNone(mailbox.always_rule(JORBIS, "share-file"))
 
 
 class TestPanel(MailCase):

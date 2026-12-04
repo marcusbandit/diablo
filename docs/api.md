@@ -245,7 +245,8 @@ and edits the message to show the pick, and a reply to that message answers in h
 
 Some questions carry an action instead of a turn: a mail approval is a question of header `Mail`
 with the buttons the request offers (Approve and Deny, Send it and Don't send, Always and Keep
-asking, Let it continue and Stop it), in a conversation of its own (`mail-approval-<id>`) so it
+asking, Let it continue and Stop it) and an `approval` block (From, Task, Subject and the mail's
+first lines for a request; To, Subject and the reply for a held reply), in a conversation of its own (`mail-approval-<id>`) so it
 never replaces one Diablo asked, open for seven days, and options only. Answering it through
 `POST /v1/questions/{id}/answer` queues the decision the way a Mail panel tap does
 (`mailbox.queue_decision`), stores his tap and the outcome line (`meta.kind` `mail`) in the main
@@ -254,6 +255,62 @@ with no brain turn. The mail loop carries it out within seconds; a decision that
 the app. A request that cannot take the decision any more leaves the card answered with the reason. A
 retried tap with the same `client_id` gets the stored reply. A decision made anywhere else, the Mail
 panel included, cancels the card.
+
+### Approvals and Always
+
+A question that asks his yes to an action carries an `approval` block, so a client shows what will
+be done before he answers:
+
+    "approval": {"fields": [{"label": "To", "value": "Alex Example"}, {"label": "Subject", "value": "Friday"}],
+                 "body": "Hi Alex,\n\nFriday works for me.", "cut": false, "approve": 0,
+                 "always": true, "kind": "send_mail", "target": "alex@example.com", "scope": "Send mail to Alex Example",
+                 "always_label": "Always send mail to Alex Example"}
+
+`fields` are up to six label and value pairs; `body` holds the first lines of what will be sent
+(at most 12 lines and 600 characters, blank runs closed up), and `cut` says there was more, in
+which case it ends in `...`. `approve` is the option that says yes. `always` says he may answer
+Always: the yes, plus a standing rule for `kind` on `target`, described by `scope`; `always_label`
+is the Always answer named with what it covers. Draw these and the fields as the hub sends them;
+the client never builds them itself. An approval is never `harmless`.
+
+The kinds a rule may have, and nothing broader (hub/standing.py):
+
+| kind | target | detail | asked by |
+|---|---|---|---|
+| `merge_pr` | one repo, `owner/name` | | Diablo, through `ask_user`'s `approval` |
+| `send_mail` | one mail address | | Diablo, through `ask_user`'s `approval` |
+| `mail.task` | one agent's address | the kind of task, like `share-file` | the hub's mail handler |
+| `mail.reply` | one address | `limit`: replies past the reply limit | the hub's mail handler |
+
+A target that is no single repo or address (`*`, `anyone`, two addresses) makes no rule, and the
+question then has no Always. A reply the mail self check held never offers Always, since the check
+looks at what each reply says.
+
+- `POST /v1/questions/{id}/answer {"always": true}` answers with the `approve` option (choices may
+  be left out, or must name only that option) and keeps the rule. 400 when the question has no
+  Always. On an action question it runs the yes the way a tap on it does. Diablo's turn gets
+  `[answer to question <id>: <label>, always] ...`, and his message reads `<label>, always`.
+- A short typed or spoken reply answers Always the same way when the question offers it: "always",
+  "yes, always", "always approve", "merge it, always", "ja altid". A no, "ask" or a limit in it
+  ("not always", "always ask me") never counts. The spoken question ends with an invitation to say
+  always, and Telegram's keyboard gets an Always button (`q:<id>:always`, or
+  `mail:approve-always:<id>` on a mail card).
+- An approval with no action that a rule covers is not asked. `POST /v1/questions` answers at once
+  with the question `answered`, `answer.source` `always`, `answer.rule` (the rule id) and
+  `answer.because` ("Approved because you said always on 29 Nov 2026."), and the tool tells Diablo
+  to go ahead. The mail handler does the same for a request or a held reply a rule covers, and keeps
+  the same answered question (`header` `Mail`) as the record. Every such approval counts as a use of
+  the rule. These records show among the settled questions, `GET /v1/questions?state=answered`.
+- A turn that fails after an Always takes the rule back with the answer.
+
+`GET /v1/approvals/rules` lists the active rules, newest first; `?revoked=true` lists the revoked
+ones too. Each rule is `{id, kind, target, detail, name, label, created, since, source, uses, last_used,
+revoked}`, where `label` is the line to show for it, `since` the day it was made as words (`29 Nov
+2026`), and `source` names the question or mail request that made it.
+`DELETE /v1/approvals/rules/{id}` revokes one (404 when there is no such rule) and answers
+`{"rule"}`; the next approval it covered asks him again. Revoked rules stay in the table, so
+the record of what each one approved survives. The events stream sends `{"kind": "approval_rules"}`
+after a revoke.
 
 ## Files
 
@@ -615,7 +672,7 @@ it does not know, so adding a kind never breaks an older client.
 | `readout`, `code`, `table`, `places`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang` |
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |
 | `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address |
-| `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |
+| `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, approval?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |
 | `html` | `title, html, height?` | a whole web page the brain wrote, drawn live and sandboxed. `html` is a full document or a fragment, at most 512 KB of UTF-8; the hub refuses a bigger one with a tool error and never stores it. `height` is a hint in pixels for the inline view, 1 to 4000. Clients that cannot sandbox it show the title with Open in browser and Save. The desktop's sandbox is described in desktop/README.md, HTML pages |
 
 `icon` values are names, not images: `flame`, `dumbbell`, `run`, `lightbulb`, `lamp`, `home`, `alarm`,

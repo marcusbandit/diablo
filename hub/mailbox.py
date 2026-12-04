@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from . import events, localenv, mailack, parcels, settings
+from . import events, localenv, mailack, parcels, settings, standing
 
 log = logging.getLogger(__name__)
 
@@ -243,7 +243,9 @@ CREATE TABLE IF NOT EXISTS nudges (
 );
 """
 
-DECISIONS = ("approve", "deny", "continue", "always", "keep-asking")
+DECISIONS = ("approve", "deny", "continue", "always", "keep-asking", "approve-always")
+LIMIT_WHY = "Diablo already answered three times in half an hour"
+FIELDS = {"from": "From", "to": "To", "task": "Task", "subject": "Subject"}
 OPEN = ("pending", "held")
 PAGE_SIZE = 50
 MAX_PAGES = 6
@@ -641,26 +643,33 @@ def choice(approval_id, *options):
     return Choice(int(approval_id), tuple(options))
 
 
-def buttons(choice):
-    """The Telegram keyboard for a choice: one row, callback data mail:<decision>:<id>."""
-    return [[(label, f"mail:{decision}:{choice.approval_id}") for label, decision in choice.options]]
+def buttons(choice, always=False):
+    """The Telegram keyboard for a choice: one row, callback data mail:<decision>:<id>. always adds the
+    approval's Always, approve-always, which approves it and keeps a standing rule."""
+    row = [(label, f"mail:{decision}:{choice.approval_id}") for label, decision in choice.options]
+    if always:
+        from . import questions
+
+        row.append((questions.WORDS["always"], f"mail:approve-always:{choice.approval_id}"))
+    return [row]
 
 
 def card_conv(approval_id):
     return f"mail-approval-{int(approval_id)}"
 
 
-def card(text, choice):
-    """The question block the app draws for a choice; its answer goes to queue_decision."""
+def card(text, choice, approval=None):
+    """The question block the app draws for a choice; its answer goes to queue_decision. approval is
+    what the yes does (questions.clean_approval's raw form), with Always when it names a standing kind."""
     from . import deliver
 
     head = deliver.plain(text, markdown=False).split("\n")[0]
     return deliver.choice(card_conv(choice.approval_id), "Mail", head, [label for label, _ in choice.options],
                           {"kind": "mail", "id": choice.approval_id,
-                           "decisions": [decision for _, decision in choice.options]})
+                           "decisions": [decision for _, decision in choice.options]}, approval=approval)
 
 
-async def notify(text, choice=None):
+async def notify(text, choice=None, approval=None):
     """A mail line for Marcus, in the app (hub/deliver.py). A choice becomes a question card there whose
     answer takes the Mail panel's path to decide(), and the same buttons on Telegram when it gets the line."""
     from . import deliver
@@ -668,15 +677,87 @@ async def notify(text, choice=None):
     objects = None
     if choice is not None:
         try:
-            objects = [card(text, choice)]
+            objects = [card(text, choice, approval)]
         except Exception:
             log.exception("mail card question failed")
+    offers = approval and standing.scope(approval.get("kind"), approval.get("target"), approval.get("detail") or "")
+    keyboard = buttons(choice, always=bool(offers)) if choice else None
     try:
-        return bool(await deliver.deliver(text, "mail", objects=objects, buttons=buttons(choice) if choice else None,
-                                          markup="html"))
+        return bool(await deliver.deliver(text, "mail", objects=objects, buttons=keyboard, markup="html"))
     except Exception:
         log.exception("mail ping failed")
         return False
+
+
+def reply_approval(row, headers, text, limit=False):
+    """What sending a held reply does, as an approval: to whom, the subject and its first lines. A reply
+    held by the reply limit may be answered Always for that address; one the self check held may not,
+    since the check looks at what each reply says."""
+    who = f"{row['sender_name']} <{row['sender']}>" if row["sender_name"] else row["sender"]
+    out = {"approve": 1, "body": text,
+           "fields": [{"label": FIELDS["to"], "value": who},
+                      {"label": FIELDS["subject"], "value": reply_subject((headers or {}).get("subject", ""))}]}
+    if limit:
+        out.update(kind="mail.reply", target=row["sender"], detail="limit", name=row["sender_name"] or row["sender"])
+    return out
+
+
+def task_approval(row, headers, body, task, kind):
+    """What allowing an agent's request does, as an approval: who asks, the task, the mail's first lines.
+    Always keeps a standing yes for that kind of task from that agent."""
+    fields = [{"label": FIELDS["from"], "value": agent_name(row["sender"])},
+              {"label": FIELDS["task"], "value": task}]
+    subject = untag((headers or {}).get("subject", ""))
+    if subject:
+        fields.append({"label": FIELDS["subject"], "value": subject})
+    return {"kind": "mail.task", "target": row["sender"], "detail": kind, "name": agent_name(row["sender"]),
+            "approve": 1, "fields": fields, "body": body}
+
+
+def always_rule(sender, kind):
+    """The standing yes that covers this kind of task from this agent, or None. A yes kept by the older
+    rules table, before standing approvals, is taken over the first time it is asked about, unless he
+    revoked that scope since."""
+    if standing.scope("mail.task", sender, kind) is None:
+        return None
+    rule = standing.match("mail.task", sender, kind)
+    if rule is None:
+        legacy = rule_for(sender, kind)
+        if legacy and legacy["always"]:
+            rule = standing.add("mail.task", sender, kind, agent_name(sender), source="mail rules", unless_known=True)
+    return rule
+
+
+def legacy_always(sender, kind):
+    """The older always flag, for a sender and kind no standing rule can hold, like a kind of task named
+    all: those keep working the old way."""
+    if standing.scope("mail.task", sender, kind) is not None:
+        return False
+    legacy = rule_for(sender, kind)
+    return bool(legacy and legacy["always"])
+
+
+def approved_always(sender, kind):
+    return always_rule(sender, kind) is not None or legacy_always(sender, kind)
+
+
+def adopt_always():
+    """Every yes the older rules table holds, as a standing approval, so the list in the app is whole."""
+    for row in query("SELECT sender, task_kind FROM rules WHERE always = 1"):
+        always_rule(row["sender"], row["task_kind"])
+
+
+def keep_record(conv, head, labels, rule, approval, action=None):
+    """An approval a standing rule gave, kept as an answered question so the record shows it."""
+    from . import questions
+
+    try:
+        body = questions.clean({"header": "Mail", "question": head, "options": [{"label": label} for label in labels],
+                                "allow_text": False, "approval": approval}, kinds=standing.KINDS)
+        return questions.record(conv, body, rule, action=action)
+    except Exception:
+        log.exception("mail: could not keep the record of an approval rule %s gave", rule.get("id"))
+        return None
 
 
 def close_cards(approval_id):
@@ -722,19 +803,24 @@ def hold(row, headers, text, why):
 
 
 async def outgoing(row, headers, text, context=None, automatic=True):
-    """Every mail Diablo sends goes through here. Automatic mail counts against mail.max_replies; mail with a
-    context passes the self check first. Anything that cannot go out on its own waits for Marcus."""
+    """Every mail Diablo sends goes through here. Automatic mail counts against mail.max_replies, unless he
+    said always to replies past it for this address; mail with a context passes the self check first.
+    Anything that cannot go out on its own waits for Marcus."""
+    lifted = None
     if automatic and answers_lately(row["sender"]) >= number("mail.max_replies", 3):
         if context is None:
             log.warning("mail: %s answered often lately, skipped a courtesy note", row["sender"])
             return False
-        approval_id = hold(row, headers, text, "Diablo already answered three times in half an hour")
-        await notify(
-            f"<b>{html.escape(row['sender_name'])}</b> keeps writing. Diablo answered three times in half an hour,"
-            f" so this answer waits for you:\n\n{html.escape(text[:700])}",
-            choice(approval_id, ("Send it", "approve"), ("Don't send", "deny")),
-        )
-        return False
+        lifted = standing.match("mail.reply", row["sender"], "limit")
+        if lifted is None:
+            approval_id = hold(row, headers, text, LIMIT_WHY)
+            await notify(
+                f"<b>{html.escape(row['sender_name'])}</b> keeps writing. Diablo answered three times in half an hour,"
+                f" so this answer waits for you:\n\n{html.escape(text[:700])}",
+                choice(approval_id, ("Send it", "approve"), ("Don't send", "deny")),
+                approval=reply_approval(row, headers, text, limit=True),
+            )
+            return False
     if context is not None:
         try:
             ok, why = await asyncio.to_thread(self_check, context, text)
@@ -746,12 +832,16 @@ async def outgoing(row, headers, text, context=None, automatic=True):
                 f"<b>Diablo held a reply</b> to {html.escape(row['sender_name'])}: {html.escape(why)}\n\n"
                 f"{html.escape(text[:700])}",
                 choice(approval_id, ("Send it", "approve"), ("Don't send", "deny")),
+                approval=reply_approval(row, headers, text),
             )
             return False
     await asyncio.to_thread(send, row["account"], build_reply(accounts()[row["account"]], row["sender"], headers, text))
     write("INSERT INTO sent (mail_id, sender, at, automatic, text) VALUES (?, ?, ?, ?, ?)",
           (row["id"], row["sender"], time.time(), int(automatic), text[:4000]))
     write("UPDATE mails SET replied = ? WHERE id = ?", (text[:2000], row["id"]))
+    if lifted is not None:
+        keep_record(f"mail-reply-{row['id']}", f"Send this reply to {row['sender_name'] or row['sender']}",
+                    ("Send it", "Don't send"), lifted, reply_approval(row, headers, text, limit=True))
     panel_changed()
     return True
 
@@ -1293,8 +1383,12 @@ async def open_request(row, headers, body, verdict, link):
         "INSERT INTO approvals (mail_id, sender, what, task, task_kind, payload, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
         (row["id"], sender, "task", task, kind, payload, time.time()),
     )
-    rule = rule_for(sender, kind)
-    if rule and rule["always"]:
+    approval = task_approval(row, headers, body, task, kind)
+    rule = always_rule(sender, kind)
+    if rule is not None:
+        keep_record(card_conv(approval_id), f"{row['sender_name']} asks: {task}", ("Approve", "Deny"), rule, approval,
+                    action={"kind": "mail", "id": approval_id, "decisions": ["approve", "deny"]})
+    if rule is not None or legacy_always(sender, kind):
         await decide(approval_id, "approve", by="always")
         return
     panel_changed()
@@ -1302,6 +1396,7 @@ async def open_request(row, headers, body, verdict, link):
         f"<b>{html.escape(row['sender_name'])} asks</b>: {html.escape(task)}\n"
         f"<a href=\"{html.escape(link)}\">Open the mail</a>",
         choice(approval_id, ("Approve", "approve"), ("Deny", "deny")),
+        approval=approval,
     )
     await outgoing(row, headers, f"Hi {row['sender_name']},\n\nI've passed your request on to Marcus for approval: "
                                  f"{task}\nYou'll hear from me once he has decided.\n\nDiablo")
@@ -1334,6 +1429,20 @@ def check_decision(row, decision):
         raise LookupError(f"\"{row['task']}\" was already {row['status']}.")
     if decision in ("always", "keep-asking") and row["what"] != "task":
         raise LookupError(f"\"{row['task']}\" is not a task.")
+    if decision == "approve-always" and row["status"] != "pending":
+        raise LookupError(f"\"{row['task']}\" is {row['status']}, not waiting for approval.")
+    if decision == "approve-always" and standing_scope(row) is None:
+        raise LookupError(f"\"{row['task']}\" cannot be approved always.")
+
+
+def standing_scope(row):
+    """The standing approval a yes on this request may keep, as (kind, target, detail), or None."""
+    if row["what"] == "task":
+        return standing.scope("mail.task", row["sender"], row["task_kind"])
+    payload = json.loads(row["payload"] or "{}")
+    if row["what"] == "send-reply" and payload.get("why") == LIMIT_WHY:
+        return standing.scope("mail.reply", row["sender"], "limit")
+    return None
 
 
 async def decide(approval_id, decision, by="marcus"):
@@ -1346,6 +1455,11 @@ async def decide(approval_id, decision, by="marcus"):
     close_cards(row["id"])
     if decision in ("always", "keep-asking"):
         return set_always(row, decision == "always")
+    if decision == "approve-always":
+        kind, target, detail = standing_scope(row)
+        standing.add(kind, target, detail, agent_name(row["sender"]) if kind == "mail.task" else "",
+                     source=f"mail request {row['id']}")
+        decision = "approve"
     payload = json.loads(row["payload"] or "{}")
     if decision == "deny":
         write("UPDATE approvals SET status = 'denied', decided_by = ?, decided = ? WHERE id = ?", (by, time.time(), row["id"]))
@@ -1368,7 +1482,8 @@ async def decide(approval_id, decision, by="marcus"):
         write("INSERT INTO rules (sender, task_kind, approved) VALUES (?, ?, 1) "
               "ON CONFLICT(sender, task_kind) DO UPDATE SET approved = approved + 1", (row["sender"], row["task_kind"]))
         rule = rule_for(row["sender"], row["task_kind"])
-        if rule["approved"] >= number("mail.always_after", 3) and not rule["always"] and rule["offered"] < rule["approved"]:
+        if (rule["approved"] >= number("mail.always_after", 3) and rule["offered"] < rule["approved"]
+                and not approved_always(row["sender"], row["task_kind"])):
             write("UPDATE rules SET offered = approved WHERE sender = ? AND task_kind = ?", (row["sender"], row["task_kind"]))
             await notify(
                 f"You have approved <b>{html.escape(row['task_kind'])}</b> from {html.escape(agent_name(row['sender']))} "
@@ -1402,6 +1517,8 @@ def queue_decision(approval_id, decision, by="marcus"):
         "continue": f"Carrying on: {row['task']}.",
         "always": f"{row['task_kind']} from {agent_name(row['sender'])} will be approved always.",
         "keep-asking": f"Diablo keeps asking about {row['task_kind']}.",
+        "approve-always": ("Sent, and replies past the limit go out from now on." if row["what"] == "send-reply"
+                           else f"Allowed: {row['task']}. {row['task_kind']} from {agent_name(row['sender'])} is approved always from now on."),
     }[decision]
 
 
@@ -1422,6 +1539,11 @@ def set_always(row, always):
     write("INSERT INTO rules (sender, task_kind, always) VALUES (?, ?, ?) "
           "ON CONFLICT(sender, task_kind) DO UPDATE SET always = excluded.always",
           (row["sender"], row["task_kind"], int(always)))
+    if standing.scope("mail.task", row["sender"], row["task_kind"]) is not None:
+        if always:
+            standing.add("mail.task", row["sender"], row["task_kind"], agent_name(row["sender"]), source=f"mail request {row['id']}")
+        else:
+            standing.revoke_scope("mail.task", row["sender"], row["task_kind"])
     panel_changed()
     who = agent_name(row["sender"])
     if always:
@@ -1537,7 +1659,9 @@ async def tell_sender(row, line):
 
 
 async def recover():
-    """Tasks that were running when the hub stopped wait for Marcus instead of hanging."""
+    """Tasks that were running when the hub stopped wait for Marcus instead of hanging, and the older
+    always rules show among his standing approvals."""
+    adopt_always()
     for row in query("SELECT * FROM approvals WHERE status = 'running'"):
         write("UPDATE approvals SET status = 'held', note = ? WHERE id = ?", ("the hub restarted mid task", row["id"]))
         await notify(

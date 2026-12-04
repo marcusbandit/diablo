@@ -23,7 +23,8 @@ Everything else is a room.
 | Den | Home. His mood block with the live line, the first asks answered in place, running work folded into one line ("2 working · 1 needs you") that opens into task cards, his last word, the rooms, the input. | App start, back from anywhere |
 | Talk | The conversation: his replies in Markdown with their steps and blocks, asks inline, "Got it, after this step." under a line sent while he works. | Typing in the input, his last word on the den |
 | Needs you | Every open ask, answered in place; a Done tab for history. | The den headline |
-| One ask | A question with its options lettered A, B, C and his pick marked, several picks with Send, his own words where they count. A waiting task's question answers through Talk. | Needs you, an ask's question, a chip of an ask that needs more than a tap |
+| One ask | A question with its options lettered A, B, C and his pick marked, several picks with Send, his own words where they count. An approval shows what its yes does first (the hub's fields and the first lines of what will be sent), and Always under the options where the hub offers it. A waiting task's question answers through Talk. | Needs you, an ask's question, a chip of an ask that needs more than a tap |
+| Said always | Every standing approval the hub keeps (what he said Always to), since when and how often it was used, each with Revoke. | Needs you's Done tab |
 | Memory | What he knows, searched on the hub, by how sure he is: mentioned once, learned, confirmed, and what he let go folded at the end. Share sends it all as Markdown. | Tapping his face on any mood block |
 | One memory | His words for it, how he came to hold it, the lines it came from (each opens that line in Talk), and change, forget with a reason, that's right, or bring it back. | Memory |
 | Settings | Hubs, devices, notifications, about. | The den |
