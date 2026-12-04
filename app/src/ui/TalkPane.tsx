@@ -57,7 +57,7 @@ const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boole
           disabled={!failed}
           onPress={() => l.clientId && void engine.retry(l.clientId)}
           accessibilityRole={failed ? "button" : undefined}
-          accessibilityLabel={failed ? `${l.text}. ${S.retry}` : undefined}
+          accessibilityLabel={failed ? `${said || files.map((f) => f.name).join(", ")}. ${S.retry}` : undefined}
           style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space(2), maxWidth: "84%" }}
         >
           {failed ? (

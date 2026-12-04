@@ -35,17 +35,17 @@ const status = (error: unknown) => {
 /**
  * Sends the outbox in the order he wrote it, one line at a time. A line the hub refused is
  * marked failed and the next one goes; a line that could not get through stops the run, and
- * it and everything after it wait for the next one.
+ * it and everything after it wait for the next one. A line `hold` names waits alone.
  */
 export async function flush(
   store: Store,
   send: (line: Outgoing) => Promise<ChatReply>,
-  hooks: { started?: (line: Outgoing) => void; finished?: (line: Outgoing) => void } = {},
+  hooks: { started?: (line: Outgoing) => void; finished?: (line: Outgoing) => void; hold?: (line: Outgoing) => boolean } = {},
 ): Promise<Flushed> {
   let sent = 0;
   let failed = 0;
   for (;;) {
-    const line = store.outbox.find((l) => l.state === "queued");
+    const line = store.outbox.find((l) => l.state === "queued" && !hooks.hold?.(l));
     if (!line) return { sent, failed, stopped: "empty" };
     hooks.started?.(line);
     try {

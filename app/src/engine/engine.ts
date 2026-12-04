@@ -632,6 +632,7 @@ export class Engine {
     this.flushing = true;
     try {
       const out = await flush(this.store, (line) => hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id)), {
+        hold: (line) => hub.standby && Boolean(line.files?.length),
         started: (line) => {
           this.set({ sending: line.clientId });
           if (!this.state.turns[line.section]) this.setTurn(line.section, { state: "thinking", step: "", tool: "" });

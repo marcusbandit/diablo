@@ -1,3 +1,4 @@
+import { usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BackHandler, Platform, Pressable, Text, TextInput, type TextInputKeyPressEvent, View } from "react-native";
 
@@ -30,6 +31,10 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   const [width, setWidth] = useState(0);
   const [picking, setPicking] = useState(false);
   const ready = sendable(draft);
+
+  // The den stays mounted under the page opened over it, and must not take that page's back.
+  const path = usePathname();
+  useEffect(() => setPicking(false), [path]);
 
   // A browser's text area keeps its height; let it follow the text the way the phone's does.
   useLayoutEffect(() => {

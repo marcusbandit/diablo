@@ -39,6 +39,7 @@ function restage(f: MemoryFact): MemoryFact {
 
 export class FakeHub {
   server: Server<undefined>;
+  role: "primary" | "standby" = "primary";
   /** Answers 502 to everything, and closes streams, while true. */
   down = false;
   /** The next chat calls answer with these statuses, one each, instead of running. */
@@ -138,7 +139,7 @@ export class FakeHub {
     const url = new URL(req.url);
     const path = url.pathname;
     if (this.down) return new Response("down", { status: 502 });
-    if (path === "/v1/health") return this.json({ ok: true, role: "pi" });
+    if (path === "/v1/health") return this.json({ ok: true, role: this.role });
     if (path === "/v1/pair" && req.method === "POST") {
       const body = (await req.json()) as { code: string; name: string };
       if (body.code !== CODE) return this.json({ detail: "that code is wrong, used or expired" }, 403);

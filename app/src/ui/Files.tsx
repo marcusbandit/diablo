@@ -17,10 +17,10 @@ function size(bytes: number): string {
 const isPicture = (f: Attached) => ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(f.media_type);
 
 function Photo({ f, wide }: { f: Attached; wide: boolean }) {
-  const source = useStored(f.id);
+  const { source, onLoad } = useStored(f.id);
   return (
     <View style={{ width: wide ? 220 : 108, height: wide ? 165 : 108, borderRadius: radius.field, overflow: "hidden", backgroundColor: color.his }}>
-      {source ? <Image source={source} style={{ width: "100%", height: "100%" }} resizeMode="cover" accessibilityLabel={f.name} /> : null}
+      {source ? <Image source={source} style={{ width: "100%", height: "100%" }} resizeMode="cover" resizeMethod="resize" onLoad={onLoad} accessibilityLabel={f.name} /> : null}
     </View>
   );
 }
@@ -52,7 +52,8 @@ export function Sent({ files, ink }: { files: Attached[]; ink: string }) {
 
 /** A photo or file picked for the message being written, with a cross to take it out again. */
 export function Attaching({ t, onRemove, onAgain }: { t: Tile; onRemove: () => void; onAgain: () => void }) {
-  const wrong = t.state === "failed" || t.state === "big";
+  const refused = t.state === "big" ? S.attach.tooBig : t.state === "empty" ? S.attach.empty : null;
+  const wrong = t.state === "failed" || refused !== null;
   return (
     <View style={{ paddingTop: space(1.5), paddingRight: space(1.5) }}>
       <Pressable
@@ -60,16 +61,16 @@ export function Attaching({ t, onRemove, onAgain }: { t: Tile; onRemove: () => v
         disabled={t.state !== "failed"}
         accessibilityRole={t.state === "failed" ? "button" : undefined}
         accessibilityLabel={t.state === "failed" ? `${t.name}. ${S.attach.again}` : t.name}
-        style={{ height: TILE, width: t.uri && t.state !== "big" ? TILE : 148, borderRadius: radius.field, overflow: "hidden", backgroundColor: color.his, borderWidth: wrong ? 2 : 0, borderColor: color.attention, justifyContent: "center" }}
+        style={{ height: TILE, width: t.uri && !refused ? TILE : 148, borderRadius: radius.field, overflow: "hidden", backgroundColor: color.his, borderWidth: wrong ? 2 : 0, borderColor: color.attention, justifyContent: "center" }}
       >
-        {t.uri && t.state !== "big" ? (
+        {t.uri && !refused ? (
           <Image source={{ uri: t.uri }} style={{ width: "100%", height: "100%", opacity: t.state === "ready" ? 1 : 0.45 }} resizeMode="cover" />
         ) : (
           <View style={{ paddingHorizontal: space(3), gap: space(0.5) }}>
             <Text numberOfLines={2} ellipsizeMode="middle" style={{ color: color.text, fontFamily: font.heavy, ...type.sub }}>
               {t.name}
             </Text>
-            <Text style={{ color: wrong ? color.text : color.sub, fontFamily: font.medium, ...type.small }}>{t.state === "big" ? S.attach.tooBig : size(t.size)}</Text>
+            <Text style={{ color: wrong ? color.text : color.sub, fontFamily: font.medium, ...type.small }}>{refused ?? size(t.size)}</Text>
           </View>
         )}
         {t.state === "sending" ? <ActivityIndicator color={color.text} style={{ position: "absolute", alignSelf: "center" }} /> : null}

@@ -31,10 +31,14 @@ export class Hub {
     private readonly timeoutMs = 10_000,
   ) {}
 
+  /** The standby serves while the Pi is away, and has none of its files. Known after a ping. */
+  standby = false;
+
   /** Milliseconds the hub took to answer health, or throws. */
   async ping(timeoutMs = 3000): Promise<number> {
     const started = Date.now();
-    await this.call<Health>("GET", "/v1/health", undefined, { auth: false, timeoutMs });
+    const health = await this.call<Health>("GET", "/v1/health", undefined, { auth: false, timeoutMs });
+    this.standby = health.role === "standby";
     return Date.now() - started;
   }
 

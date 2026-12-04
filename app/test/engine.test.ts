@@ -166,6 +166,28 @@ describe("the outbox", () => {
 });
 
 describe("the link", () => {
+  test("a line with files waits for the Pi while the standby answers, and plain lines go on", async () => {
+    const pi = fakeHub();
+    const standby = fakeHub();
+    standby.role = "standby";
+    const e = engine([pi.base, standby.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    const kept = await e.upload("boat.png", "image/png", new Uint8Array([1]));
+    pi.down = true;
+    e.kick();
+    await until(() => e.state.hub === standby.base && e.state.link === "online");
+    await e.send("Look", MAIN, undefined, [kept]);
+    await e.send("Dim the lights");
+    await until(() => standby.received.length === 1);
+    expect(standby.received[0].text).toBe("Dim the lights");
+    expect(texts(e)).toContain("queued:Look");
+    pi.down = false;
+    e.kick();
+    await until(() => pi.received.length === 1);
+    expect(pi.received[0].attachments).toEqual([kept.id]);
+  });
+
   test("the standby takes over while the Pi does not answer", async () => {
     const pi = fakeHub();
     const standby = fakeHub();

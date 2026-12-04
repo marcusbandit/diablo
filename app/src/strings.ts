@@ -34,6 +34,7 @@ export const S = {
     remove: (name: string) => `Remove ${name}`,
     again: "Upload failed. Tap to try again.",
     tooBig: "Over 20 MB",
+    empty: "Empty file",
     tooMany: "Up to 8 per message",
   },
 

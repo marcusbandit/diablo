@@ -49,6 +49,22 @@ describe("an unsent message", () => {
     expect(d.take("diablo")!.files).toEqual([kept("a.png")]);
   });
 
+  test("uploads go two at a time, and an empty file never does", async () => {
+    let most = 0;
+    let now = 0;
+    const d = new Drafts(async (name) => {
+      most = Math.max(most, ++now);
+      await Bun.sleep(2);
+      now -= 1;
+      return kept(name);
+    });
+    d.attach("diablo", [picked("none.txt", 0), ...Array.from({ length: 5 }, (_, i) => picked(`${i}.png`))]);
+    expect(d.get("diablo").tiles[0].state).toBe("empty");
+    await until(() => d.get("diablo").tiles.slice(1).every((t) => t.state === "ready"));
+    expect(most).toBe(2);
+    expect(sendable(d.get("diablo"))).toBe(false);
+  });
+
   test("too big never uploads, and the ninth file stays out", async () => {
     const sent: string[] = [];
     const d = new Drafts(async (name) => (sent.push(name), kept(name)));

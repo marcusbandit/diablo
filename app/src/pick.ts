@@ -11,13 +11,12 @@ const sizeOf = (uri: string, said?: number | null) => said || new File(uri).size
 export async function pickPhotos(room: number): Promise<Picked[]> {
   const out = await launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: room > 1, selectionLimit: room, quality: 0.8 });
   if (out.canceled) return [];
-  return out.assets.map((a) => ({
-    name: a.fileName || a.uri.split("/").pop() || "photo.jpg",
-    type: a.mimeType || "image/jpeg",
-    size: sizeOf(a.uri),
-    uri: a.uri,
-    read: read(a.uri),
-  }));
+  return out.assets.map((a) => {
+    // The picker writes every photo but a PNG again as a JPEG, yet names the type it had before.
+    const png = a.uri.toLowerCase().endsWith(".png");
+    const name = (a.fileName || a.uri.split("/").pop() || "photo").replace(/\.[^.]+$/, "");
+    return { name: `${name}.${png ? "png" : "jpg"}`, type: png ? "image/png" : "image/jpeg", size: sizeOf(a.uri), uri: a.uri, read: read(a.uri) };
+  });
 }
 
 export async function pickFiles(): Promise<Picked[]> {
