@@ -128,6 +128,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
   const lastY = useRef(0);
+  const lastSize = useRef(0);
   useLayoutEffect(() => {
     atEnd.current = true;
     lastY.current = 0;
@@ -182,6 +183,16 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
     places.current.set(id, y);
     if (seek.current === id) scrollTo(y);
   }, []);
+  // The phone can be told the new size before it has laid it out, and scrolls to the old end. So
+  // ask again once it has.
+  const settling = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => settling.current.forEach(clearTimeout), []);
+  const toEnd = () => {
+    settling.current.forEach(clearTimeout);
+    const go = () => void (atEnd.current && scroll.current?.scrollToEnd({ animated: false }));
+    go();
+    settling.current = [32, 120].map((ms) => setTimeout(go, ms));
+  };
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
   const state = doing(s, typed.length > 0);
@@ -201,13 +212,17 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-      // Only scrolling up leaves the end: a line or the working bubble that just landed does not.
+      // Only scrolling up leaves the end: a line that landed, or the working bubble that went
+      // and let the view slip back, does not. Those change what there is to scroll.
       const y = contentOffset.y;
-      const end = y + layoutMeasurement.height >= contentSize.height - space(10);
-      const up = y < lastY.current - 1;
+      const size = contentSize.height - layoutMeasurement.height;
+      const still = Math.abs(size - lastSize.current) < 1;
+      const end = y >= size - space(10);
+      const up = still && y < lastY.current - 1;
+      lastSize.current = size;
       if (end) atEnd.current = true;
       else if (up) atEnd.current = false;
-      if (end || up || y > lastY.current) lastY.current = y;
+      if (end || up || !still || y > lastY.current) lastY.current = y;
       if (contentOffset.y > space(50) || loading.current || contentSize.height <= layoutMeasurement.height) return;
       if (lines.length > limit) return setLimit((n) => n + PAGE);
       loading.current = true;
@@ -236,8 +251,8 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
         onScroll={onScroll}
         // New lines and a shrinking view (the keyboard, a fold) keep the newest line in view, but
         // only while he is at the end: reading back up is never pulled down.
-        onContentSizeChange={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
-        onLayout={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
+        onContentSizeChange={toEnd}
+        onLayout={toEnd}
       >
         {shown.map((l, i) => (
           <Placed
