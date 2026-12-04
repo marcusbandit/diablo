@@ -5,5 +5,5 @@ python-telegram-bot>=21
 aiosqlite
 uvloop
 imageio-ffmpeg
-# fastapi 0.165 calls a get_logger() that opentelemetry-api 1.46.0 no longer has; every request fails.
+# fastapi 0.165 passes get_logger()'s arguments by position; 1.46.0 takes them by keyword only, so every request fails.
 opentelemetry-api<1.46

@@ -15,7 +15,7 @@ case "${1:-}" in
       exec "$DIABLO_FAKE_HUB_PYTHON" "$here/fake-hub.py" "$@"
     fi
     # uv keeps the hub's requirements in its cache, nothing lands in the repo.
-    exec uv run --quiet --no-project --with-requirements "$repo/hub/requirements.txt" \
+    exec uv run --quiet --no-project --with-requirements "$repo/hub/requirements.txt" --with 'opentelemetry-api<1.46' \
       python "$here/fake-hub.py" "$@"
     ;;
   ""|-h|--help)
