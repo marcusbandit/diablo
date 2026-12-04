@@ -14,6 +14,26 @@ export function ArrowUp({ ink }: { ink: string }) {
   );
 }
 
+/** A plus, for attaching. */
+export function Plus({ ink }: { ink: string }) {
+  return (
+    <View style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
+      {bar(2.5, 16, ink)}
+      {bar(16, 2.5, ink)}
+    </View>
+  );
+}
+
+/** A small cross, for taking something out. */
+export function Cross({ ink }: { ink: string }) {
+  return (
+    <View style={{ width: 12, height: 12, alignItems: "center", justifyContent: "center" }}>
+      {bar(2, 12, ink, 45)}
+      {bar(2, 12, ink, -45)}
+    </View>
+  );
+}
+
 /** The box of a checklist item. */
 export function Check({ on, ink, mark }: { on: boolean; ink: string; mark: string }) {
   return (

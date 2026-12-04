@@ -35,6 +35,12 @@ class FilesCase(unittest.TestCase):
     def upload(self, data, name, kind="application/octet-stream"):
         return self.client.post("/v1/files", params={"name": name}, content=data, headers={**HEADERS, "content-type": kind})
 
+    def ask_from(self, source, attachments):
+        ask = mock.AsyncMock(return_value=brains.Turn(text="Seen.", backend="claude"))
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+            self.client.post("/v1/chat", headers=HEADERS, json={"text": "Look", "source": source, "client_id": f"{source}{len(attachments)}", "attachments": attachments})
+        return ask
+
     def chat(self, text, attachments, reply="Seen."):
         ask = mock.AsyncMock(return_value=brains.Turn(text=reply, backend="claude"))
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
@@ -110,6 +116,15 @@ class TestChatWithFiles(FilesCase):
         response, ask = self.chat("", [picture["id"]])
         self.assertEqual(response.status_code, 200)
         self.assertEqual(ask.call_args.args[1], server.ATTACHED_ONLY)
+
+    def test_files_do_not_change_where_a_turn_came_from(self):
+        """hub/lockguard.py restricts a turn by its origin, so a file must never alter it."""
+        origin = lambda ask: ask.call_args.kwargs["origin"]
+        for source in ("desktop", "phone", "voice"):
+            with self.subTest(source=source):
+                ids = [self.upload(b"x", "note.txt").json()["id"]]
+                plain, files_too = self.ask_from(source, []), self.ask_from(source, ids)
+                self.assertEqual(origin(plain), origin(files_too))
 
     def test_an_unknown_attachment_fails_the_turn_before_the_brain(self):
         response, ask = self.chat("hi", ["f" * 24])

@@ -3,7 +3,7 @@ import { Hub, HubError, type Fetch } from "./hub";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device } from "./store";
-import type { ApprovalRule, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Section, Task } from "./wire";
+import type { ApprovalRule, Attached, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Section, Task } from "./wire";
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -222,16 +222,16 @@ export class Engine {
    * Queues a line and sends it once a hub takes it. A line that answers an ask names it with
    * `answers`, so the ask stays answered across a restart until that line is thrown away.
    */
-  async send(text: string, section = MAIN, answers?: string): Promise<void> {
+  async send(text: string, section = MAIN, answers?: string, files: Attached[] = []): Promise<void> {
     const line = text.trim();
-    if (!line) return;
+    if (!line && !files.length) return;
     await this.opened;
     const clientId = newClientId(this.o.source);
     if (answers) {
       this.store.addAnswered(answers, clientId);
       this.set({ answered: this.store.answered.map((a) => a.key) });
     }
-    await this.store.enqueue(section, line, clientId);
+    await this.store.enqueue(section, line, clientId, files);
     this.show(section);
     void this.flushOutbox();
   }
@@ -408,6 +408,12 @@ export class Engine {
     } catch {
       return false;
     }
+  }
+
+  /** Stores a file he attached on the hub. Rejects while no hub answers. */
+  async upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
+    if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
+    return this.hub.upload(name, type, bytes);
   }
 
   /** Where a stored file lives, with the token header, or null unpaired. */
@@ -625,7 +631,8 @@ export class Engine {
     if (this.flushing || !hub || !this.token) return;
     this.flushing = true;
     try {
-      const out = await flush(this.store, (line) => hub.chat(line.section, line.text, line.clientId, this.o.source), {
+      const out = await flush(this.store, (line) => hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id)), {
+        hold: (line) => hub.standby && Boolean(line.files?.length),
         started: (line) => {
           this.set({ sending: line.clientId });
           if (!this.state.turns[line.section]) this.setTurn(line.section, { state: "thinking", step: "", tool: "" });
@@ -808,7 +815,7 @@ export class Engine {
     for (const l of this.store.outbox) {
       if (l.section !== section) continue;
       const state = l.state === "failed" ? "failed" : this.state.sending === l.clientId ? "sending" : "queued";
-      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: null, state, clientId: l.clientId, error: l.error });
+      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files ? { attachments: l.files } : null, state, clientId: l.clientId, error: l.error });
     }
     return out;
   }

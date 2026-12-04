@@ -59,6 +59,23 @@ describe("the outbox", () => {
     expect(hub.received.map((r) => r.text)).toEqual(["Dim the lights"]);
   });
 
+  test("a file reaches the hub byte for byte, behind the token, and stays with his line", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    const bytes = new Uint8Array([137, 80, 0, 255, 10]);
+    const kept = await e.upload("small boat.png", "image/png", bytes);
+    expect(kept).toEqual({ id: "file-1", name: "small boat.png", size: 5, media_type: "image/png" });
+    expect(new Uint8Array(hub.files.get("file-1")!.bytes)).toEqual(bytes);
+    await e.send("", MAIN, undefined, [kept]);
+    await until(() => hub.received.length === 1 && texts(e).length === 2);
+    expect(hub.received[0].attachments).toEqual(["file-1"]);
+    expect(e.state.conversations[MAIN][0].meta?.attachments).toEqual([kept]);
+    const bare = await fetch(`${hub.base}/v1/files?name=x`, { method: "POST", body: "x" });
+    expect(bare.status).toBe(403);
+  });
+
   test("lines leave in the order he wrote them", async () => {
     const hub = fakeHub();
     hub.down = true;
@@ -149,6 +166,28 @@ describe("the outbox", () => {
 });
 
 describe("the link", () => {
+  test("a line with files waits for the Pi while the standby answers, and plain lines go on", async () => {
+    const pi = fakeHub();
+    const standby = fakeHub();
+    standby.role = "standby";
+    const e = engine([pi.base, standby.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    const kept = await e.upload("boat.png", "image/png", new Uint8Array([1]));
+    pi.down = true;
+    e.kick();
+    await until(() => e.state.hub === standby.base && e.state.link === "online");
+    await e.send("Look", MAIN, undefined, [kept]);
+    await e.send("Dim the lights");
+    await until(() => standby.received.length === 1);
+    expect(standby.received[0].text).toBe("Dim the lights");
+    expect(texts(e)).toContain("queued:Look");
+    pi.down = false;
+    e.kick();
+    await until(() => pi.received.length === 1);
+    expect(pi.received[0].attachments).toEqual([kept.id]);
+  });
+
   test("the standby takes over while the Pi does not answer", async () => {
     const pi = fakeHub();
     const standby = fakeHub();

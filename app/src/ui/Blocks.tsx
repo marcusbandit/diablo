@@ -8,6 +8,7 @@ import { engine } from "../useEngine";
 import { AskRow, Chip } from "./Ask";
 import { bubble } from "./Bubble";
 import { Code, columns } from "./Markdown";
+import { useStored } from "./Stored";
 
 type B = Block & Record<string, unknown>;
 
@@ -139,13 +140,15 @@ function Rows({ title, items }: { title: string; items: { title: string; detail?
 function Picture({ b }: { b: B }) {
   const [ratio, setRatio] = useState(4 / 3);
   const file = str(b.file);
-  const src = file ? engine.file(file) : b.url ? { uri: str(b.url) } : null;
+  const stored = useStored(file || null);
+  const src = file ? stored.source : b.url ? { uri: str(b.url) } : null;
   if (!src) return null;
   return (
     <View style={{ gap: space(1) }}>
       <Image
         source={src}
         onLoad={(e) => {
+          stored.onLoad();
           const { width, height } = e.nativeEvent.source ?? {};
           if (width && height) setRatio(width / height);
         }}

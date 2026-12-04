@@ -1,4 +1,4 @@
-import type { ApprovalRule, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Section, Task } from "./wire";
+import type { ApprovalRule, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Section, Task } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -17,6 +17,7 @@ export class HubError extends Error {
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const LONG = 10 * 60_000;
+const UPLOAD = 3 * 60_000;
 
 /**
  * The hub's HTTP API at one base URL: the Pi, the standby, or `""` for the same origin in the
@@ -30,10 +31,14 @@ export class Hub {
     private readonly timeoutMs = 10_000,
   ) {}
 
+  /** The standby serves while the Pi is away, and has none of its files. Known after a ping. */
+  standby = false;
+
   /** Milliseconds the hub took to answer health, or throws. */
   async ping(timeoutMs = 3000): Promise<number> {
     const started = Date.now();
-    await this.call<Health>("GET", "/v1/health", undefined, { auth: false, timeoutMs });
+    const health = await this.call<Health>("GET", "/v1/health", undefined, { auth: false, timeoutMs });
+    this.standby = health.role === "standby";
     return Date.now() - started;
   }
 
@@ -63,8 +68,9 @@ export class Hub {
   }
 
   /** One turn. The hub never runs the same client id twice, so a retry is safe. */
-  async chat(section: string, text: string, clientId: string, source: string): Promise<ChatReply> {
-    const out = await this.call<Partial<ChatReply>>("POST", "/v1/chat", { text, section, source, client_id: clientId }, { timeoutMs: LONG });
+  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = []): Promise<ChatReply> {
+    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}) };
+    const out = await this.call<Partial<ChatReply>>("POST", "/v1/chat", body, { timeoutMs: LONG });
     return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? section, objects: out.objects ?? [], answered: out.answered };
   }
 
@@ -159,6 +165,11 @@ export class Hub {
     return { message: out.message ?? "", panel: out.panel?.objects ?? null };
   }
 
+  /** Stores one file on the hub; a message then names it by its id. */
+  upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
+    return this.call("POST", `/v1/files?name=${enc(name)}`, undefined, { timeoutMs: UPLOAD, raw: { type: type || "application/octet-stream", bytes } });
+  }
+
   /** A stored file, with the token header the hub wants. */
   file(id: string): { uri: string; headers: Record<string, string> } {
     return { uri: `${this.base}/v1/files/${enc(id)}`, headers: this.headers(true) };
@@ -198,7 +209,7 @@ export class Hub {
     return h;
   }
 
-  private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number } = {}): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit } } = {}): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? this.timeoutMs);
     let response: Response;
@@ -206,8 +217,8 @@ export class Hub {
     try {
       response = await this.fetchFn(`${this.base}${path}`, {
         method,
-        headers: this.headers(opts.auth !== false, body !== undefined),
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { ...this.headers(opts.auth !== false, body !== undefined), ...(opts.raw ? { "Content-Type": opts.raw.type } : null) },
+        body: opts.raw ? opts.raw.bytes : body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
       text = await response.text();

@@ -26,6 +26,18 @@ export const S = {
   older: "Earlier",
   retry: "Not sent. Tap to send again.",
 
+  /** Attaching photos and files to a message. */
+  attach: {
+    attach: "Attach",
+    photos: "Photos",
+    files: "Files",
+    remove: (name: string) => `Remove ${name}`,
+    again: "Upload failed. Tap to try again.",
+    tooBig: "Over 20 MB",
+    empty: "Empty file",
+    tooMany: "Up to 8 per message",
+  },
+
   needs: {
     title: "Needs you",
     label: "Waiting on you",

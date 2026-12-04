@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAsks } from "../answers";
 import { doing } from "../engine/derive";
 import { MAIN, type Shown } from "../engine/engine";
-import type { Block } from "../engine/wire";
+import { type Attached, type Block, NO_WORDS } from "../engine/wire";
 import { face } from "../faces";
 import { clearFocus, useFocus } from "../focus";
 import { liveLine, receiptFor, stepsLine, turnSince } from "../live";
@@ -16,10 +16,12 @@ import { MoodBlock } from "../MoodBlock";
 import { S } from "../strings";
 import { color, font, space, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
+import { useDraft } from "../useDraft";
 import { useNow } from "../useNow";
 import { Blocks, drawn } from "./Blocks";
 import { bubble, His, Working } from "./Bubble";
 import { Composer } from "./Composer";
+import { Sent } from "./Files";
 import { Markdown } from "./Markdown";
 
 const EMPTY: Shown[] = [];
@@ -46,13 +48,16 @@ const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boole
   if (l.role === "user") {
     const failed = l.state === "failed";
     const waiting = l.state === "queued";
+    const files = Array.isArray(l.meta?.attachments) ? (l.meta.attachments as Attached[]) : [];
+    const said = files.length && l.text === NO_WORDS ? "" : l.text;
+    const ink = failed ? color.text : color.mineInk;
     return (
       <View style={{ alignItems: "flex-end", gap: space(1) }}>
         <Pressable
           disabled={!failed}
           onPress={() => l.clientId && void engine.retry(l.clientId)}
           accessibilityRole={failed ? "button" : undefined}
-          accessibilityLabel={failed ? `${l.text}. ${S.retry}` : undefined}
+          accessibilityLabel={failed ? `${said || files.map((f) => f.name).join(", ")}. ${S.retry}` : undefined}
           style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space(2), maxWidth: "84%" }}
         >
           {failed ? (
@@ -63,13 +68,16 @@ const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boole
           <View
             style={[
               bubble(true, tail),
-              { flexShrink: 1, backgroundColor: failed ? color.bg : color.mine, opacity: waiting ? 0.6 : 1 },
+              { flexShrink: 1, gap: space(1.5), backgroundColor: failed ? color.bg : color.mine, opacity: waiting ? 0.6 : 1 },
               failed ? { borderWidth: 2, borderColor: color.attention } : null,
             ]}
           >
-            <Text selectable={!failed} style={{ color: failed ? color.text : color.mineInk, fontFamily: font.medium, ...type.chat }}>
-              {l.text}
-            </Text>
+            {files.length ? <Sent files={files} ink={ink} /> : null}
+            {said ? (
+              <Text selectable={!failed} style={{ color: ink, fontFamily: font.medium, ...type.chat }}>
+                {said}
+              </Text>
+            ) : null}
           </View>
         </Pressable>
         {receipt ? <Text style={small}>{S.receipt}</Text> : null}
@@ -108,7 +116,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
-  const [draft, setDraft] = useState("");
+  const typed = useDraft(section).text;
   const [limit, setLimit] = useState(PAGE);
   // A new section is a new conversation: start again from its newest lines, at the end.
   const [shownFor, setShownFor] = useState(section);
@@ -120,6 +128,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
   const lastY = useRef(0);
+  const lastSize = useRef(0);
   useLayoutEffect(() => {
     atEnd.current = true;
     lastY.current = 0;
@@ -174,9 +183,19 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
     places.current.set(id, y);
     if (seek.current === id) scrollTo(y);
   }, []);
+  // The phone can be told the new size before it has laid it out, and scrolls to the old end. So
+  // ask again once it has.
+  const settling = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => settling.current.forEach(clearTimeout), []);
+  const toEnd = () => {
+    settling.current.forEach(clearTimeout);
+    const go = () => void (atEnd.current && scroll.current?.scrollToEnd({ animated: false }));
+    go();
+    settling.current = [32, 120].map((ms) => setTimeout(go, ms));
+  };
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
-  const state = doing(s, draft.length > 0);
+  const state = doing(s, typed.length > 0);
   const m = mood(state, asks.length, s.link);
   const since = turnSince(s.busy, s.turns, section);
   const receipt = receiptFor(shown, since);
@@ -193,13 +212,17 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-      // Only scrolling up leaves the end: a line or the working bubble that just landed does not.
+      // Only scrolling up leaves the end: a line that landed, or the working bubble that went
+      // and let the view slip back, does not. Those change what there is to scroll.
       const y = contentOffset.y;
-      const end = y + layoutMeasurement.height >= contentSize.height - space(10);
-      const up = y < lastY.current - 1;
+      const size = contentSize.height - layoutMeasurement.height;
+      const still = Math.abs(size - lastSize.current) < 1;
+      const end = y >= size - space(10);
+      const up = still && y < lastY.current - 1;
+      lastSize.current = size;
       if (end) atEnd.current = true;
       else if (up) atEnd.current = false;
-      if (end || up || y > lastY.current) lastY.current = y;
+      if (end || up || !still || y > lastY.current) lastY.current = y;
       if (contentOffset.y > space(50) || loading.current || contentSize.height <= layoutMeasurement.height) return;
       if (lines.length > limit) return setLimit((n) => n + PAGE);
       loading.current = true;
@@ -210,13 +233,6 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
     },
     [lines.length, limit, section],
   );
-
-  const send = () => {
-    const text = draft;
-    setDraft("");
-    atEnd.current = true;
-    void engine.send(text, section);
-  };
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
@@ -235,8 +251,8 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
         onScroll={onScroll}
         // New lines and a shrinking view (the keyboard, a fold) keep the newest line in view, but
         // only while he is at the end: reading back up is never pulled down.
-        onContentSizeChange={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
-        onLayout={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
+        onContentSizeChange={toEnd}
+        onLayout={toEnd}
       >
         {shown.map((l, i) => (
           <Placed
@@ -258,7 +274,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
         ) : null}
       </ScrollView>
       <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
-        <Composer value={draft} onChange={setDraft} onSend={send} placeholder={placeholder} />
+        <Composer section={section} placeholder={placeholder} onSent={() => (atEnd.current = true)} />
       </Animated.View>
     </Animated.View>
   );
