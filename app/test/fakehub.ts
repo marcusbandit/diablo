@@ -571,3 +571,27 @@ export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
     fact(10, "Marcus works nights at the example bakery", { ts: now - 90 * day, let_go: now - 20 * day, reason: "stale" }),
   ];
 }
+
+/** A long reply with everything Markdown gives him, and a few short lines after it. Invented. */
+export function seedLong(hub: FakeHub) {
+  hub.say("Plan the shelf for me, and what it costs", "diablo", "user");
+  hub.say(
+    [
+      "## The shelf",
+      "Three boards on the long wall, **220 cm** wide. The middle one carries the weight, so it gets the *oak*. The drawing is at [example.com/shelf](https://example.com/shelf).",
+      "1. Cut the boards to 220 cm\n2. Sand them, twice\n3. Oil them and wait a day",
+      "- [x] Boards measured\n- [ ] Brackets bought",
+      "| Part | Price | Where |\n|---|---|---|\n| Oak board | 310 kr | Example Timber |\n| Brackets | 96 kr | Sometown Tools |",
+      "```sh\nshelf plan --width 220 --boards 3 --wood oak --out plan.pdf\n```",
+      "> The wall is plaster. Use the long anchors.",
+      "Say the word and I order the brackets with `shelf order`.",
+    ].join("\n\n"),
+    "diablo",
+    "assistant",
+    { steps: [{ step: "WebSearch: oak board price", tool: "the web" }, { step: "Read: shelf.md", tool: "reading files" }] },
+  );
+  hub.say("Order them", "diablo", "user");
+  hub.say("And remind me on Friday to pick up the boards from the timber place before they close", "diablo", "user");
+  hub.say("Ordered, sir.", "diablo", "assistant");
+  hub.say("I'll remind you on Friday at three.", "diablo", "assistant");
+}

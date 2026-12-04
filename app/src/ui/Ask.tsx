@@ -13,8 +13,8 @@ export function openAsk(ask: Ask, pick?: number) {
   router.push({ pathname: "/ask", params: { key: ask.key, ...(pick != null ? { pick: String(pick) } : {}) } });
 }
 
-/** A short answer button. His pick is filled in the attention colour; the rest sit quiet. */
-export function Chip({ label, strong, onPress, disabled }: { label: string; strong?: boolean; onPress: () => void; disabled?: boolean }) {
+/** A short answer button. His pick is filled in the attention colour; the rest sit quiet, darker on a bubble so they show. */
+export function Chip({ label, strong, onPress, disabled, onBubble }: { label: string; strong?: boolean; onPress: () => void; disabled?: boolean; onBubble?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
@@ -22,7 +22,7 @@ export function Chip({ label, strong, onPress, disabled }: { label: string; stro
       accessibilityRole="button"
       hitSlop={{ top: space(1.5), bottom: space(1.5) }}
       style={({ pressed }) => ({
-        backgroundColor: strong ? color.attention : color.line,
+        backgroundColor: strong ? color.attention : onBubble ? color.bg : color.line,
         borderRadius: radius.control,
         paddingHorizontal: space(3.5),
         paddingVertical: space(2),
@@ -76,9 +76,8 @@ export function ApprovalFields({ approval, brief = false }: { approval: Approval
  * One thing that waits on him, as a row: what kind of ask it is, the question, what an approval
  * does, and its options as buttons, with Always where the hub offers it. A simple one is answered
  * with a tap right here; anything else opens on its own page with the tapped option picked.
- * Inline in Talk it hangs off a line in the attention colour.
  */
-export const AskRow = memo(function AskRow({ ask, inline = false, showKind = true }: { ask: Ask; inline?: boolean; showKind?: boolean }) {
+export const AskRow = memo(function AskRow({ ask, showKind = true }: { ask: Ask; showKind?: boolean }) {
   const { failed } = useAnswers();
   const [busy, setBusy] = useState(false);
   const error = failed.get(ask.key);
@@ -96,7 +95,7 @@ export const AskRow = memo(function AskRow({ ask, inline = false, showKind = tru
   };
 
   return (
-    <View style={[{ gap: space(1.5) }, inline ? { borderLeftWidth: 3, borderLeftColor: color.attention, paddingLeft: space(3) } : null]}>
+    <View style={{ gap: space(1.5) }}>
       {showKind ? (
         <Text numberOfLines={1} style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>
           {ask.kind}

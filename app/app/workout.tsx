@@ -12,6 +12,7 @@ import { useSplit } from "../src/layout";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { color, font, radius, space, type, type State } from "../src/tokens";
+import { Composer } from "../src/ui/Composer";
 import { engine, useEngine } from "../src/useEngine";
 import { amount, clamp, type Exercise, formatWeight, logAct, readLogger, searchExercises, type Session } from "../src/workout";
 
@@ -446,16 +447,7 @@ export default function Workout() {
         <View style={{ height: insets.bottom }} />
       ) : (
       <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          onSubmitEditing={send}
-          submitBehavior="submit"
-          returnKeyType="send"
-          placeholder={T.talk}
-          placeholderTextColor={color.dim}
-          style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
-        />
+        <Composer value={draft} onChange={setDraft} onSend={send} placeholder={T.talk} />
       </Animated.View>
       )}
     </Animated.View>
