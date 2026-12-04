@@ -45,7 +45,7 @@ PLAIN = {
     "hue_light": "lights", "lights": "lights", "notify": "your app", "phone_status": "your phone",
     "fleet_power": "the fleet", "fleet_where": "the fleet", "fleet_run": "the fleet", "fleet_fetch": "the fleet",
     "fleet_put": "the fleet", "wake_banditbox": "banditbox", "list_devices": "devices", "pair_device": "devices",
-    "revoke_device": "devices", "save_fact": "memory", "recall_facts": "memory", "brain_log": "the vault",
+    "revoke_device": "devices", "save_fact": "memory", "recall_facts": "memory", "forget_fact": "memory", "confirm_fact": "memory", "brain_log": "the vault",
     "brain_read": "the vault", "brain_search": "the vault", "add_reminder": "reminders",
     "list_reminders": "reminders", "cancel_reminder": "reminders", "workout_log": "the workout log",
     "workout_stats": "the workout log", "workout_exercises": "the workout log", "workout_plan": "the workout log", "emit_object": "a card", "watch_t3_thread": "T3", "update_task": "a task card",

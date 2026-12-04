@@ -3,7 +3,7 @@ import { Hub, HubError, type Fetch } from "./hub";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device } from "./store";
-import type { ApprovalRule, Block, BusyTurn, Fact, HubEvent, Question, Section, Task } from "./wire";
+import type { ApprovalRule, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Section, Task } from "./wire";
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -62,6 +62,8 @@ export type EngineState = {
   speaking: boolean;
   /** Goes up each time the hub says a module's panel changed, so a room can read it again. */
   panelTick: Record<string, number>;
+  /** Goes up each time his memory changed on the hub, from any client or his own learning. */
+  memoryTick: number;
   pairing: Pairing;
 };
 
@@ -139,6 +141,7 @@ export class Engine {
     sending: null,
     speaking: false,
     panelTick: {},
+    memoryTick: 0,
     pairing: { working: false, error: null, confirm: null },
   };
 
@@ -326,6 +329,59 @@ export class Engine {
   /** What he remembers, newest first, or null while no hub answers. */
   async facts(q = ""): Promise<Fact[] | null> {
     return (await this.hub?.facts(q).catch(() => null)) ?? null;
+  }
+
+  /** The last memory page the hub sent with no search, so the page draws at once when opened again. */
+  memoryShown: MemoryPage | null = null;
+
+  /** His memory by stage, searched on the hub. Null while no hub answers. */
+  async memory(q = ""): Promise<MemoryPage | null> {
+    const page = (await this.hub?.memory(q).catch(() => null)) ?? null;
+    if (page && !q) this.memoryShown = page;
+    return page;
+  }
+
+  /** One fact with the lines it came from; "gone" when the hub has no such fact, null when it did not answer. */
+  async fact(id: number): Promise<{ fact: FactDetail; reasons: Reason[] } | "gone" | null> {
+    const hub = this.hub;
+    if (!hub) return null;
+    try {
+      return await hub.fact(id);
+    } catch (error) {
+      return error instanceof HubError && error.status === 404 ? "gone" : null;
+    }
+  }
+
+  /** Changes one fact on the hub: new words, let go with a reason, brought back or confirmed. */
+  async changeFact(id: number, change: { edit: string } | { forget: string } | { restore: true } | { confirm: true }): Promise<MemoryFact | { error: string }> {
+    const hub = this.hub;
+    if (!hub) return { error: "The hub has to be there for that." };
+    try {
+      if ("edit" in change) return await hub.editFact(id, change.edit);
+      if ("forget" in change) return await hub.forgetFact(id, change.forget);
+      if ("restore" in change) return await hub.restoreFact(id);
+      return await hub.confirmFact(id);
+    } catch (error) {
+      return { error: error instanceof HubError ? error.message : "That did nothing." };
+    } finally {
+      this.set({ memoryTick: this.state.memoryTick + 1 });
+    }
+  }
+
+  /** Everything he knows as Markdown, made by the hub. Null while no hub answers. */
+  async exportMemory(): Promise<MemoryExport | null> {
+    return (await this.hub?.exportMemory().catch(() => null)) ?? null;
+  }
+
+  /** Fetches older pages of a section until message `id` is held. False when it never turns up. */
+  async reach(section: string, id: number, pages = 30): Promise<boolean> {
+    await this.opened;
+    for (let i = 0; i < pages; i++) {
+      const oldest = this.store.oldest(section);
+      if (oldest != null && oldest <= id) return this.store.messages(section).some((m) => m.id === id);
+      if (!(await this.older(section))) return false;
+    }
+    return false;
   }
 
   /** Puts a finished card away. */
@@ -706,6 +762,10 @@ export class Engine {
         if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
         break;
       }
+      case "memory":
+      case "learned":
+        if (event.kind === "memory" || (event as { what?: unknown }).what === "fact") this.set({ memoryTick: this.state.memoryTick + 1 });
+        break;
     }
   }
 

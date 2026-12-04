@@ -126,6 +126,52 @@ export type BusyTurn = { id: string | number; conv: string; origin: string; sinc
 /** One thing Diablo remembers. */
 export type Fact = { id: number; ts: number; text: string; tags: string[] };
 
+/** How sure he is of a fact. The hub works it out; the app only shows it. */
+export type Stage = "mentioned" | "learned" | "confirmed" | "let_go";
+
+/** A fact as the memory endpoints send it, with its stage and the words to show for it. */
+export type MemoryFact = Fact & {
+  stage: Stage;
+  stage_label: string;
+  /** How he came to hold it, in a few words: heard twice, you told me, never true. */
+  about: string;
+  heard: number;
+  told: boolean;
+  edited: number | null;
+  let_go: number | null;
+  reason: string | null;
+  reason_label: string | null;
+  replaced_by: number | null;
+  /** Message ids in the list; resolved lines in a fact opened on its own. */
+  sources: number[];
+};
+
+export type MemoryGroup = { stage: Stage; label: string; count: number; facts: MemoryFact[] };
+
+/** Why a fact is let go: the id the hub takes, and the words to show. */
+export type Reason = { id: string; label: string };
+
+/** `GET /v1/memory`: every stage in order, and the reasons a fact can be let go with. */
+export type MemoryPage = {
+  q: string;
+  total: number;
+  counts: Record<Stage, number>;
+  groups: MemoryGroup[];
+  reasons: Reason[];
+};
+
+/** A line a fact came from; `section` is where it can be opened, null when the app has no such place. */
+export type FactSource = { id: number; ts: number; role: string; who: string; channel: string; channel_label: string; section: string | null; text: string };
+
+/** The fact in `GET /v1/facts/{id}`. */
+export type FactDetail = Omit<MemoryFact, "sources"> & {
+  sources: FactSource[];
+  replacement: { id: number; text: string } | null;
+  replaces: { id: number; text: string }[];
+};
+
+export type MemoryExport = { markdown: string; filename: string; count: number };
+
 export type ChatReply = {
   reply: string;
   id: number;
@@ -158,4 +204,5 @@ export type HubEvent =
   | { kind: "question"; question: Question; message?: number; section?: string }
   | { kind: "task"; change: string; task: Task }
   | { kind: "busy"; turns: BusyTurn[]; at: number }
+  | { kind: "memory"; change: string; id: number }
   | { kind: string; [field: string]: unknown };

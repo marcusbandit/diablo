@@ -7,7 +7,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, modules, questions, settings, skillbook, t3link, tasks, tts
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, questions, settings, skillbook, t3link, tasks, tts
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
@@ -15,7 +15,7 @@ logger = logging.getLogger("diablo.mcp")
 DB_PATH = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
 SERVER_INFO = {"name": "diablo", "version": "2.0"}
 SHARED = (
-    "save_fact", "recall_facts", "emit_object", "workspace_todo", "hue_light",
+    "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
     "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
     "ask_user", "cancel_question", "now",
 )
@@ -23,7 +23,7 @@ SHARED = (
 # answers without a round trip to load them: what quick questions, small errands and handing work
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
 ALWAYS_LOADED = (
-    "recall_facts", "save_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
+    "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
@@ -224,6 +224,35 @@ def turn_origin():
     if path:
         return lockguard.turn_origin(path)
     return str(lockguard.armed(os.environ.get("DIABLO_CONVERSATION") or "main").get("origin") or "")
+
+
+def turn_message():
+    """The message the current turn answers, so a fact saved in it can say where it came from."""
+    path = os.environ.get("DIABLO_TURN_FILE")
+    return lockguard.turn_message(path) if path else None
+
+
+def write_fact(action, fact_id=None, text=None, tags=(), source=None, reason=None):
+    """A change to his memory through the hub, so the apps hear of it at once; straight to the
+    database only when the hub is away. A refusal is raised, never written behind the hub's back."""
+    token = str(get_config().get("hub_token") or "")
+    if action == "save":
+        path, body = "/v1/facts", {"text": text, "tags": list(tags), "told": True, "source": source}
+    elif action == "forget":
+        path, body = f"/v1/facts/{fact_id}/forget", {"reason": reason}
+    else:
+        path, body = f"/v1/facts/{fact_id}/confirm", {}
+    try:
+        response = httpx.post(f"{devices.public_url()}{path}", headers={"X-Diablo-Token": token}, json=body, timeout=10)
+    except httpx.HTTPError as error:
+        logger.info("hub not reachable for the memory write: %s", error)
+        return memory.apply(action, fact_id, text=text, tags=tags, source=source, reason=reason)
+    if response.status_code == 404:
+        return None
+    if response.status_code >= 400:
+        raise memory.Refused(f"{response.status_code} {response.text[:200]}")
+    data = response.json()
+    return {"id": data.get("id"), "text": text} if action == "save" else data.get("fact")
 
 
 def notify(text, kind="report"):
@@ -931,6 +960,8 @@ def call(name, arguments):
         return ask_through_hub(name, arguments, os.environ.get("DIABLO_CONVERSATION") or "main")
     if modules.owner(name) is not None:
         return modules.call(name, arguments)
+    if name in memory.TOOLS:
+        return memory.tool(name, arguments, source=turn_message(), write=write_fact)
     if name in SHARED:
         return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch"})
     return f"unknown tool {name}"

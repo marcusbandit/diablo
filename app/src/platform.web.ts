@@ -75,3 +75,17 @@ export const assistIntro = {
   seen: async () => true,
   mark: async () => undefined,
 };
+
+/** The browser shares the file where it can, and otherwise saves it. */
+export async function shareText(name: string, text: string): Promise<void> {
+  const file = new File([text], name, { type: "text/markdown" });
+  if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+    await navigator.share({ files: [file], title: name });
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}

@@ -22,6 +22,16 @@ CREATE TABLE IF NOT EXISTS facts (
     text TEXT,
     tags TEXT
 );
+CREATE TABLE IF NOT EXISTS fact_marks (
+    fact_id INTEGER PRIMARY KEY,
+    heard INTEGER,
+    stated INTEGER,
+    sources TEXT,
+    let_go REAL,
+    reason TEXT,
+    replaced_by INTEGER,
+    edited REAL
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT
@@ -362,14 +372,71 @@ def get_messages(limit, source=None):
     return messages
 
 
-def add_fact(text, tags):
+STAGES = ("mentioned", "learned", "confirmed", "let_go")
+REASONS = ("replaced", "stale", "contradicted")
+SOURCES_KEPT = 8
+_FACTS = ("SELECT f.id, f.ts, f.text, f.tags, m.heard, m.stated, m.sources, m.let_go, m.reason, m.replaced_by, m.edited"
+          " FROM facts f LEFT JOIN fact_marks m ON m.fact_id = f.id")
+_SCOPES = {"kept": "m.let_go IS NULL", "let_go": "m.let_go IS NOT NULL", "all": "1"}
+
+
+def _fact(row):
+    """A fact with how sure he is of it. A fact from before the marks were kept counts as told
+    outright unless the memory pass tagged it learned, and as heard once."""
+    fact = dict(row)
+    fact["tags"] = json.loads(fact["tags"]) if fact["tags"] else []
+    fact["heard"] = int(fact["heard"] or 1)
+    stated = fact["stated"]
+    fact["stated"] = bool(stated) if stated is not None else "learned" not in fact["tags"]
+    try:
+        sources = json.loads(fact["sources"] or "[]")
+    except ValueError:
+        sources = []
+    fact["sources"] = [int(x) for x in sources if isinstance(x, int)]
+    fact["stage"] = stage(fact)
+    return fact
+
+
+def stage(fact):
+    if fact.get("let_go"):
+        return "let_go"
+    if fact.get("stated"):
+        return "confirmed"
+    return "learned" if int(fact.get("heard") or 1) >= 2 else "mentioned"
+
+
+def _like(q):
+    escaped = str(q).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _mark(fact_id, **fields):
+    _conn.execute("INSERT OR IGNORE INTO fact_marks (fact_id) VALUES (?)", (fact_id,))
+    if fields:
+        sets = ", ".join(f"{key} = ?" for key in fields)
+        _conn.execute(f"UPDATE fact_marks SET {sets} WHERE fact_id = ?", (*fields.values(), fact_id))
+
+
+def _one(fact_id):
+    row = _conn.execute(_FACTS + " WHERE f.id = ?", (fact_id,)).fetchone()
+    return _fact(row) if row else None
+
+
+def _with_source(sources, source):
+    if source is None:
+        return sources
+    try:
+        source = int(source)
+    except (TypeError, ValueError):
+        return sources
+    return [x for x in sources if x != source][-(SOURCES_KEPT - 1):] + [source]
+
+
+def add_fact(text, tags, stated=False, source=None, heard=1):
     with _lock:
-        cur = _conn.execute(
-            "INSERT INTO facts (ts, text, tags) VALUES (?, ?, ?)",
-            (time.time(), text, json.dumps(tags)),
-        )
+        fact_id = _insert_fact(text, tags, stated=stated, source=source, heard=heard)
         _conn.commit()
-        return cur.lastrowid
+        return fact_id
 
 
 def update_fact(fact_id, text, tags):
@@ -381,45 +448,191 @@ def update_fact(fact_id, text, tags):
         _conn.commit()
 
 
+def get_fact(fact_id):
+    with _lock:
+        return _one(fact_id)
+
+
+def _like_text(text):
+    row = _conn.execute(
+        _FACTS + " WHERE lower(trim(f.text)) = lower(trim(?)) ORDER BY m.let_go IS NOT NULL, f.id DESC LIMIT 1",
+        (str(text or ""),),
+    ).fetchone()
+    return _fact(row) if row else None
+
+
+def fact_like(text):
+    """The stored fact with this text, ignoring case and spaces at the ends: a kept one before one let go."""
+    with _lock:
+        return _like_text(text)
+
+
 def same_fact(text):
-    with _lock:
-        row = _conn.execute(
-            "SELECT id FROM facts WHERE lower(trim(text)) = lower(trim(?)) LIMIT 1", (str(text or ""),)
-        ).fetchone()
-    return row[0] if row else None
+    found = fact_like(text)
+    return found["id"] if found and found["stage"] != "let_go" else None
 
 
-def get_facts(q=None, limit=20):
+def hear_fact(fact_id, source=None):
+    """He heard a fact again: once is a guess, twice is learned."""
     with _lock:
-        if q:
-            pattern = f"%{q}%"
-            rows = _conn.execute(
-                "SELECT id, ts, text, tags FROM facts"
-                " WHERE text LIKE ? OR tags LIKE ? ORDER BY id DESC LIMIT ?",
-                (pattern, pattern, limit),
-            ).fetchall()
+        fact = _one(fact_id)
+        if fact is None:
+            return None
+        _mark(fact_id, heard=fact["heard"] + 1, sources=json.dumps(_with_source(fact["sources"], source)))
+        _conn.commit()
+        return _one(fact_id)
+
+
+def _insert_fact(text, tags, stated=False, source=None, heard=1):
+    cur = _conn.execute("INSERT INTO facts (ts, text, tags) VALUES (?, ?, ?)", (time.time(), text, json.dumps(tags)))
+    _mark(cur.lastrowid, heard=heard, stated=int(bool(stated)), sources=json.dumps(_with_source([], source)))
+    return cur.lastrowid
+
+
+def state_fact(text, tags, source=None):
+    """A fact he was told outright: the same text kept or let go becomes confirmed, otherwise a new one.
+    The lookup and the write hold the lock together, so two saves of one sentence store it once."""
+    text = " ".join(str(text or "").split())
+    tags = list(tags or [])
+    with _lock:
+        found = _like_text(text)
+        if found is None:
+            fact_id = _insert_fact(text, tags, stated=True, source=source)
         else:
-            rows = _conn.execute(
-                "SELECT id, ts, text, tags FROM facts ORDER BY id DESC LIMIT ?", (limit,)
-            ).fetchall()
-    facts = [dict(row) for row in rows]
-    for fact in facts:
-        fact["tags"] = json.loads(fact["tags"]) if fact["tags"] else []
-    return facts
+            fact_id = found["id"]
+            merged = list(dict.fromkeys(found["tags"] + tags))
+            if merged != found["tags"]:
+                _conn.execute("UPDATE facts SET tags = ? WHERE id = ?", (json.dumps(merged), fact_id))
+            _mark(fact_id, stated=1, heard=found["heard"] + 1, let_go=None, reason=None, replaced_by=None,
+                  sources=json.dumps(_with_source(found["sources"], source)))
+        _conn.commit()
+    return fact_id
+
+
+def heard_fact(text, tags, source=None):
+    """A fact a machine picked out of a conversation: heard again when it is kept, left alone when it
+    was let go, otherwise a new guess."""
+    text = " ".join(str(text or "").split())
+    with _lock:
+        found = _like_text(text)
+        if found is None:
+            fact_id = _insert_fact(text, list(tags or []), source=source)
+        else:
+            fact_id = found["id"]
+            if found["stage"] != "let_go":
+                _mark(fact_id, heard=found["heard"] + 1, sources=json.dumps(_with_source(found["sources"], source)))
+        _conn.commit()
+    return fact_id
+
+
+def edit_fact(fact_id, text, tags=None):
+    """Marcus wrote it himself, so it counts as told outright."""
+    with _lock:
+        fact = _one(fact_id)
+        if fact is None:
+            return None
+        now = time.time()
+        _conn.execute("UPDATE facts SET ts = ?, text = ?, tags = ? WHERE id = ?",
+                      (now, text, json.dumps(fact["tags"] if tags is None else tags), fact_id))
+        _mark(fact_id, stated=1, edited=now)
+        _conn.commit()
+        return _one(fact_id)
+
+
+def confirm_fact(fact_id):
+    """He was told it is right: told outright, and back from let go if it was there."""
+    with _lock:
+        if _one(fact_id) is None:
+            return None
+        _mark(fact_id, stated=1, let_go=None, reason=None, replaced_by=None)
+        _conn.commit()
+        return _one(fact_id)
+
+
+def let_go(fact_id, reason, replaced_by=None):
+    """Archives a fact with why: replaced, stale (no longer true) or contradicted (never true)."""
+    if reason not in REASONS:
+        raise ValueError(f"reason must be one of {', '.join(REASONS)}")
+    with _lock:
+        if _one(fact_id) is None:
+            return None
+        _mark(fact_id, let_go=time.time(), reason=reason, replaced_by=replaced_by)
+        _conn.commit()
+        return _one(fact_id)
+
+
+def restore_fact(fact_id):
+    with _lock:
+        if _one(fact_id) is None:
+            return None
+        _mark(fact_id, let_go=None, reason=None, replaced_by=None)
+        _conn.commit()
+        return _one(fact_id)
+
+
+def facts_let_go(ids):
+    ids = [int(x) for x in ids]
+    if not ids:
+        return []
+    marks = ",".join("?" for _ in ids)
+    with _lock:
+        rows = _conn.execute(_FACTS + f" WHERE m.let_go IS NOT NULL AND f.id IN ({marks})", ids).fetchall()
+    return [_fact(row) for row in rows]
+
+
+def facts_replaced_by(fact_id):
+    with _lock:
+        rows = _conn.execute(_FACTS + " WHERE m.replaced_by = ? ORDER BY m.let_go DESC", (fact_id,)).fetchall()
+    return [_fact(row) for row in rows]
+
+
+def get_facts(q=None, limit=20, scope="kept"):
+    """Newest first. A limit of None reads every match."""
+    where = [_SCOPES.get(scope, _SCOPES["kept"])]
+    args = []
+    if q:
+        where.append("(f.text LIKE ? ESCAPE '\\' OR f.tags LIKE ? ESCAPE '\\')")
+        args += [_like(q), _like(q)]
+    with _lock:
+        rows = _conn.execute(
+            _FACTS + " WHERE " + " AND ".join(where) + " ORDER BY f.id DESC LIMIT ?", (*args, -1 if limit is None else limit)
+        ).fetchall()
+    return [_fact(row) for row in rows]
+
+
+def fact_counts():
+    with _lock:
+        rows = _conn.execute(_FACTS).fetchall()
+    counts = dict.fromkeys(STAGES, 0)
+    for row in rows:
+        counts[_fact(row)["stage"]] += 1
+    return counts
 
 
 def get_facts_tagged(tag, limit=8):
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, text, tags FROM facts WHERE EXISTS"
-            " (SELECT 1 FROM json_each(facts.tags) WHERE json_each.value = ?)"
-            " ORDER BY id DESC LIMIT ?",
+            _FACTS + " WHERE m.let_go IS NULL AND EXISTS"
+            " (SELECT 1 FROM json_each(f.tags) WHERE json_each.value = ?)"
+            " ORDER BY f.id DESC LIMIT ?",
             (tag, limit),
         ).fetchall()
-    facts = [dict(row) for row in rows]
-    for fact in facts:
-        fact["tags"] = json.loads(fact["tags"]) if fact["tags"] else []
-    return facts
+    return [_fact(row) for row in rows]
+
+
+def messages_by_id(ids):
+    ids = [int(x) for x in ids]
+    if not ids:
+        return []
+    marks = ",".join("?" for _ in ids)
+    with _lock:
+        rows = _conn.execute(
+            f"SELECT id, ts, source, role, text, meta FROM messages WHERE id IN ({marks}) ORDER BY id", ids
+        ).fetchall()
+    messages = [dict(row) for row in rows]
+    for message in messages:
+        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
+    return messages
 
 
 def section_messages(section, after=0, limit=100, main_sources=(), before=0):

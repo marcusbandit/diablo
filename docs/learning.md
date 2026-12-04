@@ -59,11 +59,17 @@ main conversation once it has been quiet for `learn.facts.quiet_s` (900 s, the i
 minutes), or as soon as `learn.facts.batch` (30) new messages piled up. The idle reaper checks
 every minute and never starts it while a turn runs.
 
-The side call gets the messages since the last pass (at most 60) and the stored facts that share
-words with them, with their ids, and answers `{"facts": [{"text", "tags", "replaces"}]}`. A fact
-with `replaces` updates that fact in place; one with the same text as a stored fact is dropped;
-anything with a secret, a card number or fewer than 12 characters is dropped. At most eight per
-pass, each tagged `learned`. `learn.facts.upto` holds the id of the last message read, so nothing
+The side call gets the messages since the last pass (at most 60), each with its id, and the stored
+facts that share words with them, with their ids, and answers `{"facts": [{"text", "tags",
+"replaces", "from"}], "again": [ids]}`. `from` is the message a fact came from (when it names none,
+the line of his sharing most words with it is taken), kept as the fact's source so the Memory page
+can show it. A fact with `replaces` is stored as a new fact and the old one is let go as
+`replaced`, so it can be brought back. One with the same text as a stored fact, and every id in
+`again`, counts as heard again: once is a guess (mentioned once), twice is learned. The new
+version of a replaced fact keeps how sure he was of the old one. A fact that was let go stays let
+go when it is proposed again; only a person brings one back.
+Anything with a secret, a card number or fewer than 12 characters is dropped. At most eight per
+pass, each tagged `learned`. The stages and the API are in docs/api.md, Memory. `learn.facts.upto` holds the id of the last message read, so nothing
 is read twice. On the first run it starts at the newest message, so the old history is not mined.
 A failing call (claude missing, a timeout) leaves the marker where it was and retries after ten
 minutes; an answer that is not JSON counts as nothing to keep and moves on.
@@ -78,10 +84,11 @@ context (never in the charter, which stays byte-stable for the prompt cache): th
 and up to 20 that share words with the new line. The hub remembers, per conversation lane and
 claude session, which facts that session has already been given, and sends only new or changed
 ones. A warm session in the same lane usually gets no block at all; a fresh or seeded session
-gets the whole block again.
+gets the whole block again. A fact the session was given that has since been let go comes once
+more, under a line saying it no longer holds, so a warm session stops using it too.
 
 ## Events
 
 Each learned skill or fact is logged and published on `/v1/events` as
-`{"kind": "learned", "what": "skill" | "fact", "change": "created" | "updated", "label"}`, plus
+`{"kind": "learned", "what": "skill" | "fact", "change": "created" | "updated" | "heard", "label"}`, plus
 `id` for a fact. It is quiet: no Telegram push and no message in the chat.

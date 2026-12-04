@@ -1,5 +1,5 @@
-import { memo, useCallback, useRef, useState, type ComponentRef } from "react";
-import { type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,6 +8,7 @@ import { useAsks } from "../answers";
 import { doing } from "../engine/derive";
 import { MAIN, type Shown } from "../engine/engine";
 import type { Block } from "../engine/wire";
+import { clearFocus, useFocus } from "../focus";
 import { liveLine, receiptFor, stepsLine, turnSince } from "../live";
 import { mood } from "../mood";
 import { MoodBlock } from "../MoodBlock";
@@ -20,8 +21,21 @@ import { Markdown } from "./Markdown";
 
 const EMPTY: Shown[] = [];
 const PAGE = 40;
+/** How long a line brought into view stays marked. */
+const MARKED_MS = 4000;
 
 const small = { color: color.dim, fontFamily: font.medium, ...type.small } as const;
+
+/** A line, with a bar beside it while it is the one brought into view, and its place reported. */
+function Placed({ l, receipt, marked, onPlace }: { l: Shown; receipt: boolean; marked: boolean; onPlace: (id: number, y: number) => void }) {
+  const id = l.id;
+  return (
+    <View onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
+      {marked ? <View style={{ position: "absolute", left: -space(2.5), top: 0, bottom: 0, width: 3, borderRadius: 2, backgroundColor: color.sub }} /> : null}
+      <Line l={l} receipt={receipt} />
+    </View>
+  );
+}
 
 const Line = memo(function Line({ l, receipt }: { l: Shown; receipt: boolean }) {
   if (l.role === "user") {
@@ -83,9 +97,56 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const loading = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
+  const places = useRef(new Map<number, number>());
+  const seek = useRef<number | null>(null);
+  const [marked, setMarked] = useState<number | null>(null);
 
   const lines = s.conversations[section] ?? EMPTY;
   const shown = lines.length > limit ? lines.slice(-limit) : lines;
+  const shownLimit = useRef(limit);
+  shownLimit.current = limit;
+
+  // A line asked for from elsewhere, such as where a memory came from: fetch back until it is
+  // held, show enough lines to hold it, scroll to it and mark it for a moment.
+  const focus = useFocus();
+  const wanted = focus && focus.section === section ? focus : null;
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    void engine.reach(section, wanted.id).then((found) => {
+      if (!live) return;
+      clearFocus();
+      if (!found) return;
+      atEnd.current = false;
+      const all = engine.getState().conversations[section] ?? EMPTY;
+      const need = all.length - all.findIndex((l) => l.id === wanted.id) + 2;
+      seek.current = wanted.id;
+      setMarked(wanted.id);
+      // Lines added above it move it, so a window that grows waits for its new place.
+      if (need > shownLimit.current) setLimit((n) => Math.max(n, need));
+      else if (places.current.has(wanted.id)) scrollTo(places.current.get(wanted.id)!);
+    });
+    return () => {
+      live = false;
+    };
+  }, [wanted?.at, section]);
+
+  useEffect(() => {
+    if (marked == null) return;
+    const timer = setTimeout(() => setMarked(null), MARKED_MS);
+    return () => clearTimeout(timer);
+  }, [marked]);
+
+  const scrollTo = (y: number) => {
+    seek.current = null;
+    atEnd.current = false;
+    scroll.current?.scrollTo({ y: Math.max(0, y - space(16)), animated: true });
+  };
+
+  const onPlace = useCallback((id: number, y: number) => {
+    places.current.set(id, y);
+    if (seek.current === id) scrollTo(y);
+  }, []);
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
   const state = doing(s, draft.length > 0);
@@ -143,7 +204,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
         onLayout={() => atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
       >
         {shown.map((l) => (
-          <Line key={l.key} l={l} receipt={l.key === receipt} />
+          <Placed key={l.key} l={l} receipt={l.key === receipt} marked={l.id != null && l.id === marked} onPlace={onPlace} />
         ))}
       </ScrollView>
       <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>

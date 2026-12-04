@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, character, clock, db, fleet, fleetview, hue, llm, lockguard, modules, persona, questions
+from . import brain, character, clock, db, fleet, fleetview, hue, llm, lockguard, memory, modules, persona, questions
 
 logger = logging.getLogger(__name__)
 
@@ -104,13 +104,40 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "recall_facts",
-            "description": "Look up saved facts by keyword.",
+            "description": "Look up saved facts by keyword. Each comes back as [id] text, then how sure you are of it.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Keyword to search for."}
                 },
                 "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_fact",
+            "description": "Let go of a saved fact when Marcus says it is wrong or no longer true, or asks you to forget it. Find its id with recall_facts first. It stays on his Memory page under Let go, where he can bring it back.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer", "description": "The fact's id from recall_facts."},
+                    "reason": {"type": "string", "enum": ["stale", "contradicted"], "description": "stale: it was true and no longer is. contradicted: it was never true."},
+                },
+                "required": ["id", "reason"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "confirm_fact",
+            "description": "Mark a saved fact as confirmed when Marcus says it is right, or bring one he let go back. Find its id with recall_facts first.",
+            "parameters": {
+                "type": "object",
+                "properties": {"id": {"type": "integer", "description": "The fact's id from recall_facts."}},
+                "required": ["id"],
             },
         },
     },
@@ -643,14 +670,8 @@ def _call_tool(name, arguments, ctx=None):
     if name == "guests":
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
                                      (ctx or {}).get("guard_conv") or "main")
-    if name == "save_fact":
-        db.add_fact(arguments.get("text", ""), arguments.get("tags") or [])
-        return "fact saved"
-    if name == "recall_facts":
-        facts = db.get_facts(q=arguments.get("query") or None)
-        if not facts:
-            return "no matching facts"
-        return "\n".join(fact["text"] for fact in facts)
+    if name in memory.TOOLS:
+        return memory.tool(name, arguments, source=(ctx or {}).get("message"))
     if name == "set_speech_rate":
         try:
             speed = max(0.5, min(2.0, float(arguments.get("speed", 1.0))))
