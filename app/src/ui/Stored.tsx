@@ -1,36 +1,38 @@
 import { useEffect, useState } from "react";
-import { type ImageSourcePropType, Platform } from "react-native";
+import { type ImageURISource, Platform } from "react-native";
 
 import { engine, useEngine } from "../useEngine";
+
+const WEB = Platform.OS === "web";
 
 /**
  * A picture the hub keeps, as something an Image can draw, or null until there is one. The hub
  * wants the token as a header. The phone's Image sends it; a browser's cannot, so there the
- * picture is fetched first.
+ * picture is fetched first. Once drawn it stays while the hub is away.
  */
-export function useStored(id: string | null): ImageSourcePropType | null {
+export function useStored(id: string | null): ImageURISource | null {
   const hub = useEngine((s) => s.hub);
-  const [held, setHeld] = useState<string | null>(null);
+  const [held, setHeld] = useState(() => ({ id, source: id && !WEB ? engine.file(id) : null }) as { id: string | null; source: ImageURISource | null });
   useEffect(() => {
-    const src = id && Platform.OS === "web" ? engine.file(id) : null;
+    const src = id ? engine.file(id) : null;
     if (!src) return;
-    let url: string | null = null;
+    if (!WEB) {
+      setHeld((h) => (h.id === id && h.source?.uri === src.uri ? h : { id, source: src }));
+      return;
+    }
     let live = true;
     void fetch(src.uri, { headers: src.headers })
       .then(async (r) => {
-        if (!r.ok || !live) return;
-        const blob = await r.blob();
-        if (!live) return;
-        url = URL.createObjectURL(blob);
-        setHeld(url);
+        const blob = r.ok ? await r.blob() : null;
+        if (blob && live) setHeld({ id, source: { uri: URL.createObjectURL(blob) } });
       })
       .catch(() => undefined);
-    return () => {
-      live = false;
-      setHeld(null);
-      if (url) URL.revokeObjectURL(url);
-    };
+    return () => void (live = false);
   }, [id, hub]);
-  if (!id) return null;
-  return Platform.OS === "web" ? (held ? { uri: held } : null) : engine.file(id);
+  // A browser keeps the bytes behind an object URL until it is let go.
+  useEffect(() => {
+    const uri = WEB ? held.source?.uri : null;
+    return uri ? () => URL.revokeObjectURL(uri) : undefined;
+  }, [held]);
+  return held.id === id ? held.source : null;
 }
