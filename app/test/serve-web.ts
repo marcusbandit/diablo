@@ -1,13 +1,14 @@
 // Serves the exported browser build with a fake hub on the same origin, as the real hub serves
-// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--long | --empty]
+// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--long | --flight | --empty]
 import { join } from "node:path";
 
-import { FakeHub, seed, seedLong } from "./fakehub";
+import { FakeHub, seed, seedFlight, seedLong } from "./fakehub";
 
 const hub = new FakeHub();
 hub.chatDelayMs = 9000;
 seed(hub);
 if (process.argv.includes("--long")) seedLong(hub);
+if (process.argv.includes("--flight")) seedFlight(hub);
 if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];

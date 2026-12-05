@@ -1,16 +1,17 @@
 // A seeded fake hub on a fixed port, for the app on an emulator: adb reverse the port, then pair
 // with diablo-next://pair?host=http://127.0.0.1:<port>&code=ABCD-EFGH. Every value is invented.
-//   bun test/serve-hub.ts [port] [--quiet] [--long | --empty]
-// --long ends the conversation on a long Markdown reply; --empty starts with none at all.
+//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --empty]
+// --long ends the conversation on a long Markdown reply; --flight on a boarding pass; --empty starts with none at all.
 // POST /fake/busy {"on": false} ends the running turn; POST /fake/quiet clears every ask;
 // POST /fake/fail makes the next line fail.
-import { FakeHub, seed, seedLong } from "./fakehub";
+import { FakeHub, seed, seedFlight, seedLong } from "./fakehub";
 
 const port = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 8799);
 const hub = new FakeHub(port + 1);
 hub.chatDelayMs = 9000;
 seed(hub);
 if (process.argv.includes("--long")) seedLong(hub);
+if (process.argv.includes("--flight")) seedFlight(hub);
 if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];
