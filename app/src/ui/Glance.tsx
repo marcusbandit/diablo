@@ -154,6 +154,8 @@ export const WorkPanel = memo(function WorkPanel({ stack }: { stack: Stack }) {
   const { cards, more } = work(stack);
   const now = useNow(stack.running.some((t) => t.state === "working"));
   if (!cards.length && !stack.finished.length) return null;
+  const failed = stack.finished.filter((t) => t.state === "failed").length;
+  const done = stack.finished.length - failed;
   return (
     <Panel title={S.glance.work} onPress={() => router.push("/work")}>
       {cards.length ? (
@@ -165,7 +167,7 @@ export const WorkPanel = memo(function WorkPanel({ stack }: { stack: Stack }) {
       ) : null}
       {more || stack.finished.length ? (
         <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>
-          {[more ? S.needs.more(more) : "", stack.finished.length ? S.glance.done(stack.finished.length) : ""].filter(Boolean).join(S.live.sep)}
+          {[more ? S.needs.more(more) : "", failed ? S.tasks.failed(failed) : "", done ? S.glance.done(done) : ""].filter(Boolean).join(S.live.sep)}
         </Text>
       ) : null}
     </Panel>
@@ -192,12 +194,13 @@ function Tear() {
 /** The nearest flight as a small boarding pass: its next leg's codes and times, the date, and how long until it leaves. Opens the reply it came in. */
 export const TripPanel = memo(function TripPanel({ trip, split }: { trip: Trip | null; split: boolean }) {
   const shown = nextLeg(trip);
-  const soon = !!trip && ticksBySecond(trip.departs, Date.now() / 1000);
+  const soon = !!trip && trip.departs > Date.now() / 1000 && ticksBySecond(trip.departs, Date.now() / 1000);
   const now = useNow(!!shown, soon ? 1000 : 30_000);
   if (!trip || !shown) return null;
   const { flight, leg } = shown;
   const gone = leg.status === "cancelled";
-  const status = leg.status || flight.status;
+  const status = flight.legs.length === 1 ? leg.status || flight.status : leg.status;
+  const left = trip.departs <= now;
   const code = { color: gone ? color.dim : color.text, fontFamily: font.heavy, ...type.head, letterSpacing: 1 } as const;
   const time = { color: gone ? color.dim : color.text, fontFamily: font.heavy, ...type.body, ...tabular } as const;
   const open = () => {
@@ -225,7 +228,7 @@ export const TripPanel = memo(function TripPanel({ trip, split }: { trip: Trip |
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.sub }}>
           {[shortDate(leg.date), leg.flight].filter(Boolean).join(S.live.sep)}
         </Text>
-        {gone ? null : <Text style={{ color: color.text, fontFamily: font.heavy, ...type.sub, ...tabular }}>{S.glance.in(countdown(trip.departs, now))}</Text>}
+        {gone ? null : <Text style={{ color: color.text, fontFamily: font.heavy, ...type.sub, ...tabular }}>{left ? S.glance.departed : S.glance.in(countdown(trip.departs, now))}</Text>}
       </View>
     </Panel>
   );

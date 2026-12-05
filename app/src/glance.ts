@@ -58,6 +58,6 @@ export function nextLeg(trip: Trip | null): { flight: Flight; leg: Leg } | null 
   const flight = parseFlight(trip.flight);
   if (!flight.legs.length) return null;
   const raw = Array.isArray(trip.flight.legs) ? trip.flight.legs : [];
-  const leg = parseFlight({ legs: [raw[trip.leg | 0]] }).legs[0] ?? flight.legs[0];
-  return { flight, leg };
+  const leg = parseFlight({ legs: [raw[trip.leg | 0]] }).legs[0];
+  return leg ? { flight, leg } : null;
 }

@@ -150,14 +150,14 @@ def clean(arguments):
 
 
 _ZONES = {
-    "UTC": 0, "GMT": 0, "Z": 0, "WET": 0, "WEST": 1, "BST": 1, "IST": 1, "CET": 1, "CEST": 2, "EET": 2, "EEST": 3,
+    "UTC": 0, "GMT": 0, "Z": 0, "WET": 0, "WEST": 1, "BST": 1, "IST": 5.5, "CET": 1, "CEST": 2, "EET": 2, "EEST": 3,
     "MSK": 3, "TRT": 3, "GST": 4, "PKT": 5, "ICT": 7, "WIB": 7, "SGT": 8, "HKT": 8, "AWST": 8, "JST": 9, "KST": 9,
     "ACST": 9.5, "AEST": 10, "AEDT": 11, "NZST": 12, "NZDT": 13, "HST": -10, "AKST": -9, "AKDT": -8,
-    "PST": -8, "PDT": -7, "MST": -7, "MDT": -6, "CST": -6, "CDT": -5, "EST": -5, "EDT": -4, "AST": -4, "ADT": -3,
+    "PST": -8, "PDT": -7, "MST": -7, "MDT": -6, "CST": -6, "CDT": -5, "EST": -5, "EDT": -4, "ADT": -3,
 }
 _OFFSET = re.compile(r"^(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?$")
 _DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
-_TIME = re.compile(r"^(\d{1,2})[:.](\d{2})")
+_TIME = re.compile(r"^\s*(\d{1,2})(?:[:.h](\d{2})|(\d{2})\b|(?=\s*[ap]\.?m\b))", re.I)
 SHOWN_AFTER_S = 3600
 LOOKBACK_S = 180 * 86400
 
@@ -185,7 +185,7 @@ def departs(leg):
     if not m:
         return None
     t = _TIME.match(str(leg.get("depart") or ""))
-    hour, minute = (int(t.group(1)), int(t.group(2))) if t else (23, 59)
+    hour, minute = (int(t.group(1)), int(t.group(2) or t.group(3) or 0)) if t else (23, 59)
     meridiem = re.search(r"\b([ap])\.?m\b", str(leg.get("depart") or ""), re.I)
     if t and meridiem and hour <= 12:
         hour = hour % 12 + (12 if meridiem.group(1).lower() == "p" else 0)

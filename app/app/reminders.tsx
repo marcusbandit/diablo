@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
@@ -37,7 +37,6 @@ export default function Reminders() {
     });
   }, []);
   useEffect(load, [load, tick, s.link]);
-  useFocusEffect(load);
 
   const first = rows ? upcoming(rows, Date.now() / 1000)[0] : undefined;
   const now = useNow(!!first, first && ticksBySecond(first.due, Date.now() / 1000) ? 1000 : 30_000);

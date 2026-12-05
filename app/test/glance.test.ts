@@ -74,8 +74,8 @@ describe("the next trip", () => {
     expect(nextLeg(trip(0))?.flight.booking).toBe("ABC123");
   });
 
-  test("falls back to the first leg and draws nothing without legs", () => {
-    expect(nextLeg(trip(9))?.leg.flight).toBe("EX 1234");
+  test("draws nothing when the named leg cannot be drawn", () => {
+    expect(nextLeg(trip(9))).toBeNull();
     expect(nextLeg({ ...trip(0), flight: { kind: "flight", legs: [] } })).toBeNull();
     expect(nextLeg(null)).toBeNull();
   });

@@ -131,6 +131,7 @@ export const S = {
     toBuy: "to buy",
     done: (n: number) => (n === 1 ? "One finished" : `${n} finished`),
     in: (time: string) => `in ${time}`,
+    departed: "Departed",
     unit: {
       d: (n: number) => `${n} d`,
       h: (n: number) => `${n} h`,
