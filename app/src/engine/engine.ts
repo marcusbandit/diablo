@@ -3,7 +3,7 @@ import { Hub, HubError, type Fetch } from "./hub";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device } from "./store";
-import type { ApprovalRule, Attached, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Section, Task } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Section, Task } from "./wire";
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -419,6 +419,22 @@ export class Engine {
   /** Where a stored file lives, with the token header, or null unpaired. */
   file(id: string): { uri: string; headers: Record<string, string> } | null {
     return this.hub?.file(id) ?? null;
+  }
+
+  /** The newest build of the app, from the hub that answers. Null when no hub answers. */
+  async appRelease(): Promise<{ release: AppRelease | null } | null> {
+    const hub = this.hub;
+    if (!hub || !this.token) return null;
+    try {
+      return { release: await hub.appRelease() };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Where the hub serves the APK of the release with `tag`. */
+  apk(tag: string): { uri: string; headers: Record<string, string> } | null {
+    return this.hub && this.token ? this.hub.apk(tag) : null;
   }
 
   // ---- pairing --------------------------------------------------------------------------

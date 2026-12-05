@@ -418,6 +418,23 @@ def desktop_release(pre: bool = False, _: dict = Depends(require_token)):
     return releases.latest(include_pre=pre)
 
 
+@app.get("/v1/app/release")
+def app_release(_: dict = Depends(require_token)):
+    return releases.app_latest()
+
+
+@app.get("/v1/app/apk/{tag}")
+async def app_apk(tag: str, _: dict = Depends(require_token)):
+    try:
+        path = await asyncio.to_thread(releases.apk, tag)
+    except Exception:
+        logger.exception("could not fetch the app release %s", tag)
+        raise HTTPException(status_code=502, detail="GitHub did not hand over the APK")
+    if path is None:
+        raise HTTPException(status_code=404, detail="not the newest release")
+    return FileResponse(path, media_type=releases.APK_TYPE, filename=path.name)
+
+
 @app.get("/v1/standby/status")
 def standby_status():
     return standby.status()

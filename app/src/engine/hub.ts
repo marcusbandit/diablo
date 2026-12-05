@@ -1,4 +1,4 @@
-import type { ApprovalRule, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Section, Task } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Section, Task } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -173,6 +173,16 @@ export class Hub {
   /** A stored file, with the token header the hub wants. */
   file(id: string): { uri: string; headers: Record<string, string> } {
     return { uri: `${this.base}/v1/files/${enc(id)}`, headers: this.headers(true) };
+  }
+
+  /** The newest build of this app the hub knows of, or null when there is none. */
+  async appRelease(): Promise<AppRelease | null> {
+    return (await this.call<{ release?: AppRelease | null }>("GET", "/v1/app/release")).release ?? null;
+  }
+
+  /** The APK of the release with `tag`, served by the hub, with the token header it wants. */
+  apk(tag: string): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/app/apk/${enc(tag)}`, headers: this.headers(true) };
   }
 
   /**

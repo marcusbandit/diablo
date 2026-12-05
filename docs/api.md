@@ -545,6 +545,17 @@ or null when there is none or GitHub cannot be reached. `?pre=true` also counts 
 candidates. Answers are cached for an hour, a failed read for five minutes, and a failed read
 keeps the last list it had.
 
+## App releases
+
+`GET /v1/app/release` (device token) is how the phone app learns of a new build. It reads the
+newest published `app-vX.Y.Z` release of this repo that has an `.apk` asset, with the same GitHub
+access, cache and failure rules as the desktop feed, and answers `{"release", "checked", "ok"}`
+with `release` as `{tag, version, name, notes, published, apk: {name, size}}` or null. The
+phone downloads the APK from the hub with `GET /v1/app/apk/<tag>` (device token): the hub fetches
+it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/app-releases/`,
+and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release
+check starts that fetch in the background, so the phone's download starts at once.
+
 ## Tasks
 
 A task card is one piece of work Diablo runs or watches, kept by the hub with no model turn. A

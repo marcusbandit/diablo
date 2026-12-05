@@ -156,6 +156,38 @@ export const S = {
   months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   assist: "Hold power for Diablo",
 
+  /** A newer build of the app, offered on the den and in Settings. */
+  update: {
+    available: (v: string) => `Version ${v} is ready, sir`,
+    update: "Update",
+    later: "Later",
+    downloading: (v: string, percent: number | null) => (percent == null ? `Downloading ${v}` : `Downloading ${v} · ${percent}%`),
+    ready: (v: string) => `Downloaded ${v}, ready to install`,
+    install: "Install",
+    allow: "Allow installs once. After this, updates install from inside the app.",
+    openSettings: "Open settings",
+    again: "Try again",
+    failed: {
+      download: "The download did not finish",
+      install: "Android's installer did not open",
+      older: "That build is not newer than this one",
+      signer: "That build is signed with a different key, so Android will refuse it",
+      package: "That file is a different app",
+    },
+  },
+
+  settings: {
+    title: "Settings",
+    label: "App and version",
+    version: "Version",
+    build: (name: string, code: number) => `${name} (${code})`,
+    web: "Web",
+    check: "Check for updates",
+    checking: "Checking",
+    current: "Up to date, sir",
+    offline: "Can't reach the hub to check",
+  },
+
   pairing: {
     ask: (host: string) => `Pair with ${host}?`,
     yes: "Pair",
