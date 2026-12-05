@@ -2,7 +2,7 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { ApprovalRule, Attached, Block, BusyTurn, FactSource, MemoryFact, Message, Question, Section, Stage, Task } from "../src/engine/wire";
+import type { ApprovalRule, Attached, Block, BusyTurn, FactSource, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
@@ -77,6 +77,10 @@ export class FakeHub {
     { id: 4, name: "Lentils", state: "home" },
   ];
   groceriesOften = [{ name: "Carrots", times: 5 }, { name: "Yoghurt", times: 3 }];
+  /** The reminders the den counts down to: invented. */
+  reminders: Reminder[] = [];
+  /** The next flight, as GET /v1/flights/next answers; null when there is none. */
+  trip: Trip | null = null;
   /** What he remembers: invented facts. */
   facts: MemoryFact[] = [];
   private nextId = 1;
@@ -236,10 +240,17 @@ export class FakeHub {
     }
     if (path === "/v1/tasks") return this.json({ tasks: this.tasks });
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
+    if (path === "/v1/reminders") return this.json({ reminders: this.reminders, now: Date.now() / 1000 });
+    if (path === "/v1/flights/next") return this.json({ trip: this.trip, now: Date.now() / 1000 });
     if (path === "/v1/sections/groceries/panel") return this.json({ section: "groceries", objects: [this.groceriesBlock()], generated: Date.now() / 1000 });
     if (path === "/v1/act" && req.method === "POST") {
       const body = (await req.json()) as { module: string; action: string; args: Record<string, unknown> };
       if (body.module === "groceries") return this.groceriesAct(body.action, body.args);
+      if (body.module === "reminders" && body.action === "cancel") {
+        this.reminders = this.reminders.filter((r) => r.id !== body.args.id);
+        this.push({ kind: "panel", modules: ["reminders"] });
+        return this.json({ ok: true, message: "cancelled", panel: null });
+      }
       if (body.module !== "workout") return this.json({ detail: "no module" }, 404);
       const open = this.workout.find((w) => w.open);
       if (body.action === "close") {
@@ -558,6 +569,13 @@ export function seed(hub: FakeHub, now = Date.now() / 1000) {
     { ...task("t-fix", "done"), title: "Fix the example", result: "Merged", started_at: now - 3000, finished_at: now - 600, updated_at: now - 600 },
   ];
   hub.busy = [{ id: 1, conv: "main", origin: "voice", since: now - 40, words: "checking mail", step: "mail_read: inbox" }];
+  const due = (s: number) => new Date((now + s) * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+  hub.reminders = [
+    { id: 1, text: "Feed the sourdough starter", kind: "message", repeats: "once", next_due_utc: due(38 * 60 + 12) },
+    { id: 2, text: "Call the example plumber about the boiler", kind: "message", repeats: "once", next_due_utc: due(5 * 3600 + 20 * 60) },
+    { id: 3, text: "Stretch", kind: "message", repeats: "daily", next_due_utc: due(26 * 3600) },
+    { id: 4, text: "Water the plants", kind: "message", repeats: "weekly", next_due_utc: due(3 * 86400 + 2 * 3600) },
+  ];
 }
 
 /**
@@ -677,8 +695,9 @@ export function flightBlock(): Record<string, unknown> {
 /** A flight question answered with a boarding pass and one line. Every value is invented. */
 export function seedFlight(hub: FakeHub) {
   hub.say("Do I still have my flight on Saturday?", "diablo", "user");
-  hub.say("Cancelled, sir. Rebooking is free until Thursday.", "diablo", "assistant", {
+  const reply = hub.say("Cancelled, sir. Rebooking is free until Thursday.", "diablo", "assistant", {
     steps: [{ step: "Gmail: search booking ABC123", tool: "mail" }],
     objects: [flightBlock()],
   });
+  hub.trip = { flight: flightBlock(), message: reply.id, section: "diablo", leg: 0, departs: Date.parse("2026-12-12T06:10:00Z") / 1000 };
 }

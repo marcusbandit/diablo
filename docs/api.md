@@ -436,6 +436,14 @@ repeats, next_local, next_due_utc}], "now"}`. `next_due_utc` is ISO 8601 in UTC 
 `task`; it is null on a row with no next time. `now` is the hub's clock in Unix seconds. A 503 means the
 reminder service did not answer, and that answer is kept for 10 s.
 
+`GET /v1/flights/next` answers the nearest flight still to leave: `{"trip": {flight, message, section, leg,
+departs} | null, "now"}`. It reads the flight objects (`emit_object` kind `flight`) in his replies of the
+last 180 days, not withdrawn and not in a deleted section. The newest card of each booking counts; `leg`
+is the index of its first leg that left less than an hour ago or has yet to leave, and `departs` is that
+leg's departure in Unix seconds, from its date, time and zone (an IANA name, a common abbreviation such
+as CET, or an offset like UTC+2; none reads as UTC, no time as the end of that day). `flight` is the
+stored object and `message` the reply it came in. The den draws it as a small boarding pass.
+
 Any block can carry two layout hints that older clients ignore: `bare` asks a client to draw it
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's
 `generated` is the hub's clock when it built the page; a client shows it as how old the data is.

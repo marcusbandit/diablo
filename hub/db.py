@@ -1277,6 +1277,26 @@ def _shown(hidden_sections):
     return where, args
 
 
+def flight_replies(since, hidden_sections=(), limit=200):
+    """His replies since `since` that carry a flight object, newest first, as (id, ts, meta)."""
+    where, args = _shown(hidden_sections)
+    with _lock:
+        rows = _conn.execute(
+            f"SELECT id, ts, meta FROM messages WHERE role = 'assistant' AND ts >= ? AND meta LIKE '%\"flight\"%' AND {where}"
+            " ORDER BY id DESC LIMIT ?",
+            (since, *args, limit),
+        ).fetchall()
+    out = []
+    for row in rows:
+        try:
+            meta = json.loads(row["meta"]) if row["meta"] else None
+        except ValueError:
+            continue
+        if isinstance(meta, dict):
+            out.append((row["id"], row["ts"], meta))
+    return out
+
+
 def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=()):
     """Every message on every channel, newest first, below id `before` (0 means the newest); with
     `after`, only the ones above it, oldest first. `words` must all appear, any case; `sources`

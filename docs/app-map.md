@@ -20,7 +20,8 @@ Everything else is a room.
 
 | Screen | For | Reached from |
 |---|---|---|
-| Den | Home. His mood block with the live line, the first asks answered in place, running work folded into one line ("2 working · 1 needs you") that opens into task cards, his last word, the rooms, the input. | App start, back from anywhere |
+| Den | Home. His mood block with the live line, the first asks answered in place, then a panel per room at a glance: Reminders (the soonest large with a live countdown, two more under it), Groceries (how many to buy, the first three), Work (what waits on you first, then what runs, and how many finished) and Next trip (the nearest flight as a small boarding pass, only when there is one). Each panel opens its page. Two columns from 640 dp. Then the rooms without a panel, Settings, his last word as his own bubble, and the input. | App start, back from anywhere |
+| Work | Every task card: waiting, running, and finished lately with Put away. | The den's Work panel |
 | Talk | The conversation in bubbles: his slate with Markdown, steps and blocks, yours light, an ask in an orange outline. While he works a bubble at the end says what he is doing right now, and it goes when he is done. "Got it, after this step." under a line sent meanwhile. Send sits right of the field; Enter on a phone makes a new line. The plus left of it attaches photos and files, up to 8 of 20 MB, shown above the field until sent and in your bubble after. Words and files not sent yet wait in their conversation. | Typing in the input, his last word on the den |
 | Needs you | Every open ask, answered in place; a Done tab for history. | The den headline |
 | One ask | A question with its options lettered A, B, C and his pick marked, several picks with Send, his own words where they count. An approval shows what its yes does first (the hub's fields and the first lines of what will be sent), and Always under the options where the hub offers it. A waiting task's question answers through Talk. | Needs you, an ask's question, a chip of an ask that needs more than a tap |
@@ -44,7 +45,7 @@ name, and the one number that matters as the biggest thing on it.
 | Groceries | Items to buy as the big number, adding with the field at the bottom, ticking in the shop and clearing the ticked rows, often bought chips from his own history, and what is at home marked used up or thrown away. | `groceries` |
 | Lights | The lamps and their colours. | `lights` |
 | Mail | Mail he sorted and what he wants to send. | `mail` |
-| Reminders | What he will remind you of, and when. | `reminders` |
+| Reminders | How many are set as the big number, each reminder with a live countdown, how it repeats, and Cancel. | `reminders` |
 
 Waiting for a place once built: hand work to Diablo (#82), the fleet room (#84), widget, share
 target and quick tile (#86).

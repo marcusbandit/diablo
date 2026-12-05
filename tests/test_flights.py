@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -157,6 +158,89 @@ class TestFlightReachesTheApp(unittest.TestCase):
             reply, objects = agent.run_agent("do I fly tomorrow?", {}, None, {})
         self.assertEqual(reply, "Cancelled, sir.")
         self.assertEqual(objects, [agent.clean_object(booking())])
+
+
+
+def at(text):
+    return datetime.fromisoformat(text).timestamp()
+
+
+class TestNextTrip(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        db.init(os.path.join(self.tmp.name, "hub.db"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def reply(self, obj, section="diablo", **meta):
+        return db.add_message("app", "assistant", "Here, sir.", {"section": section, "objects": [obj], **meta})
+
+    def test_a_leg_leaves_at_its_local_time(self):
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "07:10", "depart_tz": "CET"}), at("2026-12-12T06:10:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "07:10", "depart_tz": "UTC+5:30"}), at("2026-12-12T01:40:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-07-01", "depart": "09:00", "depart_tz": "Europe/Lisbon"}), at("2026-07-01T08:00:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "07:10"}), at("2026-12-12T07:10:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12"}), at("2026-12-12T23:59:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "7:10 PM", "depart_tz": "UTC"}), at("2026-12-12T19:10:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "12:05 am", "depart_tz": "UTC"}), at("2026-12-12T00:05:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "7 PM", "depart_tz": "UTC"}), at("2026-12-12T19:00:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "0710", "depart_tz": "UTC"}), at("2026-12-12T07:10:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "09:00", "depart_tz": "IST"}), at("2026-12-12T03:30:00+00:00"))
+        self.assertIsNone(flights.departs({"date": "Saturday", "depart": "07:10"}))
+
+    def test_the_nearest_leg_still_to_leave_is_next(self):
+        first = self.reply(agent.clean_object(booking()))
+        other = agent.clean_object(booking(booking="xyz789"))
+        other["legs"][0]["date"] = "2026-12-15"
+        other["legs"][1]["date"] = "2026-12-28"
+        self.reply(other)
+        trip = flights.next_trip(db.flight_replies(0), at("2026-12-16T10:00:00+00:00"))
+        self.assertEqual((trip["message"], trip["leg"], trip["flight"]["booking"]), (first, 1, "ABC123"))
+        self.assertEqual(trip["section"], "diablo")
+        self.assertEqual(trip["departs"], at("2026-12-19T12:40:00+00:00"))
+        trip = flights.next_trip(db.flight_replies(0), at("2026-12-13T10:00:00+00:00"))
+        self.assertEqual((trip["flight"]["booking"], trip["leg"]), ("XYZ789", 0))
+        trip = flights.next_trip(db.flight_replies(0), at("2026-12-01T10:00:00+00:00"))
+        self.assertEqual((trip["message"], trip["leg"]), (first, 0))
+
+    def test_the_newest_card_of_a_booking_wins(self):
+        self.reply(agent.clean_object(booking()))
+        later = agent.clean_object(booking())
+        later["legs"][1]["depart"] = "15:00"
+        newest = self.reply(later)
+        trip = flights.next_trip(db.flight_replies(0), at("2026-12-13T10:00:00+00:00"))
+        self.assertEqual((trip["message"], trip["flight"]["legs"][1]["depart"]), (newest, "15:00"))
+
+    def test_a_flight_stays_an_hour_after_it_left_then_goes(self):
+        self.reply(agent.clean_object(booking()))
+        self.assertIsNotNone(flights.next_trip(db.flight_replies(0), at("2026-12-19T13:30:00+00:00")))
+        self.assertIsNone(flights.next_trip(db.flight_replies(0), at("2026-12-19T14:30:00+00:00")))
+
+    def test_withdrawn_replies_and_other_objects_are_left_out(self):
+        gone = self.reply(agent.clean_object(booking()))
+        db.supersede([gone], gone + 1)
+        db.add_message("app", "assistant", "A table about flights", {"objects": [{"kind": "table", "title": "flight"}]})
+        self.assertIsNone(flights.next_trip(db.flight_replies(0), at("2026-12-01T10:00:00+00:00")))
+
+    def test_the_hub_serves_the_next_trip(self):
+        from fastapi.testclient import TestClient
+        from hub import devices, server
+
+        for target in (server, devices):
+            patch = mock.patch.object(target, "get_config", return_value={"hub_token": "test-token"})
+            patch.start()
+            self.addCleanup(patch.stop)
+        client = TestClient(server.app)
+        headers = {"X-Diablo-Token": "test-token"}
+        self.assertEqual(client.get("/v1/flights/next", headers=headers).json()["trip"], None)
+        obj = agent.clean_object(booking())
+        obj["legs"][0]["date"] = "2099-01-01"
+        obj["legs"][1]["date"] = "2099-01-02"
+        made = self.reply(obj)
+        body = client.get("/v1/flights/next", headers=headers).json()
+        self.assertEqual((body["trip"]["message"], body["trip"]["leg"], body["trip"]["section"]), (made, 0, "diablo"))
+        self.assertIn(client.get("/v1/flights/next").status_code, (401, 403))
 
 
 if __name__ == "__main__":

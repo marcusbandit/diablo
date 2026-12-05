@@ -1,7 +1,7 @@
 // A seeded fake hub on a fixed port, for the app on an emulator: adb reverse the port, then pair
 // with diablo-next://pair?host=http://127.0.0.1:<port>&code=ABCD-EFGH. Every value is invented.
 //   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --empty]
-// --long ends the conversation on a long Markdown reply; --flight on a boarding pass; --empty starts with none at all.
+// --long ends the conversation on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
 // POST /fake/busy {"on": false} ends the running turn; POST /fake/quiet clears every ask;
 // POST /fake/fail makes the next line fail.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
@@ -17,6 +17,8 @@ if (process.argv.includes("--flight")) seedFlight(hub);
 if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];
+  hub.reminders = [];
+  hub.groceries = hub.groceries.filter((g) => g.state === "home");
 }
 if (process.argv.includes("--quiet")) {
   hub.questions = [];

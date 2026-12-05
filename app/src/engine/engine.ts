@@ -3,7 +3,7 @@ import { Hub, HubError, type Fetch } from "./hub";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device } from "./store";
-import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Section, Task } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -291,6 +291,22 @@ export class Engine {
       return await hub.act(act, section);
     } catch (error) {
       return { error: error instanceof HubError ? error.message : "That did nothing." };
+    }
+  }
+
+  /** What he will remind you of, soonest first as the hub lists it. Null when no hub answers. */
+  async reminders(): Promise<Reminder[] | null> {
+    return (await this.hub?.reminders().catch(() => null)) ?? null;
+  }
+
+  /** The nearest flight still to leave. Undefined when no hub answers; a hub from before trips has none. */
+  async nextTrip(): Promise<Trip | null | undefined> {
+    const hub = this.hub;
+    if (!hub) return undefined;
+    try {
+      return await hub.nextTrip();
+    } catch (error) {
+      return error instanceof HubError && error.status === 404 ? null : undefined;
     }
   }
 
