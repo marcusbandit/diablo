@@ -29,7 +29,10 @@ function Time({ time, tz, was, later, end, gone, moved, at }: { time: string; tz
   return (
     <View style={{ alignItems: end ? "flex-end" : "flex-start" }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(0.5) }}>
-        <Text style={{ color: ink, fontFamily: font.heavy, ...type.title, textDecorationLine: gone ? "line-through" : "none" }}>{time}</Text>
+        <View>
+          <Text style={{ color: ink, fontFamily: font.heavy, ...type.title }}>{time}</Text>
+          {gone ? <View style={{ position: "absolute", left: -2, right: -2, top: "50%", height: 2.5, marginTop: -1, borderRadius: 1.25, backgroundColor: tone.fail }} /> : null}
+        </View>
         {later ? <Text style={{ ...small, color: ink }}>{later === 1 ? S.flight.nextDay : later > 0 ? `+${later}` : `${later}`}</Text> : null}
       </View>
       {was && was !== time ? <Text style={{ ...small, color: color.dim, textDecorationLine: "line-through" }}>{S.flight.was(was)}</Text> : null}
