@@ -10,8 +10,8 @@ export type Archive = Build & { sameSigner: boolean };
 export type Installer = {
   available: boolean;
   installed(): Build | null;
-  /** Downloads to the app's cache and resolves with the file's uri; `onProgress` gets 0 to 1, or -1 when the size is unknown. */
-  download(uri: string, headers: Record<string, string>, name: string, onProgress: (done: number) => void): Promise<string>;
+  /** Downloads to the app's cache and resolves with the file's uri; `onProgress` gets the bytes so far and the size, or -1 when the server did not say. */
+  download(uri: string, headers: Record<string, string>, name: string, onProgress: (written: number, total: number) => void): Promise<string>;
   archive(path: string): Archive | null;
   canInstall(): boolean;
   openInstallSettings(): boolean;
@@ -193,7 +193,11 @@ export class Updater {
     this.set({ phase: "downloading", progress: 0, failure: null, dismissed: false });
     let path: string;
     try {
-      path = await this.installer.download(where.uri, where.headers, release.apk.name, (done) => this.set({ progress: done }));
+      const known = release.apk.size ?? 0;
+      path = await this.installer.download(where.uri, where.headers, release.apk.name, (written, total) => {
+        const size = total > 0 ? total : known;
+        this.set({ progress: size > 0 ? Math.min(1, written / size) : -1 });
+      });
     } catch {
       this.set({ phase: "failed", failure: "download" });
       return;

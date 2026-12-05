@@ -24,7 +24,8 @@ function setup(opts: { answer?: { release: AppRelease | null } | null; archive?:
     installed: () => INSTALLED,
     download: async (uri, _headers, name, onProgress) => {
       calls.downloads.push(uri);
-      onProgress(0.5);
+      onProgress(2, 4);
+      onProgress(3, -1);
       if (opts.download) return opts.download();
       return `file:///cache/updates/${name}`;
     },
@@ -145,6 +146,7 @@ describe("updating", () => {
     await u.update();
     expect(calls.downloads).toEqual(["http://hub.example/v1/app/apk/app-v0.14.0"]);
     expect(seen).toContain(0.5);
+    expect(seen).toContain(0.75);
     expect(calls.installs).toEqual(["file:///cache/updates/app-0.14.0.apk"]);
     expect(u.state.phase).toBe("ready");
     await u.update();

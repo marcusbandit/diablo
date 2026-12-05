@@ -19,7 +19,7 @@ export const installer: Installer = {
     const file = await File.downloadFileAsync(uri, target, {
       headers,
       idempotent: true,
-      onProgress: ({ bytesWritten, totalBytes }) => onProgress(totalBytes > 0 ? Math.min(1, bytesWritten / totalBytes) : -1),
+      onProgress: ({ bytesWritten, totalBytes }) => onProgress(bytesWritten, totalBytes),
     });
     return file.uri;
   },
