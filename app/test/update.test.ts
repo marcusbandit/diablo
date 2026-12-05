@@ -95,14 +95,23 @@ describe("checking", () => {
   test("checks on return to the front wait a few hours; Check for updates does not", async () => {
     const { u, calls, tick } = setup();
     await u.check();
-    u.foreground();
+    u.foreground(true);
     expect(calls.release).toBe(1);
     await u.check(true);
     expect(calls.release).toBe(2);
     tick(CHECK_EVERY_MS);
-    u.foreground();
+    u.foreground(true);
     await Promise.resolve();
     expect(calls.release).toBe(3);
+  });
+
+  test("returning to the front before a hub answers does not count as a try", async () => {
+    const { u, calls } = setup();
+    u.foreground(false);
+    expect(calls.release).toBe(0);
+    expect(u.due()).toBe(true);
+    await u.check();
+    expect(u.state.phase).toBe("available");
   });
 
   test("no hub answering waits a few minutes before asking again", async () => {
@@ -185,10 +194,10 @@ describe("updating", () => {
     expect(u.state.phase).toBe("allow");
     u.allow();
     expect(calls.settings).toBe(1);
-    u.foreground();
+    u.foreground(true);
     expect(u.state.phase).toBe("allow");
     allowInstalls();
-    u.foreground();
+    u.foreground(true);
     expect(u.state.phase).toBe("ready");
     expect(calls.installs.length).toBe(1);
   });

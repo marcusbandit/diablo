@@ -209,10 +209,10 @@ export class Updater {
     this.installer.openInstallSettings();
   }
 
-  /** The app came back to the front: carry on after Android's settings, and check when due. */
-  foreground() {
+  /** The app came back to the front: carry on after Android's settings, and check when due if a hub answers. */
+  foreground(online: boolean) {
     if (this.state.phase === "allow" && this.installer.canInstall()) this.handOver();
-    void this.check();
+    if (online) void this.check();
   }
 
   private handOver() {

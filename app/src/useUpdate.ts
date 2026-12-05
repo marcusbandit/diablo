@@ -20,7 +20,8 @@ export function useUpdateChecks() {
     };
     online();
     const unsubscribe = engine.subscribe(online);
-    const sub = AppState.addEventListener("change", (s) => s === "active" && updates.foreground());
+    // Before the hub answers, the link coming online does the check.
+    const sub = AppState.addEventListener("change", (s) => s === "active" && updates.foreground(engine.getState().link === "online"));
     return () => {
       unsubscribe();
       sub.remove();

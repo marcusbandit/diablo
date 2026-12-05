@@ -50,6 +50,7 @@ Bun.serve({
   idleTimeout: 0,
   async fetch(req) {
     const url = new URL(req.url);
+    if (process.env.DEBUG_HUB) console.log(new Date().toISOString(), req.method, url.pathname, req.headers.get("X-Diablo-Token") ? "token" : "no token");
     if (url.pathname.startsWith("/v1/app/") && !req.headers.get("X-Diablo-Token")) return Response.json({ detail: "forbidden" }, { status: 403 });
     if (url.pathname === "/v1/app/release") {
       if (!offer) return Response.json({ release: null, checked: Date.now() / 1000, ok: true });
