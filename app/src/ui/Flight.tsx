@@ -13,7 +13,7 @@ const PASS = color.bg;
 const NOTCH = 14;
 const DASH = 6;
 
-function StatusChip({ status }: { status: FlightStatus | "" }) {
+export function StatusChip({ status }: { status: FlightStatus | "" }) {
   if (!status) return null;
   return (
     <View style={{ backgroundColor: tone[toneOf(status)], borderRadius: radius.control, paddingHorizontal: space(2.5), paddingVertical: space(1) }}>
@@ -43,7 +43,7 @@ function Time({ time, tz, was, later, end, gone, moved, at }: { time: string; tz
 }
 
 /** The plane's path between the two codes: a hairline with a dot at each end and the flight time on it. */
-function Path({ duration }: { duration: string }) {
+export function Path({ duration }: { duration: string }) {
   return (
     <View style={{ flex: 1, minWidth: space(6), alignItems: "center", justifyContent: "center", paddingHorizontal: space(2) }}>
       <Text numberOfLines={1} style={small}>{duration || " "}</Text>

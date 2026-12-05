@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
+from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
 from . import settings as app_settings
 from .config import get_config
 
@@ -1181,6 +1181,14 @@ def list_reminders(_: None = Depends(require_token)):
         raise HTTPException(status_code=503, detail="the reminder service did not answer")
     keep = ("id", "text", "kind", "repeats", "next_local", "next_due_utc")
     return {"reminders": [{k: row.get(k) for k in keep} for row in rows], "now": time.time()}
+
+
+@app.get("/v1/flights/next")
+def next_flight(_: None = Depends(require_token)):
+    now = time.time()
+    hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
+    trip = flights.next_trip(db.flight_replies(now - flights.LOOKBACK_S, hidden), now)
+    return {"trip": trip, "now": now}
 
 
 @app.get("/v1/usage")

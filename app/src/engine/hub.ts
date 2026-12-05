@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Section, Task } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -113,6 +113,14 @@ export class Hub {
 
   async taskSeen(id: string): Promise<void> {
     await this.call("POST", `/v1/tasks/${enc(id)}/seen`);
+  }
+
+  async reminders(): Promise<Reminder[]> {
+    return (await this.call<{ reminders?: Reminder[] }>("GET", "/v1/reminders")).reminders ?? [];
+  }
+
+  async nextTrip(): Promise<Trip | null> {
+    return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
   }
 
   async busy(): Promise<BusyTurn[]> {

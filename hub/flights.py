@@ -6,6 +6,8 @@ status the worst of its own and its legs', so a cancelled leg is never under an 
 """
 
 import re
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 STATUSES = ("on_time", "changed", "delayed", "cancelled")
 TONES = ("fail", "warn", "info")
@@ -145,3 +147,77 @@ def clean(arguments):
         out["notices"] = kept
     return out
 
+
+
+_ZONES = {
+    "UTC": 0, "GMT": 0, "Z": 0, "WET": 0, "WEST": 1, "BST": 1, "IST": 1, "CET": 1, "CEST": 2, "EET": 2, "EEST": 3,
+    "MSK": 3, "TRT": 3, "GST": 4, "PKT": 5, "ICT": 7, "WIB": 7, "SGT": 8, "HKT": 8, "AWST": 8, "JST": 9, "KST": 9,
+    "ACST": 9.5, "AEST": 10, "AEDT": 11, "NZST": 12, "NZDT": 13, "HST": -10, "AKST": -9, "AKDT": -8,
+    "PST": -8, "PDT": -7, "MST": -7, "MDT": -6, "CST": -6, "CDT": -5, "EST": -5, "EDT": -4, "AST": -4, "ADT": -3,
+}
+_OFFSET = re.compile(r"^(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?$")
+_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_TIME = re.compile(r"^(\d{1,2})[:.](\d{2})")
+SHOWN_AFTER_S = 3600
+LOOKBACK_S = 180 * 86400
+
+
+def _zone(name):
+    name = (name or "").strip()
+    if "/" in name:
+        try:
+            return ZoneInfo(name)
+        except Exception:
+            return timezone.utc
+    if name.upper() in _ZONES:
+        return timezone(timedelta(hours=_ZONES[name.upper()]))
+    m = _OFFSET.match(name.upper())
+    if m:
+        minutes = int(m.group(2)) * 60 + int(m.group(3) or 0)
+        return timezone(timedelta(minutes=minutes if m.group(1) == "+" else -minutes))
+    return timezone.utc
+
+
+def departs(leg):
+    """When a leg leaves, in unix seconds, from its date, time and zone. A leg with no time counts
+    as leaving at the end of its day; one with no readable date gives None."""
+    m = _DATE.match(str(leg.get("date") or ""))
+    if not m:
+        return None
+    t = _TIME.match(str(leg.get("depart") or ""))
+    hour, minute = (int(t.group(1)), int(t.group(2))) if t else (23, 59)
+    try:
+        at = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)), min(hour, 23), min(minute, 59), tzinfo=_zone(leg.get("depart_tz")))
+    except ValueError:
+        return None
+    return at.timestamp()
+
+
+def _key(flight):
+    booking = flight.get("booking")
+    if booking:
+        return ("booking", booking)
+    return ("legs", tuple((leg.get("flight", ""), leg.get("date", "")) for leg in flight.get("legs") or []))
+
+
+def next_trip(replies, now):
+    """The nearest flight still to leave among his replies (id, ts, meta), newest first: the
+    newest card of each booking counts, and a leg stays next until an hour after it left.
+    Returns the flight, the reply it came in, the leg that is next and when it leaves, or None."""
+    seen, best = set(), None
+    for message_id, _, meta in replies:
+        for obj in meta.get("objects") or []:
+            if not isinstance(obj, dict) or obj.get("kind") != "flight" or not obj.get("legs"):
+                continue
+            key = _key(obj)
+            if key in seen:
+                continue
+            seen.add(key)
+            for index, leg in enumerate(obj["legs"]):
+                at = departs(leg)
+                if at is None or at < now - SHOWN_AFTER_S:
+                    continue
+                if best is None or at < best["departs"]:
+                    best = {"flight": obj, "message": message_id, "section": meta.get("section") or "", "leg": index, "departs": at}
+                break
+    return best

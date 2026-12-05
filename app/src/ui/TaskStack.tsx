@@ -11,7 +11,7 @@ import { Chip, openAsk } from "./Ask";
 
 const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
 
-const Card = memo(function Card({ t, now }: { t: Task; now: number }) {
+export const Card = memo(function Card({ t, now }: { t: Task; now: number }) {
   const ask = fromTask(t);
   const finished = t.state === "done" || t.state === "failed";
   const right = t.state === "waiting" ? S.tasks.state.waiting : finished || t.state === "queued" ? S.tasks.state[t.state] : taskTime(t, now);

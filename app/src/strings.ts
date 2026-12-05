@@ -118,7 +118,42 @@ export const S = {
     offline: "Can't reach the hub to show these.",
   },
 
-  rooms: { workout: "Workout", groceries: "Groceries" },
+  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders" },
+
+  /** The den's panels, each a glance at a room that opens it. */
+  glance: {
+    reminders: "Reminders",
+    groceries: "Groceries",
+    work: "Work",
+    trip: "Next trip",
+    noReminders: "Nothing set",
+    nothingToBuy: "Nothing to buy",
+    toBuy: "to buy",
+    done: (n: number) => (n === 1 ? "One finished" : `${n} finished`),
+    in: (time: string) => `in ${time}`,
+    unit: {
+      d: (n: number) => `${n} d`,
+      h: (n: number) => `${n} h`,
+      min: (n: number) => `${n} min`,
+      sec: (n: number) => `${n} s`,
+    },
+  },
+
+  /** Every task card, opened from the den's Work panel. */
+  work: {
+    title: "Work",
+    label: "Running and finished",
+    empty: "Nothing running, sir.",
+  },
+
+  /** The reminders room. */
+  reminders: {
+    title: "Reminders",
+    count: (n: number) => (n === 1 ? "reminder set" : "reminders set"),
+    cancel: "Cancel",
+    empty: "Nothing set, sir.",
+    offline: "I can't reach the hub, sir.",
+  },
 
   /** His memory. How sure he is of each fact, and why one was let go, come from the hub in its own words. */
   memory: {

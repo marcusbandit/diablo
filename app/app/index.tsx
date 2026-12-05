@@ -1,7 +1,7 @@
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { AppState, BackHandler, Pressable, ScrollView, Text, View } from "react-native";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { AppState, Pressable, ScrollView, Text, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,10 +21,12 @@ import { stack } from "../src/tasks";
 import { color, font, space, type } from "../src/tokens";
 import { AskRow, Chip } from "../src/ui/Ask";
 import { Composer } from "../src/ui/Composer";
-import { TaskStack } from "../src/ui/TaskStack";
+import { bubble } from "../src/ui/Bubble";
+import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "../src/ui/Glance";
 import { offered, UpdateOffer } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
 import { useDraft } from "../src/useDraft";
+import { useGlance } from "../src/useGlance";
 import { useNow } from "../src/useNow";
 import { useUpdate } from "../src/useUpdate";
 
@@ -35,30 +37,33 @@ let introOpened = false;
 /** How many asks the den shows before the rest wait behind Needs you. */
 const ASKS_SHOWN = 3;
 
-const ROOMS = [
-  { label: S.rooms.workout, href: "/workout" },
-  { label: S.rooms.groceries, href: "/groceries" },
-] as const;
+/** Rooms without a panel of their own on the den. */
+const ROOMS = [{ label: S.rooms.workout, href: "/workout" }] as const;
+
+/** From this width in dp the den lays its panels out in two columns. */
+const TWO_COLUMNS = 640;
 
 function Hairline() {
   return <View style={{ height: 1, backgroundColor: color.line }} />;
 }
 
 /**
- * Home. His mood on top, what needs him answered in place, the work he runs folded into one
- * line, his last word as the way into Talk, the rooms, and the input at the bottom. Split, the
- * left half is this page and Talk sits on the right.
+ * Home. His mood on top, what needs him answered in place, then a panel per room at a glance:
+ * reminders counting down, the grocery list, the work he runs and the next trip. His last word
+ * waits above the input as the way into Talk. Split, the left half is this page and Talk sits
+ * on the right.
  */
 export default function Den() {
   const insets = useSafeAreaInsets();
   const split = useSplit();
   const typed = useDraft(MAIN).text;
-  const [stackOpen, setStackOpen] = useState(false);
+  const [width, setWidth] = useState(0);
   const s = useEngine((x) => x);
   const asks = useAsks();
   const update = useUpdate();
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
-  const now = useNow(working || stackOpen);
+  const now = useNow(working);
+  const glance = useGlance();
   const state = doing(s, typed.length > 0);
   const m = mood(state, asks.length, s.link);
   const tasks = useMemo(() => stack(s.tasks, now), [s.tasks, now]);
@@ -97,19 +102,8 @@ export default function Den() {
     });
   }, [s.link, assistLeft]);
 
-  // Back closes the open task stack first; with nothing open it leaves the app, as Android does.
-  useFocusEffect(
-    useCallback(() => {
-      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-        if (!stackOpen) return false;
-        setStackOpen(false);
-        return true;
-      });
-      return () => sub.remove();
-    }, [stackOpen]),
-  );
-
   const shownAsks = asks.slice(0, ASKS_SHOWN);
+  const wide = width >= TWO_COLUMNS;
   const more = asks.length - shownAsks.length;
 
   return (
@@ -146,20 +140,23 @@ export default function Den() {
             <Text style={{ color: color.attention, fontFamily: font.medium, ...type.body }}>{S.needs.more(more)}</Text>
           </Pressable>
         ) : null}
-        {shownAsks.length && (tasks.running.length || tasks.finished.length || tasks.waiting.length) ? <Hairline /> : null}
 
-        <TaskStack stack={tasks} open={stackOpen} onToggle={() => setStackOpen((o) => !o)} now={now} />
+        <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "flex-start" : "stretch", gap: space(3), marginTop: shownAsks.length ? space(2) : 0 }}>
+          <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: space(3) }}>
+            <View style={{ flexDirection: "row", alignItems: "stretch", gap: space(3) }}>
+              <RemindersPanel rows={glance.reminders} />
+              <GroceriesPanel g={glance.groceries} />
+            </View>
+            <WorkPanel stack={tasks} />
+          </View>
+          {glance.trip ? (
+            <View style={{ flex: wide ? 1 : undefined, minWidth: 0 }}>
+              <TripPanel trip={glance.trip} split={split} />
+            </View>
+          ) : null}
+        </View>
 
-        {!split && last ? (
-          <Pressable onPress={() => router.push("/talk")} accessibilityRole="button" accessibilityLabel={S.talk} style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, gap: space(1) })}>
-            <Hairline />
-            <Text numberOfLines={3} style={{ color: color.sub, fontFamily: font.regular, ...type.body, paddingTop: space(3) }}>
-              {plain(last.text)}
-            </Text>
-          </Pressable>
-        ) : null}
-
-        <View style={{ marginTop: "auto", gap: space(3), paddingTop: space(4) }}>
+        <View style={{ gap: space(3), paddingTop: space(1) }}>
           {offered(update) ? (
             <View style={{ gap: space(3), paddingBottom: space(1) }}>
               <Hairline />
@@ -171,17 +168,30 @@ export default function Den() {
               <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{S.assist}</Text>
             </Pressable>
           ) : null}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space(4.5), rowGap: space(1) }}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", columnGap: space(4.5), rowGap: space(1) }}>
             {ROOMS.map((r) => (
               <Pressable key={r.href} onPress={() => router.push(r.href)} accessibilityRole="button" hitSlop={space(2)} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
                 <Text style={{ color: color.text, fontFamily: font.heavy, ...type.title }}>{r.label}</Text>
               </Pressable>
             ))}
+            <Pressable onPress={() => router.push("/settings")} accessibilityRole="button" hitSlop={space(2)} style={({ pressed }) => ({ marginLeft: "auto", opacity: pressed ? 0.6 : 1 })}>
+              <Text style={{ color: color.dim, fontFamily: font.medium, ...type.body }}>{S.settings.title}</Text>
+            </Pressable>
           </View>
-          <Pressable onPress={() => router.push("/settings")} accessibilityRole="button" hitSlop={space(2)} style={({ pressed }) => ({ alignSelf: "flex-start", opacity: pressed ? 0.6 : 1 })}>
-            <Text style={{ color: color.dim, fontFamily: font.medium, ...type.body }}>{S.settings.title}</Text>
-          </Pressable>
         </View>
+
+        {!split && last ? (
+          <Pressable
+            onPress={() => router.push("/talk")}
+            accessibilityRole="button"
+            accessibilityLabel={S.talk}
+            style={({ pressed }) => [bubble(false, true), { marginTop: "auto", alignSelf: "flex-start", maxWidth: "88%", backgroundColor: color.his, opacity: pressed ? 0.8 : 1 }]}
+          >
+            <Text numberOfLines={3} style={{ color: color.text, fontFamily: font.regular, ...type.chat }}>
+              {plain(last.text)}
+            </Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
       {split ? (
         <View style={{ height: insets.bottom }} />
