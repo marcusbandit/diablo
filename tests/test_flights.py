@@ -188,11 +188,14 @@ class TestNextTrip(unittest.TestCase):
         first = self.reply(agent.clean_object(booking()))
         other = agent.clean_object(booking(booking="xyz789"))
         other["legs"][0]["date"] = "2026-12-15"
+        other["legs"][1]["date"] = "2026-12-28"
         self.reply(other)
-        now = at("2026-12-13T10:00:00+00:00")
-        trip = flights.next_trip(db.flight_replies(0), now)
+        trip = flights.next_trip(db.flight_replies(0), at("2026-12-16T10:00:00+00:00"))
         self.assertEqual((trip["message"], trip["leg"], trip["flight"]["booking"]), (first, 1, "ABC123"))
         self.assertEqual(trip["section"], "diablo")
+        self.assertEqual(trip["departs"], at("2026-12-19T12:40:00+00:00"))
+        trip = flights.next_trip(db.flight_replies(0), at("2026-12-13T10:00:00+00:00"))
+        self.assertEqual((trip["flight"]["booking"], trip["leg"]), ("XYZ789", 0))
         trip = flights.next_trip(db.flight_replies(0), at("2026-12-01T10:00:00+00:00"))
         self.assertEqual((trip["message"], trip["leg"]), (first, 0))
 
@@ -227,11 +230,11 @@ class TestNextTrip(unittest.TestCase):
         headers = {"X-Diablo-Token": "test-token"}
         self.assertEqual(client.get("/v1/flights/next", headers=headers).json()["trip"], None)
         obj = agent.clean_object(booking())
+        obj["legs"][0]["date"] = "2099-01-01"
         obj["legs"][1]["date"] = "2099-01-02"
         made = self.reply(obj)
-        with mock.patch.object(server.time, "time", return_value=at("2098-12-20T10:00:00+00:00")):
-            body = client.get("/v1/flights/next", headers=headers).json()
-        self.assertEqual((body["trip"]["message"], body["trip"]["leg"]), (made, 1))
+        body = client.get("/v1/flights/next", headers=headers).json()
+        self.assertEqual((body["trip"]["message"], body["trip"]["leg"], body["trip"]["section"]), (made, 0, "diablo"))
         self.assertEqual(client.get("/v1/flights/next").status_code, 401)
 
 
