@@ -2,7 +2,7 @@
 
 emit_object kind flight carries it. problem() says why one cannot be shown, clean() gives the
 form that is stored with the reply: codes in capitals, statuses from a fixed set, the booking's
-own status taken from its worst leg when it is missing.
+status the worst of its own and its legs', so a cancelled leg is never under an on time chip.
 """
 
 import re
@@ -44,7 +44,7 @@ def _airport(value):
     if not isinstance(value, dict):
         return {}
     out = {"code": _text(value.get("code") or value.get("iata"), 8).upper()}
-    for key in ("city", "name", "terminal", "gate"):
+    for key in ("city", "terminal", "gate"):
         text = _text(value.get(key), 80)
         if text:
             out[key] = text
@@ -96,7 +96,7 @@ def _notice(value):
     tone = _text(value.get("tone")).lower()
     out["tone"] = tone if tone in TONES else "warn"
     given = value.get("options")
-    options = [o for o in (_option(v) for v in given[:MAX_OPTIONS]) if o] if isinstance(given, list) else []
+    options = [o for o in (_option(v) for v in given) if o][:MAX_OPTIONS] if isinstance(given, list) else []
     if options:
         out["options"] = options
     return out
@@ -136,11 +136,11 @@ def clean(arguments):
     if any(names):
         out["passengers"] = [n for n in names if n][:9]
     out["legs"] = [_leg(leg) for leg in arguments["legs"]]
-    overall = status(arguments.get("status")) or worst({leg.get("status") for leg in out["legs"]})
+    overall = worst({status(arguments.get("status"))} | {leg.get("status") for leg in out["legs"]})
     if overall:
         out["status"] = overall
     notices = arguments.get("notices")
-    kept = [n for n in (_notice(v) for v in notices[:MAX_NOTICES]) if n] if isinstance(notices, list) else []
+    kept = [n for n in (_notice(v) for v in notices) if n][:MAX_NOTICES] if isinstance(notices, list) else []
     if kept:
         out["notices"] = kept
     return out

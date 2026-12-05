@@ -23,6 +23,7 @@ import { bubble, His, Working } from "./Bubble";
 import { Composer } from "./Composer";
 import { Sent } from "./Files";
 import { Markdown } from "./Markdown";
+import { BlockSection } from "./section";
 
 const EMPTY: Shown[] = [];
 const PAGE = 40;
@@ -254,6 +255,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
         onContentSizeChange={toEnd}
         onLayout={toEnd}
       >
+        <BlockSection.Provider value={section}>
         {shown.map((l, i) => (
           <Placed
             key={l.key}
@@ -265,6 +267,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
             onPlace={onPlace}
           />
         ))}
+        </BlockSection.Provider>
         {since != null && live ? (
           <View style={{ marginTop: space(3.5) }}>
             <Working words={live} />

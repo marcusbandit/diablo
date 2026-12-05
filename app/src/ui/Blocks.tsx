@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useContext, useState, type ReactNode } from "react";
 import { Image, Linking, Platform, Pressable, ScrollView, Text, View } from "react-native";
 
 import { fromQuestion, settledLine } from "../asks";
@@ -9,6 +9,7 @@ import { AskRow, Chip } from "./Ask";
 import { bubble } from "./Bubble";
 import { FlightCard } from "./Flight";
 import { Code, columns } from "./Markdown";
+import { BlockSection } from "./section";
 import { useStored } from "./Stored";
 
 type B = Block & Record<string, unknown>;
@@ -190,6 +191,7 @@ function Stats({ b }: { b: B }) {
 
 /** Buttons from a reply. What a tap did, or why it did nothing, shows under them. */
 function Actions({ b }: { b: B }) {
+  const section = useContext(BlockSection);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
   const tap = async (it: B) => {
@@ -198,7 +200,7 @@ function Actions({ b }: { b: B }) {
       const out = await engine.act(it.act as Record<string, unknown>);
       setBusy(false);
       setSaid("error" in out ? { text: out.error, failed: true } : out.message ? { text: out.message, failed: false } : null);
-    } else if (it.say && it.send !== false) void engine.send(str(it.say));
+    } else if (it.say && it.send !== false) void engine.send(str(it.say), section);
   };
   return (
     <View style={{ gap: space(1.5) }}>

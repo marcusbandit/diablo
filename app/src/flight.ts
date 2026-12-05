@@ -14,7 +14,7 @@ export type Leg = {
   arrive: string;
   departTz: string;
   arriveTz: string;
-  /** Days between departure and arrival, from the two dates: 1 for a flight that lands tomorrow. */
+  /** Days between departure and arrival, from the two dates: 1 for a flight that lands tomorrow, -1 across the date line westwards. */
   later: number;
   duration: string;
   seat: string;
@@ -70,7 +70,7 @@ function leg(v: unknown): Leg {
     arrive: str(l.arrive),
     departTz: str(l.depart_tz),
     arriveTz: str(l.arrive_tz),
-    later: from != null && to != null && to > from ? to - from : 0,
+    later: from != null && to != null ? to - from : 0,
     duration: str(l.duration),
     seat: str(l.seat),
     status: status(l.status),
@@ -103,7 +103,7 @@ export function parseFlight(b: R): Flight {
     airline: str(b.airline),
     booking: str(b.booking).toUpperCase(),
     passengers: list(b.passengers).map(str).filter(Boolean),
-    status: status(b.status) || worst(legs.map((l) => l.status)),
+    status: worst([status(b.status), ...legs.map((l) => l.status)]),
     legs,
     notices: list(b.notices).map(notice).filter((n): n is Notice => n !== null),
   };

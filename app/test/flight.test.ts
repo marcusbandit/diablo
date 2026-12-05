@@ -16,6 +16,7 @@ describe("a flight block", () => {
   test("takes the worst leg status when the booking has none", () => {
     const f = parseFlight({ legs: [{ from: "OSL", to: "LIS", status: "changed" }, { from: "LIS", to: "OSL", status: "on_time" }] });
     expect(f.status).toBe("changed");
+    expect(parseFlight({ status: "on_time", legs: [{ from: "OSL", to: "LIS", status: "cancelled" }] }).status).toBe("cancelled");
     expect(worst(["on_time", "delayed", "changed"])).toBe("delayed");
     expect(worst([])).toBe("");
   });
@@ -35,6 +36,7 @@ describe("a flight block", () => {
   test("counts the days an arrival lands after its departure", () => {
     const f = parseFlight({ legs: [{ from: "OSL", to: "NRT", date: "2026-12-30", arrive_date: "2027-01-01" }, { from: "NRT", to: "OSL", date: "2027-01-09" }] });
     expect(f.legs.map((l) => l.later)).toEqual([2, 0]);
+    expect(parseFlight({ legs: [{ from: "NRT", to: "HNL", date: "2026-12-12", arrive_date: "2026-12-11" }] }).legs[0].later).toBe(-1);
   });
 
   test("prints dates short and leaves other text alone", () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Linking, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { parseFlight, shortDate, toneOf, type FlightStatus, type Leg, type Notice } from "../flight";
@@ -6,6 +6,7 @@ import { S } from "../strings";
 import { color, font, radius, space, tone, type } from "../tokens";
 import { engine } from "../useEngine";
 import { Chip } from "./Ask";
+import { BlockSection } from "./section";
 
 const small = { color: color.sub, fontFamily: font.medium, ...type.small } as const;
 const PASS = color.bg;
@@ -22,17 +23,18 @@ function StatusChip({ status }: { status: FlightStatus | "" }) {
 }
 
 /** A time with its zone under it, and the old time struck through when the airline moved it. */
-function Time({ time, tz, was, later, end, gone, moved }: { time: string; tz: string; was: string; later: number; end?: boolean; gone: boolean; moved: boolean }) {
+function Time({ time, tz, was, later, end, gone, moved, at }: { time: string; tz: string; was: string; later: number; end?: boolean; gone: boolean; moved: boolean; at?: string }) {
   if (!time) return <View />;
   const ink = gone ? color.dim : moved && was ? tone.warn : color.text;
   return (
     <View style={{ alignItems: end ? "flex-end" : "flex-start" }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(0.5) }}>
         <Text style={{ color: ink, fontFamily: font.heavy, ...type.title, textDecorationLine: gone ? "line-through" : "none" }}>{time}</Text>
-        {later > 0 ? <Text style={{ ...small, color: ink }}>{later === 1 ? S.flight.nextDay : `+${later}`}</Text> : null}
+        {later ? <Text style={{ ...small, color: ink }}>{later === 1 ? S.flight.nextDay : later > 0 ? `+${later}` : `${later}`}</Text> : null}
       </View>
       {was && was !== time ? <Text style={{ ...small, color: color.dim, textDecorationLine: "line-through" }}>{S.flight.was(was)}</Text> : null}
       {tz ? <Text style={{ ...small, color: color.dim }}>{tz}</Text> : null}
+      {at ? <Text style={{ ...small, color: color.sub, textAlign: end ? "right" : "left" }}>{at}</Text> : null}
     </View>
   );
 }
@@ -70,6 +72,7 @@ function LegView({ leg, first, chip }: { leg: Leg; first: boolean; chip: boolean
     [S.flight.gate, leg.from.gate],
     [S.flight.seat, leg.seat],
   ].filter(([, v]) => v);
+  const landing = [leg.to.terminal && `${S.flight.terminal} ${leg.to.terminal}`, leg.to.gate && `${S.flight.gate} ${leg.to.gate}`].filter(Boolean).join("  ·  ");
   const route = S.flight.route(leg.from.city || leg.from.code, leg.to.city || leg.to.code);
   const code = { color: gone ? color.dim : color.text, fontFamily: font.heavy, fontSize: 36, lineHeight: 40, letterSpacing: 1 } as const;
   return (
@@ -92,7 +95,7 @@ function LegView({ leg, first, chip }: { leg: Leg; first: boolean; chip: boolean
         </View>
         <View style={{ flexShrink: 1, alignItems: "flex-end" }}>
           {leg.to.city ? <Text style={{ ...small, color: color.sub, textAlign: "right" }}>{leg.to.city}</Text> : null}
-          <Time time={leg.arrive} tz={leg.arriveTz} was={leg.wasArrive} later={leg.later} end gone={gone} moved={moved} />
+          <Time time={leg.arrive} tz={leg.arriveTz} was={leg.wasArrive} later={leg.later} end gone={gone} moved={moved} at={landing} />
         </View>
       </View>
       {cells.length ? (
@@ -124,10 +127,11 @@ function Tear() {
 }
 
 function NoticeView({ n }: { n: Notice }) {
+  const section = useContext(BlockSection);
   const bar = n.tone === "fail" ? tone.fail : n.tone === "warn" ? tone.warn : color.hisLine;
   const tap = (o: Notice["options"][number]) => {
     if (o.url) void Linking.openURL(o.url).catch(() => undefined);
-    else if (o.say) void engine.send(o.say);
+    else if (o.say) void engine.send(o.say, section);
   };
   const acts = n.options.filter((o) => o.url || o.say);
   return (
