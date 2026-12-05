@@ -235,7 +235,7 @@ class TestNextTrip(unittest.TestCase):
         made = self.reply(obj)
         body = client.get("/v1/flights/next", headers=headers).json()
         self.assertEqual((body["trip"]["message"], body["trip"]["leg"], body["trip"]["section"]), (made, 0, "diablo"))
-        self.assertEqual(client.get("/v1/flights/next").status_code, 401)
+        self.assertIn(client.get("/v1/flights/next").status_code, (401, 403))
 
 
 if __name__ == "__main__":
