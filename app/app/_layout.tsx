@@ -16,6 +16,7 @@ import { S } from "../src/strings";
 import { color, font, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
 import { useEngineLifecycle } from "../src/useEngine";
+import { useUpdateChecks } from "../src/useUpdate";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -59,6 +60,7 @@ function Shell() {
 
 export default function Root() {
   useEngineLifecycle();
+  useUpdateChecks();
   const [loaded, failed] = useFonts({
     [font.regular]: require("../assets/fonts/BricolageGrotesque-Regular.ttf"),
     [font.medium]: require("../assets/fonts/BricolageGrotesque-Medium.ttf"),

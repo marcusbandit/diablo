@@ -19,7 +19,10 @@ def rel(tag, draft=False, body="notes", assets=()):
         "body": body,
         "html_url": f"https://github.com/marcusbandit/diablo/releases/tag/{tag}",
         "published_at": "2026-11-10T12:00:00Z",
-        "assets": [{"name": a, "browser_download_url": f"https://example/{a}", "size": 1} for a in assets],
+        "assets": [
+            {"name": a, "browser_download_url": f"https://example/{a}", "url": f"https://api.example/assets/{a}", "size": 4}
+            for a in assets
+        ],
     }
 
 
@@ -96,6 +99,77 @@ class TestEndpoint(ApiCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["release"], None)
         self.assertFalse(r.json()["ok"])
+
+
+APP_LIST = [
+    rel("desktop-v9.0.0", assets=["Diablo.AppImage"]),
+    rel("app-v0.12.0", assets=["diablo-next-0.12.0.apk"]),
+    rel("app-v0.13.0", assets=["diablo-next-0.13.0.apk", "notes.txt"]),
+    rel("app-v0.14.0", draft=True, assets=["diablo-next-0.14.0.apk"]),
+    rel("app-v0.15.0-rc.1", assets=["diablo-next-0.15.0-rc.1.apk"]),
+]
+
+
+class TestAppFeed(ApiCase):
+    def setUp(self):
+        super().setUp()
+        releases.reset()
+        state = mock.patch.dict("os.environ", {"XDG_STATE_HOME": self.tmp.name})
+        state.start()
+        self.addCleanup(state.stop)
+        self.fetched = []
+
+    def downloader(self, asset, target):
+        self.fetched.append(asset["name"])
+        target.write_bytes(b"apk!")
+
+    def test_the_newest_published_app_release_with_its_apk(self):
+        with mock.patch.object(releases, "prefetch") as ahead:
+            out = releases.app_latest(fetcher=lambda: APP_LIST)
+        self.assertEqual(out["release"]["tag"], "app-v0.13.0")
+        self.assertEqual(out["release"]["apk"], {"name": "diablo-next-0.13.0.apk", "size": 4})
+        self.assertNotIn("assets", out["release"])
+        ahead.assert_called_once_with("app-v0.13.0")
+
+    def test_a_release_without_an_apk_is_no_release(self):
+        with mock.patch.object(releases, "prefetch"):
+            self.assertIsNone(releases.app_latest(fetcher=lambda: [rel("app-v1.0.0")])["release"])
+
+    def test_the_apk_is_fetched_once_and_older_ones_go(self):
+        releases.APP.latest(fetcher=lambda: APP_LIST)
+        folder = releases.apk_dir()
+        folder.mkdir(parents=True)
+        (folder / "diablo-next-0.12.0.apk").write_bytes(b"old")
+        path = releases.apk("app-v0.13.0", downloader=self.downloader)
+        self.assertEqual(path.read_bytes(), b"apk!")
+        self.assertEqual(releases.apk("app-v0.13.0", downloader=self.downloader), path)
+        self.assertEqual(self.fetched, ["diablo-next-0.13.0.apk"])
+        self.assertEqual([p.name for p in folder.iterdir()], ["diablo-next-0.13.0.apk"])
+
+    def test_only_the_newest_release_is_served(self):
+        releases.APP.latest(fetcher=lambda: APP_LIST)
+        self.assertIsNone(releases.apk("app-v0.12.0", downloader=self.downloader))
+        self.assertIsNone(releases.apk("app-v0.14.0", downloader=self.downloader))
+        self.assertEqual(self.fetched, [])
+
+    def test_endpoints(self):
+        self.assertEqual(self.client.get("/v1/app/release").status_code, 403)
+        self.assertEqual(self.client.get("/v1/app/apk/app-v0.13.0").status_code, 403)
+        with mock.patch.object(releases, "fetch", return_value=APP_LIST), mock.patch.object(releases, "download", side_effect=self.downloader), mock.patch.object(releases, "prefetch"):
+            r = self.client.get("/v1/app/release", headers=HEADERS)
+            self.assertEqual(r.json()["release"]["version"], "0.13.0")
+            apk = self.client.get("/v1/app/apk/app-v0.13.0", headers=HEADERS)
+            self.assertEqual(apk.status_code, 200)
+            self.assertEqual(apk.content, b"apk!")
+            self.assertEqual(apk.headers["content-type"], releases.APK_TYPE)
+            self.assertEqual(self.client.get("/v1/app/apk/app-v0.12.0", headers=HEADERS).status_code, 404)
+
+    def test_github_refusing_the_apk_is_a_502(self):
+        def broken(asset, target):
+            raise httpx.HTTPStatusError("no", request=httpx.Request("GET", "https://api.example"), response=httpx.Response(404))
+
+        with mock.patch.object(releases, "fetch", return_value=APP_LIST), mock.patch.object(releases, "download", side_effect=broken), mock.patch.object(releases, "prefetch"):
+            self.assertEqual(self.client.get("/v1/app/apk/app-v0.13.0", headers=HEADERS).status_code, 502)
 
 
 if __name__ == "__main__":

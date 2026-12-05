@@ -7,6 +7,9 @@ export type Block = { kind: string; [field: string]: unknown };
 /** A file the hub keeps, from `POST /v1/files`. */
 export type Attached = { id: string; name: string; size: number; media_type: string };
 
+/** The newest build of the app, from `GET /v1/app/release`. The APK comes from `GET /v1/app/apk/<tag>`. */
+export type AppRelease = { tag: string; version: string; name: string; notes: string; published: string | null; apk: { name: string; size: number | null } };
+
 /** What the hub writes as his line when he sent files and no words (ATTACHED_ONLY in hub/server.py). */
 export const NO_WORDS = "What do you make of this?";
 

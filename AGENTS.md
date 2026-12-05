@@ -68,6 +68,27 @@ hub_token in ~/diablo-hub/config.toml is for the machines only (voice, pool, cor
 
 The standby hub on nemurenai runs the same hub/ with a `[standby]` table in its config.toml: it mirrors the Pi's database every minute, serves the phone only after the Pi has missed about a minute of health checks, and hands its writes back when the Pi returns. It never runs the Telegram bot or the T3 watchers. Ship it with `deploy/ship-standby.sh` after shipping the Pi. Design in docs/standby.md.
 
+## Shipping the app
+
+The app updates itself (#218): on launch and on return to the front, at most every three hours,
+it asks the hub for the newest `app-vX.Y.Z` release of this repo and offers it on the den when it
+is newer than the installed build. The hub reads GitHub and serves the APK
+(`GET /v1/app/release`, `GET /v1/app/apk/<tag>`, docs/api.md), so a release only reaches the phone
+when it is a GitHub release with the APK attached. Make every release the same way:
+
+1. In the PR, bump `version` and `versionCode` in app/app.config.ts (and `version` in
+   app/package.json). Both only ever go up: the updater offers only a higher version and Android
+   installs only a higher versionCode.
+2. After the merge, from an up to date main checkout on the desktop box, run `app/scripts/release.sh`.
+   It refuses a commit not on origin/main, a version or versionCode not higher than the last
+   `app-v*` tag's, and an APK signed with another key than the phone's install (the desktop box's debug
+   key, `DIABLO_RELEASE_CERT` in local.env), then builds the release APK and publishes it as
+   `app-vX.Y.Z` with `diablo-next-X.Y.Z.apk` attached. `--dry-run` checks without publishing.
+3. The phone picks it up on its next check; Settings, Check for updates, asks at once. Hand an
+   APK to the phone yourself only to install the updater for the first time or when the app
+   cannot start: `adb install -r` over the tailnet, Taildrop only if adb fails. Never send an APK
+   older than the phone's build.
+
 ## Working on the code
 
 - Python 3.12. The voice venv is .venv-voice. Tests: `.venv-voice/bin/python -m pytest tests/ -q` from the repo root, or `python3 -m pytest tests/ -q`.

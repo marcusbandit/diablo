@@ -1,4 +1,4 @@
-import type { ApprovalRule, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Section, Task } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Section, Task } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -18,6 +18,8 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const LONG = 10 * 60_000;
 const UPLOAD = 3 * 60_000;
+/** A cold hub asks GitHub first, which can take a while. */
+const RELEASE = 30_000;
 
 /**
  * The hub's HTTP API at one base URL: the Pi, the standby, or `""` for the same origin in the
@@ -173,6 +175,16 @@ export class Hub {
   /** A stored file, with the token header the hub wants. */
   file(id: string): { uri: string; headers: Record<string, string> } {
     return { uri: `${this.base}/v1/files/${enc(id)}`, headers: this.headers(true) };
+  }
+
+  /** The newest build of this app the hub knows of, or null when there is none. */
+  async appRelease(): Promise<AppRelease | null> {
+    return (await this.call<{ release?: AppRelease | null }>("GET", "/v1/app/release", undefined, { timeoutMs: RELEASE })).release ?? null;
+  }
+
+  /** The APK of the release with `tag`, served by the hub, with the token header it wants. */
+  apk(tag: string): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/app/apk/${enc(tag)}`, headers: this.headers(true) };
   }
 
   /**

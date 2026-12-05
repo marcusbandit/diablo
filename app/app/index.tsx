@@ -22,9 +22,11 @@ import { color, font, space, type } from "../src/tokens";
 import { AskRow, Chip } from "../src/ui/Ask";
 import { Composer } from "../src/ui/Composer";
 import { TaskStack } from "../src/ui/TaskStack";
+import { offered, UpdateOffer } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
 import { useDraft } from "../src/useDraft";
 import { useNow } from "../src/useNow";
+import { useUpdate } from "../src/useUpdate";
 
 const EMPTY: Shown[] = [];
 /** Whether the assistant's introduction was opened in this run of the app. */
@@ -54,6 +56,7 @@ export default function Den() {
   const [stackOpen, setStackOpen] = useState(false);
   const s = useEngine((x) => x);
   const asks = useAsks();
+  const update = useUpdate();
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working || stackOpen);
   const state = doing(s, typed.length > 0);
@@ -157,6 +160,12 @@ export default function Den() {
         ) : null}
 
         <View style={{ marginTop: "auto", gap: space(3), paddingTop: space(4) }}>
+          {offered(update) ? (
+            <View style={{ gap: space(3), paddingBottom: space(1) }}>
+              <Hairline />
+              <UpdateOffer u={update} later />
+            </View>
+          ) : null}
           {assistLeft && s.link === "online" ? (
             <Pressable onPress={() => router.push("/assistant")}>
               <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{S.assist}</Text>
@@ -169,6 +178,9 @@ export default function Den() {
               </Pressable>
             ))}
           </View>
+          <Pressable onPress={() => router.push("/settings")} accessibilityRole="button" hitSlop={space(2)} style={({ pressed }) => ({ alignSelf: "flex-start", opacity: pressed ? 0.6 : 1 })}>
+            <Text style={{ color: color.dim, fontFamily: font.medium, ...type.body }}>{S.settings.title}</Text>
+          </Pressable>
         </View>
       </ScrollView>
       {split ? (
