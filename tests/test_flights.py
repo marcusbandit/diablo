@@ -182,6 +182,8 @@ class TestNextTrip(unittest.TestCase):
         self.assertEqual(flights.departs({"date": "2026-07-01", "depart": "09:00", "depart_tz": "Europe/Lisbon"}), at("2026-07-01T08:00:00+00:00"))
         self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "07:10"}), at("2026-12-12T07:10:00+00:00"))
         self.assertEqual(flights.departs({"date": "2026-12-12"}), at("2026-12-12T23:59:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "7:10 PM", "depart_tz": "UTC"}), at("2026-12-12T19:10:00+00:00"))
+        self.assertEqual(flights.departs({"date": "2026-12-12", "depart": "12:05 am", "depart_tz": "UTC"}), at("2026-12-12T00:05:00+00:00"))
         self.assertIsNone(flights.departs({"date": "Saturday", "depart": "07:10"}))
 
     def test_the_nearest_leg_still_to_leave_is_next(self):

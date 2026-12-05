@@ -186,6 +186,9 @@ def departs(leg):
         return None
     t = _TIME.match(str(leg.get("depart") or ""))
     hour, minute = (int(t.group(1)), int(t.group(2))) if t else (23, 59)
+    meridiem = re.search(r"\b([ap])\.?m\b", str(leg.get("depart") or ""), re.I)
+    if t and meridiem and hour <= 12:
+        hour = hour % 12 + (12 if meridiem.group(1).lower() == "p" else 0)
     try:
         at = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)), min(hour, 23), min(minute, 59), tzinfo=_zone(leg.get("depart_tz")))
     except ValueError:
