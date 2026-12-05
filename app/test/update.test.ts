@@ -187,6 +187,44 @@ describe("updating", () => {
     expect(calls.installs.length).toBe(1);
   });
 
+  test("after the installer opened, Check for updates still asks, and a newer release starts over", async () => {
+    let offer = release("0.14.0");
+    const { u, calls } = setup();
+    (u as unknown as { source: { release: () => Promise<{ release: AppRelease }> } }).source.release = async () => {
+      calls.release++;
+      return { release: offer };
+    };
+    await u.check();
+    await u.update();
+    expect(u.state.phase).toBe("ready");
+    expect(u.due()).toBe(false);
+    await u.check(true);
+    expect(u.state.phase).toBe("ready");
+    offer = release("0.15.0");
+    await u.check(true);
+    expect(u.state.phase).toBe("available");
+    expect(u.state.release?.version).toBe("0.15.0");
+  });
+
+  test("a refusal for good stays until another build comes", async () => {
+    const { u, tick } = setup({ archive: { package: PKG, name: "0.14.0", code: 28, sameSigner: false } });
+    await u.check();
+    await u.update();
+    expect(u.state.failure).toBe("signer");
+    tick(CHECK_EVERY_MS);
+    await u.check();
+    expect(u.state.phase).toBe("failed");
+    expect(u.state.failure).toBe("signer");
+  });
+
+  test("a hub that answers nothing new keeps an offer from before", async () => {
+    const { u } = setup();
+    await u.check();
+    (u as unknown as { source: { release: () => Promise<null> } }).source.release = async () => null;
+    await u.check(true);
+    expect(u.state.phase).toBe("available");
+  });
+
   test("Android's yes first, then the installer opens on return", async () => {
     const { u, calls, allowInstalls } = setup({ canInstall: false });
     await u.check();

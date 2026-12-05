@@ -9,7 +9,7 @@ import { Chip } from "./Ask";
 /** Whether the den offers the update: a newer build, not put away with Later in this run. */
 export function offered(u: UpdateState): boolean {
   if (!u.release || u.dismissed) return false;
-  return u.phase === "available" || u.phase === "downloading" || u.phase === "ready" || u.phase === "allow" || u.phase === "failed";
+  return u.phase !== "idle" && u.phase !== "current" && u.phase !== "offline";
 }
 
 function Bar({ progress }: { progress: number }) {

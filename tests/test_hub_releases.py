@@ -155,7 +155,7 @@ class TestAppFeed(ApiCase):
     def test_endpoints(self):
         self.assertEqual(self.client.get("/v1/app/release").status_code, 403)
         self.assertEqual(self.client.get("/v1/app/apk/app-v0.13.0").status_code, 403)
-        with mock.patch.object(releases, "fetch", return_value=APP_LIST), mock.patch.object(releases, "download", side_effect=self.downloader):
+        with mock.patch.object(releases, "fetch", return_value=APP_LIST), mock.patch.object(releases, "download", side_effect=self.downloader), mock.patch.object(releases, "prefetch"):
             r = self.client.get("/v1/app/release", headers=HEADERS)
             self.assertEqual(r.json()["release"]["version"], "0.13.0")
             apk = self.client.get("/v1/app/apk/app-v0.13.0", headers=HEADERS)

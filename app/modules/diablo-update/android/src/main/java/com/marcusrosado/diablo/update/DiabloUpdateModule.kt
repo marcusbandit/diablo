@@ -41,12 +41,17 @@ class DiabloUpdateModule : Module() {
       )
     }
 
+    // Before Android 8 the yes is one switch for every app, which the installer asks for itself.
     Function("canInstall") {
-      context.packageManager.canRequestPackageInstalls()
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
     }
 
     Function("openInstallSettings") {
-      open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
+      } else {
+        open(Intent(Settings.ACTION_SECURITY_SETTINGS))
+      }
     }
 
     Function("install") { contentUri: String ->

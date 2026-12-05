@@ -26,7 +26,7 @@ export default function Settings() {
   const installed = u.installed;
   const busy = u.phase === "checking" || u.phase === "downloading";
   const status =
-    u.phase === "checking" ? S.settings.checking : u.phase === "current" ? S.settings.current : u.phase === "offline" ? S.settings.offline : null;
+    u.phase === "checking" && !u.release ? S.settings.checking : u.phase === "current" ? S.settings.current : u.phase === "offline" ? S.settings.offline : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -40,7 +40,7 @@ export default function Settings() {
         {installed ? (
           <>
             <View style={{ height: 1, backgroundColor: color.line }} />
-            {u.release && u.phase !== "checking" ? <UpdateOffer u={u} /> : null}
+            {u.release ? <UpdateOffer u={u} /> : null}
             {status ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{status}</Text> : null}
             <View style={{ flexDirection: "row" }}>
               <Chip label={S.settings.check} disabled={busy || s.link !== "online"} onPress={() => void updates.check(true)} />

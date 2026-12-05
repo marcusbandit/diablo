@@ -55,6 +55,9 @@ export type UpdateState = {
   checkedAt: number;
 };
 
+/** Refusals a second download of the same build would only repeat. */
+const FINAL: ReadonlySet<UpdateFailure> = new Set(["older", "signer", "package"]);
+
 /** A check on returning to the front waits this long after the last one. */
 export const CHECK_EVERY_MS = 3 * 60 * 60_000;
 /** After no hub answered, the next check waits this long. */
@@ -132,8 +135,9 @@ export class Updater {
   due(force = false): boolean {
     const { phase, checkedAt, installed } = this.state;
     if (!this.installer.available || !installed) return false;
-    if (phase === "checking" || phase === "downloading" || phase === "ready" || phase === "allow") return false;
+    if (phase === "checking" || phase === "downloading") return false;
     if (force) return true;
+    if (phase === "ready" || phase === "allow") return false;
     if (this.triedAt > checkedAt && this.now() - this.triedAt < RETRY_MS) return false;
     return !checkedAt || this.now() - checkedAt >= CHECK_EVERY_MS;
   }
@@ -141,24 +145,32 @@ export class Updater {
   /** Asks the hub for the newest release. `force` is Check for updates in Settings. */
   async check(force = false): Promise<void> {
     if (!this.due(force)) return;
-    const before = this.state.phase;
+    const { phase: before, failure } = this.state;
     this.triedAt = this.now();
     this.set({ phase: "checking" });
     const answer = await this.source.release().catch(() => null);
     const installed = this.state.installed!;
     if (!answer) {
-      this.set({ phase: before === "available" || before === "failed" ? before : "offline" });
+      this.set({ phase: before === "idle" || before === "current" || before === "offline" ? "offline" : before });
       return;
     }
     const release = answer.release;
     this.set({ checkedAt: this.now() });
-    if (release && isNewer(release.version, installed.name)) {
-      const changed = this.state.release?.tag !== release.tag;
-      this.set({ release, phase: "available", failure: null, ...(changed ? { dismissed: false } : null) });
-    } else {
+    if (!release || !isNewer(release.version, installed.name)) {
+      this.path = null;
       this.set({ release: null, phase: "current", failure: null });
+      return;
     }
+    const same = this.state.release?.tag === release.tag;
+    // The same build keeps where it got to: handed to Android, waiting for its yes, or refused for good.
+    if (same && (before === "ready" || before === "allow" || (before === "failed" && failure && FINAL.has(failure)))) {
+      this.set({ release, phase: before });
+      return;
+    }
+    if (!same) this.path = null;
+    this.set({ release, phase: "available", failure: null, ...(same ? null : { dismissed: false }) });
   }
+
 
   /** Later: the den lets it be until the app starts again. Settings still shows it. */
   dismiss() {

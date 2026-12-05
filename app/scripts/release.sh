@@ -36,7 +36,7 @@ git merge-base --is-ancestor HEAD origin/main || die "HEAD is not on origin/main
 [ -z "$(git status --porcelain -- .)" ] || die "app/ has uncommitted changes"
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "$tag exists already; bump the version"
 
-last=$(git tag -l 'app-v*' | sed 's/^app-v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+last=$(git tag -l 'app-v*' | sed 's/^app-v//' | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -1)
 if [ -n "$last" ]; then
   [ "$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -1)" = "$version" ] && [ "$last" != "$version" ] \
     || die "version $version is not higher than the last release, $last"

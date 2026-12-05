@@ -18,6 +18,8 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const LONG = 10 * 60_000;
 const UPLOAD = 3 * 60_000;
+/** A cold hub asks GitHub first, which can take a while. */
+const RELEASE = 30_000;
 
 /**
  * The hub's HTTP API at one base URL: the Pi, the standby, or `""` for the same origin in the
@@ -177,7 +179,7 @@ export class Hub {
 
   /** The newest build of this app the hub knows of, or null when there is none. */
   async appRelease(): Promise<AppRelease | null> {
-    return (await this.call<{ release?: AppRelease | null }>("GET", "/v1/app/release")).release ?? null;
+    return (await this.call<{ release?: AppRelease | null }>("GET", "/v1/app/release", undefined, { timeoutMs: RELEASE })).release ?? null;
   }
 
   /** The APK of the release with `tag`, served by the hub, with the token header it wants. */

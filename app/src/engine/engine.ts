@@ -427,8 +427,9 @@ export class Engine {
     if (!hub || !this.token) return null;
     try {
       return { release: await hub.appRelease() };
-    } catch {
-      return null;
+    } catch (error) {
+      // A hub from before app releases has no such route: it has nothing to offer, it is not away.
+      return error instanceof HubError && error.status === 404 ? { release: null } : null;
     }
   }
 
