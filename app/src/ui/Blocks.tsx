@@ -7,6 +7,7 @@ import { color, font, space, state, type } from "../tokens";
 import { engine } from "../useEngine";
 import { AskRow, Chip } from "./Ask";
 import { bubble } from "./Bubble";
+import { FlightCard } from "./Flight";
 import { Code, columns } from "./Markdown";
 import { useStored } from "./Stored";
 
@@ -232,6 +233,7 @@ const KINDS: Record<string, (props: { b: B }) => ReactNode> = {
   artifact: ({ b }) => <Rows title={[str(b.title), str(b.version)].filter(Boolean).join(" ")} items={arr<string>(b.facts).map((f) => ({ title: str(f) }))} />,
   converter: ({ b }) => <Readout b={{ kind: "readout", title: str(b.title), cells: [{ v: str(b.rate), k: `${str(b.a)} to ${str(b.b)}` }] }} />,
   image: Picture,
+  flight: FlightCard,
   progress: Progress,
   stats: Stats,
   actions: Actions,

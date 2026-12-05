@@ -619,3 +619,66 @@ export function seedLong(hub: FakeHub) {
   hub.say("Ordered, sir.", "diablo", "assistant");
   hub.say("I'll remind you on Friday at three.", "diablo", "assistant");
 }
+
+/** An invented two leg booking, the outbound cancelled with the airline's options, as emit_object kind flight sends it. */
+export function flightBlock(): Record<string, unknown> {
+  return {
+    kind: "flight",
+    airline: "Example Air",
+    booking: "ABC123",
+    passengers: ["Alex Example", "Sam Example"],
+    status: "cancelled",
+    legs: [
+      {
+        flight: "EX 1234",
+        date: "2026-12-12",
+        from: { code: "OSL", city: "Oslo", terminal: "2", gate: "B12" },
+        to: { code: "LIS", city: "Lisbon", terminal: "1" },
+        depart: "07:10",
+        depart_tz: "CET",
+        arrive: "11:05",
+        arrive_tz: "WET",
+        duration: "4h 55m",
+        seat: "14C",
+        status: "cancelled",
+      },
+      {
+        flight: "EX 1235",
+        date: "2026-12-19",
+        from: { code: "LIS", city: "Lisbon", terminal: "1" },
+        to: { code: "OSL", city: "Oslo" },
+        depart: "12:40",
+        depart_tz: "WET",
+        arrive: "18:35",
+        arrive_tz: "CET",
+        duration: "4h 55m",
+        seat: "21A",
+        status: "changed",
+        was_depart: "12:05",
+        was_arrive: "18:00",
+      },
+    ],
+    notices: [
+      {
+        title: "EX 1234 is cancelled",
+        text: "Choose a new flight for free or get your money back.",
+        tone: "fail",
+        deadline: "2026-12-10",
+        options: [
+          { label: "Rebook free", say: "Rebook EX 1234 for free on the next flight" },
+          { label: "Refund", url: "https://example.com/refund" },
+        ],
+      },
+      { title: "EX 1235 leaves 35 minutes later", text: "Your seat stays the same.", tone: "warn" },
+    ],
+  };
+}
+
+/** A flight question answered with a boarding pass and one line. Every value is invented. */
+export function seedFlight(hub: FakeHub) {
+  hub.say("Do I still have my flight on Saturday?", "diablo", "user");
+  hub.say("Cancelled, sir. Rebooking is free until Thursday.", "diablo", "assistant", {
+    steps: [{ step: "Gmail: search booking ABC123", tool: "mail" }],
+    objects: [flightBlock()],
+  });
+}

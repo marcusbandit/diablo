@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, character, clock, db, fleet, fleetview, hue, llm, lockguard, memory, modules, persona, questions
+from . import brain, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, questions
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ SYSTEM_PROMPT = (
     "shops and restaurants as places (fetch real ones from nominatim with run_shell: curl "
     "'https://nominatim.openstreetmap.org/search?q=bakery+near+<his town>&format=json&limit=5&addressdetails=1' "
     "with a User-Agent header, give name, lat, lon, address), recent commits as git (git log over "
-    "ssh with fleet_run), builds as artifact, currencies as converter. Gather the real data with "
+    "ssh with fleet_run), builds as artifact, currencies as converter, flights and bookings as flight. Gather the real data with "
     "your tools first, then emit the object. Never spread an order he has already given over many turns asking "
     "permission; carry it. Following orders to the letter is your pride; grey areas you resolve as "
     "you see fit. Never address him as my lord; that form is retired, sir is the form."
@@ -61,7 +61,7 @@ FALLBACK = (
 )
 FINAL_NUDGE = (
     "No more tools after this, except emit_object: if the answer deserves a readout, code, table, "
-    "places, git, artifact or converter object, emit it now, then answer in one plain line: what "
+    "places, git, artifact, converter or flight object, emit it now, then answer in one plain line: what "
     "you did, or what is blocking you."
 )
 
@@ -216,11 +216,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "emit_object",
-            "description": "Emit a structured object into the ledger instead of describing it in words. kind readout: cells of big values and small keys, for statuses and rates. kind code: a code snippet. kind table: a table with head and rows. kind places: real places with names, lat and lon, shown on a map browser. kind git: commits with kind add, chg or fix, a short text, an rtime and a state like shipped or working. kind artifact: a build with a version and facts. kind converter: a currency converter with a, b and the rate. kind diff: a unified diff in diff, drawn with added and removed lines. kind image: a picture, from path (a file on this machine, png, jpeg, webp, gif or svg, under 20 MB), url (https) or file (an id from an attachment), with an optional caption. kind list: items, each a title with an optional detail line and a trailing value. kind html: a whole web page in html, drawn live and sandboxed in the desktop app's chat, for overviews, status boards, tables and charts: inline scripts and styles run, nothing loads from the network, so put the data, the css and any svg or canvas drawing code in the page itself. The page may use the app's theme as css variables (--bg, --raised, --sunken, --ink, --muted, --faint, --line, --accent, --ok, --warn, --fail, --font-sans, --font-mono). height is a hint in pixels for the inline view. At most 512 KB",
+            "description": "Emit a structured object into the ledger instead of describing it in words. kind readout: cells of big values and small keys, for statuses and rates. kind code: a code snippet. kind table: a table with head and rows. kind places: real places with names, lat and lon, shown on a map browser. kind git: commits with kind add, chg or fix, a short text, an rtime and a state like shipped or working. kind artifact: a build with a version and facts. kind converter: a currency converter with a, b and the rate. kind diff: a unified diff in diff, drawn with added and removed lines. kind image: a picture, from path (a file on this machine, png, jpeg, webp, gif or svg, under 20 MB), url (https) or file (an id from an attachment), with an optional caption. kind list: items, each a title with an optional detail line and a trailing value. kind flight: a booking drawn as a boarding pass, for every question about his flights, from mail, calendar or a booking lookup: airline, booking (the reference), passengers, status, legs (each flight of the booking in order, outbound and return in one object) and notices (what the airline says, each with the options it offers as buttons and a deadline). Times are local at that airport as HH:MM with the zone, dates as YYYY-MM-DD; leave out what you do not know rather than guessing. Then reply in one short line, never the details again in prose. kind html: a whole web page in html, drawn live and sandboxed in the desktop app's chat, for overviews, status boards, tables and charts: inline scripts and styles run, nothing loads from the network, so put the data, the css and any svg or canvas drawing code in the page itself. The page may use the app's theme as css variables (--bg, --raised, --sunken, --ink, --muted, --faint, --line, --accent, --ok, --warn, --fail, --font-sans, --font-mono). height is a hint in pixels for the inline view. At most 512 KB",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kind": {"type": "string", "enum": ["readout", "code", "table", "places", "git", "artifact", "converter", "diff", "image", "list", "html"]},
+                    "kind": {"type": "string", "enum": ["readout", "code", "table", "places", "git", "artifact", "converter", "diff", "image", "list", "flight", "html"]},
                     "title": {"type": "string"},
                     "cells": {"type": "array", "items": {"type": "object", "properties": {"v": {"type": "string"}, "k": {"type": "string"}}}, "description": "readout cells: the big value v and the small key k"},
                     "code": {"type": "string"},
@@ -240,6 +240,38 @@ TOOLS = [
                     "a": {"type": "string"},
                     "b": {"type": "string"},
                     "rate": {"type": "string"},
+                    "airline": {"type": "string", "description": "kind flight: the airline that sold the booking"},
+                    "booking": {"type": "string", "description": "kind flight: the booking reference"},
+                    "passengers": {"type": "array", "items": {"type": "string"}, "description": "kind flight: the travellers' names"},
+                    "status": {"type": "string", "enum": ["on_time", "changed", "delayed", "cancelled"], "description": "kind flight: the booking's status; left out, the worst leg's"},
+                    "legs": {"type": "array", "description": "kind flight: the flights of the booking, in order", "items": {"type": "object", "properties": {
+                        "flight": {"type": "string", "description": "the flight number, like EX 1234"},
+                        "airline": {"type": "string", "description": "when it differs from the booking's"},
+                        "date": {"type": "string", "description": "departure date, YYYY-MM-DD"},
+                        "from": {"type": "object", "properties": {"code": {"type": "string", "description": "IATA code, like CPH"}, "city": {"type": "string"}, "terminal": {"type": "string"}, "gate": {"type": "string"}}, "required": ["code"]},
+                        "to": {"type": "object", "properties": {"code": {"type": "string", "description": "IATA code, like CPH"}, "city": {"type": "string"}, "terminal": {"type": "string"}, "gate": {"type": "string"}}, "required": ["code"]},
+                        "depart": {"type": "string", "description": "local departure time, HH:MM"},
+                        "depart_tz": {"type": "string", "description": "the departure airport's zone, like CET"},
+                        "arrive": {"type": "string", "description": "local arrival time, HH:MM"},
+                        "arrive_tz": {"type": "string"},
+                        "arrive_date": {"type": "string", "description": "YYYY-MM-DD, only when it lands on another day"},
+                        "duration": {"type": "string", "description": "like 3h 55m"},
+                        "seat": {"type": "string"},
+                        "status": {"type": "string", "enum": ["on_time", "changed", "delayed", "cancelled"]},
+                        "was_depart": {"type": "string", "description": "the old departure time when it changed"},
+                        "was_arrive": {"type": "string", "description": "the old arrival time when it changed"},
+                    }, "required": ["from", "to"]}},
+                    "notices": {"type": "array", "description": "kind flight: what the airline says about the booking", "items": {"type": "object", "properties": {
+                        "title": {"type": "string"},
+                        "text": {"type": "string"},
+                        "tone": {"type": "string", "enum": ["fail", "warn", "info"]},
+                        "deadline": {"type": "string", "description": "YYYY-MM-DD, the last day to choose"},
+                        "options": {"type": "array", "items": {"type": "object", "properties": {
+                            "label": {"type": "string", "description": "the button, like Rebook free"},
+                            "url": {"type": "string", "description": "https page where it is done"},
+                            "say": {"type": "string", "description": "what a tap says to you instead, like Rebook my flight for free"},
+                        }, "required": ["label"]}},
+                    }}},
                     "html": {"type": "string", "description": "kind html: the page, a full document or a fragment"},
                     "height": {"type": "integer", "description": "kind html: about how tall the page is, in pixels"},
                 },
@@ -610,6 +642,8 @@ def object_problem(arguments):
         return "" if isinstance(items, list) and items else "kind list needs items"
     if kind == "image":
         return image_problem(arguments)
+    if kind == "flight":
+        return flights.problem(arguments)
     if kind != "html":
         return ""
     page = arguments.get("html")
@@ -623,6 +657,8 @@ def object_problem(arguments):
 
 def clean_object(arguments):
     """The object as it is stored with the reply: kind as text, an html page's title and height tidied."""
+    if arguments.get("kind") == "flight":
+        return flights.clean(arguments)
     obj = dict(arguments)
     obj["kind"] = str(arguments.get("kind") or "")
     if obj["kind"] == "html":

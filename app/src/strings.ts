@@ -38,6 +38,25 @@ export const S = {
     tooMany: "Up to 8 per message",
   },
 
+  flight: {
+    status: {
+      on_time: "On time",
+      changed: "Changed",
+      delayed: "Delayed",
+      cancelled: "Cancelled",
+    },
+    booking: "Booking",
+    terminal: "Terminal",
+    gate: "Gate",
+    seat: "Seat",
+    was: (time: string) => `was ${time}`,
+    by: (date: string) => `By ${date}`,
+    nextDay: "+1",
+    route: (from: string, to: string) => `${from} to ${to}`,
+    days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  },
+
   needs: {
     title: "Needs you",
     label: "Waiting on you",

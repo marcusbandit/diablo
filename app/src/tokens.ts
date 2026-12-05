@@ -38,6 +38,15 @@ export const state = {
 
 export type State = keyof typeof state;
 
+/** Status chips, filled, with dark ink: a cancelled flight in red, a changed or late one in amber, on time in green. */
+export const tone = {
+  fail: "#ec6a6a",
+  warn: color.attention,
+  ok: state.speaking,
+  info: color.line,
+  ink: "#1b1f23",
+} as const;
+
 export const font = {
   regular: "BricolageGrotesque-Regular",
   medium: "BricolageGrotesque-Medium",
