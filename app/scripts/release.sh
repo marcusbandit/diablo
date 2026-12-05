@@ -23,7 +23,7 @@ while [ $# -gt 0 ]; do
 done
 
 die() { echo "release.sh: $*" >&2; exit 1; }
-field() { sed -n "s/^ *$1: \"\{0,1\}\([^\",]*\)\"\{0,1\},.*/\1/p" "$2" | head -1; }
+field() { sed -n "s/^ *$1: \"\{0,1\}\([^\",]*\)\"\{0,1\},.*/\1/p" "$2" | sed -n 1p; }
 
 version=$(field version app.config.ts)
 code=$(field versionCode app.config.ts)
@@ -40,7 +40,7 @@ last=$(git tag -l 'app-v*' | sed 's/^app-v//' | { grep -E '^[0-9]+\.[0-9]+\.[0-9
 if [ -n "$last" ]; then
   [ "$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -1)" = "$version" ] && [ "$last" != "$version" ] \
     || die "version $version is not higher than the last release, $last"
-  last_code=$(git show "app-v$last:app/app.config.ts" | sed -n 's/^ *versionCode: \([0-9]*\),.*/\1/p' | head -1)
+  last_code=$({ git show "app-v$last:app/app.config.ts" 2>/dev/null || true; } | sed -n 's/^ *versionCode: \([0-9]*\),.*/\1/p' | sed -n 1p)
   [ -n "$last_code" ] && [ "$code" -gt "$last_code" ] || die "versionCode $code is not higher than $last's, ${last_code:-unknown}"
 fi
 echo "release.sh: $tag, versionCode $code (last: ${last:-none})"
@@ -52,11 +52,11 @@ apk=android/app/build/outputs/apk/release/app-release.apk
 [ -f "$apk" ] || die "no $apk; build it with scripts/build.sh release"
 
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-badging=$("$tools/aapt2" dump badging "$apk" | head -1)
+badging=$("$tools/aapt2" dump badging "$apk" | sed -n 1p) || die "aapt2 cannot read $apk"
 [[ "$badging" == *"versionCode='$code'"* && "$badging" == *"versionName='$version'"* ]] \
   || die "the APK is not $version ($code): $badging; rebuild it"
-cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
-want=$(sed -n 's/^DIABLO_RELEASE_CERT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/diablo/local.env" 2>/dev/null | tr -d '"'"'"' :' | tr 'A-F' 'a-f')
+cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | sed -n 1p) || die "apksigner cannot verify $apk"
+want=$({ sed -n 's/^DIABLO_RELEASE_CERT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/diablo/local.env" 2>/dev/null || true; } | tr -d '"'"'"' :' | tr 'A-F' 'a-f')
 [ -n "$want" ] || die "set DIABLO_RELEASE_CERT in ~/.config/diablo/local.env to the SHA-256 of the key the phone's install is signed with"
 [ "$cert" = "$want" ] || die "the APK is signed with ${cert:0:8}, the phone's install with ${want:0:8}; Android would refuse the update"
 
