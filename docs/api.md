@@ -44,7 +44,13 @@ list. A listed word or phrase, matched whole word, ignoring case, longest first,
 Cartesia in its own request with its own `language` and the clips are joined into one wav, since
 Cartesia has no language tag inside a transcript. A code Cartesia refuses with a 400 or 422 falls
 back to the reply's language. The file is read again when it changes; missing, nothing changes.
-The journal shows each split as `speech in N runs: ...`.
+Readings from `DIABLO_SAY_AS` in local.env (hub/saying.py,
+`yamabox=ヤマボックス`) are swapped in first, and every stretch of Japanese script, a reading or kana
+Diablo wrote himself, goes out as a `ja` run of its own, since Cartesia reads katakana inside an
+English request as noise. The desk's ears (voice/tts.py) split their lines the same way through
+`pronunciation.spoken` and join the word times. Chat and cards keep the plain spelling.
+The journal shows each split as `speech in N runs: ...`, with the text of every run not in the
+reply's language.
 
 Spoken turns carry `host` in `POST /v1/chat` and `POST /v1/voice/control`, the box whose ears heard
 them. Left out or `banditbox`, the origin stays his desk; any other box is named in the origin, and the

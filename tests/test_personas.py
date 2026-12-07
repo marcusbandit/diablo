@@ -100,7 +100,7 @@ class TestVoice(unittest.TestCase):
         with mock.patch.object(tts.settings, "get", side_effect=lambda key: values.get(key, "")), \
                 mock.patch.object(tts.httpx, "post", side_effect=lambda *a, **k: sent.append(k["json"]["voice"]) or Response()), \
                 mock.patch.object(tts.usage, "record_speech"), \
-                mock.patch.object(tts.pronunciation, "segments", side_effect=lambda text, lang: [(lang, text)]):
+                mock.patch.object(tts.pronunciation, "spoken", side_effect=lambda text, lang: [(lang, text)]):
             tts.speak("Good evening.", persona="milim")
             tts.speak("Good evening.", persona="diablo")
             personas.spoke("milim")

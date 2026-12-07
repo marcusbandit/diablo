@@ -116,8 +116,9 @@ def joined_wav(clips):
 
 
 def _cartesia_runs(text, language, origin, persona=personas.DIABLO):
-    """Listed words in their own language (hub/pronunciation.py), each run its own request."""
-    runs = [(code, run.strip()) for code, run in pronunciation.segments(text, language) if run.strip()]
+    """Listed words and Japanese readings in their own language (hub/pronunciation.py), each run its
+    own request."""
+    runs = [(code, run.strip()) for code, run in pronunciation.spoken(text, language) if run.strip()]
     if not runs:
         return _cartesia(text, language, origin, persona)
     if len(runs) > 1 or runs[0][0] != language:

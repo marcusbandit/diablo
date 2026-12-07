@@ -8,6 +8,10 @@ edit needs no restart; a missing or broken file changes nothing.
 
 Cartesia takes one language per request and no tag inside the transcript, so a reply is cut into
 runs by language here and hub/tts.py renders each run with its own language field.
+
+`spoken` is what the voice is sent: the runs with the readings from hub/saying.py swapped in, and
+every stretch of Japanese script, a reading or kana Diablo wrote himself, in a ja run of its own.
+Katakana inside an English request is read as noise, so a reading only works in its own language.
 """
 
 import logging
@@ -17,11 +21,15 @@ import threading
 import tomllib
 from pathlib import Path
 
+from . import saying
+
 log = logging.getLogger("diablo.pronunciation")
 
 PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "diablo" / "pronunciation.toml"
 
 _LETTER = re.compile(r"[^\W_]")
+_KANA = "\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f\u3005"
+_JAPANESE = re.compile(f"[{_KANA}](?:[\\s\u3000-\u303f\u30fb\uff01-\uff0f\uff1a-\uff1f]*[{_KANA}])*[\u3001-\u303f\uff01\uff1f]*")
 _lock = threading.Lock()
 _cache = {"key": None, "words": {}, "pattern": None}
 
@@ -100,6 +108,10 @@ def segments(text, language="en", path=None):
         at = match.end()
     if at < len(text):
         parts.append([language, text[at:]])
+    return _merged(parts, text, language)
+
+
+def _merged(parts, text, language):
     runs = []
     for part in parts:
         if runs and (runs[-1][0] == part[0] or not _LETTER.search(part[1])):
@@ -110,3 +122,29 @@ def segments(text, language="en", path=None):
         else:
             runs.append(part)
     return [(code, run) for code, run in runs] or [(language, text)]
+
+
+def is_japanese(code):
+    return str(code).split("-")[0].lower() == "ja"
+
+
+def spoken(text, language="en", path=None):
+    """[(language, transcript)] as the voice gets them: `segments` with the readings swapped in and
+    each stretch of Japanese script in a ja run, so "on yamabox" goes out as English "on" and
+    Japanese "ヤマボックス"."""
+    parts = []
+    for code, run in segments(text, language, path):
+        said = saying.for_speech(run)
+        if is_japanese(code):
+            parts.append([code, said])
+            continue
+        at = 0
+        for match in _JAPANESE.finditer(said):
+            if match.start() > at:
+                parts.append([code, said[at:match.start()]])
+            parts.append(["ja", match.group(0)])
+            at = match.end()
+        if at < len(said):
+            parts.append([code, said[at:]])
+    text = saying.for_speech("" if text is None else str(text))
+    return _merged(parts, text, language)
