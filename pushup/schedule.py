@@ -38,7 +38,7 @@ FOCUS_MOVES = {
     "push": (
         "planche lean", "pseudo planche push-ups", "wide push-ups", "diamond push-ups",
         "push-ups", "decline push-ups", "incline push-ups", "pike push-ups",
-        "frog stand", "tuck planche", "chair dips", "assisted dips",
+        "frog stand", "tuck planche", "chair dips", "assisted dips", "dips",
     ),
     "pull": (
         "inverted rows", "wide inverted rows", "scapular rows", "tuck front lever",

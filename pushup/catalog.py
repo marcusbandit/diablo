@@ -229,6 +229,13 @@ EXERCISES = {
         "goals": ("physique", "planche"),
         "point": "Lower chest and triceps. Heavy pushing compound between chairs or bars.",
     },
+    "dips": {
+        "one": "dip", "scale": 0.6,
+        "muscles": _m(triceps=1, chest=1, shoulders=0.8, abs=0.3),
+        "tendons": _m(shoulder_tendon=0.75, triceps_tendon=0.7, wrist_tendons=0.45),
+        "goals": ("physique", "planche", "climbing"),
+        "point": "Lower chest, triceps, and front shoulders. Full bodyweight on the dip bars.",
+    },
     "inverted rows": {
         "one": "inverted row", "scale": 0.8,
         "muscles": _m(lats=1, traps=0.8, biceps=0.7, forearms=0.55, shoulders=0.4, lower_back=0.2, glutes=0.2),
@@ -473,7 +480,7 @@ ALIASES = {
     "australianpullups": "inverted rows", "australianpullup": "inverted rows", "tablerows": "inverted rows",
     "tablerow": "inverted rows", "widerows": "wide inverted rows", "wideinvertedrow": "wide inverted rows",
     "scaprows": "scapular rows", "scapularrow": "scapular rows",
-    "dips": "assisted dips",
+    "dip": "dips", "bardips": "dips", "paralleldips": "dips", "parallelbardips": "dips",
     "pikeups": "seated pike ups", "pikes": "pike push-ups",
     "bulgarians": "bulgarian split squats", "bss": "bulgarian split squats",
     "lsits": "L-sit", "lsit": "L-sit",
@@ -558,6 +565,7 @@ GEAR = {
     "dragon flag negatives": ("table", "chair"),
     "assisted pull-ups": ("bar",),
     "assisted dips": ("parallettes", "chairs"),
+    "dips": ("parallettes", "gym"),
     "L-sit": ("parallettes", "chairs"),
 }
 
@@ -572,6 +580,7 @@ PLACES = {
     "bar": ("Bar.", "get to the bar"),
     "chairs": ("Chairs.", "get between the chairs"),
     "parallettes": ("Bars.", "get on the parallettes"),
+    "dip bars": ("Bars.", "get on the dip bars"),
     "gym": ("Gym.", "at the gym"),
 }
 
@@ -580,7 +589,7 @@ PLACE = {
     "cossack squats": "feet", "bulgarian split squats": "chair", "step-ups": "chair", "chair dips": "chair",
     "incline push-ups": "chair", "decline push-ups": "chair", "wall sit": "wall",
     "inverted rows": "table", "wide inverted rows": "table", "scapular rows": "table", "tuck front lever": "table",
-    "dragon flag negatives": "table", "assisted pull-ups": "bar", "assisted dips": "chairs", "L-sit": "parallettes",
+    "dragon flag negatives": "table", "assisted pull-ups": "bar", "assisted dips": "chairs", "dips": "dip bars", "L-sit": "parallettes",
 }
 
 
@@ -684,7 +693,6 @@ LOGGED = {
     "knee push-ups": {"scale": 1.5, "muscles": _m(chest=1, triceps=0.7, shoulders=0.5), "tendons": _m(wrist_tendons=0.3)},
     "handstand push-ups": {"scale": 0.3, "muscles": _m(shoulders=1, triceps=0.9, traps=0.6, chest=0.3), "tendons": _m(wrist_tendons=0.75, shoulder_tendon=0.8, triceps_tendon=0.6)},
     "handstand hold": {"scale": 1, "timed": True, "muscles": _m(shoulders=1, triceps=0.6, traps=0.5, abs=0.5, forearms=0.4), "tendons": _m(wrist_tendons=0.75, shoulder_tendon=0.65)},
-    "dips": {"scale": 0.6, "muscles": _m(triceps=1, chest=0.9, shoulders=0.7, abs=0.2), "tendons": _m(shoulder_tendon=0.7, triceps_tendon=0.65, wrist_tendons=0.4)},
     "bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, triceps=0.7, shoulders=0.6), "tendons": _m(shoulder_tendon=0.6, triceps_tendon=0.5, wrist_tendons=0.4)},
     "incline bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, shoulders=0.8, triceps=0.7), "tendons": _m(shoulder_tendon=0.65, triceps_tendon=0.5)},
     "dumbbell bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, triceps=0.6, shoulders=0.6), "tendons": _m(shoulder_tendon=0.55, wrist_tendons=0.4)},
