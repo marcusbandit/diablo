@@ -692,7 +692,6 @@ LOGGED = {
     "knee push-ups": {"scale": 1.5, "muscles": _m(chest=1, triceps=0.7, shoulders=0.5), "tendons": _m(wrist_tendons=0.3)},
     "handstand push-ups": {"scale": 0.3, "muscles": _m(shoulders=1, triceps=0.9, traps=0.6, chest=0.3), "tendons": _m(wrist_tendons=0.75, shoulder_tendon=0.8, triceps_tendon=0.6)},
     "handstand hold": {"scale": 1, "timed": True, "muscles": _m(shoulders=1, triceps=0.6, traps=0.5, abs=0.5, forearms=0.4), "tendons": _m(wrist_tendons=0.75, shoulder_tendon=0.65)},
-    "dips": {"scale": 0.6, "muscles": _m(triceps=1, chest=0.9, shoulders=0.7, abs=0.2), "tendons": _m(shoulder_tendon=0.7, triceps_tendon=0.65, wrist_tendons=0.4)},
     "bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, triceps=0.7, shoulders=0.6), "tendons": _m(shoulder_tendon=0.6, triceps_tendon=0.5, wrist_tendons=0.4)},
     "incline bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, shoulders=0.8, triceps=0.7), "tendons": _m(shoulder_tendon=0.65, triceps_tendon=0.5)},
     "dumbbell bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, triceps=0.6, shoulders=0.6), "tendons": _m(shoulder_tendon=0.55, wrist_tendons=0.4)},
