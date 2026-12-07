@@ -1,0 +1,18 @@
+{
+  "eyebrow": "HAVE YOU EATEN?",
+  "eyebrow_logged": "LOGGED",
+  "timer_days": "{d}D {h}H",
+  "timer_hours": "{h}H {m}M",
+  "timer_minutes": "{m}M",
+  "last": "Last: {what} at {time}, about {kcal} kcal",
+  "last_no_kcal": "Last: {what} at {time}",
+  "never": "No meal logged yet",
+  "placeholder": "What did you eat?",
+  "log": "Log meal",
+  "later": "Not yet",
+  "working": "Estimating calories",
+  "down": "Could not reach Diablo. Try again soon.",
+  "logged_kcal": "{kcal} KCAL",
+  "logged_no_kcal": "NO ESTIMATE",
+  "today": "About {kcal} kcal today"
+}

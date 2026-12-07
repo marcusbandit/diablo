@@ -643,6 +643,20 @@ def discord_call():
     return None
 
 
+def meal_card_up():
+    """Whether mealcard's card is on screen: both cards want the keyboard, so one waits for the other."""
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            words = [a.decode(errors="replace") for a in (proc / "cmdline").read_bytes().split(b"\0") if a]
+        except OSError:
+            continue
+        if "card" in words and any(Path(w).name == "mealcard" for w in words[:3]):
+            return True
+    return False
+
+
 def proc_age(proc):
     """Seconds since a /proc/<pid> process started."""
     ticks = int((proc / "stat").read_text().rsplit(")", 1)[1].split()[19])
@@ -1859,7 +1873,7 @@ def cmd_daemon(_):
             continue
         TRIGGER.unlink(missing_ok=True)
         if not forced:
-            blocker = talking or (discord_call() and "a Discord call")
+            blocker = talking or (discord_call() and "a Discord call") or (meal_card_up() and "the meal card")
             if blocker:
                 if not WAITING.exists():
                     print(f"pushup: due, holding off for {blocker}", flush=True)

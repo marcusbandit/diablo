@@ -63,6 +63,14 @@ SEEDS = [
         ),
         "position": 7, "panels": ["groceries"],
     },
+    {
+        "id": "meals", "name": "Meals", "icon": "clock", "accent": "#f2a516",
+        "brief": (
+            "What he ate and when, with calorie estimates: log with meal_log whenever he says he ate,"
+            " read with meal_status, take a wrong one out with meal_remove."
+        ),
+        "position": 8, "panels": ["meals"],
+    },
 ]
 PANEL_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 MAX_PANELS = 8

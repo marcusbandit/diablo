@@ -444,6 +444,14 @@ leg's departure in Unix seconds, from its date, time and zone (an IANA name, a c
 as CET, or an offset like UTC+2; none reads as UTC, no time as the end of that day). `flight` is the
 stored object and `message` the reply it came in. The den draws it as a small boarding pass.
 
+`GET /v1/meals` answers the last logged meal and today's total: `{"last": {id, ts, what, kcal} | null,
+"today_kcal", "now"}`. The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
+`POST /v1/meals` logs one: `{"text", "minutes_ago"?, "source"?}` (source defaults to `desktop`) and
+answers `{"meal": {id, ts, what, kcal, items, text, source}, "today_kcal", "now"}`. The hub asks Opus
+for the calories and a short `what`, and back-dates the meal when the text says when he ate. An empty
+text is a 400. The desktop meal card (meals/) reads and writes through these two; the brain has the
+same log through `meal_log`, `meal_status` and `meal_remove`.
+
 Any block can carry two layout hints that older clients ignore: `bare` asks a client to draw it
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's
 `generated` is the hub's clock when it built the page; a client shows it as how old the data is.

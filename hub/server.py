@@ -60,6 +60,13 @@ class ActIn(BaseModel):
     section: Optional[str] = None
 
 
+class MealIn(BaseModel):
+    text: str
+    minutes_ago: Optional[int] = None
+    source: Optional[str] = None
+    client_id: Optional[str] = None
+
+
 class ChatIn(BaseModel):
     text: str
     source: str = "fleet"
@@ -1189,6 +1196,23 @@ def next_flight(_: None = Depends(require_token)):
     hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
     trip = flights.next_trip(db.flight_replies(now - flights.LOOKBACK_S, hidden), now)
     return {"trip": trip, "now": now}
+
+
+@app.get("/v1/meals")
+def meals_state(_: None = Depends(require_token)):
+    return modules.meals.card_state()
+
+
+@app.post("/v1/meals")
+def meals_log(body: MealIn, _: None = Depends(require_token)):
+    try:
+        meal = modules.meals.log(body.text, source=(body.source or "desktop")[:20], ago_min=body.minutes_ago,
+                                      client_id=body.client_id)
+    except modules.meals.MealError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    publish({"kind": "panel", "modules": [modules.meals.ID, "today"]})
+    state = modules.meals.card_state()
+    return {"meal": meal, "today_kcal": state["today_kcal"], "now": state["now"]}
 
 
 @app.get("/v1/usage")

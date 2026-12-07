@@ -150,6 +150,16 @@ CREATE TABLE IF NOT EXISTS groceries (
     source TEXT
 );
 CREATE INDEX IF NOT EXISTS groceries_state ON groceries (state, key);
+CREATE TABLE IF NOT EXISTS meals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    text TEXT NOT NULL,
+    kcal INTEGER,
+    detail TEXT,
+    source TEXT,
+    created REAL
+);
+CREATE INDEX IF NOT EXISTS meals_ts ON meals (ts);
 CREATE TABLE IF NOT EXISTS approval_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -878,6 +888,63 @@ def set_grocery(item_id, **fields):
             [fields[name] for name in names] + [item_id],
         )
         _conn.commit()
+
+
+MEAL_COLUMNS = "id, ts, text, kcal, detail, source, created"
+
+
+def _meal(row):
+    if row is None:
+        return None
+    meal = dict(row)
+    try:
+        meal["detail"] = json.loads(meal["detail"]) if meal["detail"] else {}
+    except ValueError:
+        meal["detail"] = {}
+    return meal
+
+
+def add_meal(ts, text, kcal, detail, source, created=None):
+    with _lock:
+        cur = _conn.execute(
+            "INSERT INTO meals (ts, text, kcal, detail, source, created) VALUES (?, ?, ?, ?, ?, ?)",
+            (ts, text, kcal, json.dumps(detail or {}), source, time.time() if created is None else created),
+        )
+        _conn.commit()
+        return cur.lastrowid
+
+
+def meal(meal_id):
+    with _lock:
+        row = _conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?", (meal_id,)).fetchone()
+    return _meal(row)
+
+
+def meals(since=None, until=None, limit=None):
+    sql = f"SELECT {MEAL_COLUMNS} FROM meals"
+    where, args = [], []
+    if since is not None:
+        where.append("ts >= ?")
+        args.append(since)
+    if until is not None:
+        where.append("ts <= ?")
+        args.append(until)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY ts DESC, id DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        args.append(int(limit))
+    with _lock:
+        rows = _conn.execute(sql, args).fetchall()
+    return [_meal(row) for row in rows]
+
+
+def remove_meal(meal_id):
+    with _lock:
+        cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
+        _conn.commit()
+        return cur.rowcount > 0
 
 
 def add_watch(thread_id, env, title, conv):

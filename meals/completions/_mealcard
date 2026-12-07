@@ -1,0 +1,17 @@
+#compdef mealcard
+
+_mealcard() {
+    local -a cmds
+    cmds=(
+        'show:open the card now'
+        'status:time since the last meal and when the next card comes'
+        'daemon:watch meals and bring the card up (systemd starts this)'
+    )
+    if (( CURRENT == 2 )); then
+        _describe 'command' cmds
+        return
+    fi
+    _values 'option' '--help[show help]'
+}
+
+_mealcard "$@"

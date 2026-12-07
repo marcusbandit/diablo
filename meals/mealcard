@@ -1,0 +1,442 @@
+#!/usr/bin/python3
+"""mealcard: a gentle "have you eaten?" card on the desktop, now and then, logged through Diablo's hub."""
+
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PUSHUP_SCRIPT = HERE.parent / "pushup" / "pushup"
+XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+XDG_STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+CONFIG_FILE = XDG_CONFIG / "mealcard" / "config.toml"
+DIABLO_CONFIG = XDG_CONFIG / "diablo" / "config.toml"
+STATE_DIR = XDG_STATE / "mealcard"
+LAST_CARD = STATE_DIR / "last_card"
+DRAFT = STATE_DIR / "draft"
+DRAFT_ID = STATE_DIR / "draft_id"
+DAEMON_STATE = STATE_DIR / "daemon.json"
+
+DEFAULTS = {
+    "due_after_h": 4.5,
+    "again_after_min": 90,
+    "window": "09:00-01:00",
+    "first_after_min": 60,
+    "settle_min": 5,
+    "poll_min": 5,
+}
+TICK = 15
+SLEPT = 600
+HUB_TIMEOUT = 10
+
+
+def load_config(path=None):
+    cfg = dict(DEFAULTS)
+    try:
+        with open(path or CONFIG_FILE, "rb") as handle:
+            data = tomllib.load(handle)
+    except (OSError, tomllib.TOMLDecodeError):
+        return cfg
+    for key, default in DEFAULTS.items():
+        value = data.get(key)
+        if isinstance(default, str):
+            if isinstance(value, str) and parse_window(value):
+                cfg[key] = value
+        elif isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+            cfg[key] = value
+    return cfg
+
+
+def hub_config(path=None):
+    cfg = {"hub_url": os.environ.get("DIABLO_HUB_URL", ""), "hub_token": ""}
+    try:
+        with open(path or DIABLO_CONFIG, "rb") as handle:
+            data = tomllib.load(handle)
+        cfg.update({key: data[key] for key in cfg if isinstance(data.get(key), str)})
+    except (OSError, tomllib.TOMLDecodeError):
+        pass
+    return cfg
+
+
+def hub_state(hub, opener=urllib.request.urlopen):
+    request = urllib.request.Request(f"{hub['hub_url'].rstrip('/')}/v1/meals", headers={"X-Diablo-Token": hub["hub_token"]})
+    with opener(request, timeout=HUB_TIMEOUT) as reply:
+        data = json.loads(reply.read().decode())
+    if not isinstance(data, dict) or "last" not in data:
+        raise ValueError("the hub sent no meal state")
+    return data
+
+
+def read_float(path):
+    try:
+        return float(path.read_text().strip())
+    except (OSError, ValueError):
+        return 0.0
+
+
+def write_text(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+def parse_window(text):
+    try:
+        start, end = (part.strip() for part in str(text).split("-"))
+        minutes = []
+        for part in (start, end):
+            hour, minute = (int(v) for v in part.split(":"))
+            if not (0 <= hour <= 24 and 0 <= minute < 60):
+                return None
+            minutes.append((hour * 60 + minute) % (24 * 60))
+        return tuple(minutes)
+    except ValueError:
+        return None
+
+
+def minute_of(ts):
+    local = dt.datetime.fromtimestamp(ts)
+    return local.hour * 60 + local.minute
+
+
+def in_window(ts, window):
+    start, end = parse_window(window) or parse_window(DEFAULTS["window"])
+    m = minute_of(ts)
+    if start == end:
+        return True
+    if start < end:
+        return start <= m < end
+    return m >= start or m < end
+
+
+def window_opens(ts, window):
+    """The first moment at or after ts that is inside the waking window."""
+    if in_window(ts, window):
+        return ts
+    start, _ = parse_window(window) or parse_window(DEFAULTS["window"])
+    local = dt.datetime.fromtimestamp(ts)
+    opens = dt.datetime.combine(local.date(), dt.time(start // 60, start % 60))
+    if opens <= local:
+        opens += dt.timedelta(days=1)
+    return opens.timestamp()
+
+
+def next_due(cfg, last_meal, last_card, active_since):
+    """When the next card may come up, before calls and dictation are asked; None while he is away."""
+    if active_since is None:
+        return None
+    times = [active_since + cfg["settle_min"] * 60]
+    if last_meal is None:
+        times.append(active_since + cfg["first_after_min"] * 60)
+    else:
+        times.append(last_meal + cfg["due_after_h"] * 3600)
+    if last_card:
+        times.append(last_card + cfg["again_after_min"] * 60)
+    return window_opens(max(times), cfg["window"])
+
+
+def last_meal_ts(state):
+    last = (state or {}).get("last")
+    try:
+        return float(last["ts"]) if last else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def since_text(seconds):
+    minutes = max(0, int(seconds // 60))
+    days, rest = divmod(minutes, 24 * 60)
+    hours, minutes = divmod(rest, 60)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+
+def clock(ts, now=None):
+    now = time.time() if now is None else now
+    fmt = "%H:%M" if abs(ts - now) < 20 * 3600 else "%a %H:%M"
+    return time.strftime(fmt, time.localtime(ts))
+
+
+_PUSHUP = []
+
+
+def pushup():
+    """The pushup script, loaded as a module for its lock, call, speech and player checks."""
+    if not _PUSHUP:
+        sys.path.insert(0, str(PUSHUP_SCRIPT.parent))
+        loader = importlib.machinery.SourceFileLoader("pushup_checks", str(PUSHUP_SCRIPT))
+        spec = importlib.util.spec_from_loader("pushup_checks", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        _PUSHUP.append(module)
+    return _PUSHUP[0]
+
+
+def pushup_card_up():
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            argv = (proc / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        words = [a.decode(errors="replace") for a in argv if a]
+        if "overlay" in words and any(Path(w).name == "pushup" for w in words[:3]):
+            return True
+    return False
+
+
+def blocker():
+    """Why a card has to wait right now, or None."""
+    p = pushup()
+    return p.speaking() or (p.discord_call() and "a Discord call") or (pushup_card_up() and "a pushup card")
+
+
+def run_card(args, stop=None):
+    """Runs the card in its own process, so GTK never lives in the daemon. stop() closes it."""
+    env = pushup().hypr_env()
+    extra = shlex.split(os.environ.get("MEALCARD_CARD_ARGS", ""))
+    proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "card", *args, *extra],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    while True:
+        try:
+            out, err = proc.communicate(timeout=2 if stop else None)
+            break
+        except subprocess.TimeoutExpired:
+            if stop():
+                proc.terminate()
+                try:
+                    out, _ = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    out, _ = proc.communicate()
+                try:
+                    said = json.loads(out.strip().splitlines()[-1])
+                except (IndexError, ValueError, AttributeError):
+                    said = {}
+                return {"result": "stopped", **{k: said[k] for k in ("draft", "client_id") if said.get(k)}}
+    if err.strip():
+        print(err.strip(), file=sys.stderr, flush=True)
+    lines = out.strip().splitlines()
+    try:
+        return json.loads(lines[-1])
+    except (IndexError, ValueError):
+        return {"result": "failed"}
+
+
+def card_args(state):
+    last = (state or {}).get("last")
+    args = [f"--last={json.dumps(last) if last else ''}"]
+    draft = DRAFT.read_text().strip() if DRAFT.exists() else ""
+    if draft:
+        args.append(f"--draft={draft}")
+        client_id = DRAFT_ID.read_text().strip() if DRAFT_ID.exists() else ""
+        if client_id:
+            args.append(f"--client-id={client_id}")
+    return args
+
+
+def settle(result, now=None):
+    """What a closed card leaves behind: when it was, and the text a hub outage kept."""
+    now = time.time() if now is None else now
+    outcome = result.get("result")
+    if result.get("draft"):
+        write_text(DRAFT, result["draft"])
+        write_text(DRAFT_ID, result.get("client_id") or "")
+    if outcome == "stopped":
+        return outcome
+    write_text(LAST_CARD, str(now))
+    if outcome == "logged":
+        DRAFT.unlink(missing_ok=True)
+        DRAFT_ID.unlink(missing_ok=True)
+        meal = result.get("meal") or {}
+        kcal = meal.get("kcal")
+        return f"logged {meal.get('what') or 'a meal'}" + (f", {kcal} kcal" if kcal is not None else "")
+    if result.get("draft"):
+        return "not yet, text kept"
+    return {"later": "not yet"}.get(outcome, outcome or "closed")
+
+
+def show_once(state, stop=None):
+    p = pushup()
+    paused = p.pause_videos()
+    result = run_card(card_args(state), stop=stop)
+    return result, paused
+
+
+def cmd_show(_):
+    hub = hub_config()
+    try:
+        state = hub_state(hub)
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        print(f"mealcard: the hub did not answer ({error}), showing the card without the last meal", file=sys.stderr)
+        state = {"last": None}
+    result, paused = show_once(state, stop=pushup().session_locked)
+    said = settle(result)
+    if said != "stopped":
+        pushup().resume(paused)
+    print(said)
+
+
+def write_daemon_state(**fields):
+    try:
+        write_text(DAEMON_STATE, json.dumps(fields))
+    except OSError:
+        pass
+
+
+def cmd_daemon(_):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    p = pushup()
+    hub = hub_config()
+    print("mealcard: watching meals", flush=True)
+    state, fetched, retry_at, complained = None, 0.0, 0.0, 0.0
+    active_since, last_tick = None, time.time()
+    held, waiting = [], None
+    while True:
+        now = time.time()
+        cfg = load_config()
+        locked = p.session_locked()
+        if now - last_tick > SLEPT:
+            active_since = None
+        last_tick = now
+        if locked:
+            active_since = None
+        else:
+            if active_since is None:
+                active_since = now
+            if held:
+                p.resume(held)
+                held = []
+        if now >= retry_at:
+            try:
+                state, fetched = hub_state(hub), now
+                retry_at, complained = now + cfg["poll_min"] * 60, 0.0
+            except (OSError, ValueError, urllib.error.URLError) as error:
+                if now - complained > 3600:
+                    print(f"mealcard: the hub did not answer: {error}", flush=True)
+                    complained = now
+                retry_at = now + 60
+        due = next_due(cfg, last_meal_ts(state), read_float(LAST_CARD), active_since) if state is not None else None
+        write_daemon_state(at=now, active_since=active_since, due=due, waiting=waiting, locked=locked)
+        if due is None or now < due or locked or not in_window(now, cfg["window"]):
+            time.sleep(TICK)
+            continue
+        why = blocker()
+        if why:
+            if waiting != why:
+                print(f"mealcard: due, waiting for {why}", flush=True)
+            waiting = why
+            time.sleep(TICK)
+            continue
+        waiting = None
+        try:
+            state, fetched = hub_state(hub), time.time()
+        except (OSError, ValueError, urllib.error.URLError):
+            pass
+        fresh = next_due(cfg, last_meal_ts(state), read_float(LAST_CARD), active_since)
+        if fresh is None or time.time() < fresh or not in_window(time.time(), cfg["window"]):
+            continue
+        result, paused = show_once(state, stop=p.session_locked)
+        said = settle(result)
+        if said == "stopped":
+            held.extend(paused)
+            print("mealcard: locked with the card up, closed it", flush=True)
+        else:
+            p.resume(paused)
+            print(f"mealcard: {said}", flush=True)
+            retry_at = 0.0
+        last_tick = time.time()
+
+
+def daemon_running():
+    try:
+        out = subprocess.run(["systemctl", "--user", "is-active", "mealcard.service"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.stdout.strip() == "active"
+
+
+def cmd_status(_):
+    now = time.time()
+    cfg = load_config()
+    try:
+        state = hub_state(hub_config())
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        state = None
+        print(f"hub          not answering ({error})")
+    if state is not None:
+        last = state.get("last")
+        if last:
+            kcal = f", {last['kcal']} kcal" if last.get("kcal") is not None else ""
+            print(f"last meal    {last.get('what')}{kcal}, {since_text(now - float(last['ts']))} ago ({clock(float(last['ts']), now)})")
+        else:
+            print("last meal    nothing logged yet")
+        print(f"today        {state.get('today_kcal', 0)} kcal")
+    last_card = read_float(LAST_CARD)
+    print(f"last card    {clock(last_card, now) if last_card else 'none yet'}")
+    try:
+        daemon = json.loads(DAEMON_STATE.read_text())
+    except (OSError, ValueError):
+        daemon = {}
+    running = daemon_running()
+    if not running:
+        print("next card    the daemon is not running")
+    elif daemon.get("locked"):
+        print("next card    after the screen is unlocked")
+    elif daemon.get("waiting"):
+        print(f"next card    due, waiting for {daemon['waiting']}")
+    elif daemon.get("due"):
+        print(f"next card    {clock(float(daemon['due']), now)}")
+    else:
+        print("next card    once the hub answers")
+    print(f"window       {cfg['window']}, every {cfg['due_after_h']} h after a meal, {cfg['again_after_min']} min after Not yet")
+
+
+def cmd_card(args):
+    lib = "/usr/lib/libgtk4-layer-shell.so"
+    if os.environ.get("WAYLAND_DISPLAY") and Path(lib).exists() and lib not in os.environ.get("LD_PRELOAD", ""):
+        os.environ["LD_PRELOAD"] = (lib + " " + os.environ.get("LD_PRELOAD", "")).strip()
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+    sys.path.insert(0, str(HERE))
+    from mealcard_ui import show
+
+    print(json.dumps(show(args, hub_config())), flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="mealcard", description="A gentle card that asks whether you have eaten.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("daemon", help="watch the time since the last meal and bring the card up (systemd runs this)").set_defaults(fn=cmd_daemon)
+    sub.add_parser("show", help="open the card now").set_defaults(fn=cmd_show)
+    sub.add_parser("status", help="time since the last meal and when the next card comes").set_defaults(fn=cmd_status)
+    p = sub.add_parser("card", help=argparse.SUPPRESS)
+    p.add_argument("--last", default="")
+    p.add_argument("--draft", default="")
+    p.add_argument("--client-id", default="")
+    p.add_argument("--arm-delay", type=float, default=1.0)
+    p.add_argument("--close-after", type=float, default=0)
+    p.add_argument("--preview", choices=("working", "down", "logged"), default="")
+    p.add_argument("--logged", default="")
+    p.set_defaults(fn=cmd_card)
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()
