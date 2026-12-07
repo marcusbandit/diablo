@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, context, db, events, hue, jev, lockguard, modules, questions, rolling, route, sentences, settings, standby, t3link, threads, usage
+from . import agent, character, charter, claudeauth, context, db, events, hue, jev, lockguard, modules, questions, rolling, route, sentences, settings, standby, t3link, threads, usage
 from . import boot, diagram, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,7 @@ class Turn:
     first_said_at: float = 0.0
     marks: dict = field(default_factory=dict)
     drawings: list = field(default_factory=list)
+    auth: bool = False
 
     def mark(self, name):
         self.marks.setdefault(name, time.time())
@@ -427,7 +428,7 @@ class ClaudeSession:
         else:
             self.session_id = str(uuid.uuid4())
             argv += ["--session-id", self.session_id]
-        env = dict(os.environ)
+        env = claudeauth.env()
         env["PATH"] = f"{Path.home() / '.local' / 'bin'}:{env.get('PATH', '/usr/bin:/bin')}"
         env.pop("CLAUDECODE", None)
         self.stderr.clear()
@@ -590,6 +591,9 @@ class ClaudeSession:
 
         async def say(lines):
             for line in lines:
+                if claudeauth.is_auth_error(line):
+                    # The CLI's own login error is never read out; the turn falls back to Gemini.
+                    continue
                 result.said.append(line)
                 result.first_said_at = result.first_said_at or time.time()
                 if on_say:
@@ -669,6 +673,13 @@ class ClaudeSession:
                     if event.get("errors"):
                         result.error += f": {str(event['errors'])[:300]}"
                 result.text = final or (texts[-1].strip() if texts else "")
+                if claudeauth.is_auth_error(result.error or result.text) and not result.steps:
+                    result.error = result.error or result.text
+                    result.text = ""
+                    result.auth = True
+                    claudeauth.broken(result.error)
+                elif not result.error:
+                    claudeauth.fixed()
                 return
 
 
@@ -1169,11 +1180,11 @@ async def run_opencode(conv, text, on_step):
     return result
 
 
-async def run_api(conv, text, origin):
-    result = Turn(backend="api", model=model_for("api"))
+async def run_api(conv, text, origin, brain=None, label=""):
+    result = Turn(backend="api", model=label or model_for("api"))
     ctx = {"origin": origin, "host_line": host_line(), "chat": None if conv in (MAIN,) else conv, "guard_conv": conv}
     try:
-        reply, objects = await asyncio.to_thread(agent.run_agent, text, {}, None, ctx)
+        reply, objects = await asyncio.to_thread(agent.run_agent, text, {}, brain, ctx)
     except Exception as error:
         result.error = str(error)[:300]
         return result
@@ -1184,6 +1195,44 @@ async def run_api(conv, text, origin):
 
 def fallback_allowed():
     return str(settings.get("brain.fallback") or "api").strip().lower() in BACKENDS and bool(settings.get("llm_api_key"))
+
+
+def gemini_brain():
+    """The brain that answers while Claude waits for a sign-in: Gemini through OpenRouter. None without a key."""
+    name = str(settings.get("brain.fallback.gemini") or "")
+    provider, _, model_id = name.partition("|")
+    key = settings.get(f"provider.{provider}.api_key")
+    base = settings.get(f"provider.{provider}.base_url") or (OPENROUTER if provider == "openrouter" else "")
+    if not (model_id and key and base):
+        return None
+    return (base.rstrip("/"), key, model_id)
+
+
+OPENROUTER = "https://openrouter.ai/api/v1"
+SIGN_IN_NOTE = "Claude needs signing in again from the app, sir. Gemini is answering for now."
+
+
+async def run_fallback(conv, text, origin, failed):
+    """Claude could not answer. A spent login goes to Gemini and says so once in a while; any other failure
+    goes to the api brain as before. None when no fallback is set up."""
+    if failed.auth:
+        brain = gemini_brain()
+        if brain is not None:
+            turn = await run_api(conv, text, origin, brain=brain, label=brain[2])
+            if turn.text and claudeauth.should_tell():
+                turn.text = SIGN_IN_NOTE + "\n\n" + turn.text
+            if turn.text:
+                return turn
+            logger.warning("gemini could not answer either (%s)", turn.error)
+        if not fallback_allowed():
+            turn = Turn(backend="claude", model=failed.model, text=SIGN_IN_NOTE)
+            return turn
+    if not fallback_allowed():
+        return None
+    turn = await run_api(conv, text, origin)
+    if failed.auth and turn.text and claudeauth.should_tell():
+        turn.text = SIGN_IN_NOTE + "\n\n" + turn.text
+    return turn
 
 
 DIRECT_FAILURES = ("refused", "did not answer", "no hue", "unknown light", "must be")
@@ -1806,15 +1855,17 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 turn = await run_opencode(conv, message, on_step)
             else:
                 turn = await run_api(conv, text, origin)
-            if turn.error and not turn.text and chosen != "api" and turn.error != "stopped" and fallback_allowed():
-                logger.warning("%s failed for %s (%s), falling back to the api brain", chosen, conv, turn.error)
-                failed = turn
-                turn = await run_api(conv, text, origin)
+            fallback = None
+            if turn.error and not turn.text and chosen != "api" and turn.error != "stopped":
+                fallback = await run_fallback(conv, text, origin, turn)
+            if fallback is not None:
+                logger.warning("%s failed for %s (%s), %s answered instead", chosen, conv, turn.error, fallback.model or "the api brain")
+                failed, turn = turn, fallback
                 turn.first_text, turn.first_text_at = failed.first_text, failed.first_text_at
                 turn.said, turn.first_said_at = failed.said, failed.first_said_at
                 turn.drawings = list(failed.drawings) + list(turn.drawings)
                 turn.marks = {**failed.marks, **turn.marks}
-                turn.note = f"{chosen} failed ({failed.error[:160]}), the api brain answered instead"
+                turn.note = f"{chosen} failed ({failed.error[:160]}), {turn.model or 'the api brain'} answered instead"
     except BaseException:
         mail_heard(mail_ids, False)
         if handover:

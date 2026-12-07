@@ -1,5 +1,7 @@
 // Serves the exported browser build with a fake hub on the same origin, as the real hub serves
-// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--long | --flight | --empty]
+// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--long | --flight | --empty] [--claude-out]
+// --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
+// POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 import { join } from "node:path";
 
 import { FakeHub, seed, seedFlight, seedLong } from "./fakehub";
@@ -9,6 +11,9 @@ hub.chatDelayMs = 9000;
 seed(hub);
 if (process.argv.includes("--long")) seedLong(hub);
 if (process.argv.includes("--flight")) seedFlight(hub);
+if (process.argv.includes("--claude-out")) hub.claude = { ...hub.claude, needed: true, since: Date.now() / 1000 - 3600 };
+hub.claudeLoginMs = 1500;
+hub.claudeCodeMs = 3000;
 if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];
@@ -20,6 +25,12 @@ const server = Bun.serve({
   idleTimeout: 0,
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === "/fake/claude") {
+      const { needed, fail } = (await req.json().catch(() => ({}))) as { needed?: boolean; fail?: string };
+      if (typeof needed === "boolean") hub.setClaudeNeeded(needed);
+      if (fail) hub.claudeLoginFails = fail;
+      return Response.json(hub.claude);
+    }
     if (url.pathname === "/fake/fail") {
       hub.chatFails.push(400);
       return Response.json({ ok: true });

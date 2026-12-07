@@ -20,6 +20,7 @@ import { S } from "../src/strings";
 import { stack } from "../src/tasks";
 import { color, font, space, type } from "../src/tokens";
 import { AskRow, Chip } from "../src/ui/Ask";
+import { claudeOut, ClaudeNotice } from "../src/ui/Claude";
 import { Composer } from "../src/ui/Composer";
 import { bubble } from "../src/ui/Bubble";
 import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "../src/ui/Glance";
@@ -117,6 +118,12 @@ export default function Den() {
         onHeadline={() => router.push("/needs")}
       />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingTop: space(4), gap: space(4), flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+        {claudeOut(s.claude) ? (
+          <View style={{ gap: space(4) }}>
+            <ClaudeNotice />
+            <Hairline />
+          </View>
+        ) : null}
         {s.pairing.confirm ? (
           <View style={{ gap: space(2) }}>
             <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{S.pairing.ask(s.pairing.confirm.host)}</Text>

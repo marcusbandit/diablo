@@ -14,6 +14,12 @@ export type Trip = { flight: Record<string, unknown>; message: number; section: 
 /** The newest build of the app, from `GET /v1/app/release`. The APK comes from `GET /v1/app/apk/<tag>`. */
 export type AppRelease = { tag: string; version: string; name: string; notes: string; published: string | null; apk: { name: string; size: number | null } };
 
+/**
+ * Claude's sign-in on the hub (GET /v1/claude/auth). `needed` while the login ran out and Gemini
+ * answers; `url` is the sign-in page while a sign-in runs. `since` is unix seconds.
+ */
+export type ClaudeAuth = { needed: boolean; since: number | null; token: boolean; signing_in: boolean; url: string };
+
 /** What the hub writes as his line when he sent files and no words (ATTACHED_ONLY in hub/server.py). */
 export const NO_WORDS = "What do you make of this?";
 
@@ -218,4 +224,5 @@ export type HubEvent =
   | { kind: "task"; change: string; task: Task }
   | { kind: "busy"; turns: BusyTurn[]; at: number }
   | { kind: "memory"; change: string; id: number }
+  | { kind: "claude_auth"; needed: boolean }
   | { kind: string; [field: string]: unknown };

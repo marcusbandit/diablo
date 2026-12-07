@@ -34,7 +34,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, context, db, events, settings, standby
+from . import brain, claudeauth, context, db, events, settings, standby
 
 logger = logging.getLogger(__name__)
 
@@ -632,7 +632,7 @@ class Quick:
             raise RuntimeError("claude is not installed")
         where = STATE / "quick"
         where.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ)
+        env = claudeauth.env()
         env.pop("CLAUDECODE", None)
         env["PATH"] = f"{Path.home() / '.local' / 'bin'}:{env.get('PATH', '/usr/bin:/bin')}"
         return await asyncio.create_subprocess_exec(
@@ -665,6 +665,8 @@ class Quick:
                     continue
                 if event.get("type") == "result":
                     if event.get("is_error"):
+                        if claudeauth.is_auth_error(event.get("result")):
+                            claudeauth.broken(event.get("result"))
                         raise RuntimeError(str(event.get("result") or "error")[:200])
                     return str(event.get("result") or "")
         finally:

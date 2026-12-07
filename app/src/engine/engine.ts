@@ -3,7 +3,7 @@ import { Hub, HubError, type Fetch } from "./hub";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device } from "./store";
-import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -64,8 +64,13 @@ export type EngineState = {
   panelTick: Record<string, number>;
   /** Goes up each time his memory changed on the hub, from any client or his own learning. */
   memoryTick: number;
+  /** Claude's sign-in on the hub, or null until a hub that has one answered. */
+  claude: ClaudeAuth | null;
   pairing: Pairing;
 };
+
+/** A call that did not go through: the hub's own words, and its status, 0 when it never answered. */
+export type Failed = { error: string; status: number };
 
 export type EngineOptions = {
   disk: Disk;
@@ -88,6 +93,10 @@ export type EngineOptions = {
   /** How long his face shows he is talking after a reply lands. */
   speakMs?: number;
 };
+
+function failed(error: unknown): Failed {
+  return error instanceof HubError ? { error: error.message, status: error.status } : { error: String(error), status: 0 };
+}
 
 const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/, "")))];
 
@@ -142,6 +151,7 @@ export class Engine {
     speaking: false,
     panelTick: {},
     memoryTick: 0,
+    claude: null,
     pairing: { working: false, error: null, confirm: null },
   };
 
@@ -449,6 +459,37 @@ export class Engine {
     }
   }
 
+  /** Reads Claude's sign-in from the hub again. */
+  async refreshClaude(): Promise<void> {
+    if (this.hub) await this.syncClaude(this.hub);
+  }
+
+  /** Starts a sign-in for Claude on the hub: the page to open, or why not. */
+  async claudeLogin(): Promise<{ url: string } | Failed> {
+    const hub = this.hub;
+    if (!hub) return { error: "no hub answers", status: 0 };
+    try {
+      const url = await hub.claudeLogin();
+      if (!/^https:\/\//.test(url)) return { error: "the hub sent no sign-in page", status: 502 };
+      return { url };
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  /** Hands the hub the code from the sign-in page. Claude's sign-in as it stands after, or why not. */
+  async claudeCode(code: string): Promise<ClaudeAuth | Failed> {
+    const hub = this.hub;
+    if (!hub) return { error: "no hub answers", status: 0 };
+    try {
+      const auth = await hub.claudeCode(code.trim());
+      this.set({ claude: auth });
+      return auth;
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
   /** Where the hub serves the APK of the release with `tag`. */
   apk(tag: string): { uri: string; headers: Record<string, string> } | null {
     return this.hub && this.token ? this.hub.apk(tag) : null;
@@ -613,6 +654,7 @@ export class Engine {
         }
       }
       await this.syncDen(hub);
+      void this.syncClaude(hub);
       this.set({ link: "online", hub: hub.base });
       this.listen(hub);
     } catch (error) {
@@ -637,6 +679,16 @@ export class Engine {
     this.store.setQuestions(questions);
     this.store.setTasks(tasks);
     this.set({ questions: questions.filter(answerable), tasks, busy });
+  }
+
+  /** A hub from before Claude's sign-in has no such route: there is nothing to show. */
+  private async syncClaude(hub: Hub) {
+    try {
+      const claude = await hub.claudeAuth();
+      if (this.hub === hub) this.set({ claude });
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) this.set({ claude: null });
+    }
   }
 
   /** Fetches a section past its cursor; the first pull takes the newest page. */
@@ -800,6 +852,12 @@ export class Engine {
       case "busy": {
         const turns = (event as { turns?: unknown }).turns;
         if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
+        break;
+      }
+      case "claude_auth": {
+        const needed = (event as { needed?: unknown }).needed;
+        if (typeof needed === "boolean") this.set({ claude: { ...(this.state.claude ?? { since: null, token: false, signing_in: false, url: "" }), needed } });
+        void this.syncClaude(hub);
         break;
       }
       case "memory":

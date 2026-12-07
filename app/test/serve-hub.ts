@@ -4,6 +4,8 @@
 // --long ends the conversation on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
 // POST /fake/busy {"on": false} ends the running turn; POST /fake/quiet clears every ask;
 // POST /fake/fail makes the next line fail.
+// --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
+// POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
 import { FakeHub, seed, seedFlight, seedLong } from "./fakehub";
@@ -14,6 +16,9 @@ hub.chatDelayMs = 9000;
 seed(hub);
 if (process.argv.includes("--long")) seedLong(hub);
 if (process.argv.includes("--flight")) seedFlight(hub);
+if (process.argv.includes("--claude-out")) hub.claude = { ...hub.claude, needed: true, since: Date.now() / 1000 - 3600 };
+hub.claudeLoginMs = 1500;
+hub.claudeCodeMs = 3000;
 if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];
@@ -72,6 +77,12 @@ Bun.serve({
       hub.busy = on ? [{ id: 1, conv: "main", origin: "voice", since: Date.now() / 1000, words: "checking mail", step: "" }] : [];
       hub.push({ kind: "busy", turns: hub.busy, at: Date.now() / 1000 });
       return Response.json({ busy: hub.busy.length });
+    }
+    if (url.pathname === "/fake/claude") {
+      const { needed, fail } = (await req.json().catch(() => ({}))) as { needed?: boolean; fail?: string };
+      if (typeof needed === "boolean") hub.setClaudeNeeded(needed);
+      if (fail) hub.claudeLoginFails = fail;
+      return Response.json(hub.claude);
     }
     if (url.pathname === "/fake/fail") {
       hub.chatFails.push(400);

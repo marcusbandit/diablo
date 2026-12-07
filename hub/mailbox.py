@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from . import events, localenv, mailack, parcels, settings, standing
+from . import claudeauth, events, localenv, mailack, parcels, settings, standing
 
 log = logging.getLogger(__name__)
 
@@ -508,7 +508,7 @@ def think(system, prompt, schema, model, effort, timeout=180):
         "--output-format", "json",
         "--json-schema", json.dumps(schema),
     ]
-    env = dict(os.environ)
+    env = claudeauth.env()
     env.pop("CLAUDECODE", None)
     env.pop("ANTHROPIC_API_KEY", None)
     with tempfile.TemporaryDirectory(prefix="diablo-mail-") as cwd:
@@ -518,8 +518,17 @@ def think(system, prompt, schema, model, effort, timeout=180):
     except ValueError:
         raise RuntimeError(f"claude gave no json: {(done.stderr or done.stdout).strip()[-300:]}")
     if data.get("is_error") or not isinstance(data.get("structured_output"), dict):
-        raise RuntimeError(f"claude failed: {str(data.get('result') or data.get('subtype'))[:300]}")
+        said = str(data.get('result') or data.get('subtype'))
+        if claudeauth.is_auth_error(said):
+            claudeauth.broken(said)
+            raise SignInNeeded(said[:300])
+        raise RuntimeError(f"claude failed: {said[:300]}")
+    claudeauth.fixed()
     return data["structured_output"]
+
+
+class SignInNeeded(RuntimeError):
+    """Claude's login ran out. The mail waits for the sign-in instead of counting a failed try."""
 
 
 def mail_prompt(headers, body, limit=8000):
@@ -1037,10 +1046,11 @@ async def handle_one(account, account_email, uid, envelope, box="inbox", folder=
         log.exception("mail %s %s failed", account, stored)
         sender = str((envelope.get("from") or {}).get("addr") or "")
         subject = str(envelope.get("subject") or "")
+        tried = attempts if isinstance(error, SignInNeeded) else attempts + 1
         write("INSERT OR REPLACE INTO mails (account, uid, sender, subject, received, error, attempts)"
               " VALUES (?, ?, ?, ?, ?, ?, ?)",
-              (account, stored, sender, subject, time.time(), str(error)[:300] or "failed", attempts + 1))
-        if attempts + 1 >= MAX_ATTEMPTS:
+              (account, stored, sender, subject, time.time(), str(error)[:300] or "failed", tried))
+        if tried >= MAX_ATTEMPTS and not isinstance(error, SignInNeeded):
             await notify(f"<b>Diablo could not sort a mail</b> from {html.escape(sender)}: {html.escape(subject)}\n"
                          f"It failed {MAX_ATTEMPTS} times ({html.escape(str(error)[:160])}). Have a look in {html.escape(account_email)}.")
 
