@@ -229,6 +229,13 @@ EXERCISES = {
         "goals": ("physique", "planche"),
         "point": "Lower chest and triceps. Heavy pushing compound between chairs or bars.",
     },
+    "dips": {
+        "one": "dip", "scale": 1.1,
+        "muscles": _m(triceps=1, chest=1, shoulders=0.8, abs=0.3),
+        "tendons": _m(shoulder_tendon=0.75, triceps_tendon=0.7, wrist_tendons=0.45),
+        "goals": ("physique", "planche", "climbing"),
+        "point": "Lower chest, triceps, and front shoulders. Full bodyweight on the dip bars.",
+    },
     "inverted rows": {
         "one": "inverted row", "scale": 0.8,
         "muscles": _m(lats=1, traps=0.8, biceps=0.7, forearms=0.55, shoulders=0.4, lower_back=0.2, glutes=0.2),
@@ -473,7 +480,7 @@ ALIASES = {
     "australianpullups": "inverted rows", "australianpullup": "inverted rows", "tablerows": "inverted rows",
     "tablerow": "inverted rows", "widerows": "wide inverted rows", "wideinvertedrow": "wide inverted rows",
     "scaprows": "scapular rows", "scapularrow": "scapular rows",
-    "dips": "assisted dips",
+    "dip": "dips", "bardips": "dips", "paralleldips": "dips", "parallelbardips": "dips",
     "pikeups": "seated pike ups", "pikes": "pike push-ups",
     "bulgarians": "bulgarian split squats", "bss": "bulgarian split squats",
     "lsits": "L-sit", "lsit": "L-sit",
@@ -558,6 +565,7 @@ GEAR = {
     "dragon flag negatives": ("table", "chair"),
     "assisted pull-ups": ("bar",),
     "assisted dips": ("parallettes", "chairs"),
+    "dips": ("parallettes",),
     "L-sit": ("parallettes", "chairs"),
 }
 
@@ -580,7 +588,7 @@ PLACE = {
     "cossack squats": "feet", "bulgarian split squats": "chair", "step-ups": "chair", "chair dips": "chair",
     "incline push-ups": "chair", "decline push-ups": "chair", "wall sit": "wall",
     "inverted rows": "table", "wide inverted rows": "table", "scapular rows": "table", "tuck front lever": "table",
-    "dragon flag negatives": "table", "assisted pull-ups": "bar", "assisted dips": "chairs", "L-sit": "parallettes",
+    "dragon flag negatives": "table", "assisted pull-ups": "bar", "assisted dips": "chairs", "dips": "parallettes", "L-sit": "parallettes",
 }
 
 

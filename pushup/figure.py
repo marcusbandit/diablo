@@ -797,6 +797,12 @@ MOVES = {
         (pose(hip=(48.5, 24), torso=80, head=82, hands=((48, 29), (48, 29)), feet=((62, 15), (62, 15)),
               toes=(-20, -20), hand_z=(6.5, -6.5)), 0.15, 0.8),
     ], work=("arms",), props=(("bar", 36, 60, 27), ("box", 56, 72, 14))),
+    "dips": Move([
+        (pose(hip=(47.5, 32), torso=92, hands=((48, 29), (48, 29)), feet=((40, 17), (40, 17)), toes=(-100, -100), knees=(-1, -1),
+              hand_z=(6.5, -6.5)), 0.3, 0.8),
+        (pose(hip=(48.5, 24), torso=78, head=82, hands=((48, 29), (48, 29)), feet=((40, 9), (40, 9)), knees=(-1, -1),
+              toes=(-100, -100), hand_z=(6.5, -6.5)), 0.15, 0.8),
+    ], work=("arms",), props=(("bar", 36, 60, 27),)),
     "inverted rows": Swing(row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), yaw=math.radians(34)),
     "wide inverted rows": Swing(wide_row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), yaw=math.radians(44)),
     "scapular rows": Swing(scap_row, 0.35, 0.65, 0.35, 0.65, work=("arms", "core"), props=(("table", 22, 61, 25),), yaw=math.radians(36)),
