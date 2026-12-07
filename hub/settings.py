@@ -69,6 +69,13 @@ DEFAULTS = {
     "workout.rest_day": "sun",
     "tasks.waiting_bare_s": "3600",
     "hearing.words": "",
+    "proactive.enabled": "on",
+    "proactive.quiet_min": "20",
+    "proactive.active_min": "5",
+    "proactive.cooldown_min": "75",
+    "proactive.daily_cap": "3",
+    "proactive.night": "23:00-09:00",
+    "proactive.poll_s": "60",
 }
 
 

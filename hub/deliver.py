@@ -147,6 +147,10 @@ async def run_action(question):
 
         rows = await asyncio.to_thread(newthread.projects)
         return await asyncio.to_thread(newthread.answer, question, rows, question.get("conv") or "main")
+    if action.get("kind") == "proactive":
+        from . import proactive
+
+        return await asyncio.to_thread(proactive.answer, question)
     picked = (question.get("answer") or {}).get("choices") or []
     decisions = action.get("decisions") or []
     if not picked or not 0 <= picked[0] < len(decisions):

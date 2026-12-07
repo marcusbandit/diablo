@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
+from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
 from . import settings as app_settings
 from .config import get_config
 
@@ -665,6 +665,11 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 raise HTTPException(status_code=409, detail="still answering this message")
             db.delete_message(earlier["id"])
     conv = sections.conv_for(section["id"])
+    if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
+        offered = await proactive_turn(text, body, source)
+        if offered is not None:
+            return offered
+        proactive.withdraw()
     if picking is None and question is None and edited is None and not attached:
         quick = await new_thread_turn(conv, text, body, caller, source, section)
         if quick is not None:
@@ -802,6 +807,40 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     if answering is not None:
         out["answered"] = answering["id"]
     return out
+
+
+async def proactive_turn(text, body, source):
+    """A short yes or no to an offer Diablo made on his own (hub/proactive.py): answered here with no
+    brain turn, the way a tap on its card is. None when no offer is open, a question Diablo asked
+    himself waits (the yes is his), or the line is not one; the caller then withdraws the offer."""
+    found = proactive.pending_offer()
+    if found is None or questions.pending(brains.MAIN):
+        return None
+    choice = proactive.reply_choice(text)
+    if choice is None:
+        return None
+    try:
+        out = await delivery.answer_action(found, [choice], "", source, body.client_id)
+    except questions.Problem:
+        return None
+    return dict(out, backend="proactive", threads=[])
+
+
+class ProactiveIn(BaseModel):
+    enabled: Optional[bool] = None
+    quiet_min: Optional[int] = None
+
+
+@app.get("/v1/proactive")
+def proactive_view(_: dict = Depends(require_token)):
+    """The proactive offers' settings and why the last look at the desk did not offer."""
+    return proactive.view()
+
+
+@app.post("/v1/proactive")
+def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
+    """Turns the proactive offers on or off, or sets how long the desk stays quiet before one."""
+    return proactive.change(body.enabled, body.quiet_min)
 
 
 async def new_thread_turn(conv, text, body, caller, source, section):
@@ -2148,6 +2187,7 @@ async def on_startup():
     asyncio.create_task(selfrestart.announce(deliver))
     asyncio.create_task(t3threads.run())
     asyncio.create_task(sweep_questions())
+    asyncio.create_task(proactive.run())
     if os.environ.get("DIABLO_MAIL", "1") != "0":
         from . import mailbox
 

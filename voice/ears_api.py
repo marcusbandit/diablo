@@ -13,6 +13,8 @@
     POST /v1/ears/duck               {"on", "level"} the setting for turning other sound down
                                      while he talks; {"keep_up": bool} keeps it up for this
                                      conversation (voice/duck.py)
+    POST /v1/ears/say                {"text"} an offer the hub makes on its own, said once he is quiet,
+                                     with the question window after it; 409 with why when he is busy
 
 POSTs need the header X-Diablo-Ears: 1. A web page cannot send a custom header to another
 origin without a preflight, which this server never answers. Requests whose Host is not
@@ -125,7 +127,8 @@ class Live:
 class Controller:
     """Glue between the HTTP handlers and the service loop."""
 
-    def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None):
+    def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None,
+                 on_offer=None):
         self.live = live
         self.start_session = start_session
         self.listening = listening
@@ -136,6 +139,7 @@ class Controller:
         # A start asked for during a turn: {"fresh", "retrain"} until the loop hands over the mic.
         self.waiting = None
         self.on_wait = on_wait
+        self.on_offer = on_offer
         # Why a setup asked for during a turn could not start, until the next press.
         self.failed = ""
         self.lock = threading.Lock()
@@ -297,6 +301,19 @@ class Controller:
         if changes:
             duck.DUCK.configure(changes)
         return 200, {"ok": True, "duck": duck.DUCK.status()}
+
+    def say(self, body):
+        text = " ".join(str(body.get("text") or "").split())
+        if not text:
+            return 400, {"error": "say what"}
+        if self.on_offer is None:
+            return 503, {"error": "the ears take no offers"}
+        with self.lock:
+            setup = self.waiting is not None or (self.session is not None and self.session.active)
+        if setup:
+            return 409, {"ok": False, "why": "a voice setup is running"}
+        ok, why = self.on_offer(text)
+        return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
 
     def playing(self):
         """True while a clip plays back, so its own "Diablo" never wakes him."""
@@ -470,6 +487,8 @@ def handler_for(controller):
                     return self._send(*controller.play(body))
                 if path == "/v1/ears/duck":
                     return self._send(*controller.duck(body))
+                if path == "/v1/ears/say":
+                    return self._send(*controller.say(body))
             except Exception as error:
                 log.exception("request failed")
                 return self._send(500, {"error": str(error)})

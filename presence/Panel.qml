@@ -140,6 +140,37 @@ Rectangle {
         });
     }
 
+    // What he offers on his own (hub/proactive.py), read from and written to the hub.
+    property var proactive: null
+
+    function hub(method: string, path: string, body: var) {
+        if (panel.hubUrl === "")
+            return;
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            try {
+                const reply = JSON.parse(xhr.responseText);
+                if (xhr.status === 200 && reply)
+                    panel.proactive = reply;
+            } catch (e) {}
+        };
+        xhr.open(method, panel.hubUrl.replace(/\/$/, "") + path);
+        xhr.setRequestHeader("X-Diablo-Token", panel.hubToken);
+        if (method === "POST")
+            xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(body ? JSON.stringify(body) : null);
+    }
+
+    Timer {
+        interval: 10000
+        repeat: true
+        triggeredOnStart: true
+        running: panel.visible && panel.view === "settings" && panel.hubUrl !== ""
+        onTriggered: panel.hub("GET", "/v1/proactive", null)
+    }
+
     function act(path: string, body: var, voice: bool) {
         panel.request("POST", path, body || {}, (status, reply) => {
             const error = status === 200 ? "" : reply?.error ?? (status === 0 ? "The ears are not running on this computer." : `That did not work (${status}).`);
@@ -597,6 +628,50 @@ Rectangle {
                 detail: on ? "He sits beside the pointer and glides after it." : "He waits in the bottom right corner."
                 on: panel.followCursor
                 onToggled: on => panel.followChanged(on)
+            }
+
+            SectionTitle {
+                text: "On his own"
+                visible: panel.proactive !== null
+            }
+
+            SwitchRow {
+                label: "Offer music when it is quiet"
+                visible: panel.proactive !== null
+                on: panel.proactive?.enabled ?? false
+                onToggled: on => panel.hub("POST", "/v1/proactive", { enabled: on })
+            }
+
+            Item {
+                width: settingsColumn.width
+                implicitHeight: 50
+                visible: panel.proactive?.enabled ?? false
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Quiet for"
+                    color: panel.style.text
+                    font.family: panel.style.family
+                    font.pixelSize: panel.style.body + 1
+                }
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    Repeater {
+                        model: panel.proactive?.choices ?? []
+
+                        PillButton {
+                            required property int modelData
+
+                            text: `${modelData} min`
+                            accent: modelData === (panel.proactive?.quiet_min ?? -1)
+                            onClicked: panel.hub("POST", "/v1/proactive", { quiet_min: modelData })
+                        }
+                    }
+                }
             }
 
             SectionTitle { text: "His mouth" }
