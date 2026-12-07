@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
+from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
 from . import settings as app_settings
 from .config import get_config
 
@@ -1740,6 +1740,51 @@ def task_seen(task_id: str, _: None = Depends(require_token)):
     if task is None:
         raise HTTPException(status_code=404, detail="no such task")
     return {"task": task}
+
+
+class ClaudeCodeIn(BaseModel):
+    code: str
+
+
+@app.get("/v1/claude/auth")
+def claude_auth(_: dict = Depends(require_token)):
+    """Whether Claude needs a new sign-in, and the sign-in link while one is running."""
+    return claudeauth.status()
+
+
+@app.post("/v1/claude/login")
+async def claude_login(_: dict = Depends(require_token)):
+    """Starts `claude setup-token` and answers the sign-in link to open."""
+    binary = brains.executable("claude")
+    if not binary:
+        raise HTTPException(status_code=503, detail="claude is not installed on the hub")
+    try:
+        url = await asyncio.to_thread(claudeauth.login.start, binary)
+    except claudeauth.Busy as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except RuntimeError as error:
+        raise HTTPException(status_code=502, detail=str(error)[:300])
+    return {"url": url}
+
+
+@app.post("/v1/claude/login/code")
+async def claude_login_code(body: ClaudeCodeIn, _: dict = Depends(require_token)):
+    """Takes the code the sign-in page showed, keeps the one-year token, and restarts the brains on it."""
+    binary = brains.executable("claude")
+    if not binary:
+        raise HTTPException(status_code=503, detail="claude is not installed on the hub")
+    try:
+        value = await asyncio.to_thread(claudeauth.login.finish, body.code)
+    except (LookupError, claudeauth.Busy) as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except (ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error)[:300])
+    if not await asyncio.to_thread(claudeauth.check, binary, value):
+        raise HTTPException(status_code=400, detail="claude did not answer with the new sign-in")
+    claudeauth.save_token(value)
+    claudeauth.fixed()
+    await brains.restart_all()
+    return claudeauth.status()
 
 
 @app.post("/v1/t3/refresh")

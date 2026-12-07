@@ -44,6 +44,8 @@ DEFAULTS = {
     "brain.claude.effort": "medium",
     "brain.opencode.model": "fireworks-ai/accounts/fireworks/models/glm-5p3-flash",
     "brain.fallback": "api",
+    "brain.fallback.gemini": "openrouter|google/gemini-3.8-flash",
+    "provider.openrouter.base_url": "https://openrouter.ai/api/v1",
     "restart.allowed": "on",
     "restart.min_interval_s": "300",
     "t3.environments": "nemurenai,banditbox,diablo-pi,kangaeru",

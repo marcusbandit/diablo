@@ -212,6 +212,30 @@ export const S = {
     },
   },
 
+  /** Claude's sign-in on the hub: the den's notice while it ran out, and the sign-in page. */
+  claude: {
+    notice: "Claude is signed out, sir. Gemini is answering for now.",
+    signIn: "Sign in",
+    title: "Claude",
+    label: "Hub sign-in",
+    needed: "Claude is signed out. Gemini is answering for now.",
+    fine: "Claude is signed in.",
+    unknown: "Can't reach the hub to check.",
+    open: "Open sign-in page",
+    opening: "Opening sign-in page",
+    openAgain: "Open page again",
+    code: "Paste the code",
+    confirm: "Confirm",
+    checking: "Checking the code",
+    done: "Claude is signed in, sir.",
+    close: "Done",
+    again: "Try again",
+    startOver: "Start over",
+    expired: "Sign-in timed out. Start over.",
+    offline: "Can't reach the hub.",
+    failed: (detail: string) => `Sign-in failed: ${detail}`,
+  },
+
   settings: {
     title: "Settings",
     label: "App and version",
@@ -222,6 +246,10 @@ export const S = {
     checking: "Checking",
     current: "Up to date, sir",
     offline: "Can't reach the hub to check",
+    claude: "Claude",
+    claudeFine: "Signed in",
+    claudeNeeded: "Signed out",
+    claudeOpen: "Sign in again",
   },
 
   pairing: {

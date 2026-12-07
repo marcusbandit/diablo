@@ -2,7 +2,7 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { ApprovalRule, Attached, Block, BusyTurn, FactSource, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
+import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
@@ -87,6 +87,24 @@ export class FakeHub {
   private nextDevice = 1;
   private streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
   private seen = new Map<string, { id: number; user_id: number; reply: string }>();
+
+  /** Claude's sign-in, as GET /v1/claude/auth answers. */
+  claude: ClaudeAuth = { needed: false, since: null, token: true, signing_in: false, url: "" };
+  /** How long starting a sign-in and checking its code take, like the real hub's claude runs. */
+  claudeLoginMs = 0;
+  claudeCodeMs = 0;
+  /** The next sign-in start answers 502 with this, once. */
+  claudeLoginFails: string | null = null;
+  /** A hub from before Claude's sign-in: its routes answer 404. */
+  claudeMissing = false;
+  /** The code the fake sign-in page shows; any other answers 400. */
+  claudeCodeGood = "fake-code-1234";
+
+  /** Claude's login runs out or comes back, told to the stream the way the hub tells it. */
+  setClaudeNeeded(needed: boolean) {
+    this.claude = { ...this.claude, needed, since: needed ? Date.now() / 1000 : null };
+    this.push({ kind: "claude_auth", needed });
+  }
 
   /** How long a chat turn takes; while it runs the hub reports it as busy, like the real one. */
   chatDelayMs = 0;
@@ -267,6 +285,27 @@ export class FakeHub {
         this.workoutRecent = [exercise, ...this.workoutRecent.filter((x) => x !== exercise)];
       }
       return this.json({ ok: true, message: "logged", panel: { objects: this.workoutPanel() } });
+    }
+    if (this.claudeMissing && path.startsWith("/v1/claude/")) return this.json({ detail: "not found" }, 404);
+    if (path === "/v1/claude/auth") return this.json(this.claude);
+    if (path === "/v1/claude/login" && req.method === "POST") {
+      await Bun.sleep(this.claudeLoginMs);
+      if (this.claudeLoginFails) {
+        const detail = this.claudeLoginFails;
+        this.claudeLoginFails = null;
+        return this.json({ detail }, 502);
+      }
+      this.claude = { ...this.claude, signing_in: true, url: "https://example.com/claude-sign-in?state=demo" };
+      return this.json({ url: this.claude.url });
+    }
+    if (path === "/v1/claude/login/code" && req.method === "POST") {
+      const { code } = (await req.json().catch(() => ({}))) as { code?: string };
+      await Bun.sleep(this.claudeCodeMs);
+      if (!this.claude.signing_in) return this.json({ detail: "no sign-in is running, start again" }, 409);
+      if ((code ?? "").trim() !== this.claudeCodeGood) return this.json({ detail: "claude did not take that code" }, 400);
+      this.claude = { ...this.claude, signing_in: false, url: "", token: true };
+      this.setClaudeNeeded(false);
+      return this.json(this.claude);
     }
     if (path === "/v1/busy") return this.json({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
     if (path === "/v1/facts") return this.json({ facts: this.facts.filter((f) => f.stage !== "let_go") });

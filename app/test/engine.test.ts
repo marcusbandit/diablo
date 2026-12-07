@@ -467,3 +467,43 @@ describe("asks answered through Talk", () => {
   });
 });
 
+
+describe("Claude's sign-in", () => {
+  test("is read on connect and follows the hub's event", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.claude !== null);
+    expect(e.state.claude?.needed).toBe(false);
+    hub.setClaudeNeeded(true);
+    await until(() => e.state.claude?.needed === true);
+    hub.setClaudeNeeded(false);
+    await until(() => e.state.claude?.needed === false);
+  });
+
+  test("a sign-in opens the hub's page, a wrong code says why, the right one signs Claude in", async () => {
+    const hub = fakeHub();
+    hub.claude = { ...hub.claude, needed: true, since: 1 };
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.claude?.needed === true);
+    expect(await e.claudeCode("fake-code-1234")).toEqual({ error: "no sign-in is running, start again", status: 409 });
+    hub.claudeLoginFails = "claude setup-token gave no sign-in link";
+    expect(await e.claudeLogin()).toEqual({ error: "claude setup-token gave no sign-in link", status: 502 });
+    expect(await e.claudeLogin()).toEqual({ url: "https://example.com/claude-sign-in?state=demo" });
+    expect(await e.claudeCode("nope")).toEqual({ error: "claude did not take that code", status: 400 });
+    const out = await e.claudeCode("  fake-code-1234 ");
+    expect("error" in out).toBe(false);
+    expect(e.state.claude?.needed).toBe(false);
+  });
+
+  test("a hub from before sign-ins shows nothing", async () => {
+    const hub = fakeHub();
+    hub.claudeMissing = true;
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    await e.refreshClaude();
+    expect(e.state.claude).toBeNull();
+  });
+});

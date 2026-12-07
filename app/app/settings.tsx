@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -11,12 +12,12 @@ import { S } from "../src/strings";
 import { color, font, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { UpdateOffer } from "../src/ui/Update";
-import { useEngine } from "../src/useEngine";
+import { engine, useEngine } from "../src/useEngine";
 import { updates, useUpdate } from "../src/useUpdate";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
-/** The installed version, and Check for updates with what it found. */
+/** The installed version, Check for updates with what it found, and Claude's sign-in on the hub. */
 export default function Settings() {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
@@ -27,6 +28,11 @@ export default function Settings() {
   const busy = u.phase === "checking" || u.phase === "downloading";
   const status =
     u.phase === "checking" && !u.release ? S.settings.checking : u.phase === "current" ? S.settings.current : u.phase === "offline" ? S.settings.offline : null;
+  const claude = s.claude;
+
+  useEffect(() => {
+    void engine.refreshClaude();
+  }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -44,6 +50,18 @@ export default function Settings() {
             {status ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{status}</Text> : null}
             <View style={{ flexDirection: "row" }}>
               <Chip label={S.settings.check} disabled={busy || s.link !== "online"} onPress={() => void updates.check(true)} />
+            </View>
+          </>
+        ) : null}
+        {claude ? (
+          <>
+            <View style={{ height: 1, backgroundColor: color.line }} />
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
+              <Text style={{ flex: 1, color: color.text, fontFamily: font.medium, fontSize: 16, lineHeight: 21 }}>{S.settings.claude}</Text>
+              <Text style={{ color: claude.needed ? color.attention : color.sub, fontFamily: font.regular, ...type.body }}>{claude.needed ? S.settings.claudeNeeded : S.settings.claudeFine}</Text>
+            </View>
+            <View style={{ flexDirection: "row" }}>
+              <Chip label={S.settings.claudeOpen} strong={claude.needed} onPress={() => router.push("/claude")} />
             </View>
           </>
         ) : null}

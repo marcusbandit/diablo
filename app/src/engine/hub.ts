@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -20,6 +20,10 @@ const LONG = 10 * 60_000;
 const UPLOAD = 3 * 60_000;
 /** A cold hub asks GitHub first, which can take a while. */
 const RELEASE = 30_000;
+/** The hub waits up to 25 s for claude to show its sign-in link. */
+const CLAUDE_LOGIN = 45_000;
+/** The hub waits up to 60 s for the token, then checks it with a real claude run of up to 90 s. */
+const CLAUDE_CODE = 200_000;
 
 /**
  * The hub's HTTP API at one base URL: the Pi, the standby, or `""` for the same origin in the
@@ -193,6 +197,20 @@ export class Hub {
   /** The APK of the release with `tag`, served by the hub, with the token header it wants. */
   apk(tag: string): { uri: string; headers: Record<string, string> } {
     return { uri: `${this.base}/v1/app/apk/${enc(tag)}`, headers: this.headers(true) };
+  }
+
+  claudeAuth(): Promise<ClaudeAuth> {
+    return this.call("GET", "/v1/claude/auth");
+  }
+
+  /** Starts a sign-in on the hub and answers the page to open. */
+  async claudeLogin(): Promise<string> {
+    return (await this.call<{ url?: string }>("POST", "/v1/claude/login", undefined, { timeoutMs: CLAUDE_LOGIN })).url ?? "";
+  }
+
+  /** Hands the hub the code the sign-in page showed; answers the sign-in as it stands after. */
+  claudeCode(code: string): Promise<ClaudeAuth> {
+    return this.call("POST", "/v1/claude/login/code", { code }, { timeoutMs: CLAUDE_CODE });
   }
 
   /**
