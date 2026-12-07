@@ -29,7 +29,10 @@ PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "dia
 
 _LETTER = re.compile(r"[^\W_]")
 _KANA = "\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f\u3005"
-_JAPANESE = re.compile(f"[{_KANA}](?:[\\s\u3000-\u303f\u30fb\uff01-\uff0f\uff1a-\uff1f]*[{_KANA}])*[\u3001-\u303f\uff01\uff1f]*")
+_DIGITS = "0-9\uff10-\uff19"
+_JAPANESE = re.compile(f"[{_DIGITS}]*[{_KANA}](?:[\\s\u3000-\u303f\u30fb\uff01-\uff1f{_DIGITS}]*[{_KANA}])*"
+                       f"[\u3001-\u303f\uff01\uff1f]*")
+_HAN_SCRIPTS = ("ja", "zh", "ko")
 _lock = threading.Lock()
 _cache = {"key": None, "words": {}, "pattern": None}
 
@@ -124,8 +127,8 @@ def _merged(parts, text, language):
     return [(code, run) for code, run in runs] or [(language, text)]
 
 
-def is_japanese(code):
-    return str(code).split("-")[0].lower() == "ja"
+def _script_language(code):
+    return str(code).split("-")[0].lower() in _HAN_SCRIPTS
 
 
 def spoken(text, language="en", path=None):
@@ -135,7 +138,7 @@ def spoken(text, language="en", path=None):
     parts = []
     for code, run in segments(text, language, path):
         said = saying.for_speech(run)
-        if is_japanese(code):
+        if _script_language(code):
             parts.append([code, said])
             continue
         at = 0

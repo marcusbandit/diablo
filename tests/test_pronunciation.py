@@ -153,6 +153,15 @@ class SpokenTest(unittest.TestCase):
     def test_a_line_with_nothing_japanese_is_untouched(self):
         self.assertEqual(self.said("Lights on, sir."), [("en", "Lights on, sir.")])
 
+    def test_a_number_stays_inside_the_japanese(self):
+        self.assertEqual(self.said("We meet 3時に会いましょう."), [("en", "We meet "), ("ja", "3時に会いましょう.")])
+        self.assertEqual(self.said("We meet ３時に."), [("en", "We meet "), ("ja", "３時に.")])
+        self.assertEqual(self.said("東京2025年 then"), [("ja", "東京2025年"), ("en", " then")])
+
+    def test_chinese_and_korean_replies_are_not_made_japanese(self):
+        self.assertEqual(self.said("你好，世界", "zh"), [("zh", "你好，世界")])
+        self.assertEqual(self.said("漢字 한국어", "ko"), [("ko", "漢字 한국어")])
+
     def test_the_other_lexicon_languages_still_split(self):
         self.assertEqual(self.said("kumo by Example Town"), [("ja", "クモ"), ("en", " by "), ("da", "Example Town")])
 
@@ -221,7 +230,6 @@ class SpeechRunsTest(unittest.TestCase):
                 self.assertLogs("diablo.tts", "INFO") as logged:
             tts.speak("On it, on yamabox and kumo.")
         sent = [(s["language"], s["transcript"]) for s in self.sent]
-        print("\nthe voice received:", sent)
         self.assertEqual(sorted(sent), [("en", "On it, on"), ("en", "and"), ("ja", "クモ."), ("ja", "ヤマボックス")])
         self.assertFalse(any("yamabox" in transcript.lower() for _, transcript in sent))
         self.assertIn("ja: 'ヤマボックス'", "\n".join(logged.output))

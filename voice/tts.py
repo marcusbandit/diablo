@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -185,26 +186,36 @@ class Speaker:
                 response.raise_for_status()
                 return cartesia_events(response.iter_lines())
 
-        def render(code, transcript):
+        sent = []
+
+        def render(run):
+            code, transcript = run
+            sent.append(len(transcript))
             try:
                 return fetch(transcript, code)
-            except httpx.HTTPStatusError as error:
-                if code == base or error.response.status_code not in (400, 422):
+            except (httpx.HTTPStatusError, ValueError) as error:
+                status = getattr(getattr(error, "response", None), "status_code", None)
+                if code == base or (status is not None and status not in (400, 422)):
                     raise
-                log.warning("cartesia refused language %s (%s), said in %s", code, error.response.status_code, base)
+                log.warning("cartesia refused language %s (%s), said in %s", code, status or error, base)
+                sent.append(len(transcript))
                 return fetch(transcript, base)
 
         ok = False
         pcm, words = bytearray(), []
         try:
-            for code, transcript in runs:
-                part, said = render(code, transcript)
+            if len(runs) == 1:
+                clips = [render(runs[0])]
+            else:
+                with ThreadPoolExecutor(max_workers=min(len(runs), 3)) as pool:
+                    clips = list(pool.map(render, runs))
+            for part, said in clips:
                 offset = len(pcm) / (2 * CARTESIA_RATE)
                 words += [(w, a + offset, b + offset) for w, a, b in said]
                 pcm += part
             ok = True
         finally:
-            hubclient.report_usage(cfg, "cartesia", model, "characters", len(text), "desk", ok=ok)
+            hubclient.report_usage(cfg, "cartesia", model, "characters", sum(sent) or len(text), "desk", ok=ok)
         wav = TimedWav(_wav(bytes(pcm), CARTESIA_RATE))
         wav.words = words
         return wav

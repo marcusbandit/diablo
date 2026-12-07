@@ -285,12 +285,47 @@ class TestDeskJapaneseRuns(unittest.TestCase):
                 mock.patch("httpx.stream", side_effect=stream), mock.patch("voice.hubclient.report_usage"):
             wav = speaker._cloud_wav("On yamabox now.", {"tts_provider": "cartesia", "tts_voice_id": "v",
                                                          "speech_rate": "1.2"})
-        print("\nthe desk voice received:", [(b["language"], b["transcript"]) for b in sent])
-        self.assertEqual([(b["language"], b["transcript"], b["speed"]) for b in sent],
-                         [("en", "On", 1.2), ("ja", "ヤマボックス", 1.0), ("en", "now.", 1.2)])
+        self.assertEqual(sorted((b["language"], b["transcript"], b["speed"]) for b in sent),
+                         [("en", "On", 1.2), ("en", "now.", 1.2), ("ja", "ヤマボックス", 1.0)])
         self.assertEqual(wav.words, [("On", 0.1, 0.4), ("ヤマボックス", 0.6, 0.9), ("now.", 1.1, 1.4)])
         with wave.open(io.BytesIO(wav)) as handle:
             self.assertEqual(handle.getnframes(), 3 * tts.CARTESIA_RATE // 2)
+
+
+class TestDeskRefusedLanguage(unittest.TestCase):
+    def test_a_language_refused_inside_the_stream_is_said_in_english(self):
+        sent = []
+
+        def stream(method, url, headers=None, json=None, timeout=None):
+            sent.append((json["language"], json["transcript"]))
+            pcm = b"\x00\x00" * 2400
+            events = ([{"type": "error", "error": "unsupported language"}] if json["language"] == "ja" else
+                      [{"type": "chunk", "data": base64.b64encode(pcm).decode()}, {"type": "done"}])
+
+            class Response:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def raise_for_status(self):
+                    pass
+
+                def iter_lines(self):
+                    return iter(sse(*events))
+            return Response()
+
+        speaker = tts.Speaker({}, None, spawn=lambda path: None)
+        with mock.patch.dict(os.environ, {"DIABLO_SAY_AS": "yamabox=ヤマボックス"}), \
+                mock.patch.object(tts.pronunciation, "PATH", Path("/nonexistent/pronunciation.toml")), \
+                mock.patch("httpx.stream", side_effect=stream), \
+                mock.patch("voice.hubclient.report_usage") as usage:
+            wav = speaker._cloud_wav("On yamabox now.", {"tts_provider": "cartesia", "tts_voice_id": "v"})
+        self.assertIn(("en", "ヤマボックス"), sent)
+        self.assertEqual(usage.call_args.args[4], len("On") + 2 * len("ヤマボックス") + len("now."))
+        with wave.open(io.BytesIO(wav)) as handle:
+            self.assertEqual(handle.getnframes(), 3 * 2400)
 
 
 class TestFetchCaption(unittest.TestCase):
