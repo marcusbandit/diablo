@@ -120,6 +120,52 @@ class LexiconTest(unittest.TestCase):
                          [("en", "to "), ("da", "Example Town")])
 
 
+SAY_AS = {"DIABLO_SAY_AS": "yamabox=ヤマボックス, kumo=クモ, samplebox=サンプルボックス"}
+
+
+class SpokenTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "pronunciation.toml"
+        write(self.path, LEXICON)
+        env = mock.patch.dict(os.environ, SAY_AS)
+        env.start()
+        self.addCleanup(env.stop)
+
+    def said(self, text, language="en"):
+        return pronunciation.spoken(text, language, self.path)
+
+    def test_a_reading_goes_out_in_japanese(self):
+        self.assertEqual(self.said("On it, on yamabox and kumo."),
+                         [("en", "On it, on "), ("ja", "ヤマボックス"), ("en", " and "), ("ja", "クモ.")])
+
+    def test_a_listed_japanese_word_gets_its_reading(self):
+        self.assertEqual(self.said("Samplebox is up"), [("ja", "サンプルボックス"), ("en", " is up")])
+
+    def test_kana_he_wrote_himself_goes_out_in_japanese(self):
+        self.assertEqual(self.said("Say こんにちは、元気ですか？ to her."),
+                         [("en", "Say "), ("ja", "こんにちは、元気ですか？"), ("en", " to her.")])
+
+    def test_a_japanese_reply_stays_one_run(self):
+        self.assertEqual(self.said("yamabox です", "ja"), [("ja", "ヤマボックス です")])
+
+    def test_a_line_with_nothing_japanese_is_untouched(self):
+        self.assertEqual(self.said("Lights on, sir."), [("en", "Lights on, sir.")])
+
+    def test_a_number_stays_inside_the_japanese(self):
+        self.assertEqual(self.said("We meet 3時に会いましょう."), [("en", "We meet "), ("ja", "3時に会いましょう.")])
+        self.assertEqual(self.said("We meet ３時に."), [("en", "We meet "), ("ja", "３時に.")])
+        self.assertEqual(self.said("東京2025年 then"), [("ja", "東京2025年"), ("en", " then")])
+
+    def test_chinese_and_korean_replies_are_not_made_japanese(self):
+        self.assertEqual(self.said("你好，世界", "zh"), [("zh", "你好，世界")])
+        self.assertEqual(self.said("漢字 한국어", "ko"), [("ko", "漢字 한국어")])
+
+    def test_the_other_lexicon_languages_still_split(self):
+        self.assertEqual(self.said("kumo by Example Town"), [("ja", "クモ"), ("en", " by "), ("da", "Example Town")])
+
+
 class SpeechRunsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -178,6 +224,15 @@ class SpeechRunsTest(unittest.TestCase):
                          [("de-DE", "Probewort"), ("en", "Probewort")])
         with wave.open(io.BytesIO(audio)) as w:
             self.assertEqual(w.getnframes(), 10)
+
+    def test_a_japanese_name_reaches_the_voice_in_kana_and_in_japanese(self):
+        with mock.patch.dict(os.environ, SAY_AS), mock.patch.object(tts.httpx, "post", self.post()), \
+                self.assertLogs("diablo.tts", "INFO") as logged:
+            tts.speak("On it, on yamabox and kumo.")
+        sent = [(s["language"], s["transcript"]) for s in self.sent]
+        self.assertEqual(sorted(sent), [("en", "On it, on"), ("en", "and"), ("ja", "クモ."), ("ja", "ヤマボックス")])
+        self.assertFalse(any("yamabox" in transcript.lower() for _, transcript in sent))
+        self.assertIn("ja: 'ヤマボックス'", "\n".join(logged.output))
 
     def test_the_english_speed_stays_on_english_runs_only(self):
         db.set_setting("speech_rate", "1.2")

@@ -21,7 +21,7 @@ def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO)
         headers={"X-API-Key": settings.get("tts_api_key"), "Cartesia-Version": "2026-08-14"},
         json={
             "model_id": settings.get("tts_model") or "sonic-latest",
-            "transcript": saying.for_speech(text),
+            "transcript": text,
             "voice": personas.voice(settings, persona),
             "speed": speed,
             "language": language,
@@ -116,10 +116,11 @@ def joined_wav(clips):
 
 
 def _cartesia_runs(text, language, origin, persona=personas.DIABLO):
-    """Listed words in their own language (hub/pronunciation.py), each run its own request."""
-    runs = [(code, run.strip()) for code, run in pronunciation.segments(text, language) if run.strip()]
+    """Listed words and Japanese readings in their own language (hub/pronunciation.py), each run its
+    own request."""
+    runs = [(code, run.strip()) for code, run in pronunciation.spoken(text, language) if run.strip()]
     if not runs:
-        return _cartesia(text, language, origin, persona)
+        return _cartesia(saying.for_speech(text), language, origin, persona)
     if len(runs) > 1 or runs[0][0] != language:
         log.info("speech in %d runs: %s", len(runs),
                  "; ".join(f"{code}: {run!r}" if code != language else f"{code}: {len(run)} chars" for code, run in runs))

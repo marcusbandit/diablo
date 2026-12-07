@@ -9,13 +9,14 @@ import tempfile
 import threading
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 
 from . import captions, chime, eyes, hubclient, interrupt, mouth, playback
 from . import state as vstate
-from hub import personas, saying
+from hub import personas, pronunciation, saying
 
 log = logging.getLogger("diablo.tts")
 
@@ -157,29 +158,65 @@ class Speaker:
 
     def _cartesia(self, text, cfg):
         """One line from Cartesia's streaming endpoint, with the timestamp of every word. The
-        stream is read whole: the reply plays a line once it is in, as it always has."""
+        stream is read whole: the reply plays a line once it is in, as it always has. Japanese
+        readings and listed words go in requests of their own language (hub/pronunciation.py),
+        joined into one clip with their word times moved along."""
         model = cfg.get("tts_model") or "sonic-latest"
-        body = {
-            "model_id": model,
-            "transcript": saying.for_speech(text),
-            "voice": cfg.get("tts_voice_id") or "",
-            "speed": float(cfg.get("speech_rate") or 1.0)
-            if str(cfg.get("utterance_language") or "en").startswith("en")
-            else 1.0,
-            "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": CARTESIA_RATE},
-            "add_timestamps": True,
-        }
+        base = str(cfg.get("utterance_language") or "en")
+        runs = [(code, run.strip()) for code, run in pronunciation.spoken(text, base) if run.strip()]
+        if not runs:
+            runs = [(base, saying.for_speech(text))]
+        if len(runs) > 1 or runs[0][0] != base:
+            log.info("speech in %d runs: %s", len(runs),
+                     "; ".join(f"{code}: {run!r}" if code != base else f"{code}: {len(run)} chars" for code, run in runs))
         headers = {"X-API-Key": cfg.get("tts_api_key", ""), "Cartesia-Version": "2026-08-14"}
-        ok = False
-        try:
+
+        def fetch(transcript, language):
+            body = {
+                "model_id": model,
+                "transcript": transcript,
+                "voice": cfg.get("tts_voice_id") or "",
+                "speed": float(cfg.get("speech_rate") or 1.0) if language.startswith("en") else 1.0,
+                "language": language,
+                "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": CARTESIA_RATE},
+                "add_timestamps": True,
+            }
             with httpx.stream("POST", "https://api.cartesia.ai/tts/sse", headers=headers, json=body,
                               timeout=60) as response:
                 response.raise_for_status()
-                pcm, words = cartesia_events(response.iter_lines())
+                return cartesia_events(response.iter_lines())
+
+        sent = []
+
+        def render(run):
+            code, transcript = run
+            sent.append(len(transcript))
+            try:
+                return fetch(transcript, code)
+            except (httpx.HTTPStatusError, ValueError) as error:
+                status = getattr(getattr(error, "response", None), "status_code", None)
+                if code == base or (status is not None and status not in (400, 422)):
+                    raise
+                log.warning("cartesia refused language %s (%s), said in %s", code, status or error, base)
+                sent.append(len(transcript))
+                return fetch(transcript, base)
+
+        ok = False
+        pcm, words = bytearray(), []
+        try:
+            if len(runs) == 1:
+                clips = [render(runs[0])]
+            else:
+                with ThreadPoolExecutor(max_workers=min(len(runs), 3)) as pool:
+                    clips = list(pool.map(render, runs))
+            for part, said in clips:
+                offset = len(pcm) / (2 * CARTESIA_RATE)
+                words += [(w, a + offset, b + offset) for w, a, b in said]
+                pcm += part
             ok = True
         finally:
-            hubclient.report_usage(cfg, "cartesia", model, "characters", len(text), "desk", ok=ok)
-        wav = TimedWav(_wav(pcm, CARTESIA_RATE))
+            hubclient.report_usage(cfg, "cartesia", model, "characters", sum(sent) or len(text), "desk", ok=ok)
+        wav = TimedWav(_wav(bytes(pcm), CARTESIA_RATE))
         wav.words = words
         return wav
 
