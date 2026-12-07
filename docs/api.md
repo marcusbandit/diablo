@@ -361,6 +361,18 @@ names the turn it belongs to (a Telegram origin also sends it there); a `client_
 delivered is not stored again and answers `repeat: true`. The reminder service, the MCP server's
 `notify` and the desktop's task-notify use it.
 
+## Offers he makes on his own
+
+hub/proactive.py offers things tied to the goals he saved, such as music when the desk has been quiet
+(docs/proactive.md). An offer is a question in conversation `proactive` with an action of kind
+`proactive`, stored in the main conversation with `meta.kind: "proactive"` and `pushed: false`. A tap
+answers it through `POST /v1/questions/<id>/answer`; a short yes or no sent to `POST /v1/chat` in the
+main conversation answers it with no brain turn and `backend: "proactive"`.
+
+`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last"}`, where `last` says why the
+last look did not offer. `POST /v1/proactive {"enabled", "quiet_min"}` changes them and answers the
+same.
+
 ## Restarting himself
 
 `POST /v1/restart {"reason", "conv", "dry_run"}` decides whether the hub may restart now. It answers

@@ -463,6 +463,13 @@ neither is an app his gvoice rules mark "nothing".
   `POST /v1/ears/duck` sends a `duck` event, and `presence/busy.py` hands it to the ears. Asked
   between conversations, it holds for the next one if that starts within 10 minutes.
 
+## Offers from the hub
+
+`POST /v1/ears/say {"text"}` on 127.0.0.1:8758 takes a line the hub says on its own, an offer from
+hub/proactive.py (docs/proactive.md), which `voice/quiet.py say` sends over ssh. The ears queue it like a
+finished answer, so the main loop says it at once and the question window opens after it. They refuse
+with 409 and the reason while he talks to Diablo, dictates, or something else waits to be said.
+
 ## Setup, in the desktop app
 
 `deploy/ears-install.sh` installs openWakeWord into `.venv-voice`, the `diablo-ears` command

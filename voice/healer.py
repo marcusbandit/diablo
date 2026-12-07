@@ -106,7 +106,7 @@ def _heal(error_text, cfg, signature):
             str(PROJECT / ".venv-voice/bin/python"), "-c",
             "import voice.capture, voice.gate, voice.tts, voice.agent, voice.commands, voice.jevfast, "
             "voice.quick, voice.presence, voice.captions, voice.recordings, voice.feedback, voice.timeline, voice.playback, voice.lipsync, voice.burst, voice.window, voice.duck, "
-            "voice.hands",
+            "voice.hands, voice.quiet",
         ],
         capture_output=True, cwd=PROJECT,
     )

@@ -67,7 +67,9 @@ close button or a click anywhere outside puts him back. Three pages:
   the page above, new lines come in every 4 s while it is open (`after`, so a quiet poll is empty),
   a page that failed is asked for again, and a search field and one chip per channel narrow it.
   The wheel and the keys scroll through `WheelStep.qml`, 100 px a notch, the touchpad 1:1.
-- **Settings**: whether he follows the cursor (kept in `presence-settings.json`), whether the
+- **Settings**: whether he follows the cursor (kept in `presence-settings.json`), On his own (the
+  proactive offers and how long the desk stays quiet before one, read and written on the hub at
+  `/v1/proactive`, docs/proactive.md), whether the
   ears listen for his name, live meters for the microphone and the wake score, how well he knows
   your voice, and the voice setup itself, driven through the ears' control panel on
   `127.0.0.1:8758` (`voice/ears_api.py`).

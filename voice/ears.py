@@ -841,6 +841,23 @@ def answer_or_background(work, tl, said):
     return None
 
 
+def offer(text):
+    """A line the hub says on its own (hub/proactive.py): queued like a finished answer, so the main
+    loop says it at once and the question window opens after it. (ok, why): only while he is not
+    talking to Diablo, nothing waits to be said and the ears listen for the name."""
+    text = " ".join(str(text or "").split())[:300]
+    if not text:
+        return False, "nothing to say"
+    if not listening():
+        return False, "not listening"
+    if _last_state != "asleep" or PENDING.size() or STICKY.get("loop") or STICKY.get("dictation"):
+        return False, f"busy ({_last_state or 'starting'})"
+    asking(text)
+    PENDING.start(lambda say: text, timeline.Timeline("offer"), "")
+    log.info("offer: %s", text[:120])
+    return True, ""
+
+
 def say_ready(mic, speaker, cfg, detector, tap):
     """_say_ready, with the voice given back afterwards to whoever he is talking to now."""
     try:
@@ -2362,7 +2379,7 @@ def run():
         dictation = DictationWatch(cfg)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
-                                         on_wait=SETUP_ASKED.set)
+                                         on_wait=SETUP_ASKED.set, on_offer=offer)
         try:
             ears_api.serve(controller)
         except OSError as error:
