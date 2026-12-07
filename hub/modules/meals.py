@@ -34,7 +34,7 @@ S = {
     "since": "Since last meal",
     "today": "Today",
     "list": "Meals",
-    "empty": "No meals logged yet.",
+    "empty": "No meals logged yet, sir.",
     "remove": "Remove",
     "add": "Log a meal",
     "none": "nothing logged",

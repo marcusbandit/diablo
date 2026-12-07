@@ -1,0 +1,12 @@
+[Unit]
+Description=mealcard: a gentle card that asks whether you have eaten
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/mealcard daemon
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target
