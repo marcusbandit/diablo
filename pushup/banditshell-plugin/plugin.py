@@ -25,14 +25,15 @@ NAMES = (
     (r"p|pu|push\w*", "push-ups"),
     (r"r|rows?|bodyrows?|invertedrows?|supinerows?|australianpull\w*", "inverted rows"),
     (r"pull\w*|chin\w*|assistedpull\w*", "assisted pull-ups"),
-    (r"dips?|assisteddips?", "assisted dips"),
+    (r"assisteddips?", "assisted dips"),
+    (r"(?:bar|parallel)?dips?", "dips"),
     (r"pikeups?|seatedpike\w*", "seated pike ups"),
     (r"compressions?|compressionholds?|legliftholds?", "compression hold"),
     (r"pikepush\w*|pikes", "pike push-ups"),
     (r"lsits?", "L-sit"),
 )
 ONE = {"push-ups": "push-up", "decline push-ups": "decline push-up", "inverted rows": "inverted row",
-       "assisted pull-ups": "assisted pull-up", "assisted dips": "assisted dip", "seated pike ups": "seated pike up",
+       "assisted pull-ups": "assisted pull-up", "assisted dips": "assisted dip", "dips": "dip", "seated pike ups": "seated pike up",
        "pike push-ups": "pike push-up"}
 
 
