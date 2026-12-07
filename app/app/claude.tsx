@@ -81,8 +81,10 @@ export default function ClaudeSignIn() {
     if (!live.current) return;
     if ("error" in out) {
       setError({ text: say(out), status: out.status });
-      setStep(out.status === 409 ? { at: "start" } : { at: "code", url });
-      if (out.status === 409) setCode("");
+      // A refused code ends setup-token on the hub, so only a new sign-in can follow.
+      const over = out.status === 400 || out.status === 409;
+      setStep(over ? { at: "start" } : { at: "code", url });
+      if (over) setCode("");
       return;
     }
     setCode("");
@@ -133,7 +135,7 @@ export default function ClaudeSignIn() {
         ) : (
           <View style={{ flexDirection: "row" }}>
             <Chip
-              label={error ? (error.status === 409 ? S.claude.startOver : S.claude.again) : S.claude.open}
+              label={error ? (error.status === 400 || error.status === 409 ? S.claude.startOver : S.claude.again) : S.claude.open}
               strong={Boolean(auth?.needed) || Boolean(error)}
               disabled={busy || offline}
               onPress={() => void open()}

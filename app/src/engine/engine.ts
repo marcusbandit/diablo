@@ -687,7 +687,7 @@ export class Engine {
       const claude = await hub.claudeAuth();
       if (this.hub === hub) this.set({ claude });
     } catch (error) {
-      if (error instanceof HubError && error.status === 404) this.set({ claude: null });
+      if (error instanceof HubError && error.status === 404 && this.hub === hub) this.set({ claude: null });
     }
   }
 

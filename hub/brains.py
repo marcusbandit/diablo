@@ -589,10 +589,13 @@ class ClaudeSession:
         splitter = sentences.Splitter()
         partial = False
 
+        muted = []
+
         async def say(lines):
             for line in lines:
-                if claudeauth.is_auth_error(line):
-                    # The CLI's own login error is never read out; the turn falls back to Gemini.
+                if muted or claudeauth.CLI_LOGIN_ERROR.match(line):
+                    # The CLI's own login error is never read out, nor the advice after it; Gemini answers.
+                    muted.append(line)
                     continue
                 result.said.append(line)
                 result.first_said_at = result.first_said_at or time.time()
@@ -673,9 +676,9 @@ class ClaudeSession:
                     if event.get("errors"):
                         result.error += f": {str(event['errors'])[:300]}"
                 result.text = final or (texts[-1].strip() if texts else "")
-                if claudeauth.is_auth_error(result.error or result.text) and not result.steps:
-                    result.error = result.error or result.text
+                if result.error and claudeauth.is_auth_error(result.error) and not result.steps:
                     result.text = ""
+                    result.first_text, result.first_text_at = "", 0.0
                     result.auth = True
                     claudeauth.broken(result.error)
                 elif not result.error:
@@ -1219,9 +1222,9 @@ async def run_fallback(conv, text, origin, failed):
         brain = gemini_brain()
         if brain is not None:
             turn = await run_api(conv, text, origin, brain=brain, label=brain[2])
-            if turn.text and claudeauth.should_tell():
-                turn.text = SIGN_IN_NOTE + "\n\n" + turn.text
-            if turn.text:
+            if turn.text and turn.text != agent.FALLBACK:
+                if claudeauth.should_tell():
+                    turn.text = SIGN_IN_NOTE + "\n\n" + turn.text
                 return turn
             logger.warning("gemini could not answer either (%s)", turn.error)
         if not fallback_allowed():

@@ -22,8 +22,8 @@ const UPLOAD = 3 * 60_000;
 const RELEASE = 30_000;
 /** The hub waits up to 25 s for claude to show its sign-in link. */
 const CLAUDE_LOGIN = 45_000;
-/** The hub types the code, then checks the new token with a real claude run: up to 90 s. */
-const CLAUDE_CODE = 150_000;
+/** The hub waits up to 60 s for the token, then checks it with a real claude run of up to 90 s. */
+const CLAUDE_CODE = 200_000;
 
 /**
  * The hub's HTTP API at one base URL: the Pi, the standby, or `""` for the same origin in the

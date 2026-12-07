@@ -1760,6 +1760,8 @@ async def claude_login(_: dict = Depends(require_token)):
         raise HTTPException(status_code=503, detail="claude is not installed on the hub")
     try:
         url = await asyncio.to_thread(claudeauth.login.start, binary)
+    except claudeauth.Busy as error:
+        raise HTTPException(status_code=409, detail=str(error))
     except RuntimeError as error:
         raise HTTPException(status_code=502, detail=str(error)[:300])
     return {"url": url}
@@ -1773,7 +1775,7 @@ async def claude_login_code(body: ClaudeCodeIn, _: dict = Depends(require_token)
         raise HTTPException(status_code=503, detail="claude is not installed on the hub")
     try:
         value = await asyncio.to_thread(claudeauth.login.finish, body.code)
-    except LookupError as error:
+    except (LookupError, claudeauth.Busy) as error:
         raise HTTPException(status_code=409, detail=str(error))
     except (ValueError, RuntimeError) as error:
         raise HTTPException(status_code=400, detail=str(error)[:300])

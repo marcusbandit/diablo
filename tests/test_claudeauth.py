@@ -52,6 +52,15 @@ class TestState(Case):
         self.assertFalse(claudeauth.needed())
         self.assertEqual([c.args[0]["needed"] for c in publish.call_args_list], [True, False])
 
+    def test_the_token_stops_at_the_prose_after_it(self):
+        self.assertEqual(claudeauth.find_token(f"token:\n{TOKEN}\nStore this token securely."), TOKEN)
+        self.assertEqual(claudeauth.find_token(f"{TOKEN[:30]}\r\n{TOKEN[30:]}\r\n\r\nStore it"), TOKEN)
+        self.assertEqual(claudeauth.find_token("nothing here"), "")
+
+    def test_a_bare_link_stops_before_its_repeat(self):
+        text = "use the url https://claude.ai/oauth/authorize?abc_1https://claude.ai/oauth/authorize?abc_1 next"
+        self.assertEqual(claudeauth.BARE_LINK.search(text).group(0), "https://claude.ai/oauth/authorize?abc_1")
+
     def test_tells_at_most_every_half_hour(self):
         self.assertTrue(claudeauth.should_tell(now=10_000))
         self.assertFalse(claudeauth.should_tell(now=10_000 + 60))
@@ -79,6 +88,18 @@ class TestFallback(Case):
         self.assertTrue(first.text.startswith(brains.SIGN_IN_NOTE))
         self.assertEqual(second.text, "It is noon.")
         self.assertEqual(first.model, "google/gemini-3.8-flash")
+
+    def test_a_failed_gemini_falls_through_to_the_api_brain(self):
+        calls = []
+
+        async def run_api(conv, text, origin, brain=None, label=""):
+            calls.append(brain)
+            return brains.Turn(backend="api", text=brains.agent.FALLBACK if brain else "Hi.")
+
+        with mock.patch.object(brains, "run_api", new=run_api):
+            turn = asyncio.run(brains.run_fallback("main", "hi", "voice", brains.Turn(error=SPENT, auth=True)))
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(turn.text.endswith("Hi."))
 
     def test_any_other_failure_keeps_the_api_brain(self):
         api = mock.AsyncMock(return_value=brains.Turn(backend="api", text="Hi."))
@@ -129,6 +150,37 @@ class TestSession(Case):
         self.assertTrue(claudeauth.needed())
 
 
+class TestSessionKeepsReplies(Case):
+    def test_a_reply_about_logins_is_said_and_kept(self):
+        line = "You're not logged in to the router page, sir. Run claude auth login if you want."
+        session = brains.ClaudeSession("main")
+        session.proc = FakeProc([
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": line}]}},
+            {"type": "result", "is_error": False, "result": line},
+        ])
+        said = []
+
+        async def on_say(text):
+            said.append(text)
+
+        result = brains.Turn(backend="claude")
+        asyncio.run(session._read(result, None, on_say))
+        self.assertEqual(result.text, line)
+        self.assertTrue(said)
+        self.assertFalse(claudeauth.needed())
+
+    def test_the_spent_login_never_reaches_first_text(self):
+        session = brains.ClaudeSession("main")
+        session.proc = FakeProc([
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": SPENT}]}},
+            {"type": "result", "is_error": True, "result": SPENT},
+        ])
+        result = brains.Turn(backend="claude")
+        with mock.patch.object(claudeauth.events, "publish"):
+            asyncio.run(session._read(result, None, None))
+        self.assertEqual(result.first_text, "")
+
+
 class TestMail(Case):
     def test_a_spent_login_neither_counts_a_try_nor_notifies(self):
         stored = {}
@@ -155,7 +207,7 @@ FAKE_SETUP = textwrap.dedent(f"""\
     code = sys.stdin.readline().strip()
     if code != "good#state":
         sys.stdout.write("\\r\\nInvalid code\\r\\n"); sys.exit(1)
-    sys.stdout.write("\\r\\nYour OAuth token:\\r\\n\\r\\n{TOKEN[:30]}\\r\\n{TOKEN[30:]}\\r\\n")
+    sys.stdout.write("\\r\\nYour OAuth token:\\r\\n\\r\\n{TOKEN[:30]}\\r\\n{TOKEN[30:]}\\r\\n\\r\\nStore this token securely.\\r\\n")
 """)
 
 

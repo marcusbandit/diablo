@@ -20,12 +20,17 @@ from . import events, settings
 logger = logging.getLogger(__name__)
 
 AUTH_FAILURE = re.compile(
-    r"failed to authenticate|login reached its time limit|claude auth login|oauth token (?:has )?expired"
-    r"|invalid bearer token|not logged in|please run /login|authentication_error",
+    r"failed to authenticate|login reached its time limit|oauth token (?:has )?expired"
+    r"|invalid bearer token|please run /login|authentication_error",
     re.I,
 )
-TOKEN_SHAPE = re.compile(r"sk-ant-oat\d+-[A-Za-z0-9_\-]{20,}")
+# The line the CLI itself writes when its login is spent; a reply that merely talks about logins never starts so.
+CLI_LOGIN_ERROR = re.compile(r"\s*(?:failed to authenticate|oauth token (?:has )?expired|invalid bearer token)", re.I)
+TOKEN_START = re.compile(r"sk-ant-oat\d+-[A-Za-z0-9_\-]+")
+TOKEN_PIECE = re.compile(r"[A-Za-z0-9_\-]+")
+TOKEN_MIN = 40
 LINK = re.compile(rb"\x1b\]8;[^;]*;(https://[^\x1b\x07]+)")
+BARE_LINK = re.compile(r"https://claude\.ai/oauth/authorize\?\S+?(?=https://|\s|$)")
 ESCAPE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]|\x1b[>=<()][0-9A-Za-z]?")
 BROKEN_KEY = "claude.auth.broken_since"
 TOLD_KEY = "claude.auth.told_at"
@@ -108,6 +113,29 @@ def plain(raw):
     return ESCAPE.sub("", raw.decode(errors="replace"))
 
 
+def find_token(text):
+    """The token setup-token printed. A narrow terminal may wrap it, so lines made only of token characters
+    right after it are joined on; the line of prose after it never is."""
+    lines = [line.strip() for line in re.split(r"\r*\n", text)]
+    for at, line in enumerate(lines):
+        found = TOKEN_START.search(line)
+        if not found:
+            continue
+        value = found.group(0)
+        if found.end() == len(line):
+            for more in lines[at + 1:]:
+                if not more or not TOKEN_PIECE.fullmatch(more):
+                    break
+                value += more
+        if len(value) >= TOKEN_MIN:
+            return value
+    return ""
+
+
+class Busy(RuntimeError):
+    """Another sign-in step is running on the hub."""
+
+
 class Login:
     """One `claude setup-token` held in a pty: start() hands out the sign-in link, finish() types the code back."""
 
@@ -118,6 +146,7 @@ class Login:
         self.url = ""
         self.started = 0.0
         self.lock = threading.Lock()
+        self.step = threading.Lock()
         self.reader = None
 
     def active(self):
@@ -161,9 +190,30 @@ class Login:
                     found = LINK.search(self.buf)
                     if found:
                         self.url = found.group(1).decode()
+                    else:
+                        bare = BARE_LINK.search(plain(self.buf))
+                        if bare:
+                            self.url = bare.group(0)
 
     def start(self, binary):
         """The sign-in link, from a running setup-token or a fresh one."""
+        if not self.step.acquire(blocking=False):
+            raise Busy("a sign-in step is already running")
+        try:
+            return self._start(binary)
+        finally:
+            self.step.release()
+
+    def finish(self, code):
+        """Types the code from the sign-in page and gives back the token claude prints."""
+        if not self.step.acquire(blocking=False):
+            raise Busy("a sign-in step is already running")
+        try:
+            return self._finish(code)
+        finally:
+            self.step.release()
+
+    def _start(self, binary):
         if self.active() and self.url:
             return self.url
         self.stop()
@@ -179,6 +229,7 @@ class Login:
         run_env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
         run_env["TERM"] = "xterm-256color"
         run_env["BROWSER"] = "true"
+        run_env["FORCE_HYPERLINK"] = "1"
         self.proc = subprocess.Popen([binary, "setup-token"], stdin=slave, stdout=slave, stderr=slave,
                                      env=run_env, cwd=str(Path.home()), start_new_session=True, close_fds=True)
         os.close(slave)
@@ -195,8 +246,7 @@ class Login:
             raise RuntimeError(f"claude setup-token gave no sign-in link: {tail}")
         return self.url
 
-    def finish(self, code):
-        """Types the code from the sign-in page and gives back the token claude prints."""
+    def _finish(self, code):
         if not self.active():
             raise LookupError("no sign-in is running; start one first")
         code = code.strip()
@@ -211,21 +261,21 @@ class Login:
         while time.time() < deadline:
             with self.lock:
                 after = plain(self.buf[seen:])
-            compact = re.sub(r"\s+", "", after)
-            found = TOKEN_SHAPE.search(compact)
-            if found:
+            if find_token(after):
+                # The rest of a wrapped token may still be on its way.
+                time.sleep(0.5)
+                with self.lock:
+                    found = find_token(plain(self.buf[seen:]))
                 self.stop()
-                return found.group(0)
-            if re.search(r"invalid|expired|error|failed", after, re.I) and self.proc.poll() is not None:
-                break
+                return found
             if self.proc.poll() is not None:
                 time.sleep(0.5)
                 with self.lock:
                     after = plain(self.buf[seen:])
-                found = TOKEN_SHAPE.search(re.sub(r"\s+", "", after))
+                found = find_token(after)
                 self.stop()
                 if found:
-                    return found.group(0)
+                    return found
                 raise RuntimeError(f"claude did not accept the code: {after.strip()[-200:]}")
             time.sleep(0.3)
         with self.lock:
