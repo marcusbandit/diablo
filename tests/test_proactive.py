@@ -100,8 +100,12 @@ class LimitCase(unittest.TestCase):
         settled = proactive.settle(record, {"state": "expired", "updated": NOON + 600}, NOON + 700)
         self.assertEqual(settled["declined_at"], NOON + 600)
         self.assertNotIn("question", settled)
-        answered = proactive.settle(record, {"state": "answered", "updated": NOON + 20}, NOON + 30)
+        answered = proactive.settle(record, {"state": "answered", "updated": NOON + 20,
+                                             "answer": {"choices": [0], "at": NOON + 20}}, NOON + 30)
         self.assertNotIn("declined_at", answered)
+        said_no = proactive.settle(record, {"state": "answered", "updated": NOON + 20,
+                                            "answer": {"choices": [1], "at": NOON + 15}}, NOON + 30)
+        self.assertEqual(said_no["declined_at"], NOON + 15)
 
     def test_daily_cap_resets_the_next_day(self):
         record = {}
@@ -140,11 +144,21 @@ class DeskCase(unittest.TestCase):
         desk = proactive.Desk()
         desk.observe(self.probe(), NOON)
         self.assertIsNone(desk.observe({"cursor": "1, 1", "window": "w", "sound": None}, NOON + 60)["quiet_s"])
+        self.assertEqual(desk.observe(self.probe(), NOON + 120)["quiet_s"], 60)
+
+    def test_time_nobody_watched_never_counts_as_quiet(self):
+        desk = proactive.Desk()
+        desk.observe(self.probe(), NOON, gap_s=180)
+        desk.observe(self.probe(cursor="2, 2"), NOON + 60, gap_s=180)
+        back = desk.observe(self.probe(cursor="3, 3"), NOON + 3600, gap_s=180)
+        self.assertEqual((back["quiet_s"], back["idle_s"]), (0, None))
+        self.assertEqual(desk.observe(self.probe(cursor="4, 4"), NOON + 3660, gap_s=180)["quiet_s"], 60)
 
 
 class ReplyCase(unittest.TestCase):
     def test_short_yes_and_no(self):
-        for text in ("Yes", "yeah sure", "Diablo, yes please", "go ahead", "play some music", "why not", "ok"):
+        for text in ("Yes", "yeah sure", "Diablo, yes please", "go ahead", "play some music", "why not", "ok",
+                     "sure, why not", "yeah why not", "ok why not then"):
             with self.subTest(text=text):
                 self.assertEqual(proactive.reply_choice(text), 0)
         for text in ("No", "not now", "no thanks", "nah", "maybe later", "No, I'm fine"):
@@ -152,7 +166,7 @@ class ReplyCase(unittest.TestCase):
                 self.assertEqual(proactive.reply_choice(text), 1)
 
     def test_anything_else_goes_to_the_brain(self):
-        for text in ("what's the weather", "no, what time is it in Tokyo", "yes and turn the lights off please now",
+        for text in ("what's the weather", "no, what time is it in Tokyo", "why not the lights", "yes and turn the lights off please now",
                      "play the new Daft Punk album", ""):
             with self.subTest(text=text):
                 self.assertIsNone(proactive.reply_choice(text))
@@ -292,7 +306,21 @@ class ServerCase(LoopBase):
             response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "what's the weather", "source": "voice"})
         self.assertEqual(response.status_code, 200)
         ask.assert_called_once()
-        self.assertEqual(questions.get(offer["id"])["state"], "pending")
+        self.assertEqual(questions.get(offer["id"])["state"], "cancelled")
+
+    def test_a_yes_while_diablo_asked_himself_is_his(self):
+        self.run_ticks(self.quiet(21))
+        offer = proactive.pending_offer()
+        questions.ask(brains.MAIN, {"question": "Send it?", "options": [{"label": "Send"}, {"label": "Hold"}]})
+        turn = brains.Turn(text="Sent.", backend="claude")
+        ask = mock.AsyncMock(return_value=turn)
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
+                mock.patch.object(proactive, "desk_call", side_effect=self.desk) as desk:
+            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes please", "source": "voice"})
+        self.assertEqual(response.status_code, 200)
+        ask.assert_called_once()
+        desk.assert_not_called()
+        self.assertEqual(questions.get(offer["id"])["state"], "cancelled")
 
     def test_a_tap_runs_the_action(self):
         self.run_ticks(self.quiet(21))
@@ -312,21 +340,49 @@ class ServerCase(LoopBase):
 
 
 class QuietProbeCase(unittest.TestCase):
-    def row(self, app, corked=False, binary=""):
-        return {"corked": corked, "properties": {"application.name": app, "application.process.binary": binary}}
+    def node(self, app, kind="output", state="running"):
+        return {"kind": kind, "state": state, "app": app.lower(), "name": app.split(" ")[0]}
 
-    def test_sound_skips_paused_and_his_own(self):
-        rows = [self.row("Spotify", corked=True), self.row("Zen", binary="zen-bin"), self.row("Diablo"),
-                self.row("pw-play")]
-        self.assertEqual(quiet.sound(rows), ["Zen"])
+    def test_sound_is_running_output_that_is_not_his_own(self):
+        nodes = [self.node("Spotify", state="paused"), self.node("Zen zen-bin", state="idle"),
+                 self.node("Vesktop", state="idle"), self.node("Diablo"), self.node("pw-play"),
+                 self.node("Spotify"), self.node("spotify")]
+        self.assertEqual(quiet.sound(nodes), ["Spotify"])
         self.assertIsNone(quiet.sound(None))
 
     def test_a_call_is_an_app_holding_the_microphone(self):
-        ears = self.row("PipeWire ALSA [python3.12]")
-        meter = self.row("parec", binary="pacat")
+        ears = self.node("PipeWire ALSA [python3.12]", kind="input")
+        meter = self.node("parec pacat", kind="input")
         self.assertIsNone(quiet.call([ears, meter]))
-        self.assertEqual(quiet.call([ears, self.row("WEBRTC VoiceEngine", binary="Discord")]), "WEBRTC VoiceEngine")
-        self.assertIsNone(quiet.call([self.row("Discord", corked=True)]))
+        self.assertEqual(quiet.call([ears, self.node("WEBRTC discord", kind="input")]), "WEBRTC")
+        self.assertEqual(quiet.call([self.node("OBS obs", kind="input")]), "OBS")
+        self.assertIsNone(quiet.call([self.node("Discord", kind="input", state="suspended")]))
+
+    def test_maximized_is_not_fullscreen(self):
+        self.assertFalse(quiet.fullscreen({"fullscreen": 0}))
+        self.assertFalse(quiet.fullscreen({"fullscreen": 1}))
+        self.assertTrue(quiet.fullscreen({"fullscreen": 2}))
+        self.assertTrue(quiet.fullscreen({"fullscreen": True, "fullscreenMode": 0}))
+        self.assertFalse(quiet.fullscreen({"fullscreen": True, "fullscreenMode": 1}))
+
+    def test_a_cold_spotify_with_nothing_to_play_says_so(self):
+        answers = {"players": [{}, {"spotify": "Stopped"}], "status": "Stopped"}
+        clock = iter(range(0, 100))
+
+        def run(argv, timeout=5):
+            if argv[:2] == ["playerctl", "-a"]:
+                found = answers["players"].pop(0) if answers["players"] else {"spotify": "Stopped"}
+                return "".join(f"{k}|{v}\n" for k, v in found.items())
+            if argv[-1] == "status":
+                return answers["status"]
+            return ""
+
+        with mock.patch.object(quiet, "run", side_effect=run):
+            out = quiet.play(sleep=lambda s: None, clock=lambda: next(clock))
+        self.assertEqual(out, {"ok": False, "why": "Spotify has nothing to play"})
+        answers.update(players=[{"spotify": "Paused"}], status="Playing")
+        with mock.patch.object(quiet, "run", side_effect=run):
+            self.assertEqual(quiet.play(sleep=lambda s: None, clock=lambda: next(clock)), {"ok": True, "how": "resumed"})
 
     def test_ears_state_goes_stale(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -344,6 +400,13 @@ class QuietProbeCase(unittest.TestCase):
 class EarsSayCase(unittest.TestCase):
     def controller(self, on_offer):
         return ears_api.Controller(None, None, lambda: True, None, lambda: 0.0, lambda: 0.0, on_offer=on_offer)
+
+    def test_a_finished_setup_does_not_block_offers(self):
+        controller = self.controller(lambda text: (True, ""))
+        controller.session = mock.Mock(active=False)
+        self.assertEqual(controller.say({"text": "Music?"})[0], 200)
+        controller.session = mock.Mock(active=True)
+        self.assertEqual(controller.say({"text": "Music?"}), (409, {"ok": False, "why": "a voice setup is running"}))
 
     def test_say_hands_the_line_on(self):
         got = []

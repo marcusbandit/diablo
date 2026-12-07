@@ -11,10 +11,10 @@
     POST /v1/ears/play               {"kind": "wake", "id"} or {"kind": "talk", "clip", "end_s"}
                                      plays back what woke him, through the speakers
     POST /v1/ears/duck               {"on", "level"} the setting for turning other sound down
-    POST /v1/ears/say                {"text"} an offer the hub makes on its own, said once he is quiet,
-                                     with the question window after it; 409 with why when he is busy
                                      while he talks; {"keep_up": bool} keeps it up for this
                                      conversation (voice/duck.py)
+    POST /v1/ears/say                {"text"} an offer the hub makes on its own, said once he is quiet,
+                                     with the question window after it; 409 with why when he is busy
 
 POSTs need the header X-Diablo-Ears: 1. A web page cannot send a custom header to another
 origin without a preflight, which this server never answers. Requests whose Host is not
@@ -308,7 +308,9 @@ class Controller:
             return 400, {"error": "say what"}
         if self.on_offer is None:
             return 503, {"error": "the ears take no offers"}
-        if self.session is not None:
+        with self.lock:
+            setup = self.waiting is not None or (self.session is not None and self.session.active)
+        if setup:
             return 409, {"ok": False, "why": "a voice setup is running"}
         ok, why = self.on_offer(text)
         return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})

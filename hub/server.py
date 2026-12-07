@@ -669,6 +669,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         offered = await proactive_turn(text, body, source)
         if offered is not None:
             return offered
+        proactive.withdraw()
     if picking is None and question is None and edited is None and not attached:
         quick = await new_thread_turn(conv, text, body, caller, source, section)
         if quick is not None:
@@ -810,9 +811,10 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
 
 async def proactive_turn(text, body, source):
     """A short yes or no to an offer Diablo made on his own (hub/proactive.py): answered here with no
-    brain turn, the way a tap on its card is. None when no offer is open or the line is not one."""
+    brain turn, the way a tap on its card is. None when no offer is open, a question Diablo asked
+    himself waits (the yes is his), or the line is not one; the caller then withdraws the offer."""
     found = proactive.pending_offer()
-    if found is None:
+    if found is None or questions.pending(brains.MAIN):
         return None
     choice = proactive.reply_choice(text)
     if choice is None:

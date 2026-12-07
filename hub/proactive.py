@@ -33,8 +33,9 @@ import logging
 import os
 import random
 import re
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import settings
@@ -51,7 +52,7 @@ QUIET_CHOICES = (10, 20, 30)
 EARS_FREE = ("asleep",)
 REPLY_WORDS = 6
 YES = set("""yes yeah yep yup yea sure please ok okay alright go ahead do it play music some put on that
-sounds good great lovely absolutely definitely ja gerne why not course of let's lets the a would love""".split())
+sounds good great lovely absolutely definitely ja gerne course of let's lets the a would love then""".split())
 NO = set("""no nope nah not now later don't dont stop skip nej ikke thanks thank you maybe another time pass
 i'm im fine good it's its quiet is""".split())
 YES_KEYS = {"yes", "yeah", "yep", "yup", "yea", "sure", "please", "ok", "okay", "alright", "absolutely",
@@ -158,20 +159,25 @@ class Desk:
     moved_at: float = 0.0
     sound_at: float = 0.0
     seen: bool = False
-    extra: dict = field(default_factory=dict)
+    looked_at: float = 0.0
 
-    def observe(self, probe, now):
+    def observe(self, probe, now, gap_s=None):
         """Folds one probe into the memory and returns the snapshot the triggers read: the probe plus
         idle_s (since the pointer or focused window last changed, None until a change is seen) and
-        quiet_s (since sound last played, counted from the first look)."""
+        quiet_s (since sound last played, counted from the first look). A look after more than gap_s
+        without one starts the memory over, and a look that could not read the sound counts as
+        sound, so time nobody watched never counts as quiet."""
         probe = probe if isinstance(probe, dict) else {}
+        if gap_s is not None and self.seen and now - self.looked_at > gap_s:
+            self.cursor, self.window, self.moved_at, self.seen = None, None, 0.0, False
+        self.looked_at = now
         cursor, window = probe.get("cursor"), probe.get("window")
         if self.seen and cursor is not None and window is not None and (cursor, window) != (self.cursor, self.window):
             self.moved_at = now
         if cursor is not None and window is not None:
             self.cursor, self.window = cursor, window
         sound = probe.get("sound")
-        if sound or not self.seen:
+        if sound or sound is None or not self.seen:
             self.sound_at = now
         self.seen = True
         snapshot = dict(probe)
@@ -248,8 +254,10 @@ def settle(record, question, now):
     state = (question or {}).get("state")
     if state == "pending":
         return record
-    if state != "answered":
-        record["declined_at"] = float((question or {}).get("updated") or now)
+    answer = (question or {}).get("answer") or {}
+    if state != "answered" or (answer.get("choices") or [0])[0] != 0:
+        record["declined_at"] = max(float(record.get("declined_at") or 0),
+                                    float(answer.get("at") or (question or {}).get("updated") or now))
     record.pop("question", None)
     return record
 
@@ -261,8 +269,9 @@ def reply_choice(text):
     if not words or len(words) > REPLY_WORDS:
         return None
     joined = " ".join(words)
-    if joined in ("why not", "why not then"):
-        return 0
+    if re.search(r"\bwhy not\b", joined):
+        rest = WORD_RE.findall(re.sub(r"\bwhy not\b", " ", joined))
+        return 0 if all(w in YES for w in rest) else None
     if NO_KEYS.intersection(words) and all(w in NO or w in YES for w in words):
         return 1
     if YES_KEYS.intersection(words) and all(w in YES for w in words):
@@ -287,6 +296,20 @@ def save(state, path=None):
         tmp.replace(path)
     except OSError:
         logger.exception("could not keep the proactive state")
+
+
+_state_lock = threading.Lock()
+
+
+def update(change, path=None):
+    """Reads the stored state, lets change(state) edit it and writes it back, under one lock, so a
+    look at the desk and an answer never write over each other."""
+    with _state_lock:
+        state = load(path)
+        state.setdefault("goals", {})
+        change(state)
+        save(state, path)
+        return state
 
 
 def desk_call(args, timeout=DESK_TIMEOUT_S):
@@ -345,24 +368,24 @@ class Loop:
 
         now = time.time() if now is None else now
         cfg = config()
-        state = load(self.path)
-        goals = state.setdefault("goals", {})
-        for key, record in list(goals.items()):
-            if record.get("question"):
-                goals[key] = settle(record, questions.get(record["question"]), now)
+
+        def settled(state):
+            for key, record in list(state["goals"].items()):
+                if record.get("question"):
+                    state["goals"][key] = settle(record, questions.get(record["question"]), now)
+
+        goals = update(settled, self.path)["goals"]
         live = [goal for goal in self.goals.values() if wanted(goal)]
         if not cfg["enabled"] or not live:
-            save(state, self.path)
             self.last = {"why": ["proactive offers are off"] if not cfg["enabled"] else ["no goal is saved"]}
             return None
-        snapshot = self.desk.observe(desk_call(["probe"]), now)
+        snapshot = self.desk.observe(desk_call(["probe"]), now, gap_s=3 * cfg["poll_s"])
         ears = selfrestart.ears_view()
         ears_state = ears["state"] if ears["age"] is not None and ears["age"] <= 60 else snapshot.get("ears")
         why = blockers(snapshot, cfg, now, screen=lockguard.screen(), ears=ears_state, busy=brains.any_busy(),
                        guests=character.guests(), waiting=waiting_on_him())
         self.last = {"at": now, "why": why, "desk": {k: snapshot.get(k) for k in ("idle_s", "quiet_s", "sound", "call")}}
         if why:
-            save(state, self.path)
             return None
         for goal in live:
             reason = goal.trigger(snapshot, cfg) or limits(goals.get(goal.key), cfg, now, snapshot["stretch"])
@@ -371,10 +394,11 @@ class Loop:
                 continue
             asked = self.offer(goal, now)
             if asked is not None:
-                goals[goal.key] = counted(goals.get(goal.key), now, snapshot["stretch"], asked["id"])
-                save(state, self.path)
+                def offered(state, key=goal.key, stretch=snapshot["stretch"], question=asked["id"]):
+                    state["goals"][key] = counted(state["goals"].get(key), now, stretch, question)
+
+                update(offered, self.path)
                 return goal.key
-        save(state, self.path)
         return None
 
     def offer(self, goal, now):
@@ -406,21 +430,21 @@ def answer(question, now=None, path=None):
     picked = (question.get("answer") or {}).get("choices") or []
     if goal is None or not picked:
         return "That did nothing."
-    state = load(path)
-    record = dict((state.setdefault("goals", {})).get(goal.key) or {})
-    record.pop("question", None)
-    if picked[0] == 0:
-        ok, why = goal.act()
-        record["accepted_at"] = now
+    yes = picked[0] == 0
+
+    def answered(state):
+        record = dict(state["goals"].get(goal.key) or {})
+        record.pop("question", None)
+        record["accepted_at" if yes else "declined_at"] = now
         state["goals"][goal.key] = record
-        save(state, path)
-        if not ok:
-            logger.warning("proactive %s action failed: %s", goal.key, why)
-        return goal.started if ok else goal.failed
-    record["declined_at"] = now
-    state["goals"][goal.key] = record
-    save(state, path)
-    return goal.declined
+
+    update(answered, path)
+    if not yes:
+        return goal.declined
+    ok, why = goal.act()
+    if not ok:
+        logger.warning("proactive %s action failed: %s", goal.key, why)
+    return goal.started if ok else goal.failed
 
 
 def pending_offer():
@@ -428,6 +452,15 @@ def pending_offer():
 
     found = questions.pending(CONV)
     return found[0] if found and is_mine(found[0]) else None
+
+
+def withdraw():
+    """He said something else while an offer was open: he moved on, so the offer goes, and the
+    cooldown counts it as a no."""
+    from . import questions
+
+    found = pending_offer()
+    return questions.cancel(question_id=found["id"]) if found else None
 
 
 def view():

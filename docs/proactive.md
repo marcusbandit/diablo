@@ -15,11 +15,14 @@ letting the fact go turns it off. With no goal saved the loop does not even look
 
 `proactive.run`, started with the hub (not on the standby), looks every `proactive.poll_s` seconds
 (60). It runs `python3 -m voice.quiet probe` in the desktop checkout over ssh (`hub/desktop.py`),
-which answers with the pointer, the focused window, the apps playing sound (pactl sink inputs that
-are not paused and not his own voice, plus any playerctl player that says Playing), the app holding a
-microphone for a call, whether gvoice is dictating, and the ears' state. The hub remembers when the
-pointer or window last changed (he is at the desk) and when sound last played (the start of the quiet
-stretch).
+which answers with the pointer, the focused window (its address and class, never the title, which
+many apps change on their own), whether it is really fullscreen (maximized is not), the apps playing
+sound (PipeWire output streams that are running and not his own voice, plus any playerctl player that
+says Playing), the app holding a microphone for a call or a recording, whether gvoice is dictating,
+and the ears' state. The hub remembers when the pointer or window last changed (he is at the desk) and
+when sound last played (the start of the quiet stretch). A look that could not read the sound counts
+as sound, and a gap of more than three polls without a look starts the memory over, so time nobody
+watched never counts as quiet.
 
 An offer needs a clear moment. Each of these holds it back, and `GET /v1/proactive` shows the reasons
 from the last look:
@@ -46,7 +49,9 @@ question block and `pushed: false`, so the apps show the card without pinging th
 
 A tap on the card runs the action through `hub/deliver.py`. A short spoken or typed yes or no in the
 main conversation ("yes please", "not now") answers it in the chat path with no brain turn
-(`proactive.reply_choice`); anything longer goes to the brain as usual. A yes runs
+(`proactive.reply_choice`), unless a question Diablo asked himself is waiting, since then the yes is
+his. Any other line in the main conversation withdraws the offer: he has moved on, and the cooldown
+counts it as a no. A yes runs
 `python3 -m voice.quiet play`, which resumes Spotify where he left it and starts it first when it is
 not running.
 

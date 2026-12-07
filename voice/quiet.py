@@ -30,9 +30,10 @@ GVOICE_STALE_S = 600
 OWN = ("diablo", "pw-play", "pw-cat", "paplay", "speech-dispatcher")
 CALL_APPS = ("discord", "vesktop", "legcord", "armcord", "webcord", "equibop", "dissent", "zoom", "teams", "slack",
              "signal", "telegram", "skype", "whatsapp", "element", "jitsi", "mumble", "zen", "firefox", "chrom",
-             "brave", "vivaldi", "edge", "opera")
+             "brave", "vivaldi", "edge", "opera", "obs")
 SPOTIFY = "spotify"
 START_WAIT_S = 20
+PLAYING_WAIT_S = 5
 
 
 def run(argv, timeout=5):
@@ -43,52 +44,58 @@ def run(argv, timeout=5):
     return done.stdout if done.returncode == 0 else None
 
 
-def pactl(kind):
-    out = run(["pactl", "-f", "json", "list", kind])
+def streams():
+    """The PipeWire stream nodes as {"kind", "state", "app", "name"}, or None when pw-dump did not
+    answer. kind is output or input; state is running only while sound actually flows, so a paused
+    player or an open but silent browser tab is idle."""
+    out = run(["pw-dump"], timeout=8)
     if out is None:
         return None
     try:
-        rows = json.loads(out or "[]")
+        objects = json.loads(out or "[]")
     except ValueError:
         return None
-    return rows if isinstance(rows, list) else None
-
-
-def app_of(row):
-    props = row.get("properties") or {}
-    return " ".join(str(props.get(key) or "") for key in (
-        "application.name", "application.process.binary", "node.name", "application.id")).strip().lower()
+    found = []
+    for obj in objects if isinstance(objects, list) else []:
+        info = (obj.get("info") or {}) if isinstance(obj, dict) else {}
+        props = info.get("props") or {}
+        media = str(props.get("media.class") or "")
+        if not media.startswith("Stream/") or "Internal" in media or "Audio" not in media:
+            continue
+        app = " ".join(str(props.get(key) or "") for key in (
+            "application.name", "application.process.binary", "node.name", "application.id")).strip().lower()
+        found.append({"kind": "output" if media.startswith("Stream/Output") else "input",
+                      "state": str(info.get("state") or ""), "app": app,
+                      "name": str(props.get("application.name") or "") or (app.split(" ")[0] if app else "")})
+    return found
 
 
 def own(name):
     return any(name.startswith(word) or f" {word}" in name for word in OWN)
 
 
-def sound(rows):
-    """The apps playing into a speaker right now: every stream that is not paused (corked) and is not
-    Diablo's own voice or chimes. None when pactl did not answer."""
-    if rows is None:
+def sound(nodes):
+    """The apps playing into a speaker right now: every output stream that is running and is not
+    Diablo's own voice or chimes. None when the streams could not be read."""
+    if nodes is None:
         return None
     out = []
-    for row in rows:
-        name = app_of(row)
-        if row.get("corked") or not name or own(name):
+    for node in nodes:
+        if node["kind"] != "output" or node["state"] != "running" or not node["app"] or own(node["app"]):
             continue
-        label = str((row.get("properties") or {}).get("application.name") or name.split()[0])
-        if label not in out:
-            out.append(label)
+        if node["name"] and node["name"].lower() not in {name.lower() for name in out}:
+            out.append(node["name"])
     return out
 
 
-def call(rows):
-    """The app holding a live microphone stream for a call or a meeting, or None. The ears' own capture
-    and banditshell's meters are not calls."""
-    for row in rows or []:
-        name = app_of(row)
-        if row.get("corked") or not name or own(name):
+def call(nodes):
+    """The app holding a live microphone for a call, a meeting or a recording, or None. The ears' own
+    capture and banditshell's meters are not calls."""
+    for node in nodes or []:
+        if node["kind"] != "input" or node["state"] != "running" or not node["app"] or own(node["app"]):
             continue
-        if any(app in name for app in CALL_APPS):
-            return str((row.get("properties") or {}).get("application.name") or name.split()[0])
+        if any(app in node["app"] for app in CALL_APPS):
+            return node["name"] or "a call"
     return None
 
 
@@ -111,7 +118,8 @@ def hypr(*args):
 
 
 def window():
-    """(focused window key, fullscreen) from Hyprland, (None, None) when it did not answer."""
+    """(focused window key, fullscreen) from Hyprland, (None, None) when it did not answer. The key is
+    the window's address and class, never its title, which many apps change on their own."""
     out = hypr("-j", "activewindow")
     try:
         found = json.loads(out) if out else None
@@ -119,8 +127,20 @@ def window():
         found = None
     if not isinstance(found, dict):
         return None, None
-    key = f"{found.get('address') or ''} {found.get('title') or ''}".strip()
-    return key, bool(found.get("fullscreen"))
+    key = f"{found.get('address') or ''} {found.get('class') or ''}".strip()
+    return key, fullscreen(found)
+
+
+def fullscreen(found):
+    """Real fullscreen, never maximized: Hyprland's fullscreen is a mode number where 1 is maximized
+    and 2 or more is fullscreen; older versions give a bool with fullscreenMode 1 for maximized."""
+    value = found.get("fullscreen")
+    if isinstance(value, bool):
+        return value and found.get("fullscreenMode", 0) == 0
+    try:
+        return int(value or 0) >= 2
+    except (TypeError, ValueError):
+        return False
 
 
 def proc_age(proc):
@@ -162,14 +182,15 @@ def ears(now=None, path=EARS_STATE):
 
 
 def probe():
-    key, fullscreen = window()
-    playing = sound(pactl("sink-inputs"))
+    key, full = window()
+    nodes = streams()
+    playing = sound(nodes)
     status = players()
     if playing is not None and status:
         known = {name.lower() for name in playing}
         playing += [name for name, state in status.items() if state == "Playing" and name.lower() not in known]
-    return {"cursor": hypr("cursorpos"), "window": key, "fullscreen": fullscreen, "sound": playing,
-            "call": call(pactl("source-outputs")), "dictating": dictating(), "ears": ears()}
+    return {"cursor": hypr("cursorpos"), "window": key, "fullscreen": full, "sound": playing,
+            "call": call(nodes), "dictating": dictating(), "ears": ears()}
 
 
 def say(text, opener=urllib.request.urlopen):
@@ -210,6 +231,11 @@ def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
         sleep(1.0)
     if run(["playerctl", "-p", SPOTIFY, "play"]) is None:
         return {"ok": False, "why": "Spotify would not play"}
+    until = clock() + PLAYING_WAIT_S
+    while (run(["playerctl", "-p", SPOTIFY, "status"]) or "").strip() != "Playing":
+        if clock() >= until:
+            return {"ok": False, "why": "Spotify has nothing to play"}
+        sleep(0.5)
     return {"ok": True, "how": how}
 
 
