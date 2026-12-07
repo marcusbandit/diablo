@@ -38,22 +38,25 @@ class TestWaitsForSpeech(unittest.TestCase):
         self.write_ears("listening", now - self.m.EARS_STALE - 1)
         self.assertFalse(self.m.ears_talking(now), "a stuck ears file never holds cards forever")
 
+    def test_real_proc_age(self):
+        self.assertLess(self.m.proc_age(Path("/proc/self")), 60)
+
     def test_missing_ears_file(self):
         self.assertFalse(self.m.ears_talking())
 
     def test_holds_until_quiet_after_dictation(self):
         now = 1000.0
         with mock.patch.object(self.m, "gvoice_recording", return_value=True):
-            self.assertEqual(self.m.speaking(now), "dictation")
+            self.assertEqual(self.m.speaking(now), "your dictation")
         with mock.patch.object(self.m, "gvoice_recording", return_value=False):
-            self.assertEqual(self.m.speaking(now + self.m.SPEECH_QUIET - 1), "dictation")
+            self.assertEqual(self.m.speaking(now + self.m.SPEECH_QUIET - 1), "your dictation")
             self.assertIsNone(self.m.speaking(now + self.m.SPEECH_QUIET + 1))
 
     def test_talking_to_diablo(self):
         now = time.time()
         self.write_ears("speaking", now)
         with mock.patch.object(self.m, "gvoice_recording", return_value=False):
-            self.assertEqual(self.m.speaking(now), "talking to Diablo")
+            self.assertEqual(self.m.speaking(now), "your talk with Diablo")
 
 
 if __name__ == "__main__":

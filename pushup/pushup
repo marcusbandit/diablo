@@ -83,6 +83,7 @@ DEFAULTS = {
 EARS_STATE = Path.home() / ".local/state/diablo/ears.json"
 EARS_TALKING = ("waking", "listening", "thinking", "speaking")
 EARS_STALE = 15 * 60  # an ears file stuck mid-turn this long is a crashed ears, not a conversation
+GVOICE_STALE = 10 * 60  # a recorder alive this long is a stuck one, not a dictation
 SPEECH_QUIET = 30  # after the last word, a card still waits this long: he is done, not pausing
 DISCORD_NAMES = ("discord", "vesktop", "legcord", "armcord", "webcord", "equibop", "dissent")
 MUSIC_PLAYERS = (
@@ -642,6 +643,13 @@ def discord_call():
     return None
 
 
+def proc_age(proc):
+    """Seconds since a /proc/<pid> process started."""
+    ticks = int((proc / "stat").read_text().rsplit(")", 1)[1].split()[19])
+    uptime = float(Path("/proc/uptime").read_text().split()[0])
+    return uptime - ticks / os.sysconf("SC_CLK_TCK")
+
+
 def gvoice_recording():
     """gvoice records with a pw-record child of voice-daemon, alive only while the key is held."""
     for proc in Path("/proc").iterdir():
@@ -653,10 +661,10 @@ def gvoice_recording():
             ppid = next(line.split()[1] for line in (proc / "status").read_text().splitlines()
                         if line.startswith("PPid:"))
             parent = (Path("/proc") / ppid / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-        except (OSError, StopIteration, IndexError):
+            if "voice-daemon" in parent and proc_age(proc) < GVOICE_STALE:
+                return True
+        except (OSError, StopIteration, IndexError, ValueError):
             continue
-        if "voice-daemon" in parent:
-            return True
     return False
 
 
@@ -669,7 +677,7 @@ def ears_talking(now=None):
     now = time.time() if now is None else now
     if now - float(ears.get("at") or 0) > EARS_STALE:
         return False
-    return ears.get("state") in EARS_TALKING or bool(ears.get("loop")) or bool(ears.get("dictation"))
+    return ears.get("state") in EARS_TALKING or bool(ears.get("dictation"))
 
 
 LAST_SPEECH = [0.0, ""]
@@ -678,7 +686,7 @@ LAST_SPEECH = [0.0, ""]
 def speaking(now=None):
     """What he is saying into the computer right now, or within the last SPEECH_QUIET seconds."""
     now = time.time() if now is None else now
-    what = ("dictation" if gvoice_recording() else None) or ("talking to Diablo" if ears_talking(now) else None)
+    what = ("your dictation" if gvoice_recording() else None) or ("your talk with Diablo" if ears_talking(now) else None)
     if what:
         LAST_SPEECH[:] = [now, what]
         return what
@@ -1811,8 +1819,10 @@ def cmd_daemon(_):
         written = read_float(NEXT_DUE)
         if written and abs(written - due) > 1:
             due = written  # moved from outside, by `pushup challenge start`
+        talking = None if locked else speaking(now)  # every tick, so the quiet window starts at the last word
         timer = None if locked or read_float(PAUSED_UNTIL) > now else pending_rest_timer(now)
-        if timer and (discord_call() or speaking(now)):
+        # A rest timer comes from a set just said to Diablo, so his reply is no reason to hold it; dictation is.
+        if timer and (discord_call() or gvoice_recording()):
             timer = None  # held like every other card; the rest runs out on its own if the call outlasts it
         if timer:
             print(f"pushup: rest from a set said to Diablo, set {timer['set_no']} of {timer.get('sets')} "
@@ -1849,7 +1859,7 @@ def cmd_daemon(_):
             continue
         TRIGGER.unlink(missing_ok=True)
         if not forced:
-            blocker = speaking(now) or (discord_call() and "a Discord call")
+            blocker = talking or (discord_call() and "a Discord call")
             if blocker:
                 if not WAITING.exists():
                     print(f"pushup: due, holding off for {blocker}", flush=True)
