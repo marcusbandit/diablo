@@ -64,6 +64,7 @@ class MealIn(BaseModel):
     text: str
     minutes_ago: Optional[int] = None
     source: Optional[str] = None
+    client_id: Optional[str] = None
 
 
 class ChatIn(BaseModel):
@@ -1205,7 +1206,8 @@ def meals_state(_: None = Depends(require_token)):
 @app.post("/v1/meals")
 def meals_log(body: MealIn, _: None = Depends(require_token)):
     try:
-        meal = modules.meals.log(body.text, source=(body.source or "desktop")[:20], ago_min=body.minutes_ago)
+        meal = modules.meals.log(body.text, source=(body.source or "desktop")[:20], ago_min=body.minutes_ago,
+                                      client_id=body.client_id)
     except modules.meals.MealError as error:
         raise HTTPException(status_code=400, detail=str(error))
     publish({"kind": "panel", "modules": [modules.meals.ID, "today"]})

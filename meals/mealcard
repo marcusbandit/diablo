@@ -25,6 +25,7 @@ DIABLO_CONFIG = XDG_CONFIG / "diablo" / "config.toml"
 STATE_DIR = XDG_STATE / "mealcard"
 LAST_CARD = STATE_DIR / "last_card"
 DRAFT = STATE_DIR / "draft"
+DRAFT_ID = STATE_DIR / "draft_id"
 DAEMON_STATE = STATE_DIR / "daemon.json"
 
 DEFAULTS = {
@@ -220,11 +221,15 @@ def run_card(args, stop=None):
             if stop():
                 proc.terminate()
                 try:
-                    proc.communicate(timeout=5)
+                    out, _ = proc.communicate(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-                    proc.communicate()
-                return {"result": "stopped"}
+                    out, _ = proc.communicate()
+                try:
+                    said = json.loads(out.strip().splitlines()[-1])
+                except (IndexError, ValueError, AttributeError):
+                    said = {}
+                return {"result": "stopped", **{k: said[k] for k in ("draft", "client_id") if said.get(k)}}
     if err.strip():
         print(err.strip(), file=sys.stderr, flush=True)
     lines = out.strip().splitlines()
@@ -240,6 +245,9 @@ def card_args(state):
     draft = DRAFT.read_text().strip() if DRAFT.exists() else ""
     if draft:
         args.append(f"--draft={draft}")
+        client_id = DRAFT_ID.read_text().strip() if DRAFT_ID.exists() else ""
+        if client_id:
+            args.append(f"--client-id={client_id}")
     return args
 
 
@@ -247,17 +255,20 @@ def settle(result, now=None):
     """What a closed card leaves behind: when it was, and the text a hub outage kept."""
     now = time.time() if now is None else now
     outcome = result.get("result")
+    if result.get("draft"):
+        write_text(DRAFT, result["draft"])
+        write_text(DRAFT_ID, result.get("client_id") or "")
     if outcome == "stopped":
         return outcome
     write_text(LAST_CARD, str(now))
     if outcome == "logged":
         DRAFT.unlink(missing_ok=True)
+        DRAFT_ID.unlink(missing_ok=True)
         meal = result.get("meal") or {}
         kcal = meal.get("kcal")
         return f"logged {meal.get('what') or 'a meal'}" + (f", {kcal} kcal" if kcal is not None else "")
     if result.get("draft"):
-        write_text(DRAFT, result["draft"])
-        return "not yet, the hub was down, text kept"
+        return "not yet, text kept"
     return {"later": "not yet"}.get(outcome, outcome or "closed")
 
 
@@ -276,8 +287,10 @@ def cmd_show(_):
         print(f"mealcard: the hub did not answer ({error}), showing the card without the last meal", file=sys.stderr)
         state = {"last": None}
     result, paused = show_once(state, stop=pushup().session_locked)
-    pushup().resume(paused)
-    print(settle(result))
+    said = settle(result)
+    if said != "stopped":
+        pushup().resume(paused)
+    print(said)
 
 
 def write_daemon_state(**fields):
@@ -292,7 +305,7 @@ def cmd_daemon(_):
     p = pushup()
     hub = hub_config()
     print("mealcard: watching meals", flush=True)
-    state, fetched = None, 0.0
+    state, fetched, retry_at, complained = None, 0.0, 0.0, 0.0
     active_since, last_tick = None, time.time()
     held, waiting = [], None
     while True:
@@ -310,16 +323,18 @@ def cmd_daemon(_):
             if held:
                 p.resume(held)
                 held = []
-        if now - fetched >= cfg["poll_min"] * 60 or state is None:
+        if now >= retry_at:
             try:
                 state, fetched = hub_state(hub), now
+                retry_at, complained = now + cfg["poll_min"] * 60, 0.0
             except (OSError, ValueError, urllib.error.URLError) as error:
-                if state is None or now - fetched > 3600:
+                if now - complained > 3600:
                     print(f"mealcard: the hub did not answer: {error}", flush=True)
-                fetched = now - cfg["poll_min"] * 60 + 60
+                    complained = now
+                retry_at = now + 60
         due = next_due(cfg, last_meal_ts(state), read_float(LAST_CARD), active_since) if state is not None else None
         write_daemon_state(at=now, active_since=active_since, due=due, waiting=waiting, locked=locked)
-        if due is None or now < due or locked:
+        if due is None or now < due or locked or not in_window(now, cfg["window"]):
             time.sleep(TICK)
             continue
         why = blocker()
@@ -335,7 +350,7 @@ def cmd_daemon(_):
         except (OSError, ValueError, urllib.error.URLError):
             pass
         fresh = next_due(cfg, last_meal_ts(state), read_float(LAST_CARD), active_since)
-        if fresh is None or time.time() < fresh:
+        if fresh is None or time.time() < fresh or not in_window(time.time(), cfg["window"]):
             continue
         result, paused = show_once(state, stop=p.session_locked)
         said = settle(result)
@@ -345,7 +360,7 @@ def cmd_daemon(_):
         else:
             p.resume(paused)
             print(f"mealcard: {said}", flush=True)
-            fetched = 0.0
+            retry_at = 0.0
         last_tick = time.time()
 
 
@@ -413,6 +428,7 @@ def main():
     p = sub.add_parser("card", help=argparse.SUPPRESS)
     p.add_argument("--last", default="")
     p.add_argument("--draft", default="")
+    p.add_argument("--client-id", default="")
     p.add_argument("--arm-delay", type=float, default=1.0)
     p.add_argument("--close-after", type=float, default=0)
     p.add_argument("--preview", choices=("working", "down", "logged"), default="")

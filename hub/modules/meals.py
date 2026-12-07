@@ -8,12 +8,14 @@ The day rolls at 04:00 local time, so a late snack counts for the evening it bel
 """
 
 import datetime as dt
+import logging
 import re
-import subprocess
 import time
 
 from .. import db
 from .common import ActFailed
+
+log_ = logging.getLogger(__name__)
 
 ID = "meals"
 TITLE = "Meals"
@@ -134,7 +136,8 @@ def estimate(text):
 
     try:
         out = mailbox.think(ESTIMATE_SYSTEM, text, ESTIMATE_SCHEMA, MODEL, EFFORT, timeout=ESTIMATE_TIMEOUT)
-    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+    except Exception:
+        log_.exception("the meal estimate failed")
         return None
     if not isinstance(out, dict):
         return None
@@ -153,19 +156,40 @@ def estimate(text):
     }
 
 
-def log(text, source="diablo", now=None, ago_min=None):
+def already(client_id, now):
+    """The meal a client already logged under this id, so a retry after a lost answer adds nothing."""
+    if not client_id:
+        return None
+    for row in db.meals(since=now - 2 * 86400 - MAX_AGO_MIN * 60):
+        if (row.get("detail") or {}).get("client_id") == client_id:
+            return shape(row)
+    return None
+
+
+def log(text, source="diablo", now=None, ago_min=None, client_id=None):
     now = time.time() if now is None else now
     text = clean(text)
     if not text:
         raise MealError("nothing to log: say what he ate")
+    client_id = str(client_id or "").strip()[:64] or None
+    seen = already(client_id, now)
+    if seen:
+        return seen
+    if ago_min is not None:
+        try:
+            ago_min = min(max(int(round(float(ago_min))), 0), MAX_AGO_MIN)
+        except (TypeError, ValueError, OverflowError):
+            raise MealError("minutes_ago must be a number of minutes")
     guess = estimate(text)
-    ago = _int(ago_min, 0, MAX_AGO_MIN) if ago_min is not None else None
+    ago = ago_min
     if ago is None:
         ago = guess["minutes_ago"] if guess else 0
     what = (guess and guess["what"]) or short(text)
     detail = {"what": what, "items": guess["items"] if guess else [], "estimated": guess is not None}
     if guess:
         detail["model"] = MODEL
+    if client_id:
+        detail["client_id"] = client_id
     kcal = guess["kcal"] if guess else None
     meal_id = db.add_meal(now - ago * 60, text, kcal, detail, source, created=now)
     return shape(db.meal(meal_id))

@@ -56,6 +56,28 @@ class MealCase(unittest.TestCase):
             self.assertEqual(db.meal(meal["id"])["text"], "a big bowl of ramen")
         self.assertEqual(len(db.meals()), 3)
 
+    def test_any_estimate_error_keeps_the_meal(self):
+        self.thought.side_effect = AttributeError("'list' object has no attribute 'get'")
+        meal = meals.log("toast", now=at(9))
+        self.assertIsNone(meal["kcal"])
+        self.assertEqual(len(db.meals()), 1)
+
+    def test_a_retry_with_the_same_client_id_logs_once(self):
+        first = meals.log("two eggs", now=at(9), client_id="abc")
+        again = meals.log("two eggs", now=at(9, 5), client_id="abc")
+        self.assertEqual(first["id"], again["id"])
+        self.assertEqual(len(db.meals()), 1)
+        self.assertEqual(self.thought.call_count, 1)
+        meals.log("two eggs", now=at(9, 6), client_id="other")
+        self.assertEqual(len(db.meals()), 2)
+
+    def test_an_out_of_range_ago_is_clamped(self):
+        now = at(15)
+        self.assertEqual(meals.log("pasta", now=now, ago_min=-10)["ts"], now)
+        self.assertEqual(meals.log("pasta", now=now, ago_min=99999)["ts"], now - meals.MAX_AGO_MIN * 60)
+        with self.assertRaises(meals.MealError):
+            meals.log("pasta", now=now, ago_min="soon")
+
     def test_a_nonsense_estimate_counts_as_failed(self):
         self.thought.return_value = {"kcal": "lots", "what": "x", "minutes_ago": 0, "items": []}
         self.assertIsNone(meals.log("soup", now=at(12))["kcal"])

@@ -8,11 +8,13 @@ palette, Monocraft text and buttons, so the two look like one family.
 
 import json
 import os
+import signal
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -94,8 +96,8 @@ window.shot {{ background-color: {SLATE['bg5']}; }}
 """
 
 
-def post_meal(cfg, text, opener=urllib.request.urlopen):
-    body = json.dumps({"text": text, "source": "desktop"}).encode()
+def post_meal(cfg, text, client_id=None, opener=urllib.request.urlopen):
+    body = json.dumps({"text": text, "source": "desktop", "client_id": client_id}).encode()
     request = urllib.request.Request(f"{cfg['hub_url'].rstrip('/')}/v1/meals", data=body, method="POST",
                                      headers={"Content-Type": "application/json", "X-Diablo-Token": cfg["hub_token"]})
     with opener(request, timeout=POST_TIMEOUT) as reply:
@@ -108,6 +110,7 @@ class MealCard:
         self.hub = hub or {}
         self.s = strings()
         self.last = json.loads(args.last) if args.last else None
+        self.client_id = getattr(args, "client_id", None) or uuid.uuid4().hex
         self.result = None
         self.ready = False
         self.state = "ask"
@@ -159,6 +162,7 @@ class MealCard:
                 win.maximize()
 
     def build_card(self, app):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.stopped)
         display = Gdk.Display.get_default()
         for css, bump in ((pu.css(ACCENT, 0), 0), (CSS, 1)):
             provider = Gtk.CssProvider()
@@ -285,6 +289,8 @@ class MealCard:
                 self.finish(self.result_logged)
             return True
         if self.state == "working":
+            if name == "Escape":
+                self.finish(self.keep({"result": "later"}))
             return True
         if name == "Escape":
             self.later()
@@ -298,10 +304,19 @@ class MealCard:
         if not self.ready or self.state != "ask":
             return
         out = {"result": "later"}
+        self.finish(self.keep(out) if self.trouble else out)
+
+    def keep(self, out):
+        """Adds the typed text and its id, so the next card can send it again without a double log."""
         text = self.entry.get_text().strip()
-        if self.trouble and text:
-            out["draft"] = text
-        self.finish(out)
+        if text:
+            out.update(draft=text, client_id=self.client_id)
+        return out
+
+    def stopped(self):
+        """The daemon closed the card (the screen locked): hand back what was typed."""
+        self.finish(self.keep({"result": "stopped"}))
+        return False
 
     def submit(self):
         if not self.ready or self.state != "ask":
@@ -315,10 +330,14 @@ class MealCard:
 
     def send(self, text):
         try:
-            reply = post_meal(self.hub, text)
+            reply = post_meal(self.hub, text, self.client_id)
             meal = reply.get("meal") or {}
-        except (OSError, ValueError, KeyError, urllib.error.URLError) as error:
-            print(f"mealcard: hub unreachable: {error}", file=sys.stderr, flush=True)
+        except urllib.error.HTTPError as error:
+            print(f"mealcard: the hub refused the meal: HTTP {error.code}", file=sys.stderr, flush=True)
+            GLib.idle_add(self.down)
+            return
+        except Exception as error:
+            print(f"mealcard: hub unreachable: {error!r}", file=sys.stderr, flush=True)
             GLib.idle_add(self.down)
             return
         GLib.idle_add(self.logged, {"what": meal.get("what") or text, "kcal": meal.get("kcal"),

@@ -77,6 +77,13 @@ class TestDue(unittest.TestCase):
         self.assertEqual(self.mc.settle({"result": "stopped"}, now=at(12)), "stopped")
         self.assertFalse(self.mc.LAST_CARD.exists())
 
+    def test_a_lock_close_keeps_what_was_typed(self):
+        self.mc.settle({"result": "stopped", "draft": "soup", "client_id": "c1"}, now=at(12))
+        self.assertFalse(self.mc.LAST_CARD.exists())
+        self.assertEqual(self.mc.card_args({"last": None})[1:], ["--draft=soup", "--client-id=c1"])
+        self.mc.settle({"result": "logged", "meal": {"what": "Soup", "kcal": 200}}, now=at(12, 5))
+        self.assertFalse(self.mc.DRAFT_ID.exists())
+
     def test_since_text(self):
         self.assertEqual(self.mc.since_text(5 * 3600 + 20 * 60), "5h 20m")
         self.assertEqual(self.mc.since_text(26 * 3600), "1d 2h")
