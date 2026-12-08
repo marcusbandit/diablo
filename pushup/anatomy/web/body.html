@@ -25,8 +25,16 @@ const post = (msg) => {
   h ? h.postMessage(JSON.stringify(msg)) : console.log("pain " + JSON.stringify(msg));
 };
 
-const MUSCLE = new THREE.Color(0x8e2a22);
-const TENDON = new THREE.Color(0xe9e1cf);
+// Soft look: warm muted muscle, cream tendons, matte, and a plain head instead of glass skin.
+const MUSCLE = new THREE.Color(0xc4786b);
+const TENDON = new THREE.Color(0xf1e6d6);
+const BONE = 0xe8dccb;
+const HEAD = 0xd9a48f;
+const NECK = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.5);
+const BELOW_NECK = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.5);
+function surface(opts) {
+  return new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0, ...opts });
+}
 const PAIN = new THREE.Color(0xff4a4a);
 const HOVER = new THREE.Color(0xffd27a);
 
@@ -38,6 +46,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.15;
+renderer.localClippingEnabled = true;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -66,29 +75,11 @@ const groups = new Map();  // "spot|side|kind" -> [mesh]
 let layer = "muscles";
 let picked = new Set();
 let hot = null;
-let skinMat, ghostMat;
+let ghostMat;
 const bonesMesh = [];
 const skinMeshes = [];
 let center = new THREE.Vector3(0, 0.9, 0);
 let dirty = true;
-
-function physical(opts) {
-  return new THREE.MeshPhysicalMaterial({ roughness: 0.5, metalness: 0, ...opts });
-}
-
-// Glass skin: nearly clear where it faces you, brighter at the edges, like a body outline in light.
-function glass() {
-  const m = new THREE.MeshPhysicalMaterial({ color: 0xcfeaff, transparent: true, opacity: 1, roughness: 0.12,
-                                             clearcoat: 1, clearcoatRoughness: 0.08, depthWrite: false });
-  m.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      `float rim = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
-       diffuseColor.a = 0.05 + 0.42 * pow(rim, 2.6);
-       #include <opaque_fragment>`);
-  };
-  return m;
-}
 
 function tendonTint(geo) {
   // The build bakes "how close to an attachment" into the red channel; turn it into muscle to tendon.
@@ -108,37 +99,41 @@ const draco = new DRACOLoader().setDecoderPath("./vendor/draco/");
 new GLTFLoader().setDRACOLoader(draco).load("./body.glb", (gltf) => {
   const box = new THREE.Box3().setFromObject(gltf.scene);
   box.getCenter(center);
-  skinMat = glass();
-  ghostMat = physical({ color: 0xc97a70, transparent: true, opacity: 0.09, depthWrite: false });
+  ghostMat = surface({ color: MUSCLE, transparent: true, opacity: 0.09, depthWrite: false });
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     const name = (o.name || o.parent?.name || "").replace(/_/g, " ");
     const [spot, side, kind] = name.split("|");
     o.userData = { spot, side, kind, key: `${spot}|${side}|${kind}` };
     if (kind === "skin") {
-      o.material = skinMat;
-      o.renderOrder = 10;
+      // Only the head of the skin shows, over the face muscles; below the neck it just measures depth.
+      o.material = surface({ color: HEAD });
+      o.material.clippingPlanes = [NECK];
       skinMeshes.push(o);
     } else if (kind === "bone") {
-      o.material = physical({ color: 0xd9cfb8, roughness: 0.7 });
+      o.material = surface({ color: BONE });
       o.userData.solid = o.material;
-      o.userData.faint = physical({ color: 0xd9cfb8, roughness: 0.7, transparent: true, opacity: 0.22, depthWrite: false });
+      o.userData.faint = surface({ color: BONE, transparent: true, opacity: 0.22, depthWrite: false });
       bonesMesh.push(o);
     } else if (kind === "tendon") {
-      o.material = physical({ color: TENDON, roughness: 0.28, sheen: 1, sheenColor: 0xffffff, clearcoat: 0.6,
-                              emissive: 0x9fe8dc, emissiveIntensity: 0.35 });
+      o.material = surface({ color: TENDON, roughness: 0.6 });
       o.userData.base = o.material;
       pickables.push(o);
     } else {
       tendonTint(o.geometry);
-      o.material = physical({ color: 0xffffff, vertexColors: true, roughness: 0.42, sheen: 0.6,
-                              sheenColor: 0xff9a8a, clearcoat: 0.25, clearcoatRoughness: 0.4 });
+      o.material = surface({ color: 0xffffff, vertexColors: true });
       o.userData.base = o.material;
       if (spot !== "context") pickables.push(o);
     }
     if (spot !== "context" && spot !== "skin" && spot !== "bones") {
       if (!groups.has(o.userData.key)) groups.set(o.userData.key, []);
       groups.get(o.userData.key).push(o);
+    }
+  });
+  // Under the plain head nothing else shows: face muscles and skull stop at the neck.
+  scene.traverse((o) => {
+    if (o.isMesh && (o.userData.spot === "context" || o.userData.kind === "bone")) {
+      for (const m of [o.material, o.userData.solid, o.userData.faint]) if (m) m.clippingPlanes = [BELOW_NECK];
     }
   });
   scene.add(gltf.scene);
@@ -234,7 +229,7 @@ function hitAt(ev) {
   ray.setFromCamera(ndc, camera);
   // Whatever is solid in front blocks the ray, so a click never reaches through to the far side.
   const solid = [];
-  scene.traverse((o) => { if (o.isMesh && o.visible && !o.material.transparent) solid.push(o); });
+  scene.traverse((o) => { if (o.isMesh && o.visible && !o.material.transparent && !skinMeshes.includes(o)) solid.push(o); });
   const hit = ray.intersectObjects(solid, false)[0];
   if (!hit || !hit.object.userData.live || !pickables.includes(hit.object)) return null;
   // Through a gap (between ribs, under a shoulder blade) the ray can reach the far side's inner
