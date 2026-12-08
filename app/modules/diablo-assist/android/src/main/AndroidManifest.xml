@@ -2,6 +2,10 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <queries>
     <intent>
@@ -29,6 +33,12 @@
         android:name="com.marcusrosado.diablo.assist.DiabloSessionService"
         android:exported="true"
         android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+    <!-- Hears his names with the screen off: Android needs a microphone foreground service for that. -->
+    <service
+        android:name="com.marcusrosado.diablo.assist.WakeService"
+        android:exported="false"
+        android:foregroundServiceType="microphone" />
 
     <!-- The assistant must name a recognizer; this one hands every request to the phone's own. -->
     <service

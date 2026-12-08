@@ -1103,6 +1103,35 @@ def meta(word=None):
         return {}
 
 
+def share(cfg=None, progress=print):
+    """Hands the hub what the phone needs to hear his names the way these ears do: openWakeWord's
+    two feature models and every trained name with its threshold (hub/wakepack.py). Returns the
+    names sent. Raises httpx errors when the hub refuses or cannot be reached."""
+    import httpx
+    from openwakeword.utils import download_models
+
+    if cfg is None:
+        from .config import load_config
+
+        cfg = load_config()
+    download_models(model_names=["__none__"])
+    import openwakeword
+
+    base = Path(openwakeword.__file__).parent / "resources" / "models"
+    files = [(name, base / name) for name in ("melspectrogram.onnx", "embedding_model.onnx")]
+    names = []
+    for w in trained_words():
+        files += [(f"{w.name}.onnx", w.model), (f"{w.name}.json", w.meta_path)]
+        names.append(w.name)
+    hub = cfg["hub_url"].rstrip("/")
+    headers = {"X-Diablo-Token": cfg.get("hub_token", ""), "Content-Type": "application/octet-stream"}
+    for name, path in files:
+        response = httpx.put(f"{hub}/v1/wake/{name}", content=path.read_bytes(), headers=headers, timeout=30)
+        response.raise_for_status()
+        progress(f"sent {name}")
+    return names
+
+
 class Detector:
     """Feed 80 ms of int16 audio at a time; feed() returns True on a wake, and word says which
     name it was. Every trained name runs on one openWakeWord model, so the features are made

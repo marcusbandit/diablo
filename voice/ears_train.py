@@ -370,6 +370,11 @@ def learn_main(word=None):
         word = wake.word_of(word)
         wake.synth_confusables(load_config()["piper_dir"], progress=lambda s: emit({"log": s}), word=word)
         metrics = wake.train(progress=lambda s: emit({"log": s}), word=word)
+        if metrics.get("installed"):
+            try:
+                wake.share(progress=lambda s: emit({"log": s}))
+            except Exception as error:
+                emit({"log": f"the phone keeps the last models: {error}"})
         emit({"metrics": metrics})
         return 0
     except Exception as error:

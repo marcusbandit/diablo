@@ -69,6 +69,10 @@ object Talk {
   var now = Now(Phase.RESTING, "", "")
     private set
 
+  /** The name he was called by, "diablo" or "milim", when a wake word opened this conversation. */
+  @Volatile var persona: String? = null
+    private set
+
   private var screen: ScreenRead? = null
   private var shot: String? = null
   /** The screen goes with the first line of a session only; later lines are about the talk. */
@@ -119,8 +123,9 @@ object Talk {
 
   val busy get() = now.phase == Phase.THINKING || now.phase == Phase.SPEAKING
 
-  /** A new session: the screen he was called over replaces the last one. */
-  fun begin() {
+  /** A new session: the screen he was called over replaces the last one. persona is the name that woke him, if one did. */
+  fun begin(called: String? = null) {
+    persona = called
     screen = null
     shot = null
     screenSent = false
@@ -158,6 +163,7 @@ object Talk {
     if (now.phase == Phase.THINKING) turn++
     micLevel = 0f
     freshWords(context.applicationContext)
+    Chime.play(Chime.Sound.LISTEN)
     set(Now(Phase.LISTENING, "", asked, asks = asked.isNotEmpty()))
     throughHub(context.applicationContext)
   }
@@ -311,20 +317,27 @@ object Talk {
     val mine = turn
     val thread = Thread {
       val me = Thread.currentThread()
-      val wav = try {
+      val heard = try {
         record(me)
-      } catch (e: SecurityException) {
-        null
+      } catch (e: Exception) {
+        Heard.Broken
       }
       // A newer line took over the microphone: this one is not his any more.
       if (recording !== me) return@Thread
       recording = null
       micLevel = 0f
       main.post { if (recording == null) stopLive() }
-      if (wav == null) {
-        set(idle())
-        return@Thread
+      val wav = when (heard) {
+        is Heard.Clip -> heard.wav
+        Heard.Stopped -> {
+          set(idle())
+          return@Thread
+        }
+        Heard.Unheard -> return@Thread missed(context, "I didn't hear anything, sir.")
+        Heard.Silenced -> return@Thread missed(context, "Another app has the microphone, sir.")
+        Heard.Broken -> return@Thread missed(context, "The microphone failed, sir.")
       }
+      Chime.play(Chime.Sound.DONE)
       val shown = now.heard
       set(Now(Phase.THINKING, shown, ""))
       val text = try {
@@ -332,13 +345,13 @@ object Talk {
       } catch (e: Exception) {
         // The hub could not hear it: what the phone heard itself still goes, if it heard anything.
         if (shown.isEmpty()) {
-          trouble(e)
+          trouble(context, e)
           return@Thread
         }
         shown
       }
       if (mine != turn) return@Thread
-      if (text.isEmpty()) set(idle()) else main.post { if (mine == turn) send(context, words(context).fix(text)) }
+      if (text.isEmpty()) missed(context, "I didn't catch that, sir.") else main.post { if (mine == turn) send(context, words(context).fix(text)) }
     }
     recording = thread
     thread.start()
@@ -347,21 +360,44 @@ object Talk {
 
   private const val RATE = 16000
   private const val QUIET_MS = 2000
+  private const val WAIT_MS = 8000
+  private const val SPEECH_MIN = 160.0
+  private const val SPEECH_OVER_FLOOR = 3.0
   private const val WORDS_MS = 10 * 60_000L
 
   private fun words(context: Context) = HubLink.words(context)
 
-  /** 16 kHz mono PCM as a WAV, or null when nothing was said. */
+  /** What one listen ended with: his words as a wav, or why there are none. */
+  private sealed class Heard {
+    class Clip(val wav: ByteArray) : Heard()
+    object Stopped : Heard()
+    object Unheard : Heard()
+    object Silenced : Heard()
+    object Broken : Heard()
+  }
+
+  /**
+   * Records 16 kHz mono PCM until he has been quiet for QUIET_MS after speaking. Speech is a
+   * frame well above the room's own level, which is learned as it goes, so a quiet voice or a
+   * phone held at arm's length still counts; words from the live recognizer count too. The
+   * listening chime is still sounding for the first LISTEN_MS, so it never counts as speech.
+   */
   @Suppress("MissingPermission")
-  private fun record(me: Thread): ByteArray? {
+  private fun record(me: Thread): Heard {
     val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE / 5)
     val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+    if (rec.state != AudioRecord.STATE_INITIALIZED) {
+      rec.release()
+      return Heard.Broken
+    }
     val pcm = ByteArrayOutputStream()
     val frame = ShortArray(RATE / 50) // 20 ms
     val bytes = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
     var spoke = false
     var quietMs = 0
     var totalMs = 0
+    var floor = -1.0
+    var peak = 0
     rec.startRecording()
     try {
       while (!stopRecording && recording === me) {
@@ -370,31 +406,46 @@ object Talk {
         var sum = 0.0
         bytes.clear()
         for (i in 0 until n) {
-          sum += frame[i].toDouble() * frame[i]
+          val v = frame[i].toInt()
+          sum += v.toDouble() * v
+          if (v != 0) peak = maxOf(peak, kotlin.math.abs(v))
           bytes.putShort(frame[i])
         }
         pcm.write(bytes.array(), 0, n * 2)
         feed?.offer(bytes.array().copyOf(n * 2))
         val rms = sqrt(sum / n)
         micLevel = (rms / 3000.0).toFloat().coerceIn(0f, 1f)
-        val loud = rms > 900
         totalMs += 20
-        if (loud) {
+        val chiming = totalMs <= Chime.LISTEN_MS
+        if (!chiming) floor = if (floor < 0) rms else if (rms < floor) floor * 0.8 + rms * 0.2 else floor + (rms - floor) * 0.005
+        val loud = !chiming && rms > maxOf(SPEECH_MIN, floor * SPEECH_OVER_FLOOR)
+        val words = heardLive().isNotEmpty()
+        if (loud || words) {
           spoke = true
-          quietMs = 0
-        } else {
-          quietMs += 20
+          if (loud) quietMs = 0
         }
-        if (!spoke && totalMs > 6000) return null
+        if (!loud && !chiming) quietMs += 20
+        if (!spoke && totalMs > WAIT_MS) return if (peak == 0) Heard.Silenced else Heard.Unheard
         if (spoke && quietMs > QUIET_MS) break
         if (totalMs > 20000 || finishRecording) break
       }
     } finally {
-      rec.stop()
+      try {
+        rec.stop()
+      } catch (_: IllegalStateException) {
+        // Never started.
+      }
       rec.release()
     }
-    if (!spoke || stopRecording || recording !== me) return null
-    return wav(pcm.toByteArray())
+    if (stopRecording || recording !== me) return Heard.Stopped
+    if (!spoke) return if (peak == 0) Heard.Silenced else Heard.Unheard
+    return Heard.Clip(wav(pcm.toByteArray()))
+  }
+
+  /** Nothing came of a listen: say so out loud, with the low note, and show it. */
+  private fun missed(context: Context, why: String) {
+    set(Now(Phase.TROUBLE, "", why))
+    sayTrouble(context, why)
   }
 
   private fun wav(pcm: ByteArray): ByteArray {
@@ -419,19 +470,42 @@ object Talk {
     set(Now(Phase.THINKING, line, ""))
     work.execute {
       val reply = try {
-        HubLink.chat(app, line, withScreen)
+        HubLink.chat(app, line, withScreen, persona)
       } catch (e: Exception) {
-        if (mine == turn) trouble(e)
+        if (mine == turn) trouble(app, e)
         return@execute
       }
       if (mine != turn) return@execute
+      reply.persona?.let { persona = it }
       main.post { say(app, reply.text.ifBlank { "Done, sir." }, reply.asks, mine) }
     }
   }
 
-  private fun trouble(e: Exception) {
+  private fun trouble(context: Context, e: Exception) {
     val why = (e as? HubLink.Failure)?.message ?: "That failed, sir."
     set(Now(Phase.TROUBLE, now.heard, why))
+    sayTrouble(context, why)
+  }
+
+  /**
+   * A failure is heard, not only shown, since the screen may be off: the low note at once, then
+   * the line in his voice when the hub can still render it.
+   */
+  private fun sayTrouble(context: Context, why: String) {
+    Chime.play(Chime.Sound.NEVER)
+    val mine = turn
+    val app = context.applicationContext
+    voice.execute {
+      val wav = try {
+        HubLink.speech(app, plain(why), persona, readMs = TROUBLE_SPEECH_MS)
+      } catch (_: Exception) {
+        return@execute
+      }
+      val file = File(app.cacheDir, "diablo-trouble.wav").apply { writeBytes(wav) }
+      main.post {
+        if (mine == turn && now.phase == Phase.TROUBLE && now.reply == why) play(app, file, {}, {})
+      }
+    }
   }
 
   /**
@@ -463,7 +537,7 @@ object Talk {
     voice.execute {
       if (mine != turn) return@execute
       val file = try {
-        val wav = HubLink.speech(context, words)
+        val wav = HubLink.speech(context, words, persona)
         if (mine != turn) return@execute
         envelope = envelopeOf(wav)
         File(context.cacheDir, "diablo-reply.wav").apply { writeBytes(wav) }
@@ -472,7 +546,13 @@ object Talk {
       }
       main.post {
         if (mine != turn || now.phase != Phase.THINKING) return@post
-        if (file == null) done(false) else play(context, file, show, done)
+        if (file == null) {
+          // His voice could not be made: the reply shows, and the low note says it is there to read.
+          Chime.play(Chime.Sound.NEVER)
+          done(false)
+        } else {
+          play(context, file, show, done)
+        }
       }
     }
   }
@@ -543,6 +623,7 @@ object Talk {
   }
 
   private const val ENV_MS = 40
+  private const val TROUBLE_SPEECH_MS = 8_000
   private const val AGAIN_MS = 350L
 
   /** The loudness of a 16 bit wav in steps of ENV_MS, scaled so the loudest step is 1. */
