@@ -402,6 +402,20 @@ def night(now):
     return now > day_end_ts(day_of(now))
 
 
+def week_moves(cfg, entries, now, days=7):
+    """Each of the next days' planned moves by date, so a plan made today follows the split day by day.
+    Today leaves out its logged sessions, or climbing this morning would empty the rest of the day."""
+    out = {}
+    for offset in range(days):
+        at = now + offset * 86400
+        day = day_of(at)
+        dp = schedule.day_plan(cfg, [e for e in entries if not (day_of(e.get("ts", 0)) == day and e.get("result") == "session")] if offset == 0 else entries, at, day_of)
+        moves = list(dp["exercises"])
+        out[day.isoformat()] = {"focus": dp["focus"], "rest": bool(dp["rest"]), "moves": moves,
+                                "timed": [m for m in moves if catalog.info(m).get("timed")]}
+    return out
+
+
 def overview(entries=None, now=None):
     now = time.time() if now is None else now
     entries = read_log() if entries is None else entries
@@ -426,6 +440,8 @@ def overview(entries=None, now=None):
         "goals": dp["goals"],
         "split": cfg["split"],
         "gear": cfg["gear"],
+        "moves": list(dp["exercises"]),
+        "week": week_moves(cfg, entries, now),
         "next_exercises": [
             {"id": name, "muscles": catalog.muscle_summary(name), "point": catalog.point_of(name)}
             for name in dp["exercises"][:6]
