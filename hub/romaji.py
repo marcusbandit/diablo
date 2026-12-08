@@ -2,10 +2,12 @@
 
 The owner asked on 2026-12-08 that the voice tell romaji from English by itself: "sugoi desu ne"
 goes to the TTS as すごい です ね in Japanese, while English words and English-made names stay
-English. A word is romaji when it parses as strict Hepburn syllables (`to_kana`) and is not an
-English word (romaji_english.txt, the English words that happen to parse, built by
-scripts/build-romaji-english.py) or a name, which a capital inside a sentence marks. English words that also parse, such as "made" or "Kobe", turn
-Japanese only inside a phrase that is mostly Japanese ("Kobe ni ikimasu").
+English. A word is romaji when it parses as strict Hepburn syllables (`to_kana`), is not an
+English word (romaji_english.txt, the English words that happen to parse) and is not a name: a
+capital inside a sentence, or a capitalised word in romaji_names.txt. Both lists are built by
+scripts/build-romaji-english.py. An English-looking word turns Japanese only as the noun of a
+Japanese phrase, followed by a particle and then Japanese ("Kobe ni ikimasu"); "Go to Kobe" stays
+English. An English-looking particle at the end of a phrase stays English when English follows.
 
 Overrides are box values in ~/.config/diablo/local.env: DIABLO_SAY_ENGLISH lists words that always
 stay English, DIABLO_SAY_JAPANESE words that are always romaji, both split by commas. A word with
@@ -19,6 +21,7 @@ from pathlib import Path
 from . import localenv
 
 ENGLISH_PATH = Path(__file__).resolve().parent / "romaji_english.txt"
+NAMES_PATH = Path(__file__).resolve().parent / "romaji_names.txt"
 
 _ROWS = {
     "": "あいうえお", "k": "かきくけこ", "g": "がぎぐげご", "s": "さ.すせそ", "z": "ざ.ずぜぞ",
@@ -53,7 +56,7 @@ _MACRONS = str.maketrans({"ā": "aa", "ī": "ii", "ū": "uu", "ē": "ee", "ō": 
 
 PARTICLES = frozenset("""wa ga no wo o ni de to mo ka yo ne na he e ya kara made yori demo dake desu da
 deshita desho deshou masu mashita masen janai ja sa zo ze kun chan san sama sensei senpai dono""".split())
-ALWAYS_ENGLISH = frozenset({"diablo", "milim", "raphael"})
+HONORIFICS = frozenset("san chan sama dono kun sensei senpai".split())
 
 _KANA = "\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f\u3005"
 _SCRIPT = re.compile(f"[{_KANA}]+")
@@ -88,13 +91,22 @@ def to_kana(word):
     return "".join(out)
 
 
-@lru_cache(maxsize=1)
-def english():
+def _words(path):
     try:
-        return frozenset(line.strip() for line in ENGLISH_PATH.read_text(encoding="utf-8").splitlines()
+        return frozenset(line.strip() for line in path.read_text(encoding="utf-8").splitlines()
                          if line.strip() and not line.startswith("#"))
     except OSError:
         return frozenset()
+
+
+@lru_cache(maxsize=1)
+def english():
+    return _words(ENGLISH_PATH)
+
+
+@lru_cache(maxsize=1)
+def names():
+    return _words(NAMES_PATH)
 
 
 @lru_cache(maxsize=8)
@@ -103,76 +115,90 @@ def _listed(raw):
 
 
 def _kind(word, opens):
-    """'K' Japanese script, 'J' romaji, 'P' a particle or copula, 'E' an English word that also
-    parses, None not romaji. A capital inside a sentence marks a name (Wanda, Tessa), which stays
-    English and is never pulled into a Japanese phrase."""
+    """'K' Japanese script, 'J' romaji, 'P' a particle that is also an English word, 'E' an
+    English word or name that also parses, None not romaji. A capital inside a sentence marks a
+    name (Wanda, San Jose), which stays English and is never pulled into a Japanese phrase."""
     if not word[:1].isascii() and _SCRIPT.match(word):
         return "K"
+    if to_kana(word) is None:
+        return None
     lower = word.lower()
     if lower in _listed(localenv.get("DIABLO_SAY_JAPANESE")):
         return "J"
-    if lower in ALWAYS_ENGLISH or lower in _listed(localenv.get("DIABLO_SAY_ENGLISH")):
+    if lower in _listed(localenv.get("DIABLO_SAY_ENGLISH")):
         return None
     if len(word) > 1 and word.isupper():
         return None
-    if to_kana(word) is None:
-        return None
+    if word[:1].isupper():
+        if not opens or lower in HONORIFICS:
+            return None
+        if lower in names():
+            return "E"
     if lower in PARTICLES:
         return "P" if lower in english() else "J"
     if lower in english():
         return "E"
-    if not opens and word[:1].isupper():
-        return None
     return "J"
 
 
 def _chains(text):
-    """Runs of romaji-shaped words joined by spaces or hyphens, each as ([(match, kind)], English
-    right before it, English right after it)."""
+    """Runs of romaji-shaped words joined by spaces or hyphens, each as ([(match, kind)], whether an
+    English word follows right after)."""
     tokens = []
     for match in WORD.finditer(text):
         before = text[:match.start()].rstrip(" \t\"'“‘(*")
         tokens.append((match, _kind(match.group(0), not before or before[-1] in ".!?:;\n")))
-    chain, head = [], False
+    chain = []
     for index, (match, kind) in enumerate(tokens):
         joined = index > 0 and _JOIN.fullmatch(text[tokens[index - 1][0].end():match.start()])
         if chain and (kind is None or not joined):
-            yield chain, head, bool(kind is None and joined)
+            yield chain, bool(kind is None and joined)
             chain = []
         if kind is not None:
-            if not chain:
-                head = bool(joined and tokens[index - 1][1] is None)
             chain.append((match, kind))
     if chain:
-        yield chain, head, False
+        yield chain, False
 
 
-def _japanese_spans(chain, head, tail):
-    kinds = [kind for _, kind in chain]
-    if "J" not in kinds and "K" not in kinds:
-        return []
-    if 2 * sum(kind != "E" for kind in kinds) > len(kinds):
-        spans = [(0, len(chain))]
-    else:
-        spans, start = [], None
-        for index, kind in enumerate(kinds + ["E"]):
-            if kind != "E" and start is None:
-                start = index
-            elif kind == "E" and start is not None:
-                if "J" in kinds[start:index] or "K" in kinds[start:index]:
-                    spans.append((start, index))
-                start = None
-    trimmed = []
-    for start, end in spans:
-        while head and start == 0 and start < end and chain[start][0].group(0).lower() in english():
-            start += 1
-        while tail and end == len(chain) and end > start and chain[end - 1][0].group(0).lower() in english():
-            end -= 1
-        if end - start == 1 and len(chain[start][0].group(0)) <= 2 and chain[start][1] != "K":
-            continue
-        if any(kind in "JK" for _, kind in chain[start:end]):
-            trimmed.append((start, end))
-    return trimmed
+def _leads_into_japanese(chain, index):
+    """An English-looking word followed by particles and then Japanese, like Kobe in "Kobe ni
+    ikimasu", is the noun of a Japanese phrase."""
+    after = index + 1
+    if after >= len(chain) or chain[after][0].group(0).lower() not in PARTICLES:
+        return False
+    while after < len(chain):
+        match, kind = chain[after]
+        if kind in ("J", "K"):
+            return True
+        if match.group(0).lower() not in PARTICLES:
+            return False
+        after += 1
+    return False
+
+
+def _japanese_spans(chain, tail):
+    said = []
+    for index, (match, kind) in enumerate(chain):
+        if kind == "E":
+            said.append(_leads_into_japanese(chain, index))
+        elif kind == "P":
+            said.append(bool(said) and said[-1])
+        else:
+            said.append(True)
+    spans, start = [], None
+    for index, japanese in enumerate(said + [False]):
+        if japanese and start is None:
+            start = index
+        elif not japanese and start is not None:
+            end = index
+            english_next = end < len(chain) or tail
+            while english_next and end > start and chain[end - 1][1] == "P":
+                end -= 1
+            lone_short = end - start == 1 and len(chain[start][0].group(0)) <= 2 and chain[start][1] != "K"
+            if not lone_short and any(kind in "JK" for _, kind in chain[start:end]):
+                spans.append((start, end))
+            start = None
+    return spans
 
 
 def for_speech(text):
@@ -182,11 +208,12 @@ def for_speech(text):
         return text
     text = str(text)
     swaps = []
-    for chain, head, tail in _chains(text):
-        for start, end in _japanese_spans(chain, head, tail):
+    for chain, tail in _chains(text):
+        for start, end in _japanese_spans(chain, tail):
             for match, kind in chain[start:end]:
-                if kind != "K":
-                    swaps.append((match.start(), match.end(), to_kana(match.group(0))))
+                kana = to_kana(match.group(0)) if kind != "K" else None
+                if kana:
+                    swaps.append((match.start(), match.end(), kana))
     for start, end, kana in reversed(swaps):
         text = text[:start] + kana + text[end:]
     return text
