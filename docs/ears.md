@@ -20,6 +20,24 @@ whoever was called. Each name's takes are near misses for the other, so "Milim" 
 `diablo-ears train --word milim` does it from a terminal. The name alone, either one, only opens
 the ears: the chime plays again and the next line is the request.
 
+## On the phone
+
+The phone app hears the same two names with the same models (app/modules/diablo-assist,
+WakeEar.kt): after each training the ears hand the hub the models (`wake.share`, docs/api.md Wake
+models) and the phone downloads them. It listens in a microphone foreground service, the only way
+Android lets an app hear with the screen off, so a notification says "Say Diablo or Milim" for as
+long as it runs; Settings, Wake by name turns it off. There is no voiceprint check on the phone.
+A wake on an open screen opens the assistant session; on a locked or dark screen it goes straight
+to listening and answering out loud. The phone plays the same listen, done and never chimes. A
+listen that hears nothing, or any failure, plays the low note and says why in the voice of
+whoever was called, instead of closing without a sound.
+
+Android only starts that service while the app can be seen: opening the app, his session or his
+bubble starts it, and so does Android binding the assistant at boot when it allows it. To check
+the phone's models against the desk's on an emulator, put a 16 kHz wav in the app's external files
+folder and run `adb shell am broadcast -n com.marcusrosado.diablo.next/com.marcusrosado.diablo.assist.WakeProbe --es wav <name>.wav`;
+the score of every 80 ms lands in logcat under DiabloWake.
+
 ## A turn
 
 1. The wake word model (`voice/wake.py`) reads the raw microphone, 80 ms at a time. It
