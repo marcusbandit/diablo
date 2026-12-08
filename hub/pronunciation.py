@@ -9,8 +9,9 @@ edit needs no restart; a missing or broken file changes nothing.
 Cartesia takes one language per request and no tag inside the transcript, so a reply is cut into
 runs by language here and hub/tts.py renders each run with its own language field.
 
-`spoken` is what the voice is sent: the runs with the readings from hub/saying.py swapped in, and
-every stretch of Japanese script, a reading or kana Diablo wrote himself, in a ja run of its own.
+`spoken` is what the voice is sent: the runs with the readings from hub/saying.py swapped in,
+romaji in an English reply turned into kana (hub/romaji.py), and every stretch of Japanese script
+in a ja run of its own.
 Katakana inside an English request is read as noise, so a reading only works in its own language.
 """
 
@@ -21,7 +22,7 @@ import threading
 import tomllib
 from pathlib import Path
 
-from . import saying
+from . import romaji, saying
 
 log = logging.getLogger("diablo.pronunciation")
 
@@ -138,6 +139,8 @@ def spoken(text, language="en", path=None):
     parts = []
     for code, run in segments(text, language, path):
         said = saying.for_speech(run)
+        if code == language and str(code).lower().startswith("en"):
+            said = romaji.for_speech(said)
         if _script_language(code):
             parts.append([code, said])
             continue
@@ -149,5 +152,5 @@ def spoken(text, language="en", path=None):
             at = match.end()
         if at < len(said):
             parts.append([code, said[at:]])
-    text = saying.for_speech("" if text is None else str(text))
+    text = "" if text is None else str(text)
     return _merged(parts, text, language)
