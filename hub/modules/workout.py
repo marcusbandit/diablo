@@ -760,6 +760,20 @@ def _append(entries):
             handle.write(json.dumps(entry) + "\n")
 
 
+def spread(moves):
+    """Moves interleaved by group in their ranked order, so a full body day's few sessions are not all core."""
+    buckets = {}
+    for move in moves:
+        info = exercises.entry(exercises.resolve(move) or move) or {}
+        buckets.setdefault(info.get("group") or "other", []).append(move)
+    out, rows = [], list(buckets.values())
+    while any(rows):
+        for row in rows:
+            if row:
+                out.append(row.pop(0))
+    return out
+
+
 def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
     """Short sessions at sensible times: a few a day inside the window, a rest day, groups in turn."""
     now_dt = dt.datetime.fromtimestamp(time.time() if now is None else now)
@@ -775,29 +789,34 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
     span = (end.hour * 60 + end.minute) - (begin.hour * 60 + begin.minute)
     if span < 60:
         begin, span = dt.time(10), 600
-    pushup_plan = (overview() or {}).get("plan") or {}
-    moves = [m for m in (pushup_plan.get("moves") or [e.get("id") for e in pushup_plan.get("next_exercises") or []])
-             if isinstance(m, str) and m]
-    split = pushup_plan.get("split") if isinstance(pushup_plan.get("split"), dict) else {}
+    week = (overview() or {}).get("plan", {}).get("week")
+    week = week if isinstance(week, dict) else {}
     have = recent(lines, tail, limit=20)
     choices = {group: [e["id"] for e in have if e["group"] == group][:2] or [PLAN_DEFAULT[group]] for group in PLAN_GROUPS}
     turns = {group: 0 for group in PLAN_GROUPS}
     slots, order = [], 0
     for offset in range(days):
         day = now_dt.date() + dt.timedelta(days=offset)
-        weekday = WEEKDAYS[day.weekday()]
-        if (split.get(weekday) == "rest") if moves and split else weekday == rest:
+        planned = week.get(day.isoformat())
+        planned = planned if isinstance(planned, dict) else None
+        if planned and planned.get("rest"):
             continue
+        moves = spread([m for m in (planned or {}).get("moves") or [] if isinstance(m, str) and m])
+        timed_moves = set((planned or {}).get("timed") or [])
+        if not planned and WEEKDAYS[day.weekday()] == rest:
+            continue
+        turn = offset * per_day
         for index in range(per_day):
             minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / per_day / 15) * 15
             at = dt.datetime.combine(day, dt.time(minute // 60 % 24, minute % 60))
             if at < now_dt + dt.timedelta(minutes=30):
                 continue
             if moves:
-                move = moves[order % len(moves)]
-                order += 1
+                move = moves[turn % len(moves)]
+                turn += 1
                 ident = exercises.resolve(move) or move
-                info = exercises.entry(ident) or {"name": exercises.name_of(move), "timed": exercises.timed(move), "group": "full"}
+                info = dict(exercises.entry(ident) or {"name": exercises.name_of(move), "group": "full"})
+                info["timed"] = move in timed_moves
                 group = info.get("group") or "full"
             else:
                 group = PLAN_GROUPS[order % len(PLAN_GROUPS)]
@@ -981,8 +1000,8 @@ def stats_text(data, waiting, lines=(), now=None):
                 line += f" ({day_plan['reason']})"
             out.append(line + ".")
             moves = day_plan.get("moves") or [e.get("id") for e in day_plan.get("next_exercises") or []]
-            if moves and not day_plan.get("rest"):
-                out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves if isinstance(m, str)) + ".")
+            if moves and not day_plan.get("rest") and data.get("day") == day_of(now):
+                out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves[:6] if isinstance(m, str)) + ".")
             if day_plan.get("goals"):
                 out.append("Goals: " + ", ".join(day_plan["goals"]) + ".")
             if day_plan.get("sore_parts"):

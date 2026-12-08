@@ -294,16 +294,34 @@ class TestPlan(SetsCase):
             self.assertNotEqual(at.weekday(), 6)
         self.assertEqual([s["group"] for s in slots[:4]], ["push", "legs", "pull", "core"])
 
-    def test_the_plan_follows_pushups_full_body_moves_and_split(self):
-        split = {d: "full" for d in workout.WEEKDAYS}
-        split["sun"] = "rest"
-        self.write_overview(plan={"label": "Full body day", "focus": "full", "split": split,
-                                  "moves": ["dips", "L-sit", "squats", "inverted rows"]})
+    def week(self, **days):
+        start = dt.date(2026, 3, 2)
+        out = {}
+        for offset, name in enumerate(workout.WEEKDAYS):
+            day = days.get(name, {"focus": "full", "rest": False, "moves": ["dips", "L-sit", "squats", "inverted rows"],
+                                  "timed": ["L-sit"]})
+            out[(start + dt.timedelta(days=offset)).isoformat()] = day
+        return out
+
+    def test_the_plan_follows_pushups_moves_day_by_day(self):
+        week = self.week(sun={"focus": "rest", "rest": True, "moves": []},
+                         tue={"focus": "core", "rest": False, "moves": ["hollow hold", "lying leg raises"], "timed": ["hollow hold"]},
+                         wed={"focus": "rest", "rest": True, "moves": []})
+        self.write_overview(plan={"label": "Full body day", "focus": "full", "moves": [], "rest": True, "week": week})
         slots = workout.plan_slots(now=self.MONDAY, days=7)
-        self.assertEqual(len(slots), 6 * 3)
-        self.assertEqual([s["exercise"] for s in slots[:5]], ["dips", "l-sit", "squats", "inverted rows", "dips"])
-        self.assertTrue(all(dt.datetime.fromisoformat(s["at"]).weekday() != 6 for s in slots))
-        self.assertIn("Moves today: Dips, L-sit, Squats, Inverted rows.", workout.call("workout_stats", {}))
+        self.assertEqual(len(slots), 5 * 3)
+        monday = [s for s in slots if s["at"].startswith("2026-03-02")]
+        self.assertEqual({s["group"] for s in monday}, {"push", "core", "legs"})
+        tuesday = [s for s in slots if s["at"].startswith("2026-03-03")]
+        self.assertEqual({s["exercise"] for s in tuesday}, {"hollow hold", "lying leg raises"})
+        self.assertTrue(all(s["timed"] == (s["exercise"] in ("hollow hold", "l-sit")) for s in slots))
+        self.assertFalse([s for s in slots if dt.datetime.fromisoformat(s["at"]).weekday() in (2, 6)])
+
+    def test_today_lists_its_moves_only_while_the_overview_is_todays(self):
+        self.write_overview(plan={"label": "Full body day", "focus": "full", "moves": ["dips", "L-sit", "squats"]})
+        self.assertIn("Moves today: Dips, L-sit, Squats.", workout.call("workout_stats", {}))
+        self.write_overview(day="2000-01-01", plan={"label": "Full body day", "focus": "full", "moves": ["dips"]})
+        self.assertNotIn("Moves today", workout.call("workout_stats", {}))
 
     def test_nothing_is_planned_in_the_past_or_the_next_half_hour(self):
         slots = workout.plan_slots(now=dt.datetime(2026, 3, 2, 14, 50).timestamp(), days=1)
