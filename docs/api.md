@@ -47,7 +47,12 @@ back to the reply's language. The file is read again when it changes; missing, n
 Readings from `DIABLO_SAY_AS` in local.env (hub/saying.py,
 `yamabox=ヤマボックス`) are swapped in first, and every stretch of Japanese script, a reading or kana
 Diablo wrote himself, goes out as a `ja` run of its own, since Cartesia reads katakana inside an
-English request as noise. The desk's ears (voice/tts.py) split their lines the same way through
+English request as noise. In an English reply, romaji is found and turned into kana too
+(hub/romaji.py): a word that parses as strict Hepburn and is not an English word
+(hub/romaji_english.txt, built by scripts/build-romaji-english.py) or a name inside a sentence, so
+"sugoi desu ne" goes out as one ja run while "made", "Kobe" or "Spotify" stay English unless the
+phrase around them is mostly Japanese. `DIABLO_SAY_ENGLISH` and `DIABLO_SAY_JAPANESE` in local.env
+override single words. The desk's ears (voice/tts.py) split their lines the same way through
 `pronunciation.spoken` and join the word times. Chat and cards keep the plain spelling.
 The journal shows each split as `speech in N runs: ...`, with the text of every run not in the
 reply's language.
