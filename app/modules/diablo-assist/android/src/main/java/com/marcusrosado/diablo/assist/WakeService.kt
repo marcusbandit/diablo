@@ -245,15 +245,15 @@ class WakeService : Service() {
 
   /** The words on his notification. */
   private object Words {
-    const val CHANNEL = "Listening for his name"
+    const val CHANNEL = "Wake by name"
     const val STOP = "Stop listening"
 
     fun title(state: Status, names: List<String>): String = when (state) {
       Status.LISTENING, Status.STARTING, Status.OFF, Status.BLOCKED -> "Say ${names.ifEmpty { listOf("Diablo") }.joinToString(" or ")}"
       Status.PAUSED -> "Talking"
-      Status.NO_MODELS -> "Waiting for the hub to share his ears"
+      Status.NO_MODELS -> "Waiting for the hub"
       Status.NO_MIC -> "Another app has the microphone"
-      Status.TROUBLE -> "Stopped listening, open the app to start again"
+      Status.TROUBLE -> "Stopped listening. Open the app to restart."
     }
   }
 

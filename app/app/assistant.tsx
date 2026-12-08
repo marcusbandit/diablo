@@ -17,7 +17,7 @@ type Copy = { ask: string; done: string; act: string; faceAsk: string; fill: str
 
 const COPY: Record<Step, Copy> = {
   mic: { ask: "Just talk. I listen first.", done: "I can hear you now, sir.", act: "Let me hear you", faceAsk: "listening", fill: state.listening, ink: "#0d1a22" },
-  wake: { ask: "Say my name, and I'm there. Screen off too.", done: "Call me by name, sir. Or Milim.", act: "Listen for my name", faceAsk: "expectant", fill: state.listening, ink: "#0d1a22" },
+  wake: { ask: "Say my name and I answer. Screen off too.", done: "I'm listening, sir. Say Diablo or Milim.", act: "Start listening", faceAsk: "expectant", fill: state.listening, ink: "#0d1a22" },
   assistant: { ask: "Hold power, and I'm on any screen.", done: "Hold power and I'm there, sir.", act: "Open the assistant page", faceAsk: "expectant", fill: state.listening, ink: "#0d1a22" },
   overlay: { ask: "I'll float over your apps. Tap to talk.", done: "I can float over your apps now.", act: "Allow drawing over apps", faceAsk: "delighted", fill: state.speaking, ink: "#0c1f15" },
 };
@@ -52,7 +52,7 @@ function Preview({ step }: { step: Step }) {
       ))}
       <View style={[glass, { position: "absolute", right: 10, bottom: 98, maxWidth: 104, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6 }]}>
         <Text style={{ color: color.text, fontFamily: font.regular, fontSize: 10, lineHeight: 13 }}>
-          {step === "mic" ? "Turn the lamp blue" : step === "wake" ? "Diablo, what's next today?" : step === "assistant" ? "Explain this to me" : "The lamp is on, sir."}
+          {step === "mic" ? "Turn the lamp blue" : step === "wake" ? "Diablo, what's next?" : step === "assistant" ? "Explain this to me" : "The lamp is on, sir."}
         </Text>
       </View>
       <View style={[glass, { position: "absolute", right: 52, bottom: 62, width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" }]}>

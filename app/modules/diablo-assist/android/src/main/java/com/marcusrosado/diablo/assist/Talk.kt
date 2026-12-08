@@ -335,7 +335,7 @@ object Talk {
         }
         Heard.Unheard -> return@Thread missed(context, "I didn't hear anything, sir.")
         Heard.Silenced -> return@Thread missed(context, "Another app has the microphone, sir.")
-        Heard.Broken -> return@Thread missed(context, "The microphone failed, sir.")
+        Heard.Broken -> return@Thread missed(context, "I couldn't open the microphone, sir.")
       }
       Chime.play(Chime.Sound.DONE)
       val shown = now.heard
