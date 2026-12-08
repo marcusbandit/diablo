@@ -2,7 +2,7 @@
 
 Run with Blender 4.2 or newer, after fetch.sh has put the Z-Anatomy system models in SRC:
 
-    blender -b --python pushup/anatomy/build_body.py -- SRC pushup/anatomy/body.glb
+    blender -b --python pushup/anatomy/build_body.py -- SRC pushup/anatomy/web/body.glb
 
 Every muscle the card knows about becomes one mesh per side, named "<spot>|<side>|muscle", with
 the spot name taken from catalog.SUB_MUSCLES. Each tendon in catalog.TENDONS becomes
@@ -187,6 +187,24 @@ def split_rectus(o):
     return up, o
 
 
+def trim_sheath(o, rectus):
+    """The obliques' meshes carry the sheet that wraps the front of the abs. Cut what lies over
+    rectus abdominis, so the abs underneath show and can be clicked."""
+    xs = [abs(v.co.x) for r in rectus for v in r.data.vertices]
+    zs = [v.co.z for r in rectus for v in r.data.vertices]
+    ys = [v.co.y for r in rectus for v in r.data.vertices]
+    if not xs:
+        return
+    edge, lo, hi, back = max(xs) + 0.004, min(zs), max(zs), sum(ys) / len(ys) + 0.01
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    cut = [f for f in bm.faces if abs(f.calc_center_median().x) < edge and lo < f.calc_center_median().z < hi
+           and f.calc_center_median().y < back]
+    bmesh.ops.delete(bm, geom=cut, context="FACES")
+    bm.to_mesh(o.data)
+    bm.free()
+
+
 def tendon_tint(o, kd, reach):
     """A vertex colour that goes from muscle (0) to tendon (1) near the attachment patches."""
     mesh = o.data
@@ -253,6 +271,13 @@ def main():
         if o:
             used.add(o.name)
             rectus[SIDES[side_key]] = dict(zip(("upper", "lower"), split_rectus(o)))
+
+    rect = [p for side in rectus.values() for p in side.values()]
+    for n in ("External abdominal oblique muscle", "Internal abdominal oblique muscle", "Transversus abdominis muscle"):
+        for k in "lr":
+            o = bpy.data.objects.get(f"{n}.{k}")
+            if o:
+                trim_sheath(o, rect)
 
     for spot, names in MUSCLE_SPOTS.items():
         for side in ("left", "right"):

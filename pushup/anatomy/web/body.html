@@ -22,7 +22,7 @@ import { RoomEnvironment } from "./vendor/RoomEnvironment.js";
 // The page talks to the card through one message handler; in a plain browser it logs instead.
 const post = (msg) => {
   const h = window.webkit?.messageHandlers?.pain;
-  h ? h.postMessage(JSON.stringify(msg)) : console.log("pain", msg);
+  h ? h.postMessage(JSON.stringify(msg)) : console.log("pain " + JSON.stringify(msg));
 };
 
 const MUSCLE = new THREE.Color(0x8e2a22);
@@ -30,6 +30,9 @@ const TENDON = new THREE.Color(0xe9e1cf);
 const PAIN = new THREE.Color(0xff4a4a);
 const HOVER = new THREE.Color(0xffd27a);
 
+// Anything that stops the body from drawing tells the card, which falls back to the flat map.
+window.addEventListener("error", () => post({ failed: true }));
+window.addEventListener("unhandledrejection", () => post({ failed: true }));
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
@@ -65,7 +68,9 @@ let picked = new Set();
 let hot = null;
 let skinMat, ghostMat;
 const bonesMesh = [];
+const skinMeshes = [];
 let center = new THREE.Vector3(0, 0.9, 0);
+let dirty = true;
 
 function physical(opts) {
   return new THREE.MeshPhysicalMaterial({ roughness: 0.5, metalness: 0, ...opts });
@@ -113,6 +118,7 @@ new GLTFLoader().setDRACOLoader(draco).load("./body.glb", (gltf) => {
     if (kind === "skin") {
       o.material = skinMat;
       o.renderOrder = 10;
+      skinMeshes.push(o);
     } else if (kind === "bone") {
       o.material = physical({ color: 0xd9cfb8, roughness: 0.7 });
       o.userData.solid = o.material;
@@ -140,6 +146,7 @@ new GLTFLoader().setDRACOLoader(draco).load("./body.glb", (gltf) => {
   applyLayer();
   paint();
   window.__ready = true;
+  dirty = true;
   post({ ready: true });
   // For screenshots in a plain browser: #layer=tendons&view=back&pick=biceps|left|muscle,...
   const q = new URLSearchParams(location.hash.slice(1));
@@ -147,7 +154,7 @@ new GLTFLoader().setDRACOLoader(draco).load("./body.glb", (gltf) => {
   if (q.get("view")) view(q.get("view"), true);
   if (q.get("pick")) { picked = new Set(q.get("pick").split(",")); paint(); }
   if (q.get("hot")) { hot = q.get("hot"); paint(); }
-});
+}, undefined, () => post({ failed: true }));
 
 // Fit the whole body in view from a direction; "front" looks at the chest, "back" at the spine.
 const VIEWS = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
@@ -192,9 +199,13 @@ function applyLayer() {
 }
 
 function paint() {
+  dirty = true;
   for (const [k, list] of groups) {
     for (const m of list) {
-      if (!m.userData.live) continue;
+      if (!m.userData.live) {
+        m.material = m.userData.kind === "muscle" && layer === "tendons" ? ghostMat : m.userData.base;
+        continue;
+      }
       const isPicked = picked.has(k);
       const isHot = hot === k;
       const mat = m.userData.base;
@@ -221,9 +232,17 @@ function hitAt(ev) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const live = pickables.filter((p) => p.userData.live);
-  const hit = ray.intersectObjects(live, false)[0];
-  return hit ? hit.object.userData.key : null;
+  // Whatever is solid in front blocks the ray, so a click never reaches through to the far side.
+  const solid = [];
+  scene.traverse((o) => { if (o.isMesh && o.visible && !o.material.transparent) solid.push(o); });
+  const hit = ray.intersectObjects(solid, false)[0];
+  if (!hit || !hit.object.userData.live || !pickables.includes(hit.object)) return null;
+  // Through a gap (between ribs, under a shoulder blade) the ray can reach the far side's inner
+  // surface. Only what lies just under the skin where the ray entered counts.
+  const skin = skinMeshes.length ? ray.intersectObjects(skinMeshes, false)[0] : null;
+  const depth = layer === "tendons" ? 0.11 : 0.07;
+  if (skin && hit.distance - skin.distance > depth) return null;
+  return hit.object.userData.key;
 }
 
 let down = null;
@@ -259,11 +278,13 @@ function resize() {
   renderer.domElement.style.height = h + "px";
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  dirty = true;
 }
 window.addEventListener("resize", resize);
 resize();
 
 function frame() {
+  const moving = !!tween;
   if (tween) {
     tween.t = Math.min(1, tween.t + 0.06);
     const e = 1 - Math.pow(1 - tween.t, 3);
@@ -282,8 +303,11 @@ function frame() {
                         center.z + Math.cos(a) * r);
     if (tween.t >= 1) tween = null;
   }
-  controls.update();
-  renderer.render(scene, camera);
+  // Draw only when something moved: a still body costs nothing while the card sits open.
+  if (controls.update() || dirty || moving) {
+    renderer.render(scene, camera);
+    dirty = false;
+  }
   requestAnimationFrame(frame);
 }
 frame();

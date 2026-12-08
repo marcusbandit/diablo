@@ -4,7 +4,7 @@
 set -eu
 dir=${1:-za}
 mkdir -p "$dir"
-base=https://raw.githubusercontent.com/jaydenpcastro-ship-it/z-anatomy-atlas/HEAD/web/models
+base=https://raw.githubusercontent.com/jaydenpcastro-ship-it/z-anatomy-atlas/568e6b218c403079ac99e0ef425000227c2d7ddd/web/models
 for f in muscular-1 muscular-2 muscular-3 muscular-4 insertions regions skeletal; do
     curl -sSfL -o "$dir/$f.glb" "$base/$f.glb"
 done

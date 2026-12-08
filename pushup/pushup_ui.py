@@ -701,11 +701,11 @@ class Body3D(Gtk.Box):
     It keeps PainMap's interface (picked, hot, layer, toggle, clear) so the page around it is the
     same. Spots are (name, side, kind) with the names catalog.spot_info knows."""
 
-    def __init__(self, wk, changed, width, height):
+    def __init__(self, wk, changed, width, height, failed):
         super().__init__()
-        self.changed = changed
+        self.changed, self.failed = changed, failed
         self.picked, self.hot, self.layer = [], None, "muscles"
-        self.ready, self.queued = False, []
+        self.ready, self.queued, self.started, self.dead = False, [], False, False
         ucm = wk.UserContentManager()
         ucm.register_script_message_handler("pain", None)
         ucm.connect("script-message-received::pain", self.on_message)
@@ -720,7 +720,20 @@ class Body3D(Gtk.Box):
         self.web.set_size_request(width, height)
         self.web.set_hexpand(True)
         self.append(self.web)
+
+    def start(self):
+        """Load the page the first time It hurts opens, not with every card. No ready within a few
+        seconds counts as a failure too."""
+        if self.started:
+            return
+        self.started = True
         self.web.load_uri(BODY_PAGE.as_uri())
+        GLib.timeout_add_seconds(8, lambda: (self.give_up() if not self.ready else None) and False)
+
+    def give_up(self):
+        if not self.ready and not self.dead:
+            self.dead = True
+            self.failed()
 
     def js(self, code):
         if not self.ready:
@@ -733,7 +746,9 @@ class Body3D(Gtk.Box):
             msg = json.loads(value.to_string())
         except (ValueError, AttributeError):
             return
-        if msg.get("ready"):
+        if msg.get("failed"):
+            self.give_up()
+        elif msg.get("ready"):
             self.ready = True
             for code in self.queued:
                 self.js(code)
@@ -1427,7 +1442,8 @@ def focused_monitor():
     try:
         mons = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=3).stdout)
         want = os.environ.get("PUSHUP_MONITOR")
-        mon = next((m for m in mons if (m.get("name") == want if want else m.get("focused"))), None)
+        mon = next((m for m in mons if want and m.get("name") == want), None) or \
+            next((m for m in mons if m.get("focused")), None)
         if mon:
             reserved = mon.get("reserved") or [0, 0, 0, 0]
             return mon["name"], tuple(int(v) for v in reserved[:4])
@@ -2317,7 +2333,7 @@ class Card:
         bar = hbox(8, *self.layer_buttons.values(), gap, *self.body_view_btns.values())
         bar.set_margin_top(10)
 
-        self.pain = Body3D(wk, self.pain_changed, 620, 600)
+        self.pain = Body3D(wk, self.pain_changed, 620, 640, self.body_failed)
         self.pain.set_halign(Gtk.Align.CENTER)
         self.pain.set_margin_top(6)
         self.pain_stack = Gtk.Stack()
@@ -2331,11 +2347,21 @@ class Card:
         self.pain_log = button("Log it", "primary huge", self.hurt_in)
         self.pain_log.set_halign(Gtk.Align.CENTER)
         self.pain_log.set_margin_top(14)
-        keys = hint(("Drag", "turn"), ("Scroll", "zoom"), ("Click", "pick"), ("Enter", "log"), ("Esc", "back"))
-        keys.set_margin_top(14)
         self.pain_set_layer("muscles")
         self.pain_view("front")
-        return vbox(0, bar, self.pain_stack, self.pain_name, self.pain_list, self.pain_log, keys)
+        return vbox(0, bar, self.pain_stack, self.pain_name, self.pain_list, self.pain_log)
+
+    def body_failed(self):
+        """The 3D body couldn't draw: put the flat map in its place, keeping what's shown."""
+        old = self.where_box
+        shown = old.get_visible()
+        os.environ["PUSHUP_FLAT_BODY"] = "1"
+        self.where_box = self.where_page()
+        parent = old.get_parent()
+        parent.insert_child_after(self.where_box, old)
+        parent.remove(old)
+        self.where_box.set_visible(shown)
+        self.pain_changed()
 
     def pain_view(self, name):
         self.pain.view(name)
@@ -2400,7 +2426,7 @@ class Card:
     def pain_changed(self):
         hot, picked = self.pain.hot, self.pain.picked
         if not getattr(self, "pain_zoom_region", None):
-            idle = "Click what hurts" if isinstance(self.pain, Body3D) else "Click a zone to zoom or pick a tendon"
+            idle = " " if isinstance(self.pain, Body3D) else "Click a zone to zoom or pick a tendon"
             self.pain_name.set_text((spot_name(hot) if hot else idle).upper())
         part = catalog.hurt_part(self.exercise)
         self.pain_list.set_label("Picked: " + catalog.spots_text([list(s) for s in picked]) if picked
@@ -2418,6 +2444,7 @@ class Card:
         self.pain_stack.set_visible_child_name("body")
         self.pain_set_layer("muscles")
         if isinstance(self.pain, Body3D):
+            self.pain.start()
             self.pain_view("front")
         self.pain_changed()
         self.swap_btn.get_parent().set_visible(False)
