@@ -2640,6 +2640,7 @@ def main():
     p.add_argument("--gear", default="")
     p.add_argument("--quiet", action="store_true")
     p.add_argument("--start-timer", action="store_true")  # for tests and screenshots
+    p.add_argument("--hurt", action="store_true")  # for screenshots: open "It hurts" straight away
     p.add_argument("--timer-at", type=float, default=-1)  # start the timer this many seconds in
     p.add_argument("--switch", type=int, default=5)  # seconds to change sides
     p.add_argument("--challenge", default="")

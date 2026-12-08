@@ -681,6 +681,112 @@ class PainMap(Gtk.DrawingArea):
         musclemap.draw(cr, {}, {}, self.scale, marks=marks, layer=self.layer, tendon_marks=t_marks)
 
 
+BODY_PAGE = Path(__file__).resolve().parent / "anatomy" / "web" / "body.html"
+
+
+def webkit():
+    """WebKitGTK for the 3D body, or None when it or the model is missing: the flat map stays."""
+    if os.environ.get("PUSHUP_FLAT_BODY") or not (BODY_PAGE.parent / "body.glb").exists():
+        return None
+    try:
+        gi.require_version("WebKit", "6.0")
+        from gi.repository import WebKit
+        return WebKit
+    except (ImportError, ValueError):
+        return None
+
+
+class Body3D(Gtk.Box):
+    """The see-through body: a three.js page in a web view, rotated by dragging, clicked to pick.
+    It keeps PainMap's interface (picked, hot, layer, toggle, clear) so the page around it is the
+    same. Spots are (name, side, kind) with the names catalog.spot_info knows."""
+
+    def __init__(self, wk, changed, width, height, failed):
+        super().__init__()
+        self.changed, self.failed = changed, failed
+        self.picked, self.hot, self.layer = [], None, "muscles"
+        self.ready, self.queued, self.started, self.dead = False, [], False, False
+        ucm = wk.UserContentManager()
+        ucm.register_script_message_handler("pain", None)
+        ucm.connect("script-message-received::pain", self.on_message)
+        self.web = wk.WebView(user_content_manager=ucm)
+        s = self.web.get_settings()
+        s.set_allow_file_access_from_file_urls(True)
+        s.set_enable_webgl(True)
+        s.set_hardware_acceleration_policy(wk.HardwareAccelerationPolicy.ALWAYS)
+        clear = Gdk.RGBA()
+        clear.parse("rgba(0,0,0,0)")
+        self.web.set_background_color(clear)
+        self.web.set_size_request(width, height)
+        self.web.set_hexpand(True)
+        self.append(self.web)
+
+    def start(self):
+        """Load the page the first time It hurts opens, not with every card. No ready within a few
+        seconds counts as a failure too."""
+        if self.started:
+            return
+        self.started = True
+        self.web.load_uri(BODY_PAGE.as_uri())
+        GLib.timeout_add_seconds(8, lambda: (self.give_up() if not self.ready else None) and False)
+
+    def give_up(self):
+        if not self.ready and not self.dead:
+            self.dead = True
+            self.failed()
+
+    def js(self, code):
+        if not self.ready:
+            self.queued.append(code)
+            return
+        self.web.evaluate_javascript(code, -1, None, None, None, None, None)
+
+    def on_message(self, _ucm, value):
+        try:
+            msg = json.loads(value.to_string())
+        except (ValueError, AttributeError):
+            return
+        if msg.get("failed"):
+            self.give_up()
+        elif msg.get("ready"):
+            self.ready = True
+            for code in self.queued:
+                self.js(code)
+            self.queued = []
+            self.push()
+        elif "hover" in msg:
+            self.hot = tuple(msg["hover"]) if msg["hover"] else None
+            self.changed()
+        elif msg.get("toggle"):
+            self.toggle(tuple(msg["toggle"]))
+
+    def push(self):
+        self.js(f"body.picked({json.dumps([list(s) for s in self.picked])})")
+
+    def set_layer(self, layer):
+        self.layer = layer
+        self.hot = None
+        self.js(f"body.layer({json.dumps(layer)})")
+        self.changed()
+
+    def view(self, name):
+        self.js(f"body.view({json.dumps(name)})")
+
+    def toggle(self, spot):
+        if spot:
+            spot = tuple(spot)
+            (self.picked.remove if spot in self.picked else self.picked.append)(spot)
+            self.push()
+            self.changed()
+
+    def clear(self):
+        self.picked, self.hot = [], None
+        self.push()
+
+    def queue_draw(self):
+        self.push()
+
+
 class RegionMap(Gtk.DrawingArea):
     def __init__(self, scale, on_pick, on_hover):
         super().__init__()
@@ -1331,10 +1437,13 @@ class RestRing(Gtk.DrawingArea):
 
 
 def focused_monitor():
-    """Hyprland's focused monitor: its connector name and the edges bars reserve (left, top, right, bottom)."""
+    """Hyprland's focused monitor: its connector name and the edges bars reserve (left, top, right, bottom).
+    PUSHUP_MONITOR names another one, for screenshots on a headless output nobody is looking at."""
     try:
         mons = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=3).stdout)
-        mon = next((m for m in mons if m.get("focused")), None)
+        want = os.environ.get("PUSHUP_MONITOR")
+        mon = next((m for m in mons if want and m.get("name") == want), None) or \
+            next((m for m in mons if m.get("focused")), None)
         if mon:
             reserved = mon.get("reserved") or [0, 0, 0, 0]
             return mon["name"], tuple(int(v) for v in reserved[:4])
@@ -1575,6 +1684,8 @@ class Card:
                 self.swap()
         if self.args.value is not None and self.reminder_mode:
             self.adj.set_value(self.args.value)
+        if self.reminder_mode and self.args.hurt:
+            self.say_hurt()
         win.present()
         if self.resting and self.spot is not None:
             GLib.timeout_add(50, lambda: self.settle_spot(win))
@@ -2143,6 +2254,9 @@ class Card:
     def where_page(self):
         self.pain_zoom_region = None
         self.pain_zoom_side = "left"
+        wk = webkit()
+        if wk:
+            return self.where_page_3d(wk)
         title = label("Click a body zone to zoom into individual muscles and tendons, or switch to the Tendons layer.", "meta big", wrap=True, width=64)
         title.set_margin_top(8)
 
@@ -2205,6 +2319,55 @@ class Card:
         self.pain_set_layer("muscles")
         return vbox(0, title, self.pain_stack, self.pain_name, self.pain_list, self.pain_log, keys)
 
+    def where_page_3d(self, wk):
+        """The body in 3D: muscles and tendons under a glass skin. Drag turns it, the wheel zooms
+        toward the pointer, a click picks what's under it. Front and Back swing the camera round."""
+        self.layer_buttons = {}
+        for key, text in (("muscles", "Muscles"), ("tendons", "Tendons")):
+            self.layer_buttons[key] = button(text, "tab", lambda k=key: self.pain_set_layer(k))
+        self.body_view_btns = {}
+        for key, text in (("front", "Front"), ("back", "Back")):
+            self.body_view_btns[key] = button(text, "tab", lambda k=key: self.pain_view(k))
+        gap = Gtk.Box()
+        gap.set_size_request(28, -1)
+        bar = hbox(8, *self.layer_buttons.values(), gap, *self.body_view_btns.values())
+        bar.set_margin_top(10)
+
+        self.pain = Body3D(wk, self.pain_changed, 620, 640, self.body_failed)
+        self.pain.set_halign(Gtk.Align.CENTER)
+        self.pain.set_margin_top(6)
+        self.pain_stack = Gtk.Stack()
+        self.pain_stack.add_named(self.pain, "body")
+
+        self.pain_name = PixelText(" ", 18, self.accent, spacing=2)
+        self.pain_name.set_margin_top(8)
+        self.pain_list = label(" ", "meta", wrap=True, width=64)
+        self.pain_list.set_justify(Gtk.Justification.CENTER)
+        self.pain_list.set_margin_top(6)
+        self.pain_log = button("Log it", "primary huge", self.hurt_in)
+        self.pain_log.set_halign(Gtk.Align.CENTER)
+        self.pain_log.set_margin_top(14)
+        self.pain_set_layer("muscles")
+        self.pain_view("front")
+        return vbox(0, bar, self.pain_stack, self.pain_name, self.pain_list, self.pain_log)
+
+    def body_failed(self):
+        """The 3D body couldn't draw: put the flat map in its place, keeping what's shown."""
+        old = self.where_box
+        shown = old.get_visible()
+        os.environ["PUSHUP_FLAT_BODY"] = "1"
+        self.where_box = self.where_page()
+        parent = old.get_parent()
+        parent.insert_child_after(self.where_box, old)
+        parent.remove(old)
+        self.where_box.set_visible(shown)
+        self.pain_changed()
+
+    def pain_view(self, name):
+        self.pain.view(name)
+        for k, b in self.body_view_btns.items():
+            (b.add_css_class if k == name else b.remove_css_class)("on")
+
     def pain_set_layer(self, layer):
         self.pain.set_layer(layer)
         for k, b in self.layer_buttons.items():
@@ -2263,7 +2426,8 @@ class Card:
     def pain_changed(self):
         hot, picked = self.pain.hot, self.pain.picked
         if not getattr(self, "pain_zoom_region", None):
-            self.pain_name.set_text((spot_name(hot) if hot else "Click a zone to zoom or pick a tendon").upper())
+            idle = " " if isinstance(self.pain, Body3D) else "Click a zone to zoom or pick a tendon"
+            self.pain_name.set_text((spot_name(hot) if hot else idle).upper())
         part = catalog.hurt_part(self.exercise)
         self.pain_list.set_label("Picked: " + catalog.spots_text([list(s) for s in picked]) if picked
                                  else f"Nothing picked yet. Log it now and it's just your {catalog.PART_NAMES[part]}."
@@ -2279,6 +2443,9 @@ class Card:
         self.pain_zoom_region = None
         self.pain_stack.set_visible_child_name("body")
         self.pain_set_layer("muscles")
+        if isinstance(self.pain, Body3D):
+            self.pain.start()
+            self.pain_view("front")
         self.pain_changed()
         self.swap_btn.get_parent().set_visible(False)
         self.stage_row.set_visible(False)
