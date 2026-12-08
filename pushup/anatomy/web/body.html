@@ -30,8 +30,10 @@ const MUSCLE = new THREE.Color(0xc4786b);
 const TENDON = new THREE.Color(0xf1e6d6);
 const BONE = 0xe8dccb;
 const HEAD = 0xd9a48f;
+// The neck sits at 86% of the body's height; set from the model's bounds once it loads.
 const NECK = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.5);
 const BELOW_NECK = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.5);
+let neckY = 1.5;
 function surface(opts) {
   return new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0, ...opts });
 }
@@ -99,7 +101,11 @@ const draco = new DRACOLoader().setDecoderPath("./vendor/draco/");
 new GLTFLoader().setDRACOLoader(draco).load("./body.glb", (gltf) => {
   const box = new THREE.Box3().setFromObject(gltf.scene);
   box.getCenter(center);
-  ghostMat = surface({ color: MUSCLE, transparent: true, opacity: 0.09, depthWrite: false });
+  neckY = box.min.y + (box.max.y - box.min.y) * 0.86;
+  NECK.constant = -neckY;
+  BELOW_NECK.constant = neckY;
+  ghostMat = surface({ color: MUSCLE, transparent: true, opacity: 0.09, depthWrite: false,
+                       clippingPlanes: [BELOW_NECK] });
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     const name = (o.name || o.parent?.name || "").replace(/_/g, " ");
@@ -107,7 +113,7 @@ new GLTFLoader().setDRACOLoader(draco).load("./body.glb", (gltf) => {
     o.userData = { spot, side, kind, key: `${spot}|${side}|${kind}` };
     if (kind === "skin") {
       // Only the head of the skin shows, over the face muscles; below the neck it just measures depth.
-      o.material = surface({ color: HEAD });
+      o.material = surface({ color: HEAD, side: THREE.DoubleSide });
       o.material.clippingPlanes = [NECK];
       skinMeshes.push(o);
     } else if (kind === "bone") {
@@ -131,7 +137,7 @@ new GLTFLoader().setDRACOLoader(draco).load("./body.glb", (gltf) => {
     }
   });
   // Under the plain head nothing else shows: face muscles and skull stop at the neck.
-  scene.traverse((o) => {
+  gltf.scene.traverse((o) => {
     if (o.isMesh && (o.userData.spot === "context" || o.userData.kind === "bone")) {
       for (const m of [o.material, o.userData.solid, o.userData.faint]) if (m) m.clippingPlanes = [BELOW_NECK];
     }
@@ -235,6 +241,8 @@ function hitAt(ev) {
   // Through a gap (between ribs, under a shoulder blade) the ray can reach the far side's inner
   // surface. Only what lies just under the skin where the ray entered counts.
   const skin = skinMeshes.length ? ray.intersectObjects(skinMeshes, false)[0] : null;
+  // The head is solid: a ray that meets it first picks nothing under the scalp.
+  if (skin && skin.point.y > neckY && skin.distance < hit.distance) return null;
   const depth = layer === "tendons" ? 0.11 : 0.07;
   if (skin && hit.distance - skin.distance > depth) return null;
   return hit.object.userData.key;
