@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, mailack, mailbox, mailnews, proactive, settings
+from hub import brains, character, db, lockguard, mailack, mailbox, mailnews, proactive, selfrestart, settings
 from tests.test_mailbox import BULK, SPAM, MailCase, passing
 
 GITHUB = "notifications@github.com"
@@ -86,6 +86,12 @@ class TestPush(NewsCase):
         self.assertEqual(self.pushes, [])
         self.assertEqual(mailnews.waiting(), 0)
 
+    def test_a_machine_mail_about_some_other_job_is_still_told(self):
+        self.baseline()
+        self.mail(2, "noreply@monitor.example", "Your backup job failed", category="notifications", extra=BULK)
+        self.poll()
+        self.assertEqual(len(self.pushes), 1)
+
     def test_github_about_his_own_ci_runs_and_pull_requests_stays_quiet(self):
         self.baseline()
         auth = passing(GITHUB)
@@ -133,10 +139,13 @@ class TestPush(NewsCase):
         self.mail(3, "Alex Sample <alex@example.com>", "Hello again")
         self.mail(4, "Network <messages@network.example>", "You appeared in 3 searches", category="notifications",
                   extra=BULK)
+        self.mail(5, "Anna Example <anna@example.com>", "Hi", category="personal")
+        db.add_fact("Marcus does not want to miss any mail from Anna Example; never ignore her.", ["mail"])
+        mailnews.reset_for_tests()
         self.poll()
-        self.assertEqual(len(self.pushes), 1)
-        self.assertIn("Network", self.pushes[0])
+        self.assertEqual(len(self.pushes), 2)
         self.assertIn("3 searches", self.pushes[0])
+        self.assertIn("Anna Example", self.pushes[1])
 
     def test_jorbis_mail_the_hub_answers_is_not_announced(self):
         self.baseline()
@@ -229,6 +238,26 @@ class TestSpoken(NewsCase):
         self.assertIsNone(self.speak(mailnews.WAIT_MAX_S + 5))
         self.assertEqual(self.said, [])
 
+    def test_a_mail_said_aloud_never_mutes_the_next_one_with_the_same_subject(self):
+        self.baseline()
+        self.mail(2, "Example Service <noreply@service.example>", "Your sign-in code", category="codes",
+                  body="Your code: 482913")
+        self.poll()
+        self.speak()
+        self.inbox.add("gmail", 3, "Example Service <noreply@service.example>", "Your sign-in code",
+                       body="Your code: 771204", msgid="<second-code@example.com>")
+        self.poll()
+        self.assertEqual(len(self.pushes), 2)
+        self.assertIn("771204", self.pushes[1])
+
+    def test_a_code_in_the_summary_is_never_read_aloud(self):
+        self.baseline()
+        self.mail(2, "Example <noreply@example.com>", "Welcome", category="notifications",
+                  summary="Your Example login code is 482913")
+        self.poll()
+        line = self.speak()
+        self.assertNotIn("482913", line)
+
     def test_a_mail_named_in_a_turn_meanwhile_is_not_said_again(self):
         self.baseline()
         self.mail(2, "anna@example.com", "Dinner")
@@ -298,3 +327,40 @@ class TestPieces:
         for lines in mailnews.LINES.values():
             for line in lines:
                 assert chr(0x2014) not in line and chr(0x2013) not in line
+
+
+class TestDesk:
+    def check(self, probe=None, **over):
+        state = dict(guests=False, ears={"state": "asleep", "age": 3}, screen="unlocked", busy=False, waiting=False)
+        state.update(over)
+        probe = {"call": None, "dictating": False, "fullscreen": False} if probe is None else probe
+        with mock.patch.object(character, "guests", return_value=state["guests"]), \
+                mock.patch.object(selfrestart, "ears_view", return_value=state["ears"]), \
+                mock.patch.object(lockguard, "screen", return_value=state["screen"]), \
+                mock.patch.object(brains, "any_busy", return_value=state["busy"]), \
+                mock.patch.object(proactive, "waiting_on_him", return_value=state["waiting"]), \
+                mock.patch.object(proactive, "desk_call", return_value=probe):
+            return mailnews.desk()[0]
+
+    def test_a_clear_desk_is_free(self):
+        assert self.check() == "free"
+
+    def test_away_when_locked_guests_or_silent_ears(self):
+        assert self.check(screen="locked") == "away"
+        assert self.check(guests=True) == "away"
+        assert self.check(ears={"state": "asleep", "age": 600}) == "away"
+        assert self.check(ears={"state": "off", "age": 2}) == "away"
+
+    def test_busy_while_he_talks_calls_dictates_or_a_question_waits(self):
+        assert self.check(ears={"state": "speaking", "age": 2}) == "busy"
+        assert self.check(busy=True) == "busy"
+        assert self.check(waiting=True) == "busy"
+        assert self.check(probe={"call": "Example Call", "dictating": False, "fullscreen": False}) == "busy"
+        assert self.check(probe={"call": None, "dictating": True, "fullscreen": False}) == "busy"
+        assert self.check(probe={"call": None, "dictating": False, "fullscreen": True}) == "busy"
+        assert self.check(probe={"ok": False, "why": "no route"}) == "busy"
+
+    def test_the_line_is_told_with_no_answer_window(self):
+        with mock.patch.object(proactive, "desk_call", return_value={"ok": True}) as call:
+            assert mailnews.say("Mail from Anna.") == {"ok": True}
+        call.assert_called_once_with(["tell", "Mail from Anna."])

@@ -11,11 +11,13 @@ itself is left to that path, and nothing here ever goes through mail_agent.
 What is left gets a push into the app with the sender and the sorter's one line, and a code mail
 carries its code. An important mail already pinged through mailbox.ping, so it gets no second push.
 When the spoken half is on, the mail also joins a queue the loop (run) says aloud at his desk in
-one short line, through the ears the way hub/proactive.py's offers are said: only while the screen
-is unlocked, the ears are asleep, no turn runs and no guests are over. While he talks the queue
+one short line, through the ears the way hub/proactive.py's offers are said but with no answer window
+after it: only while the screen is unlocked, the ears are asleep, no turn runs, no question waits on
+him, he is not in a call, dictating or in a fullscreen window, and no guests are over. While he talks the queue
 waits; mails that arrive close together are said as one line; when he is away from the desk the
 queue is dropped, since the push already told him. A mail said aloud is kept in the acknowledged
-store as announced, so the next turn does not name it again; its "Still unread" reminder stays.
+store as announced, by its row and Message-ID only, so the next turn does not name it again while a
+later mail with the same subject is still news; its "Still unread" reminder stays.
 
 Settings: mail.announce turns all of it off, mail.announce_spoken only the spoken half. Both show
 under On his own in the central card's Settings (hub/proactive.py view and change).
@@ -63,12 +65,16 @@ LINES = {
 CODE_LABEL = "Code"
 COUNTS = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"}
 
-JOB_RE = re.compile(r"\b(?:jobs?|job ?alerts?|jobagent|vacanc(?:y|ies)|stillinger?|positions? for you|roles? for you)\b", re.I)
+JOB_RE = re.compile(r"\b(?:new jobs?|jobs? for you|job ?alerts?|job recommendations?|jobs? (?:matching|near|in your)|jobagent"
+                    r"|vacancies|nye stillinger|ledige stillinger|(?:positions?|roles?|openings?) for you)\b", re.I)
+JOB_SENDER_RE = re.compile(r"^(?:job[-_.]?alerts?|jobs?[-_.]|jobagent|job[-_.]?(?:digest|recommendations?))", re.I)
 CI_RE = re.compile(r"\b(?:run (?:failed|cancelled|canceled|succeeded|completed)|workflow run|all jobs (?:have )?"
                    r"(?:failed|completed|been cancelled)|build (?:failed|passed|fixed))\b", re.I)
 VIA_RE = re.compile(r"\s*(?:\bvia\b.*|\(.*\))$", re.I)
-IGNORE_RE = re.compile(r"\b(?:ignore[sd]?|mute[sd]?|block(?:ed)?|dislikes?|never (?:surface|mention|bring|tell|show|announce)"
-                       r"|do(?:es)? not want|don'?t want|not interested)\b", re.I)
+IGNORE_TAGS = {"ignore", "mail/ignore", "acknowledged"}
+NEVER_RE = re.compile(r"\bnever (?:surface|mention|bring|tell|show|announce)\b", re.I)
+SPOKEN_CODE_RE = re.compile(r"\b(?:codes?|kode|verification|one[- ]?time|otp|2fa|pin|passcode|sign[- ]?in|log[- ]?in"
+                            r"|login)\b", re.I)
 CODE_WORD_RE = re.compile(r"\b(?:codes?|kode|verification|verify|one[- ]?time|otp|2fa|pin|passcode|sign[- ]?in|log[- ]?in"
                           r"|login|confirm(?:ation)?|bekræft\w*)\b", re.I)
 CODE_RE = re.compile(r"(?<![\w./-])(\d{3}[ -]\d{3}|\d{4,8}|(?=[A-Z0-9-]{5,11}\b)(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])"
@@ -129,8 +135,7 @@ def job_digest(row, headers):
 
     if not mailbox.automated(headers or {}, row["sender"]):
         return False
-    local, _, domain = row["sender"].partition("@")
-    return "job" in local or "job" in domain.split(".")[0] or bool(JOB_RE.search(row.get("subject") or ""))
+    return bool(JOB_SENDER_RE.match(row["sender"].partition("@")[0]) or JOB_RE.search(row.get("subject") or ""))
 
 
 def github_noise(row, headers):
@@ -169,8 +174,9 @@ def phrase_in(phrase, text):
 
 
 def ignored(row, facts=None):
-    """A saved fact asks never to hear from this sender: it names the address, or the full display name of two
-    words or more, and says to ignore, mute or never mention it. One word names a company too often to count."""
+    """A saved fact asks never to hear from this sender: it is tagged ignore or acknowledged, or says never to
+    surface, mention or bring it up, and names the address or the full display name of two words or more. One
+    word names a company too often to count, and a fact merely about mail mutes nobody."""
     facts = mail_facts() if facts is None else facts
     address = str(row.get("sender") or "").lower()
     name = " ".join(VIA_RE.sub("", str(row.get("sender_name") or "")).lower().split()).strip(" \"'")
@@ -178,7 +184,7 @@ def ignored(row, facts=None):
     for fact in facts:
         text = " ".join(str(fact.get("text") or "").lower().split())
         tags = {str(tag).lower() for tag in fact.get("tags") or []}
-        if not (tags & {"ignore", "mail/ignore"} or IGNORE_RE.search(text)):
+        if not (tags & IGNORE_TAGS or NEVER_RE.search(text)):
             continue
         if any(phrase_in(phrase, text) for phrase in names):
             return True
@@ -202,6 +208,13 @@ def code_in(subject, body):
                 return code
             near -= 1 if clean.strip() else 0
     return ""
+
+
+def has_code(text):
+    """Whether a line reads like it carries a code, so it is never said aloud."""
+    clean = URL_RE.sub(" ", str(text or ""))
+    return bool(SPOKEN_CODE_RE.search(clean)) and any(
+        not re.fullmatch(r"(?:19|20)\d\d", found.group(1)) for found in CODE_RE.finditer(clean))
 
 
 def quiet_reason(row, headers, box="inbox", acts_here=False, now=None):
@@ -269,9 +282,11 @@ async def arrived(row, headers, body, box="inbox", acts_here=False, link="", acc
         if not row.get("pinged"):
             await push(push_text(row, account_email, link, code))
         if config()["spoken"]:
+            summary = mailbox.plain(row.get("summary"), 160)
+            spoken_code = bool(code) or row.get("category") == "codes" or has_code(summary)
             with _lock:
-                _queue.append({"id": row["id"], "who": who(row), "summary": mailbox.plain(row.get("summary"), 160),
-                               "code": bool(code) or row.get("category") == "codes", "at": now, "row": row})
+                _queue.append({"id": row["id"], "who": who(row), "summary": summary, "code": spoken_code,
+                               "at": now, "row": row})
         return True
     except Exception:
         log.exception("mail news: could not announce mail #%s", row.get("id") if isinstance(row, dict) else row)
@@ -296,7 +311,7 @@ def line_for(items, rng=random):
         item = items[0]
         if item["code"]:
             return rng.choice(LINES["code"]).format(who=item["who"])
-        return rng.choice(LINES["one"]).format(who=item["who"], summary=item["summary"].rstrip(" ."))
+        return rng.choice(LINES["one"]).format(who=item["who"], summary=item["summary"].rstrip(" .?!"))
     names = names_of(items)
     if len(items) == 2 and len(names) == 2:
         return rng.choice(LINES["two"]).format(first=names[0], second=names[1])
@@ -306,7 +321,7 @@ def line_for(items, rng=random):
 
 def desk(now=None):
     """free, busy or away: whether he can be spoken to at his desk right now."""
-    from . import brains, character, lockguard, selfrestart
+    from . import brains, character, lockguard, proactive, selfrestart
 
     now = time.time() if now is None else now
     if character.guests():
@@ -322,6 +337,17 @@ def desk(now=None):
         return "busy", f"the ears are {state}"
     if brains.any_busy():
         return "busy", "a turn is running"
+    if proactive.waiting_on_him():
+        return "busy", "a question waits on him"
+    probe = proactive.desk_call(["probe"])
+    if "call" not in probe:
+        return "busy", f"the desk could not be read: {probe.get('why') or 'no answer'}"
+    if probe.get("call"):
+        return "busy", f"he is in a call ({probe['call']})"
+    if probe.get("dictating"):
+        return "busy", "he is dictating"
+    if probe.get("fullscreen"):
+        return "busy", "a window is fullscreen"
     return "free", ""
 
 
@@ -335,7 +361,7 @@ def still_news(item):
 def say(line):
     from . import proactive
 
-    return proactive.desk_call(["say", line])
+    return proactive.desk_call(["tell", line])
 
 
 def tick(now=None, rng=random):
@@ -374,7 +400,8 @@ def tick(now=None, rng=random):
         return None
     drop(items)
     try:
-        mailack.mark([item["row"] for item in fresh], "announced", now)
+        mailack.mark([{"mail_id": item["id"], "message_id": item["row"].get("message_id")} for item in fresh],
+                     "announced", now)
     except Exception:
         log.exception("mail news: could not keep what was said")
     log.info("mail news: said %d mail", len(fresh))

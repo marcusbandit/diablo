@@ -68,14 +68,17 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
 12. Every new mail that is not noise is told to Marcus as it arrives, without waiting for a turn (`hub/mailnews.py`,
    Marcus asked on 2026-12-09). It gets a push into the app with the sender, the one line summary and the Gmail link,
    and a code mail carries its code; an important mail already pinged, so it gets no second push. When he is at his
-   desk (screen unlocked, ears asleep and reporting, no turn running, no guests) the ears also say it in one short line,
-   the way proactive offers are said. While he talks the line waits, up to 15 minutes; mails that arrive within 15
+   desk (screen unlocked, ears asleep and reporting, no turn running, no question waiting on him, not in a call,
+   dictating or in a fullscreen window, no guests) the ears also say it in one short line, the way proactive offers
+   are said but with no answer window after it (`voice.quiet tell`, `ask: false` on `/v1/ears/say`). A code is never
+   read aloud. While he talks the line waits, up to 15 minutes; mails that arrive within 15
    seconds of each other are said as one line; when he is away the queue is dropped, since the push told him. A mail
-   said aloud goes in the acknowledged store as `announced`, so the next turn does not name it again, while its
-   "Still unread" reminder stays. Quiet: spam, promotions and newsletters, unimportant mail in Spam, job digests,
+   said aloud goes in the acknowledged store as `announced`, by its row and Message-ID only, so the next turn does
+   not name it again while a later mail with the same subject is still news, and its "Still unread" reminder stays. Quiet: spam, promotions and newsletters, unimportant mail in Spam, job digests,
    his own mail, GitHub about his own CI runs, his own activity and pull requests, mail more than two hours old when
    read (a long downtime), mail already in the acknowledged store, Jorbis mail the hub answers itself, and senders a
-   kept fact (tagged mail, email or ignore) asks to ignore by address or full display name. Nothing goes through
+   kept fact names by address or full display name when the fact is tagged ignore or acknowledged, or says never to
+   surface, mention or bring them up. Pushes do not wait for quiet hours: he asked to hear right away. Nothing goes through
    `mail_agent`. `mail.announce` turns it all off and `mail.announce_spoken` the spoken half; both are switches
    under On his own in the central card's Settings (`/v1/proactive`, fields `mail` and `mail_spoken`).
 
