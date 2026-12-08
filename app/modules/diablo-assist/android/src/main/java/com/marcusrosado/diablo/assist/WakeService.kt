@@ -9,7 +9,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
@@ -20,10 +19,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
-import java.io.File
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * Listens for "Diablo" and "Milim" while the phone is in a pocket or on the table, with the screen
@@ -70,7 +65,6 @@ class WakeService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
-    feedFile = intent?.getStringExtra(EXTRA_FEED)?.takeIf { debuggable() }
     if (!running) {
       running = true
       Talk.listen(watch)
@@ -92,10 +86,6 @@ class WakeService : Service() {
     status = Status.OFF
     super.onDestroy()
   }
-
-  private fun debuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-
-  @Volatile private var feedFile: String? = null
 
   private fun setPaused(on: Boolean) {
     paused = on
@@ -159,11 +149,6 @@ class WakeService : Service() {
       }
       return
     }
-    feedFile?.let { path ->
-      feedFile = null
-      feed(ear, path)
-      return
-    }
     val size = maxOf(AudioRecord.getMinBufferSize(WakeEar.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), WakeEar.CHUNK * 4)
     val rec = try {
       AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, WakeEar.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
@@ -210,61 +195,9 @@ class WakeService : Service() {
     }
   }
 
-  /** A debug build hears a wav from a file instead of the microphone, to test the models. */
-  private fun feed(ear: WakeEar, path: String) {
-    val pcm = try {
-      readWav(File(path))
-    } catch (e: Exception) {
-      Log.w(TAG, "feed: could not read $path: ${e.message}")
-      return
-    }
-    ear.reset()
-    var peak = 0f
-    var i = 0
-    while (i + WakeEar.CHUNK <= pcm.size) {
-      val name = ear.feed(pcm.copyOfRange(i, i + WakeEar.CHUNK))
-      peak = maxOf(peak, ear.level)
-      if (name != null) {
-        Log.i(TAG, "feed: $name woke at ${i * 1000 / WakeEar.RATE} ms")
-        paused = true
-        ui.post { woke(name) }
-        return
-      }
-      i += WakeEar.CHUNK
-    }
-    Log.i(TAG, "feed: no wake, nearest ${"%.3f".format(peak)} of a threshold")
-  }
-
-  private fun readWav(file: File): ShortArray {
-    RandomAccessFile(file, "r").use { f ->
-      val bytes = ByteArray(f.length().toInt())
-      f.readFully(bytes)
-      val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-      var at = 12
-      while (at + 8 <= bytes.size) {
-        val kind = String(bytes, at, 4, Charsets.US_ASCII)
-        val size = b.getInt(at + 4)
-        if (kind == "data") {
-          val n = minOf(size, bytes.size - at - 8) / 2
-          return ShortArray(n) { b.getShort(at + 8 + it * 2) }
-        }
-        at += 8 + size + (size and 1)
-      }
-    }
-    throw IllegalArgumentException("no data chunk")
-  }
-
-  /** His name was heard: hand the microphone to Talk, on screen when the phone is open. */
   private fun woke(name: String) {
     Log.i(TAG, "woke by $name")
-    val power = getSystemService(PowerManager::class.java)
-    val keys = getSystemService(KeyguardManager::class.java)
-    val open = power?.isInteractive == true && keys?.isKeyguardLocked != true
-    if (open && DiabloAssistService.reopen(type = false, listen = true, persona = name)) return
-    val app = applicationContext
-    Talk.begin(name)
-    Talk.again = { Talk.hear(app) }
-    Talk.hear(app)
+    answer(this, name)
   }
 
   private fun holdAwake(on: Boolean) {
@@ -335,7 +268,6 @@ class WakeService : Service() {
     private const val RETRY_MIC_MS = 5_000L
     private const val STUCK_MS = 30_000L
     const val ACTION_STOP = "com.marcusrosado.diablo.assist.WAKE_STOP"
-    const val EXTRA_FEED = "feed"
 
     @Volatile var status = Status.OFF
       private set
@@ -361,6 +293,18 @@ class WakeService : Service() {
         status = Status.BLOCKED
         false
       }
+    }
+
+    /** His name was heard: hand the microphone to Talk, on screen when the phone is open. */
+    fun answer(context: Context, name: String) {
+      val power = context.getSystemService(PowerManager::class.java)
+      val keys = context.getSystemService(KeyguardManager::class.java)
+      val open = power?.isInteractive == true && keys?.isKeyguardLocked != true
+      if (open && DiabloAssistService.reopen(type = false, listen = true, persona = name)) return
+      val app = context.applicationContext
+      Talk.begin(name)
+      Talk.again = { Talk.hear(app) }
+      Talk.hear(app)
     }
 
     fun stop(context: Context) {
