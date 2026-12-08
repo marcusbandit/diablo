@@ -5,6 +5,7 @@ the last JSON line it prints. Standard library only, so it runs on the system py
 
     python3 -m voice.quiet probe        what the desk is doing right now
     python3 -m voice.quiet say TEXT     hand an offer to the ears, said aloud with the question window after it
+    python3 -m voice.quiet tell TEXT    hand a line to the ears, said aloud with no window after it (new mail)
     python3 -m voice.quiet play         resume Spotify, starting it first when it is not running
 
 probe prints {"cursor", "window", "fullscreen", "sound", "call", "dictating", "ears"}: the pointer
@@ -193,9 +194,10 @@ def probe():
             "call": call(nodes), "dictating": dictating(), "ears": ears()}
 
 
-def say(text, opener=urllib.request.urlopen):
-    """Hands the offer to the ears, which say it once he is quiet and then listen for his answer."""
-    body = json.dumps({"text": text}).encode()
+def say(text, opener=urllib.request.urlopen, ask=True):
+    """Hands the offer to the ears, which say it once he is quiet and then listen for his answer. With ask
+    false the line is only said, and the ears wait for his name again after it."""
+    body = json.dumps({"text": text, "ask": bool(ask)}).encode()
     request = urllib.request.Request(f"{EARS_URL}/v1/ears/say", data=body, method="POST",
                                      headers={"Content-Type": "application/json", "X-Diablo-Ears": "1"})
     try:
@@ -246,10 +248,12 @@ def main(argv=None):
         out = probe()
     elif verb == "say" and len(argv) > 1:
         out = say(" ".join(argv[1:]))
+    elif verb == "tell" and len(argv) > 1:
+        out = say(" ".join(argv[1:]), ask=False)
     elif verb == "play":
         out = play()
     else:
-        print("usage: python3 -m voice.quiet probe | say TEXT | play", file=sys.stderr)
+        print("usage: python3 -m voice.quiet probe | say TEXT | tell TEXT | play", file=sys.stderr)
         return 2
     print(json.dumps(out))
     return 0

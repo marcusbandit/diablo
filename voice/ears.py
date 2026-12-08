@@ -841,10 +841,10 @@ def answer_or_background(work, tl, said):
     return None
 
 
-def offer(text):
-    """A line the hub says on its own (hub/proactive.py): queued like a finished answer, so the main
-    loop says it at once and the question window opens after it. (ok, why): only while he is not
-    talking to Diablo, nothing waits to be said and the ears listen for the name."""
+def offer(text, ask=True):
+    """A line the hub says on its own (hub/proactive.py, hub/mailnews.py): queued like a finished answer,
+    so the main loop says it at once and, when ask, the question window opens after it. (ok, why): only
+    while he is not talking to Diablo, nothing waits to be said and the ears listen for the name."""
     text = " ".join(str(text or "").split())[:300]
     if not text:
         return False, "nothing to say"
@@ -852,7 +852,8 @@ def offer(text):
         return False, "not listening"
     if _last_state != "asleep" or PENDING.size() or STICKY.get("loop") or STICKY.get("dictation"):
         return False, f"busy ({_last_state or 'starting'})"
-    asking(text)
+    if ask:
+        asking(text)
     PENDING.start(lambda say: text, timeline.Timeline("offer"), "")
     log.info("offer: %s", text[:120])
     return True, ""

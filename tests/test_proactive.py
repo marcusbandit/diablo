@@ -413,6 +413,32 @@ class EarsSayCase(unittest.TestCase):
         status, body = self.controller(lambda text: (got.append(text), (True, ""))[1]).say({"text": "  Quiet in here?  "})
         self.assertEqual((status, body, got), (200, {"ok": True}, ["Quiet in here?"]))
 
+    def test_a_line_without_ask_is_handed_on_without_the_question_window(self):
+        got = []
+        status, _ = self.controller(lambda text, ask=True: (got.append((text, ask)), (True, ""))[1]).say(
+            {"text": "Mail from Anna.", "ask": False})
+        self.assertEqual((status, got), (200, [("Mail from Anna.", False)]))
+
+    def test_tell_asks_the_ears_for_no_window(self):
+        sent = []
+
+        class Reply:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        def opener(request, timeout):
+            sent.append(json.loads(request.data))
+            return Reply()
+
+        self.assertEqual(quiet.say("Mail from Anna.", opener=opener, ask=False), {"ok": True, "why": ""})
+        self.assertEqual(sent, [{"text": "Mail from Anna.", "ask": False}])
+
     def test_busy_ears_refuse_with_why(self):
         status, body = self.controller(lambda text: (False, "busy (thinking)")).say({"text": "Music?"})
         self.assertEqual((status, body), (409, {"ok": False, "why": "busy (thinking)"}))

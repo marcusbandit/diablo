@@ -380,8 +380,9 @@ hub/proactive.py offers things tied to the goals he saved, such as music when th
 answers it through `POST /v1/questions/<id>/answer`; a short yes or no sent to `POST /v1/chat` in the
 main conversation answers it with no brain turn and `backend: "proactive"`.
 
-`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last"}`, where `last` says why the
-last look did not offer. `POST /v1/proactive {"enabled", "quiet_min"}` changes them and answers the
+`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail"}`, where `last` says why the
+last look did not offer and `mail` is `{"enabled", "spoken"}`, the new mail announcements (docs/mail.md).
+`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken"}` changes any of them and answers the
 same.
 
 ## Restarting himself

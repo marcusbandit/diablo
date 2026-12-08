@@ -2,8 +2,8 @@
 
 One sqlite file beside mail.db, shared by the hub and the diablo MCP server and kept across restarts. A mail
 counts as known by its Message-ID and by a fingerprint of its sender and subject, so a service sending the
-same notice again is known too. A mail gets in when Diablo names it in a turn, when a reminder ping went out
-for it, or when Marcus says he has seen it (the mail_acknowledge tool). Nothing ever takes it out again.
+same notice again is known too. A mail gets in when Diablo names it in a turn, when it was said aloud as it
+arrived (hub/mailnews.py), when a reminder ping went out for it, or when Marcus says he has seen it (the mail_acknowledge tool). Nothing ever takes it out again.
 """
 
 import os
@@ -105,7 +105,7 @@ def known(row):
 
 
 def mark(rows, how, now=None):
-    """Remember every row as known. how says why: mentioned, nudged, acknowledged or seeded."""
+    """Remember every row as known. how says why: mentioned, announced, nudged, acknowledged or seeded."""
     now = now or time.time()
     with _lock:
         for row in rows:

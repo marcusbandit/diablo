@@ -58,8 +58,9 @@ not running.
 ## Settings
 
 The central card's Settings has an On his own section: a switch for the offers and how long the quiet
-lasts first (10, 20 or 30 minutes). It reads `GET /v1/proactive` and writes `POST /v1/proactive`
-`{"enabled", "quiet_min"}` with the hub token.
+lasts first (10, 20 or 30 minutes), then the new mail announcements: Announce new mail, and under it
+Speak aloud at the desk (docs/mail.md, hub/mailnews.py). It reads `GET /v1/proactive` and writes
+`POST /v1/proactive` `{"enabled", "quiet_min", "mail", "mail_spoken"}` with the hub token.
 
 ## Adding a goal
 
