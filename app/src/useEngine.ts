@@ -13,7 +13,12 @@ export function useEngineLifecycle() {
   useEffect(() => {
     void engine.start();
     engine.setForeground(AppState.currentState !== "background");
-    const sub = AppState.addEventListener("change", (s) => engine.setForeground(s === "active"));
+    // His ears for his names may only start while the app can be seen: every time it comes to the front.
+    assist.resumeWake();
+    const sub = AppState.addEventListener("change", (s) => {
+      engine.setForeground(s === "active");
+      if (s === "active") assist.resumeWake();
+    });
     // The assistant talks to the hub on its own: hand it the hub and the token whenever they change.
     let handed = "";
     const hand = () => {
@@ -21,7 +26,10 @@ export function useEngineLifecycle() {
       const key = `${s.hub}|${s.device?.id ?? ""}|${s.link}`;
       if (!assist.available || key === handed || s.link === "starting") return;
       handed = key;
-      void assistLink(s.hub).then(({ hubs, token }) => assist.configure(hubs, s.link === "unpaired" || s.link === "refused" ? null : token));
+      void assistLink(s.hub).then(({ hubs, token }) => {
+        assist.configure(hubs, s.link === "unpaired" || s.link === "refused" ? null : token);
+        assist.resumeWake();
+      });
     };
     hand();
     const unsubscribe = engine.subscribe(hand);

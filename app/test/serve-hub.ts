@@ -6,6 +6,9 @@
 // POST /fake/fail makes the next line fail.
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
+// --wake <dir> serves the wake word models in <dir> (melspectrogram.onnx, embedding_model.onnx,
+// diablo.onnx with diablo.json, milim.onnx with milim.json) the way GET /v1/wake does.
+// --heard "words" is what the fake speech to text hears in every clip; speech is a short hum.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
 import { FakeHub, seed, seedFlight, seedLong } from "./fakehub";
@@ -52,13 +55,79 @@ function slowly(file: ReturnType<typeof Bun.file>): Response {
   return new Response(body, { headers: { "Content-Type": "application/vnd.android.package-archive", "Content-Length": String(file.size) } });
 }
 
+const arg = (flag: string) => {
+  const at = process.argv.indexOf(flag);
+  return at < 0 ? null : (process.argv[at + 1] ?? null);
+};
+const wakeDir = arg("--wake");
+const heard = arg("--heard") ?? "What is on today";
+
+async function wakeManifest(): Promise<unknown> {
+  const files: Record<string, { sha256: string; size: number }> = {};
+  const words: Record<string, { file: string; threshold: number; patience: number }> = {};
+  if (wakeDir) {
+    for (const name of ["melspectrogram.onnx", "embedding_model.onnx", "diablo.onnx", "milim.onnx"]) {
+      const f = Bun.file(`${wakeDir}/${name}`);
+      if (!(await f.exists())) continue;
+      const hash = new Bun.CryptoHasher("sha256").update(await f.arrayBuffer()).digest("hex");
+      files[name] = { sha256: hash, size: f.size };
+      const word = name.replace(/\.onnx$/, "");
+      const meta = Bun.file(`${wakeDir}/${word}.json`);
+      if (word !== "melspectrogram" && word !== "embedding_model" && (await meta.exists())) {
+        const m = (await meta.json()) as { threshold: number; patience?: number };
+        words[word] = { file: name, threshold: m.threshold, patience: m.patience ?? 2 };
+      }
+    }
+  }
+  const ready = "melspectrogram.onnx" in files && "embedding_model.onnx" in files && Object.keys(words).length > 0;
+  return { ready, files, words };
+}
+
+/** Half a second of a soft hum at 24 kHz, standing in for his voice. */
+function hum(): ArrayBuffer {
+  const rate = 24000;
+  const n = rate / 2;
+  const out = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  out.setUint32(4, 36 + n * 2, true);
+  text(8, "WAVEfmt ");
+  out.setUint32(16, 16, true);
+  out.setUint16(20, 1, true);
+  out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true);
+  out.setUint32(28, rate * 2, true);
+  out.setUint16(32, 2, true);
+  out.setUint16(34, 16, true);
+  text(36, "data");
+  out.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) out.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 3000), true);
+  return out.buffer as ArrayBuffer;
+}
+
 Bun.serve({
   port,
   idleTimeout: 0,
   async fetch(req) {
     const url = new URL(req.url);
     if (process.env.DEBUG_HUB) console.log(new Date().toISOString(), req.method, url.pathname, req.headers.get("X-Diablo-Token") ? "token" : "no token");
-    if (url.pathname.startsWith("/v1/app/") && !req.headers.get("X-Diablo-Token")) return Response.json({ detail: "forbidden" }, { status: 403 });
+    if (/^\/v1\/(app|wake|stt|speech|hearing)/.test(url.pathname) && !req.headers.get("X-Diablo-Token")) return Response.json({ detail: "forbidden" }, { status: 403 });
+    if (url.pathname === "/v1/wake") return Response.json(await wakeManifest());
+    if (url.pathname.startsWith("/v1/wake/") && wakeDir) {
+      const f = Bun.file(`${wakeDir}/${url.pathname.slice("/v1/wake/".length).replace(/[^a-z_.]/g, "")}`);
+      return (await f.exists()) ? new Response(f) : Response.json({ detail: "no such wake file" }, { status: 404 });
+    }
+    if (url.pathname === "/v1/hearing") return Response.json({ words: [] });
+    if (url.pathname === "/v1/stt" && req.method === "POST") {
+      const clip = await req.arrayBuffer();
+      if (process.env.DEBUG_HUB) console.log("stt clip", clip.byteLength, "bytes");
+      return Response.json({ text: heard, language: "en", backend: "fake" });
+    }
+    if (url.pathname === "/v1/speech" && req.method === "POST") {
+      const body = (await req.json()) as { text: string; persona?: string };
+      if (process.env.DEBUG_HUB) console.log("speech", body.persona ?? "(whoever)", JSON.stringify(body.text));
+      return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
+    }
     if (url.pathname === "/v1/app/release") {
       if (!offer) return Response.json({ release: null, checked: Date.now() / 1000, ok: true });
       const size = Bun.file(offer.path).size;

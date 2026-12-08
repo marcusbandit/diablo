@@ -87,7 +87,7 @@ export default function Den() {
     if (!assist.available) return;
     const check = () => {
       const st = assist.status();
-      setAssistLeft(!(st.mic && st.assistant && st.overlay));
+      setAssistLeft(!(st.mic && (st.wake || st.wakeChosen) && st.assistant && st.overlay));
     };
     check();
     const sub = AppState.addEventListener("change", (x) => x === "active" && check());

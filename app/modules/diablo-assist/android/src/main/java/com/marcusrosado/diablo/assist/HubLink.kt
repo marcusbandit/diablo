@@ -39,16 +39,23 @@ object HubLink {
 
   fun paired(context: Context) = token(context) != null && hubs(context).isNotEmpty()
 
-  /** His answer, and whether it waits on Marcus: a question card he asked, or a line ending in a question. */
-  data class Reply(val text: String, val asks: Boolean)
+  /**
+   * His answer, whether it waits on Marcus (a question card he asked, or a line ending in a
+   * question), and who gave it: "diablo" or "milim".
+   */
+  data class Reply(val text: String, val asks: Boolean, val persona: String? = null)
 
-  /** One turn in the main conversation. Returns his reply. Blocks: call it off the main thread. */
-  fun chat(context: Context, text: String, screen: ScreenRead?): Reply {
+  /**
+   * One turn in the main conversation; persona is the name he was called by, when a wake word
+   * opened it. Returns the reply. Blocks: call it off the main thread.
+   */
+  fun chat(context: Context, text: String, screen: ScreenRead?, persona: String? = null): Reply {
     val body = JSONObject()
       .put("text", text)
       .put("source", "phone")
       .put("section", SECTION)
       .put("client_id", "assist-" + UUID.randomUUID())
+    persona?.let { body.put("persona", it) }
     screen?.let {
       if (it.lines.isNotEmpty()) body.put("context", JSONArray(it.lines))
       it.jpeg?.let { shot ->
@@ -57,7 +64,8 @@ object HubLink {
     }
     val out = JSONObject(post(context, "/v1/chat", "application/json", body.toString().toByteArray(), readMs = 10 * 60_000))
     val reply = out.optString("reply", "")
-    return Reply(reply, asksQuestion(out.optJSONArray("objects")) || reply.trimEnd().endsWith("?"))
+    val who = out.optString("persona", "").ifBlank { null }
+    return Reply(reply, asksQuestion(out.optJSONArray("objects")) || reply.trimEnd().endsWith("?"), who)
   }
 
   private fun asksQuestion(objects: JSONArray?): Boolean {
@@ -70,9 +78,9 @@ object HubLink {
   }
 
   /** The reply in his own voice, the one the hub and the desk speak with, as a wav. */
-  fun speech(context: Context, text: String): ByteArray {
-    val body = JSONObject().put("text", text).toString().toByteArray()
-    return postBytes(context, "/v1/speech", "application/json", body, readMs = 60_000, retrySlow = false)
+  fun speech(context: Context, text: String, persona: String? = null, readMs: Int = 60_000): ByteArray {
+    val body = JSONObject().put("text", text).apply { persona?.let { put("persona", it) } }.toString().toByteArray()
+    return postBytes(context, "/v1/speech", "application/json", body, readMs = readMs, retrySlow = false)
   }
 
   /** A clip transcribed by the hub's speech to text, in the order the hub keeps for phones. */
@@ -119,17 +127,20 @@ object HubLink {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("words", list.toString()).apply()
   }
 
-  private fun get(context: Context, path: String): String {
+  private fun get(context: Context, path: String): String = getBytes(context, path).toString(Charsets.UTF_8)
+
+  /** A GET on the first hub that answers. Blocks: call it off the main thread. */
+  fun getBytes(context: Context, path: String, readMs: Int = 8000): ByteArray {
     val token = token(context) ?: throw Failure("Pair me in the app first, sir.")
     var last: Exception? = null
     for (base in hubs(context)) {
       val conn = (URL(base + path).openConnection() as HttpURLConnection)
       try {
         conn.connectTimeout = 4000
-        conn.readTimeout = 8000
+        conn.readTimeout = readMs
         conn.setRequestProperty("X-Diablo-Token", token)
         if (conn.responseCode !in 200..299) throw Failure("The hub answered ${conn.responseCode}.")
-        return conn.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
+        return conn.inputStream.use { it.readBytes() }
       } catch (e: IOException) {
         last = e
       } finally {

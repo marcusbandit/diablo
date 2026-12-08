@@ -89,7 +89,9 @@ class DiabloSession(context: Context) : VoiceInteractionSession(context), Floati
   override fun onShow(args: Bundle?, showFlags: Int) {
     super.onShow(args, showFlags)
     current = this
-    Talk.begin()
+    Talk.begin(args?.getString(PERSONA))
+    // A session on screen may start the ears that could not start in the background.
+    WakeService.start(context)
     bubble = Bubble.allowed(context)
     val view = floating ?: return
     view.docked = bubble
@@ -192,6 +194,7 @@ class DiabloSession(context: Context) : VoiceInteractionSession(context), Floati
   companion object {
     const val TYPE = "diablo.type"
     const val LISTEN = "diablo.listen"
+    const val PERSONA = "diablo.persona"
 
     /** The session on screen now, if any: while it is, he can hear and type. */
     @Volatile var current: DiabloSession? = null

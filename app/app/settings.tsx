@@ -1,9 +1,10 @@
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { AppState, PermissionsAndroid, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { assist } from "../modules/diablo-assist";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { mood } from "../src/mood";
@@ -29,6 +30,27 @@ export default function Settings() {
   const status =
     u.phase === "checking" && !u.release ? S.settings.checking : u.phase === "current" ? S.settings.current : u.phase === "offline" ? S.settings.offline : null;
   const claude = s.claude;
+  const [ears, setEars] = useState(assist.status());
+  const readEars = useCallback(() => setEars(assist.status()), []);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (x) => x === "active" && readEars());
+    const tick = setInterval(readEars, 2000);
+    return () => {
+      sub.remove();
+      clearInterval(tick);
+    };
+  }, [readEars]);
+  const toggleEars = async () => {
+    if (!ears.wake) {
+      if (Platform.OS === "android" && Number(Platform.Version) >= 33) {
+        await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+      }
+      const mic = ears.mic || (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) === "granted";
+      if (!mic) return readEars();
+    }
+    assist.setWake(!ears.wake);
+    readEars();
+  };
 
   useEffect(() => {
     void engine.refreshClaude();
@@ -50,6 +72,20 @@ export default function Settings() {
             {status ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{status}</Text> : null}
             <View style={{ flexDirection: "row" }}>
               <Chip label={S.settings.check} disabled={busy || s.link !== "online"} onPress={() => void updates.check(true)} />
+            </View>
+          </>
+        ) : null}
+        {assist.available ? (
+          <>
+            <View style={{ height: 1, backgroundColor: color.line }} />
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
+              <Text style={{ flex: 1, color: color.text, fontFamily: font.medium, fontSize: 16, lineHeight: 21 }}>{S.settings.wake}</Text>
+              <Text style={{ color: ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused" ? color.attention : color.sub, fontFamily: font.regular, ...type.body }}>
+                {ears.wake ? S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting : S.settings.wakeOff}
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row" }}>
+              <Chip label={ears.wake ? S.settings.wakeStop : S.settings.wakeOn} strong={!ears.wake} onPress={() => void toggleEars()} />
             </View>
           </>
         ) : null}

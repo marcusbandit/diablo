@@ -250,6 +250,20 @@ export const S = {
     claudeFine: "Signed in",
     claudeNeeded: "Signed out",
     claudeOpen: "Sign in again",
+    wake: "Wake by name",
+    wakeOn: "Turn on",
+    wakeStop: "Turn off",
+    wakeOff: "Off",
+    hearing: {
+      listening: "Listening",
+      paused: "Talking",
+      starting: "Starting",
+      no_models: "Waiting for the hub",
+      no_mic: "Mic in use",
+      trouble: "Stopped",
+      blocked: "Open the app to start",
+      off: "Off",
+    } as Record<string, string>,
   },
 
   pairing: {

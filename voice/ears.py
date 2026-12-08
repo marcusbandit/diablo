@@ -2675,6 +2675,7 @@ The setup and the meter live in the desktop app: Settings, then Voice.
   diablo-ears train       the setup from a terminal (--fresh drops saved takes of the name,
                           --word milim teaches Milim's name instead of Diablo's)
   diablo-ears retrain     learn again from the takes already saved (--word milim for hers)
+  diablo-ears share       hand the hub the wake models, so the phone hears the same names
   diablo-ears chimes      play every sound he makes, one after another
   diablo-ears mouth       tune his mouth to his voice by eye (show, set MS)
   diablo-ears timings     where each recent turn's time went (--last N, --html FILE, --medians, --hub)
@@ -2828,6 +2829,14 @@ def main(argv=None):
         return train_cli(fresh="--fresh" in argv, retrain=command == "retrain", word=word)
     if command == "status":
         return status()
+    if command == "share":
+        try:
+            names = wake.share(load_config())
+        except Exception as error:
+            print(f"the hub did not take them: {error}")
+            return 1
+        print(f"the phone can listen for {', '.join(names) or 'no trained name yet'}")
+        return 0
     if command == "timings":
         return timings_cli(argv[1:])
     if command == "said":

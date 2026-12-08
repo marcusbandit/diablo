@@ -6,6 +6,7 @@ _diablo-ears() {
     'train:the setup from a terminal; the desktop app has it under Settings, Voice'
     'retrain:train again from the recordings already saved'
     'status:model, threshold, measured false wakes, service state'
+    'share:hand the hub the wake models, so the phone hears the same names'
     'chimes:play every sound he makes, one after another'
     'mouth:tune his mouth to his voice by eye'
     'timings:where the time of each recent turn went'

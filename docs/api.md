@@ -595,6 +595,17 @@ it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/
 and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release
 check starts that fetch in the background, so the phone's download starts at once.
 
+## Wake models
+
+The phone listens for "Diablo" and "Milim" with the desk's own wake word models
+(hub/wakepack.py). `GET /v1/wake` (device token) answers `{"ready", "files", "words"}`: each file
+with its `sha256` and `size`, and each trained name as `{file, threshold, patience}`; `ready` is
+true once openWakeWord's two feature models and at least one name are here.
+`GET /v1/wake/<file>` hands one file over. `PUT /v1/wake/<file>` (the hub token only) stores one:
+the ears send `melspectrogram.onnx`, `embedding_model.onnx` and each `<name>.onnx` with its
+`<name>.json` after every training, and `diablo-ears share` sends them by hand. They live under
+`~/.local/state/diablo/wake/` on the hub and never in the repo, since they are trained on his voice.
+
 ## Tasks
 
 A task card is one piece of work Diablo runs or watches, kept by the hub with no model turn. A

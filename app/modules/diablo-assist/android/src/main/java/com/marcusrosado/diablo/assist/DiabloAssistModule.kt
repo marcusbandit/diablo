@@ -29,7 +29,21 @@ class DiabloAssistModule : Module() {
         "assistant" to (roles?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true),
         "overlay" to Settings.canDrawOverlays(context),
         "mic" to (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
+        "wake" to WakeService.enabled(context),
+        "wakeChosen" to WakeService.chosen(context),
+        "hearing" to WakeService.status.name.lowercase(),
       )
+    }
+
+    // His ears for "Diablo" and "Milim" with the screen off. On starts them now, while the app is in front.
+    Function("setWake") { on: Boolean ->
+      WakeService.setEnabled(context, on)
+      if (on) WakeService.start(context) else WakeService.stop(context)
+    }
+
+    // Called as the app opens: ears that Android would not start in the background start here.
+    Function("resumeWake") {
+      WakeService.start(context)
     }
 
     // The assistant role cannot be asked for with a dialog: Android keeps it in its own settings page.

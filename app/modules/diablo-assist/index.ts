@@ -9,6 +9,12 @@ export type AssistStatus = {
   overlay: boolean;
   /** He may use the microphone. */
   mic: boolean;
+  /** He listens for his names, Diablo and Milim, even with the screen off. */
+  wake: boolean;
+  /** He was turned on or off by hand at least once. */
+  wakeChosen: boolean;
+  /** What those ears are doing now: listening, paused while he talks, no_models, no_mic, blocked, off. */
+  hearing: string;
 };
 
 type Native = {
@@ -16,11 +22,13 @@ type Native = {
   status(): AssistStatus;
   openAssistantSettings(): void;
   openOverlaySettings(): void;
+  setWake(on: boolean): void;
+  resumeWake(): void;
 };
 
 const native = Platform.OS === "android" ? requireOptionalNativeModule<Native>("DiabloAssist") : null;
 
-const NONE: AssistStatus = { assistant: false, overlay: false, mic: false };
+const NONE: AssistStatus = { assistant: false, overlay: false, mic: false, wake: false, wakeChosen: false, hearing: "off" };
 
 /** The phone's assistant side (modules/diablo-assist). Everything is a no-op off Android. */
 export const assist = {
@@ -30,4 +38,6 @@ export const assist = {
   status: (): AssistStatus => native?.status() ?? NONE,
   openAssistantSettings: () => native?.openAssistantSettings(),
   openOverlaySettings: () => native?.openOverlaySettings(),
+  setWake: (on: boolean) => native?.setWake(on),
+  resumeWake: () => native?.resumeWake(),
 };

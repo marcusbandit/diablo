@@ -31,6 +31,7 @@ android {
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
+    consumerProguardFiles "proguard-rules.pro"
   }
   sourceSets {
     main.res.srcDirs += generated
@@ -38,4 +39,9 @@ android {
   lintOptions {
     abortOnError false
   }
+}
+
+dependencies {
+  // Runs the desk's wake word models (openWakeWord features and his trained names) on the phone.
+  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
 }

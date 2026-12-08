@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, watch
+from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from .config import get_config
 
@@ -388,6 +388,32 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
 def hearing_words(_: dict = Depends(require_token)):
     """The words speech to text gets wrong, for a phone that hears on its own recognizer."""
     return {"words": hearing.rules()}
+
+
+@app.get("/v1/wake")
+def wake_manifest(_: dict = Depends(require_token)):
+    """The wake word models the desk trained, for a phone that listens for his names itself."""
+    return wakepack.manifest()
+
+
+@app.get("/v1/wake/{file}")
+def wake_file(file: str, _: dict = Depends(require_token)):
+    target = wakepack.path(file)
+    if target is None:
+        raise HTTPException(status_code=404, detail="no such wake file")
+    return FileResponse(target, media_type="application/octet-stream", filename=target.name)
+
+
+@app.put("/v1/wake/{file}")
+async def wake_upload(file: str, request: Request, caller: dict = Depends(require_token)):
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may change the wake models")
+    data = await request.body()
+    try:
+        await asyncio.to_thread(wakepack.put, file, data)
+    except wakepack.Refused as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return {"ok": True}
 
 
 SPEECH_MAX_CHARS = 4000

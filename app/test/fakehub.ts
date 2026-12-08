@@ -212,7 +212,7 @@ export class FakeHub {
       return f ? new Response(f.bytes, { headers: { "Content-Type": f.media_type } }) : this.json({ detail: "no such file" }, 404);
     }
     if (path === "/v1/chat" && req.method === "POST") {
-      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[] };
+      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string };
       this.attempts.push(body.client_id);
       const fail = this.chatFails.shift();
       if (fail) return this.json({ detail: `failed with ${fail}` }, fail);
@@ -227,7 +227,7 @@ export class FakeHub {
       const reply = this.say(`Heard: ${body.text}`, body.section);
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
       this.seen.set(body.client_id, out);
-      return this.json({ ...out, section: body.section, objects: [] });
+      return this.json({ ...out, section: body.section, objects: [], persona: body.persona ?? "diablo" });
     }
     if (path === "/v1/questions") {
       const states = (url.searchParams.get("state") ?? "pending").split(",");
