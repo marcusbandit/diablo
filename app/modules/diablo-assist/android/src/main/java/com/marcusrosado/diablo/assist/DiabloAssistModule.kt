@@ -30,6 +30,7 @@ class DiabloAssistModule : Module() {
         "overlay" to Settings.canDrawOverlays(context),
         "mic" to (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
         "wake" to WakeService.enabled(context),
+        "wakeChosen" to WakeService.chosen(context),
         "hearing" to WakeService.status.name.lowercase(),
       )
     }

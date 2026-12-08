@@ -53,7 +53,8 @@ object WakePack {
     if (!manifest.optBoolean("ready")) throw HubLink.Failure("The hub has no wake models yet.")
     val files = manifest.getJSONObject("files")
     val dir = dir(context)
-    var changed = false
+    // Every changed file comes down first; only a complete set replaces the old one, with its thresholds.
+    val fresh = ArrayList<String>()
     for (name in files.keys()) {
       if (name.contains('/')) continue
       val want = files.getJSONObject(name).optString("sha256")
@@ -61,11 +62,13 @@ object WakePack {
       if (target.isFile && sha(target.readBytes()) == want) continue
       val data = HubLink.getBytes(context, "/v1/wake/$name", readMs = 60_000)
       if (sha(data) != want) throw HubLink.Failure("A wake model came over broken.")
-      val part = File(dir, "$name.part")
-      part.writeBytes(data)
-      if (!part.renameTo(target)) throw HubLink.Failure("Could not keep the wake models.")
-      changed = true
+      File(dir, "$name.part").writeBytes(data)
+      fresh.add(name)
     }
+    for (name in fresh) {
+      if (!File(dir, "$name.part").renameTo(File(dir, name))) throw HubLink.Failure("Could not keep the wake models.")
+    }
+    var changed = fresh.isNotEmpty()
     val kept = File(dir, KEPT)
     val text = manifest.toString()
     if (!kept.isFile || kept.readText() != text) {

@@ -107,8 +107,8 @@ export default function Assistant() {
       if (Platform.OS === "android" && Number(Platform.Version) >= 33) {
         await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
       }
-      if (!status.mic) await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-      assist.setWake(true);
+      const mic = status.mic || (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) === "granted";
+      if (mic) assist.setWake(true);
       read();
     } else if (step === "assistant") {
       assist.openAssistantSettings();

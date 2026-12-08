@@ -35,6 +35,7 @@ class WakeService : Service() {
   private val lock = Object()
   @Volatile private var running = false
   @Volatile private var paused = false
+  @Volatile private var fetched = 0L
   private var thread: Thread? = null
   private var wakeLock: PowerManager.WakeLock? = null
   private val resume = Runnable { setPaused(false) }
@@ -53,15 +54,17 @@ class WakeService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
-    if (!enabled(this) || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-      stopSelf()
-      return START_NOT_STICKY
-    }
     try {
-      startForeground(NOTE, note(Status.STARTING), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+      // Android ends the app when a service started this way stops before it is in the foreground.
+      startForeground(NOTE, note(if (running) status else Status.STARTING), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
     } catch (e: Exception) {
       Log.w(TAG, "could not hear in the background", e)
       status = Status.BLOCKED
+      stopSelf()
+      return START_NOT_STICKY
+    }
+    if (!enabled(this) || !micAllowed(this)) {
+      stopForeground(STOP_FOREGROUND_REMOVE)
       stopSelf()
       return START_NOT_STICKY
     }
@@ -93,14 +96,14 @@ class WakeService : Service() {
   }
 
   private fun show(next: Status) {
-    if (status == next) return
+    if (!running || status == next) return
     status = next
     getSystemService(NotificationManager::class.java)?.notify(NOTE, note(next))
   }
 
   private fun loop() {
     var ear: WakeEar? = null
-    var fetched = 0L
+    fetched = 0L
     try {
       while (running) {
         val stale = System.currentTimeMillis() - fetched > REFRESH_MS
@@ -128,6 +131,8 @@ class WakeService : Service() {
       Log.e(TAG, "the wake word stopped", e)
       show(Status.TROUBLE)
     } finally {
+      // The next start, from the app or his session, begins a fresh loop.
+      running = false
       ear?.close()
       holdAwake(false)
     }
@@ -137,7 +142,7 @@ class WakeService : Service() {
   @Suppress("MissingPermission")
   private fun hear(ear: WakeEar) {
     if (paused) {
-      holdAwake(false)
+      // The wake lock stays: a turn on a dark screen still has to think and speak.
       show(Status.PAUSED)
       val since = System.currentTimeMillis()
       synchronized(lock) {
@@ -149,6 +154,7 @@ class WakeService : Service() {
       }
       return
     }
+    if (!running) return
     val size = maxOf(AudioRecord.getMinBufferSize(WakeEar.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), WakeEar.CHUNK * 4)
     val rec = try {
       AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, WakeEar.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
@@ -163,12 +169,11 @@ class WakeService : Service() {
     }
     holdAwake(true)
     ear.reset()
-    val started = System.currentTimeMillis()
     val chunk = ShortArray(WakeEar.CHUNK)
     try {
       rec.startRecording()
       show(Status.LISTENING)
-      while (running && !paused && System.currentTimeMillis() - started < REFRESH_MS) {
+      while (running && !paused && System.currentTimeMillis() - fetched < REFRESH_MS) {
         var got = 0
         while (got < chunk.size && running && !paused) {
           val n = rec.read(chunk, got, chunk.size - got)
@@ -275,16 +280,23 @@ class WakeService : Service() {
     fun enabled(context: Context) =
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)
 
+    /** He was turned on or off by hand at least once, so the den need not offer him again. */
+    fun chosen(context: Context) =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("chosen", false)
+
     fun setEnabled(context: Context, on: Boolean) {
-      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", on).apply()
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", on).putBoolean("chosen", true).apply()
     }
+
+    private fun micAllowed(context: Context) =
+      context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     /**
      * Starts listening when it is switched on. Android allows that only while the app can be
      * seen (the app, his session or his bubble on screen); returns false when it was refused.
      */
     fun start(context: Context): Boolean {
-      if (!enabled(context)) return false
+      if (!enabled(context) || !micAllowed(context)) return false
       return try {
         context.startForegroundService(Intent(context, WakeService::class.java))
         true

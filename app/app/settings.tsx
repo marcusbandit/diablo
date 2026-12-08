@@ -45,7 +45,8 @@ export default function Settings() {
       if (Platform.OS === "android" && Number(Platform.Version) >= 33) {
         await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
       }
-      if (!ears.mic) await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+      const mic = ears.mic || (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) === "granted";
+      if (!mic) return readEars();
     }
     assist.setWake(!ears.wake);
     readEars();
