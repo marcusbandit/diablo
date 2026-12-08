@@ -1,0 +1,403 @@
+"""New mail, told to Marcus as it arrives, without waiting for him to talk.
+
+Marcus asked on 2026-12-09: "Please tell me when I get a mail. Don't wait for me to talk to you."
+
+Every mail hub/mailbox.py sorts comes through arrived(). Noise stays quiet: spam, promotions,
+newsletters, job digests, his own mail, GitHub telling him about his own CI runs and pull requests,
+mail he already acknowledged (hub/mailack.py), mail from a sender a saved fact says to ignore, and
+mail that is hours old by the time it is read, as after a long downtime. Jorbis mail the hub answers
+itself is left to that path, and nothing here ever goes through mail_agent.
+
+What is left gets a push into the app with the sender and the sorter's one line, and a code mail
+carries its code. An important mail already pinged through mailbox.ping, so it gets no second push.
+When the spoken half is on, the mail also joins a queue the loop (run) says aloud at his desk in
+one short line, through the ears the way hub/proactive.py's offers are said: only while the screen
+is unlocked, the ears are asleep, no turn runs and no guests are over. While he talks the queue
+waits; mails that arrive close together are said as one line; when he is away from the desk the
+queue is dropped, since the push already told him. A mail said aloud is kept in the acknowledged
+store as announced, so the next turn does not name it again; its "Still unread" reminder stays.
+
+Settings: mail.announce turns all of it off, mail.announce_spoken only the spoken half. Both show
+under On his own in the central card's Settings (hub/proactive.py view and change).
+"""
+
+import asyncio
+import email.utils
+import html
+import logging
+import random
+import re
+import threading
+import time
+
+from . import mailack, settings
+
+log = logging.getLogger(__name__)
+
+NOISE = {"spam", "promotions", "newsletters"}
+MAX_AGE_S = 2 * 3600
+GATHER_S = 15
+GATHER_MAX_S = 60
+WAIT_MAX_S = 900
+EARS_FRESH_S = 60
+EARS_FREE = ("asleep",)
+EARS_AWAY = ("off", "untrained")
+TICK_S = 5
+FACTS_TTL_S = 60
+NAMES_SAID = 3
+
+LINES = {
+    "one": ("Mail from {who}: {summary}.",
+            "A message from {who} just arrived: {summary}.",
+            "You have mail from {who}, sir: {summary}."),
+    "code": ("A verification code from {who} just arrived.",
+             "{who} sent a login code.",
+             "Your code from {who} is ready, sir."),
+    "two": ("Two mails just arrived, from {first} and {second}.",
+            "Two new mails came in, from {first} and {second}.",
+            "You have two mails waiting, from {first} and {second}."),
+    "many": ("{count} mails just arrived, including {names}.",
+             "{count} new mails are waiting, among them {names}.",
+             "{count} mails came in, sir, including {names}."),
+}
+CODE_LABEL = "Code"
+COUNTS = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"}
+
+JOB_RE = re.compile(r"\b(?:jobs?|job ?alerts?|jobagent|vacanc(?:y|ies)|stillinger?|positions? for you|roles? for you)\b", re.I)
+CI_RE = re.compile(r"\b(?:run (?:failed|cancelled|canceled|succeeded|completed)|workflow run|all jobs (?:have )?"
+                   r"(?:failed|completed|been cancelled)|build (?:failed|passed|fixed))\b", re.I)
+VIA_RE = re.compile(r"\s*(?:\bvia\b.*|\(.*\))$", re.I)
+IGNORE_RE = re.compile(r"\b(?:ignore[sd]?|mute[sd]?|block(?:ed)?|dislikes?|never (?:surface|mention|bring|tell|show|announce)"
+                       r"|do(?:es)? not want|don'?t want|not interested)\b", re.I)
+CODE_WORD_RE = re.compile(r"\b(?:codes?|kode|verification|verify|one[- ]?time|otp|2fa|pin|passcode|sign[- ]?in|log[- ]?in"
+                          r"|login|confirm(?:ation)?|bekræft\w*)\b", re.I)
+CODE_RE = re.compile(r"(?<![\w./-])(\d{3}[ -]\d{3}|\d{4,8}|(?=[A-Z0-9-]{5,11}\b)(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])"
+                     r"[A-Z0-9]{2,5}-?[A-Z0-9]{2,5})(?![\w/-])")
+URL_RE = re.compile(r"https?://\S+|www\.\S+|\S+@\S+")
+
+_queue = []
+_lock = threading.Lock()
+_facts = {"at": 0.0, "rows": []}
+
+
+def on(value):
+    return str(value or "").strip().lower() not in ("0", "off", "false", "no", "")
+
+
+def config():
+    return {"enabled": on(settings.get("mail.announce")), "spoken": on(settings.get("mail.announce_spoken"))}
+
+
+def view():
+    cfg = config()
+    return {"enabled": cfg["enabled"], "spoken": cfg["spoken"]}
+
+
+def change(enabled=None, spoken=None):
+    if enabled is not None:
+        settings.set_setting("mail.announce", "on" if enabled else "off")
+    if spoken is not None:
+        settings.set_setting("mail.announce_spoken", "on" if spoken else "off")
+    if not config()["enabled"] or not config()["spoken"]:
+        with _lock:
+            _queue.clear()
+    return view()
+
+
+def reset_for_tests():
+    with _lock:
+        _queue.clear()
+    _facts.update(at=0.0, rows=[])
+
+
+def who(row):
+    """The sender as it is said: the display name without "via LinkedIn", else the address."""
+    name = VIA_RE.sub("", " ".join(str(row.get("sender_name") or "").split())).strip(" \"'")
+    return name or str(row.get("sender") or "someone")
+
+
+def sent_at(headers):
+    try:
+        moment = email.utils.parsedate_to_datetime(str((headers or {}).get("date") or ""))
+    except (TypeError, ValueError, IndexError):
+        return None
+    return moment.timestamp() if moment and moment.tzinfo else None
+
+
+def job_digest(row, headers):
+    from . import mailbox
+
+    if not mailbox.automated(headers or {}, row["sender"]):
+        return False
+    local, _, domain = row["sender"].partition("@")
+    return "job" in local or "job" in domain.split(".")[0] or bool(JOB_RE.search(row.get("subject") or ""))
+
+
+def github_noise(row, headers):
+    """GitHub about his own activity, a pull request, or a CI run: he never wants it mentioned."""
+    from . import mailbox
+
+    sender, subject = row["sender"], row.get("subject") or ""
+    if not sender.endswith("@github.com"):
+        return False
+    if mailbox.own_github(headers or {}, sender) or mailbox.pull_request_mail(sender, subject, row.get("message_id")):
+        return True
+    reason = str((headers or {}).get("x-github-reason") or "").lower()
+    return reason == "ci_activity" or bool(CI_RE.search(subject))
+
+
+def mail_facts(now=None):
+    """Kept facts about mail and ignoring, read at most once a minute."""
+    from . import db
+
+    now = time.time() if now is None else now
+    if now - _facts["at"] < FACTS_TTL_S:
+        return _facts["rows"]
+    rows = {}
+    for tag in ("mail", "email", "ignore", "mail/ignore"):
+        try:
+            for fact in db.get_facts_tagged(tag, 200):
+                rows[fact["id"]] = fact
+        except Exception:
+            log.exception("mail news: could not read facts tagged %s", tag)
+    _facts.update(at=now, rows=list(rows.values()))
+    return _facts["rows"]
+
+
+def phrase_in(phrase, text):
+    return bool(re.search(r"(?<![\w@.])" + re.escape(phrase) + r"(?![\w@])", text))
+
+
+def ignored(row, facts=None):
+    """A saved fact asks never to hear from this sender: it names the address, or the full display name of two
+    words or more, and says to ignore, mute or never mention it. One word names a company too often to count."""
+    facts = mail_facts() if facts is None else facts
+    address = str(row.get("sender") or "").lower()
+    name = " ".join(VIA_RE.sub("", str(row.get("sender_name") or "")).lower().split()).strip(" \"'")
+    names = [phrase for phrase in (address, name if len(name.split()) >= 2 else "") if phrase]
+    for fact in facts:
+        text = " ".join(str(fact.get("text") or "").lower().split())
+        tags = {str(tag).lower() for tag in fact.get("tags") or []}
+        if not (tags & {"ignore", "mail/ignore"} or IGNORE_RE.search(text)):
+            continue
+        if any(phrase_in(phrase, text) for phrase in names):
+            return True
+    return False
+
+
+def code_in(subject, body):
+    """The code in a code mail: a short run of digits or capitals on a line that talks about a code, or the
+    line right after one. Years and anything inside a link do not count."""
+    lines = [str(subject or "")] + str(body or "").splitlines()
+    near = 0
+    for line in lines:
+        clean = URL_RE.sub(" ", line)
+        if CODE_WORD_RE.search(clean):
+            near = 3
+        if near:
+            for found in CODE_RE.finditer(clean):
+                code = found.group(1)
+                if re.fullmatch(r"(?:19|20)\d\d", code):
+                    continue
+                return code
+            near -= 1 if clean.strip() else 0
+    return ""
+
+
+def quiet_reason(row, headers, box="inbox", acts_here=False, now=None):
+    """Why this mail is not announced, or None when it is."""
+    from . import mailbox
+
+    now = time.time() if now is None else now
+    cfg = config()
+    if not cfg["enabled"]:
+        return "announcements are off"
+    if acts_here:
+        return "agent mail the hub answers itself"
+    if row["sender"] in {address.lower() for address in mailbox.accounts().values()}:
+        return "his own mail"
+    if row.get("category") in NOISE:
+        return f"{row.get('category')}"
+    if box == mailbox.SPAM and not row.get("important"):
+        return "unimportant mail in Spam"
+    if github_noise(row, headers):
+        return "GitHub about his own work"
+    if job_digest(row, headers):
+        return "a job digest"
+    sent = sent_at(headers)
+    if sent is not None and now - sent > MAX_AGE_S:
+        return "old mail"
+    if mailack.known(row):
+        return "already heard about"
+    if ignored(row):
+        return "a sender he asked to ignore"
+    return None
+
+
+def push_text(row, account_email, link, code=""):
+    from . import mailbox
+
+    text = mailbox.ping_text(row, account_email, link)
+    if code and code not in str(row.get("summary") or ""):
+        head, _, rest = text.partition("\n")
+        text = f"{head}\n<b>{CODE_LABEL}</b> {html.escape(code)}\n{rest}"
+    return text
+
+
+async def push(text):
+    from . import deliver
+
+    try:
+        return bool(await deliver.deliver(text, "mail", markup="html"))
+    except Exception:
+        log.exception("mail news: push failed")
+        return False
+
+
+async def arrived(row, headers, body, box="inbox", acts_here=False, link="", account_email="", now=None):
+    """A mail was just sorted: push it and queue it to be said, unless it is noise. Never raises."""
+    from . import mailbox
+
+    try:
+        now = time.time() if now is None else now
+        row = dict(mailbox.mail_row(row["id"]) or row)
+        reason = await asyncio.to_thread(quiet_reason, row, headers, box, acts_here, now)
+        if reason:
+            log.info("mail news: #%s stays quiet: %s", row["id"], reason)
+            return False
+        code = code_in(row.get("subject"), body) if row.get("category") == "codes" else ""
+        if not row.get("pinged"):
+            await push(push_text(row, account_email, link, code))
+        if config()["spoken"]:
+            with _lock:
+                _queue.append({"id": row["id"], "who": who(row), "summary": mailbox.plain(row.get("summary"), 160),
+                               "code": bool(code) or row.get("category") == "codes", "at": now, "row": row})
+        return True
+    except Exception:
+        log.exception("mail news: could not announce mail #%s", row.get("id") if isinstance(row, dict) else row)
+        return False
+
+
+def names_of(items):
+    seen = []
+    for item in items:
+        if item["who"] not in seen:
+            seen.append(item["who"])
+    return seen
+
+
+def joined(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def line_for(items, rng=random):
+    """One short line for the mails waiting to be said."""
+    if len(items) == 1:
+        item = items[0]
+        if item["code"]:
+            return rng.choice(LINES["code"]).format(who=item["who"])
+        return rng.choice(LINES["one"]).format(who=item["who"], summary=item["summary"].rstrip(" ."))
+    names = names_of(items)
+    if len(items) == 2 and len(names) == 2:
+        return rng.choice(LINES["two"]).format(first=names[0], second=names[1])
+    count = COUNTS.get(len(items), str(len(items)))
+    return rng.choice(LINES["many"]).format(count=count, names=joined(names[:NAMES_SAID]))
+
+
+def desk(now=None):
+    """free, busy or away: whether he can be spoken to at his desk right now."""
+    from . import brains, character, lockguard, selfrestart
+
+    now = time.time() if now is None else now
+    if character.guests():
+        return "away", "guests are over"
+    ears = selfrestart.ears_view()
+    state = ears["state"]
+    if ears["age"] is None or ears["age"] > EARS_FRESH_S or not state or state in EARS_AWAY:
+        return "away", f"the ears are {state or 'not reporting'}"
+    screen = lockguard.screen()
+    if screen != "unlocked":
+        return "away", f"the screen is {screen or 'unknown'}"
+    if state not in EARS_FREE:
+        return "busy", f"the ears are {state}"
+    if brains.any_busy():
+        return "busy", "a turn is running"
+    return "free", ""
+
+
+def still_news(item):
+    try:
+        return not mailack.known(item["row"])
+    except Exception:
+        return True
+
+
+def say(line):
+    from . import proactive
+
+    return proactive.desk_call(["say", line])
+
+
+def tick(now=None, rng=random):
+    """Synchronous, in a worker thread: says what waits, when the moment is right. The line it said, or None."""
+    now = time.time() if now is None else now
+    with _lock:
+        if not _queue:
+            return None
+        if not config()["enabled"] or not config()["spoken"]:
+            _queue.clear()
+            return None
+        _queue[:] = [item for item in _queue if now - item["at"] <= WAIT_MAX_S]
+        items = list(_queue)
+    if not items:
+        return None
+    if now - items[-1]["at"] < GATHER_S and now - items[0]["at"] < GATHER_MAX_S:
+        return None
+    where, why = desk(now)
+    if where == "away":
+        drop(items)
+        log.info("mail news: %d mail not said, %s", len(items), why)
+        return None
+    if where == "busy":
+        return None
+    fresh = [item for item in items if still_news(item)]
+    if not fresh:
+        drop(items)
+        return None
+    line = line_for(fresh, rng)
+    said = say(line)
+    if not said.get("ok"):
+        why = str(said.get("why") or "")
+        if not why.startswith("busy"):
+            drop(items)
+        log.info("mail news: not said: %s", why)
+        return None
+    drop(items)
+    try:
+        mailack.mark([item["row"] for item in fresh], "announced", now)
+    except Exception:
+        log.exception("mail news: could not keep what was said")
+    log.info("mail news: said %d mail", len(fresh))
+    return line
+
+
+def drop(items):
+    ids = {id(item) for item in items}
+    with _lock:
+        _queue[:] = [item for item in _queue if id(item) not in ids]
+
+
+def waiting():
+    with _lock:
+        return len(_queue)
+
+
+async def run():
+    """The loop the hub starts beside the mail handler: a look every few seconds while mail waits to be said."""
+    while True:
+        try:
+            if waiting():
+                await asyncio.to_thread(tick)
+        except Exception:
+            log.exception("mail news: look failed")
+        await asyncio.sleep(TICK_S)

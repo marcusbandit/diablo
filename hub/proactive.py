@@ -464,17 +464,24 @@ def withdraw():
 
 
 def view():
-    """The settings the central card shows, and why the last look did not offer."""
+    """The settings the central card shows, and why the last look did not offer. mail is the new mail
+    announcements' two switches (hub/mailnews.py), which sit in the same section."""
+    from . import mailnews
+
     cfg = config()
     return {"enabled": cfg["enabled"], "quiet_min": int(cfg["quiet_min"]), "choices": list(QUIET_CHOICES),
-            "last": _loop.last}
+            "last": _loop.last, "mail": mailnews.view()}
 
 
-def change(enabled=None, quiet_min=None):
+def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None):
+    from . import mailnews
+
     if enabled is not None:
         settings.set_setting("proactive.enabled", "on" if enabled else "off")
     if quiet_min is not None:
         settings.set_setting("proactive.quiet_min", str(max(1, min(240, int(quiet_min)))))
+    if mail is not None or mail_spoken is not None:
+        mailnews.change(mail, mail_spoken)
     return view()
 
 

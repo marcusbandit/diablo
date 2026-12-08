@@ -65,6 +65,20 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
 11. Every sorted mail outside Spam, promotions and newsletters is read for parcels (docs/parcels.md). An important
    mail that pinged also shows beside the orb on the desktop as an Important mail card, unless he already said he has seen it.
 
+12. Every new mail that is not noise is told to Marcus as it arrives, without waiting for a turn (`hub/mailnews.py`,
+   Marcus asked on 2026-12-09). It gets a push into the app with the sender, the one line summary and the Gmail link,
+   and a code mail carries its code; an important mail already pinged, so it gets no second push. When he is at his
+   desk (screen unlocked, ears asleep and reporting, no turn running, no guests) the ears also say it in one short line,
+   the way proactive offers are said. While he talks the line waits, up to 15 minutes; mails that arrive within 15
+   seconds of each other are said as one line; when he is away the queue is dropped, since the push told him. A mail
+   said aloud goes in the acknowledged store as `announced`, so the next turn does not name it again, while its
+   "Still unread" reminder stays. Quiet: spam, promotions and newsletters, unimportant mail in Spam, job digests,
+   his own mail, GitHub about his own CI runs, his own activity and pull requests, mail more than two hours old when
+   read (a long downtime), mail already in the acknowledged store, Jorbis mail the hub answers itself, and senders a
+   kept fact (tagged mail, email or ignore) asks to ignore by address or full display name. Nothing goes through
+   `mail_agent`. `mail.announce` turns it all off and `mail.announce_spoken` the spoken half; both are switches
+   under On his own in the central card's Settings (`/v1/proactive`, fields `mail` and `mail_spoken`).
+
 A mail that fails to sort is tried again on the next polls; after 3 failures Marcus gets one ping
 naming it. The envelope list is sorted by date, not uid, so a poll pages on until a page holds nothing
 new, which also covers a long downtime.
@@ -112,7 +126,7 @@ for that window: how full it is and when it resets. A new window warns again.
 
 Hub settings, defaults in `mailbox.DEFAULTS`: `mail.enabled`, `mail.accounts`, `mail.reply_from`,
 `mail.priority`, `mail.autoreply`, `mail.names`, `mail.model.*` and `mail.effort.*` (`default`,
-`priority`, `reply`), `mail.spam`, `mail.nudge_hours`, `mail.quiet_hours`, `mail.poll_seconds`, `mail.always_after`, `mail.check_seconds`, `mail.max_replies`, `mail.limit_warn`, `mail.hints`
+`priority`, `reply`), `mail.spam`, `mail.nudge_hours`, `mail.quiet_hours`, `mail.poll_seconds`, `mail.always_after`, `mail.check_seconds`, `mail.max_replies`, `mail.limit_warn`, `mail.hints`, `mail.announce`, `mail.announce_spoken`
 (Marcus's own importance hints, folded in from the old mail-watch rules).
 
 State: `~/.local/state/diablo/mail.db` on the Pi (`DIABLO_MAIL_DB` overrides). The standby never runs

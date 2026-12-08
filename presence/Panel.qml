@@ -687,6 +687,20 @@ Rectangle {
                 }
             }
 
+            SwitchRow {
+                label: "Announce new mail"
+                visible: panel.proactive !== null
+                on: panel.proactive?.mail?.enabled ?? false
+                onToggled: on => panel.hub("POST", "/v1/proactive", { mail: on })
+            }
+
+            SwitchRow {
+                label: "Speak aloud at the desk"
+                visible: panel.proactive?.mail?.enabled ?? false
+                on: panel.proactive?.mail?.spoken ?? false
+                onToggled: on => panel.hub("POST", "/v1/proactive", { mail_spoken: on })
+            }
+
             SectionTitle { text: "His mouth" }
 
             Item {

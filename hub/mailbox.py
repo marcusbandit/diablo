@@ -13,7 +13,8 @@ Diablo acts on one kind of mail only: mail from an allowlisted agent address tha
 for that address's own domain and that the agent signed (trust "agent"). Anything else, whatever it
 claims to be, is only sorted.
 
-Marcus hears, in the app, only about mail the sorter calls important and about approvals that wait for him.
+Marcus hears about every new mail that is not noise as it arrives (hub/mailnews.py): a push into the app, and
+one spoken line when he is at his desk. Important mail pings with its link and gets the reminders below.
 The protocol with Jorbis lives in the brain vault note jorbis-mail-protocol; PROTOCOL below is the
 part the model needs.
 """
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from . import claudeauth, events, localenv, mailack, parcels, settings, standing
+from . import claudeauth, events, localenv, mailack, mailnews, parcels, settings, standing
 
 log = logging.getLogger(__name__)
 
@@ -318,6 +319,7 @@ def reset_for_tests():
     _spam_folders.clear()
     mailack.reset_for_tests()
     parcels.reset_for_tests()
+    mailnews.reset_for_tests()
     _held.clear()
     global _last_unread_check
     _last_unread_check = 0.0
@@ -1108,6 +1110,7 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
         await ping(row, account_email, link, due, "Gmail put this in Spam" if box == SPAM else "")
         if level != "agent":
             plan_nudge(row, folder, due)
+    await mailnews.arrived(row, headers, body, box, acts_here, link, account_email)
 
 
 def repeat_of_recent(row, headers, machine, hours=6):
@@ -1221,7 +1224,7 @@ def nudge_closed(row):
     if pull_request_mail(row["sender"], row["subject"], row["message_id"]):
         return True
     hows = mailack.hows(row)
-    return bool(hows - {"mentioned"}) or ("mentioned" in hows and not row["due"])
+    return bool(hows - {"mentioned", "announced"}) or ("mentioned" in hows and not row["due"])
 
 
 def held(mail_id, now):

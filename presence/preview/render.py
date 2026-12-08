@@ -113,20 +113,20 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     failed = 0
     for scene in sys.argv[2:] or SCENES:
-        fake = None
-        if scene.startswith("panel-history"):
-            fake = subprocess.Popen([sys.executable, str(ROOT / "scripts/fakehub.py"), str(HUB_PORT)],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        fakes = []
+        if scene.startswith("panel-history") or scene == "panel-settings":
+            fakes.append(subprocess.Popen([sys.executable, str(ROOT / "scripts/fakehub.py"), str(HUB_PORT)],
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             wait_for_port(HUB_PORT)
-        elif scene in EARS:
-            fake = subprocess.Popen([sys.executable, str(ROOT / "scripts/fakeears.py"), str(PORT), EARS[scene]],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if scene in EARS:
+            fakes.append(subprocess.Popen([sys.executable, str(ROOT / "scripts/fakeears.py"), str(PORT), EARS[scene]],
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             wait_for_port(PORT)
         try:
             path = out / f"{scene}.png"
             code = render(scene, path)
         finally:
-            if fake:
+            for fake in fakes:
                 fake.terminate()
                 fake.wait()
         ok = code == 0 and path.exists()

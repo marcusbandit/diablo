@@ -870,6 +870,8 @@ async def proactive_turn(text, body, source):
 class ProactiveIn(BaseModel):
     enabled: Optional[bool] = None
     quiet_min: Optional[int] = None
+    mail: Optional[bool] = None
+    mail_spoken: Optional[bool] = None
 
 
 @app.get("/v1/proactive")
@@ -880,8 +882,9 @@ def proactive_view(_: dict = Depends(require_token)):
 
 @app.post("/v1/proactive")
 def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
-    """Turns the proactive offers on or off, or sets how long the desk stays quiet before one."""
-    return proactive.change(body.enabled, body.quiet_min)
+    """Turns the proactive offers on or off, sets how long the desk stays quiet before one, or turns the new
+    mail announcements, all of them or only the spoken ones, on or off."""
+    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken)
 
 
 async def new_thread_turn(conv, text, body, caller, source, section):
@@ -2306,9 +2309,10 @@ async def on_startup():
     asyncio.create_task(sweep_questions())
     asyncio.create_task(proactive.run())
     if os.environ.get("DIABLO_MAIL", "1") != "0":
-        from . import mailbox
+        from . import mailbox, mailnews
 
         mailbox.start()
+        asyncio.create_task(mailnews.run())
     cfg = get_config()
     token = app_settings.get("telegram_bot_token") or str(cfg.get("telegram_bot_token") or "")
     if token in PLACEHOLDER_TOKENS:

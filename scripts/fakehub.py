@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A stand-in for the hub's GET /v1/history, for screenshots of the History page.
+"""A stand-in for the hub's GET /v1/history and GET /v1/proactive, for screenshots of the History and
+Settings pages.
 
     fakehub.py PORT
 
@@ -52,6 +53,8 @@ def build():
 
 
 ROWS = build()
+PROACTIVE = {"enabled": True, "quiet_min": 20, "choices": [10, 20, 30], "last": {},
+             "mail": {"enabled": True, "spoken": True}}
 
 
 def page(query):
@@ -74,6 +77,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if self.headers.get("X-Diablo-Token") != TOKEN:
             return self.reply(403, {"detail": "forbidden"})
+        if url.path == "/v1/proactive":
+            return self.reply(200, PROACTIVE)
         if url.path != "/v1/history":
             return self.reply(404, {"detail": "not here"})
         self.reply(200, page(parse_qs(url.query)))

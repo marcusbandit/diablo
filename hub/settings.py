@@ -76,6 +76,8 @@ DEFAULTS = {
     "proactive.daily_cap": "3",
     "proactive.night": "23:00-09:00",
     "proactive.poll_s": "60",
+    "mail.announce": "on",
+    "mail.announce_spoken": "on",
 }
 
 
