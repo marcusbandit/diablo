@@ -1,0 +1,299 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Body</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  canvas { display: block; outline: none; cursor: grab; }
+  canvas.hot { cursor: pointer; }
+  canvas.drag { cursor: grabbing; }
+</style>
+<script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "./vendor/GLTFLoader.js";
+import { DRACOLoader } from "./vendor/DRACOLoader.js";
+import { OrbitControls } from "./vendor/OrbitControls.js";
+import { RoomEnvironment } from "./vendor/RoomEnvironment.js";
+
+// The page talks to the card through one message handler; in a plain browser it logs instead.
+const post = (msg) => {
+  const h = window.webkit?.messageHandlers?.pain;
+  h ? h.postMessage(JSON.stringify(msg)) : console.log("pain", msg);
+};
+
+const MUSCLE = new THREE.Color(0x8e2a22);
+const TENDON = new THREE.Color(0xe9e1cf);
+const PAIN = new THREE.Color(0xff4a4a);
+const HOVER = new THREE.Color(0xffd27a);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(1.5, 3, 2.5);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x9fd8ff, 1.2);
+rim.position.set(-2, 1.5, -2.5);
+scene.add(rim);
+
+const camera = new THREE.PerspectiveCamera(26, 1, 0.05, 20);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.12;
+controls.zoomToCursor = true;
+controls.minDistance = 0.5;
+controls.maxDistance = 5.2;
+controls.minPolarAngle = Math.PI * 0.18;
+controls.maxPolarAngle = Math.PI * 0.82;
+controls.rotateSpeed = 0.8;
+
+const pickables = [];
+const groups = new Map();  // "spot|side|kind" -> [mesh]
+let layer = "muscles";
+let picked = new Set();
+let hot = null;
+let skinMat, ghostMat;
+const bonesMesh = [];
+let center = new THREE.Vector3(0, 0.9, 0);
+
+function physical(opts) {
+  return new THREE.MeshPhysicalMaterial({ roughness: 0.5, metalness: 0, ...opts });
+}
+
+// Glass skin: nearly clear where it faces you, brighter at the edges, like a body outline in light.
+function glass() {
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xcfeaff, transparent: true, opacity: 1, roughness: 0.12,
+                                             clearcoat: 1, clearcoatRoughness: 0.08, depthWrite: false });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `float rim = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+       diffuseColor.a = 0.05 + 0.42 * pow(rim, 2.6);
+       #include <opaque_fragment>`);
+  };
+  return m;
+}
+
+function tendonTint(geo) {
+  // The build bakes "how close to an attachment" into the red channel; turn it into muscle to tendon.
+  const src = geo.getAttribute("color");
+  const n = geo.getAttribute("position").count;
+  const out = new Float32Array(n * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const t = src ? src.getX(i) : 0;
+    c.copy(MUSCLE).lerp(TENDON, t);
+    out.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(out, 3));
+}
+
+const draco = new DRACOLoader().setDecoderPath("./vendor/draco/");
+new GLTFLoader().setDRACOLoader(draco).load("./body.glb", (gltf) => {
+  const box = new THREE.Box3().setFromObject(gltf.scene);
+  box.getCenter(center);
+  skinMat = glass();
+  ghostMat = physical({ color: 0xc97a70, transparent: true, opacity: 0.09, depthWrite: false });
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const name = (o.name || o.parent?.name || "").replace(/_/g, " ");
+    const [spot, side, kind] = name.split("|");
+    o.userData = { spot, side, kind, key: `${spot}|${side}|${kind}` };
+    if (kind === "skin") {
+      o.material = skinMat;
+      o.renderOrder = 10;
+    } else if (kind === "bone") {
+      o.material = physical({ color: 0xd9cfb8, roughness: 0.7 });
+      o.userData.solid = o.material;
+      o.userData.faint = physical({ color: 0xd9cfb8, roughness: 0.7, transparent: true, opacity: 0.22, depthWrite: false });
+      bonesMesh.push(o);
+    } else if (kind === "tendon") {
+      o.material = physical({ color: TENDON, roughness: 0.28, sheen: 1, sheenColor: 0xffffff, clearcoat: 0.6,
+                              emissive: 0x9fe8dc, emissiveIntensity: 0.35 });
+      o.userData.base = o.material;
+      pickables.push(o);
+    } else {
+      tendonTint(o.geometry);
+      o.material = physical({ color: 0xffffff, vertexColors: true, roughness: 0.42, sheen: 0.6,
+                              sheenColor: 0xff9a8a, clearcoat: 0.25, clearcoatRoughness: 0.4 });
+      o.userData.base = o.material;
+      if (spot !== "context") pickables.push(o);
+    }
+    if (spot !== "context" && spot !== "skin" && spot !== "bones") {
+      if (!groups.has(o.userData.key)) groups.set(o.userData.key, []);
+      groups.get(o.userData.key).push(o);
+    }
+  });
+  scene.add(gltf.scene);
+  view("front", true);
+  applyLayer();
+  paint();
+  window.__ready = true;
+  post({ ready: true });
+  // For screenshots in a plain browser: #layer=tendons&view=back&pick=biceps|left|muscle,...
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (q.get("layer")) setLayer(q.get("layer"));
+  if (q.get("view")) view(q.get("view"), true);
+  if (q.get("pick")) { picked = new Set(q.get("pick").split(",")); paint(); }
+  if (q.get("hot")) { hot = q.get("hot"); paint(); }
+});
+
+// Fit the whole body in view from a direction; "front" looks at the chest, "back" at the spine.
+const VIEWS = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
+let tween = null;
+function view(name, instant) {
+  const a = VIEWS[name] ?? 0;
+  const dist = 1.95 / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * Math.max(1, 0.45 / camera.aspect);
+  const to = new THREE.Vector3(center.x + Math.sin(a) * dist, center.y + 0.05, center.z + Math.cos(a) * dist);
+  if (instant) {
+    camera.position.copy(to);
+    controls.target.copy(center);
+    controls.update();
+    return;
+  }
+  tween = { from: camera.position.clone(), fromT: controls.target.clone(), to, toT: center.clone(), t: 0 };
+}
+
+function setLayer(l) {
+  layer = l;
+  applyLayer();
+  paint();
+}
+
+function applyLayer() {
+  for (const p of pickables) {
+    const tendon = p.userData.kind === "tendon";
+    p.visible = true;
+    p.userData.live = tendon ? layer === "tendons" : layer === "muscles";
+  }
+  // Tendons sit on the bone under the muscles; in the tendon layer the muscles turn to glass.
+  for (const [k, list] of groups) {
+    for (const m of list) {
+      if (m.userData.kind === "muscle") m.material = layer === "tendons" ? ghostMat : m.userData.base;
+    }
+  }
+  scene.traverse((o) => {
+    if (!o.isMesh || o.userData.spot !== "context") return;
+    o.userData.base0 ??= o.material;
+    o.material = layer === "tendons" ? ghostMat : o.userData.base0;
+  });
+  for (const b of bonesMesh) b.material = layer === "tendons" ? b.userData.faint : b.userData.solid;
+}
+
+function paint() {
+  for (const [k, list] of groups) {
+    for (const m of list) {
+      if (!m.userData.live) continue;
+      const isPicked = picked.has(k);
+      const isHot = hot === k;
+      const mat = m.userData.base;
+      if (!isPicked && !isHot) {
+        m.material = mat;
+        continue;
+      }
+      if (!m.userData.lit) m.userData.lit = mat.clone();
+      const lit = m.userData.lit;
+      lit.emissive.copy(isPicked ? PAIN : HOVER);
+      lit.emissiveIntensity = isPicked ? (isHot ? 0.75 : 0.45) : 0.55;
+      lit.vertexColors = false;
+      lit.color = isPicked ? new THREE.Color(0xff3b30) : new THREE.Color(0xffb35c);
+      lit.toneMapped = !isPicked;
+      lit.needsUpdate = true;
+      m.material = lit;
+    }
+  }
+}
+
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+function hitAt(ev) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const live = pickables.filter((p) => p.userData.live);
+  const hit = ray.intersectObjects(live, false)[0];
+  return hit ? hit.object.userData.key : null;
+}
+
+let down = null;
+const el = renderer.domElement;
+el.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY }; el.classList.add("drag"); });
+el.addEventListener("pointerup", (ev) => {
+  el.classList.remove("drag");
+  if (!down) return;
+  const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
+  down = null;
+  if (moved > 5 || ev.button !== 0) return;
+  const k = hitAt(ev);
+  if (k) post({ toggle: k.split("|") });
+});
+el.addEventListener("pointermove", (ev) => {
+  if (down) return;
+  const k = hitAt(ev);
+  if (k !== hot) {
+    hot = k;
+    el.classList.toggle("hot", !!k);
+    paint();
+    post({ hover: k ? k.split("|") : null });
+  }
+});
+el.addEventListener("pointerleave", () => {
+  if (hot) { hot = null; paint(); post({ hover: null }); }
+});
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  renderer.domElement.style.width = w + "px";
+  renderer.domElement.style.height = h + "px";
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+function frame() {
+  if (tween) {
+    tween.t = Math.min(1, tween.t + 0.06);
+    const e = 1 - Math.pow(1 - tween.t, 3);
+    // Swing round the body instead of cutting through it.
+    const a0 = Math.atan2(tween.from.x - center.x, tween.from.z - center.z);
+    let a1 = Math.atan2(tween.to.x - center.x, tween.to.z - center.z);
+    let d = a1 - a0;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    const a = a0 + d * e;
+    const r0 = Math.hypot(tween.from.x - center.x, tween.from.z - center.z);
+    const r1 = Math.hypot(tween.to.x - center.x, tween.to.z - center.z);
+    const r = r0 + (r1 - r0) * e;
+    controls.target.lerpVectors(tween.fromT, tween.toT, e);
+    camera.position.set(center.x + Math.sin(a) * r, tween.from.y + (tween.to.y - tween.from.y) * e,
+                        center.z + Math.cos(a) * r);
+    if (tween.t >= 1) tween = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+
+// What the card calls.
+window.body = {
+  view: (n) => view(n),
+  layer: (l) => setLayer(l),
+  picked: (list) => { picked = new Set(list.map((s) => s.slice(0, 3).join("|"))); paint(); },
+};
+</script>
+</body>
+</html>
