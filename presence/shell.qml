@@ -77,6 +77,19 @@ ShellRoot {
         root.setPanel({ card: card });
     }
 
+    property bool labelled: false
+
+    function setLabelled(on: bool) {
+        root.labelled = on;
+        if (root.hubUrl === "")
+            return;
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", root.hubUrl.replace(/\/$/, "") + "/v1/screen/indicator");
+        xhr.setRequestHeader("X-Diablo-Token", root.hubToken);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ on: on }));
+    }
+
     function setFollow(on: bool) {
         root.followCursor = on;
         settingsFile.setText(JSON.stringify({ follow: on }));
@@ -539,9 +552,24 @@ ShellRoot {
         }
     }
 
+    FileView {
+        id: onscreenFile
+
+        property bool seen: false
+
+        path: root.stateDir + "/onscreen.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: onscreenFile.reload()
+        onLoaded: {
+            onscreenFile.seen = true;
+            root.labelled = root.parse(onscreenFile.text(), { indicator: false }).indicator === true;
+        }
+    }
+
     // A state file that is not there when the shell starts gets no watch, so on a fresh box the
     // ears' first state, a card or the central card would never be read. Ask again until each loads.
-    readonly property var stateFiles: [earsFile, mouthFile, lipsyncFile, panelFile, settingsFile, presenceFile]
+    readonly property var stateFiles: [earsFile, mouthFile, lipsyncFile, panelFile, settingsFile, presenceFile, onscreenFile]
 
     Timer {
         interval: 2000
@@ -650,6 +678,7 @@ ShellRoot {
 
         stateDir: root.stateDir
         style: theme
+        labelled: root.labelled
         cursor: root.cursor
         locateOrb: function () {
             if (!follow.visible || group.opacity < 0.5)
@@ -1047,6 +1076,8 @@ ShellRoot {
             page: root.panelState.page ?? ""
             pageAt: root.panelState.page_at ?? 0
             followCursor: root.followCursor
+            labelled: root.labelled
+            onLabelToggled: on => root.setLabelled(on)
             earsUrl: Quickshell.env("DIABLO_EARS_URL") || "http://127.0.0.1:8758"
             hubUrl: root.hubUrl
             hubToken: root.hubToken
@@ -1145,6 +1176,7 @@ ShellRoot {
                         required property string json
 
                         style: theme
+                        labelled: root.labelled
                         lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
                         commands: cardCommands

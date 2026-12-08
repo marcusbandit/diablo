@@ -21,6 +21,10 @@ def _deliver(event):
 
 
 def publish(event):
+    if isinstance(event, dict) and event.get("kind") == "screen":
+        from . import onscreen
+
+        event = onscreen.observe(event)
     try:
         asyncio.get_running_loop()
         on_loop = True

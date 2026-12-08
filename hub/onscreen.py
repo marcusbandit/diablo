@@ -1,0 +1,472 @@
+"""What Diablo has put on Marcus's desktop: one numbered record per thing drawn, kept as history.
+
+Every `screen` event the hub publishes passes through observe() on its way out (hub/events.py),
+whoever sent it: draw_diagram, show_timeline, point_on_screen and show_on_screen through their
+routes, the choice cards (hub/choices.py), the parcel and mail cards. A marks show (diagram,
+timeline, choices, pointing) is one item, its beats added as they arrive; a card beside the orb
+is one item (kind card), a card in the central card another (kind panel). Each item keeps its
+kind, title, times, the payload that redraws it (the beats or the card) and the arguments it was
+made from (`source`), and whether it is up now (`visible`, with `until`, when it fades on its own).
+observe() stamps `item: {id, kind, title}` on every beat and card, so the desktop can label it.
+
+The store is the one place to change the screen through: show() draws an item again, hide()
+takes it down and keeps it, edit() swaps its payload and draws it again, clear() hides all of
+them. Each publishes through the same event road the first drawing took, so presence/busy.py
+writes the files the overlay and the cards already follow, and the change is on screen at once.
+After every change an `onscreen` event carries the whole listing; busy.py keeps it in
+onscreen.json on the desktop, with the `screen.indicator` setting that labels everything he drew.
+
+One marks show is up at a time, so a new one hides the one before; the presence keeps the
+newest KEEP_CARDS small cards and one central card, and the store follows the same rules. The
+times an item fades are worked out the way the overlay paces it (marks.js sayMs), so the store
+and the screen agree without the desktop reporting back.
+"""
+
+import json
+import logging
+import threading
+import time
+import uuid
+
+from . import db, settings
+
+logger = logging.getLogger(__name__)
+
+MARKS_KINDS = ("diagram", "timeline", "choices", "pointing")
+CARD_KINDS = ("card", "panel")
+KINDS = MARKS_KINDS + CARD_KINDS
+EDITABLE = ("diagram", "timeline", "card", "panel")
+KEEP = 200
+KEEP_CARDS = 3
+PANEL_S = 600.0
+SHOW_S = 120.0
+MAX_SHOW_S = 600.0
+CPS = 15.0
+WAIT_MS = 60000
+STAGGER_MS = 60
+PIECES = 40
+TITLE_CHARS = 60
+INDICATOR = "screen.indicator"
+
+_lock = threading.RLock()
+
+def _conn():
+    return db._conn
+
+
+def _row(row):
+    if row is None:
+        return None
+    data = json.loads(row["data"] or "{}")
+    return {"id": row["id"], "kind": row["kind"], "title": row["title"], "created": row["created"],
+            "updated": row["updated"], "shown": row["shown"], "visible": bool(row["visible"]),
+            "until": row["until"], "show": row["show"], "data": data}
+
+
+def _get(conn, item_id):
+    return _row(conn.execute("SELECT * FROM screen_items WHERE id = ?", (int(item_id),)).fetchone())
+
+
+def _save(conn, item):
+    conn.execute("UPDATE screen_items SET kind = ?, title = ?, updated = ?, shown = ?, visible = ?, until = ?, show = ?, data = ?"
+                 " WHERE id = ?", (item["kind"], item["title"], item["updated"], item["shown"], int(item["visible"]),
+                                   item["until"], item["show"], json.dumps(item["data"]), item["id"]))
+
+
+def _create(conn, kind, title, show, data, now):
+    cursor = conn.execute("INSERT INTO screen_items (kind, title, created, updated, shown, visible, until, show, data)"
+                          " VALUES (?, ?, ?, ?, ?, 1, NULL, ?, ?)", (kind, title, now, now, now, show, json.dumps(data)))
+    conn.execute("DELETE FROM screen_items WHERE id <= ?", (cursor.lastrowid - KEEP,))
+    return _get(conn, cursor.lastrowid)
+
+
+def _hide_where(conn, clause, args, now):
+    conn.execute(f"UPDATE screen_items SET visible = 0, updated = ? WHERE visible = 1 AND {clause}", (now, *args))
+
+
+def _expire(conn, now):
+    conn.execute("UPDATE screen_items SET visible = 0, updated = until WHERE visible = 1 AND until IS NOT NULL AND until < ?", (now,))
+
+
+def words(text, most=TITLE_CHARS):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= most else text[:most - 3].rstrip() + "..."
+
+
+def say_ms(say, cps=CPS):
+    """How long the overlay holds a beat, the same as marks.js sayMs."""
+    n = len(str(say or "").strip())
+    if n == 0:
+        return 2500
+    return round(min(20000, max(1800, n / cps * 1000 + 500)))
+
+
+def duration(beats, linger):
+    """Seconds from a show's first beat until the overlay lets it fade, with its linger."""
+    total = 0
+    for beat in beats:
+        total += WAIT_MS if beat.get("wait") == "click" else say_ms(beat.get("say"))
+    return total / 1000 + (linger if linger and linger > 0 else 12)
+
+
+def guess_kind(beat):
+    kinds = {m.get("kind") for m in beat.get("marks") or [] if isinstance(m, dict)}
+    if "choice" in kinds:
+        return "choices"
+    if kinds & {"node", "edge"}:
+        return "diagram"
+    if kinds & {"bar", "note"}:
+        return "timeline"
+    return "pointing"
+
+
+def title_of(beat):
+    for mark in beat.get("marks") or []:
+        if isinstance(mark, dict) and mark.get("kind") == "title" and mark.get("text"):
+            return mark["text"]
+    return beat.get("say") or ""
+
+
+def tag(item):
+    return {"id": item["id"], "kind": item["kind"], "title": item["title"]}
+
+
+def observe(event, now=None):
+    """A `screen` event on its way out: recorded, and stamped with its item. Never raises; an
+    event the store cannot take still goes out as it came."""
+    if not isinstance(event, dict) or event.get("kind") != "screen":
+        return event
+    changed = False
+    try:
+        with _lock:
+            conn = _conn()
+            if conn is not None and db._lock.acquire(timeout=1):
+                try:
+                    changed = _observe(conn, event, time.time() if now is None else now)
+                    conn.commit()
+                finally:
+                    db._lock.release()
+            elif conn is not None:
+                logger.warning("the database stayed busy; a screen event went out unrecorded")
+    except Exception:
+        logger.exception("could not record a screen event")
+    bare(event)
+    if changed == "new":
+        announce()
+    return event
+
+
+def bare(event):
+    """What goes out never carries the arguments a drawing was made from, recorded or not."""
+    for key in ("marks", "card"):
+        part = event.get(key)
+        if isinstance(part, dict) and isinstance(part.get("item"), dict):
+            part["item"].pop("source", None)
+            if not part["item"].get("id"):
+                part.pop("item")
+
+
+def _observe(conn, event, now):
+    marks = event.get("marks")
+    if isinstance(marks, dict):
+        if marks.get("clear"):
+            _hide_where(conn, f"kind IN ({','.join('?' * len(MARKS_KINDS))})", MARKS_KINDS, now)
+            return "new"
+        return _beat(conn, marks, now)
+    card = event.get("card")
+    if isinstance(card, dict) and card.get("id"):
+        return _card(conn, card, "panel" if event.get("size") == "large" or card.get("sections") else "card", now)
+    return False
+
+
+def _beat(conn, beat, now):
+    show = str(beat.get("show") or "")
+    if not show:
+        return False
+    meta = beat.get("item") if isinstance(beat.get("item"), dict) else {}
+    kept = {k: beat[k] for k in ("n", "say", "marks", "wait", "caption", "lazy", "keep", "linger") if k in beat}
+    again = _number(meta.get("id"))
+    item = _get(conn, again) if again else None
+    if item is None:
+        again = None
+        item = _row(conn.execute("SELECT * FROM screen_items WHERE show = ? ORDER BY id DESC LIMIT 1", (show,)).fetchone())
+    if item is None:
+        kind = meta.get("kind") if meta.get("kind") in MARKS_KINDS else guess_kind(beat)
+        item = _create(conn, kind, words(meta.get("title") or title_of(beat)), show, {"beats": []}, now)
+    data = item["data"]
+    fresh = item["show"] != show or not item["visible"]
+    if fresh:
+        item["shown"] = now
+        data["shown"] = []
+    if not again:
+        data["beats"] = sorted([b for b in data.get("beats") or [] if b.get("n") != kept.get("n")] + [kept], key=lambda b: b.get("n", 0))
+        if meta.get("source") is not None:
+            data["source"] = meta["source"]
+        if meta.get("title") and not item["title"]:
+            item["title"] = words(meta["title"])
+    data["shown"] = sorted([b for b in data.get("shown") or [] if b.get("n") != kept.get("n")] + [kept], key=lambda b: b.get("n", 0))
+    linger = max([b.get("linger") or 0 for b in data["shown"]] or [0])
+    item.update(show=show, visible=True, updated=now, until=(item["shown"] or now) + duration(data["shown"], linger))
+    _save(conn, item)
+    _hide_where(conn, f"id != ? AND kind IN ({','.join('?' * len(MARKS_KINDS))})", (item["id"], *MARKS_KINDS), now)
+    beat["item"] = tag(item)
+    return "new" if fresh else True
+
+
+def _number(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _card(conn, card, kind, now):
+    meta = card.get("item") if isinstance(card.get("item"), dict) else {}
+    again = _number(meta.get("id"))
+    item = _get(conn, again) if again else None
+    if item is None:
+        row = conn.execute(f"SELECT * FROM screen_items WHERE show = ? AND kind IN ({','.join('?' * len(CARD_KINDS))}) ORDER BY id DESC LIMIT 1",
+                           (str(card["id"]), *CARD_KINDS)).fetchone()
+        item = _row(row)
+    stored = {k: v for k, v in card.items() if k not in ("item", "at")}
+    if item is None:
+        item = _create(conn, kind, words(card.get("title") or card.get("big") or (card.get("lines") or [""])[0]), str(card["id"]),
+                       {"card": stored, "source": meta.get("source")}, now)
+    else:
+        item["data"]["card"] = stored
+        if meta.get("source") is not None:
+            item["data"]["source"] = meta["source"]
+        item.update(kind=kind, show=str(card["id"]), shown=now)
+    ttl = float(card.get("ttl") or 10)
+    item.update(visible=True, updated=now, until=now + (max(ttl, PANEL_S) if kind == "panel" else ttl))
+    _save(conn, item)
+    if kind == "panel":
+        _hide_where(conn, "id != ? AND kind = 'panel'", (item["id"],), now)
+    else:
+        rows = conn.execute("SELECT id FROM screen_items WHERE visible = 1 AND kind = 'card' ORDER BY shown DESC, id DESC").fetchall()
+        for row in rows[KEEP_CARDS:]:
+            _hide_where(conn, "id = ?", (row["id"],), now)
+    card["item"] = tag(item)
+    return "new"
+
+
+def items(history=False, limit=20, now=None):
+    """What is up now, newest first; with history, the newest `limit` items whether up or not."""
+    conn = _conn()
+    if conn is None:
+        return []
+    now = time.time() if now is None else now
+    with _lock, db._lock:
+        _expire(conn, now)
+        conn.commit()
+        if history:
+            rows = conn.execute("SELECT * FROM screen_items ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM screen_items WHERE visible = 1 ORDER BY id DESC").fetchall()
+    return [summary(_row(row), now) for row in rows]
+
+
+def summary(item, now=None):
+    now = time.time() if now is None else now
+    data = item["data"]
+    beats = data.get("beats") or []
+    out = {"id": item["id"], "kind": item["kind"], "title": item["title"], "visible": item["visible"],
+           "created": item["created"], "updated": item["updated"], "shown": item["shown"]}
+    if item["visible"] and item["until"]:
+        out["left_s"] = max(0, round(item["until"] - now))
+    if item["kind"] in MARKS_KINDS:
+        out["pieces"] = sum(len(b.get("marks") or []) for b in beats)
+    out["editable"] = item["kind"] in EDITABLE
+    return out
+
+
+def get(item_id, now=None):
+    """One item in full, payload and source included, or None."""
+    conn = _conn()
+    if conn is None:
+        return None
+    now = time.time() if now is None else now
+    with _lock, db._lock:
+        _expire(conn, now)
+        conn.commit()
+        try:
+            item = _get(conn, item_id)
+        except (TypeError, ValueError):
+            return None
+    if item is None:
+        return None
+    data = {k: v for k, v in item["data"].items() if k != "shown"}
+    return {**summary(item, now), "until": item["until"], "show": item["show"], "data": data}
+
+
+class Problem(Exception):
+    def __init__(self, status, detail):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+def _need(item_id):
+    item = get(item_id)
+    if item is None:
+        raise Problem(404, f"nothing numbered {item_id} has been on screen")
+    return item
+
+
+def restore_beats(item, seconds, show=None):
+    """The beats that draw a marks item again: a drawing comes back whole, every piece a moment
+    after the one before, while pointing plays its beats again as they were."""
+    show = show or "re" + uuid.uuid4().hex[:10]
+    stamp = {"id": item["id"], "kind": item["kind"], "title": item["title"]}
+    stored = [b for b in item["data"].get("beats") or [] if isinstance(b, dict)]
+    if item["kind"] == "pointing":
+        out = []
+        for n, beat in enumerate(stored):
+            out.append({**{k: v for k, v in beat.items() if k != "linger"}, "show": show, "n": n, "count": len(stored), "item": stamp})
+        if out:
+            out[-1]["linger"] = seconds
+        return out
+    pieces = [m for b in stored if not b.get("lazy") for m in b.get("marks") or [] if isinstance(m, dict)]
+    chunks = [pieces[i:i + PIECES] for i in range(0, len(pieces), PIECES)] or [[]]
+    out = []
+    for n, chunk in enumerate(chunks):
+        marks = [{**m, "at": i * STAGGER_MS} for i, m in enumerate(chunk)]
+        out.append({"show": show, "n": n, "count": len(chunks), "say": "", "marks": marks, "keep": True,
+                    "linger": seconds, "item": stamp})
+    return out
+
+
+def _publish(event):
+    from . import events
+
+    events.publish(event)
+
+
+def show(item_id, seconds=None, publish=None):
+    """Draws an item again, the way it last looked. Returns its summary."""
+    item = _need(item_id)
+    publish = publish or _publish
+    seconds = SHOW_S if not seconds or seconds <= 0 else min(float(seconds), MAX_SHOW_S)
+    if item["kind"] in MARKS_KINDS:
+        from . import choices, pointing
+
+        beats = restore_beats(item, seconds)
+        if beats:
+            choices.replaced(beats[0]["show"])
+        for beat in beats:
+            stamp = beat.pop("item")
+            cleaned = pointing.clean_payload(beat)
+            if isinstance(cleaned, str):
+                raise Problem(400, f"could not draw it again: {cleaned}")
+            cleaned["item"] = stamp
+            publish({"kind": "screen", "marks": cleaned})
+    else:
+        card = dict(item["data"].get("card") or {})
+        if not card.get("id"):
+            raise Problem(400, "that card has nothing kept to show again")
+        card["ttl"] = seconds if item["kind"] == "card" else max(float(card.get("ttl") or 0), seconds)
+        card["item"] = {"id": item["id"], "kind": item["kind"], "title": item["title"]}
+        publish({"kind": "screen", "card": card, "size": "large" if item["kind"] == "panel" else "small"})
+    return get(item_id)
+
+
+def hide(item_id, publish=None, now=None):
+    """Takes an item off the screen and keeps it. Returns its summary."""
+    item = _need(item_id)
+    publish = publish or _publish
+    now = time.time() if now is None else now
+    if item["visible"]:
+        if item["kind"] in MARKS_KINDS:
+            publish({"kind": "screen", "marks": {"clear": True}})
+        else:
+            publish({"kind": "screen", "drop": item["show"]})
+        conn = _conn()
+        with _lock, db._lock:
+            _hide_where(conn, "id = ?", (item["id"],), now)
+            conn.commit()
+        announce()
+    return get(item_id)
+
+
+def clear(publish=None):
+    """Everything he has up comes down. Returns the numbers taken down."""
+    gone = [row["id"] for row in items()]
+    for item_id in gone:
+        hide(item_id, publish)
+    return gone
+
+
+def edit(item_id, beats=None, card=None, source=None, title=None, seconds=None, publish=None, size=None):
+    """Swaps an item's payload for a new one and draws it again, so the change is on screen at once.
+    beats are cleaned marks beats for a drawing, card a cleaned card for a card."""
+    item = _need(item_id)
+    if item["kind"] not in EDITABLE:
+        raise Problem(400, f"a {item['kind']} cannot be edited; draw it again instead")
+    data = item["data"]
+    if item["kind"] in MARKS_KINDS:
+        if not beats:
+            raise Problem(400, "give the new drawing")
+        data["beats"] = [{k: b[k] for k in ("n", "say", "marks", "wait", "caption", "lazy", "keep", "linger") if k in b} for b in beats]
+    else:
+        if not isinstance(card, dict):
+            raise Problem(400, "give the new card")
+        old = data.get("card") or {}
+        data["card"] = {**{k: v for k, v in card.items() if k not in ("item", "at", "size")}, "id": old.get("id") or card.get("id")}
+        if size in ("small", "large") or card.get("sections"):
+            kind = "panel" if size == "large" or card.get("sections") else "card"
+    if source is not None:
+        data["source"] = source
+    conn = _conn()
+    with _lock, db._lock:
+        stored = _get(conn, item["id"])
+        stored["data"] = data
+        if item["kind"] in CARD_KINDS and (size in ("small", "large") or (card or {}).get("sections")):
+            stored["kind"] = kind
+        stored["title"] = words(title) if title else stored["title"]
+        stored["updated"] = time.time()
+        _save(conn, stored)
+        conn.commit()
+    return show(item_id, seconds, publish)
+
+
+def indicator():
+    return str(settings.get(INDICATOR) or "off").lower() in ("on", "true", "1", "yes")
+
+
+def set_indicator(on):
+    settings.set_setting(INDICATOR, "on" if on else "off")
+    announce()
+    return indicator()
+
+
+def listing(now=None):
+    """What the desktop keeps in onscreen.json: the setting and every item up now, payload included."""
+    up = []
+    for row in items(now=now):
+        full = get(row["id"], now)
+        if full is not None:
+            up.append(full)
+    return {"indicator": indicator(), "items": up}
+
+
+def announce():
+    try:
+        from . import events
+
+        events.publish({"kind": "onscreen", **listing()})
+    except Exception:
+        logger.exception("could not announce what is on screen")
+
+
+def note(now=None):
+    """The per-turn line on what is up now, or "" when nothing is."""
+    try:
+        up = items(now=now)
+    except Exception:
+        return ""
+    if not up:
+        return ""
+    shown = "; ".join(f"#{row['id']} {row['kind']} \"{row['title']}\"" + (f", {row['left_s']} s left" if "left_s" in row else "")
+                      for row in up[:6])
+    return f"[on his screen from you now: {shown}. on_screen lists, hides, shows again or edits them]"

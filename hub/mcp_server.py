@@ -445,33 +445,70 @@ def restart_text(verdict):
     return "\n".join(lines)
 
 
-def screen_post(path, body):
-    """POSTs to one of the hub's /v1/screen routes; None when it worked, else why not."""
+def screen_call(path, body=None, method="POST"):
+    """One of the hub's /v1/screen routes: (None, its answer) when it worked, else (why not, {})."""
     token = str(get_config().get("hub_token") or "")
     try:
-        response = httpx.post(f"{devices.public_url()}{path}", headers={"X-Diablo-Token": token}, json=body, timeout=20)
+        url, headers = f"{devices.public_url()}{path}", {"X-Diablo-Token": token}
+        if method == "GET":
+            response = httpx.get(url, headers=headers, timeout=20)
+        else:
+            response = httpx.post(url, headers=headers, json=body, timeout=20)
     except httpx.HTTPError as error:
-        return f"could not reach the hub: {error}"
+        return f"could not reach the hub: {error}", {}
     if response.status_code == 200:
-        return None
+        try:
+            reply = response.json()
+        except ValueError:
+            reply = {}
+        return None, reply if isinstance(reply, dict) else {}
     try:
         detail = response.json()
-        return str(detail.get("detail") if isinstance(detail, dict) else detail)
+        return str(detail.get("detail") if isinstance(detail, dict) else detail), {}
     except ValueError:
-        return response.text[:200]
+        return response.text[:200], {}
+
+
+def screen_post(path, body):
+    """POSTs to one of the hub's /v1/screen routes; None when it worked, else why not."""
+    return screen_call(path, body)[0]
+
+
+def tagged_marks(kind, title, source=None):
+    """A send for marks beats that names the thing drawn to the hub's on-screen store
+    (hub/onscreen.py): kind on every beat, title and source on the first. got["id"] is its number."""
+    got = {}
+
+    def send(body):
+        meta = {"kind": kind}
+        if "id" not in got:
+            meta["title"] = title
+            if source is not None:
+                meta["source"] = source
+        failed, reply = screen_call("/v1/screen/marks", {**body, "item": meta})
+        if not failed and reply.get("item"):
+            got["id"] = reply["item"]
+        return failed
+
+    return send, got
+
+
+def numbered(text, got):
+    return f"{text} It is #{got['id']} on screen." if got.get("id") else text
 
 
 def show_on_screen(arguments):
     body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "code", "size", "ttl") if arguments.get(key) is not None}
     if isinstance(body.get("lines"), str):
         body["lines"] = [body["lines"]]
-    failed = screen_post("/v1/screen", body)
+    failed, reply = screen_call("/v1/screen", {**body, "item": {"source": dict(body)}})
     if failed:
         return failed if failed.startswith("could not") else f"not shown: {failed}"
+    got = {"id": reply.get("item")}
     if body.get("code"):
-        return "shown on his desktop"
+        return numbered("shown on his desktop.", got)
     size = "large" if body.get("sections") else body.get("size") or "small"
-    return "shown in the central card" if size == "large" else "shown beside the orb; he can say enlarge this"
+    return numbered("shown in the central card." if size == "large" else "shown beside the orb; he can say enlarge this.", got)
 
 
 def open_settings(arguments):
@@ -694,8 +731,11 @@ def point_on_screen(arguments, find=None, send=None):
         return "nothing to point at: give beats, each with marks that have a target"
     if find is None:
         find = pointing.ssh_runner(desktop.desktop_host(), desktop.desktop_repo())
-    report = pointing.play(beats, find, send or (lambda body: screen_post("/v1/screen/marks", body)))
-    return pointing.summary(report, beats)
+    got = {}
+    if send is None:
+        send, got = tagged_marks("pointing", beats[0].get("say") or "pointing", {"beats": arguments.get("beats")})
+    report = pointing.play(beats, find, send)
+    return numbered(pointing.summary(report, beats), got)
 
 
 DIAGRAM_TOOL = {
@@ -842,14 +882,16 @@ def draw_diagram(arguments, screen=None, send=None):
     if isinstance(planned, str):
         return planned
     beats, notes = planned
-    send = send or (lambda body: screen_post("/v1/screen/marks", body))
+    got = {}
+    if send is None:
+        send, got = tagged_marks("diagram", str(arguments.get("title") or ""), arguments)
     sent, failed = [], None
     for beat in beats:
         failed = send(beat)
         if failed:
             break
         sent.append(beat["n"])
-    return diagram.summary(sent, beats, notes, failed)
+    return numbered(diagram.summary(sent, beats, notes, failed), got)
 
 
 def show_timeline(arguments, screen=None, send=None):
@@ -861,8 +903,116 @@ def show_timeline(arguments, screen=None, send=None):
     if isinstance(doc, str):
         return f"not shown: {doc}"
     beat = timeline.plan(doc, screen if screen is not None else desktop_screen())
-    failed = (send or (lambda body: screen_post("/v1/screen/marks", body)))(beat)
-    return timeline.summary(doc, failed)
+    got = {}
+    if send is None:
+        send, got = tagged_marks("timeline", str(arguments.get("title") or ""), arguments)
+    failed = send(beat)
+    return numbered(timeline.summary(doc, failed), got) if not failed else timeline.summary(doc, failed)
+
+
+ON_SCREEN_TOOL = {
+    "name": "on_screen",
+    "description": (
+        "What you have up on Marcus's desktop, and changing it. Everything you draw or show (draw_diagram, "
+        "show_timeline, point_on_screen, show_on_screen, the choice cards of ask_user) gets a number and is kept, up "
+        "or not. action list: what is up now. history: the last 20 things, up or not, to find \"the diagram from "
+        "before\" or \"the choice before\". get: one in full, with the source it was made from. show: put one back up "
+        "(seconds it stays, 120 by default, at most 600). hide: take one off his screen; it stays in history. clear: "
+        "take everything down. edit: change one and it redraws at once; source is the whole new input in the shape of "
+        "the tool that made it (draw_diagram's arguments for a diagram, show_timeline's for a timeline, show_on_screen's "
+        "for a card), so get it first and change what he asked. indicator: on true labels everything you drew with its "
+        "kind and number on his screen, the same switch as Label drawings and cards in your Settings. When he says take "
+        "that down or remove it, hide it; when you are done with something you put up, hide it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["list", "history", "get", "show", "hide", "clear", "edit", "indicator"]},
+            "id": {"type": "integer", "description": "the item's number, for get, show, hide and edit"},
+            "seconds": {"type": "number", "description": "show and edit: how long it stays up, 1 to 600"},
+            "source": {"type": "object", "description": "edit: the whole new input of the tool that made it"},
+            "on": {"type": "boolean", "description": "indicator: labels on or off"},
+        },
+        "required": ["action"],
+    },
+}
+EXTRA.append(ON_SCREEN_TOOL)
+
+
+def item_line(row):
+    state = "up" + (f", {row['left_s']} s left" if "left_s" in row else "") if row.get("visible") else "down"
+    title = f' "{row["title"]}"' if row.get("title") else ""
+    return f"#{row['id']} {row['kind']}{title}, {state}" + ("" if row.get("editable") else ", not editable")
+
+
+def edit_body(item, source, screen=None):
+    """The edit to POST for one item: the drawing laid out again from its new source, or the card."""
+    from . import diagram, timeline
+
+    kind = item["kind"]
+    if kind == "diagram":
+        planned = diagram.plan(source, screen if screen is not None else desktop_screen())
+        if isinstance(planned, str):
+            return planned
+        return {"action": "edit", "beats": planned[0], "source": source, "title": str(source.get("title") or "")}
+    if kind == "timeline":
+        doc = timeline.validate(source)
+        if isinstance(doc, str):
+            return doc
+        beat = timeline.plan(doc, screen if screen is not None else desktop_screen())
+        return {"action": "edit", "beats": [beat], "source": source, "title": str(source.get("title") or "")}
+    if kind in ("card", "panel"):
+        card = dict(source)
+        if isinstance(card.get("lines"), str):
+            card["lines"] = [card["lines"]]
+        return {"action": "edit", "card": card, "source": source, "title": str(source.get("title") or "")}
+    return f"a {kind} cannot be edited; draw it again instead"
+
+
+def on_screen(arguments, screen=None):
+    action = str(arguments.get("action") or "list")
+    if action in ("list", "history"):
+        failed, reply = screen_call("/v1/screen/items" + ("?history=true" if action == "history" else ""), method="GET")
+        if failed:
+            return failed
+        rows = reply.get("items") or []
+        labels = "labels on" if reply.get("indicator") else "labels off"
+        if not rows:
+            return f"nothing of yours is on his screen ({labels})" if action == "list" else "nothing drawn yet"
+        return f"{labels}\n" + "\n".join(item_line(row) for row in rows)
+    if action == "clear":
+        failed, reply = screen_call("/v1/screen/clear", {})
+        if failed:
+            return failed
+        hidden = reply.get("hidden") or []
+        return "took down " + ", ".join(f"#{n}" for n in hidden) if hidden else "nothing was up"
+    if action == "indicator":
+        failed, reply = screen_call("/v1/screen/indicator", {"on": bool(arguments.get("on"))})
+        return failed or ("labels on: everything you drew shows its kind and number" if reply.get("indicator") else "labels off")
+    try:
+        item_id = int(arguments.get("id"))
+    except (TypeError, ValueError):
+        return f"{action} needs the item's number in id; list or history shows them"
+    if action == "get":
+        failed, reply = screen_call(f"/v1/screen/items/{item_id}", method="GET")
+        return failed or json.dumps(reply, ensure_ascii=False)[:12000]
+    if action in ("show", "hide"):
+        failed, reply = screen_call(f"/v1/screen/items/{item_id}", {"action": action, "seconds": float(arguments.get("seconds") or 0)})
+        return failed or item_line(reply)
+    if action == "edit":
+        source = arguments.get("source")
+        if not isinstance(source, dict):
+            return "edit needs source: the whole new input of the tool that made it"
+        failed, item = screen_call(f"/v1/screen/items/{item_id}", method="GET")
+        if failed:
+            return failed
+        body = edit_body(item, source, screen)
+        if isinstance(body, str):
+            return f"not changed: {body}"
+        body["seconds"] = float(arguments.get("seconds") or 0)
+        failed, reply = screen_call(f"/v1/screen/items/{item_id}", body)
+        return f"not changed: {failed}" if failed else "changed and drawn again: " + item_line(reply)
+    return "action is list, history, get, show, hide, clear, edit or indicator"
 
 
 def restart(arguments):
@@ -943,6 +1093,8 @@ def call(name, arguments):
         return draw_diagram(arguments)
     if name == "show_timeline":
         return show_timeline(arguments)
+    if name == "on_screen":
+        return on_screen(arguments)
     if name == "send_voice":
         return send_voice(arguments.get("text"), arguments.get("language"))
     if name == "watch_t3_thread":

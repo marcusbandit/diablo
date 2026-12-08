@@ -103,6 +103,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
 | `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three; a spoken reply adds `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
+| `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 
 ## His face
 
@@ -424,6 +425,35 @@ starts drawing each one at that moment. Cards and steps are drawn as `choice` ca
 its number), bars as `bar` and labels as `note`. The schema, the defaults, what is refused and a
 worked example are in docs/timeline.md. `scripts/presence-shots.sh timeline-early timeline-mid
 timeline-all` draws the example at three moments.
+
+## What he has on screen
+
+Everything he draws or shows here gets a number in the hub's on-screen store (hub/onscreen.py,
+docs/api.md "What he has on screen"): a diagram, a timeline, the choice cards, pointing, a card
+beside the orb, a card in the central card. The store sees every `screen` event on its way out,
+so nothing has to remember to write to it, and it keeps each one after it fades: its kind, title,
+when it went up, whether it is up now, the beats or card that draw it again and the arguments it
+was made from. It works out when a drawing fades the same way the overlay paces it, so "what is on
+my screen" agrees with the screen without the desktop reporting back.
+
+The brain reaches it with the `on_screen` tool: `list` what is up, `history` the last 20, `get`
+one in full, `show` one again ("put the diagram back", "the choice from before"), `hide` one
+("take that down"), `clear` everything, and `edit` one with a whole new source, which is laid out
+again and redrawn at once, a card in place. Every turn's bracket carries `[on his screen from you
+now: ...]` while anything is up, and every drawing tool answers with its number. A drawing shown
+again comes back whole at once, each piece a moment after the one before, and fades after 120 s
+unless the brain asks for longer.
+
+busy.py keeps the store's view in `onscreen.json` in the state dir (`{indicator, items: [...],
+at}`, every payload included), from each `onscreen` event and each recheck. Every marks beat and
+card carries its `item` (`{id, kind, title}`), and a `drop` event takes one card down.
+
+**Label drawings and cards**, in Settings under On screen (hub setting `screen.indicator`, off by
+default, and `on_screen` `indicator`), puts a thin ember outline round each drawing with its kind
+and number on the top edge ("Diagram 12", `DrawnOutline.qml`), and the same label on the top
+edge of a card and above the central card's Now card (`DrawnTag.qml`). The outline is the box
+round every piece the show has drawn so far (`Mk.bounds`), so it grows as the drawing does.
+`scripts/presence-shots.sh diagram-labelled` draws a labelled diagram and card.
 
 ## Lists in the central card
 

@@ -143,6 +143,36 @@ class TestDesktopSide(unittest.TestCase):
         self.assertEqual([c["id"] for c in cards], ["c2", "c3", "c4"])
         self.assertEqual(cards[-1]["at"], 1000)
 
+    def test_a_card_edited_in_place_keeps_one_copy(self):
+        busy.show({"card": {"id": "c", "title": "Old", "ttl": 60}, "size": "small"}, now=1000)
+        busy.show({"card": {"id": "d", "title": "Other", "ttl": 60}, "size": "small"}, now=1000)
+        busy.show({"card": {"id": "c", "title": "New", "ttl": 60, "item": {"id": 4, "kind": "card"}}, "size": "small"}, now=1001)
+        cards = self.read("presence.json")["cards"]
+        self.assertEqual([(c["id"], c["title"]) for c in cards], [("d", "Other"), ("c", "New")])
+        self.assertEqual(cards[-1]["item"]["id"], 4)
+
+    def test_a_drop_takes_one_card_down_and_closes_the_central_card_holding_it(self):
+        busy.show({"card": {"id": "a", "title": "A", "ttl": 60}, "size": "small"}, now=1000)
+        busy.show({"card": {"id": "b", "title": "B", "ttl": 60}, "size": "small"}, now=1000)
+        self.assertEqual(busy.show({"drop": "a"}), "small")
+        self.assertEqual([c["id"] for c in self.read("presence.json")["cards"]], ["b"])
+        busy.show({"card": {"id": "big", "title": "Atom"}, "size": "large"}, now=5)
+        self.assertEqual(busy.show({"drop": "big"}), "large")
+        panel = self.read("panel.json")
+        self.assertEqual((panel["open"], panel["card"]), (False, None))
+        self.assertIsNone(busy.show({"drop": "nothing"}))
+
+    def test_marks_keep_the_item_they_belong_to(self):
+        beat = {"show": "s1", "n": 0, "count": 2, "say": "x", "marks": [], "item": {"id": 7, "kind": "diagram", "title": "K"}}
+        busy.mark(beat, now=10)
+        busy.mark({"show": "s1", "n": 1, "count": 2, "say": "y", "marks": []}, now=11)
+        self.assertEqual(self.read("marks.json")["item"]["id"], 7)
+
+    def test_what_is_on_screen_is_kept_for_the_labels(self):
+        self.assertTrue(busy.keep_onscreen({"indicator": True, "items": [{"id": 3, "kind": "card"}, {"kind": "junk"}]}, now=5))
+        self.assertEqual(self.read("onscreen.json"), {"indicator": True, "items": [{"id": 3, "kind": "card"}], "at": 5})
+        self.assertFalse(busy.keep_onscreen("nope"))
+
     def test_expired_cards_are_dropped(self):
         busy.show({"card": {"id": "old", "ttl": 5}, "size": "small"}, now=1000)
         busy.show({"card": {"id": "new", "ttl": 5}, "size": "small"}, now=2000)
@@ -197,7 +227,7 @@ class TestTool(unittest.TestCase):
                 mock.patch.object(mcp_server.httpx, "post", return_value=reply) as post:
             text = mcp_server.call("show_on_screen", {"title": "Weather", "lines": "cloudy", "size": "large"})
         self.assertIn("central card", text)
-        self.assertEqual(post.call_args.kwargs["json"], {"title": "Weather", "lines": ["cloudy"], "size": "large"})
+        self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "Weather", "lines": ["cloudy"], "size": "large"})
         self.assertTrue(post.call_args.args[0].endswith("/v1/screen"))
 
     def test_the_tool_passes_a_list_on_and_says_where_it_went(self):
@@ -207,7 +237,7 @@ class TestTool(unittest.TestCase):
                 mock.patch.object(mcp_server.httpx, "post", return_value=reply) as post:
             text = mcp_server.call("show_on_screen", {"title": "Packing", "sections": sections})
         self.assertIn("central card", text)
-        self.assertEqual(post.call_args.kwargs["json"], {"title": "Packing", "sections": sections})
+        self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "Packing", "sections": sections})
         tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")
         self.assertIn("sections", tool["inputSchema"]["properties"])
         self.assertIn("never in html", tool["description"])
@@ -217,7 +247,7 @@ class TestTool(unittest.TestCase):
         with mock.patch.object(mcp_server, "get_config", return_value={"hub_token": "t"}), \
                 mock.patch.object(mcp_server.httpx, "post", return_value=mock.Mock(status_code=200)) as post:
             mcp_server.call("show_on_screen", {"title": "List it", "code": blocks})
-        self.assertEqual(post.call_args.kwargs["json"], {"title": "List it", "code": blocks})
+        self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "List it", "code": blocks})
         tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")
         self.assertEqual(set(tool["inputSchema"]["properties"]["code"]["items"]["properties"]), {"language", "code", "run", "cwd"})
         self.assertIn("run true", tool["description"])

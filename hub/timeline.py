@@ -19,6 +19,7 @@ from . import diagram, pointing
 KINDS = ("card", "step", "bar", "label", "connector")
 PLACED = ("card", "step", "bar")
 DIRECTIONS = ("right", "down")
+MAX_LINGER = 120
 TOP = ("title", "direction", "hold", "items")
 FIELDS = {
     "card": ("at", "kind", "id", "title", "text"),
@@ -519,7 +520,7 @@ def plan(doc, screen=None, show=None):
                 mark["text"] = item["text"]
             marks.append(mark)
     last = doc["items"][-1]["at"] / 1000
-    linger = min(pointing.MAX_LINGER, round(last + doc["hold"], 1))
+    linger = min(MAX_LINGER, round(last + doc["hold"], 1))
     return {"show": show or "tl" + uuid.uuid4().hex[:10], "n": 0, "count": 1, "say": "", "marks": marks,
             "keep": True, "linger": linger}
 

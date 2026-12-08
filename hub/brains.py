@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, context, db, events, hue, jev, lockguard, modules, questions, rolling, route, sentences, settings, standby, t3link, threads, usage
+from . import agent, character, charter, claudeauth, context, db, events, hue, jev, lockguard, modules, onscreen, questions, rolling, route, sentences, settings, standby, t3link, threads, usage
 from . import boot, diagram, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -1782,6 +1782,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     pre["guarded"] = time.time()
     if guard.line:
         notes = [guard.line] + list(notes or [])
+    screen_line = await asyncio.to_thread(onscreen.note)
+    if screen_line:
+        notes = list(notes or []) + [screen_line]
     guest_line = character.guest_line(origin)
     if guest_line:
         notes = [guest_line] + list(notes or [])

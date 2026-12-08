@@ -231,7 +231,7 @@ class TestTool(unittest.TestCase):
 
     def test_a_call_resolves_and_posts_each_beat(self):
         posted = []
-        with mock.patch.object(mcp_server, "screen_post", side_effect=lambda path, body: posted.append((path, body))), \
+        with mock.patch.object(mcp_server, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
                 mock.patch.object(pointing, "ssh_runner", return_value=finder({"Export": [EXPORT]})) as runner, \
                 mock.patch.object(mcp_server.settings, "get", return_value="desk-box"), \
                 mock.patch.object(mcp_server.lockguard, "refusal", return_value=None), \

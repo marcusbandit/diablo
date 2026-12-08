@@ -155,6 +155,9 @@ Window {
                 { kind: "arrow", box: d.boxOf(d.fileMenu) }] }) },
         "diagram-early": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 2 },
         "diagram-last": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
+        "diagram-labelled": { mood: "speaking", at: [1500, 860], screen: [1920, 1080], upTo: 99, labelled: true,
+            item: { id: 12, kind: "diagram", title: "How Linux runs a program" },
+            cards: [{ id: "w", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"], item: { id: 13, kind: "card" } }] },
         "choices-early": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 2 },
         "choices-all": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
         "choices-four": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
@@ -307,6 +310,14 @@ Window {
         visible: win.marksScene && !win.diagramScene
     }
 
+    DrawnOutline {
+        z: 1
+        style: theme
+        shown: win.s.labelled === true
+        item: win.s.item ?? null
+        box: win.diagramScene ? Mk.bounds([].concat(...win.diagram.slice(0, win.s.upTo ?? 99).map(b => Mk.cleanMarks(b.marks)))) : null
+    }
+
     Repeater {
         model: win.diagramScene ? win.diagram.slice(0, win.s.upTo ?? 99) : []
 
@@ -369,6 +380,7 @@ Window {
 
                     style: theme
                     info: modelData
+                    labelled: win.s.labelled === true
                     commands: win.sampleRuns
                 }
             }

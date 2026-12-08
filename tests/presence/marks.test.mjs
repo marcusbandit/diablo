@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/marks.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const mk = new Function(`${source}; return { clearOf, cleanMarks, withCaption, toLocal, ringFor, underlineFor, arrowFrom, arrowPath, labelSpot, badgeSpot, sayMs, advance, stage, waitBox, nodePath, edgePath, keepsEarlier };`)();
+const mk = new Function(`${source}; return { clearOf, cleanMarks, withCaption, toLocal, ringFor, underlineFor, arrowFrom, arrowPath, labelSpot, badgeSpot, sayMs, advance, stage, waitBox, nodePath, edgePath, keepsEarlier, bounds, tagText };`)();
 
 const screen = { x: 0, y: 0, w: 2560, h: 1440 };
 const exportBox = { x: 1200, y: 300, w: 80, h: 30 };
@@ -292,4 +292,24 @@ test("a drawing lingers as long as the show asks", () => {
     assert.equal(p.over, false);
     p = mk.advance(show, p, 51000, null, {}, { lingerMs: 45000 });
     assert.equal(p.over, true);
+});
+
+test("the outline round a drawing takes every box and curve but no spotlight", () => {
+    const marks = [
+        { kind: "node", box: { x: 100, y: 100, w: 50, h: 20 } },
+        { kind: "edge", box: { x: 150, y: 110, w: 10, h: 10 }, start: { x: 150, y: 110 }, end: { x: 400, y: 300 }, via: { x: 90, y: 200 } },
+        { kind: "spotlight", box: { x: 0, y: 0, w: 2560, h: 1440 } },
+        { kind: "arrow", box: { x: 380, y: 290, w: 30, h: 30 }, fromPoint: { x: 2000, y: 1000 } },
+    ];
+    assert.deepEqual(mk.bounds(marks, 10), { x: 80, y: 90, w: 340, h: 240 });
+    assert.equal(mk.bounds([], 10), null);
+    assert.equal(mk.bounds([{ kind: "spotlight", box: screen }]), null);
+});
+
+test("a label names the kind and the number", () => {
+    assert.equal(mk.tagText({ id: 12, kind: "diagram" }), "Diagram 12");
+    assert.equal(mk.tagText({ id: 3, kind: "panel" }), "Central card 3");
+    assert.equal(mk.tagText({ id: 4, kind: "pointing" }), "Mark 4");
+    assert.equal(mk.tagText({ id: 5, kind: "other" }), "5");
+    assert.equal(mk.tagText(null), "");
 });
