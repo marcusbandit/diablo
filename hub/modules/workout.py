@@ -157,9 +157,10 @@ TOOLS = [
     {
         "name": "workout_plan",
         "description": (
-            "Plan short sessions spread through the day and the week instead of piled into the night: a few slots a "
-            "day inside his training window, rotating push, legs, pull and core, sized from his recent sets, with a "
-            "rest day. Without schedule it only proposes the plan; tell him in a line or two. With schedule true, "
+            "Show or schedule his workout plan ('show me the workout plan'): short sessions spread through the day "
+            "inside his training window, taking the moves pushup planned from his weekly split, gear and sore spots "
+            "(a full body split means every day draws from the whole list), sized from his recent sets. Rest days "
+            "come from the split. Without schedule it only proposes the plan; tell him in a line or two. With schedule true, "
             "after he agrees, each slot is set as a reminder through add_reminder, plus one task at the end that "
             "plans the next stretch, so they survive restarts. Never use session cron jobs for this."
         ),
@@ -774,25 +775,37 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
     span = (end.hour * 60 + end.minute) - (begin.hour * 60 + begin.minute)
     if span < 60:
         begin, span = dt.time(10), 600
+    pushup_plan = (overview() or {}).get("plan") or {}
+    moves = [m for m in (pushup_plan.get("moves") or [e.get("id") for e in pushup_plan.get("next_exercises") or []])
+             if isinstance(m, str) and m]
+    split = pushup_plan.get("split") if isinstance(pushup_plan.get("split"), dict) else {}
     have = recent(lines, tail, limit=20)
     choices = {group: [e["id"] for e in have if e["group"] == group][:2] or [PLAN_DEFAULT[group]] for group in PLAN_GROUPS}
     turns = {group: 0 for group in PLAN_GROUPS}
     slots, order = [], 0
     for offset in range(days):
         day = now_dt.date() + dt.timedelta(days=offset)
-        if WEEKDAYS[day.weekday()] == rest:
+        weekday = WEEKDAYS[day.weekday()]
+        if (split.get(weekday) == "rest") if moves and split else weekday == rest:
             continue
         for index in range(per_day):
             minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / per_day / 15) * 15
             at = dt.datetime.combine(day, dt.time(minute // 60 % 24, minute % 60))
             if at < now_dt + dt.timedelta(minutes=30):
                 continue
-            group = PLAN_GROUPS[order % len(PLAN_GROUPS)]
-            order += 1
-            pool = choices[group]
-            ident = pool[turns[group] % len(pool)]
-            turns[group] += 1
-            info = exercises.entry(ident)
+            if moves:
+                move = moves[order % len(moves)]
+                order += 1
+                ident = exercises.resolve(move) or move
+                info = exercises.entry(ident) or {"name": exercises.name_of(move), "timed": exercises.timed(move), "group": "full"}
+                group = info.get("group") or "full"
+            else:
+                group = PLAN_GROUPS[order % len(PLAN_GROUPS)]
+                order += 1
+                pool = choices[group]
+                ident = pool[turns[group] % len(pool)]
+                turns[group] += 1
+                info = exercises.entry(ident)
             reps = usual_reps(ident, lines, tail)
             slots.append({"at": at.strftime("%Y-%m-%dT%H:%M"), "exercise": ident, "name": info["name"], "group": group,
                           "sets": 3, "reps": reps, "timed": info["timed"]})
@@ -967,6 +980,9 @@ def stats_text(data, waiting, lines=(), now=None):
             if day_plan.get("reason"):
                 line += f" ({day_plan['reason']})"
             out.append(line + ".")
+            moves = day_plan.get("moves") or [e.get("id") for e in day_plan.get("next_exercises") or []]
+            if moves and not day_plan.get("rest"):
+                out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves if isinstance(m, str)) + ".")
             if day_plan.get("goals"):
                 out.append("Goals: " + ", ".join(day_plan["goals"]) + ".")
             if day_plan.get("sore_parts"):

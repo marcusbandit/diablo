@@ -294,6 +294,17 @@ class TestPlan(SetsCase):
             self.assertNotEqual(at.weekday(), 6)
         self.assertEqual([s["group"] for s in slots[:4]], ["push", "legs", "pull", "core"])
 
+    def test_the_plan_follows_pushups_full_body_moves_and_split(self):
+        split = {d: "full" for d in workout.WEEKDAYS}
+        split["sun"] = "rest"
+        self.write_overview(plan={"label": "Full body day", "focus": "full", "split": split,
+                                  "moves": ["dips", "L-sit", "squats", "inverted rows"]})
+        slots = workout.plan_slots(now=self.MONDAY, days=7)
+        self.assertEqual(len(slots), 6 * 3)
+        self.assertEqual([s["exercise"] for s in slots[:5]], ["dips", "l-sit", "squats", "inverted rows", "dips"])
+        self.assertTrue(all(dt.datetime.fromisoformat(s["at"]).weekday() != 6 for s in slots))
+        self.assertIn("Moves today: Dips, L-sit, Squats, Inverted rows.", workout.call("workout_stats", {}))
+
     def test_nothing_is_planned_in_the_past_or_the_next_half_hour(self):
         slots = workout.plan_slots(now=dt.datetime(2026, 3, 2, 14, 50).timestamp(), days=1)
         self.assertTrue(all(dt.datetime.fromisoformat(s["at"]) > dt.datetime(2026, 3, 2, 15, 20) for s in slots))
