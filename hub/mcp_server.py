@@ -501,7 +501,7 @@ def show_on_screen(arguments):
     body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "code", "size", "ttl") if arguments.get(key) is not None}
     if isinstance(body.get("lines"), str):
         body["lines"] = [body["lines"]]
-    failed, reply = screen_call("/v1/screen", body)
+    failed, reply = screen_call("/v1/screen", {**body, "item": {"source": dict(body)}})
     if failed:
         return failed if failed.startswith("could not") else f"not shown: {failed}"
     got = {"id": reply.get("item")}

@@ -15,10 +15,8 @@ Scope {
     }
 
     property var show: null
-    // Label drawings and cards: the outline and label round what he drew (onscreen.json).
     property bool labelled: false
     readonly property var item: pointing.show?.item ?? null
-    // The box round every piece of the show on screen now, in global pixels, for its outline.
     property var drawn: null
     property var play: ({ show: "", index: -1, over: true, need: -1 })
     property var resolved: ({})

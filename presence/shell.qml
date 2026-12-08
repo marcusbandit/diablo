@@ -77,8 +77,6 @@ ShellRoot {
         root.setPanel({ card: card });
     }
 
-    // Label drawings and cards: the hub keeps the setting with what he has up (hub/onscreen.py),
-    // busy.py keeps both in onscreen.json, and the switch in Settings asks the hub to change it.
     property bool labelled: false
 
     function setLabelled(on: bool) {

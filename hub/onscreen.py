@@ -106,7 +106,6 @@ def duration(beats, linger):
     total = 0
     for beat in beats:
         total += WAIT_MS if beat.get("wait") == "click" else say_ms(beat.get("say"))
-        total += max([m.get("at", 0) for m in beat.get("marks") or [] if isinstance(m, dict)] or [0])
     return total / 1000 + (linger if linger and linger > 0 else 12)
 
 
@@ -137,26 +136,34 @@ def observe(event, now=None):
     event the store cannot take still goes out as it came."""
     if not isinstance(event, dict) or event.get("kind") != "screen":
         return event
+    changed = False
     try:
         with _lock:
             conn = _conn()
-            if conn is None:
-                return event
-            now = time.time() if now is None else now
-            if not db._lock.acquire(timeout=5):
+            if conn is not None and db._lock.acquire(timeout=1):
+                try:
+                    changed = _observe(conn, event, time.time() if now is None else now)
+                    conn.commit()
+                finally:
+                    db._lock.release()
+            elif conn is not None:
                 logger.warning("the database stayed busy; a screen event went out unrecorded")
-                return event
-            try:
-                changed = _observe(conn, event, now)
-                conn.commit()
-            finally:
-                db._lock.release()
     except Exception:
         logger.exception("could not record a screen event")
-        return event
-    if changed:
+    bare(event)
+    if changed == "new":
         announce()
     return event
+
+
+def bare(event):
+    """What goes out never carries the arguments a drawing was made from, recorded or not."""
+    for key in ("marks", "card"):
+        part = event.get(key)
+        if isinstance(part, dict) and isinstance(part.get("item"), dict):
+            part["item"].pop("source", None)
+            if not part["item"].get("id"):
+                part.pop("item")
 
 
 def _observe(conn, event, now):
@@ -164,7 +171,7 @@ def _observe(conn, event, now):
     if isinstance(marks, dict):
         if marks.get("clear"):
             _hide_where(conn, f"kind IN ({','.join('?' * len(MARKS_KINDS))})", MARKS_KINDS, now)
-            return True
+            return "new"
         return _beat(conn, marks, now)
     card = event.get("card")
     if isinstance(card, dict) and card.get("id"):
@@ -187,7 +194,8 @@ def _beat(conn, beat, now):
         kind = meta.get("kind") if meta.get("kind") in MARKS_KINDS else guess_kind(beat)
         item = _create(conn, kind, words(meta.get("title") or title_of(beat)), show, {"beats": []}, now)
     data = item["data"]
-    if item["show"] != show or not item["visible"]:
+    fresh = item["show"] != show or not item["visible"]
+    if fresh:
         item["shown"] = now
         data["shown"] = []
     if not again:
@@ -202,7 +210,7 @@ def _beat(conn, beat, now):
     _save(conn, item)
     _hide_where(conn, f"id != ? AND kind IN ({','.join('?' * len(MARKS_KINDS))})", (item["id"], *MARKS_KINDS), now)
     beat["item"] = tag(item)
-    return True
+    return "new" if fresh else True
 
 
 def _number(value):
@@ -217,12 +225,18 @@ def _card(conn, card, kind, now):
     meta = card.get("item") if isinstance(card.get("item"), dict) else {}
     again = _number(meta.get("id"))
     item = _get(conn, again) if again else None
+    if item is None:
+        row = conn.execute(f"SELECT * FROM screen_items WHERE show = ? AND kind IN ({','.join('?' * len(CARD_KINDS))}) ORDER BY id DESC LIMIT 1",
+                           (str(card["id"]), *CARD_KINDS)).fetchone()
+        item = _row(row)
     stored = {k: v for k, v in card.items() if k not in ("item", "at")}
     if item is None:
         item = _create(conn, kind, words(card.get("title") or card.get("big") or (card.get("lines") or [""])[0]), str(card["id"]),
                        {"card": stored, "source": meta.get("source")}, now)
     else:
         item["data"]["card"] = stored
+        if meta.get("source") is not None:
+            item["data"]["source"] = meta["source"]
         item.update(kind=kind, show=str(card["id"]), shown=now)
     ttl = float(card.get("ttl") or 10)
     item.update(visible=True, updated=now, until=now + (max(ttl, PANEL_S) if kind == "panel" else ttl))
@@ -234,7 +248,7 @@ def _card(conn, card, kind, now):
         for row in rows[KEEP_CARDS:]:
             _hide_where(conn, "id = ?", (row["id"],), now)
     card["item"] = tag(item)
-    return True
+    return "new"
 
 
 def items(history=False, limit=20, now=None):
@@ -335,9 +349,12 @@ def show(item_id, seconds=None, publish=None):
     publish = publish or _publish
     seconds = SHOW_S if not seconds or seconds <= 0 else min(float(seconds), MAX_SHOW_S)
     if item["kind"] in MARKS_KINDS:
-        from . import pointing
+        from . import choices, pointing
 
-        for beat in restore_beats(item, seconds):
+        beats = restore_beats(item, seconds)
+        if beats:
+            choices.replaced(beats[0]["show"])
+        for beat in beats:
             stamp = beat.pop("item")
             cleaned = pointing.clean_payload(beat)
             if isinstance(cleaned, str):
@@ -380,7 +397,7 @@ def clear(publish=None):
     return gone
 
 
-def edit(item_id, beats=None, card=None, source=None, title=None, seconds=None, publish=None):
+def edit(item_id, beats=None, card=None, source=None, title=None, seconds=None, publish=None, size=None):
     """Swaps an item's payload for a new one and draws it again, so the change is on screen at once.
     beats are cleaned marks beats for a drawing, card a cleaned card for a card."""
     item = _need(item_id)
@@ -396,12 +413,16 @@ def edit(item_id, beats=None, card=None, source=None, title=None, seconds=None, 
             raise Problem(400, "give the new card")
         old = data.get("card") or {}
         data["card"] = {**{k: v for k, v in card.items() if k not in ("item", "at", "size")}, "id": old.get("id") or card.get("id")}
+        if size in ("small", "large") or card.get("sections"):
+            kind = "panel" if size == "large" or card.get("sections") else "card"
     if source is not None:
         data["source"] = source
     conn = _conn()
     with _lock, db._lock:
         stored = _get(conn, item["id"])
         stored["data"] = data
+        if item["kind"] in CARD_KINDS and (size in ("small", "large") or (card or {}).get("sections")):
+            stored["kind"] = kind
         stored["title"] = words(title) if title else stored["title"]
         stored["updated"] = time.time()
         _save(conn, stored)

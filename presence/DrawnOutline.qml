@@ -1,7 +1,5 @@
 import QtQuick
 
-// The outline round one of his drawings and its label on the top edge, while Label drawings and
-// cards is on. `box` is the drawing's box in the layer's own pixels (Mk.bounds, then Mk.toLocal).
 Item {
     id: outline
 

@@ -17,7 +17,6 @@ Rectangle {
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
     property real lipsyncDelay: 0
     property var commands: null            // Commands.qml, for the code blocks he can run
-    // Label drawings and cards: an ember edge and its kind and number on the top edge.
     property bool labelled: false
     readonly property bool tagged: card.labelled && !!card.info.item?.id
     signal dismiss(string id)

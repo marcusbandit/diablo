@@ -22,7 +22,6 @@ Rectangle {
     property string page: ""
     property real pageAt: 0
     property bool followCursor: true
-    // Label drawings and cards, from onscreen.json; the switch asks the hub, which tells every desktop.
     property bool labelled: false
     property string earsUrl: "http://127.0.0.1:8758"
     property string hubUrl: ""

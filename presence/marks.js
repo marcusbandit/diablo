@@ -186,9 +186,6 @@ function badgeSpot(box, size, screen) {
     };
 }
 
-// The box round everything a show has drawn, for the outline its label sits on: every piece's box
-// and the points of its curves, padded. Spotlights cover the screen and arrows start at the orb, so
-// neither stretches it. null when nothing has a place.
 function bounds(marks, pad) {
     pad = pad === undefined ? 18 : pad;
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -219,7 +216,6 @@ function bounds(marks, pad) {
 
 const TAGS = { diagram: "Diagram", timeline: "Timeline", choices: "Choices", pointing: "Mark", card: "Card", panel: "Central card" };
 
-// What the label on something he drew says: its kind and the number it has in the hub's store.
 function tagText(item) {
     if (!item || !item.id)
         return "";

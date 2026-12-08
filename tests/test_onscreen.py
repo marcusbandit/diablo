@@ -101,6 +101,39 @@ class Store(unittest.TestCase):
         texts = [m.get("text") for e in self.screen_events() for m in e["marks"]["marks"]]
         self.assertIn("Kernel, again", texts)
 
+    def test_a_card_sent_again_under_its_id_stays_one_item(self):
+        events.publish({"kind": "screen", "size": "small", "card": {"id": "mail1", "title": "Mail", "ttl": 60}})
+        events.publish({"kind": "screen", "size": "small", "card": {"id": "mail1", "title": "Mail", "ttl": 60}})
+        self.assertEqual(len(onscreen.items()), 1)
+        self.assertEqual(len(onscreen.items(history=True)), 1)
+
+    def test_the_source_never_goes_out_on_the_stream(self):
+        beat = {"show": "s9", "n": 0, "count": 1, "say": "x", "marks": [], "item": {"kind": "diagram", "source": {"a": 1}}}
+        events.publish({"kind": "screen", "marks": beat})
+        self.assertNotIn("source", self.screen_events()[-1]["marks"]["item"])
+        self.assertEqual(onscreen.get(onscreen.items()[0]["id"])["data"]["source"], {"a": 1})
+        with mock.patch.object(db, "_conn", None):
+            lost = {"show": "s8", "n": 0, "say": "x", "marks": [], "item": {"kind": "diagram", "source": {"a": 1}}}
+            events.publish({"kind": "screen", "marks": lost})
+        self.assertNotIn("item", lost)
+
+    def test_showing_a_drawing_again_takes_it_from_a_pending_choice(self):
+        from hub import choices
+
+        self.draw()
+        item_id = onscreen.items()[0]["id"]
+        with mock.patch.object(choices, "replaced") as replaced:
+            onscreen.show(item_id)
+        self.assertTrue(replaced.call_args.args[0].startswith("re"))
+
+    def test_a_card_edited_to_large_moves_to_the_central_card(self):
+        events.publish({"kind": "screen", "size": "small", "card": {"id": "c", "title": "Card", "ttl": 60}})
+        item_id = onscreen.items()[0]["id"]
+        self.sent.clear()
+        onscreen.edit(item_id, card={"title": "Card", "lines": ["more"], "ttl": 60}, size="large")
+        self.assertEqual(self.screen_events()[0]["size"], "large")
+        self.assertEqual(onscreen.items()[0]["kind"], "panel")
+
     def test_choices_and_pointing_cannot_be_edited(self):
         self.draw("Pick one", kind="choices")
         item_id = onscreen.items()[0]["id"]
@@ -185,6 +218,18 @@ class Endpoints(ApiCase):
         self.assertEqual(good.status_code, 200)
         card = [e for e in self.sent if e.get("kind") == "screen"][-1]["card"]
         self.assertEqual((card["id"], card["big"]), (reply.json()["id"], "9"))
+
+    def test_a_malformed_card_edit_is_a_400(self):
+        item_id = self.client.post("/v1/screen", headers=HEADERS, json={"title": "Weather"}).json()["item"]
+        bad = self.client.post(f"/v1/screen/items/{item_id}", headers=HEADERS, json={"action": "edit", "card": {"ttl": "soon"}})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_a_card_keeps_the_arguments_it_was_shown_with(self):
+        reply = self.client.post("/v1/screen", headers=HEADERS, json={"title": "Weather", "big": "7", "item": {"source": {"title": "Weather", "big": "7"}}})
+        item = self.client.get(f"/v1/screen/items/{reply.json()['item']}", headers=HEADERS).json()
+        self.assertEqual(item["data"]["source"], {"title": "Weather", "big": "7"})
+        card = [e for e in self.sent if e.get("kind") == "screen"][-1]["card"]
+        self.assertNotIn("source", card["item"])
 
     def test_the_indicator_switch(self):
         self.assertTrue(self.client.post("/v1/screen/indicator", headers=HEADERS, json={"on": True}).json()["indicator"])

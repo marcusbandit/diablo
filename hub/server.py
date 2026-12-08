@@ -10,7 +10,7 @@ from typing import Optional, Union
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
@@ -186,6 +186,7 @@ class ScreenIn(BaseModel):
     code: list = []
     size: str = "small"
     ttl: float = 0
+    item: dict = {}
 
 
 class ScreenOpenIn(BaseModel):
@@ -1883,6 +1884,8 @@ async def screen(body: ScreenIn, caller: dict = Depends(require_token)):
     card = screen_card(body)
     if isinstance(card, str):
         raise HTTPException(status_code=400, detail=card)
+    if isinstance(body.item, dict) and isinstance(body.item.get("source"), dict):
+        card["item"] = {"source": body.item["source"]}
     publish({"kind": "screen", "card": card, "size": card.pop("size")})
     return {"ok": True, "id": card["id"], "item": (card.get("item") or {}).get("id")}
 
@@ -1959,18 +1962,24 @@ def screen_item_change(item_id: int, body: ScreenItemIn, caller: dict = Depends(
             return onscreen.hide(item_id)
         if body.action != "edit":
             raise HTTPException(status_code=400, detail="action is show, hide or edit")
-        beats, card = None, None
+        beats, card, size = None, None, None
         if body.beats:
             beats = [pointing.clean_payload({**beat, "show": "edit"}) for beat in body.beats if isinstance(beat, dict)]
             refused = next((b for b in beats if isinstance(b, str)), None)
             if refused or not beats:
                 raise HTTPException(status_code=400, detail=refused or "give the new drawing")
         elif body.card:
-            card = screen_card(ScreenIn(**{k: v for k, v in body.card.items() if k in ScreenIn.model_fields}))
+            try:
+                given = ScreenIn(**{k: v for k, v in body.card.items() if k in ScreenIn.model_fields and k != "item"})
+            except ValidationError as error:
+                raise HTTPException(status_code=400, detail=f"the card is not valid: {error.errors()[0].get('msg', 'bad field')}")
+            card = screen_card(given)
             if isinstance(card, str):
                 raise HTTPException(status_code=400, detail=card)
-            card.pop("size", None)
-        return onscreen.edit(item_id, beats, card, body.source, body.title, body.seconds)
+            size = card.pop("size", None)
+            if "size" not in body.card and not card.get("sections"):
+                size = None
+        return onscreen.edit(item_id, beats, card, body.source, body.title, body.seconds, size=size)
     except onscreen.Problem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
 

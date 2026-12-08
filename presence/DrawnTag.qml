@@ -1,8 +1,6 @@
 import QtQuick
 import "marks.js" as Mk
 
-// The label on something Diablo drew, while Label drawings and cards is on: its kind and number,
-// the number he and Marcus use to bring it back, change it or take it down (hub/onscreen.py).
 Rectangle {
     id: tag
 

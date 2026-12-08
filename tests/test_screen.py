@@ -227,7 +227,7 @@ class TestTool(unittest.TestCase):
                 mock.patch.object(mcp_server.httpx, "post", return_value=reply) as post:
             text = mcp_server.call("show_on_screen", {"title": "Weather", "lines": "cloudy", "size": "large"})
         self.assertIn("central card", text)
-        self.assertEqual(post.call_args.kwargs["json"], {"title": "Weather", "lines": ["cloudy"], "size": "large"})
+        self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "Weather", "lines": ["cloudy"], "size": "large"})
         self.assertTrue(post.call_args.args[0].endswith("/v1/screen"))
 
     def test_the_tool_passes_a_list_on_and_says_where_it_went(self):
@@ -237,7 +237,7 @@ class TestTool(unittest.TestCase):
                 mock.patch.object(mcp_server.httpx, "post", return_value=reply) as post:
             text = mcp_server.call("show_on_screen", {"title": "Packing", "sections": sections})
         self.assertIn("central card", text)
-        self.assertEqual(post.call_args.kwargs["json"], {"title": "Packing", "sections": sections})
+        self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "Packing", "sections": sections})
         tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")
         self.assertIn("sections", tool["inputSchema"]["properties"])
         self.assertIn("never in html", tool["description"])
@@ -247,7 +247,7 @@ class TestTool(unittest.TestCase):
         with mock.patch.object(mcp_server, "get_config", return_value={"hub_token": "t"}), \
                 mock.patch.object(mcp_server.httpx, "post", return_value=mock.Mock(status_code=200)) as post:
             mcp_server.call("show_on_screen", {"title": "List it", "code": blocks})
-        self.assertEqual(post.call_args.kwargs["json"], {"title": "List it", "code": blocks})
+        self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "List it", "code": blocks})
         tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")
         self.assertEqual(set(tool["inputSchema"]["properties"]["code"]["items"]["properties"]), {"language", "code", "run", "cwd"})
         self.assertIn("run true", tool["description"])
