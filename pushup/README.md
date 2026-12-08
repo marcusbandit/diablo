@@ -33,7 +33,7 @@ overlay layer, so it lands on top of fullscreen video and games.
   doesn't count as a skip.
 
 - Something hurts? "It hurts" (H) sits beside the skip on every card. It opens a see-through body in 3D:
-  real muscles and tendons under a glass skin, from the open Z-Anatomy model. Drag to turn it,
+  real muscles and tendons in soft, matte colours, from the open Z-Anatomy model. Drag to turn it,
   scroll to zoom in where the pointer is, and Tendons fades the muscles so the tendons underneath
   can be clicked. Hover a muscle and it says which one and which side ("RIGHT TRICEPS"), click
   every spot that hurts, click again to let one go, then Log. Without WebKitGTK it falls back to
