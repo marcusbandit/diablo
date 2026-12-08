@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 TITLE = 60
 LABEL = 48
 DETAIL = 140
-LINGER = pointing.MAX_LINGER
+LINGER = 120
 FONT = 20
 CARD_W = 400
 MIN_W = 300
@@ -131,6 +131,7 @@ def send(beats, publish=None):
         logger.info("choice beats refused: %s", refused)
         return False
     for beat in cleaned:
+        beat["item"] = {"kind": "choices"}
         (publish or events.publish)({"kind": "screen", "marks": beat})
     return True
 

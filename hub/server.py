@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from .config import get_config
 
@@ -204,6 +204,20 @@ class MarksIn(BaseModel):
     keep: bool = False
     linger: float = 0
     clear: bool = False
+    item: dict = {}
+
+
+class ScreenItemIn(BaseModel):
+    action: str = "show"
+    seconds: float = 0
+    beats: list = []
+    card: dict = {}
+    source: dict | list | None = None
+    title: str = ""
+
+
+class IndicatorIn(BaseModel):
+    on: bool = False
 
 
 class EarsDuckIn(BaseModel):
@@ -1870,7 +1884,7 @@ async def screen(body: ScreenIn, caller: dict = Depends(require_token)):
     if isinstance(card, str):
         raise HTTPException(status_code=400, detail=card)
     publish({"kind": "screen", "card": card, "size": card.pop("size")})
-    return {"ok": True, "id": card["id"]}
+    return {"ok": True, "id": card["id"], "item": (card.get("item") or {}).get("id")}
 
 
 SCREEN_PAGES = ("settings", "voice", "history", "tasks")
@@ -1902,9 +1916,77 @@ async def screen_marks(body: MarksIn, caller: dict = Depends(require_token)):
     marks = pointing.clean_payload(body.model_dump())
     if isinstance(marks, str):
         raise HTTPException(status_code=400, detail=marks)
+    meta = body.item if isinstance(body.item, dict) else {}
+    if not marks.get("clear") and meta:
+        marks["item"] = {key: meta[key] for key in ("kind", "title", "source") if meta.get(key) is not None}
+        marks["item"]["title"] = str(marks["item"].get("title") or "")[:onscreen.TITLE_CHARS]
     choices.replaced(marks.get("show") or "")
     publish({"kind": "screen", "marks": marks})
-    return {"ok": True, "marks": len(marks.get("marks") or [])}
+    return {"ok": True, "marks": len(marks.get("marks") or []), "item": (marks.get("item") or {}).get("id")}
+
+
+@app.get("/v1/screen/items")
+def screen_items(history: bool = False, limit: int = 20, full: bool = False, _: dict = Depends(require_token)):
+    """What Diablo has up on the desktop now, newest first (hub/onscreen.py); with history, the
+    newest `limit` things he drew whether up or not; with full, what is up with every payload, as
+    the `onscreen` event carries it. `indicator` is whether the desktop labels them."""
+    if full:
+        return onscreen.listing()
+    return {"indicator": onscreen.indicator(), "items": onscreen.items(history, max(1, min(limit, 100)))}
+
+
+@app.get("/v1/screen/items/{item_id}")
+def screen_item(item_id: int, _: dict = Depends(require_token)):
+    """One thing he drew in full: the beats or the card that draw it again, and what it was made from."""
+    item = onscreen.get(item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"nothing numbered {item_id} has been on screen")
+    return item
+
+
+@app.post("/v1/screen/items/{item_id}")
+def screen_item_change(item_id: int, body: ScreenItemIn, caller: dict = Depends(require_token)):
+    """show draws it again, hide takes it down and keeps it, edit swaps its drawing (beats, cleaned
+    like /v1/screen/marks) or its card (cleaned like /v1/screen) and draws it again."""
+    from . import pointing
+
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may change what is on screen")
+    try:
+        if body.action == "show":
+            return onscreen.show(item_id, body.seconds)
+        if body.action == "hide":
+            return onscreen.hide(item_id)
+        if body.action != "edit":
+            raise HTTPException(status_code=400, detail="action is show, hide or edit")
+        beats, card = None, None
+        if body.beats:
+            beats = [pointing.clean_payload({**beat, "show": "edit"}) for beat in body.beats if isinstance(beat, dict)]
+            refused = next((b for b in beats if isinstance(b, str)), None)
+            if refused or not beats:
+                raise HTTPException(status_code=400, detail=refused or "give the new drawing")
+        elif body.card:
+            card = screen_card(ScreenIn(**{k: v for k, v in body.card.items() if k in ScreenIn.model_fields}))
+            if isinstance(card, str):
+                raise HTTPException(status_code=400, detail=card)
+            card.pop("size", None)
+        return onscreen.edit(item_id, beats, card, body.source, body.title, body.seconds)
+    except onscreen.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+
+
+@app.post("/v1/screen/clear")
+def screen_clear(caller: dict = Depends(require_token)):
+    """Everything he has up on the desktop comes down; it stays in the history."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may change what is on screen")
+    return {"ok": True, "hidden": onscreen.clear()}
+
+
+@app.post("/v1/screen/indicator")
+def screen_indicator(body: IndicatorIn, _: dict = Depends(require_token)):
+    """Turns on or off the labels the desktop puts on everything he drew."""
+    return {"indicator": onscreen.set_indicator(body.on)}
 
 
 def screen_card(body):

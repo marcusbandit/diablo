@@ -114,7 +114,7 @@ class Plan(unittest.TestCase):
 
     def test_it_stays_up_until_hold_seconds_after_the_last_item(self):
         self.assertEqual(played(timeline.SAMPLE)["linger"], 25.8)
-        self.assertEqual(played(items({"at": 60000, "text": "late"}) | {"hold": 60})["linger"], pointing.MAX_LINGER)
+        self.assertEqual(played(items({"at": 60000, "text": "late"}) | {"hold": 60})["linger"], timeline.MAX_LINGER)
 
     def test_everything_sits_on_the_focused_monitor(self):
         for screen in (SCREEN, {"x": 0, "y": 0, "w": 5120, "h": 1440}, {"x": 0, "y": 0, "w": 1280, "h": 800}):
@@ -222,7 +222,7 @@ class Tool(unittest.TestCase):
     def test_it_goes_through_call(self):
         posted = []
         done = mock.Mock(stdout='{"screen": {"x": 0, "y": 0, "w": 5120, "h": 1440}}\n', stderr="", returncode=0)
-        with mock.patch.object(self.mcp, "screen_post", side_effect=lambda path, body: posted.append((path, body))), \
+        with mock.patch.object(self.mcp, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
                 mock.patch("hub.desktop.desktop_run", return_value=done), \
                 mock.patch.object(self.mcp.lockguard, "refusal", return_value=None), \
                 mock.patch.object(self.mcp.character, "refusal", return_value=None):

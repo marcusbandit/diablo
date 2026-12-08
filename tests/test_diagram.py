@@ -276,7 +276,7 @@ class Tool(unittest.TestCase):
     def test_it_goes_through_call_and_reads_the_monitor_from_the_desktop(self):
         posted = []
         done = mock.Mock(stdout='{"class": "x", "screen": {"x": 100, "y": 0, "w": 2560, "h": 1440}}\n', stderr="", returncode=0)
-        with mock.patch.object(self.mcp, "screen_post", side_effect=lambda path, body: posted.append((path, body))), \
+        with mock.patch.object(self.mcp, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
                 mock.patch("hub.desktop.desktop_run", return_value=done), \
                 mock.patch.object(self.mcp.lockguard, "refusal", return_value=None), \
                 mock.patch.object(self.mcp.character, "refusal", return_value=None):

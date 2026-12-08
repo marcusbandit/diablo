@@ -433,6 +433,30 @@ the call, `n` is the beat's place and `count` how many the call has. A mark is `
 `arrow`, `label`, `spotlight`, `highlight`, `num`, `check` and `cross`. Only a `lazy` beat may carry
 `target: {text, window, near}` instead, to be found on the desktop when its turn comes. `{"clear":
 true}` takes every mark down. A beat with a target that is not lazy, or an `n` past 7, is a 400.
+An optional `item: {kind, title, source}` names what the beats draw for the on-screen store below;
+the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too.
+
+### What he has on screen
+
+Everything that goes out as a `screen` event is recorded in the hub's on-screen store
+(hub/onscreen.py, the `screen_items` table), whoever sent it: one item per marks show (`diagram`,
+`timeline`, `choices`, `pointing`) and one per card (`card` beside the orb, `panel` in the central
+card), numbered, kept as history (the newest 200), with the payload that draws it again and the
+arguments it was made from. Every beat and card goes out stamped `item: {id, kind, title}`.
+
+- `GET /v1/screen/items` lists what is up now, newest first: `{indicator, items: [{id, kind, title,
+  visible, created, updated, shown, left_s?, pieces?, editable}]}`. `?history=true&limit=20` lists the
+  newest items whether up or not; `?full=true` is what is up with every payload, as the `onscreen`
+  event carries it.
+- `GET /v1/screen/items/{id}` is one item in full: its `data` (`beats` or `card`, and `source`).
+- `POST /v1/screen/items/{id}` (hub token only) changes one: `{"action": "show", "seconds"?}` draws
+  it again (120 s by default, at most 600), a drawing whole at once and pointing beat by beat;
+  `{"action": "hide"}` takes it down and keeps it; `{"action": "edit", "beats" | "card", "source"?,
+  "title"?, "seconds"?}` swaps its drawing (marks beats, cleaned as above) or its card (cleaned as
+  `POST /v1/screen`) and draws it again. Choices and pointing cannot be edited. An unknown number is a 404.
+- `POST /v1/screen/clear` (hub token only) takes everything down: `{"hidden": [ids]}`.
+- `POST /v1/screen/indicator {"on": bool}` sets `screen.indicator`, whether the desktop labels what
+  he drew with its kind and number.
 
 ## Panels
 
@@ -499,7 +523,10 @@ without a card around it, and `wide` keeps a `list` out of a two column layout. 
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.
-  presence/busy.py writes them into presence.json, panel.json and marks.json.
+  `{"kind": "screen", "drop": card_id}` takes one card down. presence/busy.py writes them into
+  presence.json, panel.json and marks.json.
+- `onscreen`: what he has up changed. `{"kind": "onscreen", "indicator", "items"}`, as
+  `GET /v1/screen/items?full=true`; presence/busy.py keeps it in onscreen.json.
 - `task`: a task card was created or changed. `{"kind": "task", "change", "task"}`, where `change`
   is `created`, `updated` or `seen` and `task` is the whole card as in `GET /v1/tasks`, so a client
   can patch its list without a fetch. Fetch the list again after a reconnect.

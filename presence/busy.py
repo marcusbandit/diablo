@@ -29,7 +29,10 @@ card goes into presence.json beside the ears' own cards, a large one opens the c
 through panel.json, and an HTML page is saved under pages/ for the web view to load. An `open`
 event (POST /v1/screen/open) opens the central card on Settings at its page. A `marks` event
 (POST /v1/screen/marks) is one beat of marks over the real screen, or a clear, kept in marks.json
-for the overlay.
+for the overlay. A `drop` event takes one card down, beside the orb or in the central card, when
+the hub's on-screen store hides it (hub/onscreen.py). Every beat and card carries its `item`
+({id, kind, title}), and an `onscreen` event carries everything he has up with the labels setting;
+it is kept in onscreen.json, fetched again with every recheck, for the labels on his drawings.
 
 A `duck` event (POST /v1/ears/duck, the brain's keep_sound_up) goes to the ears on this machine
 at 127.0.0.1:8758, which keep other sound up for the rest of the conversation or turn it down again.
@@ -416,6 +419,9 @@ def mark(beat, now=None):
     beats.append(kept)
     out = {"show": show, "at": body.get("at", now), "count": int(beat.get("count") or len(beats)),
            "cps": marks_cps(), "beats": sorted(beats, key=lambda b: b["n"])}
+    item = beat.get("item") if isinstance(beat.get("item"), dict) else body.get("item")
+    if isinstance(item, dict):
+        out["item"] = item
     linger = number(beat.get("linger"), 0) or number(body.get("linger"), 0)
     if linger > 0:
         out["linger"] = linger
@@ -429,6 +435,8 @@ def show(event, now=None):
     now = time.time() if now is None else now
     if event.get("marks") is not None:
         return mark(event.get("marks"), now)
+    if event.get("drop") is not None:
+        return drop(str(event.get("drop") or ""))
     if event.get("open") is not None:
         page = event.get("open")
         if page not in PAGES:
@@ -453,9 +461,39 @@ def show(event, now=None):
     with locked():
         body = read_json(STATE / "presence.json", {"cards": []})
         cards = [c for c in body.get("cards") or []
-                 if isinstance(c, dict) and now < number(c.get("at"), now) + number(c.get("ttl"), 10)]
+                 if isinstance(c, dict) and c.get("id") != card["id"] and now < number(c.get("at"), now) + number(c.get("ttl"), 10)]
         write_json(STATE / "presence.json", {**body, "cards": (cards + [card])[-KEEP_CARDS:]})
     return "small"
+
+
+def drop(card_id):
+    """One card down: out of presence.json, and the central card closed when it holds it."""
+    if not card_id:
+        return None
+    gone = None
+    with locked():
+        body = read_json(STATE / "presence.json", {"cards": []})
+        cards = [c for c in body.get("cards") or [] if isinstance(c, dict)]
+        kept = [c for c in cards if str(c.get("id")) != card_id]
+        if len(kept) != len(cards):
+            write_json(STATE / "presence.json", {**body, "cards": kept})
+            gone = "small"
+    panel = read_json(STATE / "panel.json", {})
+    if str((panel.get("card") or {}).get("id") or "") == card_id:
+        write_json(STATE / "panel.json", {**panel, "open": False if panel.get("view") == "now" else panel.get("open", False),
+                                          "card": None, "page": "", "at": time.time()})
+        gone = "large"
+    return gone
+
+
+def keep_onscreen(body, now=None):
+    """What the hub says he has up, and whether to label it, into onscreen.json."""
+    if not isinstance(body, dict):
+        return False
+    items = [item for item in body.get("items") or [] if isinstance(item, dict) and item.get("id")]
+    write_json(STATE / "onscreen.json", {"indicator": bool(body.get("indicator")), "items": items,
+                                         "at": time.time() if now is None else now})
+    return True
 
 
 def duck(event, opener=urllib.request.urlopen):
@@ -490,6 +528,11 @@ def ask(base, headers):
         say_tasks()
     except Exception as error:  # the turns still count when the task list can not be read
         sys.stderr.write(f"tasks feed: {error}\n")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/screen/items?full=true", headers=headers), timeout=10) as reply:
+            keep_onscreen(json.loads(reply.read()))
+    except Exception as error:
+        sys.stderr.write(f"onscreen feed: {error}\n")
     try:
         with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/questions?state=pending", headers=headers), timeout=10) as reply:
             replace_questions(json.loads(reply.read()).get("questions") or [], asked)
@@ -544,6 +587,11 @@ def follow(cfg):
                             show(event)
                         except Exception as error:  # a bad card never cuts the busy feed
                             sys.stderr.write(f"screen: {error}\n")
+                    elif isinstance(event, dict) and event.get("kind") == "onscreen":
+                        try:
+                            keep_onscreen(event)
+                        except Exception as error:
+                            sys.stderr.write(f"onscreen: {error}\n")
                     elif isinstance(event, dict) and event.get("kind") == "duck":
                         try:
                             duck(event)

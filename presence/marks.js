@@ -186,6 +186,46 @@ function badgeSpot(box, size, screen) {
     };
 }
 
+// The box round everything a show has drawn, for the outline its label sits on: every piece's box
+// and the points of its curves, padded. Spotlights cover the screen and arrows start at the orb, so
+// neither stretches it. null when nothing has a place.
+function bounds(marks, pad) {
+    pad = pad === undefined ? 18 : pad;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    const take = (x, y) => {
+        x1 = Math.min(x1, x);
+        y1 = Math.min(y1, y);
+        x2 = Math.max(x2, x);
+        y2 = Math.max(y2, y);
+    };
+    for (const m of marks || []) {
+        if (!m || m.kind === "spotlight")
+            continue;
+        const b = boxOf(m);
+        if (b) {
+            take(b.x, b.y);
+            take(b.x + b.w, b.y + b.h);
+        }
+        for (const key of ["start", "end", "via"]) {
+            const p = m[key];
+            if (p && finite(p.x) && finite(p.y))
+                take(p.x, p.y);
+        }
+    }
+    if (!isFinite(x1))
+        return null;
+    return { x: x1 - pad, y: y1 - pad, w: x2 - x1 + 2 * pad, h: y2 - y1 + 2 * pad };
+}
+
+const TAGS = { diagram: "Diagram", timeline: "Timeline", choices: "Choices", pointing: "Mark", card: "Card", panel: "Central card" };
+
+// What the label on something he drew says: its kind and the number it has in the hub's store.
+function tagText(item) {
+    if (!item || !item.id)
+        return "";
+    return TAGS[item.kind] ? `${TAGS[item.kind]} ${item.id}` : `${item.id}`;
+}
+
 function sayMs(say, cps) {
     cps = finite(cps) && cps > 0 ? cps : 15;
     const n = String(say || "").trim().length;

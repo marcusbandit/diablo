@@ -15,6 +15,11 @@ Scope {
     }
 
     property var show: null
+    // Label drawings and cards: the outline and label round what he drew (onscreen.json).
+    property bool labelled: false
+    readonly property var item: pointing.show?.item ?? null
+    // The box round every piece of the show on screen now, in global pixels, for its outline.
+    property var drawn: null
     property var play: ({ show: "", index: -1, over: true, need: -1 })
     property var resolved: ({})
     property int resolving: -1
@@ -87,6 +92,17 @@ Scope {
         const cursor = pointing.cursor.x >= 0 ? { x: pointing.cursor.x, y: pointing.cursor.y } : null;
         const marks = Mk.stage(Mk.withCaption(beat), pointing.screens(), orb, cursor);
         beatModel.append({ key: `${showId}:${n}`, show: showId, json: JSON.stringify(marks), live: true, keep: keep });
+        pointing.measure();
+    }
+
+    function measure() {
+        let all = [];
+        for (let i = 0; i < beatModel.count; i++) {
+            const row = beatModel.get(i);
+            if (row.live && row.show === (pointing.show?.show ?? ""))
+                all = all.concat(JSON.parse(row.json));
+        }
+        pointing.drawn = Mk.bounds(all);
     }
 
     function retire(except) {
@@ -99,6 +115,7 @@ Scope {
         }
         if (gone)
             sweep.restart();
+        pointing.measure();
     }
 
     function resolve(n: int) {
@@ -231,6 +248,13 @@ Scope {
                 bottom: true
                 left: true
                 right: true
+            }
+
+            DrawnOutline {
+                style: pointing.style
+                shown: pointing.labelled
+                item: pointing.item
+                box: pointing.drawn ? Mk.toLocal([{ kind: "node", box: pointing.drawn }], overlay.area)[0]?.box ?? null : null
             }
 
             Repeater {

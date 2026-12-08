@@ -22,6 +22,8 @@ Rectangle {
     property string page: ""
     property real pageAt: 0
     property bool followCursor: true
+    // Label drawings and cards, from onscreen.json; the switch asks the hub, which tells every desktop.
+    property bool labelled: false
     property string earsUrl: "http://127.0.0.1:8758"
     property string hubUrl: ""
     property string hubToken: ""
@@ -29,7 +31,7 @@ Rectangle {
     property var tasks: []
     readonly property int waiting: TaskRows.waiting(panel.tasks)
     readonly property var words: ({
-        waitingChip: "{n} waiting for you", nothingWaitingChip: "Nothing waiting", shownTab: "Shown", tasksTab: "Tasks",
+        waitingChip: "{n} waiting for you", nothingWaitingChip: "Nothing waiting", shownTab: "Shown", tasksTab: "Tasks", labelSwitch: "Label drawings and cards",
         queued: "Queued", working: "Working", waiting: "Waiting", done: "Done", failed: "Failed",
         waitingFallback: "Waiting for you", emptyList: "No tasks yet.",
         seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min",
@@ -51,6 +53,7 @@ Rectangle {
     signal closeRequested
     signal viewRequested(string view)
     signal followChanged(bool on)
+    signal labelToggled(bool on)
     property int mouthDelayMs: 0
     signal tuneMouthRequested
 
@@ -450,6 +453,12 @@ Rectangle {
             spacing: 8
             visible: panel.card !== null
 
+            DrawnTag {
+                visible: panel.labelled && !!panel.card?.item?.id
+                style: panel.style
+                item: panel.card?.item ?? null
+            }
+
             Text {
                 width: parent.width
                 text: (panel.card?.title ?? "").toUpperCase()
@@ -625,9 +634,14 @@ Rectangle {
 
             SwitchRow {
                 label: "Follow the cursor"
-                detail: on ? "He sits beside the pointer and glides after it." : "He waits in the bottom right corner."
                 on: panel.followCursor
                 onToggled: on => panel.followChanged(on)
+            }
+
+            SwitchRow {
+                label: panel.words.labelSwitch
+                on: panel.labelled
+                onToggled: on => panel.labelToggled(on)
             }
 
             SectionTitle {

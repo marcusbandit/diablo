@@ -17,6 +17,9 @@ Rectangle {
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
     property real lipsyncDelay: 0
     property var commands: null            // Commands.qml, for the code blocks he can run
+    // Label drawings and cards: an ember edge and its kind and number on the top edge.
+    property bool labelled: false
+    readonly property bool tagged: card.labelled && !!card.info.item?.id
     signal dismiss(string id)
 
     width: style.cardWidth
@@ -25,7 +28,17 @@ Rectangle {
     radius: style.radius
     color: Qt.rgba(0.06, 0.07, 0.08, 0.92)
     border.width: 1
-    border.color: hover.containsMouse ? style.faint : style.line
+    border.color: card.tagged ? Qt.rgba(1, 0.302, 0.18, 0.7) : hover.containsMouse ? style.faint : style.line
+
+    DrawnTag {
+        z: 2
+        anchors.right: parent.right
+        anchors.rightMargin: 16
+        y: -height / 2
+        visible: card.tagged
+        style: card.style
+        item: card.info.item ?? null
+    }
 
     // Hovering keeps a card up; a click puts it away. It sits under the card's own controls.
     MouseArea {
