@@ -72,6 +72,64 @@ class BlockerCase(unittest.TestCase):
         self.assertIn("it is night", checkins.blockers("t3", ctx(desk={"idle_s": 600}), CFG, NIGHT))
 
 
+    def test_a_recent_turn_holds_nudges_but_not_a_t3_wait(self):
+        talked = ctx(talk={"last_turn_s": 30.0, "topics": set()})
+        self.assertIn("he spoke with us 30 s ago", checkins.blockers("meal", talked, dict(CFG, after_turn_min=5), NOON))
+        self.assertIn("he spoke with us 30 s ago", checkins.blockers("github", talked, dict(CFG, after_turn_min=5), NOON))
+        self.assertEqual(checkins.blockers("t3", talked, dict(CFG, after_turn_min=5), NOON), [])
+        quiet = ctx(talk={"last_turn_s": 900.0, "topics": set()})
+        self.assertEqual(checkins.blockers("meal", quiet, dict(CFG, after_turn_min=5), NOON), [])
+
+    def test_food_talk_holds_only_the_meal_line(self):
+        fed = ctx(talk={"last_turn_s": 3600.0, "topics": {"meal"}})
+        cfg = dict(CFG, after_turn_min=5)
+        self.assertEqual(checkins.blockers("meal", fed, cfg, NOON), ["meals came up in the conversation lately"])
+        self.assertEqual(checkins.blockers("github", fed, cfg, NOON), [])
+
+
+def said_at(ts, role, text, meta=None, source="voice"):
+    message_id = db.add_message(source, role, text, meta)
+    with db._lock:
+        db._conn.execute("UPDATE messages SET ts = ? WHERE id = ?", (ts, message_id))
+        db._conn.commit()
+    return message_id
+
+
+class TalkCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+
+    def test_turns_from_every_client_and_persona_count_but_lines_said_on_her_own_do_not(self):
+        said_at(NOON - 3000, "assistant", "Hey, have you eaten anything today?", {"kind": "proactive", "persona": "milim"})
+        said_at(NOON - 2000, "assistant", "alex-example opened an issue", {"kind": "github"})
+        found = proactive.talk(NOON, 5400, ("meal",))
+        self.assertEqual((found["last_turn_s"], found["topics"]), (None, set()))
+        said_at(NOON - 1200, "user", "Did the build pass?", {"persona": "diablo"}, source="telegram")
+        found = proactive.talk(NOON, 5400, ("meal",))
+        self.assertEqual((found["last_turn_s"], found["topics"]), (1200.0, set()))
+
+    def test_a_meal_tool_marks_the_topic(self):
+        said_at(NOON - 600, "assistant", "Thirteen hours, go have something now.",
+                {"persona": "milim", "steps": [{"step": "meal_status", "tool": "meal_status"}]})
+        self.assertEqual(proactive.talk(NOON, 5400, ("meal",))["topics"], {"meal"})
+
+    def test_his_food_words_mark_the_topic_within_the_window(self):
+        said_at(NOON - 600, "user", "I should go eat my porridge", {"persona": "milim"})
+        self.assertEqual(proactive.talk(NOON, 5400, ("meal",))["topics"], {"meal"})
+        self.assertEqual(proactive.talk(NOON, 300, ("meal",))["topics"], set())
+
+    def test_diablos_coding_words_are_not_food_talk(self):
+        said_at(NOON - 600, "assistant", "The build ate all the memory before lunch.", {"persona": "diablo"})
+        self.assertEqual(proactive.talk(NOON, 5400, ("meal",))["topics"], set())
+
+    def test_scheduled_prompts_and_t3_events_are_not_turns(self):
+        said_at(NOON - 60, "user", "Check whether lunch was logged", {"section": "main"}, source="schedule")
+        said_at(NOON - 30, "assistant", "The parser thread finished.", {"chat": "c1", "t3_event": "thread-1"}, source="api")
+        self.assertEqual(proactive.talk(NOON, 5400, ("meal",)), {"last_turn_s": None, "topics": set()})
+
+
 class MealDueCase(unittest.TestCase):
     def test_due_after_a_long_stretch(self):
         self.assertIsNone(checkins.meal_due(NOON - 5 * 3600, {}, CFG, NOON))
@@ -245,6 +303,34 @@ class MealLoopCase(LoopBase):
         with mock.patch.object(checkins, "STATE", self.state):
             self.assertEqual(checkins.answer(answered, path=self.state), checkins.LINES["meal_no"])
         self.assertNotIn("question", json.loads(self.state.read_text())["meal"])
+
+
+class MealTalkLoopCase(LoopBase):
+    def test_no_meal_nudge_right_after_a_food_conversation(self):
+        db.add_meal(T0 - 13 * 3600, "toast", 300, {}, "app")
+        said_at(T0 - 120, "user", "Milim, when did I last eat?", {"persona": "milim"})
+        said_at(T0 - 10, "assistant", "It has been 13 hours, go eat your porridge!",
+                {"persona": "milim", "steps": [{"step": "meal_status", "tool": "meal_status"}]})
+        out, loop = self.ticks([T0 + i * 60 for i in range(0, 80, 5)])
+        self.assertEqual(out, [None] * 16)
+        self.assertEqual(self.said, [])
+        self.assertIn("meals came up in the conversation lately", loop.last["held"]["meal"])
+
+    def test_no_meal_nudge_within_minutes_of_any_turn(self):
+        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        said_at(T0 - 30, "user", "Turn the desk lamp on", {"persona": "diablo"}, source="api")
+        out, loop = self.ticks([T0, T0 + 60, T0 + 120])
+        self.assertEqual(out, [None, None, None])
+        self.assertTrue(any(why.startswith("he spoke with us") for why in loop.last["held"]["meal"]))
+
+    def test_the_meal_nudge_still_comes_after_a_long_quiet_gap(self):
+        db.add_meal(T0 - 13 * 3600, "toast", 300, {}, "app")
+        said_at(T0 - 2 * 3600, "user", "When did I last eat?", {"persona": "milim"})
+        said_at(T0 - 2 * 3600 + 5, "assistant", "Hours ago, go eat.",
+                {"persona": "milim", "steps": [{"step": "meal_status", "tool": "meal_status"}]})
+        out, _ = self.ticks([T0, T0 + 60])
+        self.assertIn("meal", out)
+        self.assertEqual(self.said[0][2], personas.MILIM)
 
 
 class T3LoopCase(LoopBase):

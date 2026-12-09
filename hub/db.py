@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS usage_calls (
     ok INTEGER
 );
 CREATE INDEX IF NOT EXISTS usage_calls_ts ON usage_calls (ts);
+CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts);
 CREATE TABLE IF NOT EXISTS threads (
     id TEXT PRIMARY KEY,
     title TEXT,
@@ -395,6 +396,19 @@ def get_messages(limit, source=None):
             "SELECT id, ts, source, role, text, meta FROM messages"
             " WHERE (? IS NULL OR source = ?) ORDER BY id DESC LIMIT ?",
             (source, source, limit),
+        ).fetchall()
+    messages = [dict(row) for row in reversed(rows)]
+    for message in messages:
+        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
+    return messages
+
+
+def messages_since(since, limit=500):
+    """Every stored message from since on, oldest first, across every source and conversation."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT id, ts, source, role, text, meta FROM messages WHERE ts >= ? ORDER BY id DESC LIMIT ?",
+            (since, limit),
         ).fetchall()
     messages = [dict(row) for row in reversed(rows)]
     for message in messages:

@@ -76,6 +76,7 @@ DEFAULTS = {
     "proactive.daily_cap": "3",
     "proactive.night": "23:00-09:00",
     "proactive.poll_s": "60",
+    "proactive.after_turn_min": "5",
     "mail.announce": "on",
     "mail.announce_spoken": "on",
     "checkins.meal": "on",
@@ -84,6 +85,7 @@ DEFAULTS = {
     "checkins.meal_after_h": "4.5",
     "checkins.meal_again_min": "120",
     "checkins.meal_daily_cap": "3",
+    "checkins.meal_talk_min": "90",
     "checkins.github_poll_min": "5",
     "checkins.github_self": "",
 }

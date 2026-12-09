@@ -331,7 +331,8 @@ class TestPieces:
 
 class TestDesk:
     def check(self, probe=None, **over):
-        state = dict(guests=False, ears={"state": "asleep", "age": 3}, screen="unlocked", busy=False, waiting=False)
+        state = dict(guests=False, ears={"state": "asleep", "age": 3}, screen="unlocked", busy=False, waiting=False,
+                     talk={"last_turn_s": None, "topics": set()})
         state.update(over)
         probe = {"call": None, "dictating": False, "fullscreen": False} if probe is None else probe
         with mock.patch.object(character, "guests", return_value=state["guests"]), \
@@ -339,6 +340,7 @@ class TestDesk:
                 mock.patch.object(lockguard, "screen", return_value=state["screen"]), \
                 mock.patch.object(brains, "any_busy", return_value=state["busy"]), \
                 mock.patch.object(proactive, "waiting_on_him", return_value=state["waiting"]), \
+                mock.patch.object(proactive, "talk", return_value=state["talk"]), \
                 mock.patch.object(proactive, "desk_call", return_value=probe):
             return mailnews.desk()[0]
 
@@ -359,6 +361,10 @@ class TestDesk:
         assert self.check(probe={"call": None, "dictating": True, "fullscreen": False}) == "busy"
         assert self.check(probe={"call": None, "dictating": False, "fullscreen": True}) == "busy"
         assert self.check(probe={"ok": False, "why": "no route"}) == "busy"
+
+    def test_busy_for_a_few_minutes_after_any_turn(self):
+        assert self.check(talk={"last_turn_s": 40.0, "topics": set()}) == "busy"
+        assert self.check(talk={"last_turn_s": 3600.0, "topics": set()}) == "free"
 
     def test_the_line_is_told_with_no_answer_window(self):
         with mock.patch.object(proactive, "desk_call", return_value={"ok": True}) as call:

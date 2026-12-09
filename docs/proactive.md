@@ -107,4 +107,15 @@ minutes and no fullscreen window, and never come during `proactive.night`. A T3 
 fullscreen video, the ears ducking it while they speak, and at night only when he moved the pointer in
 the last two minutes. Two check-ins are at least two minutes apart, and a kind the ears refused waits
 two minutes before it tries again. `GET /v1/proactive` shows what held
-them back in `checkins_last`. The state lives in `~/.local/state/diablo/checkins.json` on the hub.
+them back in `checkins_last`.
+
+Aware of the conversation (2026-12-09, after Milim's meal nudge asked whether he had eaten ten seconds
+after she had told him to go eat): every unprompted line reads the stored conversation first, across
+every client and both personas (`proactive.talk`). A turn is anything he said and every reply to it;
+lines a persona said on her own carry a kind and do not count, nor do T3 events in a web chat or a
+scheduled task's prompt. Meal and GitHub check-ins, music offers
+and spoken mail news wait `proactive.after_turn_min` (5) minutes after the newest turn. A meal check-in
+also waits while food came up in the last `checkins.meal_talk_min` (90) minutes: food words from him or
+Milim, or a desk, app or Telegram reply that ran meal_status, meal_log, meal_remove or health_status. A T3 wait is urgent and only
+holds for a running turn or the ears being awake, as before. Reminders are their own service and are
+not gated. Every line is a fixed template, so the gate lives in code, not in a prompt. The state lives in `~/.local/state/diablo/checkins.json` on the hub.

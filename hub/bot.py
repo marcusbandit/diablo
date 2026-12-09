@@ -9,13 +9,14 @@ from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Inp
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-from . import agent, brains, db, devices, personas, questions, settings, stt, t3link, tts
+from . import agent, brains, db, devices, events, personas, questions, settings, stt, t3link, tts
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
+STEPS_KEPT = 20
 START_TEXT = "Diablo online, sir."
 HELP_TEXT = (
     "Write to me, send a photo, or a voice note when transcription is set up.\n"
@@ -166,6 +167,12 @@ def take_answer(message, text):
     return None
 
 
+def steps_meta(turn):
+    """The reply's tool steps, as the chat path keeps them, so the proactive gate sees what a Telegram turn did."""
+    steps = list(getattr(turn, "steps", None) or [])[:STEPS_KEPT]
+    return {"steps": [{"step": step, "tool": events.plain_step(step)} for step in steps]} if steps else {}
+
+
 async def answer(update, context, text, images=None, meta=None, answering=None):
     message = update.effective_message
     settings.set_setting("telegram_chat_id", str(message.chat_id))
@@ -198,6 +205,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
     if turn.note:
         reply += f"\n\n({turn.note})"
     meta = {"backend": turn.backend, "did": turn.did, "persona": persona}
+    meta.update(steps_meta(turn))
     if turn.threads:
         meta["threads"] = turn.threads
     if turn.objects:
@@ -563,7 +571,7 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if answering and turn.error and not turn.text.strip():
             questions.reopen(answering)
         reply = turn.text.strip() or agent.FALLBACK
-        kept = {"backend": turn.backend, "did": turn.did, "persona": persona,
+        kept = {"backend": turn.backend, "did": turn.did, "persona": persona, **steps_meta(turn),
                 **({"threads": turn.threads} if turn.threads else {}),
                 **({"objects": turn.objects} if turn.objects else {})}
         asked = [questions.get(o["id"]) for o in turn.objects or [] if isinstance(o, dict) and o.get("kind") == "question"]

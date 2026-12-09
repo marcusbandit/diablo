@@ -15,9 +15,11 @@ start of the quiet stretch).
 
 Every offer passes the same blockers first: the setting is off, the screen is locked or unknown,
 he has not touched the desk lately, he is in a call, a window is fullscreen, he is dictating or
-talking to Diablo, a turn is running, guests are over, a question already waits on him, or it is
-night (proactive.night). Then the limits: one offer per quiet stretch, proactive.cooldown_min after
-a no or an offer left unanswered, and proactive.daily_cap offers a day.
+talking to Diablo, a turn is running, guests are over, a question already waits on him, it is
+night (proactive.night), or he talked with either persona in the last proactive.after_turn_min
+minutes on any client (talk, which reads the stored conversation). Then the limits: one offer per
+quiet stretch, proactive.cooldown_min after a no or an offer left unanswered, and
+proactive.daily_cap offers a day.
 
 An offer is a question in its own conversation (CONV) with an action of kind proactive, so it never
 replaces a question Diablo asked himself. The ears say the line (voice/quiet.py say, then the
@@ -133,7 +135,84 @@ def config():
         "daily_cap": int(_number("proactive.daily_cap")),
         "night": str(settings.get("proactive.night") or ""),
         "poll_s": _number("proactive.poll_s", 15.0),
+        "after_turn_min": _number("proactive.after_turn_min"),
     }
+
+
+TOPICS = {
+    "meal": {
+        "tools": ("meal_status", "meal_log", "meal_remove", "health_status"),
+        "words": re.compile(r"\b(?:eat|ate|eaten|eating|food|meal|meals|lunch|dinner|breakfast|brunch|supper|snack|"
+                            r"snacks|hungry|starving|kcal|calories|spise|spist|aftensmad|frokost|morgenmad)\b", re.IGNORECASE),
+        "speakers": ("user", "milim"),
+    },
+}
+
+
+MACHINE_SOURCES = ("schedule",)
+
+
+def is_turn(message):
+    """A line of real conversation: something he said, or a reply to it. Lines either persona said on
+    her own (check-ins, offers, mail news, T3 events) carry a kind or a t3_event and do not count, and
+    neither does a scheduled task's prompt."""
+    meta = message.get("meta") or {}
+    if message.get("source") in MACHINE_SOURCES or meta.get("t3_event"):
+        return False
+    if message.get("role") == "user":
+        return True
+    return message.get("role") == "assistant" and not meta.get("kind")
+
+
+def step_tool(step):
+    label = str((step or {}).get("step") or "") if isinstance(step, dict) else str(step or "")
+    return label.partition(":")[0].partition(" on ")[0].strip()
+
+
+def speaker(message):
+    if message.get("role") == "user":
+        return "user"
+    return str((message.get("meta") or {}).get("persona") or "diablo")
+
+
+def mentions(message, topic):
+    """Whether a turn touched the topic: its words, said by him or by the persona who owns the topic, or
+    one of its tools in a reply's steps. Diablo's coding replies are full of words like eat and lunch."""
+    found = TOPICS[topic]
+    if speaker(message) in found["speakers"] and found["words"].search(str(message.get("text") or "")):
+        return True
+    return any(step_tool(step) in found["tools"] for step in (message.get("meta") or {}).get("steps") or [])
+
+
+def talk(now, window_s, topics=()):
+    """What the recent conversation, every client and both personas, says about speaking up unprompted:
+    {"last_turn_s": seconds since the newest turn or None, "topics": the topics that came up}. window_s is
+    how far back to look."""
+    from . import db
+
+    try:
+        rows = [m for m in db.messages_since(now - window_s) if m.get("ts") is None or m["ts"] <= now]
+    except Exception:
+        logger.exception("could not read the recent conversation")
+        return {"last_turn_s": 0.0, "topics": set(topics), "unread": True}
+    turns = [m for m in rows if is_turn(m)]
+    last = max((float(m["ts"]) for m in turns if m.get("ts") is not None), default=None)
+    return {"last_turn_s": None if last is None else max(0.0, now - last),
+            "topics": {topic for topic in topics if any(mentions(m, topic) for m in turns)}}
+
+
+def talk_blockers(found, after_turn_min, topic=None):
+    """Why the recent conversation holds an unprompted line back, in words."""
+    out = []
+    found = found or {}
+    if found.get("unread"):
+        return ["the recent conversation could not be read"]
+    since = found.get("last_turn_s")
+    if since is not None and since < after_turn_min * 60:
+        out.append(f"he spoke with us {round(since)} s ago")
+    if topic and topic in (found.get("topics") or ()):
+        out.append(f"{topic}s came up in the conversation lately")
+    return out
 
 
 def at_night(spec, moment):
@@ -187,8 +266,10 @@ class Desk:
         return snapshot
 
 
-def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=False, waiting=False, moment=None):
-    """Every reason not to speak up right now, in words; empty when the moment is clear."""
+def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=False, waiting=False, moment=None,
+             talked=None):
+    """Every reason not to speak up right now, in words; empty when the moment is clear. talked is what
+    talk() found in the recent conversation."""
     out = []
     if not cfg["enabled"]:
         out.append("proactive offers are off")
@@ -214,6 +295,7 @@ def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=Fa
         out.append("a question already waits on him")
     if at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
         out.append("it is night")
+    out += talk_blockers(talked, cfg.get("after_turn_min", 0))
     return out
 
 
@@ -386,7 +468,8 @@ class Loop:
         ears = selfrestart.ears_view()
         ears_state = ears["state"] if ears["age"] is not None and ears["age"] <= 60 else snapshot.get("ears")
         why = blockers(snapshot, cfg, now, screen=lockguard.screen(), ears=ears_state, busy=brains.any_busy(),
-                       guests=character.guests(), waiting=waiting_on_him())
+                       guests=character.guests(), waiting=waiting_on_him(),
+                       talked=talk(now, cfg["after_turn_min"] * 60))
         self.last = {"at": now, "why": why, "desk": {k: snapshot.get(k) for k in ("idle_s", "quiet_s", "sound", "call")}}
         if why:
             return None

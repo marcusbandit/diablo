@@ -242,6 +242,15 @@ class LoopCase(LoopBase):
         self.assertNotIn("music", out)
         self.assertEqual(loop.last["why"], ["proactive offers are off"])
 
+    def test_a_recent_turn_holds_the_offer_for_a_few_minutes(self):
+        start = time.time() - 21 * 60
+        message_id = db.add_message("voice", "user", "What is on my calendar?", {"persona": "diablo"})
+        with db._lock:
+            db._conn.execute("UPDATE messages SET ts = ? WHERE id = ?", (start + 18 * 60, message_id))
+            db._conn.commit()
+        out, loop = self.run_ticks(self.quiet(25), start=start)
+        self.assertEqual(out.index("music"), 23)
+
     def test_away_from_the_desk_never_offers(self):
         out, loop = self.run_ticks(self.quiet(25, moving=False))
         self.assertNotIn("music", out)
