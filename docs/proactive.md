@@ -74,7 +74,8 @@ as another verb. The shared blockers and limits apply to every goal.
 Marcus asked on 2026-12-09 to be talked to, not only shown cards: "have you eaten today, this thing
 on GitHub happened, something in T3 needs your input." hub/checkins.py runs beside the goals, started
 with the hub (not on the standby), and looks every 15 seconds. Each kind has a switch under On his own
-in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, all on).
+in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, `checkins.creatine`,
+all on).
 
 - Meals, as Milim. Once `checkins.meal_after_h` (4.5) hours passed since the last logged meal, she asks
   whether he has eaten, then at most every `checkins.meal_again_min` (120) minutes and
@@ -99,6 +100,19 @@ in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3
   spoken pick counts only from an unlocked desk, like any card that is not harmless. While this switch
   is on, the [t3 event] turn tells the brain to say what the thread asks without a question card of its
   own, so the two never compete.
+
+- Creatine, as Diablo. Once a day he asks "Sir, did you remember to take your creatine today?" with a yes
+  or no card. The day starts at 05:00 in Copenhagen, so a session past midnight still counts for the day
+  before. It is timed from the first look on that day that finds the desktop's ears reporting (they report
+  every 15 seconds while the desktop is up), plus `checkins.creatine_buffer_min` (4) minutes, and then waits
+  for the gate below, so a locked screen holds it until he unlocks. A yes gets one short line; a no gets
+  one reminder `checkins.creatine_remind_min` (30) minutes later, asked the same way, and a second no is
+  left alone. Every answer, and an ask that expired or was withdrawn as `unanswered`, is appended to
+  `~/.local/state/diablo/creatine.jsonl` on the hub and read back with `GET /v1/creatine`. The day's
+  record lives in checkins.json, so a hub restart or a second boot that day never asks again. A card asked
+  just before 05:00 keeps its day until it is answered or expires. When he named creatine himself in the
+  last `checkins.meal_talk_min` minutes, the ask and the reminder wait, on the same window as food and the
+  meal line, since the conversation is read once for both.
 
 The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
 unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no

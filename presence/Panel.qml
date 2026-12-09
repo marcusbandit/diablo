@@ -758,6 +758,13 @@ Rectangle {
                 onToggled: on => panel.hub("POST", "/v1/proactive", { checkins: { t3: on } })
             }
 
+            SwitchRow {
+                label: "Ask about creatine"
+                visible: panel.proactive !== null
+                on: panel.proactive?.checkins?.creatine ?? false
+                onToggled: on => panel.hub("POST", "/v1/proactive", { checkins: { creatine: on } })
+            }
+
             SectionTitle { text: "His mouth" }
 
             Item {

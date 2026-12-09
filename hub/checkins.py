@@ -4,7 +4,7 @@ Marcus asked on 2026-12-09: "I'd love for you to audibly ask me things from now 
 today, this thing on GitHub happened, something in T3 needs your input. Make yourself useful
 without me having to call for you."
 
-Three kinds, each a switch under On his own (checkins.meal, checkins.github, checkins.t3):
+Four kinds, each a switch under On his own (checkins.meal, checkins.github, checkins.t3, checkins.creatine):
 
     meal    Milim asks whether he has eaten once checkins.meal_after_h hours passed since the last
             logged meal, then at most every checkins.meal_again_min minutes and checkins.meal_daily_cap
@@ -16,6 +16,11 @@ Three kinds, each a switch under On his own (checkins.meal, checkins.github, che
     t3      A watched T3 thread waits on his answer (hub/watch.py calls t3_waiting). Diablo says so even
             over a video, with the sound ducked, and offers to read it out. "Tell me" reads the question
             and its options; "option one" answers it in T3 with t3_pending_request.
+    creatine
+            Diablo asks once a day whether he took his creatine, checkins.creatine_buffer_min minutes after
+            the desktop's ears first report on that day (days start at 05:00 in Copenhagen, so a late night
+            counts for the day before). A no brings one reminder checkins.creatine_remind_min minutes later.
+            Every answer is appended to CREATINE_LOG.
 
 Every line passes one gate (blockers): the switch is on, he is at the desk with the screen unlocked
 and the ears asleep, no turn runs, no question waits on him, no guests, no call, not dictating. Meal
@@ -42,15 +47,19 @@ import re
 import threading
 import time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from . import personas, proactive, settings
 
 logger = logging.getLogger(__name__)
 
-KINDS = ("meal", "github", "t3")
-TALK_TOPIC = {"meal": "meal"}
-PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "t3": personas.DIABLO}
+KINDS = ("meal", "github", "t3", "creatine")
+TALK_TOPIC = {"meal": "meal", "creatine": "creatine"}
+PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "t3": personas.DIABLO, "creatine": personas.DIABLO}
 STATE = Path(os.environ.get("DIABLO_CHECKINS_STATE") or Path.home() / ".local" / "state" / "diablo" / "checkins.json")
+CREATINE_LOG = Path(os.environ.get("DIABLO_CREATINE_LOG") or Path.home() / ".local" / "state" / "diablo" / "creatine.jsonl")
+COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+DAY_STARTS_H = 5
 
 TICK_S = 15
 PROBE_S = 60
@@ -96,9 +105,14 @@ LINES = {
     "t3_which": "Which shall it be?",
     "t3_done": "All settled; I answered {labels}.",
     "t3_failed": "My apologies, that did not go through; it is still waiting in T3.",
+    "creatine": "Sir, did you remember to take your creatine today?",
+    "creatine_again": "A reminder, as promised: your creatine. Have you taken it now?",
+    "creatine_yes": "Very good.",
+    "creatine_no": "Then I shall remind you in {when}.",
+    "creatine_no_again": "Very well, I will leave it with you.",
 }
-HEADERS = {"meal": "Meals", "t3": "T3"}
-LABELS = {"meal": ("Yes, I ate", "Not yet"), "t3": ("Read it out", "I will look")}
+HEADERS = {"meal": "Meals", "t3": "T3", "creatine": "Creatine"}
+LABELS = {"meal": ("Yes, I ate", "Not yet"), "t3": ("Read it out", "I will look"), "creatine": ("Yes, I took it", "Not yet")}
 NUMBERS = ("one", "two", "three", "four", "five", "six")
 
 WORD_RE = re.compile(r"[a-z0-9æøå']+")
@@ -124,6 +138,9 @@ def config():
         "meal": proactive.on(settings.get("checkins.meal")),
         "github": proactive.on(settings.get("checkins.github")),
         "t3": proactive.on(settings.get("checkins.t3")),
+        "creatine": proactive.on(settings.get("checkins.creatine")),
+        "creatine_buffer_min": _number("checkins.creatine_buffer_min"),
+        "creatine_remind_min": _number("checkins.creatine_remind_min", 1.0),
         "meal_after_h": _number("checkins.meal_after_h", 0.5),
         "meal_again_min": _number("checkins.meal_again_min", 10.0),
         "meal_daily_cap": int(_number("checkins.meal_daily_cap", 1.0)),
@@ -216,6 +233,70 @@ def meal_due(last_meal, record, cfg, now):
     if record.get("day") == meal_day(now) and int(record.get("count") or 0) >= cfg["meal_daily_cap"]:
         return "today's asks are used up"
     return None
+
+
+def creatine_day(now):
+    """The day a moment belongs to for the creatine ask: Copenhagen's date, with the day starting at
+    DAY_STARTS_H, so 01:30 still counts for the day before."""
+    return (dt.datetime.fromtimestamp(now, COPENHAGEN) - dt.timedelta(hours=DAY_STARTS_H)).date().isoformat()
+
+
+def creatine_seen(record, up, now):
+    """The creatine record after one look at the desktop. The first look on a new day that finds the
+    ears reporting starts that day's record, timed from then; until then the old day's record stays, and
+    so does one whose card is still open, so an answer after 05:00 counts for the day it was asked on."""
+    record = dict(record or {})
+    day = creatine_day(now)
+    if record.get("day") != day and up and not record.get("question"):
+        record = {"day": day, "up_at": now}
+    return record
+
+
+def creatine_due(record, cfg, now):
+    """Why Diablo does not ask about creatine now, or None when he should."""
+    record = record or {}
+    if record.get("day") != creatine_day(now):
+        return "the desktop has not come up today"
+    if record.get("question"):
+        return "an ask is still open"
+    remind = float(record.get("remind_at") or 0)
+    if remind:
+        return None if now >= remind else "the reminder is not due yet"
+    if record.get("asked_at"):
+        return "asked today already"
+    since = now - float(record.get("up_at") or now)
+    if since < cfg["creatine_buffer_min"] * 60:
+        return f"the desktop came up {round(since)} s ago"
+    return None
+
+
+def creatine_note(entry):
+    path = Path(CREATINE_LOG)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as out:
+            out.write(json.dumps(entry) + "\n")
+    except OSError:
+        logger.exception("could not log the creatine answer")
+
+
+def creatine_log(days=30, now=None):
+    """The logged creatine answers of the last days, oldest first. A line that cannot be read is skipped."""
+    now = time.time() if now is None else now
+    try:
+        lines = Path(CREATINE_LOG).read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+            recent = now - float(entry.get("at") or 0) <= days * 86400
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if recent:
+            out.append(entry)
+    return out
 
 
 def since_words(seconds):
@@ -370,12 +451,38 @@ def meal_choice(text):
     return None
 
 
+CREATINE_YES_KEYS = {"yes", "yeah", "yep", "yup", "ja", "sure", "took", "taken", "done", "already"}
+CREATINE_NO_KEYS = {"no", "nope", "nah", "not", "haven't", "havent", "didn't", "didnt", "forgot", "nej", "ikke"}
+CREATINE_WORDS = CREATINE_YES_KEYS | CREATINE_NO_KEYS | {
+    "i", "i've", "ive", "i'll", "it", "my", "creatine", "just", "this", "morning", "earlier", "today", "of", "course",
+    "sir", "thanks", "thank", "you", "have", "did", "will", "take", "now", "yet", "to", "do", "oops", "soon", "later",
+    "so", "the", "go", "ago", "a", "while", "endnu", "and", "okay", "ok"}
+CREATINE_I_DID = (("i", "did"), ("i", "have"), ("i", "do"))
+
+
+def creatine_choice(text):
+    """0 for a short yes, 1 for a short no, None for anything else, which goes to the brain. A question
+    back ("have I?") is never an answer, and a bare "did" or "have" only counts after an I."""
+    if str(text or "").strip().endswith("?"):
+        return None
+    words = plain(text)
+    if not words or len(words) > 10 or not all(w in CREATINE_WORDS for w in words):
+        return None
+    if CREATINE_NO_KEYS.intersection(words):
+        return 1
+    if CREATINE_YES_KEYS.intersection(words) or tuple(words[:2]) in CREATINE_I_DID:
+        return 0
+    return None
+
+
 def reply_choice(question, text):
     """A short spoken or typed answer to one of these cards, as an option index, or None."""
     action = question.get("action") or {}
     kind = action.get("checkin")
     if kind == "meal":
         return meal_choice(text)
+    if kind == "creatine":
+        return creatine_choice(text)
     if kind == "t3":
         return t3_choice(text)
     if kind == "t3_pick":
@@ -414,7 +521,7 @@ _lock = threading.Lock()
 def update(change_state, path=None):
     with _lock:
         state = load(path)
-        for key in ("meal", "github", "t3"):
+        for key in ("meal", "github", "t3", "creatine"):
             state.setdefault(key, {})
         state["github"].setdefault("queue", [])
         state["github"].setdefault("seen", [])
@@ -545,6 +652,10 @@ class Loop:
             out += [("github", item) for item in state["github"]["queue"]]
         else:
             state["github"]["queue"] = []
+        if cfg["creatine"]:
+            item = self.creatine_candidate(state, cfg, now)
+            if item is not None:
+                out.append(("creatine", item))
         if cfg["meal"]:
             latest = meals.last()
             reason = meal_due(latest["ts"] if latest else None, meal, cfg, now)
@@ -553,6 +664,29 @@ class Loop:
             else:
                 self.last["meal"] = reason
         return out
+
+    def creatine_candidate(self, state, cfg, now):
+        """Marks the day's first sight of the desktop and settles an ask left unanswered; the item to say
+        when the ask is due, or None."""
+        from . import questions, selfrestart
+
+        record = dict(state["creatine"])
+        if record.get("question"):
+            found = questions.get(record["question"])
+            if (found or {}).get("state") != "pending":
+                record.pop("question", None)
+                if (found or {}).get("state") != "answered":
+                    creatine_note({"day": record.get("day"), "at": now, "answer": "unanswered",
+                                   "reminder": bool(record.get("reminded"))})
+                    record.pop("remind_at", None)
+        ears = selfrestart.ears_view()
+        record = creatine_seen(record, ears["age"] is not None and ears["age"] <= EARS_FRESH_S, now)
+        state["creatine"] = record
+        reason = creatine_due(record, cfg, now)
+        if reason is not None:
+            self.last["creatine"] = reason
+            return None
+        return {"reminder": bool(record.get("remind_at"))}
 
     def context(self, now, need_probe, cfg=None):
         from . import brains, character, lockguard, selfrestart
@@ -613,7 +747,26 @@ class Loop:
             return self.speak_t3(item, now)
         if kind == "github":
             return self.speak_github(item, now)
+        if kind == "creatine":
+            return self.speak_creatine(item, now)
         return self.speak_meal(item, now)
+
+    def speak_creatine(self, item, now):
+        reminder = item.get("reminder")
+        line = LINES["creatine_again" if reminder else "creatine"]
+        asked = offer("creatine", line, "Did you take your creatine today?", {"decisions": ["yes", "no"]}, now)
+        if asked is None:
+            self.failed["creatine"] = now
+            return False
+
+        def asked_creatine(state):
+            record = dict(state["creatine"])
+            record.pop("remind_at", None)
+            record.update(asked_at=now, question=asked["id"], reminded=bool(reminder or record.get("reminded")))
+            state["creatine"] = record
+
+        self.done(asked_creatine, now)
+        return True
 
     def done(self, change_state, now):
         def wrapped(state):
@@ -763,6 +916,8 @@ def answer(question, now=None, path=None):
 
         update(closed, path)
         return LINES["meal_yes"] if picked == 0 else LINES["meal_no"]
+    if kind == "creatine":
+        return creatine_answer(picked, now, path)
     if kind == "t3":
         if picked != 0:
             return LINES["t3_look"]
@@ -789,6 +944,39 @@ def answer(question, now=None, path=None):
                   for question in action["questions"]]
         return LINES["t3_done"].format(labels=", ".join(spoken))
     return "That did nothing."
+
+
+def creatine_answer(picked, now, path=None):
+    """Logs a yes or no to the creatine card and the line to say back. A first no sets one reminder."""
+    cfg = config()
+    out = {}
+
+    def closed(state):
+        record = dict(state["creatine"])
+        record.pop("question", None)
+        out["reminder"] = bool(record.get("reminded"))
+        if picked == 1 and not out["reminder"]:
+            record["remind_at"] = now + cfg["creatine_remind_min"] * 60
+        record["answer"] = "yes" if picked == 0 else "no"
+        state["creatine"] = record
+        out["day"] = record.get("day") or creatine_day(now)
+
+    update(closed, path)
+    creatine_note({"day": out["day"], "at": now, "answer": "yes" if picked == 0 else "no", "reminder": out["reminder"]})
+    if picked == 0:
+        return LINES["creatine_yes"]
+    if out["reminder"]:
+        return LINES["creatine_no_again"]
+    return LINES["creatine_no"].format(when=minutes_words(cfg["creatine_remind_min"]))
+
+
+def minutes_words(minutes):
+    minutes = round(minutes)
+    if minutes == 30:
+        return "half an hour"
+    if minutes == 60:
+        return "an hour"
+    return f"{minutes} minutes" if minutes != 1 else "a minute"
 
 
 _loop = Loop()

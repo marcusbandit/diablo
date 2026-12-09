@@ -462,11 +462,16 @@ main conversation answers it with no brain turn and `backend: "proactive"`.
 
 `GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last"}`,
 where `last` says why the last look did not offer, `mail` is `{"enabled", "spoken"}`, the new mail
-announcements (docs/mail.md), `checkins` is `{"meal", "github", "t3"}`, the spoken check-ins' switches
+announcements (docs/mail.md), `checkins` is `{"meal", "github", "t3", "creatine"}`, the spoken check-ins' switches
 (docs/proactive.md, Spoken check-ins), and `checkins_last` what held them back at the last look.
 `POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins"}` changes any of them and
-answers the same; `checkins` takes any of its three keys. A check-in card is answered the same way as an
+answers the same; `checkins` takes any of its four keys. A check-in card is answered the same way as an
 offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
+
+`GET /v1/creatine?days=30` answers `{"answers": [{"day", "at", "answer", "reminder"}]}`, oldest first:
+every answer to the daily creatine question, `answer` being `yes`, `no` or `unanswered`, and `reminder`
+true for the answer to the reminder after a no. `day` is the asking day, which starts at 05:00 in
+Copenhagen.
 
 ## Restarting himself
 
