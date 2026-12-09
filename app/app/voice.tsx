@@ -6,6 +6,7 @@ import Animated, { FadeIn, FadeOut, useSharedValue, withTiming } from "react-nat
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist, type TalkNow } from "../modules/diablo-assist";
+import { useSplit } from "../src/layout";
 import { S } from "../src/strings";
 import { color, font, space, state as stateColor, type } from "../src/tokens";
 import { Cross, Mic } from "../src/ui/Icon";
@@ -31,6 +32,7 @@ async function micReady(): Promise<boolean> {
  */
 export default function Voice() {
   const insets = useSafeAreaInsets();
+  const split = useSplit();
   const [now, setNow] = useState<TalkNow>(assist.talk.now());
   const level = useSharedValue(0);
   const last = useRef(now.phase);
@@ -74,11 +76,13 @@ export default function Voice() {
   const tone = now.phase === "trouble" ? stateColor.trouble : now.phase === "speaking" || now.phase === "resting" ? color.sub : color.text;
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.voice, paddingTop: insets.top, paddingBottom: insets.bottom + space(6) }}>
+    <View style={{ flex: 1, flexDirection: split ? "row" : "column", backgroundColor: color.voice, paddingTop: insets.top, paddingBottom: insets.bottom + space(6) }}>
       <StatusBar style="light" />
-      <Pressable onPress={tap} accessibilityRole="button" accessibilityLabel={S.state[now.phase]} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: space(8) }}>
+      <Pressable onPress={tap} accessibilityRole="button" accessibilityLabel={S.state[now.phase]} style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
         <VoiceDots doing={now.phase} level={level} size={30} />
-        <View style={{ height: space(44), width: "100%", maxWidth: 560, marginTop: space(8) }}>
+      </Pressable>
+      <View style={{ flex: split ? 1 : 0, justifyContent: "center", paddingHorizontal: space(8) }}>
+        <Pressable onPress={tap} style={{ height: space(44), width: "100%", maxWidth: 560, alignSelf: "center", marginBottom: space(6) }}>
           {words ? (
             <Animated.View key={`${now.phase === "listening" || now.phase === "thinking" ? "heard" : "reply"}`} entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)} style={{ flex: 1 }}>
               <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-start" }} showsVerticalScrollIndicator={false}>
@@ -88,26 +92,26 @@ export default function Voice() {
           ) : (
             <Text style={{ color: color.dim, fontFamily: font.body, ...type.body, textAlign: "center" }}>{S.state[now.phase]}</Text>
           )}
+        </Pressable>
+        <View style={{ flexDirection: "row", justifyContent: "center", gap: space(10) }}>
+          <Pressable
+            onPress={tap}
+            disabled={now.phase === "thinking"}
+            accessibilityRole="button"
+            accessibilityLabel={listening ? S.voice.send : S.voice.listen}
+            style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: listening ? color.text : color.raised, opacity: now.phase === "thinking" ? 0.4 : pressed ? 0.75 : 1 })}
+          >
+            <Mic ink={listening ? color.bg : color.text} />
+          </Pressable>
+          <Pressable
+            onPress={leave}
+            accessibilityRole="button"
+            accessibilityLabel={S.voice.end}
+            style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, opacity: pressed ? 0.75 : 1 })}
+          >
+            <Cross ink={color.text} size={20} />
+          </Pressable>
         </View>
-      </Pressable>
-      <View style={{ flexDirection: "row", justifyContent: "center", gap: space(10) }}>
-        <Pressable
-          onPress={tap}
-          disabled={now.phase === "thinking"}
-          accessibilityRole="button"
-          accessibilityLabel={listening ? S.voice.send : S.voice.listen}
-          style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: listening ? color.text : color.raised, opacity: now.phase === "thinking" ? 0.4 : pressed ? 0.75 : 1 })}
-        >
-          <Mic ink={listening ? color.bg : color.text} />
-        </Pressable>
-        <Pressable
-          onPress={leave}
-          accessibilityRole="button"
-          accessibilityLabel={S.voice.end}
-          style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, opacity: pressed ? 0.75 : 1 })}
-        >
-          <Cross ink={color.text} size={20} />
-        </Pressable>
       </View>
     </View>
   );

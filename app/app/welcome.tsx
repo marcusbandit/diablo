@@ -6,6 +6,7 @@ import Animated, { FadeIn, FadeOut, SlideInLeft, SlideInRight, useSharedValue, w
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { face } from "../src/faces";
+import { useSplit } from "../src/layout";
 import { BarButton } from "../src/MoodBlock";
 import { welcome } from "../src/platform";
 import { S } from "../src/strings";
@@ -99,6 +100,7 @@ function Pair() {
  */
 export default function Welcome() {
   const insets = useSafeAreaInsets();
+  const split = useSplit();
   const { again } = useLocalSearchParams<{ again?: string }>();
   const link = useEngine((s) => s.link);
   const [pages] = useState<Page[]>(() => (link === "online" || link === "offline" ? ["chat", "voice", "today"] : ["chat", "voice", "today", "pair"]));
@@ -149,29 +151,31 @@ export default function Welcome() {
           </BarButton>
         ) : null}
       </View>
-      <Animated.View key={page} entering={(dir > 0 ? SlideInRight : SlideInLeft).duration(280)} exiting={FadeOut.duration(120)} style={{ flex: 1, paddingHorizontal: space(6) }}>
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ flex: 1, flexDirection: split ? "row" : "column" }}>
+        <Animated.View key={page} entering={(dir > 0 ? SlideInRight : SlideInLeft).duration(280)} exiting={FadeOut.duration(120)} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: space(6) }}>
           {page === "chat" ? <ChatPreview /> : page === "voice" ? <VoicePreview /> : page === "today" ? <TodayPreview /> : <Pair />}
+        </Animated.View>
+        <View style={{ flex: split ? 1 : 0, justifyContent: "center", paddingHorizontal: space(6) }}>
+          <Animated.Text key={title} entering={FadeIn.duration(200)} style={{ color: color.text, fontFamily: font.display, ...type.head, fontSize: 30, lineHeight: 36, textAlign: "center", marginBottom: space(8) }}>
+            {title}
+          </Animated.Text>
+          <View style={{ gap: space(2), width: "100%", maxWidth: 420, alignSelf: "center" }}>
+            {page !== "pair" || paired ? (
+              <Pressable
+                onPress={() => step(1)}
+                accessibilityRole="button"
+                style={({ pressed }) => ({ height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: color.text, opacity: pressed ? 0.85 : 1 })}
+              >
+                <Text style={{ color: color.bg, fontFamily: font.body, fontWeight: "600", ...type.row }}>{last ? S.welcome.start : S.welcome.next}</Text>
+              </Pressable>
+            ) : null}
+            {showLater ? (
+              <Pressable onPress={leave} accessibilityRole="button" style={({ pressed }) => ({ height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: pressed ? color.press : "transparent" })}>
+                <Text style={{ color: color.sub, fontFamily: font.body, fontWeight: "500", ...type.row }}>{S.welcome.later}</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
-        <Animated.Text key={title} entering={FadeIn.duration(200)} style={{ color: color.text, fontFamily: font.display, ...type.head, fontSize: 30, lineHeight: 36, textAlign: "center", marginBottom: space(8) }}>
-          {title}
-        </Animated.Text>
-      </Animated.View>
-      <View style={{ paddingHorizontal: space(6), gap: space(2) }}>
-        {page !== "pair" || paired ? (
-          <Pressable
-            onPress={() => step(1)}
-            accessibilityRole="button"
-            style={({ pressed }) => ({ height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: color.text, opacity: pressed ? 0.85 : 1 })}
-          >
-            <Text style={{ color: color.bg, fontFamily: font.body, fontWeight: "600", ...type.row }}>{last ? S.welcome.start : S.welcome.next}</Text>
-          </Pressable>
-        ) : null}
-        {showLater ? (
-          <Pressable onPress={leave} accessibilityRole="button" style={({ pressed }) => ({ height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: pressed ? color.press : "transparent" })}>
-            <Text style={{ color: color.sub, fontFamily: font.body, fontWeight: "500", ...type.row }}>{S.welcome.later}</Text>
-          </Pressable>
-        ) : null}
       </View>
     </View>
   );

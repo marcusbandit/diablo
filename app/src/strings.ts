@@ -292,7 +292,6 @@ export const S = {
     wake: "Wake by name",
     wakeOn: "Turn on",
     wakeStop: "Turn off",
-    wakeOff: "Off",
     hearing: {
       listening: "Listening",
       paused: "Talking",

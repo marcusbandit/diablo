@@ -56,7 +56,7 @@ function Top({ onMenu }: { onMenu: () => void }) {
           <BarButton onPress={onMenu} label={S.menu.open}>
             <Menu ink={color.text} />
           </BarButton>
-          {asks.length ? <View pointerEvents="none" style={{ position: "absolute", right: 8, top: 9, width: 9, height: 9, borderRadius: 4.5, backgroundColor: color.attention, borderWidth: 1.5, borderColor: color.bg }} /> : null}
+          {asks.length ? <View pointerEvents="none" style={{ position: "absolute", right: 3, top: 7, width: 9, height: 9, borderRadius: 4.5, backgroundColor: color.attention, borderWidth: 1.5, borderColor: color.bg }} /> : null}
         </View>
         <View style={{ flex: 1, minWidth: 0, paddingHorizontal: space(2) }}>
           <Text style={{ color: color.text, fontFamily: font.display, ...type.title, fontSize: 18, lineHeight: 22 }}>Diablo</Text>

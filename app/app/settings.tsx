@@ -74,7 +74,7 @@ export default function Settings() {
   const bodyOn = !!body && body.sdk === "available" && body.granted.length > 0;
   const bodyLine = !body ? null : body.sdk !== "available" ? S.health.absent : bodyOn ? S.health.connected(body.lastSync ? since(body.lastSync) : null) : S.health.off;
 
-  const hearing = ears.wake ? (S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting) : S.settings.wakeOff;
+  const hearing = ears.wake ? (S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting) : undefined;
   const earsTrouble = ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused";
 
   return (
