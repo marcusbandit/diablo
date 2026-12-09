@@ -10,6 +10,8 @@ _diablo_ears() {
     else
       COMPREPLY=($(compgen -W "--word" -- "$cur"))
     fi
+  elif [[ ${COMP_WORDS[1]} == restart ]]; then
+    COMPREPLY=($(compgen -W "--now" -- "$cur"))
   elif [[ ${COMP_WORDS[1]} == recheck ]]; then
     COMPREPLY=($(compgen -W "last $(ls ~/.local/share/diablo/turns/ 2>/dev/null | sed -n 's/\.wav$//p' | tail -20)" -- "$cur"))
   elif [[ ${COMP_WORDS[1]} == mouth ]] && (( COMP_CWORD == 2 )); then

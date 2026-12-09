@@ -63,7 +63,6 @@ def keep_clip(audio, at=None):
     return clip
 # From the moment the wake word fires to the end of his reply, the mic belongs to the turn.
 BUSY = ("waking", "listening", "thinking", "speaking")
-# States in which nobody is talking to him and nothing of his is on its way out.
 QUIET = ("asleep", "untrained", "off")
 WAITING_LINE = "One moment while I finish speaking."
 
@@ -536,13 +535,15 @@ def busy_of(panel):
     return "a setup" if (panel.get("session") or {}).get("active") else ""
 
 
-def wait_idle(read, quiet_s, say=print, clock=time.monotonic, sleep=time.sleep, every_s=0.5, unreachable_s=60.0):
+def wait_idle(read, quiet_s, say=print, clock=None, sleep=None, every_s=0.5, unreachable_s=60.0):
     """Returns once the ears have been idle quiet_s in a row, so a restart cuts nobody off.
 
     read returns the panel's answer, or None when the service is not running at all (nothing to
     cut off, so it returns at once). It raises OSError while the service runs but its panel does
     not answer; that counts as busy for unreachable_s and then as idle, so a broken panel cannot
-    hold a restart forever. say gets one line when it starts waiting and on each new reason."""
+    hold a restart forever. There is no cap past that: a long call must never be cut short. say
+    gets one line when it starts waiting and on each new reason."""
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
     quiet_from, lost_from, last = None, None, ""
     while True:
         now = clock()
@@ -561,6 +562,7 @@ def wait_idle(read, quiet_s, say=print, clock=time.monotonic, sleep=time.sleep, 
                 say(f"waiting, the ears are busy: {why}")
             last = why
         else:
+            last = ""
             quiet_from = quiet_from if quiet_from is not None else now
             if now - quiet_from >= quiet_s:
                 return

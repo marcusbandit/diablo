@@ -2697,17 +2697,19 @@ The setup and the meter live in the desktop app: Settings, then Voice.
   diablo-ears recordings  the last turns' recordings and what was heard (a number shows more)
   diablo-ears recheck     run a recording (an id, or the last) through gvoice again
   diablo-ears restart     restart the service into new code, once nobody is talking to him
+                          (--now skips the wait: only by hand, for a service that is stuck)
   diablo-ears run         the service itself (diablo-ears.service runs this)
 """
 
-# The ears must be idle this long in a row before a restart, so a wake just after the check is rare.
 RESTART_QUIET_S = 5.0
 
 
-def restart_cli():
+def restart_cli(now=False):
     """Restarts diablo-ears only once they have been idle RESTART_QUIET_S in a row: not woken,
-    listening, thinking or speaking, no answer on its way, no setup running. Every restart of
-    the ears goes through here, never a bare systemctl restart, which cut Marcus off mid call."""
+    listening, thinking or speaking, no answer on its way, no setup running. The quiet stretch
+    makes a wake just after the check rare. Every restart of the ears goes through here, never
+    a bare systemctl restart, which cut Marcus off mid call. now skips the wait, for a person
+    at the desk with a wedged service; agents never pass it."""
     import subprocess
 
     unit = "diablo-ears.service"
@@ -2715,10 +2717,14 @@ def restart_cli():
     def read():
         if subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode != 0:
             return None
-        live = _api("/v1/ears/live")
-        return live if "busy" in live else _api("/v1/ears")
+        try:
+            live = _api("/v1/ears/live")
+            return live if "busy" in live else _api("/v1/ears")
+        except ValueError as error:
+            raise OSError(f"the control panel answered something else: {error}") from error
 
-    ears_api.wait_idle(read, RESTART_QUIET_S, say=lambda line: print(line, flush=True))
+    if not now:
+        ears_api.wait_idle(read, RESTART_QUIET_S, say=lambda line: print(line, flush=True))
     done = subprocess.run(["systemctl", "--user", "restart", unit])
     if done.returncode == 0:
         print("ears restarted")
@@ -2868,7 +2874,7 @@ def main(argv=None):
     if command == "status":
         return status()
     if command == "restart":
-        return restart_cli()
+        return restart_cli(now="--now" in argv)
     if command == "share":
         try:
             names = wake.share(load_config())

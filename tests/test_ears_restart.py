@@ -55,6 +55,10 @@ class WaitIdle(unittest.TestCase):
         self.assertEqual(said, ["waiting, the ears are busy: listening", "waiting, the ears are busy: speaking",
                                 "waiting, the ears are busy: waking"])
 
+    def test_the_same_reason_after_a_quiet_gap_is_said_again(self):
+        _, said, _ = run_wait([{"busy": "listening"}] + [idle()] * 3 + [{"busy": "listening"}] + [idle()] * 20)
+        self.assertEqual(said, ["waiting, the ears are busy: listening"] * 2)
+
     def test_an_answer_on_its_way_while_asleep_still_holds_it(self):
         at, said, _ = run_wait([{"busy": "an answer on its way", "state": "asleep"}] * 3 + [idle()] * 20)
         self.assertEqual(at, 1.5 + 5.0)
@@ -116,9 +120,13 @@ class ControllerBusy(unittest.TestCase):
 class RestartPaths(unittest.TestCase):
     def test_no_script_restarts_the_ears_bare(self):
         bare = re.compile(r"systemctl[^\n]*\brestart\b[^\n]*diablo-ears")
+        looped = re.compile(r"for \w+ in [^\n]*diablo-ears[^\n]*;\s*do(?:(?!done).)*systemctl[^\n]*\brestart\b", re.S)
         for path in list((ROOT / "deploy").iterdir()) + [ROOT / "voice/healer.py"]:
             if path.is_file():
-                self.assertIsNone(bare.search(path.read_text(errors="ignore")), path.name)
+                text = path.read_text(errors="ignore")
+                self.assertIsNone(bare.search(text), path.name)
+                self.assertIsNone(looped.search(text), path.name)
+        self.assertIn("deploy/diablo-ears restart", (ROOT / "deploy/rotate-hub-token.sh").read_text())
         self.assertIn('"$repo/deploy/diablo-ears" restart', (ROOT / "deploy/ears-install.sh").read_text())
 
     def test_restart_waits_then_restarts_the_unit(self):
@@ -131,11 +139,33 @@ class RestartPaths(unittest.TestCase):
             return mock.Mock(returncode=0)
 
         answers = iter([{"busy": "speaking"}, {"busy": ""}, {"busy": ""}])
+        slept = []
         with mock.patch("subprocess.run", run), mock.patch.object(ears, "_api", lambda path: next(answers)), \
-                mock.patch.object(ears, "RESTART_QUIET_S", 0.0), mock.patch("time.sleep"):
+                mock.patch.object(ears, "RESTART_QUIET_S", 0.0), mock.patch("time.sleep", slept.append):
             self.assertEqual(ears.main(["restart"]), 0)
         self.assertEqual(calls[-1], ["systemctl", "--user", "restart", "diablo-ears.service"])
         self.assertEqual(sum(argv[:3] == ["systemctl", "--user", "is-active"] for argv in calls), 2)
+        self.assertEqual(slept, [0.5])
+
+    def test_a_garbled_panel_counts_as_not_answering(self):
+        from voice import ears
+
+        def garbled(path):
+            raise ValueError("Expecting value")
+
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)), \
+                mock.patch.object(ears, "_api", garbled), \
+                mock.patch.object(ears_api, "wait_idle", lambda read, *a, **k: self.assertRaises(OSError, read)):
+            self.assertEqual(ears.main(["restart"]), 0)
+
+    def test_now_skips_the_wait(self):
+        from voice import ears
+
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)) as run, \
+                mock.patch.object(ears_api, "wait_idle") as wait:
+            self.assertEqual(ears.main(["restart", "--now"]), 0)
+        wait.assert_not_called()
+        run.assert_called_once_with(["systemctl", "--user", "restart", "diablo-ears.service"])
 
     def test_the_completions_offer_restart(self):
         self.assertIn("restart:", (ROOT / "voice/completions/_diablo-ears").read_text())
