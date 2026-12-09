@@ -20,7 +20,7 @@ export type MailRoute = "gmail-app" | "web" | "failed";
  * a message, so there the app is only brought up when it is installed. A browser keeps the link.
  */
 export async function openMail(url: string, l: MailLaunchers): Promise<MailRoute> {
-  if (!/^https:\/\//.test(url)) return "failed";
+  if (!/^https:\/\//i.test(url)) return "failed";
   const apps =
     l.os === "android" ? [() => l.gmailApp(url)] : l.os === "ios" ? [() => l.link(GMAIL_IOS_SCHEME)] : [];
   for (const go of apps) {
