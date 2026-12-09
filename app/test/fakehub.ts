@@ -143,6 +143,22 @@ export class FakeHub {
   /** How long a chat turn takes; while it runs the hub reports it as busy, like the real one. */
   chatDelayMs = 0;
 
+  /** Chat requests that never answer, like one sent just before the hub restarted. */
+  chatHangs = 0;
+
+  /** Client ids of the turns running now: the same line again is refused as still running. */
+  running = new Set<string>();
+
+  /** Says it is restarting, drops every stream and answers nothing for `ms`, like the real hub's restart. */
+  restart(ms: number) {
+    this.push({ kind: "restarting", reason: "merged on main", at: Date.now() / 1000, back_s: Math.round(ms / 1000) });
+    this.down = true;
+    this.closeStreams();
+    setTimeout(() => {
+      this.down = false;
+    }, ms);
+  }
+
   constructor(port = 0) {
     this.server = Bun.serve({ port, idleTimeout: 0, fetch: (req) => this.handle(req) });
   }
@@ -250,12 +266,18 @@ export class FakeHub {
     if (path === "/v1/chat" && req.method === "POST") {
       const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; where?: string[] };
       this.attempts.push(body.client_id);
+      if (this.chatHangs > 0) {
+        this.chatHangs -= 1;
+        return new Promise<Response>(() => undefined);
+      }
       const fail = this.chatFails.shift();
       if (fail) return this.json({ detail: `failed with ${fail}` }, fail);
       const again = this.seen.get(body.client_id);
       if (again) return this.json({ ...again, section: body.section, objects: [] });
+      if (this.running.has(body.client_id)) return this.json({ detail: "still answering this message" }, 409);
       const files = (body.attachments ?? []).map((id) => this.files.get(id));
       if (files.some((f) => !f)) return this.json({ detail: "no such file" }, 404);
+      this.running.add(body.client_id);
       this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}) });
       this.places.push(body.where ?? []);
       const attachments = files.map((f) => ({ id: f!.id, name: f!.name, size: f!.size, media_type: f!.media_type }));
@@ -264,6 +286,7 @@ export class FakeHub {
       const reply = this.say(`Heard: ${body.text}`, body.section);
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
       this.seen.set(body.client_id, out);
+      this.running.delete(body.client_id);
       return this.json({ ...out, section: body.section, objects: [], persona: body.persona ?? "diablo" });
     }
     if (path === "/v1/questions") {

@@ -84,9 +84,9 @@ export class Hub {
   }
 
   /** One turn. The hub never runs the same client id twice, so a retry is safe. */
-  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = []): Promise<ChatReply> {
+  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal): Promise<ChatReply> {
     const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}) };
-    const out = await this.call<Partial<ChatReply>>("POST", "/v1/chat", body, { timeoutMs: LONG });
+    const out = await this.call<Partial<ChatReply>>("POST", "/v1/chat", body, { timeoutMs: LONG, signal });
     return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? section, objects: out.objects ?? [], answered: out.answered };
   }
 

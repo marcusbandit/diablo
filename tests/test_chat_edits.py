@@ -110,8 +110,8 @@ class TestAnswerAgain(EditCase):
 
     def test_a_retry_while_the_answer_again_runs_is_refused(self):
         first = self.turn("q", "a", "c1")
-        server.AGAIN_RUNNING.add(("diablo", "g1"))
-        self.addCleanup(server.AGAIN_RUNNING.clear)
+        server.RUNNING.add(("diablo", "g1"))
+        self.addCleanup(server.RUNNING.clear)
         response, ask = self.chat("q", client_id="g1", regenerates=first["id"])
         self.assertEqual(response.status_code, 409)
         ask.assert_not_called()
@@ -123,7 +123,7 @@ class TestAnswerAgain(EditCase):
         self.assertEqual(response.status_code, 502)
         self.assertEqual(len(db.get_messages(50)), before)
         self.assertNotIn("superseded_by", db.get_message(first["id"])["meta"])
-        self.assertFalse(server.AGAIN_RUNNING)
+        self.assertFalse(server.RUNNING)
 
     def test_a_failed_answer_again_keeps_the_question_and_the_old_reply(self):
         first = self.turn("q", "a", "c1")

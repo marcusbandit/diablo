@@ -374,16 +374,19 @@ class TestChatSections(SectionCase):
 
     def test_a_message_still_being_answered_is_409(self):
         db.add_message("phone", "user", "hi", {"section": "workout", "client_id": "c6"})
+        server.RUNNING.add(("workout", "c6"))
+        self.addCleanup(server.RUNNING.clear)
         response, ask, _ = self.chat(section="workout", client_id="c6")
         self.assertEqual(response.status_code, 409)
         ask.assert_not_called()
 
-    def test_a_stale_unanswered_message_runs_again(self):
+    def test_a_message_left_by_a_restart_runs_again_at_once(self):
         old = db.add_message("phone", "user", "hi", {"section": "workout", "client_id": "c7"})
-        with mock.patch.object(server.time, "time", return_value=time.time() + server.STALE_TURN_S + 5):
-            response, ask, _ = self.chat(section="workout", client_id="c7")
+        response, ask, _ = self.chat(section="workout", client_id="c7")
         self.assertEqual(response.status_code, 200)
+        ask.assert_called_once()
         self.assertNotIn(old, [m["id"] for m in db.get_messages(10)])
+        self.assertFalse(server.RUNNING)
 
     def test_a_failed_turn_leaves_nothing_behind_so_a_retry_runs(self):
         response, ask, _ = self.chat(ask=mock.AsyncMock(side_effect=RuntimeError("down")), section="workout", client_id="c8")

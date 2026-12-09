@@ -68,10 +68,11 @@ export default function Voice() {
     return () => clearTimeout(timer);
   }, [now.phase]);
 
+  const queued = now.phase === "thinking" && Boolean(now.queued);
   const tap = () => {
     if (now.phase === "listening") assist.talk.finish();
     else if (now.phase === "speaking") assist.talk.stopSpeaking();
-    else if (now.phase !== "thinking") void micReady().then((ok) => ok && assist.talk.hear());
+    else if (now.phase !== "thinking" || queued) void micReady().then((ok) => ok && assist.talk.hear());
   };
 
   const listening = now.phase === "listening";
@@ -92,7 +93,7 @@ export default function Voice() {
               <Faded bg={color.voice} follow={hearing} start={hearing ? "" : now.reply}>
                 {hearing ? (
                   <Pressable onPress={tap} style={{ flexGrow: 1 }}>
-                    <Text style={{ color: color.text, fontFamily: font.body, ...type.voice, textAlign: "center" }}>{words}</Text>
+                    <Text style={{ color: queued ? color.dim : color.text, fontFamily: font.body, ...type.voice, textAlign: "center" }}>{words}</Text>
                   </Pressable>
                 ) : now.phase === "trouble" ? (
                   <Text style={{ color: stateColor.trouble, fontFamily: font.body, ...type.chat, textAlign: "center" }}>{words}</Text>
@@ -112,10 +113,10 @@ export default function Voice() {
         <View style={{ flexDirection: "row", justifyContent: "center", gap: space(10) }}>
           <Pressable
             onPress={tap}
-            disabled={now.phase === "thinking"}
+            disabled={now.phase === "thinking" && !queued}
             accessibilityRole="button"
             accessibilityLabel={listening ? S.voice.send : S.voice.listen}
-            style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: listening ? color.text : color.raised, opacity: now.phase === "thinking" ? 0.4 : pressed ? 0.75 : 1 })}
+            style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: listening ? color.text : color.raised, opacity: now.phase === "thinking" && !queued ? 0.4 : pressed ? 0.75 : 1 })}
           >
             <Mic ink={listening ? color.bg : color.text} />
           </Pressable>

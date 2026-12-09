@@ -176,6 +176,7 @@ function HubStatus({ watch, online }: { watch: HubWatch; online: boolean }) {
         ) : null}
         {level ? <Line label={h.status} value={level} warn={snap?.level === "overloaded"} /> : null}
         <Line label={h.lastContact} value={watch.okAt != null ? h.ago(span(now - watch.okAt)) : h.never} warn={!online} />
+        <Line label={h.reconnect} onPress={() => void engine.reconnect()} right={<></>} />
         {hub ? <Line label={h.turns} value={count(hub.turns)} /> : null}
         {hub ? <Line label={h.sessions} value={count(hub.sessions)} /> : null}
         {hub ? <Line label={h.subagents} value={count(hub.subagents)} /> : null}

@@ -28,6 +28,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
 /**
@@ -39,8 +40,11 @@ import kotlin.math.sqrt
 object Talk {
   enum class Phase { RESTING, LISTENING, THINKING, SPEAKING, TROUBLE }
 
-  /** asks: the reply waits on Marcus. spoken: he said it aloud, so it was heard, not only read. */
-  data class Now(val phase: Phase, val heard: String, val reply: String, val asks: Boolean = false, val spoken: Boolean = false)
+  /**
+   * asks: the reply waits on Marcus. spoken: he said it aloud, so it was heard, not only read.
+   * queued: his line waits for a hub that is down or restarting, and goes by itself once one is back.
+   */
+  data class Now(val phase: Phase, val heard: String, val reply: String, val asks: Boolean = false, val spoken: Boolean = false, val queued: Boolean = false)
 
   private const val HEARD_MS = 2_500L
   private const val READ_MS = 2_000L
@@ -340,16 +344,23 @@ object Talk {
       }
       Chime.play(Chime.Sound.DONE)
       val shown = now.heard
-      set(Now(Phase.THINKING, shown, ""))
+      set(Now(Phase.THINKING, shown, "", queued = waiting))
       val text = try {
         HubLink.transcribe(context, wav)
       } catch (e: Exception) {
-        // The hub could not hear it: what the phone heard itself still goes, if it heard anything.
-        if (shown.isEmpty()) {
-          trouble(context, e)
-          return@Thread
+        // The hub could not hear it: what the phone heard itself still goes, if it heard anything,
+        // and otherwise the clip waits for a hub that is only restarting.
+        if (shown.isNotEmpty()) {
+          shown
+        } else {
+          try {
+            if (e !is HubLink.Wait) throw e
+            patiently(mine, System.currentTimeMillis() + CLIP_PATIENCE_MS) { HubLink.transcribe(context, wav) }
+          } catch (e2: Exception) {
+            if (mine == turn) trouble(context, e2)
+            return@Thread
+          }
         }
-        shown
       }
       if (mine != turn) return@Thread
       if (text.isEmpty()) missed(context, "I didn't catch that, sir.") else main.post { if (mine == turn) send(context, words(context).fix(text)) }
@@ -470,17 +481,80 @@ object Talk {
     asked = ""
     val withScreen = if (screenSent) null else screen
     screenSent = true
-    set(Now(Phase.THINKING, line, ""))
+    val out = HubLink.line(line, persona)
+    HubLink.hold(app, out)
+    set(Now(Phase.THINKING, line, "", queued = waiting))
     work.execute {
       val reply = try {
-        HubLink.chat(app, line, withScreen, persona)
+        patiently(mine, out.created + LINE_PATIENCE_MS) { HubLink.chat(app, out, withScreen) }
       } catch (e: Exception) {
+        HubLink.release(app, out.clientId)
         if (mine == turn) trouble(app, e)
         return@execute
       }
+      HubLink.release(app, out.clientId)
       if (mine != turn) return@execute
       reply.persona?.let { persona = it }
       main.post { say(app, reply.text.ifBlank { "Done, sir." }, reply.asks, mine) }
+    }
+  }
+
+  private val waiters = AtomicInteger(0)
+
+  /** True while a line or a clip waits for a hub; a line said meanwhile waits behind it. */
+  private val waiting get() = waiters.get() > 0
+
+  /**
+   * Runs a call to the hub until it goes through, trying again while no hub can take it, sooner
+   * at first since a restart takes seconds. Gives up at `until` with the last reason.
+   */
+  private fun <T> patiently(mine: Int, until: Long, call: () -> T): T {
+    var pause = FIRST_PAUSE_MS
+    var counted = false
+    try {
+      while (true) {
+        try {
+          return call()
+        } catch (e: HubLink.Wait) {
+          if (System.currentTimeMillis() + pause > until) throw e
+          if (!counted) {
+            counted = true
+            waiters.incrementAndGet()
+          }
+          main.post { if (mine == turn && now.phase == Phase.THINKING && !now.queued) set(now.copy(queued = true)) }
+          Thread.sleep(pause)
+          pause = minOf(pause * 2, MAX_PAUSE_MS)
+        }
+      }
+    } finally {
+      if (counted) waiters.decrementAndGet()
+      main.post { if (mine == turn && now.queued) set(now.copy(queued = false)) }
+    }
+  }
+
+  /**
+   * Sends the lines left on disk by a run of the app that ended before a hub took them, oldest
+   * first, behind any line on its way now. Their replies are in the chat; none is spoken this late.
+   */
+  fun resume(context: Context) {
+    val app = context.applicationContext
+    if (!HubLink.paired(app)) return
+    work.execute {
+      for (line in HubLink.held(app)) {
+        if (System.currentTimeMillis() >= line.created + LINE_PATIENCE_MS) {
+          HubLink.release(app, line.clientId)
+          continue
+        }
+        try {
+          patiently(-1, line.created + LINE_PATIENCE_MS) { HubLink.chat(app, line, null) }
+        } catch (_: HubLink.Wait) {
+          // Still no hub: it stays on disk for the next start.
+          return@execute
+        } catch (_: Exception) {
+          // The hub refused it for good.
+        }
+        HubLink.release(app, line.clientId)
+      }
     }
   }
 
@@ -625,6 +699,10 @@ object Talk {
     return if (i in env.indices) env[i] else 0f
   }
 
+  private const val FIRST_PAUSE_MS = 1_000L
+  private const val MAX_PAUSE_MS = 15_000L
+  private const val LINE_PATIENCE_MS = 30 * 60_000L
+  private const val CLIP_PATIENCE_MS = 2 * 60_000L
   private const val ENV_MS = 40
   private const val TROUBLE_SPEECH_MS = 8_000
   private const val AGAIN_MS = 350L

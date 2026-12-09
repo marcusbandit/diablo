@@ -19,7 +19,12 @@ object HubLink {
   private const val PREFS = "diablo-assist"
   const val SECTION = "diablo"
 
-  class Failure(message: String) : Exception(message)
+  open class Failure(message: String) : Exception(message)
+
+  /** No hub can take it yet: down, restarting, a standby that takes no turns, or the same line still running. */
+  class Wait(message: String) : Failure(message)
+
+  private val WAIT_CODES = setOf(409, 429, 502, 503, 504)
 
   fun save(context: Context, hubs: List<String>, token: String?) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -55,17 +60,81 @@ object HubLink {
   data class Reply(val text: String, val asks: Boolean, val persona: String? = null)
 
   /**
-   * One turn in the main conversation; persona is the name he was called by, when a wake word
-   * opened it. Returns the reply. Blocks: call it off the main thread.
+   * One line he said, fixed when he said it: its client id stays the same on every try, so the
+   * hub runs it once however often it is sent. persona is the name he was called by, when a wake
+   * word opened it.
    */
-  fun chat(context: Context, text: String, screen: ScreenRead?, persona: String? = null): Reply {
-    val body = JSONObject()
+  data class Line(
+    val clientId: String,
+    val text: String,
+    val persona: String?,
+    val section: String,
+    val where: List<String>,
+    val created: Long,
+  ) {
+    fun json(): JSONObject = JSONObject()
+      .put("client_id", clientId)
       .put("text", text)
+      .put("persona", persona ?: JSONObject.NULL)
+      .put("section", section)
+      .put("where", JSONArray(where))
+      .put("created", created)
+
+    companion object {
+      fun from(o: JSONObject): Line? {
+        val id = o.optString("client_id").ifBlank { return null }
+        val list = o.optJSONArray("where") ?: JSONArray()
+        return Line(
+          id,
+          o.optString("text"),
+          if (o.isNull("persona")) null else o.optString("persona").ifBlank { null },
+          o.optString("section").ifBlank { SECTION },
+          (0 until list.length()).map { list.optString(it) },
+          o.optLong("created"),
+        )
+      }
+    }
+  }
+
+  fun line(text: String, persona: String?) =
+    Line("assist-" + UUID.randomUUID(), text, persona, placeSection ?: SECTION, placeParts, System.currentTimeMillis())
+
+  private val heldLock = Any()
+
+  /** Lines on their way, kept on disk so one sent while the hub restarts still goes after the app was closed. */
+  fun held(context: Context): List<Line> = synchronized(heldLock) {
+    val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("held", null) ?: return emptyList()
+    val list = try {
+      JSONArray(raw)
+    } catch (_: Exception) {
+      JSONArray()
+    }
+    (0 until list.length()).mapNotNull { i -> list.optJSONObject(i)?.let { Line.from(it) } }
+  }
+
+  private fun keep(context: Context, lines: List<Line>) {
+    val list = JSONArray()
+    lines.forEach { list.put(it.json()) }
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("held", list.toString()).apply()
+  }
+
+  fun hold(context: Context, line: Line) = synchronized(heldLock) {
+    keep(context, held(context).filter { it.clientId != line.clientId } + line)
+  }
+
+  fun release(context: Context, clientId: String) = synchronized(heldLock) {
+    keep(context, held(context).filter { it.clientId != clientId })
+  }
+
+  /** One turn in the main conversation. Returns the reply. Blocks: call it off the main thread. */
+  fun chat(context: Context, line: Line, screen: ScreenRead?): Reply {
+    val body = JSONObject()
+      .put("text", line.text)
       .put("source", "phone")
-      .put("section", placeSection ?: SECTION)
-      .put("client_id", "assist-" + UUID.randomUUID())
-    persona?.let { body.put("persona", it) }
-    if (placeParts.isNotEmpty()) body.put("where", JSONArray(placeParts))
+      .put("section", line.section)
+      .put("client_id", line.clientId)
+    line.persona?.let { body.put("persona", it) }
+    if (line.where.isNotEmpty()) body.put("where", JSONArray(line.where))
     screen?.let {
       if (it.lines.isNotEmpty()) body.put("context", JSONArray(it.lines))
       it.jpeg?.let { shot ->
@@ -198,20 +267,27 @@ object HubLink {
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val bytes = stream?.use { s -> ByteArrayOutputStream().also { s.copyTo(it) }.toByteArray() } ?: ByteArray(0)
         if (code == 403) throw Failure("The hub no longer knows this phone. Pair me again in the app.")
+        // 409 is this hub still running the same line: only it may answer it, so no other hub is asked.
+        if (code == 409) throw Wait("I cannot reach the hub right now.")
+        if (code == 502 && bytes.toString(Charsets.UTF_8).contains("the agent failed")) throw Failure("That failed, sir.")
+        if (code in WAIT_CODES) {
+          last = Wait("I cannot reach the hub right now.")
+          continue
+        }
         if (code !in 200..299) throw Failure("The hub answered $code.")
         return bytes
       } catch (e: SocketTimeoutException) {
         // A hub that took the request but answered too slowly may still be doing it: asking the next would do it twice.
         val connecting = e.message?.contains("connect", ignoreCase = true) == true
         if (!retrySlow && !connecting) throw Failure("The hub took too long.")
-        last = e
+        last = Wait("I cannot reach the hub right now.")
       } catch (e: IOException) {
         // This hub did not answer: try the next one.
-        last = e
+        last = Wait("I cannot reach the hub right now.")
       } finally {
         conn.disconnect()
       }
     }
-    throw Failure(if (last != null) "I cannot reach the hub right now." else "No hub answered.")
+    throw last ?: Wait("No hub answered.")
   }
 }

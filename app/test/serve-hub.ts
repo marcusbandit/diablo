@@ -3,7 +3,7 @@
 //   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --milim | --empty | --days]
 // --days holds only a conversation from nine days back to now, so the day lines show; --long ends it on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
 // POST /fake/busy {"on": false} ends the running turn; POST /fake/quiet clears every ask;
-// POST /fake/fail makes the next line fail.
+// POST /fake/fail makes the next line fail; POST /fake/restart {"seconds": 20} restarts it, down that long.
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 // --wake <dir> serves the wake word models in <dir> (melspectrogram.onnx, embedding_model.onnx,
@@ -190,6 +190,11 @@ Bun.serve({
       if (typeof needed === "boolean") hub.setClaudeNeeded(needed);
       if (fail) hub.claudeLoginFails = fail;
       return Response.json(hub.claude);
+    }
+    if (url.pathname === "/fake/restart") {
+      const { seconds } = (await req.json().catch(() => ({}))) as { seconds?: number };
+      hub.restart((seconds ?? 20) * 1000);
+      return Response.json({ ok: true });
     }
     if (url.pathname === "/fake/fail") {
       hub.chatFails.push(400);
