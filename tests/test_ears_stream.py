@@ -747,12 +747,15 @@ class FollowUp(unittest.TestCase):
 
         return Speaker()
 
-    def say_aloud(self, words, long_s):
+    def say_aloud(self, words, long_s, before=()):
+        """Says words on a clock that ticks long_s while they play. Lines in before were said just
+        ahead of them, on the same clock, so their age never depends on the box's uptime."""
         clock = [1000.0]
         with mock.patch.object(ears.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(ears, "set_state"), mock.patch.object(ears.presence, "show_reply"), \
                 mock.patch.object(ears.PENDING, "thinking", return_value=0), \
                 mock.patch.object(ears.PENDING, "has_speech", return_value=False):
+            self.said(*before)
             self.assertFalse(ears.say_answer(None, self.speaker(clock, long_s), words, {}, None, None,
                                              timeline.Timeline()))
             return ears.again(False, {})
@@ -791,9 +794,9 @@ class FollowUp(unittest.TestCase):
         self.assertEqual(self.say_aloud("Lights off.", 1.0), (False, 0.0))
 
     def test_a_held_question_keeps_while_the_rest_takes_long_to_say(self):
-        self.said("Shall I order it?")
         self.assertEqual(self.say_aloud("The shop opens at nine and the parcel comes on Friday.",
-                                        ears.QUESTION_KEEP_S + 10), (True, ears.QUESTION_FOLLOW_S))
+                                        ears.QUESTION_KEEP_S + 10, before=["Shall I order it?"]),
+                         (True, ears.QUESTION_FOLLOW_S))
 
     def test_a_proactive_answer_without_a_card_opens_nothing(self):
         found = {"reply": "All settled; I answered Clear the cache.", "backend": "proactive", "objects": []}
