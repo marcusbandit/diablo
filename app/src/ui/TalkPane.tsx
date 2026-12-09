@@ -166,7 +166,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
             ]}
           >
             {quoted ? <Quote link={quoted} ink={ink} onPress={() => focusLine(section, quoted.id)} /> : null}
-            {files.length ? <Sent files={files} ink={ink} /> : null}
+            {files.length ? <Sent files={files} ink={ink} still={failed} /> : null}
             {said ? (
               <Text selectable={WEB_SELECTS && !failed} style={{ color: ink, fontFamily: font.body, ...type.chat }}>
                 {said}

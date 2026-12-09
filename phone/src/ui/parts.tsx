@@ -50,6 +50,7 @@ export function Button({
   onPress,
   kind = "line",
   icon,
+  leading,
   disabled,
   busy,
   style,
@@ -59,6 +60,7 @@ export function Button({
   onPress: () => void;
   kind?: ButtonKind;
   icon?: string;
+  leading?: ReactNode;
   disabled?: boolean;
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -92,7 +94,7 @@ export function Button({
         style,
       ]}
     >
-      {busy ? <ActivityIndicator size="small" color={ink} /> : icon ? <Icon name={icon} size={18} color={ink} /> : null}
+      {busy ? <ActivityIndicator size="small" color={ink} /> : leading ? leading : icon ? <Icon name={icon} size={18} color={ink} /> : null}
       <Text style={{ fontFamily: fonts.titles, fontSize: 15, fontWeight: "600", color: ink }}>{label}</Text>
     </Pressable>
   );

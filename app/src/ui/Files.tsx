@@ -6,6 +6,7 @@ import { S } from "../strings";
 import { color, font, radius, space, type } from "../tokens";
 import { Cross } from "./Icon";
 import { useStored } from "./Stored";
+import { useViewer } from "./Viewer";
 
 const TILE = 72;
 
@@ -16,17 +17,24 @@ function size(bytes: number): string {
 
 const isPicture = (f: Attached) => ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(f.media_type);
 
-function Photo({ f, wide }: { f: Attached; wide: boolean }) {
+function Photo({ f, wide, still }: { f: Attached; wide: boolean; still: boolean }) {
   const { source, onLoad } = useStored(f.id);
+  const show = useViewer();
   return (
-    <View style={{ width: wide ? 220 : 108, height: wide ? 165 : 108, borderRadius: radius.field, overflow: "hidden", backgroundColor: color.his }}>
+    <Pressable
+      onPress={() => source && show({ source, label: f.name })}
+      disabled={!source || still}
+      accessibilityRole={still ? undefined : "imagebutton"}
+      accessibilityLabel={f.name}
+      style={{ width: wide ? 220 : 108, height: wide ? 165 : 108, borderRadius: radius.field, overflow: "hidden", backgroundColor: color.his }}
+    >
       {source ? <Image source={source} style={{ width: "100%", height: "100%" }} resizeMode="cover" resizeMethod="resize" onLoad={onLoad} accessibilityLabel={f.name} /> : null}
-    </View>
+    </Pressable>
   );
 }
 
 /** The files that went with a line of his, in its bubble. */
-export function Sent({ files, ink }: { files: Attached[]; ink: string }) {
+export function Sent({ files, ink, still = false }: { files: Attached[]; ink: string; still?: boolean }) {
   const photos = files.filter(isPicture);
   const rest = files.filter((f) => !isPicture(f));
   return (
@@ -34,7 +42,7 @@ export function Sent({ files, ink }: { files: Attached[]; ink: string }) {
       {photos.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1), maxWidth: 220 }}>
           {photos.map((f) => (
-            <Photo key={f.id} f={f} wide={photos.length === 1} />
+            <Photo key={f.id} f={f} wide={photos.length === 1} still={still} />
           ))}
         </View>
       ) : null}
@@ -54,16 +62,18 @@ export function Sent({ files, ink }: { files: Attached[]; ink: string }) {
 export function Attaching({ t, onRemove, onAgain }: { t: Tile; onRemove: () => void; onAgain: () => void }) {
   const refused = t.state === "big" ? S.attach.tooBig : t.state === "empty" ? S.attach.empty : null;
   const wrong = t.state === "failed" || refused !== null;
+  const picture = !!t.uri && !refused;
+  const show = useViewer();
   return (
     <View style={{ paddingTop: space(1.5), paddingRight: space(1.5) }}>
       <Pressable
-        onPress={onAgain}
-        disabled={t.state !== "failed"}
-        accessibilityRole={t.state === "failed" ? "button" : undefined}
+        onPress={t.state === "failed" ? onAgain : () => t.uri && show({ source: { uri: t.uri }, label: t.name })}
+        disabled={t.state !== "failed" && !picture}
+        accessibilityRole={t.state === "failed" ? "button" : picture ? "imagebutton" : undefined}
         accessibilityLabel={t.state === "failed" ? `${t.name}. ${S.attach.again}` : t.name}
         style={{ height: TILE, width: t.uri && !refused ? TILE : 148, borderRadius: radius.field, overflow: "hidden", backgroundColor: color.his, borderWidth: wrong ? 2 : 0, borderColor: color.attention, justifyContent: "center" }}
       >
-        {t.uri && !refused ? (
+        {picture && t.uri ? (
           <Image source={{ uri: t.uri }} style={{ width: "100%", height: "100%", opacity: t.state === "ready" ? 1 : 0.45 }} resizeMode="cover" />
         ) : (
           <View style={{ paddingHorizontal: space(3), gap: space(0.5) }}>

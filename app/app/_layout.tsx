@@ -16,6 +16,7 @@ import { S } from "../src/strings";
 import { color, font, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
 import { useEngineLifecycle } from "../src/useEngine";
+import { ViewerHost } from "../src/ui/Viewer";
 import { useUpdateChecks } from "../src/useUpdate";
 import { where } from "../src/where";
 
@@ -90,7 +91,9 @@ export default function Root() {
       <KeyboardProvider>
         <SafeAreaProvider>
           <StatusBar style="light" />
-          <Shell />
+          <ViewerHost>
+            <Shell />
+          </ViewerHost>
         </SafeAreaProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>

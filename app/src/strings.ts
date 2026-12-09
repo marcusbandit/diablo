@@ -444,6 +444,8 @@ export const S = {
 
   menu: { open: "Open menu", close: "Close menu" },
 
+  picture: { close: "Close picture", untitled: "Open picture" },
+
   persona: {
     everyone: "Everyone",
     name: { diablo: "Diablo", milim: "Milim" } as Record<Persona, string>,
