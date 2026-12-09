@@ -842,11 +842,42 @@ def answer_or_background(work, tl, said):
     return None
 
 
-def offer(text, ask=True):
+def busy():
+    """Why a restart now would lose something of the loop's: an answer still on its way, speech
+    control or dictation going on. "" when there is none; the panel adds the state and the setup."""
+    if PENDING.size():
+        return "an answer on its way"
+    if STICKY.get("loop"):
+        return "speech control"
+    if STICKY.get("dictation"):
+        return "dictation"
+    return ""
+
+
+INTERVIEW = {"until": 0.0}
+INTERVIEW_S = 10 * 60
+
+
+def interviewing():
+    """Whether a question another agent asked through the hub (hub/interview.py) waits on his answer,
+    so "next", "skip", "later" or "stop" go to the hub as answers, never to Jev as desktop commands
+    and never as a dismissal. INTERVIEW_S matches the hub's interview.answer_s."""
+    return time.monotonic() < INTERVIEW["until"]
+
+
+def interview_from(found):
+    """Opens or closes the interview window from a hub reply."""
+    if not isinstance(found, dict):
+        return
+    open_ = found.get("backend") == "interview" and bool(found.get("say"))
+    INTERVIEW["until"] = time.monotonic() + INTERVIEW_S if open_ else 0.0
+
+
+def offer(text, ask=True, interview=False):
     """A line the hub says on its own (hub/proactive.py, hub/mailnews.py): queued like a finished answer,
     so the main loop says it at once and, when ask, the question window opens after it. (ok, why): only
     while he is not talking to Diablo, nothing waits to be said and the ears listen for the name."""
-    text = " ".join(str(text or "").split())[:300]
+    text = " ".join(str(text or "").split())[:800]
     if not text:
         return False, "nothing to say"
     if not listening():
@@ -855,6 +886,8 @@ def offer(text, ask=True):
         return False, f"busy ({_last_state or 'starting'})"
     if ask:
         asking(text)
+    if interview:
+        INTERVIEW["until"] = time.monotonic() + INTERVIEW_S
     tl = timeline.Timeline("offer")
     if not ask:
         # A line he only tells (quiet tell, /say with ask off) never opens the window.
@@ -980,7 +1013,7 @@ def early_read(cfg, words, desktop, loop=False):
     """Jev on the words so far, for record()'s early end. None on any failure. desktop may be a
     callable, so a mode word never pays for reading the windows."""
     local = early_local(words, loop)
-    if local is not None:
+    if local is not None or interviewing():
         return local
     if callable(desktop):
         desktop = desktop()
@@ -1419,6 +1452,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         tl.note(outcome="hub unreachable")
         return "I can't reach my hub right now."
     tl.mark("hub_back")
+    interview_from(found)
     tl.note(hub=found.get("timing"), backend=found.get("backend"))
     if found.get("reply"):
         tl.note(written=str(found["reply"])[:4000])
@@ -1884,14 +1918,15 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             chime.play("never")
         return False
     log.info("heard: %s", text)
-    if not window and not in_loop and "fired" in tl.points and misfired(text):
+    answering = interviewing()
+    if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.
         log.info("misfire, he says: %s", text)
         tl.note(outcome="misfire")
         chime.play("never")
         set_state("asleep")
         return False
-    if dismissed(text):
+    if not answering and dismissed(text):
         sent = dismiss(cfg, speaker, tl)
         return STOP if in_loop else sent
     toured = tour_line(mic, speaker, cfg, detector, tap, tl, text)
@@ -2416,7 +2451,7 @@ def run():
         dictation = DictationWatch(cfg)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
-                                         on_wait=SETUP_ASKED.set, on_offer=offer)
+                                         on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy)
         try:
             ears_api.serve(controller)
         except OSError as error:
@@ -2720,8 +2755,39 @@ The setup and the meter live in the desktop app: Settings, then Voice.
   diablo-ears tour        play the "show me what you can do" tour once, here
   diablo-ears recordings  the last turns' recordings and what was heard (a number shows more)
   diablo-ears recheck     run a recording (an id, or the last) through gvoice again
+  diablo-ears restart     restart the service into new code, once nobody is talking to him
+                          (--now skips the wait: only by hand, for a service that is stuck)
   diablo-ears run         the service itself (diablo-ears.service runs this)
 """
+
+RESTART_QUIET_S = 5.0
+
+
+def restart_cli(now=False):
+    """Restarts diablo-ears only once they have been idle RESTART_QUIET_S in a row: not woken,
+    listening, thinking or speaking, no answer on its way, no setup running. The quiet stretch
+    makes a wake just after the check rare. Every restart of the ears goes through here, never
+    a bare systemctl restart, which cut Marcus off mid call. now skips the wait, for a person
+    at the desk with a wedged service; agents never pass it."""
+    import subprocess
+
+    unit = "diablo-ears.service"
+
+    def read():
+        if subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode != 0:
+            return None
+        try:
+            live = _api("/v1/ears/live")
+            return live if "busy" in live else _api("/v1/ears")
+        except ValueError as error:
+            raise OSError(f"the control panel answered something else: {error}") from error
+
+    if not now:
+        ears_api.wait_idle(read, RESTART_QUIET_S, say=lambda line: print(line, flush=True))
+    done = subprocess.run(["systemctl", "--user", "restart", unit])
+    if done.returncode == 0:
+        print("ears restarted")
+    return done.returncode
 
 
 def recheck_cli(clip):
@@ -2866,6 +2932,8 @@ def main(argv=None):
         return train_cli(fresh="--fresh" in argv, retrain=command == "retrain", word=word)
     if command == "status":
         return status()
+    if command == "restart":
+        return restart_cli(now="--now" in argv)
     if command == "share":
         try:
             names = wake.share(load_config())

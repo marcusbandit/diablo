@@ -8,6 +8,12 @@ session hands over no `WAYLAND_DISPLAY` or `HYPRLAND_INSTANCE_SIGNATURE`, the ea
 of each in `XDG_RUNTIME_DIR` as they start (`window.fill_session`). `deploy/ears-install.sh` moves
 an older install, which hung off `default.target`, over to the session.
 
+Restart them into new code with `diablo-ears restart`, which `deploy/ears-install.sh` runs too,
+never with a bare `systemctl --user restart`. It reads `busy` from `GET /v1/ears/live` and waits
+until that has been empty for 5 s: the state is asleep, untrained or off, no answer is on its way,
+speech control and dictation are off, no setup or learning runs and no recording plays back. A
+bare restart once landed a second after he said the name and cut him off mid call.
+
 ## Two names
 
 "Milim" wakes the ears as well as "Diablo". Each name has its own model, trained the same way from

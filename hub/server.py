@@ -10,12 +10,13 @@ from typing import Optional, Union
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
+from . import context as history_context
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -707,6 +708,9 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             db.delete_message(earlier["id"])
     conv = sections.conv_for(section["id"])
     if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
+        interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
+        if interviewed is not None:
+            return interviewed
         offered = await proactive_turn(text, body, source)
         if offered is not None:
             return offered
@@ -729,9 +733,13 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             except questions.Problem:
                 answering = None
     if question is not None:
+        persona = personas.of_message(question)
+    else:
+        persona = questions.answer_persona(answering, text, body.persona)
+    if question is not None:
         user_id = question["id"]
     else:
-        meta_in = {"section": section["id"], "client_id": body.client_id}
+        meta_in = {"section": section["id"], "client_id": body.client_id, "persona": persona}
         if answering is not None:
             meta_in["answers"] = answering["id"]
         if edited is not None:
@@ -752,9 +760,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         notes = list(notes or []) + [edit_note(edited["text"])]
     if again is not None:
         notes = list(notes or []) + [again_note(again["text"])]
-    persona = personas.spoke(personas.route(text, body.persona))
-    if persona != personas.DIABLO:
-        notes = [personas.note(persona)] + list(notes or [])
+    persona = personas.spoke(persona)
     seen, images = client_context(body)
     if seen:
         notes = list(notes or []) + seen
@@ -775,7 +781,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
     try:
-        turn = await brains.ask(conv, said, origin=origin, notes=notes,
+        turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"on_say": early} if early else {}),
@@ -848,6 +854,113 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     if answering is not None:
         out["answered"] = answering["id"]
     return out
+
+
+async def interview_turn(text, body, source, section, found=None):
+    """His answer to a question another agent asked through Diablo (hub/interview.py): kept with no
+    brain turn, and the reply says the next question. None when no interview waits on him."""
+    if found is None:
+        found = await asyncio.to_thread(interview.answer, text)
+    if found is None:
+        return None
+    item = found["interview"]
+    user_id = db.add_message(source, "user", text, {"section": section["id"], "client_id": body.client_id,
+                                                     "kind": interview.KIND, "interview": item["id"]})
+    shown = "\n\n".join(part for part in (found["reply"], found["say"]) if part)
+    reply_id = db.add_message(source, "assistant", shown or "Noted.", {
+        "section": section["id"], "client_id": body.client_id, "backend": interview.KIND, "kind": interview.KIND,
+        "interview": item["id"]})
+    publish({"kind": "turn", "section": section["id"], "source": source, "state": "done", "id": reply_id})
+    out = {"reply": found["reply"], "backend": interview.KIND, "id": reply_id, "section": section["id"],
+           "user_id": user_id, "objects": [], "threads": [], "persona": personas.DIABLO, "interview": item["id"]}
+    if found["say"]:
+        out["say"] = found["say"]
+    if found["done"]:
+        task = asyncio.create_task(interview.finish(item["id"]))
+        _scheduled.add(task)
+        task.add_done_callback(_scheduled.discard)
+    return out
+
+
+class InterviewSave(BaseModel):
+    path: str
+    heading: str = ""
+
+
+class InterviewNotify(BaseModel):
+    thread_id: str
+    environment: str
+
+
+class InterviewIn(BaseModel):
+    questions: list[str]
+    title: str = ""
+    context: str = ""
+    client_id: str = ""
+    save: Optional[InterviewSave] = None
+    notify: Optional[InterviewNotify] = None
+    model_config = {"populate_by_name": True}
+    sender: str = Field(default="", alias="from")
+
+
+class InterviewAnswerIn(BaseModel):
+    text: str = ""
+    skip: bool = False
+    source: str = "fleet"
+    client_id: Optional[str] = None
+
+
+@app.post("/v1/interviews")
+def interview_create(body: InterviewIn, _: dict = Depends(require_token)):
+    """Questions another agent wants Marcus to answer aloud; Diablo asks them at his desk."""
+    data = body.model_dump(by_alias=True, exclude_none=True)
+    try:
+        item = interview.create(data)
+    except interview.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    return interview.public(item)
+
+
+@app.get("/v1/interviews")
+def interview_list(_: dict = Depends(require_token)):
+    return {"interviews": interview.listed()}
+
+
+@app.get("/v1/interviews/{interview_id}")
+def interview_get(interview_id: str, _: dict = Depends(require_token)):
+    found = interview.get(interview_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such interview")
+    return found
+
+
+@app.post("/v1/interviews/{interview_id}/answer")
+async def interview_answer(interview_id: str, body: InterviewAnswerIn, _: dict = Depends(require_token)):
+    """An answer to the current question typed in an app instead of said aloud."""
+    if not body.skip and not body.text.strip():
+        raise HTTPException(status_code=400, detail="empty text")
+    if body.client_id is not None:
+        _, answered = db.by_client_id(body.client_id, sections.MAIN_ID)
+        if answered is not None and (answered["meta"] or {}).get("interview") == interview_id:
+            return {"reply": answered["text"], "backend": interview.KIND, "id": answered["id"],
+                    "section": sections.MAIN_ID, "objects": [], "threads": [], "interview": interview_id}
+    try:
+        found = await asyncio.to_thread(interview.answer_by_id, interview_id, body.text.strip(), body.skip)
+    except interview.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    section = sections.live(sections.MAIN_ID)
+    chat = ChatIn(text=body.text.strip() or "skip", source=body.source, client_id=body.client_id)
+    return await interview_turn(chat.text, chat, body.source, section, found=found)
+
+
+@app.post("/v1/interviews/{interview_id}/cancel")
+async def interview_cancel(interview_id: str, _: dict = Depends(require_token)):
+    try:
+        item = await asyncio.to_thread(interview.cancel, interview_id)
+    except interview.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    await interview.finish(item["id"])
+    return interview.get(item["id"])
 
 
 async def proactive_turn(text, body, source):
@@ -1102,7 +1215,7 @@ def thread_refs(ids):
 
 def message_out(m):
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "meta": m["meta"], "source": m["source"],
-            "threads": list((m["meta"] or {}).get("threads") or [])}
+            "threads": list((m["meta"] or {}).get("threads") or []), "persona": personas.of_message(m)}
 
 
 @app.get("/v1/sections")
@@ -1185,24 +1298,28 @@ HISTORY_PAGE = 60
 def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
-            "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or ""}
+            "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
+            "persona": personas.of(meta.get("persona"))}
 
 
 @app.get("/v1/history")
 def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str = "", channel: str = "",
-            _: None = Depends(require_token)):
+            persona: str = "", _: None = Depends(require_token)):
     """Everything he said on every channel and every reply, one page at a time, oldest first
     within the page. `before` is the oldest id already shown, `more` says older ones remain.
-    `after` is the newest id shown: only newer lines come back, and no channel counts."""
+    `after` is the newest id shown: only newer lines come back, and no channel counts. `persona`
+    keeps one persona's turns; every line says whose it is."""
     limit = max(1, min(limit, 200))
     sources = tuple(dict.fromkeys(x.strip() for x in channel.split(",") if x.strip()))[:12]
     hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
-    rows = db.history(max(0, before), limit + 1, q.split()[:12], sources, after=max(0, after), hidden_sections=hidden)
+    rows = db.history(max(0, before), limit + 1, q.split()[:12], sources, after=max(0, after), hidden_sections=hidden,
+                      persona=personas.valid(persona))
     more = len(rows) > limit
     rows = rows[1:] if more and after > 0 else rows[:limit]
     body = {"messages": [history_out(m) for m in reversed(rows)], "more": more, "now": time.time()}
     if after <= 0:
         body["channels"] = db.history_channels(hidden)
+        body["personas"] = db.history_personas(hidden)
     return body
 
 
@@ -2295,9 +2412,27 @@ async def on_shutdown():
     await brains.close_all()
 
 
+def split_personas():
+    """Once, when the hub first runs with a brain per persona: the lines he said to Milim before
+    she had her own history are stamped hers, from the reply that answered them, and the shared
+    session is let go (brains.split_brains). It only adds a persona to meta; nothing is removed."""
+    if app_settings.get(history_context.STAMPED_KEY):
+        return
+    try:
+        rows = db.messages_between(0, 2 ** 62)
+        stamped = db.stamp_personas(history_context.persona_stamps(rows))
+        logger.info("a brain per persona: %d earlier lines to Milim moved to her history", stamped)
+        app_settings.set_setting(history_context.STAMPED_KEY, str(int(time.time())))
+        brains.split_brains()
+    except Exception:
+        logger.exception("could not split the history between Diablo and Milim")
+
+
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
+    if not standby.is_standby():
+        await asyncio.to_thread(split_personas)
     await asyncio.to_thread(brains.ensure_skills)
     events.bind(asyncio.get_running_loop())
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
@@ -2330,6 +2465,7 @@ async def on_startup():
     asyncio.create_task(t3threads.run())
     asyncio.create_task(sweep_questions())
     asyncio.create_task(proactive.run())
+    asyncio.create_task(interview.run())
     if os.environ.get("DIABLO_MAIL", "1") != "0":
         from . import mailbox, mailnews
 

@@ -60,6 +60,7 @@ My source is the GitHub repo `marcusbandit/diablo`, checked out on banditbox at
      changes hub/requirements.txt cannot ship itself on the Pi (no pip there); tell Marcus the
      packages need installing in ~/diablo-hub/venv first.
    - the orb and cards: `presence/` reloads itself when a QML file changes; restart `diablo-presence` for the rest.
+   - the ears on the desktop box: `diablo-ears restart` there, never a bare systemctl restart; it waits until nobody is talking to me.
    - phone app: the scripts in `phone/scripts`.
 5. Check `/v1/health` on each hub's tailnet address after a ship (`curl -s http://<host>.<tailnet>.ts.net:8755/v1/health`)
    and tell Marcus the result.

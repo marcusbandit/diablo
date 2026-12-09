@@ -1,3 +1,4 @@
+import type { Persona } from "./persona";
 import type { State } from "./tokens";
 
 /**
@@ -305,6 +306,12 @@ export const S = {
   },
 
   menu: { open: "Open menu", close: "Close menu" },
+
+  persona: {
+    everyone: "Everyone",
+    name: { diablo: "Diablo", milim: "Milim" } as Record<Persona, string>,
+    filter: "Show the conversation with",
+  },
 
   chat: {
     greeting: "How may I help, sir?",

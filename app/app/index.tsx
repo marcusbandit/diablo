@@ -12,6 +12,7 @@ import { MAIN } from "../src/engine/engine";
 import { useSplit } from "../src/layout";
 import { liveLine } from "../src/live";
 import { mood } from "../src/mood";
+import { useChosenPersona } from "../src/persona";
 import { BarButton, Face, WorkLine } from "../src/MoodBlock";
 import { assistIntro, healthIntro, welcome } from "../src/platform";
 import { S } from "../src/strings";
@@ -41,6 +42,7 @@ function Top({ onMenu }: { onMenu: () => void }) {
   const reduce = useReducedMotion();
   const s = useEngine((x) => x);
   const asks = useAsks();
+  const who = useChosenPersona();
   const typed = useDraft(MAIN).text;
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
@@ -60,7 +62,7 @@ function Top({ onMenu }: { onMenu: () => void }) {
           {asks.length ? <View pointerEvents="none" style={{ position: "absolute", right: 3, top: 7, width: 9, height: 9, borderRadius: 4.5, backgroundColor: color.attention, borderWidth: 1.5, borderColor: color.bg }} /> : null}
         </View>
         <View style={{ flex: 1, minWidth: 0, paddingHorizontal: space(2) }}>
-          <Text style={{ color: color.text, fontFamily: font.display, ...type.title, fontSize: 18, lineHeight: 22 }}>Diablo</Text>
+          <Text style={{ color: color.text, fontFamily: font.display, ...type.title, fontSize: 18, lineHeight: 22 }}>{S.persona.name[who ?? "diablo"]}</Text>
           {line ? (
             <Text numberOfLines={1} style={{ color: s.link === "online" ? color.dim : color.attention, fontFamily: font.body, ...type.small }}>
               {line}

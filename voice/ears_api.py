@@ -1,7 +1,8 @@
 """The ears' control panel on 127.0.0.1:8758, for the Voice page of the desktop app.
 
     GET  /v1/ears                    everything the page draws, polled about 3 times a second
-    GET  /v1/ears/live               only the meters and the state, polled about 30 times a second
+    GET  /v1/ears/live               only the meters and the state, polled about 30 times a second;
+                                     "busy" says why a restart now would cut him off, "" when idle
     POST /v1/ears/train              {"fresh", "retrain", "word"} starts a setup session for a name,
                                      "diablo" (the default) or "milim"; pressed while he is in a
                                      turn, it starts as soon as the turn is over
@@ -15,6 +16,7 @@
                                      conversation (voice/duck.py)
     POST /v1/ears/say                {"text", "ask"} an offer the hub makes on its own, said once he is quiet,
                                      with the question window after it unless ask is false (a new mail);
+                                     interview true keeps Jev's desktop commands out of his answers
                                      409 with why when he is busy
 
 POSTs need the header X-Diablo-Ears: 1. A web page cannot send a custom header to another
@@ -62,6 +64,7 @@ def keep_clip(audio, at=None):
     return clip
 # From the moment the wake word fires to the end of his reply, the mic belongs to the turn.
 BUSY = ("waking", "listening", "thinking", "speaking")
+QUIET = ("asleep", "untrained", "off")
 WAITING_LINE = "One moment while I finish speaking."
 
 
@@ -129,8 +132,9 @@ class Controller:
     """Glue between the HTTP handlers and the service loop."""
 
     def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None,
-                 on_offer=None):
+                 on_offer=None, busy=None):
         self.live = live
+        self.loop_busy = busy or (lambda: "")
         self.start_session = start_session
         self.listening = listening
         self.set_listening = set_listening
@@ -147,10 +151,24 @@ class Controller:
         self.player = None
         self.playing_until = 0.0
 
+    def busy(self):
+        """Why restarting the ears now would cut Marcus off or lose something, or "" when idle."""
+        state = self.live.snapshot()["state"]
+        if state not in QUIET:
+            return state
+        if self.session is not None and self.session.active:
+            return "learning" if not self.session.holds_mic else "training"
+        if self.waiting is not None:
+            return "a setup waiting to start"
+        if self.playing():
+            return "playing a recording"
+        return self.loop_busy()
+
     def levels(self):
         """The cheap part, for the meters: no files read."""
         live = self.live.snapshot()
         return {
+            "busy": self.busy(),
             "state": live["state"],
             "holding": live["holding"],
             "mic": self.mic_level(),
@@ -171,6 +189,7 @@ class Controller:
         diablo = words["diablo"]
         info = diablo["model"]
         return {
+            "busy": self.busy(),
             "state": live["state"],
             "holding": live["holding"],
             "listening": self.listening(),
@@ -313,7 +332,8 @@ class Controller:
             setup = self.waiting is not None or (self.session is not None and self.session.active)
         if setup:
             return 409, {"ok": False, "why": "a voice setup is running"}
-        ok, why = self.on_offer(text) if body.get("ask") is not False else self.on_offer(text, ask=False)
+        extra = {"interview": True} if body.get("interview") else {}
+        ok, why = self.on_offer(text, **extra) if body.get("ask") is not False else self.on_offer(text, ask=False, **extra)
         return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
 
     def playing(self):
@@ -504,3 +524,48 @@ def serve(controller, port=PORT, host="127.0.0.1"):
     threading.Thread(target=server.serve_forever, name="ears-api", daemon=True).start()
     log.info("control panel on http://%s:%d/v1/ears", host, port)
     return server
+
+
+def busy_of(panel):
+    """Why the ears are busy from what the panel answered. An older service has no "busy" field:
+    then any state but a quiet one is busy, and so is a setup still running (GET /v1/ears)."""
+    if "busy" in panel:
+        return str(panel["busy"] or "")
+    state = str(panel.get("state") or "")
+    if state not in QUIET:
+        return state or "unknown"
+    return "a setup" if (panel.get("session") or {}).get("active") else ""
+
+
+def wait_idle(read, quiet_s, say=print, clock=None, sleep=None, every_s=0.5, unreachable_s=60.0):
+    """Returns once the ears have been idle quiet_s in a row, so a restart cuts nobody off.
+
+    read returns the panel's answer, or None when the service is not running at all (nothing to
+    cut off, so it returns at once). It raises OSError while the service runs but its panel does
+    not answer; that counts as busy for unreachable_s and then as idle, so a broken panel cannot
+    hold a restart forever. There is no cap past that: a long call must never be cut short. say
+    gets one line when it starts waiting and on each new reason."""
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
+    quiet_from, lost_from, last = None, None, ""
+    while True:
+        now = clock()
+        try:
+            panel = read()
+            lost_from = None
+            if panel is None:
+                return
+            why = busy_of(panel)
+        except OSError as error:
+            lost_from = lost_from if lost_from is not None else now
+            why = "" if now - lost_from >= unreachable_s else f"the control panel does not answer ({error})"
+        if why:
+            quiet_from = None
+            if why != last:
+                say(f"waiting, the ears are busy: {why}")
+            last = why
+        else:
+            last = ""
+            quiet_from = quiet_from if quiet_from is not None else now
+            if now - quiet_from >= quiet_s:
+                return
+        sleep(every_s)

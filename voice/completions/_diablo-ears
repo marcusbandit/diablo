@@ -14,12 +14,15 @@ _diablo-ears() {
     'tour:play the show me what you can do tour once'
     'recordings:the last turns recordings and what was heard'
     'recheck:run a recording through gvoice again'
+    'restart:restart the service into new code once nobody is talking to him'
     'run:the service itself'
   )
   if (( CURRENT == 2 )); then
     _describe -t commands 'diablo-ears command' commands
   elif [[ $words[2] == train ]]; then
     _arguments '--fresh[drop the saved recordings of the name first]' '--word[which name to teach]:name:(diablo milim)'
+  elif [[ $words[2] == restart ]]; then
+    _arguments '--now[skip the wait for idle ears, only for a stuck service]'
   elif [[ $words[2] == retrain ]]; then
     _arguments '--word[which name to learn again]:name:(diablo milim)'
   elif [[ $words[2] == recheck ]]; then

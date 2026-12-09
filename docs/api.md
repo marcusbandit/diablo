@@ -85,15 +85,18 @@ the moment the request arrived.
 
 ## Two personas
 
-One butler session speaks with two names and two voices (hub/personas.py). Diablo takes code, T3,
+Two names, two voices and two brains (hub/personas.py). Diablo takes code, T3,
 the fleet and serious work; Milim takes reminders, meals, the lights, small talk and errands at
 home. Who answers a turn: the `persona` the client sends on `POST /v1/chat` (the ears send the
 wake word they heard, "diablo" or "milim"), else a name that opens the words ("Milim, ...", with
 Whisper's Melim, Mellim, Milym), else the kind of request, else whoever answered in the last three
-minutes, else Diablo. Her turns carry `[speaking as Milim]` (his carry nothing new) and the
-charter's Milim section says how she speaks. The reply (`persona` on the chat answer and in the
-assistant message's `meta.persona`, on Telegram too) names who spoke, so an app can show the right
-name. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
+minutes, else Diablo. Each has a claude session of her own with her own charter, her own rolling
+history and summary, and her own facts beside the shared ones (AGENTS.md, Two brains). The line he
+said carries the persona in `meta.persona` as soon as it is stored, and so does the reply (`persona`
+on the chat answer too, on Telegram as well), so an app can show the right name; a message without
+one is Diablo's. Section messages (`GET /v1/sections/<id>/messages`) and History lines carry a
+top-level `persona` worked out that way. A fact from `GET /v1/memory` carries `persona`: null for
+the shared layer, or the persona whose own fact it is. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
 the desk's ears, `POST /v1/speech`, Telegram voice notes and `send_voice`. Two voices need
 Cartesia: with `tts_provider` openai both speak with the same voice.
 
@@ -138,9 +141,10 @@ mark each message with its threads, filter to one thread and correct the filing.
 - `GET /v1/search?q=<words>&limit=200&thread=<id>`: main conversation messages that hold every
   word of `q`, in any case, newest first, as `{"messages": [...], "now"}` with `threads` on each.
   `thread` keeps one thread's. Clients rank and mark the hits themselves.
-- `GET /v1/history?before=<id>&after=<id>&limit=60&q=<words>&channel=<sources>`: everything on every channel,
+- `GET /v1/history?before=<id>&after=<id>&limit=60&q=<words>&channel=<sources>&persona=<name>`: everything on every channel,
   every section, Marcus's lines and every reply, for History in the central card. One page oldest
-  first, as `{"messages", "more", "channels", "now"}`; pass the first message's id as `before` for
+  first, as `{"messages", "more", "channels", "personas", "now"}`; `persona` (`diablo` or `milim`)
+  keeps one persona's turns, every message says whose it is in `persona`, and `personas` counts each; pass the first message's id as `before` for
   the page above it. Each message has `id`, `ts`, `role`, `text`, `channel` (its source: `voice`,
   `telegram`, `desktop`, `phone`, `fleet`, `api`...), `spoken` (said aloud: the voice loop or a
   Telegram voice note) and `section`. `q` keeps lines holding every word in any case, `channel` a
@@ -326,6 +330,44 @@ revoked}`, where `label` is the line to show for it, `since` the day it was made
 `{"rule"}`; the next approval it covered asks him again. Revoked rules stay in the table, so
 the record of what each one approved survives. The events stream sends `{"kind": "approval_rules"}`
 after a revoke.
+
+## Interviews: questions other agents ask him aloud
+
+`POST /v1/chat` answers the caller and nobody else: a turn another agent sends there is stored in
+the chat and its reply goes back to that agent, but nothing says it aloud or pushes it. An agent
+that needs Marcus to answer something in his own words posts an interview instead, and Diablo asks
+it at his desk (hub/interview.py, the `ask-marcus` skill wraps it).
+
+    POST /v1/interviews {"from": "the Vi ses thread", "title": "Vi ses", "context": "...",
+                         "questions": ["...", "..."], "client_id": "...",
+                         "save": {"path": "~/Obsidian/Agent/Projects/x.md", "heading": "## diablo interview"},
+                         "notify": {"environment": "<t3 environment id>", "thread_id": "<thread id>"}}
+
+Any token works. Up to 20 questions of up to 400 characters. `save` is a Markdown file on the
+desktop box under the home folder; the answers go under `heading` when the file has it, at the end
+with the heading otherwise. `notify` names a T3 thread that gets the answers as a message through
+`t3_thread_send` when the interview ends. The same `client_id` gives back the interview already made.
+It answers the interview: `{id, from, title, questions: [{text, state, answer, at}], state, index,
+save, notify, saved, told}`. `state` is `queued`, `asking`, `done`, `cancelled` or `expired`;
+a question is `open`, `answered` or `skipped`.
+
+The hub waits until he is free at his desk (the same check as new mail: screen unlocked, ears asleep
+and reporting, no turn, no question waiting, no call, dictation, fullscreen window or guests), then
+the ears say who asks, how many questions and the first one, with the question window open after
+it. His next line in the main conversation, spoken or typed, is the answer: it is kept as he said
+it, no brain runs, and the reply carries the next question in `say` (`backend` `interview`). A few
+words steer it: skip or next, repeat or say that again, later or not now (asked again after
+`interview.later_s`, 30 minutes), cancel the interview, and a line that starts with "also" adds to the
+last answer. A question unanswered for `interview.answer_s` (10 minutes) pauses it until
+`interview.retry_s` later. An interview not finished in `interview.expires_s` (two days) expires.
+One interview asks at a time, oldest first. While one waits on his answer, proactive offers and
+new mail stay quiet.
+
+When it ends, any way, the answers are saved, the app gets a message (`meta.kind` `interview`), and
+the thread named in `notify` gets them. `GET /v1/interviews` lists them, newest first,
+`GET /v1/interviews/{id}` reads one, `POST /v1/interviews/{id}/answer {"text"}` or `{"skip": true}`
+answers the current question from an app, and `POST /v1/interviews/{id}/cancel` ends it. The state
+lives in ~/.local/state/diablo/interviews.json on the hub, so a restart keeps it.
 
 ## Files
 
