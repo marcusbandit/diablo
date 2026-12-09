@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -146,7 +147,7 @@ object Talk {
     context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
   /**
-   * Listens for one line: the phone records until he has been quiet for QUIET_MS and the hub
+   * Listens for one line: the phone records until he has been quiet for Endpoint.QUIET_MS and the hub
    * transcribes the clip. Meanwhile the phone's own recognizer hears the same audio, so his words
    * show while he speaks.
    */
@@ -359,10 +360,7 @@ object Talk {
   }
 
   private const val RATE = 16000
-  private const val QUIET_MS = 2000
-  private const val WAIT_MS = 8000
-  private const val SPEECH_MIN = 160.0
-  private const val SPEECH_OVER_FLOOR = 3.0
+  private const val TAG = "DiabloTalk"
   private const val WORDS_MS = 10 * 60_000L
 
   private fun words(context: Context) = HubLink.words(context)
@@ -377,10 +375,9 @@ object Talk {
   }
 
   /**
-   * Records 16 kHz mono PCM until he has been quiet for QUIET_MS after speaking. Speech is a
-   * frame well above the room's own level, which is learned as it goes, so a quiet voice or a
-   * phone held at arm's length still counts; words from the live recognizer count too. The
-   * listening chime is still sounding for the first LISTEN_MS, so it never counts as speech.
+   * Records 16 kHz mono PCM until Endpoint says the line is over: a long real quiet after he
+   * spoke, a tap, or minutes on end. The listening chime is still sounding for the first
+   * LISTEN_MS, so it never counts as speech.
    */
   @Suppress("MissingPermission")
   private fun record(me: Thread): Heard {
@@ -393,10 +390,8 @@ object Talk {
     val pcm = ByteArrayOutputStream()
     val frame = ShortArray(RATE / 50) // 20 ms
     val bytes = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-    var spoke = false
-    var quietMs = 0
-    var totalMs = 0
-    var floor = -1.0
+    val end = Endpoint(chimeMs = Chime.LISTEN_MS.toInt())
+    var wordsBefore = 0
     var peak = 0
     rec.startRecording()
     try {
@@ -415,19 +410,12 @@ object Talk {
         feed?.offer(bytes.array().copyOf(n * 2))
         val rms = sqrt(sum / n)
         micLevel = (rms / 3000.0).toFloat().coerceIn(0f, 1f)
-        totalMs += 20
-        val chiming = totalMs <= Chime.LISTEN_MS
-        if (!chiming) floor = if (floor < 0) rms else if (rms < floor) floor * 0.8 + rms * 0.2 else floor + (rms - floor) * 0.005
-        val loud = !chiming && rms > maxOf(SPEECH_MIN, floor * SPEECH_OVER_FLOOR)
-        val words = heardLive().isNotEmpty()
-        if (loud || words) {
-          spoke = true
-          if (loud) quietMs = 0
-        }
-        if (!loud && !chiming) quietMs += 20
-        if (!spoke && totalMs > WAIT_MS) return if (peak == 0) Heard.Silenced else Heard.Unheard
-        if (spoke && quietMs > QUIET_MS) break
-        if (totalMs > 20000 || finishRecording) break
+        val heard = heardLive()
+        val count = if (heard.isEmpty()) 0 else heard.split(Regex("\\s+")).size
+        val step = end.frame(rms, n * 1000 / RATE, newWords = count > wordsBefore, anyWords = count > 0)
+        wordsBefore = maxOf(wordsBefore, count)
+        if (step == Endpoint.Step.UNHEARD) return if (peak == 0) Heard.Silenced else Heard.Unheard
+        if (step == Endpoint.Step.DONE || finishRecording) break
       }
     } finally {
       try {
@@ -438,7 +426,8 @@ object Talk {
       rec.release()
     }
     if (stopRecording || recording !== me) return Heard.Stopped
-    if (!spoke) return if (peak == 0) Heard.Silenced else Heard.Unheard
+    Log.i(TAG, "heard ${end.totalMs} ms, ${pcm.size()} bytes")
+    if (!end.spoke) return if (peak == 0) Heard.Silenced else Heard.Unheard
     return Heard.Clip(wav(pcm.toByteArray()))
   }
 

@@ -12,7 +12,7 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on banditbox, or Groq when it is not up |
 | Wake word (voice/wake.py) | in process on banditbox | openWakeWord features and diablo.onnx, no transcript |
 | Telegram voice notes (hub/bot.py, hub/stt.py) | diablo-stt on banditbox, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
-| Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 2 s of quiet, then the hub, `POST /v1/stt` with `X-Stt-For: phone`; Android's on-device recognizer hears the same audio only to show the words live | ElevenLabs Scribe v3 (`transcription.phone.backends`), then the desk's order |
+| Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 4.5 s of real quiet, a tap, or 8 minutes (app/modules/diablo-assist Endpoint.kt), then the hub, `POST /v1/stt` with `X-Stt-For: phone`; Android's on-device recognizer hears the same audio only to show the words live | ElevenLabs Scribe v3 (`transcription.phone.backends`), then the desk's order |
 | Phone and desktop app screens | they send text | none |
 
 ## The desk's fallback (voice/stt.py)
