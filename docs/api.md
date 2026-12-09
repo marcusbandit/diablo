@@ -254,6 +254,51 @@ A reply points at one earlier line, the way a chat app quotes one (hub/replies.p
 Sending both is a 400. Clients decide how to show superseded messages; the desktop app folds old
 replies into the new one as versions and greys out a withdrawn branch.
 
+### Where a line came from
+
+Every line he sends through `POST /v1/chat` (and every Telegram line) is stored with
+`meta.origin`, built by hub/origin.py when the hub takes it. A client may add four optional fields to
+the chat body; each is a short word, and anything else is cleaned or dropped:
+
+- `"client"`: which program sent it, when `source` alone does not say. The banditshell launcher
+  sends `"source": "desktop", "client": "launcher"`; the phone assistant sends `"source": "phone",
+  "client": "assist"`. Left out, the client is the source (`voice` is the ears). A client named on
+  top of a source only changes the bracket where it matches it, so the lock guard still covers the
+  launcher as a door on the locked box.
+- `"input"`: `typed`, `voice` or `voice note`. Left out, the ears, the phone assistant and a phone
+  line that names a persona count as `voice`, the rest as `typed`.
+- `"device_kind"`: `phone`, `desktop`, `laptop`, `tablet` or `server`. Left out, the hub reads it
+  off the client and the paired device's name; boxes listed in the `origin.laptops` setting (comma
+  separated, from `DIABLO_LAPTOPS` in local.env) count as laptops.
+- `"transcript"`: what turned speech into the words: `hub` (the hub's speech to text), `whisper`,
+  `device` (the phone's own recognizer, when the hub could not hear the clip), or a short name of its
+  own. The phone assistant sends `input: typed` and no transcript for a line typed in its bar.
+
+The record, as stored and as `GET /v1/history` returns it under `origin` on his lines (`GET
+/v1/sections/{id}/messages` returns it inside `meta`):
+
+```json
+{"client": "launcher", "device": "lapbox shell", "kind": "laptop", "input": "typed",
+ "title": "Launcher on lapbox shell",
+ "rows": [{"label": "Device", "value": "lapbox shell"}, {"label": "Client", "value": "Launcher"},
+          {"label": "Input", "value": "Typed"}],
+ "attached": [{"kind": "lock", "label": "Screen lock", "value": "Unlocked"}]}
+```
+
+`attached` holds what came with the line, each kind at most once: `lock` (the screen lock read for
+lines from the locked box before the line is stored; a spoken line takes it only from a reading
+under three seconds old, so the ears never wait on it), `screen_text` (the `context` lines), `screenshot` (that
+one was sent; the picture itself is not kept), `place` (`where`), `files`, `desktop` (how many
+windows and players, never their titles), `transcript`, and `location` (the place the phone last
+reported and how old it was, only on lines from the device that posts the phone report; never
+coordinates). The words in `title`,
+`rows` and `attached` are final, so a client only draws them. A line from before origins has no
+`origin`; clients show no badge for it.
+
+The brain reads one line of it at the top of the turn's notes, such as "(Came in typed through the
+launcher on lapbox shell. Your answer goes back to the launcher on lapbox shell, as text.)", so he
+knows where his answer lands.
+
 `POST /v1/turns/stop {"section"}` ends the turn running in that section's conversation, the way
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.

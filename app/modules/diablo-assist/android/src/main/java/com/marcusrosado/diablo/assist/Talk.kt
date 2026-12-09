@@ -345,12 +345,14 @@ object Talk {
       Chime.play(Chime.Sound.DONE)
       val shown = now.heard
       set(Now(Phase.THINKING, shown, "", queued = waiting))
+      var heardBy = HubLink.HEARD_BY_HUB
       val text = try {
         HubLink.transcribe(context, wav)
       } catch (e: Exception) {
         // The hub could not hear it: what the phone heard itself still goes, if it heard anything,
         // and otherwise the clip waits for a hub that is only restarting.
         if (shown.isNotEmpty()) {
+          heardBy = HubLink.HEARD_BY_DEVICE
           shown
         } else {
           try {
@@ -363,7 +365,7 @@ object Talk {
         }
       }
       if (mine != turn) return@Thread
-      if (text.isEmpty()) missed(context, "I didn't catch that, sir.") else main.post { if (mine == turn) send(context, words(context).fix(text)) }
+      if (text.isEmpty()) missed(context, "I didn't catch that, sir.") else main.post { if (mine == turn) send(context, words(context).fix(text), heardBy) }
     }
     recording = thread
     thread.start()
@@ -470,8 +472,11 @@ object Talk {
     return head.array() + pcm
   }
 
-  /** Sends a line, with the screen if it is the session's first, and shows and speaks the reply. */
-  fun send(context: Context, text: String) {
+  /**
+   * Sends a line, with the screen if it is the session's first, and shows and speaks the reply.
+   * heardBy names what turned his speech into the words; a typed line has none.
+   */
+  fun send(context: Context, text: String, heardBy: String? = null) {
     val line = text.trim()
     if (line.isEmpty()) return
     stopHearing()
@@ -481,7 +486,7 @@ object Talk {
     asked = ""
     val withScreen = if (screenSent) null else screen
     screenSent = true
-    val out = HubLink.line(line, persona)
+    val out = HubLink.line(line, persona, heardBy)
     HubLink.hold(app, out)
     set(Now(Phase.THINKING, line, "", queued = waiting))
     work.execute {

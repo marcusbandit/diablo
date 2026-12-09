@@ -384,6 +384,16 @@ def supersede(message_ids, by):
         _conn.commit()
 
 
+def set_message_origin(message_id, origin):
+    """Writes meta.origin on one message: where the line came from (hub/origin.py)."""
+    with _lock:
+        _conn.execute(
+            "UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.origin', json(?)) WHERE id = ?",
+            (json.dumps(origin), message_id),
+        )
+        _conn.commit()
+
+
 def by_client_id(client_id, section):
     """The stored user message and reply for a phone message id, or None for each."""
     with _lock:

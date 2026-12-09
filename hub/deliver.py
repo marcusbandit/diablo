@@ -177,7 +177,7 @@ def answered_before(question, client_id):
             "answered": question["id"]}
 
 
-async def answer_action(question, choices, text="", source="fleet", client_id=None, always=False):
+async def answer_action(question, choices, text="", source="fleet", client_id=None, always=False, origin=None):
     """A tap on an action question: record it, hand it on, keep both lines in the main conversation.
     A retried tap (the same client_id) gets the stored reply. Raises questions.Problem when the answer
     cannot count. An action that refuses leaves the card answered with its reason; only a failure before
@@ -191,7 +191,7 @@ async def answer_action(question, choices, text="", source="fleet", client_id=No
     base = {"section": sections.MAIN_ID, "answers": answered["id"]}
     if client_id is not None:
         base["client_id"] = client_id
-    user_id = db.add_message(source, "user", questions.shown_text(answered), base)
+    user_id = db.add_message(source, "user", questions.shown_text(answered), dict(base, origin=origin) if origin else base)
     objects = []
     try:
         said = await run_action(answered)

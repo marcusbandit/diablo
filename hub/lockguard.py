@@ -165,19 +165,36 @@ def host_of(origin):
 def kind_of(origin):
     """voice or desktop when the turn came from the locked box, else empty.
 
-    The desktop app is the door on banditbox, so an unnamed one counts; a named one counts when its
-    device name carries the host's name, as "banditbox desktop" does.
+    The desktop app and the launcher are doors on the lock host, so an unnamed one counts; a named
+    one counts when its device name carries the host's name, as "<host> desktop" does.
     """
     from .devices import KINDS
 
     text = " ".join(str(origin or "").split())
     if text.startswith(KINDS["voice"]) or SPOKEN_ON.match(text):
         return "voice"
-    desktop = KINDS["desktop"]
-    if text.startswith(desktop):
-        named = text.startswith(desktop + " on ")
-        return "desktop" if not named or host().lower() in text.lower() else ""
+    for desktop in (KINDS["desktop"], KINDS["launcher"]):
+        if text.startswith(desktop):
+            named = text.startswith(desktop + " on ")
+            return "desktop" if not named or host().lower() in text.lower() else ""
     return ""
+
+
+def last_seen(origin, since):
+    """The lock state the guard read for this origin's box at or after `since` (monotonic), without
+    asking the box again; empty for an origin the guard does not cover or when nothing was read."""
+    try:
+        kind = kind_of(origin)
+    except Exception:
+        return ""
+    if not kind or not enabled():
+        return ""
+    where = host_of(origin) if kind == "voice" else host()
+    where = str(where or "").strip().lower().split(".")[0]
+    with _cache_lock:
+        cache = _cache if not where or where == host() else _elsewhere.get(where) or {}
+        found, at = str(cache.get("screen") or ""), float(cache.get("at") or 0.0)
+    return found if found and at >= since else ""
 
 
 def decide(kind, found):

@@ -356,7 +356,8 @@ class TestVoiceContext(ApiCase):
         turn = server.brains.Turn(text="ok", backend="claude")
         with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=turn)) as ask:
             self.client.post("/v1/chat", headers=HEADERS, json={"text": "hi"})
-        self.assertIsNone(ask.call_args.kwargs["notes"])
+        self.assertEqual(ask.call_args.kwargs["notes"],
+                         ["(Came in typed through the fleet app. Your answer goes back to the fleet app, as text.)"])
         self.assertIsNone(ask.call_args.kwargs["images"])
 
     def test_context_is_capped(self):
