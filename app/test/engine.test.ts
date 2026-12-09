@@ -72,6 +72,25 @@ describe("the outbox", () => {
     expect(hub.places).toEqual([["Workout", "Logging Pogo hops", "3 × 20"], []]);
   });
 
+  test("a reply shows its quote while it waits, and the hub keeps the link", async () => {
+    const hub = fakeHub();
+    const first = hub.say("Your table is at eight.");
+    hub.down = true;
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "offline");
+    const link = { id: first.id, speaker: "diablo", ts: first.ts, source: "", excerpt: "Your table is at eight." };
+    await e.send("Make it nine", MAIN, undefined, [], [], link);
+    const waiting = e.state.conversations[MAIN]!.find((l) => l.text === "Make it nine")!;
+    expect(waiting.meta?.reply_to).toEqual(link);
+    hub.down = false;
+    await until(() => hub.received.length === 1 && texts(e).includes("sent:Make it nine"));
+    const stored = hub.messages.find((m) => m.text === "Make it nine")!;
+    expect((stored.meta?.reply_to as { id: number }).id).toBe(first.id);
+    const sent = e.state.conversations[MAIN]!.find((l) => l.text === "Make it nine" && l.state === "sent")!;
+    expect((sent.meta?.reply_to as { id: number }).id).toBe(first.id);
+  });
+
   test("what plain words meant comes back from the hub", async () => {
     const hub = fakeHub();
     hub.resolveMs = 0;
@@ -492,6 +511,10 @@ describe("the headline and the link", () => {
 
   test("offline, what needs him still outranks the link", () => {
     expect(mood("resting", 1, "offline").headline).toBe("One thing needs you, sir.");
+  });
+
+  test("a restart is told even while something needs him", () => {
+    expect(mood("resting", 1, "offline", "restarting").headline).toBe("Restarting, sir. Back in a moment.");
   });
 
   test("unpaired, the block stays calm whatever it held", () => {

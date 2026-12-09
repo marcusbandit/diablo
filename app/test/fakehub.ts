@@ -264,7 +264,7 @@ export class FakeHub {
       return f ? new Response(f.bytes, { headers: { "Content-Type": f.media_type } }) : this.json({ detail: "no such file" }, 404);
     }
     if (path === "/v1/chat" && req.method === "POST") {
-      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; where?: string[] };
+      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; where?: string[]; reply_to?: number };
       this.attempts.push(body.client_id);
       if (this.chatHangs > 0) {
         this.chatHangs -= 1;
@@ -281,7 +281,12 @@ export class FakeHub {
       this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}) });
       this.places.push(body.where ?? []);
       const attachments = files.map((f) => ({ id: f!.id, name: f!.name, size: f!.size, media_type: f!.media_type }));
-      const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, ...(files.length ? { attachments } : {}) });
+      const original = body.reply_to == null ? null : this.messages.find((m) => m.id === body.reply_to);
+      if (body.reply_to != null && !original) return this.json({ detail: "no such message to reply to" }, 404);
+      const reply_to = original
+        ? { id: original.id, speaker: original.role === "user" ? "marcus" : ((original.meta?.persona as string) ?? "diablo"), ts: original.ts, source: "phone", excerpt: original.text.replace(/\s+/g, " ").slice(0, 160) }
+        : null;
+      const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
       if (this.chatDelayMs) await this.slowTurn(body.section);
       const reply = this.say(`Heard: ${body.text}`, body.section);
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
@@ -628,6 +633,39 @@ export function seedMilim(hub: FakeHub) {
   hub.say("I will merge it the moment it is green, sir.", "diablo", "assistant", { persona: "diablo" });
 }
 
+/** Where a line came from, shaped the way hub/origin.py stores it. Every value is invented. */
+export const ORIGINS = {
+  ears: {
+    client: "ears", device: "deskbox", kind: "desktop", input: "voice", title: "Spoken at deskbox",
+    rows: [{ label: "Device", value: "deskbox" }, { label: "Client", value: "Ears" }, { label: "Input", value: "Spoken" }],
+    attached: [
+      { kind: "lock", label: "Screen lock", value: "Unlocked" },
+      { kind: "screen_text", label: "On screen", value: "Focused: Example Editor, notes.md" },
+      { kind: "desktop", label: "Desktop", value: "4 windows open, 1 media player" },
+      { kind: "transcript", label: "Transcribed by", value: "Whisper" },
+    ],
+  },
+  phone: {
+    client: "phone", device: "Test Fold", kind: "phone", input: "typed", title: "Phone app on Test Fold",
+    rows: [{ label: "Device", value: "Test Fold" }, { label: "Client", value: "Phone app" }, { label: "Input", value: "Typed" }],
+    attached: [{ kind: "location", label: "Location", value: "Example Park, 5 min before" }],
+  },
+  assist: {
+    client: "assist", device: "Test Fold", kind: "phone", input: "voice", title: "Spoken to the phone assistant on Test Fold",
+    rows: [{ label: "Device", value: "Test Fold" }, { label: "Client", value: "Phone assistant" }, { label: "Input", value: "Spoken" }],
+    attached: [
+      { kind: "screen_text", label: "On screen", value: "Example Maps | Route to Example Park" },
+      { kind: "screenshot", label: "Screenshot", value: "Included" },
+      { kind: "transcript", label: "Transcribed by", value: "Hub" },
+    ],
+  },
+  launcher: {
+    client: "launcher", device: "lapbox", kind: "laptop", input: "typed", title: "Launcher on lapbox",
+    rows: [{ label: "Device", value: "lapbox" }, { label: "Client", value: "Launcher" }, { label: "Input", value: "Typed" }],
+    attached: [{ kind: "lock", label: "Screen lock", value: "Unlocked" }],
+  },
+};
+
 /**
  * A day in the hub, for looking at the app on an emulator or in a browser: a conversation with
  * steps, Markdown and an ask inline, a single and a multi question and a mail approval waiting,
@@ -635,11 +673,15 @@ export function seedMilim(hub: FakeHub) {
  */
 export function seed(hub: FakeHub, now = Date.now() / 1000) {
   seedMemory(hub, now);
-  hub.say("What should I do after the rows?", "workout", "user");
+  hub.say("What should I do after the rows?", "workout", "user", { origin: ORIGINS.phone });
   hub.say("Pull-ups next, sir: three sets of six. Yesterday's felt hard, so hold the count and keep the five kilos.", "workout", "assistant");
-  hub.say("Turn the corner lamp blue", "diablo", "user");
+  hub.say("Turn the corner lamp blue", "diablo", "user", { origin: ORIGINS.ears });
   hub.say("Done, sir. The corner lamp is blue, the others are off.", "diablo", "assistant", { steps: [{ step: "hue_light: corner lamp", tool: "lights" }] });
-  hub.say("How is the example build?", "diablo", "user");
+  hub.say("Open the route to the park", "diablo", "user", { origin: ORIGINS.assist });
+  hub.say("The route is open on your phone, sir.", "diablo", "assistant");
+  hub.say("Is the laptop build done?", "diablo", "user", { origin: ORIGINS.launcher });
+  hub.say("Not yet, sir. About two minutes.", "diablo", "assistant");
+  hub.say("How is the example build?", "diablo", "user", { origin: ORIGINS.phone });
   const reply = hub.say(
     "Halfway. **About four minutes**, then I'll merge it if you say so.\n\n- tests pass on `main`\n- one review finding left, a *small* one",
     "diablo",

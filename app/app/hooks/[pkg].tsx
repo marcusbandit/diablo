@@ -19,6 +19,7 @@ import { engine, useEngine } from "../../src/useEngine";
 import { hookNames, useHookNames } from "../../src/useHookNames";
 import { recipes, useRecipes } from "../../src/useRecipes";
 import { HookRow, type HookAction } from "../../src/ui/HookRow";
+import { cause } from "../../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/hooks"));
 const GREEN = { fill: state.speaking, ink: "#0c1f15" };
@@ -86,7 +87,7 @@ export default function AppHooksPage() {
   const a = useAudit();
   const s = useEngine((x) => x);
   const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link);
+  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
   const [send, setSend] = useState<Send>("idle");
   const names = useHookNames();
   const added = useRecipes()[pkg ?? ""] ?? NONE;

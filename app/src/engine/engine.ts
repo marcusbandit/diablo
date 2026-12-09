@@ -4,7 +4,7 @@ import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarti
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
-import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
 
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
@@ -252,7 +252,7 @@ export class Engine {
    * Queues a line and sends it once a hub takes it. A line that answers an ask names it with
    * `answers`, so the ask stays answered across a restart until that line is thrown away.
    */
-  async send(text: string, section = MAIN, answers?: string, files: Attached[] = [], where: string[] = []): Promise<void> {
+  async send(text: string, section = MAIN, answers?: string, files: Attached[] = [], where: string[] = [], reply?: ReplyLink): Promise<void> {
     const line = text.trim();
     if (!line && !files.length) return;
     await this.opened;
@@ -261,7 +261,7 @@ export class Engine {
       this.store.addAnswered(answers, clientId);
       this.set({ answered: this.store.answered.map((a) => a.key) });
     }
-    await this.store.enqueue(section, line, clientId, files, undefined, where);
+    await this.store.enqueue(section, line, clientId, files, undefined, where, reply);
     this.show(section);
     void this.flushOutbox();
   }
@@ -866,7 +866,7 @@ export class Engine {
     const abort = new AbortController();
     this.inflight = abort;
     const gone = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new HubError(0, "the hub went away")), { once: true }));
-    const sent = hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where, abort.signal);
+    const sent = hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where, abort.signal, line.reply?.id);
     return Promise.race([sent, gone]).finally(() => {
       if (this.inflight === abort) this.inflight = null;
     });
@@ -1060,7 +1060,7 @@ export class Engine {
     for (const l of this.store.outbox) {
       if (l.section !== section) continue;
       const state = l.state === "failed" ? "failed" : this.state.sending === l.clientId ? "sending" : "queued";
-      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files ? { attachments: l.files } : null, persona: null, state, clientId: l.clientId, error: l.error });
+      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: null, state, clientId: l.clientId, error: l.error });
     }
     return out;
   }

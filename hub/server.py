@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import json
 import logging
 import os
@@ -6,6 +7,7 @@ import re
 import secrets
 import time
 from typing import Optional, Union
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,7 +16,10 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
+from . import offline
+from . import replies
 from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import origin as origin_mod
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -100,6 +105,65 @@ class ChatIn(BaseModel):
     # Where he is in the app as he speaks: the page, then the sheet or field open on it, as short
     # parts ("Workout", "Logging Pull-ups", "Weight field"). Read as data, never as orders.
     where: Optional[list[str]] = None
+    # The id of an earlier message in the same conversation that this line replies to. The hub keeps
+    # the link in meta.reply_to and hands the brain the original in full (hub/replies.py).
+    reply_to: Optional[int] = None
+    # Which client sent the line when its source alone does not say (the banditshell launcher
+    # sends source desktop with client "launcher", the phone assistant source phone with "assist"),
+    # how he put it in ("typed", "voice"), what the device is ("phone", "desktop", "laptop") and
+    # what turned speech into the words. All optional and only shown; docs/api.md, "Where a line
+    # came from".
+    client: str = ""
+    input: str = ""
+    device_kind: str = ""
+    transcript: str = ""
+
+
+LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
+
+
+async def line_origin(body, caller, source, attached):
+    """The origin record stored on his line (hub/origin.py), with the screen lock state when the
+    line came from the locked box, or None when it cannot be made. A typed line asks the box, which
+    the turn's own guard then finds in its cache; a spoken line takes only a fresh cached reading,
+    so the ears never wait on it."""
+    try:
+        host = voice_host(caller, body.host)
+        came = origin_mod.record(
+            caller, source, client=body.client, host=host, input_mode=body.input,
+            kind=body.device_kind, spoken=spoken_turn(source, body.persona), context=body.context,
+            images=len(body.images or []), where=body.where, attached=attached, desktop=body.desktop,
+            transcript=body.transcript, phone_device=phone_reporter(caller))
+    except Exception:
+        logger.exception("could not record where the line came from")
+        return None
+    try:
+        said = devices.origin_for(caller, source, host, body.client)
+        if source == "voice":
+            screen = lockguard.last_seen(said, time.monotonic() - lockguard.CACHE_SECONDS)
+        else:
+            screen = (await asyncio.to_thread(read_lock, said)).screen
+        return origin_mod.with_screen(came, screen)
+    except Exception:
+        logger.exception("could not read the lock state for the line")
+        return came
+
+
+def read_lock(origin):
+    return lockguard.for_turn(origin)
+
+
+def with_origin(meta):
+    """meta for his stored line, with the turn's origin record when chat_turn made one."""
+    came = LINE_ORIGIN.get()
+    return dict(meta, origin=came) if came else meta
+
+
+def phone_reporter(caller):
+    """Whether the caller is the device that posts the phone report, so its place may go on its lines."""
+    device = (caller or {}).get("device") or {}
+    sender = str(app_settings.get("phone.report_device") or "")
+    return bool(device.get("id")) and sender == str(device.get("id"))
 
 
 def spoken_turn(source, persona):
@@ -504,13 +568,18 @@ def app_release(_: dict = Depends(require_token)):
 @app.get("/v1/app/apk/{tag}")
 async def app_apk(tag: str, _: dict = Depends(require_token)):
     try:
-        path = await asyncio.to_thread(releases.apk, tag)
+        out = await asyncio.to_thread(releases.serve, tag)
     except Exception:
         logger.exception("could not fetch the app release %s", tag)
         raise HTTPException(status_code=502, detail="GitHub did not hand over the APK")
-    if path is None:
+    if out is None:
         raise HTTPException(status_code=404, detail="not the newest release")
-    return FileResponse(path, media_type=releases.APK_TYPE, filename=path.name)
+    if isinstance(out, releases.Fetch):
+        headers = {"Content-Disposition": f"attachment; filename*=utf-8''{quote(out.target.name)}"}
+        if out.size is not None:
+            headers["Content-Length"] = str(out.size)
+        return StreamingResponse(out.stream(), media_type=releases.APK_TYPE, headers=headers)
+    return FileResponse(out, media_type=releases.APK_TYPE, filename=out.name)
 
 
 @app.get("/v1/camera")
@@ -752,20 +821,34 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             db.delete_message(earlier["id"])
         RUNNING.add(running)
     try:
+        # A retry is answered from what is stored above, so a quoted line removed since cannot fail it.
+        replied = None
+        kept_link = question if question is not None else (edited if body.reply_to is None else None)
+        if kept_link is not None:
+            linked = (kept_link["meta"] or {}).get("reply_to")
+            if isinstance(linked, dict) and linked.get("id") is not None:
+                replied = db.get_message(linked["id"])
+        elif body.reply_to is not None:
+            try:
+                replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
+            except replies.Problem as problem:
+                raise HTTPException(status_code=problem.status, detail=problem.detail)
         return await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, arrived=arrived,
                                text=text, attached=attached, section=section, source=source, edited=edited,
-                               again=again, question=question)
+                               again=again, question=question, replied=replied)
     finally:
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
 
 
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
-                    section, source, edited, again, question):
+                    section, source, edited, again, question, replied=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])
-    if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
+    came = await line_origin(body, caller, source, attached)
+    LINE_ORIGIN.set(came if question is None else None)
+    if picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN:
         interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
         if interviewed is not None:
             return interviewed
@@ -773,7 +856,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         if offered is not None:
             return offered
         proactive.withdraw()
-    if picking is None and question is None and edited is None and not attached:
+    if picking is None and question is None and edited is None and not attached and replied is None:
         quick = await new_thread_turn(conv, text, body, caller, source, section)
         if quick is not None:
             return quick
@@ -801,7 +884,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if question is not None:
         persona = personas.of_message(question)
     else:
-        persona = questions.answer_persona(answering, text, body.persona, spoken=spoken_turn(source, body.persona))
+        persona = (None if answering is not None else replies.persona_for(replied, text, body.persona)) or \
+            questions.answer_persona(answering, text, body.persona, spoken=spoken_turn(source, body.persona))
     if question is not None:
         user_id = question["id"]
     else:
@@ -812,13 +896,18 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             meta_in["edits"] = edited["id"]
         if attached:
             meta_in["attachments"] = [files.public(record) for record in attached]
-        user_id = db.add_message(source, "user", text, meta_in)
+        if replied is not None:
+            meta_in["reply_to"] = replies.link(replied)
+        user_id = db.add_message(source, "user", text, with_origin(meta_in))
     withdrawn = []
     if edited is not None:
         withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
-    origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host)), None
+    origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
+    back_line = origin_mod.reply_line(came)
+    if back_line:
+        notes = [back_line]
     if section["id"] != sections.MAIN_ID:
-        origin, notes = f"{origin}, section {section['name']}", [sections.note_for(section)]
+        origin, notes = f"{origin}, section {section['name']}", list(notes or []) + [sections.note_for(section)]
     if edited is not None:
         notes = list(notes or []) + [edit_note(edited["text"])]
     if again is not None:
@@ -832,6 +921,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     place = where_note(body.where)
     if place:
         notes = list(notes or []) + [place]
+    if replied is not None:
+        notes = list(notes or []) + [replies.note(replied, persona)]
     if attached:
         file_notes, file_images = files.for_turn(attached)
         notes = list(notes or []) + file_notes
@@ -930,8 +1021,8 @@ async def interview_turn(text, body, source, section, found=None):
     if found is None:
         return None
     item = found["interview"]
-    user_id = db.add_message(source, "user", text, {"section": section["id"], "client_id": body.client_id,
-                                                     "kind": interview.KIND, "interview": item["id"]})
+    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
+                                                                 "kind": interview.KIND, "interview": item["id"]}))
     shown = "\n\n".join(part for part in (found["reply"], found["say"]) if part)
     reply_id = db.add_message(source, "assistant", shown or "Noted.", {
         "section": section["id"], "client_id": body.client_id, "backend": interview.KIND, "kind": interview.KIND,
@@ -1042,7 +1133,7 @@ async def proactive_turn(text, body, source, caller=None):
     if not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
         return None
     try:
-        out = await delivery.answer_action(found, [choice], "", source, body.client_id)
+        out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
     except questions.Problem:
         return None
     persona = personas.spoke(checkins.persona_of(found))
@@ -1097,7 +1188,7 @@ async def new_thread_turn(conv, text, body, caller, source, section):
     meta_in = {"section": section["id"], "client_id": body.client_id}
     if found is not None:
         meta_in["answers"] = found["id"]
-    user_id = db.add_message(source, "user", text, meta_in)
+    user_id = db.add_message(source, "user", text, with_origin(meta_in))
     publish(dict(where, state="doing", step="new T3 thread", tool="T3"))
     try:
         if rows is None:
@@ -1139,8 +1230,8 @@ async def workout_card_turn(conv, text, body, source, section):
     if line is None:
         return None
     where = {"kind": "turn", "section": section["id"], "source": source}
-    user_id = db.add_message(source, "user", text, {"section": section["id"], "client_id": body.client_id,
-                                                    "persona": personas.DIABLO})
+    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
+                                                                "persona": personas.DIABLO}))
     meta = {"section": section["id"], "client_id": body.client_id, "objects": [], "backend": "workout",
             "persona": personas.DIABLO}
     reply_id = db.add_message(source, "assistant", line, meta)
@@ -1245,7 +1336,7 @@ def revoke_rule(rule_id: int, _: dict = Depends(require_token)):
 
 
 EXCERPT_IN_NOTE = 300
-ATTACHED_ONLY = "What do you make of this?"
+ATTACHED_ONLY = replies.ATTACHED_ONLY
 
 
 @app.post("/v1/files")
@@ -1398,7 +1489,9 @@ def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
             "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
-            "persona": personas.of(meta.get("persona"))}
+            "persona": personas.of(meta.get("persona")),
+            **({"reply_to": meta["reply_to"]} if isinstance(meta.get("reply_to"), dict) else {}),
+            **({"origin": meta["origin"]} if m["role"] == "user" and isinstance(meta.get("origin"), dict) else {})}
 
 
 @app.get("/v1/history")
@@ -1569,7 +1662,7 @@ PHONE_REPORT_BYTES = 20 * 1024
 
 
 @app.post("/v1/phone/report")
-async def phone_report_v1(request: Request, _: dict = Depends(require_token)):
+async def phone_report_v1(request: Request, caller: dict = Depends(require_token)):
     body = await _small_json(request, PHONE_REPORT_BYTES, "the report")
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="the report must be a json object")
@@ -1584,6 +1677,9 @@ async def phone_report_v1(request: Request, _: dict = Depends(require_token)):
             body["location"] = earlier["location"]
     app_settings.set_setting("phone.report", json.dumps(body))
     app_settings.set_setting("phone.received", str(time.time()))
+    sender = ((caller or {}).get("device") or {}).get("id")
+    if sender is not None:
+        app_settings.set_setting("phone.report_device", str(sender))
     return {"ok": True}
 
 
@@ -2153,6 +2249,14 @@ def write_setting(key: str, body: SettingIn, _: None = Depends(require_token)):
         raise HTTPException(status_code=403, detail="his character changes only on the Character page")
     db.set_setting(key, body.value)
     return {"ok": True}
+
+
+@app.get("/v1/offline")
+def offline_snapshot(persona: Optional[str] = None, chars: int = offline.PROMPT_CHARS, host: str = "",
+                     caller: dict = Depends(require_token)):
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the machine token reads the offline snapshot")
+    return offline.snapshot(persona, chars, host[:64])
 
 
 class CharacterIn(BaseModel):

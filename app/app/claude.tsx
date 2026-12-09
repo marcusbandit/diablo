@@ -17,6 +17,7 @@ import { S } from "../src/strings";
 import { color, font, radius, space, tone, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { engine, useEngine } from "../src/useEngine";
+import { cause } from "../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -34,7 +35,7 @@ export default function ClaudeSignIn() {
   const split = useSplit();
   const s = useEngine((x) => x);
   const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link);
+  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
   const auth = s.claude;
   const [step, setStep] = useState<Step>(() => (auth?.signing_in && auth.url ? { at: "code", url: auth.url } : { at: "start" }));
   const [code, setCode] = useState("");

@@ -239,8 +239,65 @@ and answering again are new turns that say what they replace:
   `meta.superseded_by`, and the brain is told its earlier answer was discarded. A failed turn
   leaves both as they were. 404 when the id is not a reply in that section.
 
+A reply points at one earlier line, the way a chat app quotes one (hub/replies.py, #329):
+
+- `"reply_to": <id>` names a message of his or theirs in the same section. His new line keeps the
+  link in `meta.reply_to`: `{"id", "speaker", "ts", "source", "excerpt"}` (plus `section`), where
+  `speaker` is `marcus` or the persona and `excerpt` is the first 160 characters, for the quote
+  only. The turn looks the original up by id and tells the brain who said it, when, from where and
+  its whole text, so "this" in his words has something to point at; answering again reads it the
+  same way. A reply to Diablo's or Milim's line goes to that persona unless he names or addresses
+  the other. It skips the quick paths (interviews, offers, new threads, workout cards) so the brain
+  always sees the quote. The rolling window shows `replying to ...` on that turn, and
+  `GET /v1/history` lines carry `reply_to`. 404 when the id is not a message in that section.
+
 Sending both is a 400. Clients decide how to show superseded messages; the desktop app folds old
 replies into the new one as versions and greys out a withdrawn branch.
+
+### Where a line came from
+
+Every line he sends through `POST /v1/chat` (and every Telegram line) is stored with
+`meta.origin`, built by hub/origin.py when the hub takes it. A client may add four optional fields to
+the chat body; each is a short word, and anything else is cleaned or dropped:
+
+- `"client"`: which program sent it, when `source` alone does not say. The banditshell launcher
+  sends `"source": "desktop", "client": "launcher"`; the phone assistant sends `"source": "phone",
+  "client": "assist"`. Left out, the client is the source (`voice` is the ears). A client named on
+  top of a source only changes the bracket where it matches it, so the lock guard still covers the
+  launcher as a door on the locked box.
+- `"input"`: `typed`, `voice` or `voice note`. Left out, the ears, the phone assistant and a phone
+  line that names a persona count as `voice`, the rest as `typed`.
+- `"device_kind"`: `phone`, `desktop`, `laptop`, `tablet` or `server`. Left out, the hub reads it
+  off the client and the paired device's name; boxes listed in the `origin.laptops` setting (comma
+  separated, from `DIABLO_LAPTOPS` in local.env) count as laptops.
+- `"transcript"`: what turned speech into the words: `hub` (the hub's speech to text), `whisper`,
+  `device` (the phone's own recognizer, when the hub could not hear the clip), or a short name of its
+  own. The phone assistant sends `input: typed` and no transcript for a line typed in its bar.
+
+The record, as stored and as `GET /v1/history` returns it under `origin` on his lines (`GET
+/v1/sections/{id}/messages` returns it inside `meta`):
+
+```json
+{"client": "launcher", "device": "lapbox shell", "kind": "laptop", "input": "typed",
+ "title": "Launcher on lapbox shell",
+ "rows": [{"label": "Device", "value": "lapbox shell"}, {"label": "Client", "value": "Launcher"},
+          {"label": "Input", "value": "Typed"}],
+ "attached": [{"kind": "lock", "label": "Screen lock", "value": "Unlocked"}]}
+```
+
+`attached` holds what came with the line, each kind at most once: `lock` (the screen lock read for
+lines from the locked box before the line is stored; a spoken line takes it only from a reading
+under three seconds old, so the ears never wait on it), `screen_text` (the `context` lines), `screenshot` (that
+one was sent; the picture itself is not kept), `place` (`where`), `files`, `desktop` (how many
+windows and players, never their titles), `transcript`, and `location` (the place the phone last
+reported and how old it was, only on lines from the device that posts the phone report; never
+coordinates). The words in `title`,
+`rows` and `attached` are final, so a client only draws them. A line from before origins has no
+`origin`; clients show no badge for it.
+
+The brain reads one line of it at the top of the turn's notes, such as "(Came in typed through the
+launcher on lapbox shell. Your answer goes back to the launcher on lapbox shell, as text.)", so he
+knows where his answer lands.
 
 `POST /v1/turns/stop {"section"}` ends the turn running in that section's conversation, the way
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
@@ -848,7 +905,10 @@ with `release` as `{tag, version, name, notes, published, apk: {name, size}}` or
 phone downloads the APK from the hub with `GET /v1/app/apk/<tag>` (device token): the hub fetches
 it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/app-releases/`,
 and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release
-check starts that fetch in the background, so the phone's download starts at once.
+check starts that fetch in the background. A phone that asks while the APK is still coming from
+GitHub shares that one fetch and is sent the bytes as they land, with the full `Content-Length`,
+instead of waiting for the whole file: the fetch takes about 20 s on the Pi and the phone's download
+gives up after 10 s without a byte (#349).
 
 ## Wake models
 
@@ -961,6 +1021,21 @@ The brain reaches the same store through its tools: `recall_facts` answers `[id]
 `forget_fact {id, reason}` and `confirm_fact {id}` change one, and `save_fact` records the message
 of the turn it ran in as the source. The MCP server writes through these routes, so the apps hear
 of the change at once, and straight to the database only when the hub does not answer.
+
+## Offline snapshot
+
+`GET /v1/offline?persona=&chars=24000&host=` answers the machine token only (a paired device gets
+403): what a box needs to be him while the hub cannot be reached (hub/offline.py). The answer is
+`{version, made, persona, name, facts, skills, chars, prompt, local}`. `prompt` is the whole of him
+for a chat while the hub is away: the opening and his character from the charter, Marcus's words
+from the Character page, PERSONA.md, an offline note naming `host`, the facts the persona reads
+(confirmed first, then the newest), the rolling conversation and his skills by name, held to
+`chars` by dropping the oldest facts, then the skills, then the conversation. `facts` counts the
+facts that made it in. `local` is the same without the offline note, the
+conversation and the skills, for work that stays on one box. A fact or a conversation line that
+looks like a secret (a password, a pin code, a key, a token, a long random string) never goes in
+either.
+`diablo-core sync` fetches it and keeps it on the box (docs/local-brain.md).
 
 ## Block kinds
 

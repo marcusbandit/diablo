@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, chime, eyes, hubclient, interrupt, mouth, playback
+from . import captions, chime, eyes, hubclient, interrupt, mouth, ownsound, playback
 from . import state as vstate
 from hub import personas, pronunciation, saying
 
@@ -341,6 +341,7 @@ class Speaker:
         with tempfile.NamedTemporaryFile(suffix=".wav", dir="/tmp/opencode", delete=False) as handle:
             handle.write(wav_bytes)
             path = handle.name
+        sound = ownsound.GATE.open(expected=duration)
         try:
             proc = self._spawn(path)
             started = self._clock()
@@ -358,6 +359,7 @@ class Speaker:
                 self._sleep(0.04)
             return "done", self._clock() - started, duration
         finally:
+            ownsound.GATE.close(sound)
             try:
                 Path(path).unlink()
             except OSError:

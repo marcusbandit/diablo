@@ -324,7 +324,8 @@ class TestChatSections(SectionCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(ask.call_args.args, (brains.MAIN, "hi"))
         self.assertEqual(ask.call_args.kwargs["origin"], "phone app")
-        self.assertIsNone(ask.call_args.kwargs["notes"])
+        self.assertEqual(ask.call_args.kwargs["notes"],
+                         ["(Came in typed through the phone app. Your answer goes back to the phone app, as text.)"])
         body = response.json()
         self.assertEqual(body["section"], "diablo")
         self.assertEqual(body["reply"], "Done.")
@@ -338,9 +339,10 @@ class TestChatSections(SectionCase):
         self.assertEqual(ask.call_args.args, (brains.MAIN, "hi"))
         self.assertEqual(ask.call_args.kwargs["origin"], "phone app, section Workout")
         notes = ask.call_args.kwargs["notes"]
-        self.assertEqual(len(notes), 1)
-        self.assertIn("Section: Workout", notes[0])
-        self.assertIn("bench 60 kg x 8", notes[0])
+        self.assertEqual(len(notes), 2)
+        self.assertIn("phone app", notes[0])
+        self.assertIn("Section: Workout", notes[1])
+        self.assertIn("bench 60 kg x 8", notes[1])
 
     def test_messages_are_stored_with_section_and_client_id(self):
         response, ask, publish = self.chat(section="workout", client_id="c9")
@@ -350,6 +352,8 @@ class TestChatSections(SectionCase):
         self.assertEqual([r["source"] for r in rows], ["phone", "phone"])
         self.assertEqual(rows[0]["id"], body["user_id"])
         self.assertEqual(rows[1]["id"], body["id"])
+        origin = rows[0]["meta"].pop("origin")
+        self.assertEqual((origin["client"], origin["kind"], origin["input"]), ("phone", "phone", "typed"))
         self.assertEqual(rows[0]["meta"], {"section": "workout", "client_id": "c9", "persona": "diablo"})
         self.assertEqual(rows[1]["meta"], {"section": "workout", "client_id": "c9", "objects": [{"kind": "readout"}], "backend": "claude", "did": "",
                                            "persona": "diablo"})

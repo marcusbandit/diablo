@@ -14,6 +14,7 @@ import { color, font, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { engine, useEngine } from "../src/useEngine";
 import { useNow } from "../src/useNow";
+import { cause } from "../src/engine/hubload";
 
 const SECTION = "home";
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -23,7 +24,7 @@ const tabular = { fontVariant: ["tabular-nums"] } as const;
 export default function Reminders() {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
-  const m = mood(doing(s, false), needsYou(s), s.link);
+  const m = mood(doing(s, false), needsYou(s), s.link, cause(s.hubWatch, Date.now()));
   const tick = s.panelTick.reminders ?? 0;
   const [rows, setRows] = useState<Reminder[] | null>(null);
   const [failed, setFailed] = useState(false);

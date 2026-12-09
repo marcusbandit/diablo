@@ -22,7 +22,8 @@ export function verdict(status: number, detail = ""): Verdict {
 export function turnMessages(line: Outgoing, reply: ChatReply, now = Date.now() / 1000): Message[] {
   const out: Message[] = [];
   const meta = { section: line.section, client_id: line.clientId };
-  if (reply.user_id > 0) out.push({ id: reply.user_id, role: "user", text: line.text, ts: line.created, meta: line.files ? { ...meta, attachments: line.files } : meta });
+  const mine = { ...meta, ...(line.files ? { attachments: line.files } : {}), ...(line.reply ? { reply_to: line.reply } : {}) };
+  if (reply.user_id > 0) out.push({ id: reply.user_id, role: "user", text: line.text, ts: line.created, meta: mine });
   if (reply.id > 0) out.push({ id: reply.id, role: "assistant", text: reply.reply, ts: now, meta: { ...meta, objects: reply.objects } });
   return out;
 }

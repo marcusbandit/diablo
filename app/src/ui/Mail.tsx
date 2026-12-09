@@ -1,9 +1,11 @@
-import { Linking, Platform, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 
+import { openInGmail } from "../gmail";
 import { drawsMail, parseMail } from "../mail";
 import { S } from "../strings";
 import { color, font, radius, space, tone, type } from "../tokens";
 import { Chip } from "./Ask";
+import { GmailLogo } from "./GmailLogo";
 
 const small = { color: color.sub, fontFamily: font.medium, ...type.small } as const;
 const MONO = Platform.select({ android: "monospace", ios: "Menlo", default: "ui-monospace, monospace" });
@@ -42,7 +44,7 @@ export function MailCard({ b }: { b: Record<string, unknown> }) {
       ) : null}
       {m.url ? (
         <View style={{ flexDirection: "row", marginTop: space(1) }}>
-          <Chip label={S.mail.open} onBubble onPress={() => void Linking.openURL(m.url).catch(() => undefined)} />
+          <Chip label={S.mail.open} icon={<GmailLogo height={type.sub.lineHeight - 3} />} onBubble onPress={() => openInGmail(m.url)} />
         </View>
       ) : null}
     </View>

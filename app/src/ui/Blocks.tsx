@@ -5,6 +5,7 @@ import { ScrollView } from "react-native-gesture-handler";
 
 import { fromQuestion, settledLine } from "../asks";
 import type { Block, Question } from "../engine/wire";
+import { S } from "../strings";
 import { color, font, space, state, type } from "../tokens";
 import { engine } from "../useEngine";
 import { AskRow, Chip } from "./Ask";
@@ -14,6 +15,7 @@ import { MailCard } from "./Mail";
 import { Code, columns } from "./Markdown";
 import { BlockSection } from "./section";
 import { useStored } from "./Stored";
+import { useViewer } from "./Viewer";
 
 type B = Block & Record<string, unknown>;
 
@@ -147,20 +149,24 @@ function Picture({ b }: { b: B }) {
   const file = str(b.file);
   const stored = useStored(file || null);
   const src = file ? stored.source : b.url ? { uri: str(b.url) } : null;
+  const show = useViewer();
   if (!src) return null;
+  const label = str(b.caption) || str(b.title) || S.picture.untitled;
   return (
     <View style={{ gap: space(1) }}>
-      <Image
-        source={src}
-        onLoad={(e) => {
-          stored.onLoad();
-          const { width, height } = e.nativeEvent.source ?? {};
-          if (width && height) setRatio(width / height);
-        }}
-        style={{ width: "100%", aspectRatio: ratio, borderRadius: 6, backgroundColor: color.raised }}
-        resizeMode="contain"
-        accessibilityLabel={str(b.caption) || str(b.title)}
-      />
+      <Pressable onPress={() => show({ source: src, label, ratio })} accessibilityRole="imagebutton" accessibilityLabel={label}>
+        <Image
+          source={src}
+          onLoad={(e) => {
+            stored.onLoad();
+            const { width, height } = e.nativeEvent.source ?? {};
+            if (width && height) setRatio(width / height);
+          }}
+          style={{ width: "100%", aspectRatio: ratio, borderRadius: 6, backgroundColor: color.raised }}
+          resizeMode="contain"
+          accessibilityLabel={label}
+        />
+      </Pressable>
       {b.caption ? <Text style={quiet}>{str(b.caption)}</Text> : null}
     </View>
   );

@@ -4,10 +4,13 @@ import { memo, useState, type ReactNode } from "react";
 import { Alert, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
+import { openInGmail } from "../gmail";
 import { CodeBlock, openLink, TableView } from "../md/Markdown";
 import { inline } from "../md/parse";
 import { fonts, size, sp, tint, useTheme, validAccent, type Colors } from "../theme";
+import { GmailLogo } from "../ui/GmailLogo";
 import { Icon } from "../ui/Icon";
+import { Viewer } from "../ui/Viewer";
 import { Button, Card, CardHead, Field, Label, Mono, Reading, Title } from "../ui/parts";
 import { useBlockActions } from "./context";
 import { HtmlView } from "./HtmlView";
@@ -312,7 +315,7 @@ function Mail({ b }: { b: B }) {
       {b.note ? <Label color={c.warn}>{str(b.note)}</Label> : null}
       {url ? (
         <View style={{ flexDirection: "row" }}>
-          <Button label="Open in Gmail" onPress={() => openLink(url)} />
+          <Button label="Open in Gmail" leading={<GmailLogo height={16} />} onPress={() => openInGmail(url)} />
         </View>
       ) : null}
     </Card>
@@ -323,22 +326,32 @@ function ImageBlock({ b }: { b: B }) {
   const { c } = useTheme();
   const { file } = useBlockActions();
   const [ratio, setRatio] = useState(4 / 3);
+  const [natural, setNatural] = useState(0);
+  const [full, setFull] = useState(false);
   const source = b.file ? file(str(b.file)) : /^https?:\/\//i.test(str(b.url)) ? { uri: str(b.url), headers: {} } : null;
+  const label = str(b.caption || b.title || "picture");
   return (
     <Card>
       <CardHead title={str(b.title)} />
       {source ? (
-        <Image
-          source={source}
-          onLoad={(e) => e.source.width > 0 && e.source.height > 0 && setRatio(Math.max(0.5, Math.min(e.source.width / e.source.height, 3)))}
-          style={{ width: "100%", aspectRatio: ratio, backgroundColor: c.sunken }}
-          contentFit="contain"
-          accessibilityLabel={str(b.caption || b.title || "picture")}
-        />
+        <Pressable onPress={() => setFull(true)} accessibilityRole="imagebutton" accessibilityLabel={label}>
+          <Image
+            source={source}
+            onLoad={(e) => {
+              if (e.source.width <= 0 || e.source.height <= 0) return;
+              setNatural(e.source.width / e.source.height);
+              setRatio(Math.max(0.5, Math.min(e.source.width / e.source.height, 3)));
+            }}
+            style={{ width: "100%", aspectRatio: ratio, backgroundColor: c.sunken }}
+            contentFit="contain"
+            accessibilityLabel={label}
+          />
+        </Pressable>
       ) : (
         <Label>{str(b.name) || "a picture this phone cannot fetch"}</Label>
       )}
       {b.caption ? <Label>{str(b.caption)}</Label> : null}
+      {full && source ? <Viewer source={source} label={label} ratio={natural || undefined} onClose={() => setFull(false)} /> : null}
     </Card>
   );
 }

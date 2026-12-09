@@ -28,6 +28,12 @@ export const S = {
   older: "Earlier",
   retry: "Not sent. Tap to send again.",
 
+  /** The badge on his line and the sheet behind it: what sent it, and what came with it. */
+  origin: {
+    expand: "Expand",
+    close: "Close",
+  },
+
   /** Attaching photos and files to a message. */
   attach: {
     attach: "Attach",
@@ -453,6 +459,8 @@ export const S = {
 
   menu: { open: "Open menu", close: "Close menu" },
 
+  picture: { close: "Close picture", untitled: "Open picture" },
+
   persona: {
     everyone: "Everyone",
     name: { diablo: "Diablo", milim: "Milim" } as Record<Persona, string>,
@@ -463,6 +471,18 @@ export const S = {
     greeting: "How may I help, sir?",
     latest: "Scroll to latest",
     needs: (n: number) => (n === 1 ? `${n} needs you` : `${n} need you`),
+  },
+
+  /** Replying to one line: the quote above the field and inside the reply, and the long press menu. */
+  reply: {
+    reply: "Reply",
+    copy: "Copy",
+    you: "You",
+    card: "Card",
+    files: (names: string) => `Attached: ${names}`,
+    close: "Cancel reply",
+    show: "Show original message",
+    quoted: "Replying to",
   },
 
   /** The divider above each day's first line in the conversation. */

@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { memo, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { answer, useAnswers } from "../answers";
@@ -14,7 +14,7 @@ export function openAsk(ask: Ask, pick?: number) {
 }
 
 /** A short answer button. His pick is filled in the attention colour; the rest sit quiet, darker on a bubble so they show. */
-export function Chip({ label, strong, onPress, disabled, onBubble }: { label: string; strong?: boolean; onPress: () => void; disabled?: boolean; onBubble?: boolean }) {
+export function Chip({ label, strong, onPress, disabled, onBubble, icon }: { label: string; strong?: boolean; onPress: () => void; disabled?: boolean; onBubble?: boolean; icon?: ReactNode }) {
   return (
     <Pressable
       onPress={onPress}
@@ -27,8 +27,10 @@ export function Chip({ label, strong, onPress, disabled, onBubble }: { label: st
         paddingHorizontal: space(4),
         paddingVertical: space(2.25),
         opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
+        ...(icon ? { flexDirection: "row" as const, alignItems: "center" as const, gap: space(2) } : null),
       })}
     >
+      {icon}
       <Text style={{ color: strong ? color.attentionInk : color.text, fontFamily: font.medium, ...type.sub }}>{label}</Text>
     </Pressable>
   );

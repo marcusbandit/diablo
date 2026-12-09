@@ -19,8 +19,8 @@ describe("an unsent message", () => {
     expect(d.take("diablo")).toBeNull();
     finish!();
     await until(() => sendable(d.get("diablo")));
-    expect(d.take("diablo")).toEqual({ text: "look", files: [kept("boat.png")] });
-    expect(d.get("diablo")).toEqual({ text: "", tiles: [], over: false });
+    expect(d.take("diablo")).toEqual({ text: "look", files: [kept("boat.png")], reply: null });
+    expect(d.get("diablo")).toEqual({ text: "", tiles: [], over: false, reply: null });
   });
 
   test("files alone can go, and each conversation keeps its own", async () => {
@@ -74,5 +74,27 @@ describe("an unsent message", () => {
     expect(d.get("diablo").tiles[0].state).toBe("big");
     await until(() => sent.length === PER_MESSAGE - 1);
     expect(sent).not.toContain("huge.png");
+  });
+});
+
+describe("a reply", () => {
+  const link = { id: 41, speaker: "milim", ts: 1_700_000_000, source: "phone", excerpt: "Water, now." };
+
+  test("rides with the message and leaves with it", () => {
+    const d = new Drafts(async (name) => kept(name));
+    d.replyTo("diablo", link);
+    expect(d.take("diablo")).toBeNull();
+    d.write("diablo", "done");
+    expect(d.get("workout").reply).toBeNull();
+    expect(d.take("diablo")).toEqual({ text: "done", files: [], reply: link });
+    expect(d.get("diablo").reply).toBeNull();
+  });
+
+  test("closes without touching the words", () => {
+    const d = new Drafts(async (name) => kept(name));
+    d.write("diablo", "half a thought");
+    d.replyTo("diablo", link);
+    d.replyTo("diablo", null);
+    expect(d.get("diablo")).toEqual({ text: "half a thought", tiles: [], over: false, reply: null });
   });
 });

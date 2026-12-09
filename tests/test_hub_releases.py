@@ -1,4 +1,5 @@
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -119,7 +120,7 @@ class TestAppFeed(ApiCase):
         self.addCleanup(state.stop)
         self.fetched = []
 
-    def downloader(self, asset, target):
+    def downloader(self, asset, target, progress=None):
         self.fetched.append(asset["name"])
         target.write_bytes(b"apk!")
 
@@ -165,11 +166,106 @@ class TestAppFeed(ApiCase):
             self.assertEqual(self.client.get("/v1/app/apk/app-v0.12.0", headers=HEADERS).status_code, 404)
 
     def test_github_refusing_the_apk_is_a_502(self):
-        def broken(asset, target):
+        def broken(asset, target, progress=None):
             raise httpx.HTTPStatusError("no", request=httpx.Request("GET", "https://api.example"), response=httpx.Response(404))
 
         with mock.patch.object(releases, "fetch", return_value=APP_LIST), mock.patch.object(releases, "download", side_effect=broken), mock.patch.object(releases, "prefetch"):
             self.assertEqual(self.client.get("/v1/app/apk/app-v0.13.0", headers=HEADERS).status_code, 502)
+
+
+class TestApkOnItsWay(ApiCase):
+    """A phone asking while the hub still fetches the APK from GitHub is sent the bytes as they land."""
+
+    def setUp(self):
+        super().setUp()
+        releases.reset()
+        state = mock.patch.dict("os.environ", {"XDG_STATE_HOME": self.tmp.name})
+        state.start()
+        self.addCleanup(state.stop)
+        releases.APP.latest(fetcher=lambda: [rel("app-v1.0.0", assets=["diablo-next-1.0.0.apk"])])
+        self.go = threading.Event()
+        self.calls = 0
+
+    def slow(self, asset, target, progress=None):
+        self.calls += 1
+        part = target.with_name(target.name + ".part")
+        with open(part, "wb") as f:
+            progress(0)
+            f.write(b"ap")
+            f.flush()
+            progress(2)
+            self.go.wait(5)
+            f.write(b"k!")
+            f.flush()
+            progress(4)
+        part.replace(target)
+
+    def test_the_first_bytes_go_out_before_github_is_done(self):
+        out = releases.serve("app-v1.0.0", downloader=self.slow)
+        self.assertIsInstance(out, releases.Fetch)
+        self.assertEqual(out.size, 4)
+        chunks = out.stream()
+        self.assertEqual(next(chunks), b"ap")
+        self.assertFalse(out.done)
+        self.go.set()
+        self.assertEqual(b"".join(chunks), b"k!")
+        self.assertEqual(releases.serve("app-v1.0.0", downloader=self.slow).read_bytes(), b"apk!")
+        self.assertEqual(self.calls, 1)
+
+    def test_everyone_asking_meanwhile_shares_one_fetch(self):
+        first = releases.serve("app-v1.0.0", downloader=self.slow)
+        releases.prefetch("app-v1.0.0")
+        second = releases.serve("app-v1.0.0", downloader=self.slow)
+        self.assertIs(first, second)
+        self.go.set()
+        self.assertEqual(b"".join(first.stream()), b"apk!")
+        self.assertEqual(b"".join(second.stream()), b"apk!")
+        self.assertEqual(self.calls, 1)
+
+    def test_github_failing_midway_breaks_the_stream(self):
+        def dies(asset, target, progress=None):
+            part = target.with_name(target.name + ".part")
+            with open(part, "wb") as f:
+                progress(0)
+                f.write(b"ap")
+                f.flush()
+                progress(2)
+                self.go.wait(5)
+            raise httpx.ReadError("gone")
+
+        out = releases.serve("app-v1.0.0", downloader=dies)
+        chunks = out.stream()
+        self.assertEqual(next(chunks), b"ap")
+        self.go.set()
+        with self.assertRaises(OSError) as raised:
+            next(chunks)
+        self.assertIsInstance(raised.exception.__cause__, httpx.ReadError)
+        self.assertFalse(releases.apk_dir().joinpath("diablo-next-1.0.0.apk").exists())
+
+    def test_an_older_fetch_finishing_last_leaves_the_newest_apk(self):
+        folder = releases.apk_dir()
+        folder.mkdir(parents=True)
+        (folder / "diablo-next-0.9.0.apk.part").write_bytes(b"old")
+        newest = folder / "diablo-next-1.0.0.apk"
+        newest.write_bytes(b"apk!")
+        old = {"name": "diablo-next-0.9.0.apk", "api": "https://api.example/old", "size": 3}
+
+        def finish_old(asset, target, progress=None):
+            target.with_name(target.name + ".part").replace(target)
+
+        fetch = releases._fetch(old, folder / old["name"], finish_old)
+        fetch.wait(5)
+        self.assertIsNone(fetch.error)
+        self.assertEqual(newest.read_bytes(), b"apk!")
+
+    def test_a_cold_apk_through_the_endpoint(self):
+        threading.Timer(0.3, self.go.set).start()
+        with mock.patch.object(releases, "download", side_effect=self.slow):
+            r = self.client.get("/v1/app/apk/app-v1.0.0", headers=HEADERS)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content, b"apk!")
+        self.assertEqual(r.headers["content-type"], releases.APK_TYPE)
+        self.assertEqual(r.headers["content-length"], "4")
 
 
 if __name__ == "__main__":

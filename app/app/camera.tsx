@@ -13,6 +13,7 @@ import { color, radius, space } from "../src/tokens";
 import { Frames } from "../src/ui/Camera";
 import { Cross } from "../src/ui/Icon";
 import { useEngine } from "../src/useEngine";
+import { cause } from "../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -20,7 +21,7 @@ const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 export default function Camera() {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
-  const m = mood(doing(s, false), needsYou(s), s.link);
+  const m = mood(doing(s, false), needsYou(s), s.link, cause(s.hubWatch, Date.now()));
   const feed = useCameraFeed();
   const [full, setFull] = useState(false);
   const [area, setArea] = useState({ width: 0, height: 0 });

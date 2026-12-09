@@ -28,6 +28,15 @@ def screen_unlocked(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def line_origin_reads_no_real_lock(monkeypatch):
+    """The origin of a chat line asks the lock host; tests never reach a real box. Tests about
+    the lock state on a line patch lockguard.probe and call the real reader."""
+    server = sys.modules.get("hub.server")
+    if server is not None:
+        monkeypatch.setattr(server, "read_lock", lambda origin: lockguard.Guard(origin=origin))
+
+
+@pytest.fixture(autouse=True)
 def lock_state_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(lockguard, "STATE", tmp_path / "lockguard")
     monkeypatch.setattr(lockguard, "LOG", tmp_path / "lockguard" / "locked.log")
@@ -75,3 +84,17 @@ def diablo_speaks_first():
     personas.spoke(personas.DIABLO, at=0)
     yield
     personas.spoke(personas.DIABLO, at=0)
+
+
+@pytest.fixture(autouse=True)
+def own_sound_starts_quiet():
+    """Sounds the ears play close the wake detector for a moment (voice/ownsound.py); a clip a
+    test left playing must not deafen the next test."""
+    try:
+        from voice import ownsound
+    except ImportError:
+        yield
+        return
+    ownsound.GATE._spans.clear()
+    yield
+    ownsound.GATE._spans.clear()

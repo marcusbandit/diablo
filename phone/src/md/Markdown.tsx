@@ -1,11 +1,12 @@
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { memo, useMemo, useState } from "react";
-import { Linking, ScrollView, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, Text, View } from "react-native";
 
 import { HtmlView } from "../blocks/HtmlView";
 import { fonts, size, sp, tint, useTheme } from "../theme";
 import { IconButton, Label, Mono } from "../ui/parts";
+import { Viewer } from "../ui/Viewer";
 import { parseMarkdown, type Align, type MdBlock, type Span } from "./parse";
 
 export function openLink(url: string) {
@@ -147,7 +148,7 @@ function MdView({ block }: { block: MdBlock }) {
       break;
     case "image":
       body = /^https?:\/\//i.test(block.url) ? (
-        <Image source={{ uri: block.url }} style={{ width: "100%", height: 220, backgroundColor: c.sunken }} contentFit="contain" accessibilityLabel={block.alt} />
+        <Picture url={block.url} alt={block.alt} />
       ) : (
         <Label>{block.alt || "picture"}</Label>
       );
@@ -159,6 +160,19 @@ function MdView({ block }: { block: MdBlock }) {
   if (!block.quote) return <>{body}</>;
   return (
     <View style={{ borderLeftWidth: 3, borderLeftColor: c.lineStrong, paddingLeft: sp(3) * block.quote, opacity: 0.92 }}>{body}</View>
+  );
+}
+
+function Picture({ url, alt }: { url: string; alt?: string }) {
+  const { c } = useTheme();
+  const [full, setFull] = useState(false);
+  return (
+    <>
+      <Pressable onPress={() => setFull(true)} accessibilityRole="imagebutton" accessibilityLabel={alt}>
+        <Image source={{ uri: url }} style={{ width: "100%", height: 220, backgroundColor: c.sunken }} contentFit="contain" accessibilityLabel={alt} />
+      </Pressable>
+      {full ? <Viewer source={{ uri: url }} label={alt} onClose={() => setFull(false)} /> : null}
+    </>
   );
 }
 

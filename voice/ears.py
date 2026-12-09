@@ -35,7 +35,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -2377,10 +2377,14 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
     detector.reset()
     threading.Thread(target=talk, daemon=True).start()
     history = []
+    mute = ownsound.Mute()
     while not done.is_set():
         try:
             stamp, block = mic.read(timeout=0.5)
         except queue.Empty:
+            continue
+        if mute.skip(cfg, stamp, detector):
+            history = []
             continue
         history = (history + [block])[-20:]
         if not detector.feed(wake.to_int16(block)):
@@ -2533,6 +2537,7 @@ def keep_wake(clip, label, word=None):
 
 def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dictation=None):
     history, highs, training, untrained_at = [], [], False, 0.0
+    mute, muted = ownsound.Mute(), False
     autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S
     ambient = Ambient()
     while True:
@@ -2605,6 +2610,14 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             history.clear()
             highs.clear()
             continue
+        if mute.skip(settings.get(), stamp, detector):
+            if not muted:
+                muted = True
+                live.score(0.0)
+            history.clear()
+            highs.clear()
+            continue
+        muted = False
         history = (history + [block])[-25:]
         woke = detector.feed(wake.to_int16(block))
         highs = (highs + [detector.last >= detector.threshold])[-25:]

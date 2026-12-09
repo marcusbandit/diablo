@@ -71,10 +71,12 @@ struct TurnBody {
     brain: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct CreateBody {
     #[serde(default)]
     cwd: Option<String>,
+    #[serde(default)]
+    system: Option<String>,
 }
 
 pub async fn serve(port: u16, cwd: PathBuf) -> Result<()> {
@@ -132,15 +134,17 @@ async fn create_session(
     State(state): State<Arc<AppState>>,
     body: Option<Json<CreateBody>>,
 ) -> Result<Json<Value>, ApiError> {
-    let cwd = body
-        .and_then(|Json(body)| body.cwd)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| state.cwd.clone());
+    let body = body.map(|Json(body)| body).unwrap_or_default();
+    let cwd = body.cwd.map(PathBuf::from).unwrap_or_else(|| state.cwd.clone());
+    let system = body
+        .system
+        .filter(|text| !text.trim().is_empty())
+        .unwrap_or_else(|| turn::system_prompt(&cwd));
     let config = config::load().map_err(internal)?;
     let settings = config::settings(&config).await.map_err(bad_gateway)?;
     let brain_wanted = settings.get("llm_model").cloned().unwrap_or_default();
     brains::resolve(&settings, &brain_wanted).map_err(bad_gateway)?;
-    let record = sessions::new_record(&cwd, &turn::system_prompt(&cwd));
+    let record = sessions::new_record(&cwd, &system);
     state.store.save(&record).map_err(internal)?;
     state.session_arc(&record.id, record.messages.clone()).await;
     Ok(Json(json!({"id": record.id, "title": record.title, "cwd": record.cwd})))

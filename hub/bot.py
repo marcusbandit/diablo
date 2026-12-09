@@ -10,6 +10,7 @@ from telegram.constants import ChatAction, ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from . import agent, brains, choices, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import origin as origins
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -185,14 +186,15 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
     if answering is not None:
         meta = dict(meta or {}, answers=answering["id"])
     persona = personas.spoke(questions.answer_persona(answering, text))
-    said_id = db.add_message("telegram", "user", text, dict(meta or {}, persona=persona))
+    came = origins.telegram(voice=bool((meta or {}).get("voice")), images=len(images or []))
+    said_id = db.add_message("telegram", "user", text, dict(meta or {}, persona=persona, origin=came))
     said = questions.answer_line(answering) if answering is not None else text
     hint = {"thread_hint": answering["threads"]} if answering is not None and answering.get("threads") else {}
     progress = Progress(message, getattr(context, "bot", None))
     progress.start()
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
-                                persona=persona, message_id=said_id, **hint)
+                                notes=[origins.reply_line(came)], persona=persona, message_id=said_id, **hint)
     except BaseException:
         if answering is not None:
             questions.reopen(answering)
@@ -560,14 +562,15 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await answer(update, context, text, meta={"voice": True, "language": language}, answering=answering)
             return
         persona = personas.spoke(questions.answer_persona(answering, text))
-        heard = {"voice": True, "language": language, "persona": persona, **({"answers": answering["id"]} if answering else {})}
+        heard = {"voice": True, "language": language, "persona": persona, "origin": origins.telegram(voice=True),
+                 **({"answers": answering["id"]} if answering else {})}
         said_id = db.add_message("telegram", "user", text, heard)
         await context.bot.send_chat_action(message.chat_id, ChatAction.RECORD_VOICE)
         said = questions.answer_line(answering) if answering else text
         hint = {"thread_hint": answering["threads"]} if answering and answering.get("threads") else {}
         try:
             turn = await brains.ask(brains.MAIN, said, origin="telegram voice note",
-                                    notes=[VOICE_BRIEF], persona=persona, message_id=said_id, **hint)
+                                    notes=[VOICE_BRIEF, origins.reply_line(heard["origin"])], persona=persona, message_id=said_id, **hint)
         except BaseException:
             if answering:
                 questions.reopen(answering)
