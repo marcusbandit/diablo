@@ -748,7 +748,7 @@ class FollowUp(unittest.TestCase):
         return Speaker()
 
     def say_aloud(self, words, long_s, before=()):
-        """Says words on a clock that ticks long_s while they play. Lines in before were said just
+        """Says words on a clock that ticks long_s while they play. Lines in before were said 5 s
         ahead of them, on the same clock, so their age never depends on the box's uptime."""
         clock = [1000.0]
         with mock.patch.object(ears.time, "monotonic", side_effect=lambda: clock[0]), \
@@ -756,6 +756,7 @@ class FollowUp(unittest.TestCase):
                 mock.patch.object(ears.PENDING, "thinking", return_value=0), \
                 mock.patch.object(ears.PENDING, "has_speech", return_value=False):
             self.said(*before)
+            clock[0] += 5.0 if before else 0.0
             self.assertFalse(ears.say_answer(None, self.speaker(clock, long_s), words, {}, None, None,
                                              timeline.Timeline()))
             return ears.again(False, {})
