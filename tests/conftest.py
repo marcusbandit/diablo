@@ -31,11 +31,15 @@ def screen_unlocked(monkeypatch):
 def lock_state_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(lockguard, "STATE", tmp_path / "lockguard")
     monkeypatch.setattr(lockguard, "LOG", tmp_path / "lockguard" / "locked.log")
+    from hub import selftest
+
+    monkeypatch.setattr(selftest, "STATE", tmp_path / "selftest.json")
 
 
 @pytest.fixture(autouse=True)
 def no_haiku_in_tests(monkeypatch):
     monkeypatch.setenv("DIABLO_AUTOSHIP", "0")
+    monkeypatch.setenv("DIABLO_SELFTEST", "0")
     from hub import threads
 
     async def offline(self, text):

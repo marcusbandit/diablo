@@ -211,7 +211,7 @@ class TestNetwork(HomeCase):
             network._cache.clear()
             with mock.patch.object(network.subprocess, "run", **failure):
                 blocks = network.panel({})
-            self.assertEqual([b["kind"] for b in blocks], ["notice"])
+            self.assertEqual([b["kind"] for b in blocks], ["notice", "list", "actions"])
         network._cache.clear()
         with mock.patch.object(network.subprocess, "run", return_value=ran(code=1)):
             self.assertEqual(network.panel({})[0]["kind"], "notice")
@@ -330,7 +330,7 @@ class TestMachines(HomeCase):
     def test_a_fleet_view_that_is_down_is_a_notice(self):
         with mock.patch.object(machines.httpx, "get", side_effect=httpx.ConnectError("down")):
             blocks = machines.panel({})
-        self.assertEqual([b["kind"] for b in blocks], ["notice"])
+        self.assertEqual([b["kind"] for b in blocks], ["notice", "list", "actions"])
         machines._cache.clear()
         with mock.patch.object(machines.httpx, "get") as get:
             get.return_value.json.side_effect = ValueError("bad")
