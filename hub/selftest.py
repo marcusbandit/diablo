@@ -366,9 +366,12 @@ def fix_prompt(item):
 
 
 def model_selection():
-    """The fix thread's model: selftest.fix_model with selftest.fix_effort, on Claude."""
-    model = str(settings.get("selftest.fix_model") or settings.DEFAULTS["selftest.fix_model"]).strip()
-    effort = str(settings.get("selftest.fix_effort") or settings.DEFAULTS["selftest.fix_effort"]).strip()
+    """The fix thread's model: selftest.fix_model, a Claude model id, at selftest.fix_effort (medium,
+    high or xhigh; anything else is high)."""
+    model = str(settings.get("selftest.fix_model") or "").strip() or settings.DEFAULTS["selftest.fix_model"]
+    effort = str(settings.get("selftest.fix_effort") or "").strip()
+    if effort not in ("medium", "high", "xhigh"):
+        effort = settings.DEFAULTS["selftest.fix_effort"]
     return {"instanceId": "claudeAgent", "model": model, "options": [{"id": "effort", "value": effort}]}
 
 

@@ -336,6 +336,8 @@ class TellCase(unittest.TestCase):
             found = selftest.model_selection()
         self.assertEqual(found, {"instanceId": "claudeAgent", "model": "claude-opus-5-5",
                                                       "options": [{"id": "effort", "value": "high"}]})
+        with mock.patch.object(settings, "get", return_value="max"):
+            self.assertEqual(selftest.model_selection()["options"], [{"id": "effort", "value": "high"}])
 
     def test_nothing_new_says_nothing(self):
         deliver, say = self.tell([])
