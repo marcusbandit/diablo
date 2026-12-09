@@ -119,7 +119,7 @@ with that note Jev reads it as play at 0.71 instead of a window switch at 0.45.
 "Diablo, speech control" (also "accessibility mode", "voice control", "command mode", "voice loop")
 keeps him listening without the name until "stop speech control", a bare "stop", "that's all",
 "I'm done", or `ears.loop_idle_s` (300 s) with nothing said. Each line has to pass the voice check against his
-own talk, so a song or a video does not count; a line runs as long as he talks, up to `ears.turn_max_s` (90 s) counted from his first word, and
+own talk, so a song or a video does not count; a line runs as long as he talks, up to `ears.turn_max_s` (480 s) counted from his first word, and
 a line said while gvoice dictates is ignored. Sound is not held, so music keeps playing.
 
 A line goes, in order, to:
@@ -333,8 +333,10 @@ have (the same speech to text as the final one, and the words are reused, so a f
 sentence is no slower than before). If the words end a sentence, the turn ends. If they
 trail off, the turn stays open until `ears.silence_open_s` of quiet: a comma, a dash, three
 dots, no full stop, or a last word like and, but, because, or, to, the, uh, um. A full stop
-or question mark after a number, or after "please", ends it. If the check fails or
-`ears.adaptive` is 0, the base quiet alone decides.
+or question mark after a number, or after "please", ends it. Past 6 s of his talk none of
+that counts: he is telling something at length, so only `ears.silence_long_s` of quiet ends
+the turn. If the check fails or `ears.adaptive` is 0, the base quiet alone decides, or the
+long quiet after long talk.
 
 While the turn is held open the state stays `listening` and `ears.json`, `GET /v1/ears` and
 `GET /v1/ears/live` carry `"holding": true`; the Voice page then reads "Still listening.
@@ -342,10 +344,11 @@ Take your time." No sound is added.
 
 | Hub setting | Default | What |
 |---|---|---|
-| `ears.silence_s` | 2.0 | quiet that ends a turn whose words are finished |
-| `ears.silence_open_s` | 3.5 | quiet that ends a turn whose words trail off |
+| `ears.silence_s` | 2.0 | quiet that ends a short turn whose words are finished |
+| `ears.silence_open_s` | 4.5 | quiet that ends a turn whose words trail off |
+| `ears.silence_long_s` | 4.5 | quiet that ends a turn after more than 6 s of talk, whatever the words read like |
 | `ears.silence_short_s` | 1.0 | quiet that ends a short command: 4 words or fewer, said in under 1.8 s, not ending on "and", "the" or a comma |
-| `ears.turn_max_s` | 90 | longest turn, in seconds |
+| `ears.turn_max_s` | 480 | longest turn, in seconds |
 | `ears.adaptive` | 1 | 0 reads no words and always waits the base quiet |
 | `ears.own_voice_end` | 1 | 0 lets any voice keep a turn open, as before (next section) |
 

@@ -652,7 +652,7 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             if tl is not None:
                 tl.add_ms("probe_ms", (time.monotonic() - probed) * 1000)
             continue
-        if endturn.decide(quiet, text, policy) == "end":
+        if endturn.decide(quiet, text, policy, talk_s) == "end":
             break
         if not held and text is not None and hold is not None:
             held = True
