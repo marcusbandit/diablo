@@ -46,8 +46,11 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
 
   // A reply just started: the field takes the keyboard so he can write it at once.
   const replying = draft.reply?.id ?? null;
+  // A beat later, so the menu the reply came from has let go of the touch first.
   useEffect(() => {
-    if (replying != null && here) input.current?.focus();
+    if (replying == null || !here) return;
+    const timer = setTimeout(() => input.current?.focus(), 80);
+    return () => clearTimeout(timer);
   }, [replying]);
 
   // Back takes the reply away before it leaves the page.
