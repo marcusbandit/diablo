@@ -133,6 +133,27 @@ class CameraCase(ApiCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["state"], "away")
 
+    def test_power_goes_to_the_camera_box(self):
+        def handler(request):
+            self.assertEqual((request.method, str(request.url)), ("POST", "http://camerabox.example.com:8759/power"))
+            self.assertEqual(json.loads(request.content), {"on": False})
+            return httpx.Response(200, json={"state": "off", "on": False})
+
+        with transport(handler):
+            response = self.client.post("/v1/camera/power", headers=HEADERS, json={"on": False})
+        self.assertEqual(response.json(), {"state": "off", "on": False, "host": "camerabox"})
+        self.assertEqual(self.client.post("/v1/camera/power", json={"on": False}).status_code, 403)
+        with transport(handler):
+            self.assertEqual(self.client.post("/v1/camera/power", headers=HEADERS, json={"on": "no"}).status_code, 422)
+
+    def test_power_from_an_away_box(self):
+        def handler(request):
+            raise httpx.ConnectError("refused", request=request)
+
+        with transport(handler):
+            out = self.client.post("/v1/camera/power", headers=HEADERS, json={"on": True}).json()
+        self.assertEqual(out["state"], "away")
+
     def test_vision_passes_through(self):
         def handler(request):
             self.assertEqual(request.url.path, "/vision")
@@ -185,6 +206,48 @@ class TestHost(unittest.TestCase):
             self.assertEqual(camera.host(), "100.64.0.2")
         with mock.patch.dict("os.environ", {"DIABLO_CAMERA_URL": "http://box.tailnet.example:8759"}):
             self.assertEqual(camera.host(), "box")
+
+
+
+class RoomCameraTool(unittest.TestCase):
+    def setUp(self):
+        env = mock.patch.dict("os.environ", {"DIABLO_CAMERA_URL": "http://camerabox.example.com:8759"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_tool(self, action, answer):
+        calls = []
+
+        def handler(request):
+            calls.append((request.method, request.url.path, request.content))
+            return answer(request)
+
+        real = httpx.Client
+        with mock.patch.object(camera.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)):
+            return camera.room_camera(action), calls
+
+    def test_off_and_on_and_status(self):
+        said, calls = self.run_tool("off", lambda r: httpx.Response(200, json={"state": "off", "on": False}))
+        self.assertIn("off", said)
+        self.assertEqual(calls, [("POST", "/power", b'{"on":false}')])
+        said, calls = self.run_tool("on", lambda r: httpx.Response(200, json={"state": "idle", "on": True}))
+        self.assertEqual(said, "the room camera is on, waiting for a viewer")
+        said, calls = self.run_tool("status", lambda r: httpx.Response(200, json={"state": "live", "on": True}))
+        self.assertEqual((said, calls[0][:2]), ("the room camera is on and streaming", ("GET", "/health")))
+
+    def test_refusals_and_an_away_box(self):
+        self.assertEqual(camera.room_camera("explode"), "action must be on, off or status")
+
+        def down(request):
+            raise httpx.ConnectError("refused", request=request)
+
+        said, _ = self.run_tool("off", down)
+        self.assertIn("did not answer", said)
+
+    def test_it_is_a_house_tool(self):
+        from hub import agent, mcp_server
+        self.assertIn("room_camera", [t["function"]["name"] for t in agent.TOOLS])
+        self.assertIn("room_camera", [t["name"] for t in mcp_server.tools()])
 
 
 if __name__ == "__main__":

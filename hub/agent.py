@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions
+from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions
 
 logger = logging.getLogger(__name__)
 
@@ -489,6 +489,20 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "room_camera",
+            "description": "The camera in Marcus's room. action off stops it on its box: the device is let go, no frames, no detection, and it stays off through restarts until turned on. on lets it stream again; status says whether it is on. Use it when he asks to turn the camera off or on, or whether it is on.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["on", "off", "status"]},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "list_tasks",
             "description": "Read the task cards Marcus sees in his apps and in the central card on his desktop: every running watched T3 thread and update_task card, the ones waiting on him first, plus the ones that finished in the last 12 hours and failures he has not seen, with state, current step, time taken and machine. The central card drops finished ones after a few minutes, so a done card here may no longer be on his screen. Use it when he asks what is running, what waits on him, or how a piece of work is going, and answer in a line or two.",
             "parameters": {
@@ -763,6 +777,8 @@ def _call_tool(name, arguments, ctx=None):
         return _frontend_edit(str(arguments.get("path") or "index.html"), str(arguments.get("find") or ""), str(arguments.get("replace") or ""))
     if name == "start_task":
         return _start_task(arguments)
+    if name == "room_camera":
+        return camera.room_camera(arguments.get("action", "status"))
     if name == "hue_light":
         return hue.hue_light(arguments.get("action", "on"), arguments.get("target", "all"), arguments.get("brightness"), arguments.get("color"), arguments.get("temperature"))
     if name == "fleet_run":

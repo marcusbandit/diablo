@@ -526,6 +526,11 @@ export class Engine {
     return (await this.hub?.camera().catch(() => null)) ?? null;
   }
 
+  /** Turns the room camera on or off; its status after, or null while no hub answers. */
+  async cameraPower(on: boolean): Promise<CameraStatus | null> {
+    return (await this.hub?.cameraPower(on).catch(() => null)) ?? null;
+  }
+
   /** Where the camera's live stream is read, with the token header, or null unpaired. */
   cameraStream(): { uri: string; headers: Record<string, string> } | null {
     return this.hub && this.token ? this.hub.cameraStream() : null;

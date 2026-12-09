@@ -2,7 +2,8 @@
 
 The camera hangs on another box, where camera/server.py owns it (docs/camera.md). The apps only
 ever talk to the hub, so they keep one address, one token and the standby. Asking for a frame is
-what keeps the camera on; when nobody asks it goes dark by itself.
+what keeps the camera on; when nobody asks it goes dark by itself. Turned off (`power`, from the
+apps or Diablo's room_camera tool) it stays dark until turned on again.
 """
 
 import asyncio
@@ -227,3 +228,43 @@ async def vision(after=None, wait=0.0):
         return answer(None, response.status_code)
     out["host"] = host()
     return out
+
+
+async def power(on):
+    """Turns the camera on or off on its box and answers its status, or away when the box does not answer."""
+    if not base():
+        return away("no camera address")
+    try:
+        response = await client().post(f"{base()}/power", json={"on": bool(on)}, timeout=STATUS_TIMEOUT)
+        out = response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        return away(type(error).__name__)
+    return answer(out, response.status_code)
+
+
+def room_camera(action="status"):
+    """Diablo's tool: turns the room camera on or off, or says whether it is on, in one line."""
+    action = str(action or "status").strip().lower()
+    if action not in ("on", "off", "status"):
+        return "action must be on, off or status"
+    if not base():
+        return "no camera address is set"
+    try:
+        with httpx.Client(timeout=STATUS_TIMEOUT) as sync:
+            if action == "status":
+                response = sync.get(f"{base()}/health")
+            else:
+                response = sync.post(f"{base()}/power", json={"on": action == "on"})
+            out = response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        return f"the camera's box {host()} did not answer ({type(error).__name__})"
+    state = out.get("state") if isinstance(out, dict) else None
+    if not isinstance(state, str):
+        return f"the camera answered {response.status_code}"
+    if state == "off":
+        return "the room camera is off: no capture, no detection" if action != "on" else "the camera did not turn on"
+    if action == "off":
+        return "the camera did not turn off"
+    said = {"live": "on and streaming", "starting": "on, starting", "idle": "on, waiting for a viewer",
+            "no_camera": "on but unplugged", "failed": "on but its capture failed"}
+    return f"the room camera is {said.get(state, state)}"

@@ -73,27 +73,43 @@ def nms(boxes, scores, threshold=0.5):
     return keep
 
 
-def _corners(raw, scale, px, py, w, h):
-    cx, cy, bw, bh = raw[:, 0], raw[:, 1], raw[:, 2], raw[:, 3]
-    boxes = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
+def _corners(raw, scale, px, py, w, h, centred=True):
+    if centred:
+        cx, cy, bw, bh = raw[:, 0], raw[:, 1], raw[:, 2], raw[:, 3]
+        boxes = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
+    else:
+        boxes = raw[:, :4].astype(np.float32).copy()
     boxes[:, [0, 2]] = (boxes[:, [0, 2]] - px) / scale / w
     boxes[:, [1, 3]] = (boxes[:, [1, 3]] - py) / scale / h
     return np.clip(boxes, 0.0, 1.0)
 
 
-def decode_pose(output, box, size, threshold=0.45, limit=6):
-    """People from the pose model's (1, 56, N) output: box, score and 17 keypoints, as fractions."""
+POSE_ROWS = 56
+
+
+def decode_pose(output, box, size, threshold=0.45, limit=6, keypoints=0.4):
+    """People from the pose model's output: box, score and 17 keypoints, as fractions.
+
+    YOLO11 gives (1, 56, N) to be filtered by NMS; YOLO26 gives (1, 300, 57), one row per person
+    with its class after the score. A box whose keypoints average under `keypoints` confidence is
+    dropped: the model is sure something is there but finds no body in it, which is what a heap
+    of clothes looks like, while a person, even half hidden, shows a head and shoulders.
+    """
     scale, px, py = box
     w, h = size
-    rows = output[0].T
+    e2e = output.shape[1] != POSE_ROWS
+    rows = output[0] if e2e else output[0].T
     rows = rows[rows[:, 4] >= threshold]
     if not len(rows):
         return []
-    boxes = _corners(rows, scale, px, py, w, h)
+    boxes = _corners(rows, scale, px, py, w, h, centred=not e2e)
     keep = nms(boxes, rows[:, 4])[:limit]
+    first = 6 if e2e else 5
     people = []
     for i in keep:
-        kp = rows[i, 5:].reshape(17, 3).copy()
+        kp = rows[i, first:first + 51].reshape(17, 3).copy()
+        if kp[:, 2].mean() < keypoints:
+            continue
         kp[:, 0] = np.clip((kp[:, 0] - px) / scale / w, 0.0, 1.0)
         kp[:, 1] = np.clip((kp[:, 1] - py) / scale / h, 0.0, 1.0)
         people.append({"box": boxes[i].tolist(), "score": float(rows[i, 4]), "keypoints": kp.tolist()})
@@ -101,17 +117,26 @@ def decode_pose(output, box, size, threshold=0.45, limit=6):
 
 
 def decode_objects(output, box, size, threshold=0.4, limit=20, skip=("person",)):
-    """Objects from the detection model's (1, 84, N) output, people left to the pose model."""
+    """Objects from the detection model's output, people left to the pose model.
+
+    YOLO11 gives (1, 84, N), a score per class; YOLO26 gives (1, 300, 6): corners, score, class.
+    """
     scale, px, py = box
     w, h = size
-    rows = output[0].T
-    classes = rows[:, 4:].argmax(axis=1)
-    scores = rows[np.arange(len(rows)), 4 + classes]
+    e2e = output.shape[2] == 6
+    if e2e:
+        rows = output[0]
+        classes = rows[:, 5].astype(np.int64)
+        scores = rows[:, 4]
+    else:
+        rows = output[0].T
+        classes = rows[:, 4:].argmax(axis=1)
+        scores = rows[np.arange(len(rows)), 4 + classes]
     mask = scores >= threshold
     rows, classes, scores = rows[mask], classes[mask], scores[mask]
     if not len(rows):
         return []
-    boxes = _corners(rows, scale, px, py, w, h)
+    boxes = _corners(rows, scale, px, py, w, h, centred=not e2e)
     found = []
     for c in np.unique(classes):
         idx = np.where(classes == c)[0]
@@ -150,6 +175,37 @@ def hand_up(kp, side):
     return shoulder[1] - wrist[1] > 0.5 * size
 
 
+class Smooth:
+    """A One Euro filter over keypoint positions: still joints stop shivering, moving ones keep up.
+
+    The cutoff rises with speed, so a wave passes nearly untouched while a resting hand holds still.
+    Positions are fractions of the picture; speeds are fractions a second.
+    """
+
+    def __init__(self, min_cutoff=1.5, beta=8.0, d_cutoff=1.0):
+        self.min_cutoff, self.beta, self.d_cutoff = min_cutoff, beta, d_cutoff
+        self.x = self.dx = None
+        self.t = None
+
+    @staticmethod
+    def _alpha(dt, cutoff):
+        return 1.0 / (1.0 + 1.0 / (2 * math.pi * cutoff * dt))
+
+    def __call__(self, x, t):
+        x = np.asarray(x, dtype=np.float64)
+        if self.x is None or t <= self.t:
+            self.x, self.dx, self.t = x, np.zeros_like(x), t
+            return x
+        dt = t - self.t
+        self.t = t
+        a = self._alpha(dt, self.d_cutoff)
+        self.dx = a * (x - self.x) / dt + (1 - a) * self.dx
+        cutoff = self.min_cutoff + self.beta * np.abs(self.dx)
+        a = self._alpha(dt, cutoff)
+        self.x = a * x + (1 - a) * self.x
+        return self.x
+
+
 class Person:
     """One tracked person: its id, recent wrist positions and how long each pose has held."""
 
@@ -157,13 +213,27 @@ class Person:
         self.id = pid
         self.box = box
         self.seen = now
+        self.hits = 0
+        self.shown = False
+        self.last = None
         self.held = {}
         self.wrists = {"left": deque(maxlen=24), "right": deque(maxlen=24)}
+        self.smooth = Smooth()
+
+    def steady(self, person, now):
+        """The person with its keypoints smoothed; a joint the model is unsure of keeps its place."""
+        kp = np.array(person["keypoints"], dtype=np.float64)
+        sure = kp[:, 2:3] >= SEEN
+        if self.smooth.x is not None:
+            kp[:, :2] = np.where(sure, kp[:, :2], self.smooth.x)
+        kp[:, :2] = self.smooth(kp[:, :2], now)
+        return dict(person, keypoints=kp.tolist())
 
     def update(self, person, now, hold_s=0.25, wave_s=1.6):
         kp = person["keypoints"]
         self.box = person["box"]
         self.seen = now
+        self.hits += 1
         size = _size(kp) or 0.0
         raw = set()
         for side in ("left", "right"):
@@ -209,12 +279,22 @@ def waving(track, swing=0.25, turns=2):
 
 
 class Tracker:
-    """Keeps a person's id from frame to frame by box overlap; forgets one gone for `forget_s`."""
+    """Keeps a person's id from frame to frame by box overlap; forgets one gone for `forget_s`.
 
-    def __init__(self, forget_s=2.0):
+    It also steadies what it hands on, leaving the gesture rules to the model's own keypoints,
+    since a smoothed wave is a smaller wave. Someone new shows once seen in `confirm` frames, or at once
+    when the model is sure of them (`sure`), so a shadow the model takes for a person for one frame
+    never appears. Someone the model misses for a moment is held where last seen for `coast_s`, so
+    a person does not blink out of the picture. Keypoints are smoothed (Smooth).
+    """
+
+    def __init__(self, forget_s=2.0, confirm=2, sure=0.7, coast_s=0.5):
         self.people = {}
         self.next_id = 1
         self.forget_s = forget_s
+        self.confirm = confirm
+        self.sure = sure
+        self.coast_s = coast_s
 
     def step(self, found, now):
         free = dict(self.people)
@@ -232,8 +312,16 @@ class Tracker:
                 self.people[best] = Person(best, person["box"], now)
             else:
                 del free[best]
-            gestures = self.people[best].update(person, now)
-            out.append(dict(person, id=best, gestures=gestures))
+            tracked = self.people[best]
+            gestures = tracked.update(person, now)
+            tracked.last = dict(tracked.steady(person, now), id=best, gestures=gestures)
+            if tracked.hits >= self.confirm or person["score"] >= self.sure:
+                tracked.shown = True
+            if tracked.shown:
+                out.append(tracked.last)
+        for pid, tracked in free.items():
+            if tracked.shown and now - tracked.seen <= self.coast_s:
+                out.append(dict(tracked.last, gestures=[]))
         for pid, tracked in list(self.people.items()):
             if now - tracked.seen > self.forget_s:
                 del self.people[pid]

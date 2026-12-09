@@ -6,7 +6,7 @@ frames from it.
 
 ```
 webcam ─ camera/server.py (diablo-camera.service, the box it hangs on, tailnet only)
-            │  /stream.mjpg  /frame.jpg  /vision  /health
+            │  /stream.mjpg  /frame.jpg  /vision  /health  /power
             ├─ vision/service.py (diablo-vision.service) reads /stream.mjpg, posts /vision
             ├─ hub/camera.py ─ GET /v1/camera, /v1/camera/stream, /v1/camera/vision ─ app/, phone/
             └─ a browser on the tailnet (/)
@@ -27,12 +27,23 @@ pass the camera's own JPEGs through, which are about 300 KB each.
 
 It binds to the box's tailnet IPv4 address and answers only peers on the tailnet (100.64.0.0/10).
 
+### Off and on
+
+`POST /power` with `{"on": false}` turns the camera off: ffmpeg is stopped at once, so the device is
+let go and its light goes out, no frames are made, and the detector, which reads frames, runs
+nothing. Every reader is refused with 503 and `{"state": "off"}` until `{"on": true}`. The choice is
+kept in `~/.local/state/diablo/camera-power.json` (`DIABLO_CAMERA_POWER_FILE`), so a restart of the
+service or the box keeps the camera off. The detector asks again every second while it is off, so
+detection is back within a moment of it being turned on. The apps turn it off and on through the
+hub (`POST /v1/camera/power`), and Diablo with his `room_camera` tool.
+
 | Path | What |
 |---|---|
-| `/health` | `state` (idle, starting, live, no_camera, failed), `detail`, `rotate`, `size`, `view`, `fps`, `readers`, `seq`, `age_s`, `vision_age_s` |
+| `/health` | `state` (idle, starting, live, no_camera, failed, off), `on`, `detail`, `rotate`, `size`, `view`, `fps`, `readers`, `seq`, `age_s`, `vision_age_s` |
 | `/stream.mjpg?fps=F` | `multipart/x-mixed-replace`, each part a JPEG with `X-Camera-Frame` and, when the detector saw something new since the last part, `X-Vision` (below). `fps` caps the rate for that reader. A reader that falls behind gets the newest frame, never a queue. |
 | `/frame.jpg?after=N&wait=S` | One frame newer than N, waiting up to S seconds; 503 with the health body when none comes. |
 | `/vision?after=N&wait=S` | The newest detection newer than N, or `{"state": "none"}`. POST is for the detector, from this box only. |
+| `/power` | POST `{"on": false}` or `{"on": true}` from the tailnet; answers the `/health` body. |
 | `/` | A page that shows the stream. |
 
 ### Frame rate and light
@@ -79,16 +90,27 @@ before the group was added does not have it until the next boot.
 ## The detector
 
 `vision/service.py` (`diablo-vision.service`) reads `/stream.mjpg` at its own rate
-(`DIABLO_VISION_FPS`, 8), always the newest frame, and runs YOLO11n pose on each one and YOLO11n
-objects every `DIABLO_VISION_OBJECTS_S` (1 s), both as ONNX on the CPU with
-`DIABLO_VISION_THREADS` (2) threads. `vision/detector.py` is the numpy around them: decoding, a
-tracker that keeps each person's id by box overlap, and the gesture rules. What it saw goes back to
-the camera service as a POST to `/vision`, so the viewers' stream carries it and the hub can serve
-it. The viewer stream never waits for the detector.
+(`DIABLO_VISION_FPS`, 8), always the newest frame, and runs YOLO26n pose on each one with
+`DIABLO_VISION_THREADS` (2) threads. YOLO26m objects run on a thread of their own every
+`DIABLO_VISION_OBJECTS_S` (2 s) with `DIABLO_VISION_OBJECT_THREADS` (1), so the larger model never
+holds up a pose pass. Both are ONNX on the CPU; `DIABLO_VISION_POSE` and
+`DIABLO_VISION_OBJECT_MODEL` name other models in the models directory. `vision/detector.py` is the
+numpy around them: decoding (YOLO11's raw head and YOLO26's one row per finding), a tracker that
+keeps each person's id by box overlap, and the gesture rules. What it saw goes back to the camera
+service as a POST to `/vision`, so the viewers' stream carries it and the hub can serve it. The
+viewer stream never waits for the detector.
 
-On a laptop class CPU (6 cores) a pose pass takes about 35 ms and an objects pass about 30 ms when the box is
-quiet, so 8 fps uses about one core. The unit is capped at 600 MB and 150% CPU at nice 10, and
-holds about 270 MB.
+The tracker steadies what it hands on. A box whose keypoints average under 0.4 confidence is no
+person: the model is sure something is there but finds no body in it, which is what a heap of
+clothes looks like. Someone new shows once seen in two frames, or at once when the model scores
+them 0.7 or more. Someone the model misses for a frame is held where last seen for half a second.
+Keypoints pass through a One Euro filter, so a still hand stops shivering and a moving one keeps
+up; the gesture rules read the model's own keypoints, since a smoothed wave is a smaller wave.
+
+On a laptop class CPU (6 cores) a pose pass takes about 36 ms and an objects pass about 550 ms on
+its one thread, so 8 fps and objects every 2 s use about 0.8 of a core, and a detection is posted
+about 46 ms after its frame arrives. The unit is capped at 900 MB and 150% CPU at nice 10, and
+holds about 450 MB.
 
 A detection, as `X-Vision` on the stream and from `/v1/camera/vision`:
 
@@ -140,6 +162,7 @@ everything else.
 | `GET /v1/camera/stream?fps=F` | The live stream, the same multipart parts as `/stream.mjpg`. One reader per viewer keeps only the newest frame, so a slow link gets fewer frames, never older ones, and a detection rides on the next frame that viewer gets. 503 with the status when no frame comes within 8 s. |
 | `GET /v1/camera/vision?after=N&wait=S` | The newest detection, waiting up to 15 s for one newer than N. For features that act on gestures. |
 | `GET /v1/camera/frame` | One frame at a time, for apps from before the stream. |
+| `POST /v1/camera/power` | `{"on": false}` turns the camera off on its box, `{"on": true}` back on; answers the status, `away` when the box does not answer. |
 
 ## In the apps
 
@@ -153,6 +176,11 @@ each person's skeleton, a chip for a gesture, and objects as dashed boxes. When 
 five seconds, the page asks the hub why and says it: waiting, the camera's box away, unplugged,
 stopped, or the hub away.
 
+The power button on the picture's top left corner turns the camera off. The page then shows no
+picture, says the camera is off, and has one large button in the middle that turns it back on. The
+state lives on the camera's box, so the page shows it the same after a reload, and while it is off
+the page asks every three seconds whether Diablo turned it on.
+
 ## Measured
 
 On 2026-12-09, in the evening with the room lamps on:
@@ -163,3 +191,41 @@ On 2026-12-09, in the evening with the room lamps on:
 | Frame size | 113 KB at 1280x720 | about 37 KB at 960x540 |
 | Through the hub | one request per frame, 71 ms each on the LAN | one stream, 30 fps, first frame in about 0.2 s |
 | On the phone | about 2.5 fps | the stream's rate, less what the phone can draw |
+
+## Measuring the detector
+
+`vision/bench.py` scores the detector on frames saved from the room against what large models
+found in them (`vision/label.py`, YOLO26x pose and objects at 1280 pixels, run on a box with a GPU).
+A reference finding the large model scored 0.5 or more must be found; one it scored between 0.2 and
+0.5 neither counts for nor against. Every third five minute block of frames is held out, so every
+hour and light is on both sides. `--clip` runs the tracker over consecutive frames and counts what
+flickers. The frames and labels stay on the camera's box, outside the repo.
+
+```bash
+python -m vision.bench FRAMES reference.json --held-out --pose models/yolo26n-pose.onnx --objects models/yolo26m.onnx
+python -m vision.bench CLIP - --clip --pose models/yolo26n-pose.onnx
+```
+
+On 2026-12-09, 220 held out frames of the room in the evening, and a 75 s clip at 8 fps of someone
+sitting at the desk:
+
+| | Before (YOLO11n, autofocus) | After |
+|---|---|---|
+| Blurred frames | 22% (the autofocus hunts when someone moves) | 0% (`focus_absolute=9`, autofocus off) |
+| People found | 97.1% | 96.1% |
+| Found people who are people | 82.5% (a heap of pillows on the bed) | 100% |
+| Keypoint similarity (OKS) | 0.879 | 0.887 |
+| Raised hands seen | 5 of 6, none false | 5 of 6, none false |
+| Objects found | 28.2% | 73.9% |
+| Found objects that are right | 58.2% | 90.9% |
+| Clip frames with the wrong number of people | 192 of 594 | 0 |
+| New ids for the same person in the clip | 2 | 0 |
+| Keypoint jitter in the clip | 4.8 px a frame | 1.6 px |
+| Latency, frame in to result out | 58 ms | 46 ms |
+
+The reference is itself a YOLO26 model, so it is kinder to the YOLO26 candidates on objects. A
+YOLO26n pose model fine tuned on 300 room frames labeled this way found every person and no ghost,
+with a keypoint similarity of 0.921, but it saw none of the six raised hands: frames of a person at
+a desk teach it that arms stay down. Stock models with the tracker did as well on people and kept
+the hands, so the service runs those.
+

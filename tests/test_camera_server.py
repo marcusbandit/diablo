@@ -60,9 +60,13 @@ class TestPieces(unittest.TestCase):
         self.assertEqual(args[args.index("-vf") + 1], "transpose=1,scale=360:640,eq=gamma=1.3")
 
     def test_camera_controls(self):
-        self.assertIsNone(server.controls_args(server.Settings({})))
-        s = server.Settings({"DIABLO_CAMERA_DEVICE": "/dev/cam", "DIABLO_CAMERA_CONTROLS": "power_line_frequency=1, brightness=30"})
-        self.assertEqual(server.controls_args(s), ["v4l2-ctl", "-d", "/dev/cam", "-c", "power_line_frequency=1,brightness=30"])
+        self.assertEqual(server.controls_args(server.Settings({})), [])
+        s = server.Settings({"DIABLO_CAMERA_DEVICE": "/dev/cam", "DIABLO_CAMERA_CONTROLS": "brightness=30, focus_automatic_continuous=0,focus_absolute=9"})
+        self.assertEqual(server.controls_args(s), [
+            ["v4l2-ctl", "-d", "/dev/cam", "-c", "brightness=30"],
+            ["v4l2-ctl", "-d", "/dev/cam", "-c", "focus_automatic_continuous=0"],
+            ["v4l2-ctl", "-d", "/dev/cam", "-c", "focus_absolute=9"],
+        ])
 
     def test_own_box_only(self):
         self.assertTrue(server.own("127.0.0.1", "100.64.0.7"))
@@ -94,7 +98,9 @@ class TestService(unittest.TestCase):
             "DIABLO_CAMERA_DEVICE": str(self.device),
             "DIABLO_CAMERA_FFMPEG": str(fake),
             "DIABLO_CAMERA_IDLE_S": "0.5",
+            "DIABLO_CAMERA_POWER_FILE": str(self.dir / "power.json"),
         })
+        self.settings = settings
         self.camera = server.Camera(settings)
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.handler_for(self.camera))
         httpd.daemon_threads = True
@@ -182,6 +188,41 @@ class TestService(unittest.TestCase):
             self.get("/frame.jpg?wait=4")
         self.assertEqual(caught.exception.code, 503)
         self.assertEqual(json.loads(caught.exception.read())["state"], "no_camera")
+
+    def test_turned_off_lets_the_device_go_and_stays_dark_until_on(self):
+        with urllib.request.urlopen(self.url + "/stream.mjpg", timeout=10) as stream:
+            self.assertIn(b"--diablo-frame", stream.read(4096))
+            self.post("/vision", json.dumps({"people": [{"id": 1}]}).encode())
+            status, out = self.post("/power", b'{"on": false}')
+            self.assertEqual((status, out["state"], out["on"]), (200, "off", False))
+            for _ in range(40):
+                if self.camera.proc is None:
+                    break
+                threading.Event().wait(0.1)
+            self.assertIsNone(self.camera.proc)
+        self.assertEqual(json.loads(self.get("/vision")[2]), {"state": "none"})
+        for path in ("/stream.mjpg", "/frame.jpg?wait=2"):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.get(path)
+            self.assertEqual(caught.exception.code, 503)
+            self.assertEqual(json.loads(caught.exception.read())["state"], "off")
+        threading.Event().wait(1.2)
+        self.assertIsNone(self.camera.proc)
+        self.assertEqual(json.loads((self.dir / "power.json").read_text())["on"], False)
+        again = server.Camera(self.settings)
+        self.assertEqual(again.status()["state"], "off")
+        status, out = self.post("/power", b'{"on": true}')
+        self.assertEqual((out["state"], out["on"]), ("idle", True))
+        status, _, body = self.get("/frame.jpg?wait=8")
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"\xff\xd8"))
+
+    def test_power_wants_a_yes_or_no(self):
+        for body in (b'{"on": "no"}', b"[]", b"junk"):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.post("/power", body)
+            self.assertEqual(caught.exception.code, 400)
+        self.assertEqual(self.camera.status()["on"], True)
 
     def test_a_broken_capture_is_tried_again(self):
         real = server.read_parts

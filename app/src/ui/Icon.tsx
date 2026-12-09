@@ -55,6 +55,17 @@ export function Camera({ ink }: { ink: string }) {
   );
 }
 
+/** The power sign: a ring open at the top with a bar through the gap, for turning the camera on and off. */
+export function Power({ ink, size = 22 }: { ink: string; size?: number }) {
+  const k = size / 22;
+  return (
+    <View style={{ width: size, height: size }}>
+      <View style={{ position: "absolute", top: 3.5 * k, left: 2.5 * k, width: 17 * k, height: 17 * k, borderRadius: 8.5 * k, borderWidth: 2.2 * k, borderColor: ink, borderTopColor: "transparent", transform: [{ rotate: "0deg" }] }} />
+      {bar(2.2 * k, 9.5 * k, ink, 0, { top: 1 * k, left: 9.9 * k })}
+    </View>
+  );
+}
+
 /** A stick figure with an arm up, for the pose overlay on the camera. */
 export function Figure({ ink }: { ink: string }) {
   return (

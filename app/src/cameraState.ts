@@ -18,10 +18,11 @@ export function fit(width: number, height: number, ratio: number): { width: numb
 }
 
 /** What stands between the screen and the picture, or null while frames arrive. */
-export type Why = "waking" | "hub" | "away" | "unplugged" | "failed";
+export type Why = "waking" | "hub" | "away" | "unplugged" | "failed" | "off";
 
 export function why(status: CameraStatus | null): Why {
   if (!status) return "hub";
+  if (status.state === "off") return "off";
   if (status.state === "away") return "away";
   if (status.state === "no_camera") return "unplugged";
   if (status.state === "failed") return "failed";

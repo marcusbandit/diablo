@@ -26,6 +26,10 @@ export type Feed = {
   drawn: boolean;
   /** What the detector saw last, or null when it says nothing. */
   vision: Vision | null;
+  /** Whether the camera is turned off on its box, kept there, so a reload still knows. */
+  off: boolean;
+  /** Turns the camera on or off; the page follows at once and settles on what the hub answers. */
+  setOn: (on: boolean) => void;
 };
 
 /** How long the hub may take to send the first frame: it waits 8 s for a camera that is waking. */
@@ -36,6 +40,9 @@ const DRAW_MS = 1500;
 
 /** What the detector saw goes from the picture when it has said nothing new for this long. */
 const VISION_KEEP_MS = 2000;
+
+/** While the camera is off the page asks this often whether it was turned on elsewhere, by voice say. */
+const OFF_POLL_MS = 3000;
 
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -62,6 +69,10 @@ export function useCameraFeed(): Feed {
   const [drawn, setDrawn] = useState(false);
   const [vision, setVision] = useState<Vision | null>(null);
   const [active, setActive] = useState(AppState.currentState !== "background");
+  const [off, setOff] = useState(false);
+  const [run, setRun] = useState(0);
+  const offNow = useRef(false);
+  const switching = useRef(0);
   const held = useRef<[Slot, Slot]>([null, null]);
   const front = useRef<0 | 1>(0);
   const loading = useRef(0);
@@ -95,12 +106,64 @@ export function useCameraFeed(): Feed {
     return () => sub.remove();
   }, []);
 
+  const settle = useCallback((st: CameraStatus | null) => {
+    if (!st || st.state === "away" || switching.current) return;
+    const nowOff = st.state === "off";
+    offNow.current = nowOff;
+    setOff(nowOff);
+  }, []);
+
+  const setOn = useCallback(
+    (on: boolean) => {
+      const was = offNow.current;
+      const mine = ++switching.current;
+      offNow.current = !on;
+      setOff(!on);
+      if (!on) {
+        waiting.current = null;
+        setTrouble("off");
+        setVision(null);
+      } else setTrouble("waking");
+      setRun((x) => x + 1);
+      void engine.cameraPower(on).then((st) => {
+        if (mine !== switching.current) return;
+        switching.current = 0;
+        if (!st || st.state === "away") {
+          offNow.current = was;
+          setOff(was);
+          setTrouble(was ? "off" : why(st));
+        } else {
+          setStatus(st);
+          settle(st);
+        }
+        setRun((x) => x + 1);
+      });
+    },
+    [settle],
+  );
+
   useEffect(() => {
     if (!active) return;
     const stop = new AbortController();
-    void engine.camera().then((st) => !stop.signal.aborted && setStatus(st));
-    const run = async () => {
+    void engine.camera().then((st) => {
+      if (stop.signal.aborted) return;
+      setStatus(st);
+      settle(st);
+      if (offNow.current) setTrouble("off");
+    });
+    const loop = async () => {
       while (!stop.signal.aborted) {
+        if (offNow.current) {
+          setTrouble("off");
+          await sleep(OFF_POLL_MS, stop.signal);
+          if (stop.signal.aborted) return;
+          const st = await engine.camera();
+          if (stop.signal.aborted) return;
+          if (st) setStatus(st);
+          settle(st);
+          if (offNow.current) continue;
+          setTrouble("waking");
+        }
         const src = engine.cameraStream();
         if (!src) {
           setTrouble("hub");
@@ -118,13 +181,13 @@ export function useCameraFeed(): Feed {
         try {
           watch(CONNECT_MS);
           const r = await streamFetch(src.uri, { headers: src.headers, signal: one.signal });
-          if (r.ok && r.body) {
+          if (r.ok && r.body && !offNow.current) {
             watch(CONNECT_MS);
             const reader = r.body.getReader();
             const parts = new Parts();
             for (;;) {
               const { done, value } = await reader.read();
-              if (done || !value) break;
+              if (done || !value || offNow.current) break;
               watch(STALL_MS);
               for (const p of parts.push(value)) {
                 const v = readVision(p.headers["x-vision"]);
@@ -139,16 +202,19 @@ export function useCameraFeed(): Feed {
         } finally {
           if (stall) clearTimeout(stall);
           stop.signal.removeEventListener("abort", quit);
+          one.abort();
         }
         if (stop.signal.aborted) return;
         const st = await engine.camera();
         if (stop.signal.aborted) return;
         setStatus(st);
-        setTrouble(why(st));
+        settle(st);
+        if (offNow.current) continue;
+        setTrouble(switching.current && st?.state === "off" ? "waking" : why(st));
         await sleep(st && st.state !== "away" ? 1000 : 3000, stop.signal);
       }
     };
-    void run();
+    void loop();
     return () => {
       stop.abort();
       waiting.current = null;
@@ -156,7 +222,7 @@ export function useCameraFeed(): Feed {
       if (forget.current) clearTimeout(forget.current);
       setVision(null);
     };
-  }, [active, draw, saw]);
+  }, [active, draw, saw, settle, run]);
 
   useEffect(
     () => () => {
@@ -189,5 +255,5 @@ export function useCameraFeed(): Feed {
     [draw],
   );
 
-  return { slots, shown, onLoad, onError, trouble, host: status?.host ?? "", ratio: aspect(status?.view ?? status?.size), drawn, vision };
+  return { slots, shown, onLoad, onError, trouble: off ? "off" : trouble, host: status?.host ?? "", ratio: aspect(status?.view ?? status?.size), drawn, vision: off ? null : vision, off, setOn };
 }

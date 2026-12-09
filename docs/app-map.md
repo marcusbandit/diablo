@@ -51,7 +51,7 @@ room's name in large type, and the one number that matters as the biggest thing 
 | Lights | The lamps and their colours. | `lights` |
 | Mail | Mail he sorted and what he wants to send. | `mail` |
 | Reminders | How many are set as the big number, each reminder with a live countdown, how it repeats, and Cancel. | `reminders` |
-| Camera | The room camera live, as large as the page allows; a tap shows it full screen, the cross or back closes that. The figure button draws what the detector sees over the picture: each person's skeleton, a gesture chip, objects. When no picture comes it says why: waiting, the camera's computer away, unplugged, stopped, or the hub away. docs/camera.md. | `/v1/camera`, `/v1/camera/stream` |
+| Camera | The room camera live, as large as the page allows; a tap shows it full screen, the cross or back closes that. The figure button draws what the detector sees over the picture: each person's skeleton, a gesture chip, objects. The power button on the top left turns the room camera off on its box; off, the page shows one large button that turns it back on. When no picture comes it says why: waiting, the camera's computer away, unplugged, stopped, or the hub away. docs/camera.md. | `/v1/camera`, `/v1/camera/stream`, `/v1/camera/power` |
 
 Waiting for a place once built: hand work to Diablo (#82), the fleet room (#84), widget, share
 target and quick tile (#86).

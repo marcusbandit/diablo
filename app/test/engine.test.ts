@@ -655,3 +655,22 @@ describe("Claude's sign-in", () => {
     expect(e.state.claude).toBeNull();
   });
 });
+
+describe("the room camera", () => {
+  test("turns off and on through the hub, and the hub's word is kept", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    expect((await e.camera())?.state).toBe("live");
+    expect((await e.cameraPower(false))?.state).toBe("off");
+    expect((await e.camera())?.on).toBe(false);
+    const src = e.cameraStream();
+    const r = await fetch(src!.uri, { headers: src!.headers });
+    expect(r.status).toBe(503);
+    expect(((await r.json()) as { state: string }).state).toBe("off");
+    expect((await e.cameraPower(true))?.state).toBe("live");
+    expect(hub.cameraPowerCalls).toEqual([false, true]);
+  });
+});
+
