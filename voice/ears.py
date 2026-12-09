@@ -35,7 +35,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -1101,6 +1101,19 @@ def keep_unpasted(cfg, text, what):
     threading.Thread(target=send, name="unpasted", daemon=True).start()
 
 
+def card_line(text, tl):
+    """A command for the workout card on screen ("start the timer", "snooze this"): carried out at
+    once, with the words to say, or None when no card is up or the line is not one."""
+    card = workcard.handle(text)
+    if card is None:
+        return None
+    words, answer = card
+    tl.mark("act_done")
+    tl.note(act=f"workout {answer.get('cmd')}", outcome=str(answer.get("said") or "")[:80])
+    (feedback.failed if answer.get("said") in ("no_card", "unreachable") else feedback.done)()
+    return words
+
+
 def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None):
     """Lines the ears handle on their own: "never mind" while he thinks, "type ...", and
     "dictate". The words to say, or None when the line is not one of them."""
@@ -1110,6 +1123,9 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None)
         tl.note(outcome=f"cancelled {dropped} still thinking")
         feedback.back()
         return ""
+    words = card_line(text, tl)
+    if words is not None:
+        return words
     typed = commands.typed_words(text)
     if typed is not None:
         started = time.monotonic()
@@ -1948,6 +1964,9 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         chime.play("never")
         set_state("asleep")
         return False
+    carded = None if answering else card_line(text, tl)
+    if carded is not None:
+        return say_answer(mic, speaker, carded, cfg, detector, tap, tl)
     if not answering and dismissed(text):
         sent = dismiss(cfg, speaker, tl)
         return STOP if in_loop else sent

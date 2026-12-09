@@ -1,12 +1,14 @@
 _pushup() {
     local cur=${COMP_WORDS[COMP_CWORD]}
     if (( COMP_CWORD == 1 )); then
-        COMPREPLY=($(compgen -W "now status challenge stretches sync stats graph log train hurt add exercises gear pause resume level spice intro check daemon" -- "$cur"))
+        COMPREPLY=($(compgen -W "now card status challenge stretches sync stats graph log train hurt add exercises gear pause resume level spice intro check daemon" -- "$cur"))
         return
     fi
     local IFS=$'\n'
     case ${COMP_WORDS[1]}:$COMP_CWORD in
         status:2) COMPREPLY=($(compgen -W "--json" -- "$cur")) ;;
+        card:2) COMPREPLY=($(compgen -W $'start\ncountdown\npause\nresume\nstop\nsnooze\n--json' -- "$cur")) ;;
+        card:3) [[ ${COMP_WORDS[2]} == snooze ]] && COMPREPLY=($(compgen -W $'5\n10\n15\n30' -- "$cur")) ;;
         challenge:2) COMPREPLY=($(compgen -W $'start\noff\nfeet-up\nrows' -- "$cur")) ;;
         challenge:3) [[ ${COMP_WORDS[2]} == feet-up || ${COMP_WORDS[2]} == rows ]] && COMPREPLY=($(compgen -W $'on\noff' -- "$cur"))
                      [[ ${COMP_WORDS[2]} == start ]] && COMPREPLY=($(compgen -W "--over" -- "$cur")) ;;

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import gi
 
+import cardctl
 import catalog
 import figure
 import musclemap
@@ -156,6 +157,21 @@ ICONS = {
 }
 
 REST_BETWEEN_SETS = 30  # David rests 30 s to a minute between sets
+TICK_SOUND = "/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"
+GO_SOUND = "/usr/share/sounds/freedesktop/stereo/bell.oga"
+TICKS_FROM = 3  # the get-ready countdown ticks out loud for its last seconds
+WORDS = {
+    "start": "Start timer",
+    "start_now": "Start now",
+    "resume": "Resume",
+    "countdown_brow": "GET READY",
+    "countdown_unit": "seconds until the hold",
+    "paused_brow": "PAUSED",
+    "enter": "start",
+    "snoozed_brow": "SNOOZED",
+    "snoozed_now": "Open now",
+    "snoozed_end": "Dismiss",
+}
 HOLD_W = 420  # the Log it button's width: 360 plus its padding
 PAIN_SCALE = 6  # the body map you click when it hurts: big enough to hit a forearm
 HURT_W = 150  # "It hurts" beside the skip; the two together are as wide as Log it
@@ -1557,6 +1573,13 @@ class Card:
         self.easy = (self.offer[0].get("easy") or "") if self.offer and not (self.calm or self.bonus) else ""
         self.timer = None
         self.timer_state = None
+        self.lead = None  # the get-ready countdown before a hold
+        self.paused = False
+        self.pause_left = 0.0
+        self.rest_paused = False
+        self.born = time.time()
+        self.control_seen = None
+        self.last_ack = {}
         self.tier = min(args.skips, len(RAGE) - 1) if self.reminder_mode and not (args.calm or self.bonus or self.easy) else 0
         # Stretch cards wear the stretch colour everywhere, so the eyebrow isn't fighting a blue button.
         self.accent = STRETCHED if self.stretching or self.resting else RAGE[self.tier]
@@ -1580,7 +1603,10 @@ class Card:
         self.app.connect("activate", self.build)
 
     def run(self):
-        self.app.run([])
+        try:
+            self.app.run([])
+        finally:
+            cardctl.clear_state(os.getpid())
         if getattr(self, "failed", False):
             raise SystemExit(1)
         return self.result
@@ -1676,6 +1702,12 @@ class Card:
         if self.args.add and self.args.pick:
             kind = "home" if self.args.pick in catalog.EXERCISES else "stretch" if catalog.is_stretch(self.args.pick) else "training"
             self.add_pick(kind, self.args.pick)
+        if self.reminder_mode or self.resting:
+            self.publish()
+            GLib.timeout_add(250, self.poll_control)
+        if self.reminder_mode and self.stretching and self.args.get_ready_at >= 0:
+            self.ready = True
+            self.lead_start(skip=self.args.get_ready_at)
         if self.reminder_mode and self.stretching and (self.args.start_timer or self.args.timer_at >= 0):
             self.ready = True
             self.timer_start(max(0.0, self.args.timer_at))
@@ -1840,13 +1872,15 @@ class Card:
         total = max(1.0, float(a.rest_for))
         self.rest_ends = time.time() + total
         self.rest_ring = RestRing(total)
-        brow = PixelText("REST", 18, STRETCHED, spacing=4, align=Pango.Alignment.LEFT)
+        brow = PixelText(WORDS["snoozed_brow"] if a.snoozed else "REST", 18, STRETCHED, spacing=4, align=Pango.Alignment.LEFT)
         brow.set_halign(Gtk.Align.START)
         nxt = label(a.next or "", "bubble-next", xalign=0)
         words = vbox(6, brow, nxt)
         words.set_valign(Gtk.Align.CENTER)
-        go = button("Start next set", "primary bubble-go", lambda: self.finish(json.dumps({"result": "rested", "early": True})))
-        end = button("End session", "pill bubble-end", lambda: self.finish(json.dumps({"result": "end"})))
+        go = button(WORDS["snoozed_now"] if a.snoozed else "Start next set", "primary bubble-go",
+                    lambda: self.finish(json.dumps({"result": "rested", "early": True})))
+        end = button(WORDS["snoozed_end"] if a.snoozed else "End session", "pill bubble-end",
+                     lambda: self.finish(json.dumps({"result": "end"})))
         self.armed += [go, end]
         actions = hbox(8, go, end)
         actions.set_valign(Gtk.Align.CENTER)
@@ -1855,6 +1889,10 @@ class Card:
             self.make_draggable(card)
 
         def tick():
+            if self.closing:
+                return False
+            if self.rest_paused:
+                self.rest_ends = time.time() + self.pause_left
             left = self.rest_ends - time.time()
             if left <= 0:
                 self.finish(json.dumps({"result": "rested"}))
@@ -2132,7 +2170,7 @@ class Card:
         self.slider.set_margin_top(26)
 
         # On a stretch the main thing is the timer; it logs the hold when it runs out.
-        self.log_btn = button("Start the timer" if self.stretching else "Log it", "primary huge",
+        self.log_btn = button(WORDS["start"] if self.stretching else "Log it", "primary huge",
                               self.stretch_main if self.stretching else self.log_set)
         self.log_btn.set_halign(Gtk.Align.CENTER)
         self.log_btn.set_margin_top(28)
@@ -2174,7 +2212,7 @@ class Card:
         under.set_margin_top(12)
 
         keys = hint(("← →", "hold length" if self.stretching else "adjust"),
-                    ("Enter", "start" if self.stretching else "log"), ("Esc", self.skip_word.lower()))
+                    ("Enter", WORDS["enter"] if self.stretching else "log"), ("Esc", self.skip_word.lower()))
         keys.set_margin_top(24)
         act = vbox(0, self.slider, self.log_btn, under, keys)
 
@@ -2562,6 +2600,9 @@ class Card:
             # Stopped early: log the shorter of the sides that were held. A side never started
             # doesn't drag it to zero, which would read as a skipped set.
             state = self.timer_state
+            if self.paused:
+                state["end"] = time.monotonic() + self.pause_left
+                self.paused = False
             held = list(state["held"])
             side = state["phases"][state["phase"]][3]
             if side:
@@ -2645,6 +2686,9 @@ class Card:
             self.hero.set_color(SLATE["fg7"] if side is None else WIN if "SQUEEZE" in brow else SLATE["fg10"])
 
         def tick():
+            if self.paused:
+                state["end"] = time.monotonic() + self.pause_left
+                return True
             left = state["end"] - time.monotonic()
             if left > 0:
                 self.hero.set_text(str(math.ceil(left)))
@@ -2655,6 +2699,7 @@ class Card:
             if state["phase"] + 1 < len(phases):
                 self.chime()
                 enter(state["phase"] + 1)
+                self.publish()
                 return True
             self.chime()
             self.timer = None
@@ -2675,11 +2720,11 @@ class Card:
             enter(state["phase"] + 1)
         tick()
         self.timer = GLib.timeout_add(100, tick)
+        self.publish()
 
-    def chime(self):
+    def chime(self, sound="/usr/share/sounds/freedesktop/stereo/complete.oga"):
         if self.args.quiet:
             return
-        sound = "/usr/share/sounds/freedesktop/stereo/complete.oga"
         player = shutil.which("pw-play") or shutil.which("paplay")
         if player and os.path.exists(sound):
             subprocess.Popen([player, sound], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2689,18 +2734,219 @@ class Card:
         return bool(self.timer_state) and self.timer_state["phases"][self.timer_state["phase"]][3] is None
 
     def stretch_main(self):
-        """The stretch card's big button: start the hold, or end it early and log what was held."""
-        if self.timer:
+        """The stretch card's big button: a paused hold goes on, a running one ends and logs what was
+        held, the get-ready countdown skips to the hold, and otherwise the countdown starts."""
+        if self.paused:
+            self.unpause()
+        elif self.timer:
             self.log_set()
+        elif self.lead:
+            self.lead_skip()
         else:
-            self.timer_start()
+            self.lead_start()
 
     def timer_stop(self):
+        self.lead_cancel()
+        self.paused = False
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = None
-            self.log_btn.set_label("Start the timer")
+            self.log_btn.set_label(WORDS["start"])
             self.slider.set_sensitive(True)
+        self.publish()
+
+    # The get-ready countdown: the button starts it, he gets down on the floor, and the hold starts
+    # on its own when it runs out, with a tick for each of its last seconds and a bell for go.
+
+    def lead_start(self, skip=0.0):
+        n = float(self.args.get_ready)
+        if self.timer or self.lead or self.closing or not self.ready:
+            return
+        if n <= 0:
+            self.timer_start()
+            return
+        lead = {"end": time.monotonic() + n - skip, "shown": None, "total": n, "brow": self.eyebrow.text}
+        self.lead = lead
+        self.eyebrow.set_text(WORDS["countdown_brow"])
+        self.unit.set_text(WORDS["countdown_unit"], 18)
+        self.hero.set_color(SLATE["fg10"])
+        self.log_btn.set_label(WORDS["start_now"])
+        self.slider.set_sensitive(False)
+
+        def tick():
+            if self.lead is not lead:
+                return False
+            if self.paused:
+                lead["end"] = time.monotonic() + self.pause_left
+                return True
+            left = lead["end"] - time.monotonic()
+            if left <= 0:
+                lead["src"] = None
+                self.lead = None
+                self.chime(GO_SOUND)
+                self.timer_start()
+                return False
+            secs = math.ceil(left)
+            if secs != lead["shown"]:
+                if lead["shown"] is not None and secs <= TICKS_FROM:
+                    self.chime(TICK_SOUND)
+                lead["shown"] = secs
+                self.hero.set_text(str(secs))
+            return True
+
+        tick()
+        lead["src"] = GLib.timeout_add(100, tick)
+        self.publish()
+
+    def lead_cancel(self):
+        lead, self.lead = self.lead, None
+        if lead and lead.get("src"):
+            GLib.source_remove(lead["src"])
+        if lead:
+            self.paused = False
+            self.eyebrow.set_text(lead["brow"])
+            self.on_slide(self.adj)
+            self.log_btn.set_label(WORDS["start"])
+            self.slider.set_sensitive(True)
+
+    def lead_skip(self):
+        lead, self.lead = self.lead, None
+        if lead and lead.get("src"):
+            GLib.source_remove(lead["src"])
+        self.paused = False
+        self.chime(GO_SOUND)
+        self.timer_start()
+
+    def pause(self):
+        if self.paused or not (self.timer or self.lead):
+            return False
+        end = self.lead["end"] if self.lead else self.timer_state["end"]
+        self.pause_left = max(0.0, end - time.monotonic())
+        self.paused = True
+        self.paused_brow = self.eyebrow_text()
+        self.eyebrow.set_text(WORDS["paused_brow"])
+        self.log_btn.set_label(WORDS["resume"])
+        self.publish()
+        return True
+
+    def unpause(self):
+        if not self.paused:
+            return False
+        self.paused = False
+        self.eyebrow.set_text(getattr(self, "paused_brow", "") or WORDS["countdown_brow"])
+        self.log_btn.set_label(WORDS["start_now"] if self.lead else "Done, log it")
+        self.publish()
+        return True
+
+    def eyebrow_text(self):
+        if self.lead:
+            return WORDS["countdown_brow"]
+        if self.timer_state:
+            return self.timer_state["phases"][self.timer_state["phase"]][0]
+        return ""
+
+    # The remote: Diablo's ears or the hub send start, countdown, pause, resume, stop or snooze
+    # through cardctl, and the card answers in card.json with what it did.
+
+    def phase(self):
+        if self.closing:
+            return "ending"
+        if self.resting:
+            return "paused" if self.rest_paused else "rest"
+        if self.lead:
+            return "paused" if self.paused else "countdown"
+        if self.timer:
+            return "paused" if self.paused else "holding"
+        return "ready"
+
+    def publish(self):
+        if not (self.reminder_mode or self.resting):
+            return
+        exercise = None if self.resting else getattr(self, "exercise", None)
+        state = {"kind": "rest" if self.resting else "card", "phase": self.phase(), "exercise": exercise,
+                 "name": title_case(exercise) if exercise else "", "stretching": self.stretching,
+                 "snoozed": bool(getattr(self.args, "snoozed", False)), **self.last_ack}
+        cardctl.write_state(state)
+
+    def poll_control(self):
+        if self.result:
+            return False
+        order = cardctl.take(self.control_seen, self.born)
+        if order:
+            self.control_seen = order["id"]
+            said, extra = self.obey(order)
+            close, close_with = extra.pop("close", False), extra.pop("close_with", "")
+            self.last_ack = {"ack": order["id"], "said": said, **extra}
+            self.publish()
+            if close:
+                GLib.timeout_add(150, lambda: self.finish(close_with) and False)
+                return False
+        return True
+
+    def obey(self, order):
+        """Carry out one command. Returns the answer's code and its numbers; a "close" in them ends
+        the card a moment later, so the answer is written before the card goes."""
+        cmd = order["cmd"]
+        if self.closing:
+            return "ending", {}
+        if not self.ready:
+            self.arm()
+        if cmd == "snooze":
+            m = int(order.get("minutes") or cardctl.SNOOZE_DEFAULT)
+            out = {"result": "snooze", "minutes": m}
+            if not self.resting:
+                out["exercise"] = self.exercise
+            return "snoozed", {"m": m, "close": True, "close_with": json.dumps(out)}
+        if self.resting:
+            if cmd == "pause":
+                if not self.rest_paused:
+                    self.pause_left = max(0.0, self.rest_ends - time.time())
+                    self.rest_paused = True
+                return "paused", {}
+            if cmd == "resume" and self.rest_paused:
+                self.rest_paused = False
+                return "resumed", {}
+            if cmd == "resume":
+                return "not_paused", {}
+            if cmd == "stop":
+                return "session_ended", {"close": True, "close_with": json.dumps({"result": "end"})}
+            return "next_set", {"close": True, "close_with": json.dumps({"result": "rested", "early": True})}
+        if self.where_box.get_visible():
+            self.where_back()
+        if not self.stretching:
+            return "no_timer", {}
+        if cmd == "start":
+            if self.paused:
+                self.unpause()
+                return "resumed", {}
+            if self.timer:
+                return "already", {}
+            if self.lead:
+                self.lead_skip()
+            else:
+                self.timer_start()
+            return "started", {}
+        if cmd == "countdown":
+            if self.timer or self.lead:
+                return "already", {}
+            self.lead_start()
+            return "countdown", {"n": int(self.args.get_ready)}
+        if cmd == "pause":
+            return ("paused", {}) if self.pause() or self.paused else ("nothing_running", {})
+        if cmd == "resume":
+            if self.unpause():
+                return "resumed", {}
+            return ("already", {}) if self.timer or self.lead else ("not_paused", {})
+        if cmd == "stop":
+            if self.lead:
+                self.lead_cancel()
+                self.publish()
+                return "cancelled", {}
+            if self.timer:
+                self.log_set()
+                return "stopped", {"n": round(self.adj.get_value())}
+            return "nothing_running", {}
+        return "nothing_running", {}
 
     def reaction_text(self, did):
         n, spicy = self.goal, self.spice == "spicy"

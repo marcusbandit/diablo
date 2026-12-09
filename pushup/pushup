@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cardctl
 import catalog
 import schedule
 import stats
@@ -78,6 +79,7 @@ DEFAULTS = {
     "rest_seconds": 90,
     "session_every_min": 120,
     "session_every_max": 180,
+    "get_ready": 10,
 }
 
 EARS_STATE = Path.home() / ".local/state/diablo/ears.json"
@@ -814,12 +816,89 @@ def overlay(args, env=None, stop=None):
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.communicate()
+                cardctl.clear_state(proc.pid)
                 return "stopped"
+    cardctl.clear_state(proc.pid)
     lines = out.strip().splitlines()
     CARD_FAILED = proc.returncode != 0 and not lines
     if proc.returncode != 0 and err:
         print(err.strip(), file=sys.stderr)
     return lines[-1] if lines else ""
+
+
+SNOOZED_NEXT = "Back in {m} min: {name}"
+
+
+def snooze_of(text):
+    """The minutes a card or bubble was snoozed for, 0 when it wasn't."""
+    answer = parse_answer(text) if text and text != "stopped" else {}
+    if answer.get("result") != "snooze":
+        return 0
+    try:
+        return max(1, min(cardctl.SNOOZE_MAX, int(answer.get("minutes") or cardctl.SNOOZE_DEFAULT)))
+    except (TypeError, ValueError):
+        return cardctl.SNOOZE_DEFAULT
+
+
+def rest_through_snoozes(seconds, rest_args, env, stop):
+    """A rest bubble; snoozing it (by voice) rests that many minutes instead."""
+    text = overlay(["--rest-for", str(seconds), *rest_args], env, stop=stop)
+    while minutes := snooze_of(text):
+        print(f"pushup: rest snoozed for {minutes} min", flush=True)
+        text = overlay(["--rest-for", str(minutes * 60), *rest_args], env, stop=stop)
+    return text
+
+
+def through_snoozes(args, env, stop, cfg, exercise, paused):
+    """The card, through any snoozes. A snooze (said to Diablo, never a button) puts it away as the
+    corner bubble for that many minutes, the videos it paused play on meanwhile, then the same card
+    comes back. Letting the bubble go passes the card: never a skip. paused holds what the caller
+    resumes, the same as before."""
+    while True:
+        text = overlay(args, env, stop=stop)
+        minutes = snooze_of(text)
+        if not minutes:
+            return text
+        resume(paused)
+        paused.clear()
+        name = exercise[:1].upper() + exercise[1:]
+        print(f"pushup: {exercise} snoozed for {minutes} min", flush=True)
+        while minutes:
+            bubble = overlay(["--rest-for", str(minutes * 60), "--snoozed", "--next", SNOOZED_NEXT.format(m=minutes, name=name),
+                              "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
+            minutes = snooze_of(bubble)
+        if bubble == "stopped":
+            return "stopped"
+        if parse_answer(bubble).get("result") != "rested":
+            return json.dumps({"result": "pass", "exercise": exercise})
+        paused.extend(pause_videos())
+        play_sound(cfg)
+
+
+def cmd_card(args):
+    """What the card on screen is doing, or a command for it: start, countdown, pause, resume, stop, snooze."""
+    if not args.action:
+        state = cardctl.read_state()
+        if args.json:
+            print(json.dumps(state or {"phase": "none"}))
+        elif state is None:
+            print("No card up.")
+        else:
+            print(f"{state.get('kind')}: {state.get('name') or 'rest'}, {state.get('phase')}")
+        return
+    minutes = None
+    if args.action == "snooze":
+        try:
+            minutes = int(args.minutes or cardctl.SNOOZE_DEFAULT)
+        except ValueError:
+            raise SystemExit(f"pushup: minutes must be a number, not {args.minutes}")
+    answer = cardctl.run(args.action, minutes)
+    if args.json:
+        print(json.dumps(answer))
+    else:
+        print(answer.get("said") or "no answer")
+    if answer.get("said") in ("no_card", "unreachable"):
+        raise SystemExit(1)
 
 
 def run_intro(env=None, page=1):
@@ -1560,7 +1639,8 @@ def remind(cfg, env=None, rest=None, held=None):
         args += ["--quiet"]
     if paused:
         args += ["--paused", ", ".join(dict.fromkeys(pretty_player(p) for p in paused))]
-    text = overlay(args, env, stop=session_locked)
+    args += ["--get-ready", str(cfg.get("get_ready", 10))]
+    text = through_snoozes(args, env, session_locked, cfg, first["exercise"], paused)
     if text == "stopped":
         # Locked while the card was up: nobody is there to do it or skip it, and nobody to watch the video.
         HELD_PLAYERS.extend(paused)
@@ -1660,8 +1740,8 @@ def run_session(cfg, env, exercise, sid, week, paused=None):
         # The rest is a bubble in the corner: whatever the set paused plays again until the next set.
         resume(paused)
         paused.clear()
-        text = overlay(["--rest-for", str(cfg["rest_seconds"]), "--next", line, "--spice", cfg["spice"], "--arm-delay", "0.5"],
-                       env, stop=session_locked)
+        text = rest_through_snoozes(cfg["rest_seconds"], ["--next", line, "--spice", cfg["spice"], "--arm-delay", "0.5"],
+                                    env, session_locked)
         if text == "stopped":
             paused.extend(pause_videos())
             return "locked", False
@@ -1681,7 +1761,8 @@ def run_session(cfg, env, exercise, sid, week, paused=None):
             args += challenge_args(challenge(cfg, entries, now))
         if not cfg.get("sound"):
             args += ["--quiet"]
-        text = overlay(args, env, stop=session_locked)
+        args += ["--get-ready", str(cfg.get("get_ready", 10))]
+        text = through_snoozes(args, env, session_locked, cfg, exercise, paused)
         if text == "stopped":
             return "locked", False
         answer = parse_answer(text)
@@ -1725,8 +1806,8 @@ def voice_session(cfg, env, timer):
         entries = read_log()
         nxt = {**next_offer(cfg, entries, exercise, now), "set_of": total}
         line = f"Next: set {k} of {total}, {nxt['goal']} {catalog.unit(exercise, nxt['goal'])}"
-        text = overlay(["--rest-for", str(max(1, round(until - now))), "--next", line, "--spice", cfg["spice"],
-                        "--arm-delay", "0.5"], env, stop=superseded)
+        text = rest_through_snoozes(max(1, round(until - now)), ["--next", line, "--spice", cfg["spice"],
+                                    "--arm-delay", "0.5"], env, superseded)
         if text == "stopped":
             return ("rest taken over" if not session_locked() else "locked"), False
         if parse_answer(text).get("result") != "rested":
@@ -1744,7 +1825,8 @@ def voice_session(cfg, env, timer):
             args += challenge_args(challenge(cfg, entries, time.time()))
         if not cfg.get("sound"):
             args += ["--quiet"]
-        text = overlay(args, env, stop=superseded)
+        args += ["--get-ready", str(cfg.get("get_ready", 10))]
+        text = through_snoozes(args, env, superseded, cfg, exercise, paused)
         resume(paused)
         if text == "stopped":
             return ("set taken over" if not session_locked() else "locked"), False
@@ -2531,6 +2613,11 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("daemon", help="run the timer (systemd starts this)").set_defaults(fn=cmd_daemon)
     sub.add_parser("now", help="show a set right now").set_defaults(fn=cmd_now)
+    p = sub.add_parser("card", help="the card on screen: start, countdown, pause, resume, stop, snooze [MIN]")
+    p.add_argument("action", nargs="?", choices=cardctl.COMMANDS)
+    p.add_argument("minutes", nargs="?")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_card)
     p = sub.add_parser("status", help="when the next set is, and today's count")
     p.add_argument("--json", action="store_true", help="for the launcher plugin")
     p.set_defaults(fn=cmd_status)
@@ -2642,6 +2729,9 @@ def main():
     p.add_argument("--start-timer", action="store_true")  # for tests and screenshots
     p.add_argument("--hurt", action="store_true")  # for screenshots: open "It hurts" straight away
     p.add_argument("--timer-at", type=float, default=-1)  # start the timer this many seconds in
+    p.add_argument("--get-ready", type=float, default=10)  # the countdown before a hold, 0 for none
+    p.add_argument("--get-ready-at", type=float, default=-1)  # for screenshots: the countdown this many seconds in
+    p.add_argument("--snoozed", action="store_true")  # the rest bubble is a snoozed card
     p.add_argument("--switch", type=int, default=5)  # seconds to change sides
     p.add_argument("--challenge", default="")
     p.add_argument("--challenge-intro", action="store_true")
