@@ -13,6 +13,7 @@ import { S } from "../src/strings";
 import { color, font, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { engine, useEngine } from "../src/useEngine";
+import { cause } from "../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -46,7 +47,7 @@ export default function Approvals() {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link);
+  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
   const [rules, setRules] = useState<ApprovalRule[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());

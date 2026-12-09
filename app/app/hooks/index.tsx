@@ -17,6 +17,7 @@ import { Chevron } from "../../src/ui/Icon";
 import { audits, useAudit } from "../../src/useAudit";
 import { useEngine } from "../../src/useEngine";
 import { hookNames, useHookNames } from "../../src/useHookNames";
+import { cause } from "../../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/settings"));
 
@@ -61,7 +62,7 @@ export default function Hooks() {
   const a = useAudit();
   const s = useEngine((x) => x);
   const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link);
+  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
   const names = useHookNames();

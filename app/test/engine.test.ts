@@ -513,6 +513,10 @@ describe("the headline and the link", () => {
     expect(mood("resting", 1, "offline").headline).toBe("One thing needs you, sir.");
   });
 
+  test("a restart is told even while something needs him", () => {
+    expect(mood("resting", 1, "offline", "restarting").headline).toBe("Restarting, sir. Back in a moment.");
+  });
+
   test("unpaired, the block stays calm whatever it held", () => {
     const m = mood("resting", 2, "unpaired");
     expect(m.headline).toBe("We haven't met on this phone, sir.");

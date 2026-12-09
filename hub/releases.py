@@ -6,6 +6,11 @@ this repo and downloads its APK from the hub with GET /v1/app/apk/<tag>, so the 
 a GitHub token or a route to GitHub. The hub reads GitHub with its own access: github_token in
 config.toml, else GITHUB_TOKEN, else the token of the logged-in gh CLI. Each list is cached for an
 hour so a fleet of apps costs one API call, and the APK is kept on disk once fetched.
+
+The APK of a new release is not on the hub until someone asks, and it takes some twenty seconds to
+come from GitHub, twice as long as the phone's download waits for a byte. So it is
+fetched once, by whoever asks first, and every phone that asks meanwhile is sent the bytes as they
+land instead of waiting for the whole file.
 """
 
 import logging
@@ -161,6 +166,8 @@ def latest(include_pre=False, now=None, fetcher=None):
 def reset():
     DESKTOP.reset()
     APP.reset()
+    with _fetch_lock:
+        _fetches.clear()
 
 
 def _apk(release):
@@ -198,7 +205,8 @@ def apk_dir():
     return Path(base) / "diablo" / "app-releases"
 
 
-_apk_lock = threading.Lock()
+STALL_S = 60
+FIRST_BYTES_S = 8
 
 
 def _cached(asset):
@@ -207,14 +215,23 @@ def _cached(asset):
     return target.exists() and (not isinstance(size, int) or target.stat().st_size == size)
 
 
-def download(asset, target):
-    """Streams one release asset through GitHub's API, which also serves a private repo's assets."""
+def download(asset, target, progress=None):
+    """Streams one release asset through GitHub's API, which also serves a private repo's assets.
+
+    `progress` hears the bytes on disk so far, first with 0 once GitHub has answered."""
     tmp = target.with_name(target.name + ".part")
     with httpx.stream("GET", asset["api"], headers=_headers("application/octet-stream"), timeout=60, follow_redirects=True) as r:
         r.raise_for_status()
         with open(tmp, "wb") as f:
+            got = 0
+            if progress:
+                progress(0)
             for chunk in r.iter_bytes(1 << 16):
                 f.write(chunk)
+                f.flush()
+                got += len(chunk)
+                if progress:
+                    progress(got)
     size, got = asset.get("size"), tmp.stat().st_size
     if isinstance(size, int) and got != size:
         tmp.unlink(missing_ok=True)
@@ -222,45 +239,160 @@ def download(asset, target):
     os.replace(tmp, target)
 
 
-def apk(tag, downloader=None):
-    """The APK of the newest app release on disk, fetched once; None when `tag` is not the newest.
+class Fetch:
+    """One APK on its way from GitHub to disk, read by any number of phones as it lands."""
 
-    Only the newest release is served, so a phone can never be handed an older build."""
+    def __init__(self, asset, target):
+        self.asset = asset
+        self.target = target
+        self.part = target.with_name(target.name + ".part")
+        self.size = asset.get("size") if isinstance(asset.get("size"), int) else None
+        self._cond = threading.Condition()
+        self.written = 0
+        self.started = False
+        self.done = False
+        self.error = None
+
+    def grew(self, written):
+        with self._cond:
+            self.written = written
+            self.started = True
+            self._cond.notify_all()
+
+    def finish(self, error=None):
+        with self._cond:
+            self.done = True
+            self.error = error
+            self._cond.notify_all()
+
+    def failed(self):
+        """A fresh error for one waiter, so waiters never share a traceback."""
+        return OSError(f"{self.asset['name']}: the fetch from GitHub failed: {self.error}")
+
+    def wait(self, timeout=None, started=False):
+        """Until the APK is on disk, or with `started` until its first bytes are; False on timeout."""
+        with self._cond:
+            return self._cond.wait_for(lambda: self.done or (started and self.started), timeout)
+
+    def _open(self):
+        try:
+            return open(self.part, "rb")
+        except FileNotFoundError:
+            self.wait()
+            if self.error:
+                raise self.failed() from self.error
+            return open(self.target, "rb")
+
+    def stream(self, chunk=1 << 16):
+        """The APK's bytes as they land, ending when the fetch does; raises when the fetch fails or stalls."""
+        if not self.wait(STALL_S, started=True):
+            raise OSError(f"{self.asset['name']}: GitHub did not start sending it")
+        if self.error:
+            raise self.failed() from self.error
+        sent = 0
+        with self._open() as f:
+            while True:
+                with self._cond:
+                    if not self._cond.wait_for(lambda: self.done or self.written > sent, STALL_S):
+                        raise OSError(f"{self.asset['name']}: stalled at {sent} bytes")
+                    done, error = self.done, self.error
+                if error:
+                    raise self.failed() from error
+                data = f.read(chunk)
+                if data:
+                    sent += len(data)
+                    yield data
+                elif done:
+                    return
+                else:
+                    time.sleep(0.05)
+
+
+_fetches = {}
+_fetch_lock = threading.Lock()
+
+
+def _newest(tag):
+    """The APK asset of the newest app release and where it lives on disk; None when `tag` is not the newest."""
     release = APP.latest()["release"]
     asset = _apk(release)
     if not release or release["tag"] != tag or not asset:
         return None
-    folder = apk_dir()
-    target = folder / asset["name"]
-    with _apk_lock:
-        if _cached(asset):
-            return target
-        folder.mkdir(parents=True, exist_ok=True)
-        (downloader or download)(asset, target)
-        for old in folder.iterdir():
-            if old != target:
-                old.unlink(missing_ok=True)
+    return asset, apk_dir() / asset["name"]
+
+
+def _fetch(asset, target, downloader=None):
+    """The fetch of `asset` under way, started when none is, so GitHub is asked once."""
+    with _fetch_lock:
+        running = _fetches.get(target)
+        if running and not running.done:
+            return running
+        fetch = Fetch(asset, target)
+        _fetches[target] = fetch
+    threading.Thread(target=_run, args=(fetch, downloader), name=f"apk-{asset['name']}", daemon=True).start()
+    return fetch
+
+
+def _run(fetch, downloader):
+    error = None
+    try:
+        if not _cached(fetch.asset):
+            fetch.target.parent.mkdir(parents=True, exist_ok=True)
+            (downloader or download)(fetch.asset, fetch.target, fetch.grew)
+        newest = _apk(APP.latest()["release"])
+        if newest and newest.get("name") == fetch.asset["name"]:
+            with _fetch_lock:
+                busy = {f.part for f in _fetches.values() if f is not fetch}
+                for old in fetch.target.parent.iterdir():
+                    if old != fetch.target and old not in busy:
+                        old.unlink(missing_ok=True)
+    except Exception as e:
+        logger.warning("could not fetch the app release %s", fetch.asset["name"], exc_info=True)
+        error = e
+    finally:
+        fetch.finish(error)
+        with _fetch_lock:
+            if _fetches.get(fetch.target) is fetch:
+                del _fetches[fetch.target]
+
+
+def apk(tag, downloader=None):
+    """The APK of the newest app release on disk, fetched once; None when `tag` is not the newest.
+
+    Only the newest release is served, so a phone can never be handed an older build."""
+    found = _newest(tag)
+    if not found:
+        return None
+    asset, target = found
+    if _cached(asset):
         return target
+    fetch = _fetch(asset, target, downloader)
+    fetch.wait()
+    if fetch.error:
+        raise fetch.failed() from fetch.error
+    return target
 
 
-_prefetching = set()
-_prefetch_lock = threading.Lock()
+def serve(tag, downloader=None, wait_s=FIRST_BYTES_S):
+    """What a phone asking for `tag` is sent: the APK's path once it is on disk, else the fetch under
+    way to read as it lands. None when `tag` is not the newest. Raises when GitHub refuses it."""
+    found = _newest(tag)
+    if not found:
+        return None
+    asset, target = found
+    if _cached(asset):
+        return target
+    fetch = _fetch(asset, target, downloader)
+    fetch.wait(wait_s, started=True)
+    if fetch.done:
+        if fetch.error:
+            raise fetch.failed() from fetch.error
+        return target
+    return fetch
 
 
 def prefetch(tag):
-    """Fetches the APK in the background, so a phone's download starts at once."""
-    with _prefetch_lock:
-        if tag in _prefetching:
-            return
-        _prefetching.add(tag)
-
-    def run():
-        try:
-            apk(tag)
-        except (httpx.HTTPError, OSError):
-            logger.warning("could not fetch the app release %s", tag, exc_info=True)
-        finally:
-            with _prefetch_lock:
-                _prefetching.discard(tag)
-
-    threading.Thread(target=run, name=f"apk-{tag}", daemon=True).start()
+    """Starts fetching the APK in the background, so a phone's download starts at once."""
+    found = _newest(tag)
+    if found and not _cached(found[0]):
+        _fetch(*found)

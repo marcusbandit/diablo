@@ -34,6 +34,7 @@ import { Quote } from "./Quote";
 import { originOf } from "../origin";
 import { BADGE_ROOM, OriginBadge, OriginScope } from "./Origin";
 import { BlockSection } from "./section";
+import { cause } from "../engine/hubload";
 
 const EMPTY: Shown[] = [];
 const PAGE = 40;
@@ -382,7 +383,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
   const state = doing(s, typed.length > 0);
-  const m = mood(state, asks.length, s.link);
+  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const since = turnSince(s.busy, s.turns, section);
   const receipt = receiptFor(shown, since);
   const live = liveLine(s.busy, s.turns, now, section);

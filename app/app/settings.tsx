@@ -33,7 +33,7 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link);
+  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
   const u = useUpdate();
   const installed = u.installed;
   const busy = u.phase === "checking" || u.phase === "downloading";

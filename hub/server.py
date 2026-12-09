@@ -7,6 +7,7 @@ import re
 import secrets
 import time
 from typing import Optional, Union
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -567,13 +568,18 @@ def app_release(_: dict = Depends(require_token)):
 @app.get("/v1/app/apk/{tag}")
 async def app_apk(tag: str, _: dict = Depends(require_token)):
     try:
-        path = await asyncio.to_thread(releases.apk, tag)
+        out = await asyncio.to_thread(releases.serve, tag)
     except Exception:
         logger.exception("could not fetch the app release %s", tag)
         raise HTTPException(status_code=502, detail="GitHub did not hand over the APK")
-    if path is None:
+    if out is None:
         raise HTTPException(status_code=404, detail="not the newest release")
-    return FileResponse(path, media_type=releases.APK_TYPE, filename=path.name)
+    if isinstance(out, releases.Fetch):
+        headers = {"Content-Disposition": f"attachment; filename*=utf-8''{quote(out.target.name)}"}
+        if out.size is not None:
+            headers["Content-Length"] = str(out.size)
+        return StreamingResponse(out.stream(), media_type=releases.APK_TYPE, headers=headers)
+    return FileResponse(out, media_type=releases.APK_TYPE, filename=out.name)
 
 
 @app.get("/v1/camera")
@@ -1792,6 +1798,30 @@ def phone_hooks_read(app: str = "", query: str = "", limit: int = 0, full: bool 
     if modules.phone.load_hooks() is None:
         raise HTTPException(status_code=404, detail=modules.phone.NO_HOOKS)
     return modules.phone.hooks_view(app or None, query or None, limit or None, full)
+
+
+@app.get("/v1/phone/recipes")
+def phone_recipes_read(app: str = "", _: dict = Depends(require_token)):
+    return {"recipes": modules.phone.hook_recipes(app or None)}
+
+
+@app.post("/v1/phone/recipes")
+async def phone_recipe_add(request: Request, _: dict = Depends(require_token)):
+    body = await json_body(request, "the hook")
+    try:
+        recipe, replaced = modules.phone.save_hook_recipe(body)
+    except modules.phone.CommandError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    publish({"kind": "panel", "modules": [modules.phone.ID]})
+    return {"ok": True, "name": recipe["name"], "replaced": replaced}
+
+
+@app.delete("/v1/phone/recipes/{name}")
+def phone_recipe_remove(name: str, _: dict = Depends(require_token)):
+    if not modules.phone.forget_recipe(name):
+        raise HTTPException(status_code=404, detail="no recipe by that name")
+    publish({"kind": "panel", "modules": [modules.phone.ID]})
+    return {"ok": True}
 
 
 @app.get("/v1/phone/hooks/names")

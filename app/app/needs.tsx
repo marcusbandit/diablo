@@ -15,6 +15,7 @@ import { stack } from "../src/tasks";
 import { color, font, space, type } from "../src/tokens";
 import { AskRow } from "../src/ui/Ask";
 import { engine, useEngine } from "../src/useEngine";
+import { cause } from "../src/engine/hubload";
 
 type Tab = "open" | "done";
 
@@ -58,7 +59,7 @@ export default function NeedsYou() {
   const s = useEngine((x) => x);
   const asks = useAsks();
   const state = doing(s, false);
-  const m = mood(state, asks.length, s.link);
+  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const finished = useMemo<Task[]>(() => stack(s.tasks, Date.now() / 1000).finished, [s.tasks]);
 
   useEffect(() => {

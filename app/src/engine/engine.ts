@@ -1,5 +1,5 @@
 import type { Disk, Secrets } from "./disk";
-import { Hub, HubError, type Fetch, type HookNaming } from "./hub";
+import { Hub, HubError, type Fetch, type HookNaming, type HookRecipe, type HookRecipeBody } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
@@ -379,6 +379,21 @@ export class Engine {
   /** Names an app's unnamed hooks on the hub and answers all its names, or null when that failed. */
   async nameHooks(body: HookNaming): Promise<Record<string, string> | null> {
     return (await this.hub?.nameHooks(body).catch(() => null)) ?? null;
+  }
+
+  /** The recipes saved from hook rows, or null when no hub answered. */
+  async hookRecipes(pkg?: string): Promise<HookRecipe[] | null> {
+    return (await this.hub?.hookRecipes(pkg).catch(() => null)) ?? null;
+  }
+
+  /** The saved recipe's name, or null when the hub refused or did not answer. */
+  async addHookRecipe(body: HookRecipeBody): Promise<string | null> {
+    return (await this.hub?.addHookRecipe(body).catch(() => null)) ?? null;
+  }
+
+  async removeHookRecipe(name: string): Promise<boolean> {
+    if (!this.hub) return false;
+    return this.hub.removeHookRecipe(name).then(() => true, (e) => e instanceof HubError && e.status === 404);
   }
 
   async panel(section: string): Promise<Block[] | null> {

@@ -331,6 +331,15 @@ export const S = {
     added: "Sent to Diablo",
     addFailed: "Not sent, try again",
     version: (v: string) => `Version ${v}`,
+    hook: {
+      tag: "Added",
+      add: "Add to Diablo",
+      adding: "Adding",
+      remove: "Remove",
+      removing: "Removing",
+      addFailed: "Could not add, try again",
+      removeFailed: "Could not remove, try again",
+    },
   },
 
   /** A newer build of the app, offered on the den and in Settings. */

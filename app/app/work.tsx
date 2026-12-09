@@ -14,6 +14,7 @@ import { color, font, space, type } from "../src/tokens";
 import { Card } from "../src/ui/TaskStack";
 import { useEngine } from "../src/useEngine";
 import { useNow } from "../src/useNow";
+import { cause } from "../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -22,7 +23,7 @@ export default function Work() {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link);
+  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
   const running = s.tasks.some((t) => t.state === "working");
   const now = useNow(running);
   const cards = useMemo(() => stackCards(stack(s.tasks, now)), [s.tasks, now]);
