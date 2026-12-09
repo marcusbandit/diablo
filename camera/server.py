@@ -56,7 +56,7 @@ class Settings:
         self.port = int(env.get("DIABLO_CAMERA_PORT") or PORT)
         state = env.get("XDG_STATE_HOME") or (str(Path(env["HOME"]) / ".local/state") if env.get("HOME") else "")
         kept = env.get("DIABLO_CAMERA_POWER_FILE") or (str(Path(state) / "diablo/camera-power.json") if state else "")
-        self.power_file = Path(kept) if kept else None
+        self.power_file = Path(kept).expanduser() if kept else None
 
 
 def turned_size(s):
@@ -200,19 +200,24 @@ class Camera:
                 self.parking = True
                 self.vision = None
             self.cond.notify_all()
-        if self.s.power_file is not None:
-            try:
-                self.s.power_file.parent.mkdir(parents=True, exist_ok=True)
-                tmp = self.s.power_file.with_suffix(".tmp")
-                tmp.write_text(json.dumps({"on": bool(on), "t": round(time.time(), 3)}))
-                tmp.replace(self.s.power_file)
-            except OSError as error:
-                log.warning("camera power not kept on disk: %s", error)
+            self._keep_power(on)
         proc = self.proc
         if self.off and proc is not None and proc.poll() is None:
             proc.terminate()
         log.info("camera turned %s", "on" if on else "off")
         return self.status()
+
+    def _keep_power(self, on):
+        """Writes the choice to disk; called under the lock, so two requests are kept in their order."""
+        if self.s.power_file is None:
+            return
+        try:
+            self.s.power_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.s.power_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"on": bool(on), "t": round(time.time(), 3)}))
+            tmp.replace(self.s.power_file)
+        except OSError as error:
+            log.warning("camera power not kept on disk: %s", error)
 
     def want(self):
         with self.cond:
@@ -245,8 +250,10 @@ class Camera:
             }
 
     def see(self, result):
-        """What the detector saw in a recent frame, stamped with its own number."""
+        """What the detector saw in a recent frame, stamped with its own number; nothing while off."""
         with self.cond:
+            if self.off:
+                return self.vision_seq
             self.vision_seq += 1
             self.vision = dict(result, seq=self.vision_seq)
             self.vision_at = self.clock()

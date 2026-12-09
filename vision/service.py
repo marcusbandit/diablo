@@ -239,6 +239,8 @@ def run(settings):
         posed = time.monotonic()
         people = tracker.step(people, posed)
         objects, objects_at, objects_ms = finder.last() if finder else ([], 0.0, None)
+        if objects_at and time.monotonic() - objects_at > 3 * max(settings.objects_s, 1.0):
+            objects = []
         if objects_at == told_at:
             objects_ms = None
         told_at = objects_at

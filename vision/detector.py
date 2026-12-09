@@ -321,7 +321,7 @@ class Tracker:
                 out.append(tracked.last)
         for pid, tracked in free.items():
             if tracked.shown and now - tracked.seen <= self.coast_s:
-                out.append(tracked.last)
+                out.append(dict(tracked.last, gestures=[]))
         for pid, tracked in list(self.people.items()):
             if now - tracked.seen > self.forget_s:
                 del self.people[pid]

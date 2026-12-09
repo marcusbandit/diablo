@@ -32,7 +32,7 @@ export default function Camera() {
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} hidden={full} />
-      <MoodBlock mood={{ ...m, headline: S.camera.title }} label={S.backToDen} height={118} inset={insets.top} onBack={back} backLabel={S.backToDen} />
+      <MoodBlock mood={{ ...m, headline: feed.off ? S.camera.off : S.camera.title }} label={S.backToDen} height={118} inset={insets.top} onBack={back} backLabel={S.backToDen} />
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }} onLayout={(e) => setArea({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
         {box.width > 0 ? (
           <Pressable

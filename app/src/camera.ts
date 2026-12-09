@@ -202,6 +202,7 @@ export function useCameraFeed(): Feed {
         } finally {
           if (stall) clearTimeout(stall);
           stop.signal.removeEventListener("abort", quit);
+          one.abort();
         }
         if (stop.signal.aborted) return;
         const st = await engine.camera();
@@ -209,7 +210,7 @@ export function useCameraFeed(): Feed {
         setStatus(st);
         settle(st);
         if (offNow.current) continue;
-        setTrouble(why(st));
+        setTrouble(switching.current && st?.state === "off" ? "waking" : why(st));
         await sleep(st && st.state !== "away" ? 1000 : 3000, stop.signal);
       }
     };

@@ -13,7 +13,7 @@ export function troubleLine(why: Why, host: string): string {
   if (why === "unplugged") return S.camera.unplugged;
   if (why === "failed") return S.camera.failed;
   if (why === "hub") return S.camera.hub;
-  if (why === "off") return S.camera.off;
+  if (why === "off") return S.camera.turnedOff;
   return S.camera.waking;
 }
 
@@ -57,7 +57,7 @@ export function Frames({ feed, fill = false, sight = false }: { feed: Feed; fill
 function Off({ feed, fill }: { feed: Feed; fill: boolean }) {
   const big = fill ? 88 : 72;
   return (
-    <View style={{ flex: 1, backgroundColor: "#000", alignItems: "center", justifyContent: "center", gap: space(4), padding: space(5) }}>
+    <View style={{ flex: 1, backgroundColor: "#000", alignItems: "center", justifyContent: "center", padding: space(5) }}>
       <Pressable
         onPress={() => feed.setOn(true)}
         accessibilityRole="button"
@@ -67,9 +67,6 @@ function Off({ feed, fill }: { feed: Feed; fill: boolean }) {
       >
         <Power ink={color.attentionInk} size={fill ? 38 : 32} />
       </Pressable>
-      <Text style={{ color: color.sub, fontFamily: font.body, ...(fill ? type.body : type.sub), textAlign: "center" }} accessibilityLiveRegion="polite">
-        {S.camera.off}
-      </Text>
     </View>
   );
 }
