@@ -1,3 +1,4 @@
+import type { Cause } from "./engine/hubload";
 import type { Persona } from "./persona";
 import type { State } from "./tokens";
 
@@ -317,6 +318,50 @@ export const S = {
       blocked: "Open the app to start",
       off: "Off",
     } as Record<string, string>,
+  },
+
+  /** Hub status in Settings, and why the hub can't be reached. */
+  hubStatus: {
+    headline: {
+      restarting: "I am restarting after an update. Back in a moment.",
+      overloaded: "I can't reach the hub. It was overloaded and should be back soon.",
+      busy: "I can't reach the hub. It was busy and may be slow to answer.",
+      calm: "The hub was calm, yet I can't reach it. It may be down, or the network.",
+      unknown: "I can't reach the hub, sir.",
+    } as Record<Cause, string>,
+    line: {
+      restarting: (d: string) => `Couldn't reach Diablo for ${d}. He is restarting after an update and should be back in a moment.`,
+      overloaded: (d: string) => `Couldn't reach Diablo for ${d}. Last check showed him very busy, so he is likely overloaded and should be back soon.`,
+      busy: (d: string) => `Couldn't reach Diablo for ${d}. Last check showed him busy, so he is likely slow to answer.`,
+      calm: (d: string) => `Couldn't reach Diablo for ${d}. Last check looked calm, so the hub may be down or restarting, or the network is out.`,
+      unknown: (d: string) => `Couldn't reach Diablo for ${d}. No earlier check to go by, so the hub may be down or the network is out.`,
+    } as Record<Cause, (duration: string) => string>,
+    fine: (level: string) => `Reachable and ${level}.`,
+    section: "Hub status",
+    status: "Status",
+    level: { calm: "Calm", busy: "Busy", overloaded: "Overloaded" } as Record<string, string>,
+    lastContact: "Last contact",
+    never: "Never",
+    ago: (d: string) => `${d} ago`,
+    turns: "Running turns",
+    sessions: "Claude sessions",
+    subagents: "Helper agents",
+    watched: "Watched threads",
+    mcp: "MCP servers",
+    started: "Diablo processes",
+    startedValue: (count: number, memory: string) => `${count} using ${memory}`,
+    processes: "All processes",
+    cpu: "CPU",
+    cpuValue: (load: string, cores: number) => `Load ${load} on ${cores} cores`,
+    memory: "Memory",
+    memoryValue: (free: string, total: string) => `${free} free of ${total}`,
+    swap: "Swap",
+    swapValue: (used: string) => `${used} used`,
+    restarts: "Restarts in 24 h",
+    failures: "Recent outages",
+    failureValue: (d: string) => `Out ${d}`,
+    failureOngoing: "Still out",
+    noFailures: "None",
   },
 
   menu: { open: "Open menu", close: "Close menu" },

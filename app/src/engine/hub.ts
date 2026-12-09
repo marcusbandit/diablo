@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -131,6 +131,11 @@ export class Hub {
 
   async nextTrip(): Promise<Trip | null> {
     return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
+  }
+
+  /** How busy the hub's box is. Cheap: no turn, no model call. */
+  load(): Promise<LoadSnapshot> {
+    return this.call("GET", "/v1/load", undefined, { timeoutMs: 5000 });
   }
 
   async busy(): Promise<BusyTurn[]> {

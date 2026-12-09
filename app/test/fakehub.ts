@@ -2,7 +2,7 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
+import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
@@ -37,6 +37,19 @@ function restage(f: MemoryFact): MemoryFact {
   return { ...f, stage, stage_label: STAGE_LABEL[stage], about, reason_label: f.reason ? (REASON_LABEL[f.reason] ?? null) : null };
 }
 
+/** A load snapshot at one level, with invented numbers for a small four core box. */
+export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
+  return {
+    at: Date.now() / 1000,
+    level,
+    why: level === "calm" ? [] : ["memory"],
+    role: "primary",
+    lag_ms: 12,
+    hub: { turns: 2, sessions: 3, subagents: 1, watched_threads: 4, processes: 14, memory_mb: 820, claude: 3, mcp: 6, box_processes: 212, restarts: { day: 2, last_at: null, last_reason: "" } },
+    box: { cores: 4, load: [1.4, 1.3, 1.6], cpu_pressure: 3, memory_total_mb: 3778, memory_available_mb: level === "overloaded" ? 180 : 2200, swap_total_mb: 1889, swap_used_mb: 70 },
+  };
+}
+
 export class FakeHub {
   server: Server<undefined>;
   role: "primary" | "standby" = "primary";
@@ -52,6 +65,10 @@ export class FakeHub {
   rules: ApprovalRule[] = [];
   tasks: Task[] = [];
   busy: BusyTurn[] = [];
+  /** What GET /v1/load answers; invented numbers for a Pi. */
+  load: LoadSnapshot = loadSnapshot("calm");
+  /** How many times the load was asked. */
+  loadAsked = 0;
   /** The client id of every chat call, the refused ones too, in order. */
   attempts: string[] = [];
   /** Every line chat received, in order, with its client id. */
@@ -308,6 +325,10 @@ export class FakeHub {
       return this.json(this.claude);
     }
     if (path === "/v1/busy") return this.json({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
+    if (path === "/v1/load") {
+      this.loadAsked += 1;
+      return this.json(this.load);
+    }
     if (path === "/v1/facts") return this.json({ facts: this.facts.filter((f) => f.stage !== "let_go") });
     if (path === "/v1/memory") return this.json(this.memoryPage(url.searchParams.get("q") ?? ""));
     if (path === "/v1/memory/export") {
