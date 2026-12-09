@@ -107,7 +107,7 @@ all on).
   every 15 seconds while the desktop is up), plus `checkins.creatine_buffer_min` (4) minutes, and then waits
   for the gate below, so a locked screen holds it until he unlocks. A yes gets one short line; a no gets
   one reminder `checkins.creatine_remind_min` (30) minutes later, asked the same way, and a second no is
-  left alone. Every answer, and an ask that expired or was withdrawn as `unanswered`, is appended to
+  left alone. Every answer, an ask that expired as `unanswered` and one he talked past as `withdrawn`, is appended to
   `~/.local/state/diablo/creatine.jsonl` on the hub and read back with `GET /v1/creatine`. The day's
   record lives in checkins.json, so a hub restart or a second boot that day never asks again. A card asked
   just before 05:00 keeps its day until it is answered or expires. When he named creatine himself in the

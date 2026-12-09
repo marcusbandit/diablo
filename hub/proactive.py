@@ -141,12 +141,14 @@ def config():
 
 TOPICS = {
     "meal": {
+        "noun": "meals",
         "tools": ("meal_status", "meal_log", "meal_remove", "health_status", "health_query"),
         "words": re.compile(r"\b(?:eat|ate|eaten|eating|food|meal|meals|lunch|dinner|breakfast|brunch|supper|snack|"
                             r"snacks|hungry|starving|kcal|calories|spise|spist|aftensmad|frokost|morgenmad)\b", re.IGNORECASE),
         "speakers": ("user", "milim"),
     },
     "creatine": {
+        "noun": "creatine",
         "tools": (),
         "words": re.compile(r"\b(?:creatine|kreatin)\b", re.IGNORECASE),
         "speakers": ("user",),
@@ -216,7 +218,7 @@ def talk_blockers(found, after_turn_min, topic=None):
     if since is not None and since < after_turn_min * 60:
         out.append(f"he spoke with us {round(since)} s ago")
     if topic and topic in (found.get("topics") or ()):
-        out.append(f"{topic}s came up in the conversation lately")
+        out.append(f"{(TOPICS.get(topic) or {}).get('noun', topic)} came up in the conversation lately")
     return out
 
 

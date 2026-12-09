@@ -469,7 +469,7 @@ answers the same; `checkins` takes any of its four keys. A check-in card is answ
 offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
 
 `GET /v1/creatine?days=30` answers `{"answers": [{"day", "at", "answer", "reminder"}]}`, oldest first:
-every answer to the daily creatine question, `answer` being `yes`, `no` or `unanswered`, and `reminder`
+every answer to the daily creatine question, `answer` being `yes`, `no`, `unanswered` (the card expired) or `withdrawn` (he said something else while it was open), and `reminder`
 true for the answer to the reminder after a no. `day` is the asking day, which starts at 05:00 in
 Copenhagen.
 
