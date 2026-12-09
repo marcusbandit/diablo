@@ -632,8 +632,10 @@ export class Engine {
         const status = error instanceof HubError ? error.status : 0;
         if (status === 403) {
           why = "The hub does not know that code. A code lasts ten minutes and works once.";
-          this.store.addTriedLink(linkKey(code, host));
-          void this.store.save();
+          if (host) {
+            this.store.addTriedLink(linkKey(code, host));
+            void this.store.save();
+          }
           break;
         }
         if (status === 429) {
