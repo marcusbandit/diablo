@@ -28,6 +28,12 @@ export const S = {
   older: "Earlier",
   retry: "Not sent. Tap to send again.",
 
+  /** The badge on his line and the sheet behind it: what sent it, and what came with it. */
+  origin: {
+    expand: "Expand",
+    close: "Close",
+  },
+
   /** Attaching photos and files to a message. */
   attach: {
     attach: "Attach",

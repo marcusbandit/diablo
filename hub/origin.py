@@ -1,0 +1,251 @@
+"""Where a line he sent came from: the client, the device, how he put it in, and what came with it.
+
+The record is stored on his message as meta.origin when the hub takes the line, and the apps draw
+it as the badge on his bubble and the sheet behind it (docs/api.md, "Where a line came from").
+The brain reads one line of it in the turn bracket, so he knows where his answer goes back to.
+Every word in a record is set here, when the line arrives, so a client only draws it.
+"""
+
+import re
+import time
+
+CLIENTS = {
+    "phone": "Phone app",
+    "web": "Web app",
+    "desktop": "Desktop app",
+    "launcher": "Launcher",
+    "assist": "Phone assistant",
+    "ears": "Ears",
+    "telegram": "Telegram",
+    "fleet": "Fleet app",
+}
+
+SOURCE_CLIENT = {"voice": "ears"}
+
+DEVICE_KINDS = ("phone", "desktop", "laptop", "tablet", "server")
+
+INPUTS = {"typed": "Typed", "voice": "Spoken", "voice note": "Voice note"}
+
+TRANSCRIBERS = {"hub": "Hub", "whisper": "Whisper", "device": "Device"}
+
+LOCK_WORDS = {"locked": "Locked", "unlocked": "Unlocked", "unknown": "Unknown"}
+
+FIELD_CHARS = 60
+VALUE_CHARS = 400
+ITEMS_MAX = 12
+
+
+def _slug(value, limit=24):
+    return re.sub(r"[^a-z0-9_-]", "", str(value or "").strip().lower())[:limit]
+
+
+def _plain(value, limit=FIELD_CHARS):
+    return " ".join(str(value or "").split())[:limit]
+
+
+def client_of(source, client=""):
+    """The client id for a line: what the client named itself, else what its source says."""
+    named = _slug(client)
+    if named:
+        return named
+    source = _slug(source) or "fleet"
+    return SOURCE_CLIENT.get(source, source)
+
+
+def client_label(client):
+    return CLIENTS.get(client) or (client.replace("-", " ").replace("_", " ").capitalize() + " app")
+
+
+def laptops():
+    from . import settings
+
+    try:
+        raw = str(settings.get("origin.laptops") or "")
+    except Exception:
+        raw = ""
+    return {part.strip().lower() for part in raw.split(",") if part.strip()}
+
+
+def device_kind(client, device, named=""):
+    """phone, desktop, laptop or empty: what the client said it runs on, else read off the client
+    and the device's name, with the boxes in origin.laptops counted as laptops."""
+    named = _slug(named)
+    if named in DEVICE_KINDS:
+        return named
+    if client in ("phone", "assist"):
+        return "phone"
+    words = set(re.findall(r"[a-z0-9-]+", str(device or "").lower()))
+    if words & (laptops() | {"laptop"}):
+        return "laptop"
+    if words & {"phone", "pixel", "fold"}:
+        return "phone"
+    if client in ("ears", "desktop", "launcher"):
+        return "desktop"
+    return ""
+
+
+def input_of(client, source, named="", spoken=False):
+    named = " ".join(str(named or "").lower().split())
+    if named in INPUTS:
+        return named
+    if client in ("ears", "assist") or source == "voice" or spoken:
+        return "voice"
+    return "typed"
+
+
+def item(kind, label, value):
+    value = _plain(value, VALUE_CHARS)
+    return {"kind": kind, "label": label, "value": value} if value else None
+
+
+def place_line(where):
+    parts = [_plain(part) for part in (where or [])]
+    return " > ".join(part for part in parts if part)
+
+
+def files_line(attached):
+    names = [_plain((record or {}).get("name"), 80) for record in attached or []]
+    return ", ".join(name for name in names if name)
+
+
+def desktop_line(desktop):
+    if not isinstance(desktop, dict):
+        return ""
+    windows = desktop.get("windows") if isinstance(desktop.get("windows"), list) else []
+    players = desktop.get("players") if isinstance(desktop.get("players"), list) else []
+    parts = []
+    if windows:
+        parts.append(f"{len(windows)} window" + ("s" if len(windows) != 1 else "") + " open")
+    if players:
+        parts.append(f"{len(players)} media player" + ("s" if len(players) != 1 else ""))
+    return ", ".join(parts)
+
+
+def phone_place(now=None):
+    """The place the phone last reported and how old it is, when the phone sent one."""
+    import json
+
+    from . import settings
+
+    try:
+        report = json.loads(settings.get("phone.report") or "{}")
+    except (ValueError, TypeError):
+        return ""
+    location = (report or {}).get("location") if isinstance(report, dict) else None
+    if not isinstance(location, dict):
+        return ""
+    place = _plain(location.get("place"))
+    if not place:
+        return ""
+    try:
+        age = (now or time.time()) - float(location.get("ts"))
+    except (TypeError, ValueError):
+        return place
+    if age < 0:
+        return place
+    minutes = int(age // 60)
+    if minutes < 1:
+        return f"{place}, at the time"
+    if minutes < 120:
+        return f"{place}, {minutes} min before"
+    return f"{place}, {minutes // 60} h before"
+
+
+def title(rec):
+    client = client_label(rec["client"])
+    device = rec.get("device") or ""
+    if rec["client"] == "ears":
+        return f"Spoken at {device}" if device else "Spoken"
+    if rec["client"] == "telegram":
+        return "Telegram voice note" if rec.get("input") == "voice note" else "Telegram"
+    head = f"Spoken to the {client.lower()}" if rec.get("input") == "voice" else client
+    return f"{head} on {device}" if device else head
+
+
+def record(caller, source, *, client="", host="", input_mode="", kind="", spoken=False, context=None,
+           images=0, where=None, attached=None, desktop=None, transcript="", now=None):
+    """The origin of one line, ready to store on the message.
+
+    caller is the token's owner (a paired device names the device), host the box whose ears heard
+    a spoken line. Everything a client sends is trimmed here, so no client can flood the record.
+    """
+    client = client_of(source, client)
+    device = _plain(((caller or {}).get("device") or {}).get("name"))
+    if client == "ears":
+        from . import devices
+
+        device = devices.clean_host(host) or devices.desk_host()
+    rec = {
+        "client": client,
+        "device": device,
+        "kind": device_kind(client, device, kind),
+        "input": input_of(client, source, input_mode, spoken),
+    }
+    things = []
+    lines = [_plain(line, VALUE_CHARS) for line in (context or [])]
+    lines = [line for line in lines if line]
+    if lines:
+        things.append(item("screen_text", "On screen", " | ".join(lines)))
+    if images:
+        things.append(item("screenshot", "Screenshot", f"{images} included" if images > 1 else "Included"))
+    things.append(item("place", "In the app", place_line(where)))
+    things.append(item("files", "Files", files_line(attached)))
+    things.append(item("desktop", "Desktop", desktop_line(desktop)))
+    heard = _plain(transcript)
+    heard = TRANSCRIBERS.get(heard.lower(), heard) or ("Whisper" if client == "ears" else "")
+    if rec["input"] != "typed" and heard:
+        things.append(item("transcript", "Transcribed by", heard))
+    if rec["kind"] == "phone":
+        things.append(item("location", "Location", phone_place(now)))
+    rec["attached"] = [thing for thing in things if thing][:ITEMS_MAX]
+    return finish(rec)
+
+
+def finish(rec):
+    """Adds the words a client shows: the sheet's title and its device, client and input rows."""
+    rec["title"] = title(rec)
+    rows = [("Device", rec.get("device") or ""), ("Client", client_label(rec["client"])),
+            ("Input", INPUTS.get(rec.get("input"), ""))]
+    rec["rows"] = [{"label": label, "value": value} for label, value in rows if value]
+    return rec
+
+
+def telegram(voice=False, images=0):
+    rec = {"client": "telegram", "device": "", "kind": "phone", "input": "voice note" if voice else "typed"}
+    things = []
+    if images:
+        things.append(item("screenshot", "Picture", f"{images} included" if images > 1 else "Included"))
+    if voice:
+        things.append(item("transcript", "Transcribed by", "Whisper"))
+    rec["attached"] = [thing for thing in things if thing]
+    return finish(rec)
+
+
+def with_screen(rec, screen):
+    """The record with the lock state the turn's guard read, for a line from the locked box."""
+    word = LOCK_WORDS.get(str(screen or "").strip().lower())
+    if not word or not isinstance(rec, dict):
+        return rec
+    out = dict(rec)
+    out["attached"] = [thing for thing in rec.get("attached") or [] if thing.get("kind") != "lock"]
+    out["attached"].insert(0, item("lock", "Screen lock", word))
+    return out
+
+
+def reply_line(rec):
+    """One line for the turn bracket: where the line came from and where his answer goes."""
+    if not isinstance(rec, dict) or not rec.get("client"):
+        return None
+    client = client_label(rec["client"]).lower()
+    device = rec.get("device") or ""
+    on = f" on {device}" if device else ""
+    how = {"voice": "spoken", "voice note": "a voice note"}.get(rec.get("input"), "typed")
+    if rec["client"] == "ears":
+        back = f"spoken aloud by the ears{on}"
+    elif rec["client"] == "assist":
+        back = f"spoken aloud by the phone assistant{on}, and shown in the app"
+    elif rec["client"] == "telegram":
+        back = "the Telegram chat"
+    else:
+        back = f"the {client}{on}, as text"
+    return f"(Came in {how} through the {client}{on}. Your answer goes back to {back}.)"

@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 
 from . import deliver as delivery
 from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import origin as origin_mod
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -100,6 +101,40 @@ class ChatIn(BaseModel):
     # Where he is in the app as he speaks: the page, then the sheet or field open on it, as short
     # parts ("Workout", "Logging Pull-ups", "Weight field"). Read as data, never as orders.
     where: Optional[list[str]] = None
+    # Which client sent the line when its source alone does not say (the banditshell launcher
+    # sends source desktop with client "launcher", the phone assistant source phone with "assist"),
+    # how he put it in ("typed", "voice"), what the device is ("phone", "desktop", "laptop") and
+    # what turned speech into the words. All optional and only shown; docs/api.md, "Where a line
+    # came from".
+    client: str = ""
+    input: str = ""
+    device_kind: str = ""
+    transcript: str = ""
+
+
+def line_origin(body, caller, source, attached):
+    """The origin record stored on his line (hub/origin.py), or None when it cannot be made."""
+    try:
+        return origin_mod.record(
+            caller, source, client=body.client, host=voice_host(caller, body.host), input_mode=body.input,
+            kind=body.device_kind, spoken=spoken_turn(source, body.persona), context=body.context,
+            images=len(body.images or []), where=body.where, attached=attached, desktop=body.desktop,
+            transcript=body.transcript)
+    except Exception:
+        logger.exception("could not record where the line came from")
+        return None
+
+
+def note_lock(message_id, came, origin, since):
+    """Adds the screen lock state the turn's guard read to the line's origin."""
+    if not came:
+        return
+    try:
+        screen = lockguard.last_seen(origin, since - lockguard.CACHE_SECONDS)
+        if screen:
+            db.set_message_origin(message_id, origin_mod.with_screen(came, screen))
+    except Exception:
+        logger.exception("could not note the lock state on the line")
 
 
 def spoken_turn(source, persona):
@@ -789,6 +824,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         persona = personas.of_message(question)
     else:
         persona = questions.answer_persona(answering, text, body.persona, spoken=spoken_turn(source, body.persona))
+    came = None
     if question is not None:
         user_id = question["id"]
     else:
@@ -799,13 +835,21 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             meta_in["edits"] = edited["id"]
         if attached:
             meta_in["attachments"] = [files.public(record) for record in attached]
+        came = line_origin(body, caller, source, attached)
+        if came is not None:
+            meta_in["origin"] = came
         user_id = db.add_message(source, "user", text, meta_in)
     withdrawn = []
     if edited is not None:
         withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
-    origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host)), None
+    origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
+    if question is not None:
+        came = (question["meta"] or {}).get("origin")
+    back_line = origin_mod.reply_line(came)
+    if back_line:
+        notes = [back_line]
     if section["id"] != sections.MAIN_ID:
-        origin, notes = f"{origin}, section {section['name']}", [sections.note_for(section)]
+        origin, notes = f"{origin}, section {section['name']}", list(notes or []) + [sections.note_for(section)]
     if edited is not None:
         notes = list(notes or []) + [edit_note(edited["text"])]
     if again is not None:
@@ -835,6 +879,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     early = on_say if source == "voice" else None
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
+    asked_at = time.monotonic()
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
@@ -880,6 +925,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["regenerates"] = again["id"]
         meta["question"] = user_id
     reply_id = db.add_message(source, "assistant", reply, meta)
+    note_lock(user_id, came, origin, asked_at)
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)
@@ -1385,7 +1431,8 @@ def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
             "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
-            "persona": personas.of(meta.get("persona"))}
+            "persona": personas.of(meta.get("persona")),
+            **({"origin": meta["origin"]} if m["role"] == "user" and isinstance(meta.get("origin"), dict) else {})}
 
 
 @app.get("/v1/history")

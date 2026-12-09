@@ -131,6 +131,9 @@ object HubLink {
     val body = JSONObject()
       .put("text", line.text)
       .put("source", "phone")
+      .put("client", "assist")
+      .put("input", "voice")
+      .put("transcript", "hub")
       .put("section", line.section)
       .put("client_id", line.clientId)
     line.persona?.let { body.put("persona", it) }

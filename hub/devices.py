@@ -78,6 +78,10 @@ KINDS = {
     "desktop": "desktop app",
     "phone": "phone app",
     "web": "web app",
+    # The banditshell launcher sends source desktop with client launcher; the phone assistant
+    # sends source phone with client assist (docs/api.md, "Where a line came from").
+    "launcher": "launcher",
+    "assist": "phone assistant",
     # The ears speak the reply, so the brain should answer in a few plain spoken sentences.
     # The words are a Whisper transcript, so the brain must read them as heard speech.
     "voice": "spoken aloud at his desk on banditbox, transcribed by Whisper, the reply is spoken aloud",
@@ -104,10 +108,18 @@ def voice_kind(host=""):
     return KINDS["voice"] if not host or host == desk_host() else SPOKEN_ON.format(host=host)
 
 
-def origin_for(caller, source, host=""):
+CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone"}
+
+
+def origin_for(caller, source, host="", client=""):
     """Which client and which device a message came from, for the per-turn bracket.
-    A spoken turn names the box whose ears heard it when that is not banditbox."""
+    A spoken turn names the box whose ears heard it when that is not the desk box. A client named
+    on top of its source counts only where it matches it: the launcher on desktop, the assistant
+    on phone."""
     source = str(source or "").strip() or "fleet"
+    client = str(client or "").strip().lower()
+    if CLIENT_SOURCES.get(client) == source:
+        source = client
     kind = voice_kind(host) if source == "voice" else KINDS.get(source, f"{source} app")
     device = (caller or {}).get("device") or {}
     name = str(device.get("name") or "").strip()

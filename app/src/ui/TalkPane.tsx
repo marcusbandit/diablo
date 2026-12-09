@@ -28,6 +28,8 @@ import { ArrowDown } from "./Icon";
 import { Sent } from "./Files";
 import { drawsMail } from "../mail";
 import { Markdown } from "./Markdown";
+import { originOf } from "../origin";
+import { OriginBadge, OriginSheet } from "./Origin";
 import { BlockSection } from "./section";
 
 const EMPTY: Shown[] = [];
@@ -82,6 +84,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
     const files = Array.isArray(l.meta?.attachments) ? (l.meta.attachments as Attached[]) : [];
     const said = files.length && l.text === NO_WORDS ? "" : l.text;
     const ink = failed ? color.text : color.mineInk;
+    const came = failed ? null : originOf(l.meta);
     return (
       <View style={{ alignItems: "flex-end", gap: space(1) }}>
         <Pressable
@@ -109,6 +112,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
                 {said}
               </Text>
             ) : null}
+            {came ? <OriginBadge origin={came} /> : null}
           </View>
         </Pressable>
         {receipt ? <Text style={small}>{S.receipt}</Text> : null}
@@ -400,6 +404,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
         <Composer section={section} placeholder={placeholder} onSent={() => (atEnd.current = true)} />
       </Animated.View>
+      <OriginSheet />
     </Animated.View>
   );
 }

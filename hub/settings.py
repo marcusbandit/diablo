@@ -55,6 +55,7 @@ DEFAULTS = {
     "fleet.url": localenv.get("DIABLO_FLEET_URL") or f"http://{localenv.host('nemurenai')}:8780",
     "lock.enabled": "on",
     "lock.host": "banditbox",
+    "origin.laptops": localenv.get("DIABLO_LAPTOPS") or "",
     "ears.silence_s": "2.0",
     "ears.silence_open_s": "4.5",
     "ears.silence_long_s": "4.5",
