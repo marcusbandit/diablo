@@ -46,14 +46,17 @@ export const audits = {
     if (state.phase === "reading") return;
     set({ phase: "reading", done: 0, total: 0, upload: "idle" });
     const sub = phone.onAuditProgress(({ done, total }) => set({ done, total }));
+    let fresh = false;
     try {
-      take(await phone.audit());
+      const audit = await phone.audit();
+      take(audit);
+      fresh = audit != null;
     } catch {
       set({ phase: "failed" });
     } finally {
       sub.remove();
     }
-    if (state.audit) void upload();
+    if (fresh) void upload();
   },
   /** The audit kept on the phone from last time, when this visit has none yet. */
   load: async () => {

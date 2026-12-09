@@ -25,28 +25,32 @@ function Stat({ label, value }: { label: string; value: string }) {
 /** The trip as he will hear about it: his question, the answer, and what Maps shows, live once it runs. */
 function Preview({ trip }: { trip: Trip | null }) {
   const sample = S.trip.sample;
-  const eta = trip?.eta ?? sample.eta;
-  const left = trip?.remaining_time ?? sample.left;
-  const distance = trip?.remaining_distance ?? sample.distance;
-  const next = trip?.next ?? sample.next;
+  const eta = trip ? trip.eta : sample.eta;
+  const left = trip ? trip.remaining_time : sample.left;
+  const distance = trip ? trip.remaining_distance : sample.distance;
+  const next = trip ? trip.next : sample.next;
   const nextDistance = trip ? trip.next_distance : sample.nextDistance;
   return (
     <View style={{ backgroundColor: color.raised, borderRadius: radius.field, padding: space(3.5), gap: space(3), width: "100%", maxWidth: 420, alignSelf: "center" }}>
       <View style={[bubble(true, true), { alignSelf: "flex-end", maxWidth: "88%", backgroundColor: color.mine }]}>
         <Text style={{ color: color.mineInk, fontFamily: font.regular, ...type.chat }}>{S.trip.question}</Text>
       </View>
-      <View style={[bubble(false, true), { alignSelf: "flex-start", maxWidth: "88%", backgroundColor: color.his }]}>
-        <Text style={{ color: color.text, fontFamily: font.regular, ...type.chat }}>{S.trip.answer(eta, left)}</Text>
-      </View>
+      {eta && left ? (
+        <View style={[bubble(false, true), { alignSelf: "flex-start", maxWidth: "88%", backgroundColor: color.his }]}>
+          <Text style={{ color: color.text, fontFamily: font.regular, ...type.chat }}>{S.trip.answer(eta, left)}</Text>
+        </View>
+      ) : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        <Stat label={S.trip.arrive} value={eta} />
-        <Stat label={S.trip.left} value={left} />
-        <Stat label={S.trip.distance} value={distance} />
+        {eta ? <Stat label={S.trip.arrive} value={eta} /> : null}
+        {left ? <Stat label={S.trip.left} value={left} /> : null}
+        {distance ? <Stat label={S.trip.distance} value={distance} /> : null}
       </View>
-      <View style={{ gap: space(0.5) }}>
-        <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{S.trip.next}</Text>
-        <Text style={{ color: color.text, fontFamily: font.regular, ...type.body }}>{nextDistance ? `${nextDistance} · ${next}` : next}</Text>
-      </View>
+      {next ? (
+        <View style={{ gap: space(0.5) }}>
+          <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{S.trip.next}</Text>
+          <Text style={{ color: color.text, fontFamily: font.regular, ...type.body }}>{nextDistance ? `${nextDistance} · ${next}` : next}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }

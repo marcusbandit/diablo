@@ -130,11 +130,7 @@ object HookAudit {
 
   /** Each component's intent filters, keyed by its full class name. */
   private fun manifest(res: Resources, pkg: String): Manifest? {
-    val parser = try {
-      res.assets.openXmlResourceParser("AndroidManifest.xml")
-    } catch (_: Exception) {
-      return null
-    }
+    val parser = baseManifest(res, pkg) ?: return null
     val filters = HashMap<String, JSONArray>()
     var base = pkg
     var owner: String? = null
@@ -175,6 +171,32 @@ object HookAudit {
     } catch (_: Exception) {
     }
     return Manifest(base, filters)
+  }
+
+  /**
+   * The base APK's manifest. An app installed as splits has one manifest per APK, and a search
+   * without a cookie finds a config split's nearly empty one first, so each APK is tried in turn.
+   */
+  private fun baseManifest(res: Resources, pkg: String): XmlResourceParser? {
+    for (cookie in 1..32) {
+      val x = try {
+        res.assets.openXmlResourceParser(cookie, "AndroidManifest.xml")
+      } catch (_: Exception) {
+        continue
+      }
+      val base = try {
+        var event = x.next()
+        while (event != XmlPullParser.START_TAG && event != XmlPullParser.END_DOCUMENT) event = x.next()
+        event == XmlPullParser.START_TAG && x.name == "manifest" && x.getAttributeValue(null, "package") == pkg &&
+          x.getAttributeValue(null, "split") == null
+      } catch (_: Exception) {
+        false
+      } finally {
+        x.close()
+      }
+      if (base) return res.assets.openXmlResourceParser(cookie, "AndroidManifest.xml")
+    }
+    return null
   }
 
   private val DATA = listOf(

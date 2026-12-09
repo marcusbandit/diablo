@@ -320,7 +320,7 @@ OPS = ("activity", "broadcast", "service", "media_key")
 FLAGS = ("NEW_TASK", "CLEAR_TOP", "CLEAR_TASK", "SINGLE_TOP", "NO_HISTORY", "REORDER_TO_FRONT", "EXCLUDE_FROM_RECENTS")
 KEYS = ("play_pause", "play", "pause", "next", "previous", "stop")
 TYPED = ("string", "int", "long", "bool", "double", "float", "string_array", "int_array", "uri")
-SPEC_KEYS = ("op", "action", "data", "type", "package", "component", "categories", "flags", "extras", "key", "foreground", "label")
+SPEC_KEYS = ("op", "action", "data", "type", "package", "component", "categories", "flags", "extras", "key", "label")
 MAX_EXTRAS = 32
 MAX_LIST = 64
 EXTRA_TEXT = 4000
@@ -335,6 +335,7 @@ CLASS_RE = re.compile(r"^\.?[A-Za-z_][\w$]*(\.[A-Za-z_][\w$]*)*$")
 URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:[^\s\x00-\x1f\x7f]+$")
 MIME_RE = re.compile(r"^[\w.+\-]+/[\w.+\-*]+$")
 EXTRA_KEY_RE = re.compile(r"^[\w.$:\-]{1,200}$")
+WHOLE_RE = re.compile(r"^-?[0-9]{1,18}$")
 NUMBER_RE = re.compile(r"^\+?[0-9*#]{2,32}$")
 
 
@@ -482,13 +483,6 @@ def validate_spec(spec):
             raise CommandError(f"an {op} needs an action or a component")
         if op == "service" and not (out.get("component") or out.get("package")):
             raise CommandError("a service needs a component or a package, Android starts only explicit services")
-        if op == "activity":
-            foreground = spec.get("foreground", True)
-            if not isinstance(foreground, bool):
-                raise CommandError("foreground must be true or false")
-            out["foreground"] = foreground
-        elif "foreground" in spec:
-            raise CommandError("foreground is only for op activity")
     out["label"] = _text(label, 120) or _default_label(out)
     if len(json.dumps(out)) > SPEC_BYTES:
         raise CommandError("the intent is too big")
@@ -530,7 +524,7 @@ def _whole(args, name, low, high, required=True):
     value = args.get(name)
     if value is None and not required:
         return None
-    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+    if isinstance(value, str) and WHOLE_RE.match(value.strip()):
         value = int(value.strip())
     if isinstance(value, float) and value.is_integer():
         value = int(value)
@@ -562,7 +556,7 @@ def _navigate(args):
     place = _arg(args, "place")
     mode = _mode(args)
     return {"op": "activity", "action": VIEW, "data": f"google.navigation:q={_q(place)}&mode={MODES[mode][0]}",
-            "package": MAPS, "foreground": True, "label": f"navigation to {place}"}
+            "package": MAPS, "label": f"navigation to {place}"}
 
 
 def _route(args):
@@ -584,7 +578,7 @@ def _route(args):
     parts += [f"travelmode={MODES[mode][1]}", "dir_action=navigate"]
     label = f"route to {destination}" + (f" via {', '.join(stops)}" if stops else "")
     return {"op": "activity", "action": VIEW, "data": "https://www.google.com/maps/dir/?" + "&".join(parts),
-            "package": MAPS, "foreground": True, "label": label[:120]}
+            "package": MAPS, "label": label[:120]}
 
 
 def _alarm(args):
@@ -601,7 +595,7 @@ def _alarm(args):
         days = sorted({_whole({"day": d}, "day", 1, 7) for d in days})
         extras[ALARM + "DAYS"] = {"type": "int_array", "value": days}
     extras[ALARM + "SKIP_UI"] = {"type": "bool", "value": True}
-    return {"op": "activity", "action": "android.intent.action.SET_ALARM", "extras": extras, "foreground": False,
+    return {"op": "activity", "action": "android.intent.action.SET_ALARM", "extras": extras,
             "label": f"alarm at {hour:02d}:{minute:02d}" + (f" ({label})" if label else "")}
 
 
@@ -613,7 +607,7 @@ def _timer(args):
         extras[ALARM + "MESSAGE"] = label
     extras[ALARM + "SKIP_UI"] = {"type": "bool", "value": True}
     span = f"{seconds} s" if seconds < 60 else _minutes(seconds)
-    return {"op": "activity", "action": "android.intent.action.SET_TIMER", "extras": extras, "foreground": False,
+    return {"op": "activity", "action": "android.intent.action.SET_TIMER", "extras": extras,
             "label": f"timer for {span}" + (f" ({label})" if label else "")}
 
 
@@ -622,26 +616,26 @@ def _open_url(args):
     _uri(url, "url")
     if url.split(":", 1)[0].lower() in ("javascript", "file"):
         raise CommandError("that kind of link cannot be opened on the phone")
-    return {"op": "activity", "action": VIEW, "data": url, "foreground": True, "label": f"open {url}"[:120]}
+    return {"op": "activity", "action": VIEW, "data": url, "label": f"open {url}"[:120]}
 
 
 def _open_app(args):
     package = _name(_arg(args, "package", 200), "package", PACKAGE_RE)
     return {"op": "activity", "action": "android.intent.action.MAIN", "categories": ["android.intent.category.LAUNCHER"],
-            "package": package, "foreground": True, "label": f"open {package}"}
+            "package": package, "label": f"open {package}"}
 
 
 def _call(args):
     number = _number(args)
     return {"op": "activity", "action": "android.intent.action.DIAL", "data": "tel:" + quote(number, safe="+*"),
-            "foreground": True, "label": f"call draft for {number}"}
+            "label": f"call draft for {number}"}
 
 
 def _message(args):
     number = _number(args)
     text = _arg(args, "text", 2000, required=False)
     spec = {"op": "activity", "action": "android.intent.action.SENDTO", "data": "smsto:" + quote(number, safe="+*"),
-            "foreground": True, "label": f"message draft to {number}"}
+            "label": f"message draft to {number}"}
     if text:
         spec["extras"] = {"sms_body": text}
     return spec
@@ -746,7 +740,7 @@ def _coerce(spec):
         elif isinstance(raw, str) and kind == "bool" and raw.strip().lower() in ("true", "false"):
             value["value"] = raw.strip().lower() == "true"
         elif isinstance(raw, list) and kind == "int_array":
-            value["value"] = [int(v) if isinstance(v, str) and v.strip().lstrip("-").isdigit() else v for v in raw]
+            value["value"] = [int(v) if isinstance(v, str) and WHOLE_RE.match(v.strip()) else v for v in raw]
     return spec
 
 
@@ -1281,7 +1275,7 @@ TOOLS = [
             "draft; media {key: play_pause|play|pause|next|previous|stop}. A saved recipe runs by its name with its "
             "params in args. Anything else: pass a whole intent spec in intent ({op: activity|broadcast|service|"
             "media_key, action?, data?, type?, package?, component?, categories?, flags?, extras?, key?, "
-            "foreground?, label}). For an app the built-ins do not cover, read its hooks with phone_hooks (deep "
+            "label}). For an app the built-ins do not cover, read its hooks with phone_hooks (deep "
             "links, exported components, shortcuts) and save a recipe with phone_recipe_save."
         ),
         "inputSchema": {

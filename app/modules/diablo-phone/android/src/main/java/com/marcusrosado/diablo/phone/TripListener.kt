@@ -37,7 +37,7 @@ class TripListener : NotificationListenerService() {
   }
 
   override fun onNotificationRemoved(sbn: StatusBarNotification) {
-    if (isTrip(sbn)) Trips.ended(applicationContext)
+    if (isTrip(sbn)) Trips.ended(applicationContext, sbn.key)
   }
 
   private fun seen(sbn: StatusBarNotification) {
@@ -58,7 +58,9 @@ class TripListener : NotificationListenerService() {
       extra,
       ZonedDateTime.now(),
     ) ?: return
-    Trips.seen(applicationContext, sbn.packageName, trip)
+    val navigating = n.category == Notification.CATEGORY_NAVIGATION || trip.etaTs != null
+    if (!navigating) return
+    Trips.seen(applicationContext, sbn.key, sbn.packageName, trip)
   }
 
   /** The words a custom notification view shows, read by drawing it off screen. */
@@ -99,6 +101,7 @@ object Trips {
   private const val DESTINATION_FRESH_MS = 30 * 60_000L
 
   @Volatile private var current: JSONObject? = null
+  @Volatile private var key: String? = null
   @Volatile private var started = 0L
   @Volatile private var sentAt = 0L
   @Volatile private var sentKey = ""
@@ -106,9 +109,10 @@ object Trips {
 
   fun now(): JSONObject? = current
 
-  fun seen(context: Context, app: String, trip: TripParse.Trip) {
+  fun seen(context: Context, notification: String, app: String, trip: TripParse.Trip) {
     val nowMs = System.currentTimeMillis()
     if (current == null) started = nowMs
+    key = notification
     val p = PhoneLink.prefs(context)
     val destination = p.getString("trip_destination", null)
       ?.takeIf { nowMs - p.getLong("trip_destination_at", 0L) < DESTINATION_FRESH_MS || current != null }
@@ -128,20 +132,23 @@ object Trips {
       .put("updated", nowMs / 1000)
       .put("tz", java.util.TimeZone.getDefault().id)
     current = body
-    val key = listOf(trip.eta, trip.remainingS, trip.remainingDistance, trip.next).joinToString("|")
+    val state = listOf(trip.eta, trip.remainingS, trip.remainingDistance, trip.next).joinToString("|")
     val next = trip.next ?: ""
     val gap = nowMs - sentAt
-    val due = sentAt == 0L || (next != sentNext && gap >= TURN_GAP_MS) || (key != sentKey && gap >= MIN_GAP_MS) || gap >= 5 * 60_000L
+    val due = sentAt == 0L || (next != sentNext && gap >= TURN_GAP_MS) || (state != sentKey && gap >= MIN_GAP_MS) || gap >= 5 * 60_000L
     if (!due) return
     sentAt = nowMs
-    sentKey = key
+    sentKey = state
     sentNext = next
     send(context, body)
   }
 
-  fun ended(context: Context) {
+  /** The trip ends only when the notification it was read from goes away. */
+  fun ended(context: Context, notification: String) {
+    if (notification != key) return
     val last = current ?: return
     current = null
+    key = null
     sentAt = 0L
     sentKey = ""
     sentNext = ""

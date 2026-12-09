@@ -161,7 +161,7 @@ class TestSpecs(PhoneCase):
             "extras": {"q": "abc", "n": 3, "on": True, "tags": ["a"], "count": {"type": "long", "value": 5}},
         })
         self.assertEqual(spec["flags"], ["NEW_TASK"])
-        self.assertTrue(spec["foreground"])
+        self.assertNotIn("foreground", spec)
         self.assertTrue(spec["label"])
 
     def test_bad_specs_are_refused(self):
@@ -176,7 +176,7 @@ class TestSpecs(PhoneCase):
             {"op": "activity", "component": "com.example.app"},
             {"op": "activity", "data": "https://example.com"},
             {"op": "service", "action": "a.b"},
-            {"op": "broadcast", "action": "a.b", "foreground": False},
+            {"op": "activity", "action": "a.b", "foreground": False},
             {"op": "media_key", "key": "louder"},
             {"op": "media_key", "key": "play", "action": "a.b"},
             {"op": "activity", "action": "a b"},
@@ -209,7 +209,7 @@ class TestSpecs(PhoneCase):
         self.assertEqual(phone.expand("media", {"key": "next"}), {"op": "media_key", "key": "next", "label": "media next"})
 
     def test_builtins_refuse_bad_args(self):
-        for command, args in (("navigate", {}), ("navigate", {"place": "x", "mode": "fly"}), ("alarm", {"hour": 25}),
+        for command, args in (("navigate", {}), ("navigate", {"place": "x", "mode": "fly"}), ("alarm", {"hour": 25}), ("alarm", {"hour": "--7", "minute": 0}), ("alarm", {"hour": "²", "minute": 0}),
                               ("timer", {"seconds": 0}), ("open_url", {"url": "javascript:alert(1)"}),
                               ("call", {"number": "call me"}), ("route", {"destination": "x", "stops": ["a"] * 10}),
                               ("nothing_like_this", {})):

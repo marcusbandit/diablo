@@ -589,8 +589,7 @@ Commands make the phone fire an intent. The phone only knows the generic spec: `
 "broadcast" | "service" | "media_key", "action"?, "data"?, "type"?, "package"?, "component"?
 ("pkg/cls", cls may start with "."), "categories"?, "flags"? (`NEW_TASK`, `CLEAR_TOP`, `CLEAR_TASK`,
 `SINGLE_TOP`, `NO_HISTORY`, `REORDER_TO_FRONT`, `EXCLUDE_FROM_RECENTS`), "extras"?, "key"? (media_key
-only: `play_pause`, `play`, `pause`, `next`, `previous`, `stop`), "foreground"? (activity only, true
-unless false), "label"}`. An extra is a string, number, bool, list of strings, or `{"type", "value"}`
+only: `play_pause`, `play`, `pause`, `next`, `previous`, `stop`), "label"}`. An extra is a string, number, bool, list of strings, or `{"type", "value"}`
 with type `string`, `int`, `long`, `bool`, `double`, `float`, `string_array`, `int_array` or `uri`; at
 most 32. The hub checks every spec before it goes out. Built-in commands expand into specs on the hub
 (navigate, route, alarm, timer, open_url, open_app, call, message, media), and so do the recipes Diablo

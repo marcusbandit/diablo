@@ -149,7 +149,9 @@ object Intents {
       context.startActivity(intent)
       return Outcome(true, "opened in $name")
     }
-    tapToOpen(context, intent, label ?: name)
+    if (!tapToOpen(context, intent, label ?: name)) {
+      return Outcome(false, "Android keeps closed apps from opening screens, and Diablo's notifications are off on the phone, so nothing opened; allowing Display over other apps for Diablo next fixes it")
+    }
     return Outcome(true, "Android keeps closed apps from opening screens, so it waits as a notification on the phone: one tap opens $name")
   }
 
@@ -157,7 +159,7 @@ object Intents {
   private fun remember(context: Context, intent: Intent) {
     val uri = intent.data ?: return
     val place = when {
-      uri.scheme == "google.navigation" -> Regex("(?:^|[?&])q=([^&]*)").find(uri.schemeSpecificPart)?.groupValues?.get(1)?.let { Uri.decode(it) }
+      uri.scheme == "google.navigation" -> Regex("(?:^|[?&])q=([^&]*)").find(uri.encodedSchemeSpecificPart)?.groupValues?.get(1)?.let { Uri.decode(it) }
       uri.host?.contains("google.") == true && uri.path?.startsWith("/maps/dir") == true -> uri.getQueryParameter("destination")
       else -> null
     } ?: return
@@ -176,11 +178,14 @@ object Intents {
     return me.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
   }
 
-  private fun tapToOpen(context: Context, intent: Intent, label: String) {
-    val nm = context.getSystemService(NotificationManager::class.java) ?: return
+  /** Posts the intent as a notification to tap; false when Android would not show it. */
+  private fun tapToOpen(context: Context, intent: Intent, label: String): Boolean {
+    val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+    if (!nm.areNotificationsEnabled()) return false
     if (nm.getNotificationChannel(CHANNEL) == null) {
       nm.createNotificationChannel(NotificationChannel(CHANNEL, "Diablo commands", NotificationManager.IMPORTANCE_HIGH))
     }
+    if (nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
     val id = (SystemClock.elapsedRealtime() % 100_000).toInt() + 7000
     val open = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val note = android.app.Notification.Builder(context, CHANNEL)
@@ -190,9 +195,11 @@ object Intents {
       .setAutoCancel(true)
       .setCategory(android.app.Notification.CATEGORY_RECOMMENDATION)
       .build()
-    try {
+    return try {
       nm.notify(id, note)
+      true
     } catch (_: SecurityException) {
+      false
     }
   }
 

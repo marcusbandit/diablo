@@ -146,19 +146,25 @@ object PhoneLink {
 
   private val done = LinkedHashSet<String>()
 
+  private fun settled(id: String) = synchronized(done) {
+    done.add(id)
+    if (done.size > 200) done.remove(done.first())
+  }
+
+  /** Runs one command once. A claim lost to the network is left for the next catch up to try again. */
   private fun run(context: Context, id: String) {
-    synchronized(done) {
-      if (!done.add(id)) return
-      if (done.size > 200) done.remove(done.first())
-    }
+    if (synchronized(done) { id in done }) return
     val spec = try {
-      JSONObject(request(context, "POST", "/v1/phone/commands/$id/claim", "{}")).optJSONObject("spec") ?: return
+      JSONObject(request(context, "POST", "/v1/phone/commands/$id/claim", "{}")).optJSONObject("spec")
     } catch (e: Failure) {
+      settled(id)
       return
     } catch (e: Exception) {
       Log.i(TAG, "could not claim $id: ${e.message}")
       return
     }
+    settled(id)
+    if (spec == null) return
     val outcome = try {
       Intents.fire(context, spec)
     } catch (e: Exception) {
