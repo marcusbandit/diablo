@@ -429,10 +429,23 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   against a 0.754 minimum. When the speaker tap carried sound (`MUSIC_RMS`, 0.01) in the 2 s
   before the name, the wake check and that turn's request check get the barge-in slack of 0.1.
   The window ends at the name, so his own chimes never count; the voice loop gets none.
-- He can be cut off: the wake detector keeps listening while he speaks. Marcus saying
-  "Diablo" over him stops the reply at once and starts a new turn with the listening chime.
-  His own reply saying "Diablo" never counts, because the speaker tap heard it first. The
-  voice check gets 0.1 of slack there, since the clip is Marcus mixed with him.
+- **The detector is not asked while the ears play anything** (`voice/ownsound.py`, 2026-12-09).
+  A proactive line, "Launcher Diablo: ... waits on you, sir", woke the ears on their own
+  voice: the mic's detector fired at 1.000 while the tap scored the same line 0.04, since a
+  score on the digital signal says little about how the mic hears it through the room. So
+  whoever plays a sound opens a span: every reply clip (`playback.Output`, from the moment it
+  is queued to the moment its last sample leaves the speakers), the spawned fallback player
+  and every chime (`chime.play`, its length plus the 0.35 s a player takes to start). Both
+  loops that feed the detector (`ears.loop` and `ears.speak_until_named`) leave out each mic
+  block stamped inside a span or `ears.own_speech_tail_s` after it (0.35 s, 0 to 2) and reset
+  the detector on the first block after, so nothing of his own voice is left in it. A span
+  nobody closed lets go after 45 s. `ears.own_speech_gate` 0 in the hub settings brings the
+  old behaviour back. A real wake right after a line works once the tail is over; the
+  detector fires after the name ends, so a name started at the end of the tail still counts.
+- Marcus cannot cut a reply off with the name while a clip is playing any more. The wake
+  detector listens again in the gaps between a reply's sentences, which is where the name cuts
+  the reply off and starts a new turn with the listening chime. The tap below still refuses a
+  name that came out of another app, with 0.1 of slack on the voice check there.
 - While he listens, from before the listening chime to the done chime, every MPRIS player
   that was playing (Spotify, Firefox, AniBeam) is paused, then exactly those resume. A
   request to pause the music runs after that, so it sticks.

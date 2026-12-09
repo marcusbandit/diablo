@@ -7,10 +7,13 @@ for a wake that heard nothing.
 """
 
 import subprocess
+import time
 import wave
 from pathlib import Path
 
 import numpy as np
+
+from . import ownsound
 
 RATE = 48000
 DIR = Path.home() / ".local/share/diablo/chimes"
@@ -96,11 +99,15 @@ def path(name):
 # PipeWire remembers its volume apart from any other pw-play: a chime dimmed by the hold once
 # left "pw-play" saved at 0.000064 and every later chime and reply played silent (2026-11-11).
 APP = "Diablo"
+# From the spawn of pw-play to the first sample on a sink that had gone to sleep (67 to 330 ms).
+START_S = 0.35
 PLAYER = ["pw-play", "-P", '{ application.name = "%s" }' % APP]
 
 
 def play(name, wait=False):
     """Plays a sound through PipeWire. Returns the player so a caller can wait on it."""
+    now = time.monotonic()
+    ownsound.GATE.mark(now, now + START_S + seconds(name))
     proc = subprocess.Popen(
         [*PLAYER, str(path(name))], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
     )

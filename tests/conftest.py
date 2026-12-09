@@ -75,3 +75,17 @@ def diablo_speaks_first():
     personas.spoke(personas.DIABLO, at=0)
     yield
     personas.spoke(personas.DIABLO, at=0)
+
+
+@pytest.fixture(autouse=True)
+def own_sound_starts_quiet():
+    """Sounds the ears play close the wake detector for a moment (voice/ownsound.py); a clip a
+    test left playing must not deafen the next test."""
+    try:
+        from voice import ownsound
+    except ImportError:
+        yield
+        return
+    ownsound.GATE._spans.clear()
+    yield
+    ownsound.GATE._spans.clear()

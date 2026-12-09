@@ -26,6 +26,8 @@ import time
 
 import numpy as np
 
+from . import ownsound
+
 log = logging.getLogger("diablo.playback")
 
 RATE = 24000
@@ -54,6 +56,7 @@ class Clip:
         self.ended_at = None
         self.started = threading.Event()
         self.finished = threading.Event()
+        self.sound = None
 
     @property
     def seconds(self):
@@ -105,7 +108,8 @@ class Output:
     """The stream and its queue of clips. play() returns a Clip whose events say when it is
     heard and when it is over; cut() silences one from the next buffer on."""
 
-    def __init__(self, opener=_open_stream, clock=time.monotonic, wall=time.time, idle_s=IDLE_S):
+    def __init__(self, opener=_open_stream, clock=time.monotonic, wall=time.time, idle_s=IDLE_S, own=None):
+        self._own = own or ownsound.GATE
         self._opener = opener
         self._clock = clock
         self._wall = wall
@@ -130,6 +134,7 @@ class Output:
         with self._lock:
             self._ensure(rate)
             self._cancel_close()
+            clip.sound = self._own.open()
             self._queue.append(clip)
         return clip
 
@@ -193,6 +198,7 @@ class Output:
     def _finish(self, clip, at):
         """A clip taken off the queue early. One that never played keeps heard_at None."""
         clip.ended_at = at
+        self._own.close(clip.sound, at)
         clip.started.set()
         clip.finished.set()
 
@@ -221,4 +227,5 @@ class Output:
             if clip.pos >= len(clip.samples):
                 self._queue.popleft()
                 clip.ended_at = now + lead + filled / rate
+                self._own.close(clip.sound, clip.ended_at)
                 clip.finished.set()
