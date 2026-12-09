@@ -309,6 +309,11 @@ export class Engine {
     return (await this.hub?.reminders().catch(() => null)) ?? null;
   }
 
+  /** What he ate today, from the hub's meal log; null when the hub does not answer. */
+  async eaten(): Promise<number | null> {
+    return (await this.hub?.activity().catch(() => null))?.eaten_kcal ?? null;
+  }
+
   /** The nearest flight still to leave. Undefined when no hub answers; a hub from before trips has none. */
   async nextTrip(): Promise<Trip | null | undefined> {
     const hub = this.hub;

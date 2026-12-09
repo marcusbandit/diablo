@@ -1298,6 +1298,28 @@ def meals_log(body: MealIn, _: None = Depends(require_token)):
     return {"meal": meal, "today_kcal": state["today_kcal"], "now": state["now"]}
 
 
+@app.get("/v1/activity")
+def activity_state(_: None = Depends(require_token)):
+    report = modules.health.current()
+    kcal, count = modules.health.eaten(report)
+    return {"report": modules.health.latest(), "eaten_kcal": kcal, "meals": count}
+
+
+@app.post("/v1/activity")
+async def activity_report(request: Request, caller: dict = Depends(require_token)):
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="the report must be JSON")
+    device = (caller.get("device") or {}).get("name")
+    try:
+        report = modules.health.record(body, device=device)
+    except modules.health.ReportError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    kcal, count = modules.health.eaten(report)
+    return {"ok": True, "day": report["day"], "eaten_kcal": kcal, "meals": count}
+
+
 @app.get("/v1/usage")
 def usage_report(since: Optional[float] = None, _: None = Depends(require_token)):
     return usage.report(since, wait=True)

@@ -7,6 +7,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../modules/diablo-assist";
+import { health } from "../modules/diablo-health";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { MAIN, type Shown } from "../src/engine/engine";
@@ -15,7 +16,7 @@ import { liveLine } from "../src/live";
 import { plain } from "../src/markdown";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
-import { assistIntro } from "../src/platform";
+import { assistIntro, healthIntro } from "../src/platform";
 import { S } from "../src/strings";
 import { stack } from "../src/tasks";
 import { color, font, space, type } from "../src/tokens";
@@ -34,6 +35,8 @@ import { useUpdate } from "../src/useUpdate";
 const EMPTY: Shown[] = [];
 /** Whether the assistant's introduction was opened in this run of the app. */
 let introOpened = false;
+/** Whether the health introduction was opened in this run of the app. */
+let healthOpened = false;
 
 /** How many asks the den shows before the rest wait behind Needs you. */
 const ASKS_SHOWN = 3;
@@ -94,14 +97,29 @@ export default function Den() {
     return () => sub.remove();
   }, []);
   useEffect(() => {
-    if (s.link !== "online" || !assistLeft || introOpened) return;
+    if (s.link !== "online" || !assistLeft || introOpened || healthOpened) return;
     void assistIntro.seen().then((seen) => {
       // The link can come back online before the first push settles; the introduction opens once.
-      if (seen || introOpened) return;
+      if (seen || introOpened || healthOpened) return;
       introOpened = true;
       router.push("/assistant");
     });
   }, [s.link, assistLeft]);
+
+  // Health Connect's introduction opens once by itself, on a later launch than the assistant's, so
+  // the two never queue up. Skipped, Settings keeps the way back.
+  useEffect(() => {
+    if (s.link !== "online" || !health.available || introOpened || healthOpened) return;
+    void Promise.all([assistIntro.seen(), healthIntro.seen(), health.status()]).then(([assistSeen, seen, st]) => {
+      // Read the assistant's steps here, not from state, which may not have caught up yet.
+      const a = assist.status();
+      const assistPending = assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay);
+      if (healthOpened || introOpened || seen || (assistPending && !assistSeen)) return;
+      if (st.sdk === "missing" || st.granted.length > 0) return;
+      healthOpened = true;
+      router.push("/health");
+    }).catch(() => undefined);
+  }, [s.link]);
 
   const shownAsks = asks.slice(0, ASKS_SHOWN);
   const wide = width >= TWO_COLUMNS;

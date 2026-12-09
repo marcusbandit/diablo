@@ -160,6 +160,11 @@ CREATE TABLE IF NOT EXISTS meals (
     created REAL
 );
 CREATE INDEX IF NOT EXISTS meals_ts ON meals (ts);
+CREATE TABLE IF NOT EXISTS activity (
+    day TEXT PRIMARY KEY,
+    report TEXT NOT NULL,
+    received REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS approval_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -958,6 +963,36 @@ def remove_meal(meal_id):
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
         _conn.commit()
         return cur.rowcount > 0
+
+
+def put_activity(day, report, received=None, keep_days=60):
+    received = time.time() if received is None else received
+    with _lock:
+        _conn.execute(
+            "INSERT INTO activity (day, report, received) VALUES (?, ?, ?) "
+            "ON CONFLICT(day) DO UPDATE SET report = excluded.report, received = excluded.received",
+            (day, json.dumps(report), received),
+        )
+        _conn.execute("DELETE FROM activity WHERE received < ?", (received - keep_days * 86400,))
+        _conn.commit()
+
+
+def activity(day=None):
+    sql = "SELECT day, report, received FROM activity"
+    args = ()
+    if day is not None:
+        sql += " WHERE day = ?"
+        args = (day,)
+    sql += " ORDER BY day DESC, received DESC LIMIT 1"
+    with _lock:
+        row = _conn.execute(sql, args).fetchone()
+    if row is None:
+        return None
+    try:
+        report = json.loads(row[1])
+    except ValueError:
+        report = {}
+    return {"day": row[0], "report": report if isinstance(report, dict) else {}, "received": row[2]}
 
 
 def add_watch(thread_id, env, title, conv):
