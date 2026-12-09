@@ -1,10 +1,11 @@
 export const GMAIL_PACKAGE = "com.google.android.gm";
+export const GMAIL_LINK_ACTIVITY = "com.google.android.gm.InterceptedAppLinkAlias";
 export const GMAIL_IOS_SCHEME = "googlegmail://";
 
 /** What the platform can do for a mail link. Each call rejects when it could not open anything. */
 export type MailLaunchers = {
   os: string;
-  /** Android: a VIEW intent for the address, pinned to the Gmail app so no browser can take it. */
+  /** Android: a VIEW intent for the address, aimed at the Gmail app's own link activity so no browser can take it. */
   gmailApp(url: string): Promise<unknown>;
   /** The system's handler for an address or a scheme: the browser, or an app that claims it. */
   link(url: string): Promise<unknown>;
