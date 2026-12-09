@@ -732,6 +732,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         quick = await new_thread_turn(conv, text, body, caller, source, section)
         if quick is not None:
             return quick
+    refused = False
     if picking is not None:
         try:
             answering = questions.choose(picking[0], picking[1], picking[2], source,
@@ -739,12 +740,16 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
-        found, choices = questions.match_reply(conv, text)
+        found, named = questions.match_reply(conv, text)
+        refused = found is not None
         if found is not None and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             try:
-                answering = questions.choose(found, choices, source=source, always=questions.says_always(found, text))
+                answering = questions.choose(found, named, source=source, always=questions.says_always(found, text))
+                refused = False
             except questions.Problem:
                 answering = None
+    if question is None and answering is None and not refused and source in interview.HIS:
+        await asyncio.to_thread(choices.heard, conv)
     if question is not None:
         persona = personas.of_message(question)
     else:
@@ -1550,13 +1555,15 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
     user_id = db.add_message("api", "user", text, {"chat": chat_id, "workspace": ws_id, "device": device})
     conv = brains.MAIN if chat_id in ("scratch", "main") else f"web-{chat_id}"
     said, hint, answered = text, None, None
-    found, choices = questions.match_reply(conv, text)
+    found, named = questions.match_reply(conv, text)
     if found is not None and await may_answer(found, devices.origin_for(caller, "web")):
         try:
-            answered = questions.choose(found, choices, source="web", always=questions.says_always(found, text))
+            answered = questions.choose(found, named, source="web", always=questions.says_always(found, text))
             said, hint = questions.answer_line(answered), answered.get("threads") or None
         except questions.Problem:
             answered = None
+    elif found is None:
+        await asyncio.to_thread(choices.heard, conv)
 
     async def on_step(label):
         publish({"kind": "tool", "chat": chat_id, "label": label})

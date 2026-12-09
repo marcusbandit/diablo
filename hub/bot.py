@@ -9,7 +9,7 @@ from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Inp
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-from . import agent, brains, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import agent, brains, choices, db, devices, events, personas, questions, settings, stt, t3link, tts
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -152,18 +152,20 @@ def replied_question(message):
 
 
 def take_answer(message, text):
-    """The question this message answers, already recorded, or None for an ordinary message."""
+    """The question this message answers, already recorded, or None for an ordinary message. An
+    ordinary message means he has moved on from any choice cards on his desk, so they come down."""
     found = replied_question(message)
     try:
         if found is not None:
             if questions.says_always(found, text):
                 return questions.choose(found, [], source="telegram", always=True)
             return questions.choose(found, [], text, "telegram")
-        found, choices = questions.match_reply(brains.MAIN, text)
+        found, named = questions.match_reply(brains.MAIN, text)
         if found is not None:
-            return questions.choose(found, choices, source="telegram", always=questions.says_always(found, text))
+            return questions.choose(found, named, source="telegram", always=questions.says_always(found, text))
     except questions.Problem:
         return None
+    choices.heard(brains.MAIN)
     return None
 
 
@@ -178,6 +180,8 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
     settings.set_setting("telegram_chat_id", str(message.chat_id))
     if answering is None and not images:
         answering = take_answer(message, text)
+    elif answering is None:
+        choices.heard(brains.MAIN)
     if answering is not None:
         meta = dict(meta or {}, answers=answering["id"])
     persona = personas.spoke(questions.answer_persona(answering, text))
