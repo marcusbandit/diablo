@@ -216,7 +216,7 @@ function M.run(task, cwd)
   if state.busy[cwd] then
     state.queue[cwd] = state.queue[cwd] or {}
     table.insert(state.queue[cwd], task)
-    vim.notify("Diablo will do that once he is done here")
+    vim.notify("Diablo will run that when he finishes")
     return
   end
   local bin = core_bin()
