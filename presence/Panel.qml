@@ -876,6 +876,40 @@ Rectangle {
                         }
                     }
 
+                    Text {
+                        readonly property var takes: panel.session?.takes ?? []
+                        readonly property int kept: takes.filter(t => t.ok).length
+
+                        width: parent.width
+                        visible: takes.length > 0
+                        text: kept === takes.length ? `${takes.length} takes` : `${kept} of ${takes.length} takes kept`
+                        color: panel.style.strong
+                        font.family: panel.style.family
+                        font.pixelSize: panel.style.body
+                    }
+
+                    // Every take left out, by number, with the reason in plain words.
+                    Repeater {
+                        model: (panel.session?.takes ?? []).map((t, i) => ({ take: t, number: i + 1 })).filter(row => !row.take.ok)
+
+                        Text {
+                            required property var modelData
+                            readonly property var reasons: ({
+                                short: "too short",
+                                long: "too long",
+                                cut_start: "cut off at the start",
+                                cut_end: "cut off at the end"
+                            })
+
+                            width: parent.width
+                            text: `Take ${modelData.number}: ${reasons[modelData.take.why] ?? "left out"}`
+                            color: panel.style.trouble
+                            font.family: panel.style.family
+                            font.pixelSize: panel.style.body
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
                     Rectangle {
                         width: parent.width
                         height: 6

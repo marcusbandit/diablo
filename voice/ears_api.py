@@ -423,7 +423,7 @@ def ears_samples_short(word=None):
     usable = 0
     for path in (wake.word_of(word).samples / "pos").glob("*.wav"):
         try:
-            usable += wake.judge(wake.read_wav(path))["ok"]
+            usable += len(wake.take_word(wake.read_wav(path))) > 0
         except (OSError, ValueError):
             continue
         if usable >= 10:

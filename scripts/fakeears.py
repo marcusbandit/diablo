@@ -28,8 +28,17 @@ MODEL = {
 }
 
 
-def takes(n):
-    return [{"ok": True, "seconds": round(0.52 + 0.03 * (i % 5), 2), "file": f"{i:03d}.wav"} for i in range(n)]
+def takes(n, dropped=None):
+    """n kept takes, with the left out ones from dropped ({position: why}) among them."""
+    dropped = dropped or {}
+    out, kept = [], 0
+    for i in range(n + len(dropped)):
+        if i in dropped:
+            out.append({"ok": False, "why": dropped[i], "seconds": 0.14 if dropped[i] == "short" else 0.4})
+        else:
+            out.append({"ok": True, "why": "", "seconds": round(0.52 + 0.03 * (kept % 5), 2), "file": f"{kept:03d}.wav"})
+            kept += 1
+    return out
 
 
 def session(stage, **kw):
@@ -54,7 +63,7 @@ def status():
     elif SCENE == "names":
         out["state"] = "training"
         out["session"] = session("names", said="Say my name as many times as you like, with a short pause between each. Press Done when you are finished.",
-                                 recording=True, names=14, heard_s=31.4, takes=takes(14), paused=["spotify"])
+                                 recording=True, names=14, heard_s=31.4, takes=takes(14, {0: "cut_start", 7: "short"}), paused=["spotify"])
         out["live"]["mic"] = 0.09
     elif SCENE == "waiting":
         out["state"] = "speaking"
