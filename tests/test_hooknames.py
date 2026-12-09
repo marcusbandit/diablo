@@ -122,6 +122,49 @@ class TestNaming(NamesCase):
         self.assertEqual(first["names"], second["names"])
 
 
+    def test_a_request_that_joins_a_run_names_its_own_new_hooks_after(self):
+        calls = []
+
+        async def ask(text):
+            calls.append(text)
+            await asyncio.sleep(0.05)
+            rows = [line.split(" | ") for line in text.splitlines()[2:]]
+            return json.dumps({row[0]: f"Name {row[2]}" for row in rows})
+
+        async def both():
+            first = asyncio.ensure_future(hooknames.name_app("com.example.notes", "Notes", HOOKS[:2], ask=ask))
+            await asyncio.sleep(0.01)
+            second = await hooknames.name_app("com.example.notes", "Notes", HOOKS, ask=ask)
+            return await first, second
+
+        _, second = run(both())
+        self.assertEqual(len(calls), 2)
+        self.assertIn("New note", calls[1])
+        self.assertNotIn("BootReceiver", calls[1])
+        self.assertEqual(second["missing"], 0)
+
+    def test_a_huge_app_is_named_over_a_few_visits(self):
+        many = [{"id": f"receiver|R{n}", "kind": "receiver", "name": f"R{n}", "lines": []} for n in range(hooknames.HOOKS_MAX + 10)]
+        ask, calls = model(lambda raw: "Some name")
+        first = run(hooknames.name_app("com.example.big", "Big", many, ask=ask))
+        self.assertEqual(first["missing"], 10)
+        hooknames._running.clear()
+        second = run(hooknames.name_app("com.example.big", "Big", many, ask=ask))
+        self.assertEqual(second["missing"], 0)
+        self.assertIn("R805", calls[-1])
+
+    def test_ids_are_kept_exactly_as_sent(self):
+        odd = [{"id": "shortcut|two  spaces ", "kind": "shortcut", "name": "Odd", "lines": []}]
+        ask, _ = model(lambda raw: "Some name")
+        out = run(hooknames.name_app("com.example.notes", "Notes", odd, ask=ask))
+        self.assertEqual(out["names"], {"shortcut|two  spaces ": "Some name"})
+
+    def test_a_broken_names_file_reads_as_none(self):
+        hooknames.path().parent.mkdir(parents=True, exist_ok=True)
+        hooknames.path().write_text("[]")
+        self.assertEqual(hooknames.names(), {})
+
+
 class TestTidy(unittest.TestCase):
     def test_names_read_as_one_plain_line(self):
         self.assertEqual(hooknames.tidy("open a note \u2014 from a link."), "Open a note, from a link")
@@ -131,7 +174,7 @@ class TestTidy(unittest.TestCase):
         self.assertFalse(long.endswith(" "))
 
     def test_hooks_are_cleaned_and_capped(self):
-        dirty = [{"id": "a", "kind": "weird", "lines": ["x" * 500, "", 3]}, {"id": "a"}, "nope", {"id": ""}]
+        dirty = [{"id": "a", "kind": "weird", "lines": ["x" * 500, "", 3]}, {"id": "a"}, "nope", {"id": ""}, {"id": " "}, {"id": 4}]
         out = hooknames.clean_hooks(dirty)
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0]["kind"], "activity")

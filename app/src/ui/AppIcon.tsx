@@ -16,10 +16,13 @@ export function AppIcon({ pkg, label, size = 40 }: { pkg: string; label: string;
       return;
     }
     let live = true;
-    void phone.appIcon(pkg).then((got) => {
-      known.set(pkg, got);
-      if (live) setUri(got);
-    });
+    phone.appIcon(pkg).then(
+      (got) => {
+        known.set(pkg, got);
+        if (live) setUri(got);
+      },
+      () => undefined,
+    );
     return () => {
       live = false;
     };

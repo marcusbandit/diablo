@@ -1673,7 +1673,7 @@ def phone_hooks_read(app: str = "", query: str = "", limit: int = 0, full: bool 
 
 
 @app.get("/v1/phone/hooks/names")
-def phone_hook_names(app: str = "", _: dict = Depends(require_token)):
+async def phone_hook_names(app: str = "", _: dict = Depends(require_token)):
     if app:
         return {"apps": {app: hooknames.names(app)}}
     return {"apps": hooknames.names()}

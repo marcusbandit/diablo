@@ -70,10 +70,10 @@ function component(kind: HookKind, c: Component, pkg: string): Hook {
 export const componentId = (kind: HookKind, c: Component) => `${kind}|${c.name}`;
 
 /** The id a shortcut's plain name is saved under. */
-export const shortcutId = (s: Shortcut, i: number) => `shortcut|${s.id ?? i}`;
+export const shortcutId = (s: Shortcut, i: number) => `shortcut|${s.id ?? s.label ?? s.intents[0]?.action ?? i}`;
 
 /** The id an App Action's plain name is saved under. */
-export const actionId = (c: Capability, i: number) => `action|${c.name ?? i}`;
+export const actionId = (c: Capability, i: number) => `action|${c.name ?? c.intents[0]?.url_template ?? c.intents[0]?.action ?? i}`;
 
 /** Every hook of one app, kind by kind in the order its page shows them. */
 export function hooksOf(app: AppHooks): Hook[] {

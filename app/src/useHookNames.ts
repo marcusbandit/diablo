@@ -41,7 +41,7 @@ export const hookNames = {
     if (body.hooks.every((h) => have[h.id])) return;
     busy.add(app.package);
     try {
-      const got = await engine.nameHooks(body);
+      const got = (await engine.nameHooks(body)) ?? (await engine.hookNames(app.package))?.[app.package];
       if (got) put(app.package, got);
     } finally {
       busy.delete(app.package);

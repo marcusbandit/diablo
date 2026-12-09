@@ -10,6 +10,7 @@ import java.io.File
 object AppIcons {
   private const val SIZE = 96
 
+  @Synchronized
   fun file(context: Context, pkg: String): File? {
     val pm = context.packageManager
     val info = try {

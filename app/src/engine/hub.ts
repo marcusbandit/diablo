@@ -23,7 +23,7 @@ const LONG = 10 * 60_000;
 /** The hub waits up to 12 s on the model, then answers from its name search. */
 const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
-/** A big app is named in a few calls of up to two minutes each. */
+/** A big app is named in a few calls of up to two minutes each; past this the saved names are read instead. */
 const NAMING = 5 * 60_000;
 /** A cold hub asks GitHub first, which can take a while. */
 const RELEASE = 30_000;

@@ -78,7 +78,8 @@ describe("hook audit list", () => {
     ]);
     expect(componentId("activity", notes.activities[0])).toBe("activity|com.example.notes.ShareActivity");
     expect(shortcutId(notes.shortcuts[0], 0)).toBe("shortcut|new");
-    expect(shortcutId({ ...notes.shortcuts[0], id: null }, 3)).toBe("shortcut|3");
+    expect(shortcutId({ ...notes.shortcuts[0], id: null }, 3)).toBe("shortcut|New note");
+    expect(shortcutId({ ...notes.shortcuts[0], id: null, label: null, intents: [] }, 3)).toBe("shortcut|3");
     expect(actionId(notes.capabilities[0], 0)).toBe("action|actions.intent.CREATE_THING");
   });
 

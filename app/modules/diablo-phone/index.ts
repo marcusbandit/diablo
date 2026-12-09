@@ -113,8 +113,8 @@ export const phone = {
   lastAudit: async (): Promise<Audit | null> => (native ? parse<Audit>(await native.lastAudit()) : null),
   uploadAudit: async (): Promise<number> => (native ? (await native.uploadAudit()).apps : 0),
   shareAudit: () => native?.shareAudit() ?? false,
-  /** An installed app's icon as a file URI, or null off Android or when it has none. */
-  appIcon: async (pkg: string): Promise<string | null> => (native ? native.appIcon(pkg).catch(() => null) : null),
+  /** An installed app's icon as a file URI, or null off Android or when it has none. Rejects when reading it failed. */
+  appIcon: async (pkg: string): Promise<string | null> => (native ? native.appIcon(pkg) : null),
   saveAudit: async (name: string): Promise<boolean> => (native ? native.saveAudit(name) : false),
   onAuditProgress: (fn: (p: { done: number; total: number }) => void) => native?.addListener("onAuditProgress", fn) ?? { remove() {} },
 };

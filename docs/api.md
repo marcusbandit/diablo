@@ -705,12 +705,12 @@ The app's audit lists every hook under a plain name, with the raw name under it 
 `POST /v1/phone/hooks/names {"package", "label", "hooks": [{"id", "kind", "name", "lines"}]}` names
 one app's hooks: `id` is the app's own key for the hook (`activity|<class>`, `shortcut|<id>`,
 `action|<name>`, ...), `name` the raw name and `lines` a few lines of its filters. The hooks without
-a saved name go to Haiku 5.5 at medium effort through the claude CLI, at most 80 a call and two
-calls at a time, and the answer is `{"package", "names": {id: name}, "missing"}`, where `missing`
-counts the hooks still unnamed after a failed call. Names are kept in
-`phone/phone-hook-names.json` beside the database, keyed by package and hook id, so a hook is named
-once; a second request for the same app while one runs waits for the same calls. The standby only
-answers what it has. `GET /v1/phone/hooks/names?app=` answers the saved names as
+a saved name go to Haiku 5.5 at medium effort through the claude CLI, at most 80 a call, two calls
+at a time across the hub and up to 800 hooks a request, so a huge app is named over a few visits.
+The answer is `{"package", "names": {id: name}, "missing"}`, where `missing` counts the hooks still
+unnamed. Names are kept in `phone/phone-hook-names.json` beside the database, keyed by package and
+the hook id exactly as sent, so a hook is named once; a request for an app whose run is going waits
+for it, then names only what that run did not cover. The standby only answers what it has. `GET /v1/phone/hooks/names?app=` answers the saved names as
 `{"apps": {package: {id: name}}}`, every app's when `app` is left out.
 
 ## Events

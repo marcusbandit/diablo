@@ -346,8 +346,8 @@ export class Engine {
   }
 
   /** Every saved plain name of a hook, or null when no hub answered. */
-  async hookNames(): Promise<Record<string, Record<string, string>> | null> {
-    return (await this.hub?.hookNames().catch(() => null)) ?? null;
+  async hookNames(pkg?: string): Promise<Record<string, Record<string, string>> | null> {
+    return (await this.hub?.hookNames(pkg).catch(() => null)) ?? null;
   }
 
   /** Names an app's unnamed hooks on the hub and answers all its names, or null when that failed. */
