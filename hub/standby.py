@@ -65,10 +65,6 @@ def serving():
     return not is_standby() or _state["state"] == "active"
 
 
-def inherited(message_id):
-    return is_standby() and "first_message" in _state and message_id < _state["first_message"]
-
-
 @contextlib.contextmanager
 def writing():
     _writes["open"] += 1

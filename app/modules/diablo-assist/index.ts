@@ -18,7 +18,7 @@ export type AssistStatus = {
 };
 
 /** The voice conversation the phone holds with him, as the native side reports it. */
-export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking" | "trouble"; heard: string; reply: string; asks: boolean };
+export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking" | "trouble"; heard: string; reply: string; asks: boolean; queued?: boolean };
 
 type Native = {
   talkNow(): TalkNow;

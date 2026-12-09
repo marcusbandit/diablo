@@ -404,6 +404,7 @@ export const S = {
     status: "Status",
     level: { calm: "Calm", busy: "Busy", overloaded: "Overloaded" } as Record<string, string>,
     lastContact: "Last contact",
+    reconnect: "Reconnect",
     never: "Never",
     ago: (d: string) => `${d} ago`,
     turns: "Running turns",

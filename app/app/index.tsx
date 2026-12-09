@@ -69,9 +69,17 @@ function Top({ onMenu }: { onMenu: () => void }) {
         <View style={{ flex: 1, minWidth: 0, paddingHorizontal: space(2) }}>
           <Text style={{ color: color.text, fontFamily: font.display, ...type.title, fontSize: 18, lineHeight: 22 }}>{S.persona.name[who ?? "diablo"]}</Text>
           {line ? (
-            <Text numberOfLines={1} style={{ color: s.link === "online" ? color.dim : color.attention, fontFamily: font.body, ...type.small }}>
-              {line}
-            </Text>
+            <Pressable
+              disabled={s.link === "online"}
+              onPress={() => void engine.reconnect()}
+              accessibilityRole={s.link === "online" ? undefined : "button"}
+              accessibilityLabel={s.link === "online" ? undefined : `${line} ${S.hubStatus.reconnect}`}
+              hitSlop={8}
+            >
+              <Text numberOfLines={1} style={{ color: s.link === "online" ? color.dim : color.attention, fontFamily: font.body, ...type.small }}>
+                {line}
+              </Text>
+            </Pressable>
           ) : null}
         </View>
         <EarsToggle />

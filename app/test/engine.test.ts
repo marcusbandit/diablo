@@ -157,6 +157,61 @@ describe("the outbox", () => {
     expect(hub.received[1].text).toBe("bad");
   });
 
+  test("a line sent as the hub restarted goes again once its stream drops, with the same client id", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming === 1);
+    hub.chatHangs = 1;
+    await e.send("are you there");
+    await until(() => hub.attempts.length === 1);
+    hub.closeStreams();
+    await until(() => texts(e).length === 2);
+    expect(texts(e)).toEqual(["sent:are you there", "sent:Heard: are you there"]);
+    expect(hub.attempts.length).toBe(2);
+    expect(hub.attempts[1]).toBe(hub.attempts[0]);
+  });
+
+  test("reconnect drops a send that never answers and sends it again", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    hub.chatHangs = 1;
+    await e.send("hello");
+    await until(() => hub.attempts.length === 1 && e.state.sending !== null);
+    await e.reconnect();
+    await until(() => texts(e).length === 2);
+    expect(texts(e)).toEqual(["sent:hello", "sent:Heard: hello"]);
+    expect(e.state.sending).toBeNull();
+    expect(hub.received.map((r) => r.text)).toEqual(["hello"]);
+  });
+
+  test("reconnect puts failed lines back in the queue and sends them", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    hub.chatFails = [400];
+    await e.send("once more");
+    await until(() => texts(e).join() === "failed:once more");
+    await e.reconnect();
+    await until(() => texts(e).length === 2);
+    expect(texts(e)).toEqual(["sent:once more", "sent:Heard: once more"]);
+  });
+
+  test("a hub answering 503 while it restarts only delays the line", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    hub.chatFails = [503, 503, 502];
+    await e.send("queue me");
+    await until(() => texts(e).length === 2);
+    expect(texts(e)).toEqual(["sent:queue me", "sent:Heard: queue me"]);
+    expect(new Set(hub.attempts).size).toBe(1);
+  });
+
   test("the outbox survives a restart", async () => {
     const hub = fakeHub();
     hub.down = true;

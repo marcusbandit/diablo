@@ -3,8 +3,8 @@ import { Hub, HubError, type Fetch, type HookNaming } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
-import { newClientId, Store, type Device } from "./store";
-import type { AppRelease, ApprovalRule, Attached, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import { newClientId, Store, type Device, type Outgoing } from "./store";
+import type { AppRelease, ApprovalRule, Attached, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
 
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
@@ -139,6 +139,11 @@ export class Engine {
   private speakTimer: ReturnType<typeof setTimeout> | null = null;
   private stream: { controller: AbortController; base: string; watchdog: ReturnType<typeof setTimeout> | null } | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The send on its way, aborted when the hub it went to is gone so the line goes again. */
+  private inflight: AbortController | null = null;
+  /** Bumped by reconnect: a send run from before it can no longer touch the outbox. */
+  private flushRun = 0;
+  private flushTries = 0;
   private readonly o: Required<EngineOptions>;
   private markOpen!: () => void;
   /** Resolves once the store is read. Everything he does waits for it, so nothing is dropped. */
@@ -268,6 +273,27 @@ export class Engine {
     await this.store.retry(clientId);
     this.show(line.section);
     void this.flushOutbox();
+  }
+
+  /**
+   * Starts the link over: the send on its way and the stream are dropped, lines that failed go
+   * back in the queue, and the hubs are asked again at once. What is queued goes once one answers.
+   */
+  async reconnect(): Promise<void> {
+    await this.opened;
+    this.flushRun += 1;
+    this.flushing = false;
+    this.inflight?.abort();
+    this.inflight = null;
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.flushTries = 0;
+    for (const l of this.store.outbox) if (l.state === "failed") await this.store.retry(l.clientId);
+    this.set({ sending: null });
+    this.stopStream();
+    this.hub = null;
+    this.showAll();
+    this.kick();
   }
 
   async discard(clientId: string): Promise<void> {
@@ -682,6 +708,7 @@ export class Engine {
   private async sync() {
     const hub = await this.pick();
     if (!hub) {
+      this.dropInflight();
       this.hub = null;
       this.stopStream();
       this.watch((w) => missed(w, Date.now()));
@@ -773,35 +800,66 @@ export class Engine {
     const hub = this.hub;
     if (this.flushing || !hub || !this.token) return;
     this.flushing = true;
+    const run = this.flushRun;
+    const mine = () => run === this.flushRun;
     try {
-      const out = await flush(this.store, (line) => hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where), {
-        hold: (line) => hub.standby && Boolean(line.files?.length),
+      const out = await flush(this.store, (line) => (mine() ? this.sendLine(hub, line) : Promise.reject(new HubError(0, "reconnecting"))), {
+        hold: (line) => !mine() || (hub.standby && Boolean(line.files?.length)),
         started: (line) => {
           this.set({ sending: line.clientId });
           if (!this.state.turns[line.section]) this.setTurn(line.section, { state: "thinking", step: "", tool: "" });
           this.show(line.section);
         },
         finished: (line) => {
+          if (!mine()) return;
           this.set({ sending: null });
           this.setTurn(line.section, null);
           this.show(line.section);
         },
       });
+      if (!mine()) return;
       if (out.sent) this.speak();
-      if (out.stopped === "wait" && !this.stopped && !this.flushTimer) {
-        this.flushTimer = setTimeout(() => {
-          this.flushTimer = null;
-          void this.flushOutbox();
-        }, this.o.retryMs);
-      }
+      if (out.stopped === "wait") this.flushLater();
+      else this.flushTries = 0;
       if (out.stopped === "unpaired") {
         this.stopStream();
         this.set({ link: "refused" });
       }
     } finally {
-      this.flushing = false;
+      if (mine()) this.flushing = false;
       this.saveSoon();
     }
+  }
+
+  /**
+   * One line to the hub. The send is dropped as soon as that hub is known to be gone (its stream
+   * died, no hub answered, or a reconnect), even when the connection itself never says so; the
+   * client id makes sending it again safe.
+   */
+  private sendLine(hub: Hub, line: Outgoing): Promise<ChatReply> {
+    const abort = new AbortController();
+    this.inflight = abort;
+    const gone = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new HubError(0, "the hub went away")), { once: true }));
+    const sent = hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where, abort.signal);
+    return Promise.race([sent, gone]).finally(() => {
+      if (this.inflight === abort) this.inflight = null;
+    });
+  }
+
+  private dropInflight() {
+    this.inflight?.abort();
+    this.inflight = null;
+  }
+
+  /** A line that could not get through goes again soon, sooner after a short outage like a restart. */
+  private flushLater() {
+    if (this.stopped || this.flushTimer) return;
+    const wait = Math.min(this.o.retryMs, 1000 * 2 ** this.flushTries);
+    this.flushTries += 1;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.flushOutbox();
+    }, wait);
   }
 
   // ---- the event stream -----------------------------------------------------------------
@@ -827,6 +885,9 @@ export class Engine {
         if (stream.watchdog) clearTimeout(stream.watchdog);
         if (this.stream !== stream) return;
         this.stream = null;
+        // The stream died on its own: the hub restarted or the line to it broke, and a send on
+        // its way over the same line may never hear back.
+        this.dropInflight();
         this.forgetLive();
         if (!this.stopped && this.foreground) setTimeout(() => this.kick(), this.o.streamRetryMs);
       });

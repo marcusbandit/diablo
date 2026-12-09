@@ -24,6 +24,7 @@ class DiabloAssistModule : Module() {
     "heard" to n.heard,
     "reply" to n.reply,
     "asks" to n.asks,
+    "queued" to n.queued,
   )
 
   override fun definition() = ModuleDefinition {
@@ -62,6 +63,7 @@ class DiabloAssistModule : Module() {
 
     Function("configure") { hubs: List<String>, token: String? ->
       HubLink.save(context, hubs, token)
+      Talk.resume(context)
     }
 
     Function("status") {

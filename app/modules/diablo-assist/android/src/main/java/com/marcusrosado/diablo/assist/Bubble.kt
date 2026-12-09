@@ -551,7 +551,7 @@ object Bubble {
       foldCard()
       return
     }
-    val changed = before == null || before.reply != now.reply || before.heard != now.heard || card == null
+    val changed = before == null || before.reply != now.reply || before.heard != now.heard || before.queued != now.queued || card == null
     if (changed) openCard(now)
     Talk.closeAfter(now)?.let { ui.postDelayed(hideCard, it) }
   }
@@ -561,7 +561,7 @@ object Bubble {
     val ctx = app ?: return
     val (his, said) = cardText(now)
     val c = card ?: Card(ctx).also { card = it }
-    c.set(his, said)
+    c.set(his, said, now.queued)
     val fresh = !c.isAttachedToWindow
     if (fresh) {
       cardParams = params(cardWidth(), WindowManager.LayoutParams.WRAP_CONTENT)
@@ -828,13 +828,14 @@ object Bubble {
 
     private var shown = ""
 
-    fun set(line: String, heard: String) {
+    fun set(line: String, heard: String, queued: Boolean = false) {
       val fresh = shown != line
       shown = line
       his.text = Talk.readable(line)
       his.visibility = if (line.isEmpty()) GONE else VISIBLE
       said.text = heard
       said.visibility = if (heard.isEmpty()) GONE else VISIBLE
+      said.alpha = if (queued) 0.5f else 1f
       (said.layoutParams as LinearLayout.LayoutParams).topMargin = if (line.isEmpty()) 0 else dp(6f)
       if (fresh) scroll.post { scroll.scrollTo(0, 0) }
     }

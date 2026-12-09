@@ -325,7 +325,6 @@ def require_api_token(
 
 _subs = events.subscribers
 publish = events.publish
-STALE_TURN_S = 900
 STEPS_KEPT = 20
 
 
@@ -689,7 +688,6 @@ async def may_answer(question, origin):
 async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None):
     """One chat turn. picking is (question, choices, words) for a tap on a question card: the answer is
     recorded only once the request is known to be good, and the turn carries it."""
-    answering = None
     arrived = time.time()
     text = body.text.strip()
     try:
@@ -734,12 +732,25 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 "objects": (answered["meta"] or {}).get("objects") or [],
                 "persona": (answered["meta"] or {}).get("persona") or personas.DIABLO,
             }
-        if question is not None and (section["id"], str(body.client_id)) in AGAIN_RUNNING:
+        running = (section["id"], str(body.client_id))
+        if running in RUNNING:
             raise HTTPException(status_code=409, detail="still answering this message")
         if earlier is not None:
-            if not standby.inherited(earlier["id"]) and time.time() - earlier["ts"] < STALE_TURN_S:
-                raise HTTPException(status_code=409, detail="still answering this message")
             db.delete_message(earlier["id"])
+        RUNNING.add(running)
+    try:
+        return await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, arrived=arrived,
+                               text=text, attached=attached, section=section, source=source, edited=edited,
+                               again=again, question=question)
+    finally:
+        if body.client_id is not None:
+            RUNNING.discard((section["id"], str(body.client_id)))
+
+
+async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
+                    section, source, edited, again, question):
+    """The turn itself, once run_chat knows the request is good and holds its client id."""
+    answering = None
     conv = sections.conv_for(section["id"])
     if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
         interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
@@ -792,9 +803,6 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     withdrawn = []
     if edited is not None:
         withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
-    running = (section["id"], str(body.client_id)) if question is not None and body.client_id is not None else None
-    if running:
-        AGAIN_RUNNING.add(running)
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host)), None
     if section["id"] != sections.MAIN_ID:
         origin, notes = f"{origin}, section {section['name']}", [sections.note_for(section)]
@@ -847,8 +855,6 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             questions.reopen(answering)
         publish(dict(where, state="failed"))
         raise
-    finally:
-        AGAIN_RUNNING.discard(running)
     if answering is not None and turn.error and not turn.text.strip():
         questions.reopen(answering)
     if again is not None and turn.error and not turn.text.strip():
@@ -1252,7 +1258,7 @@ def download_file(file_id: str, _: dict = Depends(require_token)):
     if record is None:
         raise HTTPException(status_code=404, detail="no such file")
     return FileResponse(record["path"], media_type=record["media_type"], filename=record["name"])
-AGAIN_RUNNING = set()
+RUNNING = set()
 
 
 def in_section(message, section_id):
