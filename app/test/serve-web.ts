@@ -2,6 +2,7 @@
 // /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--long | --flight | --mail | --milim | --empty] [--claude-out]
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
+// POST /fake/camera {"on": false} turns the room camera off, as if Diablo had.
 import { join } from "node:path";
 
 import { FakeHub, seed, seedFlight, seedLong, seedMail, seedMilim } from "./fakehub";
@@ -32,6 +33,11 @@ const server = Bun.serve({
       if (typeof needed === "boolean") hub.setClaudeNeeded(needed);
       if (fail) hub.claudeLoginFails = fail;
       return Response.json(hub.claude);
+    }
+    if (url.pathname === "/fake/camera") {
+      const { on } = (await req.json().catch(() => ({}))) as { on?: boolean };
+      if (typeof on === "boolean") hub.cameraOn = on;
+      return Response.json({ on: hub.cameraOn });
     }
     if (url.pathname === "/fake/fail") {
       hub.chatFails.push(400);

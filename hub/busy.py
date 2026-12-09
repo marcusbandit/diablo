@@ -23,7 +23,7 @@ WORDS = {
     "WebSearch": "searching the web", "WebFetch": "reading the web", "Read": "reading files",
     "Glob": "looking through files", "Grep": "searching files", "Write": "writing files", "Edit": "editing files",
     "Task": "asking a helper", "Agent": "asking a helper", "ToolSearch": "finding a tool",
-    "hue_light": "the lights", "lights": "the lights", "notify": "messaging you", "save_fact": "remembering",
+    "hue_light": "the lights", "lights": "the lights", "room_camera": "the camera", "notify": "messaging you", "save_fact": "remembering",
     "recall_facts": "remembering", "add_reminder": "setting a reminder", "list_reminders": "checking reminders",
     "cancel_reminder": "cancelling a reminder", "watch_t3_thread": "watching T3", "update_task": "updating a task",
     "emit_object": "making a card", "ask_user": "asking you", "send_voice": "speaking",

@@ -22,6 +22,7 @@ describe("camera picture", () => {
     expect(why({ state: "no_camera" })).toBe("unplugged");
     expect(why({ state: "failed" })).toBe("failed");
     expect(why({ state: "starting" })).toBe("waking");
+    expect(why({ state: "off", on: false })).toBe("off");
   });
 });
 

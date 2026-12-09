@@ -1,7 +1,9 @@
 """The room camera on the tailnet: diablo-camera.service, docs/camera.md.
 
 One process owns the webcam. It opens the device only while somebody reads frames and lets it
-go a few seconds after the last reader leaves, so the camera is dark when nobody watches. Every
+go a few seconds after the last reader leaves, so the camera is dark when nobody watches. Turned
+off (`POST /power`), it stays dark whoever asks, until it is turned on again; that choice is kept
+on disk, so a restart keeps it. Every
 reader gets the same frames: the apps through the hub (`/stream.mjpg`), a browser, and the
 detector (vision/service.py), which posts what it saw back here (`/vision`) so every stream
 carries it beside the frames. ffmpeg passes the camera's own JPEGs through untouched, or turns
@@ -52,6 +54,9 @@ class Settings:
         self.ffmpeg = env.get("DIABLO_CAMERA_FFMPEG") or "ffmpeg"
         self.bind = env.get("DIABLO_CAMERA_BIND") or ""
         self.port = int(env.get("DIABLO_CAMERA_PORT") or PORT)
+        state = env.get("XDG_STATE_HOME") or (str(Path(env["HOME"]) / ".local/state") if env.get("HOME") else "")
+        kept = env.get("DIABLO_CAMERA_POWER_FILE") or (str(Path(state) / "diablo/camera-power.json") if state else "")
+        self.power_file = Path(kept) if kept else None
 
 
 def turned_size(s):
@@ -87,8 +92,12 @@ def ffmpeg_args(s):
 
 
 def controls_args(s):
-    """v4l2-ctl setting the camera's own controls (DIABLO_CAMERA_CONTROLS), or None when there are none."""
-    return ["v4l2-ctl", "-d", s.device, "-c", ",".join(s.controls)] if s.controls else None
+    """One v4l2-ctl per control in DIABLO_CAMERA_CONTROLS, in order.
+
+    One at a time, because a camera refuses a control that another in the same call still holds
+    inactive: focus_absolute only takes once focus_automatic_continuous=0 has gone in.
+    """
+    return [["v4l2-ctl", "-d", s.device, "-c", control] for control in s.controls]
 
 
 def read_parts(stream):
@@ -168,11 +177,42 @@ class Camera:
         self.vision = None
         self.vision_seq = 0
         self.vision_at = 0.0
+        self.off = self._read_power()
         threading.Thread(target=self._supervise, name="camera", daemon=True).start()
         threading.Thread(target=self._reap, name="camera-reaper", daemon=True).start()
 
     def present(self):
         return Path(self.s.device).exists()
+
+    def _read_power(self):
+        if self.s.power_file is None:
+            return False
+        try:
+            return json.loads(self.s.power_file.read_text()).get("on") is False
+        except (OSError, ValueError, AttributeError):
+            return False
+
+    def power(self, on):
+        """Turns the camera on or off. Off lets the device go at once and keeps it dark until on."""
+        with self.cond:
+            self.off = not on
+            if self.off:
+                self.parking = True
+                self.vision = None
+            self.cond.notify_all()
+        if self.s.power_file is not None:
+            try:
+                self.s.power_file.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self.s.power_file.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"on": bool(on), "t": round(time.time(), 3)}))
+                tmp.replace(self.s.power_file)
+            except OSError as error:
+                log.warning("camera power not kept on disk: %s", error)
+        proc = self.proc
+        if self.off and proc is not None and proc.poll() is None:
+            proc.terminate()
+        log.info("camera turned %s", "on" if on else "off")
+        return self.status()
 
     def want(self):
         with self.cond:
@@ -180,17 +220,20 @@ class Camera:
             self.cond.notify_all()
 
     def _idle(self):
-        return self.readers == 0 and (self.wanted is None or self.clock() - self.wanted > self.s.idle_s)
+        return self.off or self.readers == 0 and (self.wanted is None or self.clock() - self.wanted > self.s.idle_s)
 
     def status(self):
         with self.cond:
             state = self.state
-            if state == "idle" and not self.present():
+            if self.off:
+                state = "off"
+            elif state == "idle" and not self.present():
                 state = "no_camera"
             age = round(self.clock() - self.last_frame, 2) if self.jpeg is not None else None
             return {
                 "state": state,
-                "detail": self.detail,
+                "on": not self.off,
+                "detail": "" if self.off else self.detail,
                 "rotate": self.s.rotate,
                 "size": self.s.size,
                 "view": "x".join(str(x) for x in view_size(self.s)),
@@ -215,23 +258,27 @@ class Camera:
         end = self.clock() + timeout
         with self.cond:
             floor = 0 if after is None else after
-            while self.vision is None or self.vision_seq <= floor:
+            while self.off or self.vision is None or self.vision_seq <= floor:
                 left = end - self.clock()
                 if left <= 0:
                     return None
                 self.cond.wait(min(left, 0.5))
-            if self.clock() - self.vision_at > VISION_STALE_S:
+            if self.off or self.clock() - self.vision_at > VISION_STALE_S:
                 return None
             return self.vision
 
     def frame(self, after=None, timeout=6.0):
         """The first frame newer than `after` (the current one when None), or None in time."""
+        if self.off:
+            return None
         self.want()
         started = self.clock()
         end = started + timeout
         with self.cond:
             floor = self.seq if after is None else after
             while self.seq <= floor or self.jpeg is None:
+                if self.off:
+                    return None
                 if self.state in ("no_camera", "failed") and self.clock() - started > 2:
                     return None
                 left = end - self.clock()
@@ -291,6 +338,8 @@ class Camera:
         log.info("camera on")
         for jpeg in read_parts(proc.stdout):
             with self.cond:
+                if self.off:
+                    continue
                 self.seq += 1
                 self.jpeg = jpeg
                 self.last_frame = self.clock()
@@ -310,16 +359,14 @@ class Camera:
 
     def _controls(self):
         """The camera forgets its controls when it is plugged in again, so they are set on every start."""
-        args = controls_args(self.s)
-        if not args:
-            return
-        try:
-            done = subprocess.run(args, capture_output=True, text=True, timeout=5)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            log.warning("camera controls not set: %s", error)
-            return
-        if done.returncode:
-            log.warning("camera controls not set: %s", (done.stderr or done.stdout).strip()[:200])
+        for args in controls_args(self.s):
+            try:
+                done = subprocess.run(args, capture_output=True, text=True, timeout=5)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                log.warning("camera control %s not set: %s", args[-1], error)
+                continue
+            if done.returncode:
+                log.warning("camera control %s not set: %s", args[-1], (done.stderr or done.stdout).strip()[:200])
 
     def _drain(self, proc):
         for line in proc.stderr:
@@ -409,7 +456,11 @@ def handler_for(camera, bind=""):
             self.wfile.write(jpeg)
 
         def do_POST(self):
-            if urlparse(self.path).path != "/vision":
+            path = urlparse(self.path).path
+            if path == "/power":
+                self._power()
+                return
+            if path != "/vision":
                 self._json(404, {"detail": "not found"})
                 return
             if not own(self.client_address[0], bind):
@@ -426,6 +477,22 @@ def handler_for(camera, bind=""):
                 self._json(400, {"detail": "a json object under 64 KB"})
                 return
             self._json(200, {"seq": camera.see(result)})
+
+        def _power(self):
+            if not allowed(self.client_address[0]):
+                self._json(403, {"detail": "tailnet only"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 1024:
+                    raise ValueError("size")
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+                    raise ValueError("shape")
+            except ValueError:
+                self._json(400, {"detail": 'a json object such as {"on": false}'})
+                return
+            self._json(200, camera.power(body["on"]))
 
         def _vision(self, query):
             try:
@@ -446,6 +513,9 @@ def handler_for(camera, bind=""):
             except ValueError:
                 fps = 0.0
             gap = 1.0 / min(max(fps, MIN_FPS), 60.0) if fps > 0 else 0.0
+            if camera.off:
+                self._json(503, camera.status())
+                return
             camera.reading(+1)
             self.close_connection = True
             try:
@@ -464,7 +534,7 @@ def handler_for(camera, bind=""):
                             time.sleep(pause)
                     got = camera.frame(seq, 6.0)
                     if got is None:
-                        if camera.status()["state"] in ("no_camera", "failed"):
+                        if camera.status()["state"] in ("no_camera", "failed", "off"):
                             return
                         continue
                     seq, jpeg = got

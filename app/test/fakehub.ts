@@ -174,6 +174,42 @@ export class FakeHub {
 
   resolveMs = 1200;
 
+  /** The room camera: on streams a made up picture with one person in it, off answers 503 off like the hub. */
+  cameraOn = true;
+  cameraPowerCalls: boolean[] = [];
+
+  private cameraStatus() {
+    return this.cameraOn ? { state: "live", on: true, host: "camerabox", view: "320x180" } : { state: "off", on: false, host: "camerabox", view: "320x180" };
+  }
+
+  private cameraStream(): Response {
+    if (!this.cameraOn) return this.json(this.cameraStatus(), 503);
+    const jpeg = Uint8Array.from(atob(FAKE_FRAME), (c) => c.charCodeAt(0));
+    const vision = JSON.stringify({ seq: 1, t: 0, size: [320, 180], people: [{ id: 1, box: [0.45, 0.36, 0.58, 0.84], score: 0.9, keypoints: FAKE_POSE, gestures: [] }], objects: [], gestures: [] });
+    let n = 0;
+    let timer: ReturnType<typeof setInterval>;
+    const enc = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start: (c) => {
+        const send = () => {
+          if (!this.cameraOn) {
+            clearInterval(timer);
+            c.close();
+            return;
+          }
+          n++;
+          c.enqueue(enc.encode(`--diablo-frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\nX-Camera-Frame: ${n}\r\nX-Vision: ${vision}\r\n\r\n`));
+          c.enqueue(jpeg);
+          c.enqueue(enc.encode("\r\n"));
+        };
+        send();
+        timer = setInterval(send, 200);
+      },
+      cancel: () => clearInterval(timer),
+    });
+    return new Response(stream, { headers: { "Content-Type": "multipart/x-mixed-replace; boundary=diablo-frame" } });
+  }
+
   workoutPanel(): Block[] {
     return [workoutLogger(this.workout, this.workoutRecent, this.workoutPast), workoutBars(this.workoutDays, this.workout)];
   }
@@ -322,6 +358,14 @@ export class FakeHub {
       return this.json({ rule: r });
     }
     if (path === "/v1/tasks") return this.json({ tasks: this.tasks });
+    if (path === "/v1/camera") return this.json(this.cameraStatus());
+    if (path === "/v1/camera/stream") return this.cameraStream();
+    if (path === "/v1/camera/power" && req.method === "POST") {
+      const body = (await req.json()) as { on: boolean };
+      this.cameraOn = body.on === true;
+      this.cameraPowerCalls.push(this.cameraOn);
+      return this.json(this.cameraStatus());
+    }
     if (path === "/v1/resolve" && req.method === "POST") {
       const body = (await req.json()) as { kind: string; text: string };
       await Bun.sleep(this.resolveMs);
@@ -956,3 +1000,13 @@ export function mailBlocks(): Record<string, unknown>[] {
 export function seedMail(hub: FakeHub) {
   for (const b of mailBlocks()) hub.say(`${b.from}: ${b.summary}`, "diablo", "assistant", { kind: "mail", pushed: true, objects: [b] });
 }
+
+/** A made up room, drawn for the tests: no real camera picture ever goes in the repo. */
+const FAKE_FRAME = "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";
+
+const FAKE_POSE = [
+  [0.52, 0.45, 0.9], [0.53, 0.43, 0.9], [0.51, 0.43, 0.9], [0.54, 0.44, 0.9], [0.5, 0.44, 0.9],
+  [0.56, 0.56, 0.9], [0.48, 0.56, 0.9], [0.58, 0.66, 0.9], [0.46, 0.66, 0.9], [0.57, 0.75, 0.9], [0.47, 0.75, 0.9],
+  [0.55, 0.76, 0.9], [0.49, 0.76, 0.9], [0.56, 0.82, 0.5], [0.5, 0.82, 0.5], [0.56, 0.84, 0.2], [0.5, 0.84, 0.2],
+];
+

@@ -176,6 +176,9 @@ export const S = {
     unplugged: "The camera isn't plugged in, sir.",
     failed: "The camera stopped, so I'm trying again.",
     hub: "I can't reach the hub, sir.",
+    off: "The camera is off, sir.",
+    turnOff: "Turn the camera off",
+    turnOn: "Turn the camera on",
     overlayOn: "Show pose overlay",
     overlayOff: "Hide pose overlay",
     gestures: {

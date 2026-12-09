@@ -12,7 +12,7 @@ from urllib.parse import quote
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
@@ -585,6 +585,15 @@ async def app_apk(tag: str, _: dict = Depends(require_token)):
 @app.get("/v1/camera")
 async def camera_status(_: dict = Depends(require_token)):
     return await camera.status()
+
+
+class CameraPower(BaseModel):
+    on: StrictBool
+
+
+@app.post("/v1/camera/power")
+async def camera_power(body: CameraPower, _: dict = Depends(require_token)):
+    return await camera.power(body.on)
 
 
 @app.get("/v1/camera/frame")

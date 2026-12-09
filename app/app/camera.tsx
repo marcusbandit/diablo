@@ -10,7 +10,7 @@ import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, radius, space } from "../src/tokens";
-import { Frames, SightToggle, useSight } from "../src/ui/Camera";
+import { Frames, PowerToggle, SightToggle, useSight } from "../src/ui/Camera";
 import { Cross } from "../src/ui/Icon";
 import { useEngine } from "../src/useEngine";
 import { cause } from "../src/engine/hubload";
@@ -37,19 +37,22 @@ export default function Camera() {
         {box.width > 0 ? (
           <Pressable
             onPress={() => setFull(true)}
+            disabled={feed.off}
             accessibilityRole="imagebutton"
             accessibilityLabel={S.camera.full}
             style={{ width: box.width, height: box.height, marginBottom: insets.bottom, borderRadius: radius.card, overflow: "hidden", backgroundColor: "#000" }}
           >
             {full ? null : <Frames feed={feed} sight={sight} />}
-            {full ? null : <SightToggle on={sight} onPress={toggleSight} style={{ position: "absolute", top: space(2), right: space(2) }} />}
+            {full ? null : <PowerToggle feed={feed} style={{ position: "absolute", top: space(2), left: space(2) }} />}
+            {full || feed.off ? null : <SightToggle on={sight} onPress={toggleSight} style={{ position: "absolute", top: space(2), right: space(2) }} />}
           </Pressable>
         ) : null}
       </View>
       <Modal visible={full} animationType="fade" statusBarTranslucent navigationBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={() => setFull(false)}>
         <Pressable onPress={() => setFull(false)} accessibilityLabel={S.camera.close} style={{ flex: 1, backgroundColor: "#000" }}>
           <Frames feed={feed} fill sight={sight} />
-          <SightToggle on={sight} onPress={toggleSight} style={{ position: "absolute", top: insets.top + space(3), right: insets.right + space(3) + 44 + space(3) }} />
+          <PowerToggle feed={feed} style={{ position: "absolute", top: insets.top + space(3), left: insets.left + space(3) }} />
+          {feed.off ? null : <SightToggle on={sight} onPress={toggleSight} style={{ position: "absolute", top: insets.top + space(3), right: insets.right + space(3) + 44 + space(3) }} />}
           <Pressable
             onPress={() => setFull(false)}
             accessibilityRole="button"

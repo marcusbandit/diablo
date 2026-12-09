@@ -219,8 +219,8 @@ export type Paired = { token: string; device: { id: number; name: string }; hub:
 export type Health = { ok: boolean; role?: string; stt?: string; revision?: string };
 
 /** The room camera as the hub sees it: `away` when the box it hangs on does not answer. */
-export type CameraState = "idle" | "starting" | "live" | "no_camera" | "failed" | "away";
-export type CameraStatus = { state: CameraState; detail?: string; host?: string; rotate?: number; size?: string; view?: string; vision_age_s?: number | null };
+export type CameraState = "idle" | "starting" | "live" | "no_camera" | "failed" | "off" | "away";
+export type CameraStatus = { state: CameraState; on?: boolean; detail?: string; host?: string; rotate?: number; size?: string; view?: string; vision_age_s?: number | null };
 
 /** GET /v1/load: how busy the hub's box is, judged by the hub. Memory in MB. */
 export type LoadSnapshot = {

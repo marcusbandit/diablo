@@ -6,18 +6,20 @@ import { fit, type Feed, type Vision, type Why } from "../camera";
 import { BONES, chip, SEEN } from "../cameraState";
 import { S } from "../strings";
 import { color, font, space, type } from "../tokens";
-import { Figure } from "./Icon";
+import { Figure, Power } from "./Icon";
 
 export function troubleLine(why: Why, host: string): string {
   if (why === "away") return S.camera.away(host || S.camera.itsBox);
   if (why === "unplugged") return S.camera.unplugged;
   if (why === "failed") return S.camera.failed;
   if (why === "hub") return S.camera.hub;
+  if (why === "off") return S.camera.off;
   return S.camera.waking;
 }
 
 /** The two frame layers, the one on show on top; the state over them while frames do not come. */
 export function Frames({ feed, fill = false, sight = false }: { feed: Feed; fill?: boolean; sight?: boolean }) {
+  if (feed.off) return <Off feed={feed} fill={fill} />;
   const shade = feed.trouble && feed.drawn;
   return (
     <View style={{ flex: 1, backgroundColor: "#000" }}>
@@ -48,6 +50,43 @@ export function Frames({ feed, fill = false, sight = false }: { feed: Feed; fill
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** The camera turned off: no picture, and the one button that turns it back on. */
+function Off({ feed, fill }: { feed: Feed; fill: boolean }) {
+  const big = fill ? 88 : 72;
+  return (
+    <View style={{ flex: 1, backgroundColor: "#000", alignItems: "center", justifyContent: "center", gap: space(4), padding: space(5) }}>
+      <Pressable
+        onPress={() => feed.setOn(true)}
+        accessibilityRole="button"
+        accessibilityLabel={S.camera.turnOn}
+        hitSlop={space(2)}
+        style={({ pressed }) => ({ width: big, height: big, borderRadius: big / 2, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? color.sub : color.attention })}
+      >
+        <Power ink={color.attentionInk} size={fill ? 38 : 32} />
+      </Pressable>
+      <Text style={{ color: color.sub, fontFamily: font.body, ...(fill ? type.body : type.sub), textAlign: "center" }} accessibilityLiveRegion="polite">
+        {S.camera.off}
+      </Text>
+    </View>
+  );
+}
+
+/** The round button that turns the room camera off, on the picture's corner. */
+export function PowerToggle({ feed, style }: { feed: Feed; style?: object }) {
+  if (feed.off) return null;
+  return (
+    <Pressable
+      onPress={() => feed.setOn(false)}
+      accessibilityRole="button"
+      accessibilityLabel={S.camera.turnOff}
+      hitSlop={space(2)}
+      style={({ pressed }) => ({ zIndex: 3, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.45)", ...style })}
+    >
+      <Power ink="#fff" />
+    </Pressable>
   );
 }
 

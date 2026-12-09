@@ -167,6 +167,11 @@ export class Hub {
     return this.call("GET", "/v1/camera", undefined, { timeoutMs: 6000 });
   }
 
+  /** Turns the room camera on or off on its box; off keeps it dark until turned on again. */
+  cameraPower(on: boolean): Promise<CameraStatus> {
+    return this.call("POST", "/v1/camera/power", { on }, { timeoutMs: 6000 });
+  }
+
   /**
    * The live picture: a multipart stream of JPEGs, each with what the detector saw riding in its
    * X-Vision header (docs/camera.md). Read with a fetch whose body streams.
