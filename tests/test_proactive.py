@@ -375,8 +375,8 @@ class QuietProbeCase(unittest.TestCase):
                 return "".join(f"{k}|{v}\n" for k, v in found.items())
             if argv[-1] == "status":
                 return answers["status"]
-            if argv[-2:] == ["-j", "clients"]:
-                return "[]"
+            if argv[0] == "pgrep" or argv[-2:] == ["-j", "clients"]:
+                return None
             return "ok\n"
 
         # Never a real launch: a second Spotify raises the running one over his work (2026-12-09).
@@ -390,17 +390,32 @@ class QuietProbeCase(unittest.TestCase):
         with mock.patch.object(quiet, "run", side_effect=run):
             self.assertEqual(quiet.play(sleep=lambda s: None, clock=lambda: next(clock)), {"ok": True, "how": "resumed"})
 
-    def test_an_open_spotify_window_is_never_launched_again(self):
-        """playerctl blind, Spotify's window open or unreadable: no launch, so nothing comes forward."""
-        for clients in ('[{"class": "Spotify"}]', None):
-            def run(argv, timeout=5):
-                return clients if argv[-2:] == ["-j", "clients"] else None
+    def test_a_running_spotify_is_waited_for_and_never_launched_again(self):
+        """playerctl does not list it yet, but a process or a window says Spotify is up: no launch,
+        so nothing comes forward, and play waits for the player instead."""
+        cases = {
+            "process, Hyprland blind": ("4242\n", None),
+            "window still mapping": (None, '[{"class": "", "initialClass": "Spotify"}]'),
+            "window": (None, '[{"class": "Spotify"}]'),
+        }
+        for name, (pid, clients) in cases.items():
+            seen = iter([None, None, "spotify|Paused\n"])
 
-            with self.subTest(clients=clients), \
-                    mock.patch.object(quiet, "run", side_effect=run) as ran, \
+            def run(argv, timeout=5):
+                if argv[:2] == ["playerctl", "-a"]:
+                    return next(seen, "spotify|Paused\n")
+                if argv[0] == "pgrep":
+                    return pid
+                if argv[-2:] == ["-j", "clients"]:
+                    return clients
+                if argv[-1] == "status":
+                    return "Playing"
+                return "ok\n"
+
+            with self.subTest(name), mock.patch.object(quiet, "run", side_effect=run) as ran, \
                     mock.patch.object(quiet.subprocess, "Popen") as popen:
                 self.assertEqual(quiet.play(sleep=lambda s: None, clock=iter(range(100)).__next__),
-                                 {"ok": False, "why": "Spotify would not play"})
+                                 {"ok": True, "how": "resumed"})
             self.assertFalse(any("exec" in c.args[0] for c in ran.call_args_list))
             popen.assert_not_called()
 
