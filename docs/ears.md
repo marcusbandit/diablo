@@ -525,11 +525,11 @@ There is no tick, and nothing is said about a take. The loudness curve does the 
 is the break. A take is kept on the audio alone, never on what the model or the recogniser makes
 of it: if he says it his way every time, that way is learned. Only four things leave a sound out,
 and the card names the take and the reason: cut off by the start of the recording, cut off by
-its end, shorter than 0.2 s (a click), or longer than 2.5 s (not one word). Anything under 0.1 s
+its end, shorter than 0.2 s (a click), or longer than 2 s (not one word, and more than a training clip holds). Anything under 0.1 s
 is a tap and not a take at all. Two names run together count as one take. Each name is saved
 with up to 0.3 s of room on each side, never reaching the next one, the breaks are saved as this
 room (`samples/room/*-names.wav`), and the whole recording is kept in `samples/recordings`
-(newest 30), so takes can be cut again later.
+(newest 20, set aside with the takes on a start over), so takes can be cut again later.
 
 Training uses every saved take as it was said (`wake.take_word`), first sound to last, and only
 drops one with no sound in it. Before it trains, it asks the installed model which takes it

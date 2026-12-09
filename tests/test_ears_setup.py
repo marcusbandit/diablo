@@ -215,6 +215,15 @@ class Setup(unittest.TestCase):
         self.assertFalse(s.finish())
         self.assertFalse(s.done.is_set())
 
+    def test_only_sounds_left_out_still_end_the_step(self):
+        s = self.session(mic=CutStartMic(names=0))
+        s.start().thread.join(30)
+        state = s.snapshot()
+        self.assertEqual(state["stage"], "done")
+        self.assertEqual(state["names"], 0)
+        self.assertEqual([t["why"] for t in state["takes"]], [wake.TAKE_CUT_START])
+        self.assertIn(ears_train.NONE_HEARD, s.speaker.said)
+
     def test_nothing_said_ends_the_step(self):
         s = self.session(mic=WordMic(names=0))
         s.start().thread.join(30)
@@ -229,6 +238,7 @@ class Setup(unittest.TestCase):
         s.start().thread.join(30)
         aside = list(wake.SAMPLES.glob("pos.before-*/000.wav"))
         self.assertEqual(len(aside), 1)
+        self.assertEqual(len(list((wake.SAMPLES / "recordings").glob("*.wav"))), 1)
         self.assertEqual(s.snapshot()["takes"][0]["file"], "000.wav")
 
     def test_retrain_skips_the_recording_and_never_takes_the_mic(self):
@@ -347,9 +357,11 @@ class TestTakeWord(unittest.TestCase):
         word = wake.take_word(self.take((0.1, 0.3), (0.65, 0.3)))
         self.assertGreaterEqual(len(word), int(0.85 * wake.RATE))
 
-    def test_silence_is_dropped(self):
+    def test_silence_and_steady_noise_are_dropped(self):
         self.assertEqual(len(wake.take_word(self.take())), 0)
         self.assertEqual(len(wake.take_word(np.zeros(wake.RATE, dtype=np.float32))), 0)
+        hiss = np.random.default_rng(1).normal(0, 0.006, wake.RATE).astype(np.float32)
+        self.assertEqual(len(wake.take_word(hiss)), 0)
 
     def test_the_short_check_counts_every_take_with_sound(self):
         tmp = tempfile.TemporaryDirectory()

@@ -60,7 +60,7 @@ COUNT_EVERY_S = 0.3
 # heard over it. It is kept and learned all the same.
 BLEED_RMS = 0.004
 # Whole setup recordings kept per name, newest first.
-RECORDINGS_KEPT = 30
+RECORDINGS_KEPT = 20
 # Output still buffered behind his last spoken line reaches the tap this long after it ends.
 TAP_GRACE_S = 0.3
 REPO = Path(__file__).resolve().parent.parent
@@ -239,7 +239,7 @@ class Session:
                 kept = sum(t["ok"] for t in found)
                 self._set(names=kept, heard_s=round(heard, 1), takes=[_take(t) for t in found])
                 if (heard >= NAMES_MAX_S or (kept >= NAMES_ENOUGH and wake.quiet_s(db) >= NAMES_QUIET_S)
-                        or (not found and heard >= NAMES_NONE_S)):
+                        or (not kept and heard >= NAMES_NONE_S)):
                     break
         finally:
             self._set(recording=False)
@@ -331,9 +331,10 @@ class Session:
             if not self.retrain:
                 if self.fresh:
                     # Set aside, never deleted: a start over that gets stopped loses nothing.
-                    old = self.word.samples / "pos"
-                    if old.exists() and any(old.iterdir()):
-                        old.rename(self.word.samples / f"pos.before-{time.strftime('%Y%m%d-%H%M%S')}")
+                    for kind in ("pos", "recordings"):
+                        old = self.word.samples / kind
+                        if old.exists() and any(old.iterdir()):
+                            old.rename(self.word.samples / f"{kind}.before-{time.strftime('%Y%m%d-%H%M%S')}")
                 have = saved(self.word)["pos"]
                 with speakers.Hush() as hush:
                     self._set(paused=list(hush.paused), stage="intro")

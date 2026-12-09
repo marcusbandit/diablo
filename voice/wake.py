@@ -262,8 +262,9 @@ def judge(audio, typical=None):
     return out
 
 
-# A sound this long can be the name said once; shorter is a click, longer is not one word.
-NAME_MIN_S, NAME_MAX_S = 0.2, 2.5
+# A sound this long can be the name said once; shorter is a click, longer is not one word and
+# would not fit a training clip.
+NAME_MIN_S, NAME_MAX_S = 0.2, CLIP_S
 # A sound shorter than this is a tap or a click and is not counted as a take at all.
 SOUND_MIN_S = 0.1
 # Room kept on each side of a name cut out of a long recording, never more than half the break.
@@ -319,8 +320,10 @@ def take_word(audio):
     if segs:
         pad = int(0.08 * RATE)
         word = audio[max(segs[0][0] * HOP - pad, 0): min(segs[-1][1] * HOP + pad, len(audio))]
-    else:
+    elif len(db) and db.max() - np.median(db) >= 12:
         word = trim(audio)
+    else:
+        word = audio[:0]
     return word if len(word) >= int(SOUND_MIN_S * RATE) else audio[:0]
 
 
