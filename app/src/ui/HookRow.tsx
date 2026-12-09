@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { Modal, Pressable, Text, useWindowDimensions, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { WIDE } from "../layout";
 import { S } from "../strings";
 import { color, font, motion, radius, space, state, type } from "../tokens";
 import { Chevron } from "./Icon";
@@ -88,6 +89,8 @@ function ActionButton({ action, onDone }: { action: HookAction; onDone?: () => v
  */
 export function HookRow({ plain, raw, first, action, detail }: { plain?: string; raw: string; first: boolean; action: HookAction | null; detail: ReactNode | null }) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const split = width >= WIDE;
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const expandable = detail != null || action != null;
@@ -119,7 +122,7 @@ export function HookRow({ plain, raw, first, action, detail }: { plain?: string;
       {action ? (
         <Modal visible={sheet} transparent animationType="fade" onRequestClose={() => setSheet(false)} statusBarTranslucent navigationBarTranslucent>
           <Pressable onPress={() => setSheet(false)} style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.5)" }}>
-            <Pressable style={{ alignSelf: "center", width: "100%", maxWidth: 480, backgroundColor: color.surface, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, padding: space(4), paddingBottom: space(4) + insets.bottom, gap: space(3) }}>
+            <Pressable style={{ alignSelf: split ? "flex-start" : "center", width: split ? width / 2 : "100%", maxWidth: 480, backgroundColor: color.surface, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, padding: space(4), paddingBottom: space(4) + insets.bottom, gap: space(3) }}>
               <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{plain ?? raw}</Text>
               <ActionButton action={action} onDone={() => setSheet(false)} />
             </Pressable>
