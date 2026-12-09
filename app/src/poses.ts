@@ -107,7 +107,7 @@ const RULES: [RegExp, Pose][] = [
   [/\bdips?\b/, "dip"],
   [/handstand/, "handstand"],
   [/planche|frog stand|\blean\b/, "lean"],
-  [/push-?\s?ups?\b/, "pushup"],
+  [/(push|press)-?\s?ups?\b/, "pushup"],
   [/leg raise|knee raise|flutter|dead bug|scissor/, "legRaise"],
   [/hollow|v-ups?\b|dragon flag|supermen|superman/, "hollow"],
   [/plank|bird dog|rollout|mountain climber/, "plank"],
@@ -119,9 +119,9 @@ const RULES: [RegExp, Pose][] = [
   [/lunge/, "lunge"],
   [/squat|wall sit|leg press/, "squat"],
   [/bridge|hip thrust/, "bridge"],
-  [/burpee|jumping jack|high knee|jump rope|skipping|\brun|jog|sprint|walk/, "run"],
+  [/burpee|jumping jack|high knee|jump rope|skipping|\b(run|running|jog|jogging|sprints?)\b/, "run"],
   [/calf/, "stand"],
-  [/press|curl|raise|extension|fly|flye|shrug|deadlift|swing|crusher|pushdown|dumbbell|barbell|kettlebell/, "weights"],
+  [/\bpress\b|curl|raise|extension|\bfly(e|es|s)?\b|shrug|deadlift|kettlebell|crusher|pushdown|dumbbell|barbell/, "weights"],
 ];
 
 const BY_GROUP: Record<string, Pose> = { push: "pushup", pull: "row", legs: "squat", core: "plank", cardio: "run" };

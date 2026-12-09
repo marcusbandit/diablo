@@ -135,7 +135,7 @@ function Chip({ label, onPress, strong, dot, selected, ghost }: { label: string;
   );
 }
 
-const TILE = 84;
+const TILE = 92;
 
 /** One exercise in the picker: its figure on a badge in its group's colour, the name under it. */
 function Tile({ e, onPress }: { e: Exercise; onPress: () => void }) {

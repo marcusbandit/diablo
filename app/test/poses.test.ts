@@ -35,6 +35,15 @@ describe("exercise figures", () => {
     expect(pose("Rope climb")).toBe("weights");
   });
 
+  test("a loose word in a custom name does not pick the wrong figure", () => {
+    expect(pose("Press-ups", "push")).toBe("pushup");
+    expect(pose("Wall walks", "push")).toBe("pushup");
+    expect(pose("Leg swings", "legs")).toBe("squat");
+    expect(pose("Butterfly kicks", "core")).toBe("plank");
+    expect(pose("Kettlebell swings", "cardio")).toBe("weights");
+    expect(pose("Chest flyes", "push")).toBe("weights");
+  });
+
   test("every figure has strokes to draw", () => {
     for (const g of Object.values(GLYPHS)) expect(g.body.length).toBeGreaterThan(0);
   });
