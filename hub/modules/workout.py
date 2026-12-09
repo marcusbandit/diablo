@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .. import settings
+from .. import cardwords, settings
 from . import exercises
 
 ID = "workout"
@@ -32,7 +32,9 @@ STALE_S = 3600
 BAR_DAYS = 14
 DAY_ROLL_H = 7
 PUSH_UPS = ("pushups", "declinepushups", "widepushups", "diamondpushups", "inclinepushups", "pseudoplanchepushups")
-WRITES = ("workout_log", "workout_config")
+WRITES = ("workout_log", "workout_config", "workout_card")
+CARD_TIMEOUT_S = 8
+CARD_CONNECT_S = 4
 MAX_SETS = 20
 REST_DEFAULT_MIN = 5
 REST_MAX_MIN = 30
@@ -119,6 +121,24 @@ TOOLS = [
                 "rest_minutes": {"type": "integer", "description": "for set and sets: the rest before the next set, only when he names one ('rest 10 minutes'); default 5, 0 for no rest"},
             },
             "required": ["kind"],
+        },
+    },
+    {
+        "name": "workout_card",
+        "description": (
+            "Run the workout card on his desktop while it is up, for when he is on the floor away from the keyboard: "
+            "start (the hold timer now), countdown (10 seconds to get into position, then the hold), pause, resume, "
+            "stop (ends the hold and logs it), snooze (puts the card away for minutes, default 5, and brings it back). "
+            "Short spoken commands like 'start the timer' or 'snooze this' usually run before a turn; use this for the rest. "
+            "Say the result in a few words."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "enum": list(cardwords.COMMANDS)},
+                "minutes": {"type": "integer", "description": "for snooze: 1 to 120, default 5"},
+            },
+            "required": ["command"],
         },
     },
     {
@@ -1041,7 +1061,55 @@ def stats_text(data, waiting, lines=(), now=None):
     return "\n".join(out)
 
 
+def card_run(argv, run=None):
+    """pushup's card command on the desk box, as its JSON answer; unreachable when the box is not."""
+    from ..desktop import Unreachable, desktop_run, last_json
+
+    try:
+        done = desktop_run(["pushup/pushup", "card", *argv, "--json"], CARD_TIMEOUT_S, connect=CARD_CONNECT_S, run=run)
+    except Unreachable:
+        return {"said": "unreachable"}
+    try:
+        found = json.loads(last_json(done.stdout) or "{}")
+    except ValueError:
+        found = {}
+    return found if isinstance(found, dict) and found else {"said": "unreachable"}
+
+
+def desk_card(run=None):
+    """The card on the desk right now ({"kind", "phase", "name", ...}), or None."""
+    state = card_run([], run)
+    return None if state.get("phase") in (None, "none") else state
+
+
+def card_command(cmd, minutes=None, run=None):
+    """Send start, countdown, pause, resume, stop or snooze to the desk's card; the answer, with the line to say."""
+    if cmd not in cardwords.COMMANDS:
+        raise ValueError(f"no card command {cmd}")
+    argv = [cmd]
+    if cmd == "snooze":
+        argv.append(str(max(1, min(cardwords.SNOOZE_MAX, int(minutes or cardwords.SNOOZE_DEFAULT)))))
+    answer = card_run(argv, run)
+    return {**answer, "say": cardwords.spoken(answer)}
+
+
+def card_turn(text, run=None):
+    """A short line that is a card command, carried out with no model turn when a card is up: the
+    line to say, or None to let the brain have it."""
+    found = cardwords.command(text)
+    if found is None:
+        return None
+    answer = card_command(*found, run=run)
+    return None if answer.get("said") in ("no_card", "unreachable") else answer["say"]
+
+
 def call(name, arguments):
+    if name == "workout_card":
+        arguments = arguments or {}
+        try:
+            return card_command(str(arguments.get("command") or ""), arguments.get("minutes"))["say"]
+        except (TypeError, ValueError) as error:
+            return f"not sent: {error}"
     if name == "workout_log":
         arguments = arguments or {}
         now = time.time()
@@ -1080,6 +1148,8 @@ def call(name, arguments):
 
 def act(action, args):
     args = dict(args or {})
+    if action == "card":
+        return card_command(str(args.get("command") or ""), args.get("minutes"))["say"]
     if action in ("set", "sets", "close", "rest", "resume_day", "hurt", "healed"):
         try:
             entries = log({**args, "kind": action}, source="app")

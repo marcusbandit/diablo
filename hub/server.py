@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -732,6 +732,9 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         quick = await new_thread_turn(conv, text, body, caller, source, section)
         if quick is not None:
             return quick
+        carded = await workout_card_turn(conv, text, body, source, section)
+        if carded is not None:
+            return carded
     refused = False
     if picking is not None:
         try:
@@ -1075,6 +1078,35 @@ async def new_thread_turn(conv, text, body, caller, source, section):
     if found is not None:
         out["answered"] = found["id"]
     return out
+
+
+async def workout_card_turn(conv, text, body, source, section):
+    """ "Start the timer", "pause", "snooze this for five minutes" while the workout card is up on
+    the desk: sent to the card here with no brain turn (hub/cardwords.py). None when the line is not
+    one, no card is up, a question waits for its answer, or the desk's ears have gone quiet (the
+    desk is likely off, so the line goes to the brain without waiting on ssh)."""
+    if conv != brains.MAIN or cardwords.command(text) is None or questions.pending(conv):
+        return None
+    age = selfrestart.ears_view().get("age")
+    if age is None or age > CARD_EARS_FRESH_S:
+        return None
+    from .modules import workout
+
+    line = await asyncio.to_thread(workout.card_turn, text)
+    if line is None:
+        return None
+    where = {"kind": "turn", "section": section["id"], "source": source}
+    user_id = db.add_message(source, "user", text, {"section": section["id"], "client_id": body.client_id,
+                                                    "persona": personas.DIABLO})
+    meta = {"section": section["id"], "client_id": body.client_id, "objects": [], "backend": "workout",
+            "persona": personas.DIABLO}
+    reply_id = db.add_message(source, "assistant", line, meta)
+    publish(dict(where, state="done", id=reply_id))
+    return {"reply": line, "backend": "workout", "id": reply_id, "section": section["id"], "user_id": user_id,
+            "objects": [], "threads": [], "persona": personas.DIABLO}
+
+
+CARD_EARS_FRESH_S = 60
 
 
 class QuestionIn(BaseModel):
