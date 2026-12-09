@@ -131,6 +131,101 @@ class TestClaudeEvents(DbCase):
         self.assertIn("usage limit reached", result.error)
 
 
+class FakeClaude:
+    """A claude CLI in stream-json mode: echoes each user message it takes, then answers it.
+    A background task it started finishes between turns, so it writes a turn of its own with
+    nobody reading, the way a background Agent's notification does."""
+
+    def __init__(self, replies, unprompted=None, replays=True):
+        self.replies = list(replies)
+        self.unprompted = unprompted
+        self.replays = replays
+        self.out = asyncio.Queue()
+        self.returncode = None
+        self.stdin = self
+        self.stdout = self
+        self.heard = []
+
+    def write(self, data):
+        message = json.loads(data)
+        self.heard.append(message["message"]["content"])
+        if self.replays and message.get("uuid"):
+            self.emit({"type": "user", "uuid": message["uuid"], "isReplay": True, "message": message["message"]})
+        reply = self.replies.pop(0)
+        self.emit({"type": "assistant", "message": {"content": [{"type": "text", "text": reply}]}})
+        self.emit({"type": "result", "subtype": "success", "result": reply, "total_cost_usd": 0.0})
+        if self.unprompted:
+            said, self.unprompted = self.unprompted, None
+            self.emit({"type": "system", "subtype": "task_notification"})
+            self.emit({"type": "system", "subtype": "init", "session_id": "s-1"})
+            self.emit({"type": "assistant", "message": {"content": [{"type": "text", "text": said}]}})
+            self.emit({"type": "result", "subtype": "success", "result": said, "total_cost_usd": 0.0})
+
+    def emit(self, event):
+        self.out.put_nowait(json.dumps(event).encode() + b"\n")
+
+    async def drain(self):
+        return None
+
+    async def readline(self):
+        return await self.out.get()
+
+
+class TestRepliesStayWithTheirLine(DbCase):
+    """A background task finishing between turns made the claude CLI run a turn of its own; its
+    result sat unread, the next line read it as its answer, and every reply after that answered
+    the line before (2026-12-09)."""
+
+    def session(self, fake):
+        session = brains.ClaudeSession("main")
+        session.proc = fake
+        session.warm = mock.AsyncMock(return_value=False)
+        return session
+
+    def test_each_reply_answers_its_own_line_after_an_unprompted_turn(self):
+        fake = FakeClaude(["Checking prices. A kilo is 250 kroner.", "I will tell you when things fail.",
+                           "Opened the link."], unprompted="The dictation fix is in.")
+        session = self.session(fake)
+        delivered = []
+        with mock.patch.object(brains, "unprompted", lambda conv, persona, text: delivered.append(text)):
+            async def run():
+                return [await session.turn(line, "m", "medium") for line in
+                        ("What does a kilo cost?", "Tell me when things fail.", "Open that link.")]
+            turns = asyncio.run(run())
+        self.assertEqual([t.text for t in turns],
+                         ["Checking prices. A kilo is 250 kroner.", "I will tell you when things fail.", "Opened the link."])
+        self.assertEqual(delivered, ["The dictation fix is in."])
+
+    def test_spoken_sentences_are_only_the_turns_own(self):
+        fake = FakeClaude(["First answer.", "Second answer."], unprompted="Background job done.")
+        session = self.session(fake)
+        said = []
+
+        async def on_say(line):
+            said.append(line)
+
+        with mock.patch.object(brains, "unprompted", lambda *a: None):
+            async def run():
+                await session.turn("one", "m", "medium")
+                said.clear()
+                return await session.turn("two", "m", "medium", on_say=on_say)
+            turn = asyncio.run(run())
+        self.assertEqual(turn.text, "Second answer.")
+        self.assertEqual(said, ["Second answer."])
+
+    def test_idle_drain_delivers_an_unprompted_turn_at_once(self):
+        fake = FakeClaude(["Started."], unprompted="The background job finished.")
+        session = self.session(fake)
+        delivered = []
+        with mock.patch.object(brains, "unprompted", lambda conv, persona, text: delivered.append(text)):
+            async def run():
+                await session.turn("start it", "m", "medium")
+                await session.drain()
+            asyncio.run(run())
+        self.assertEqual(delivered, ["The background job finished."])
+        self.assertTrue(fake.out.empty())
+
+
 class TestPrefix(unittest.TestCase):
     def test_origin_and_notes(self):
         head = brains.prefix("telegram", ["a note"])

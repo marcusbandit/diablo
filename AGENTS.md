@@ -37,7 +37,7 @@ The old checkouts `~/Projects/pushup-break` and `~/Projects/room` link into this
 
 The hub on diablo-pi no longer runs its own model loop by default. hub/brains.py drives a logged-in coding CLI the way T3 Code does, picked by the brain.backend setting:
 
-- claude (default): one warm `claude -p --input-format stream-json` process per conversation, resumed by session id after the 15 minute idle reaper closes it. Subscription login on the Pi, no API key. Model and effort in brain.claude.model and brain.claude.effort.
+- claude (default): one warm `claude -p --input-format stream-json` process per conversation, resumed by session id after the 15 minute idle reaper closes it. Subscription login on the Pi, no API key. Model and effort in brain.claude.model and brain.claude.effort. Each line goes in with a uuid that the CLI echoes back (`--replay-user-messages`), and a turn reads only what comes after its own echo: a background task or agent that finishes between lines makes the CLI run a turn of its own, and that reply goes to the app as a report instead of being read as the answer to his next line (#308).
 - opencode: `opencode run --format json` per turn, model in brain.opencode.model, config written to the brain home as opencode.json and AGENTS.md.
 - api: the old Fireworks tool loop in hub/agent.py, also the fallback when a CLI turn fails.
 
