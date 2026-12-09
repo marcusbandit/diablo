@@ -437,7 +437,7 @@ Everything Diablo says outside a reply lands in the app: T3 events, wake and res
 self update, scheduled task results, reminders, important mail and mail approvals, and the `notify`
 tool. hub/deliver.py stores each one in the main conversation (section `diablo`) as an assistant
 message with `meta.pushed: true` and `meta.kind` (`t3`, `wake`, `restart`, `autoship`,
-`scheduled`, `reminder`, `mail`, `voice`, `report`), with any question in `meta.objects`. The
+`scheduled`, `reminder`, `mail`, `voice`, `selftest` (docs/selftest.md), `report`), with any question in `meta.objects`. The
 `message` event goes out with `section: "diablo"`, which the phone's listener turns into a
 notification.
 

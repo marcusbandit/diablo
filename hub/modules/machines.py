@@ -85,6 +85,12 @@ def machines(data):
 
 
 def panel(section):
+    from . import selftest
+
+    return machines_panel() + selftest.panel(section)
+
+
+def machines_panel():
     data = state()
     if data is None:
         return [unavailable("The machine overview did not answer, so I cannot say how the machines are doing.",

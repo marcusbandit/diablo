@@ -330,7 +330,7 @@ class TestMachines(HomeCase):
     def test_a_fleet_view_that_is_down_is_a_notice(self):
         with mock.patch.object(machines.httpx, "get", side_effect=httpx.ConnectError("down")):
             blocks = machines.panel({})
-        self.assertEqual([b["kind"] for b in blocks], ["notice"])
+        self.assertEqual([b["kind"] for b in blocks], ["notice", "list", "actions"])
         machines._cache.clear()
         with mock.patch.object(machines.httpx, "get") as get:
             get.return_value.json.side_effect = ValueError("bad")
@@ -360,7 +360,7 @@ class TestHomeFailures(HomeCase):
         with mock.patch.object(network.subprocess, "run", side_effect=OSError("no tailscale")):
             net = network.panel({})
         with mock.patch.object(machines.httpx, "get", side_effect=httpx.ConnectError("down")):
-            fleet_down = machines.panel({})
+            fleet_down = machines.machines_panel()
         lights._cache.clear()
         with mock.patch.object(lights.hue, "lamp_states", return_value=[]), \
                 mock.patch.object(lights.hue, "configured", return_value=True):

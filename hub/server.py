@@ -2726,6 +2726,10 @@ async def on_startup():
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
     asyncio.create_task(interview.run())
+    if os.environ.get("DIABLO_SELFTEST", "1") != "0":
+        from . import selftest
+
+        asyncio.create_task(selftest.run(delivery.deliver))
     if os.environ.get("DIABLO_MAIL", "1") != "0":
         from . import mailbox, mailnews
 
