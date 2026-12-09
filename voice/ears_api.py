@@ -535,6 +535,22 @@ def busy_of(panel):
     return "a setup" if (panel.get("session") or {}).get("active") else ""
 
 
+def busy_of_state(saved):
+    """Why the ears are busy from the state file they write on every change (ears.json), for
+    when the control panel does not answer: the state, an answer still thinking, speech control
+    or dictation. "" when idle."""
+    state = str(saved.get("state") or "")
+    if state not in QUIET:
+        return state or "unknown"
+    if saved.get("thinking"):
+        return "an answer on its way"
+    if saved.get("loop"):
+        return "speech control"
+    if saved.get("dictation"):
+        return "dictation"
+    return ""
+
+
 def wait_idle(read, quiet_s, say=print, clock=None, sleep=None, every_s=0.5, unreachable_s=60.0):
     """Returns once the ears have been idle quiet_s in a row, so a restart cuts nobody off.
 
