@@ -212,7 +212,9 @@ Bun.serve({
       }
       return Response.json({ ok: true });
     }
-    return fetch(hub.base + url.pathname + url.search, { method: req.method, headers: req.headers, body: req.body, signal: req.signal });
+    const out = await fetch(hub.base + url.pathname + url.search, { method: req.method, headers: req.headers, body: req.body, signal: req.signal });
+    if (process.env.DEBUG_HUB && out.status >= 400) console.log(new Date().toISOString(), req.method, url.pathname, out.status);
+    return out;
   },
 });
 console.log(`fake hub on http://127.0.0.1:${port}/`);

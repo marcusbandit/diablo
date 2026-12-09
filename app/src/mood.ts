@@ -36,7 +36,8 @@ export function mood(doing: State, needsYou: number, link: LinkState = "online",
   const lost = link === "unpaired" || link === "refused";
   const asks = needsYou > 0 && !lost;
   const n = COUNT[needsYou] ?? `${needsYou} things`;
-  const said = lost ? LINK[link] : link === "offline" && !asks ? S.hubStatus.headline[away ?? "unknown"] : undefined;
+  // A restart is told even over what waits on him: it says why nothing he sends goes through yet.
+  const said = lost ? LINK[link] : link === "offline" && (!asks || away === "restarting") ? S.hubStatus.headline[away ?? "unknown"] : undefined;
   return {
     fill: asks ? color.attention : color.calm,
     ink: asks ? color.attentionInk : color.calmInk,
