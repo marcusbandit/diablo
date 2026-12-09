@@ -337,10 +337,26 @@ def write(sql, args=()):
         return cur.lastrowid
 
 
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+NOISE_RE = re.compile(r"^\S*\s*(WARN|INFO|DEBUG|TRACE)\s|^Note:")
+
+
+def failure(output, limit=300):
+    """What himalaya said went wrong, without colour codes, its WARN log lines (imap_codec warns on every Gmail
+    reply) or its --debug hints. The numbered causes after its last "Error:" line are the message; without one,
+    the tail of what is left."""
+    lines = [line.strip() for line in ANSI_RE.sub("", output or "").splitlines()]
+    kept = [line for line in lines if line and not NOISE_RE.match(line)]
+    marks = [i for i, line in enumerate(kept) if line == "Error:"]
+    if marks and marks[-1] + 1 < len(kept):
+        return " ".join(re.sub(r"^\d+:\s*", "", line) for line in kept[marks[-1] + 1:])[:limit]
+    return " ".join(kept)[-limit:]
+
+
 def himalaya(*args, stdin=None, timeout=90):
     done = subprocess.run([HIMALAYA, *args], input=stdin, capture_output=True, text=True, timeout=timeout)
     if done.returncode != 0:
-        raise RuntimeError((done.stderr or done.stdout).strip()[-300:])
+        raise RuntimeError(failure(done.stderr) or failure(done.stdout) or "himalaya failed with no output")
     return done.stdout
 
 
@@ -353,24 +369,21 @@ def envelopes(account, page=1, folder=""):
                                "--page-size", str(PAGE_SIZE), "--output", "json"))
 
 
-UNREAD_PAGE = 200
-UNREAD_PAGES = 5
+UNREAD_LIMIT = 1000
 
 
 def unread_ids(account, folder="", since=None):
-    """The uids still unread since a day before since, or None when there are more than this reads, so nothing
-    counts as opened by mistake."""
+    """The uids still unread since a day before since, or None when there are this many or more, so nothing
+    counts as opened by mistake. One page only: himalaya 1.2 ignores --page once there is a search query (every
+    page is page one) and fails on a page past the end, so paging through a search never works."""
     query = ["not", "flag", "seen"]
     if since:
         query = ["after", dt.date.fromtimestamp(since - 86400).isoformat(), "and", *query]
-    found = set()
-    for page in range(1, UNREAD_PAGES + 1):
-        rows = json.loads(himalaya("envelope", "list", "-a", account, *where(folder), "--page", str(page),
-                                   "--page-size", str(UNREAD_PAGE), "--output", "json", *query))
-        found.update(str(row.get("id")) for row in rows)
-        if len(rows) < UNREAD_PAGE:
-            return found
-    return None
+    rows = json.loads(himalaya("envelope", "list", "-a", account, *where(folder), "--page", "1",
+                               "--page-size", str(UNREAD_LIMIT), "--output", "json", *query, timeout=180))
+    if len(rows) >= UNREAD_LIMIT:
+        return None
+    return {str(row.get("id")) for row in rows}
 
 
 _spam_folders = {}
