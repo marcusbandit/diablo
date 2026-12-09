@@ -99,8 +99,15 @@ when it is a GitHub release with the APK attached. Make every release the same w
 1. In the PR, bump `version` and `versionCode` in app/app.config.ts (and `version` in
    app/package.json). Both only ever go up: the updater offers only a higher version and Android
    installs only a higher versionCode.
-2. After the merge, from an up to date main checkout on the desktop box, run `app/scripts/release.sh`.
-   It refuses a commit not on origin/main, a version or versionCode not higher than the last
+2. The merge publishes it. `.github/workflows/app-release.yml` runs on every push to main that
+   touches app/: when the version is new it builds the release APK on GitHub, signed with the
+   phone's key from the repo secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,
+   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; the hub addresses come from `DIABLO_HUB_URL` and
+   `DIABLO_STANDBY_URL`), checks it against the last release's signature and publishes
+   `app-vX.Y.Z`, so no box needs to be on. A versionCode not raised past the last release fails the
+   run. Run by hand (Actions, app release, Run workflow) on main it publishes a new version the same
+   way, and for a released version only builds and keeps the APK as an artifact. The fallback, from an up to date main checkout on the desktop box, is
+   `app/scripts/release.sh`. It refuses a commit not on origin/main, a version or versionCode not higher than the last
    `app-v*` tag's, and an APK signed with another key than the phone's install (the desktop box's debug
    key, `DIABLO_RELEASE_CERT` in local.env), then builds the release APK and publishes it as
    `app-vX.Y.Z` with `diablo-next-X.Y.Z.apk` attached. `--dry-run` checks without publishing.

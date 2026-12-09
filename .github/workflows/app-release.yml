@@ -1,0 +1,152 @@
+name: app release
+
+# Builds, signs and publishes the phone app as the GitHub release app-vX.Y.Z that the hub's
+# /v1/app/release feed and the in-app updater read (hub/releases.py). A push to main that raises
+# the version in app/app.config.ts publishes it; a push that leaves the version alone stops after
+# the version check. Run by hand on main it publishes a new version the same way; for a version
+# that is out already it still builds and keeps the APK as a workflow artifact, so the signing can
+# be checked without a release. Every build keeps its APK as an artifact for a week.
+# app/scripts/release.sh does the same from a box and stays the fallback.
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "assets/faces/**", "package.json", "bun.lock"]
+  workflow_dispatch:
+
+concurrency:
+  group: app-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: version check
+        id: v
+        run: |
+          set -euo pipefail
+          field() { sed -n "s/^ *$1: \"\{0,1\}\([^\",]*\)\"\{0,1\},.*/\1/p" app/app.config.ts | sed -n 1p; }
+          version=$(field version); code=$(field versionCode)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version '$version' in app/app.config.ts is not X.Y.Z"; exit 1; }
+          [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::versionCode '$code' in app/app.config.ts is not a number"; exit 1; }
+          tags=$(git ls-remote --tags --refs origin 'refs/tags/app-v*' | sed 's#.*refs/tags/app-v##' | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V)
+          last=$(printf '%s\n' "$tags" | tail -1)
+          build=true; publish=true
+          if grep -qx "$version" <<<"$tags"; then
+            publish=false
+            echo "::notice::app-v$version is released already; raise version and versionCode in app/app.config.ts to publish a new one"
+            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || build=false
+          elif [ -n "$last" ]; then
+            [ "$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -1)" = "$version" ] \
+              || { echo "::error::version $version is lower than the last release, $last"; exit 1; }
+            git fetch -q --depth=1 origin "refs/tags/app-v$last:refs/tags/app-v$last"
+            last_code=$({ git show "app-v$last:app/app.config.ts" 2>/dev/null || true; } | sed -n 's/^ *versionCode: \([0-9]*\),.*/\1/p' | sed -n 1p)
+            [ -n "$last_code" ] && [ "$code" -gt "$last_code" ] \
+              || { echo "::error::versionCode $code is not higher than $last's (${last_code:-unknown}); Android would refuse the update. Raise it in app/app.config.ts"; exit 1; }
+          fi
+          [ "$GITHUB_REF" = refs/heads/main ] || publish=false
+          echo "app-v$version, versionCode $code, last release ${last:-none}: build=$build publish=$publish"
+          { echo "version=$version"; echo "code=$code"; echo "last=$last"; echo "build=$build"; echo "publish=$publish"; } >> "$GITHUB_OUTPUT"
+
+      - if: steps.v.outputs.build == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - if: steps.v.outputs.build == 'true'
+        uses: gradle/actions/setup-gradle@v4
+      - if: steps.v.outputs.build == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - if: steps.v.outputs.build == 'true'
+        uses: oven-sh/setup-bun@v2
+      - if: steps.v.outputs.build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ hashFiles('bun.lock') }}
+      - if: steps.v.outputs.build == 'true'
+        run: bun install --frozen-lockfile
+
+      - name: signing key
+        if: steps.v.outputs.build == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          HUB_URL: ${{ secrets.DIABLO_HUB_URL }}
+          STANDBY_URL: ${{ secrets.DIABLO_STANDBY_URL }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::the ANDROID_KEYSTORE_B64 secret is missing"; exit 1; }
+          # Without them app.config.ts falls back to the default hub and no standby, and the phone loses its failover.
+          [ -n "$HUB_URL" ] && [ -n "$STANDBY_URL" ] || { echo "::error::the DIABLO_HUB_URL or DIABLO_STANDBY_URL secret is missing"; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: build the release APK
+        if: steps.v.outputs.build == 'true'
+        working-directory: app
+        env:
+          DIABLO_DEBUG_KEYSTORE: ${{ runner.temp }}/release.keystore
+          DIABLO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          DIABLO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          DIABLO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DIABLO_HUB_URL: ${{ secrets.DIABLO_HUB_URL }}
+          DIABLO_STANDBY_URL: ${{ secrets.DIABLO_STANDBY_URL }}
+        run: scripts/build.sh release
+
+      - name: check the APK
+        if: steps.v.outputs.build == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          CODE: ${{ steps.v.outputs.code }}
+          LAST: ${{ steps.v.outputs.last }}
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/release.keystore"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=app/android/app/build/outputs/apk/release/app-release.apk
+          badging=$("$tools/aapt2" dump badging "$apk" | sed -n 1p)
+          [[ "$badging" == *"versionCode='$CODE'"* && "$badging" == *"versionName='$VERSION'"* ]] \
+            || { echo "::error::the APK is not $VERSION ($CODE): $badging"; exit 1; }
+          certof() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/.*certificate SHA-256 digest: //p' | sed -n 1p; }
+          cert=$(certof "$apk")
+          echo "signed with SHA-256 $cert"
+          if [ -n "$LAST" ]; then
+            mkdir -p "$RUNNER_TEMP/last"
+            gh release download "app-v$LAST" -R "$GITHUB_REPOSITORY" -p '*.apk' -D "$RUNNER_TEMP/last"
+            want=$(certof "$(ls "$RUNNER_TEMP"/last/*.apk | head -1)")
+            [ "$cert" = "$want" ] || { echo "::error::the APK is signed with ${cert:0:8}, app-v$LAST with ${want:0:8}; Android would refuse the update"; exit 1; }
+            echo "same key as app-v$LAST"
+          fi
+          mv "$apk" "$RUNNER_TEMP/diablo-next-$VERSION.apk"
+
+      - name: keep the APK
+        if: steps.v.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: diablo-next-${{ steps.v.outputs.version }}
+          path: ${{ runner.temp }}/diablo-next-${{ steps.v.outputs.version }}.apk
+          retention-days: 7
+
+      - name: publish
+        if: steps.v.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          LAST: ${{ steps.v.outputs.last }}
+        run: |
+          set -euo pipefail
+          if gh release view "app-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::app-v$VERSION was published while this ran (release.sh from a box); leaving it"
+            exit 0
+          fi
+          start=(); [ -z "$LAST" ] || start=(--notes-start-tag "app-v$LAST")
+          gh release create "app-v$VERSION" "$RUNNER_TEMP/diablo-next-$VERSION.apk" -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Diablo next $VERSION" --generate-notes "${start[@]}"
