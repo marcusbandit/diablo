@@ -62,7 +62,7 @@ class Feed(unittest.TestCase):
         feed.change_watch(feed.restarting("merged on main: a fix"), now=1010)
         feed.change_watch(feed.missed, now=1012)
         self.assertEqual(self.saved()["cause"], "restarting")
-        self.assertIn("restarting after an update", self.saved()["line"])
+        self.assertIn("He is restarting", self.saved()["line"])
 
     def test_a_calm_or_stale_check_reads_down_or_network(self):
         feed.change_watch(feed.took_load(snapshot("calm")), now=1000)
@@ -105,6 +105,25 @@ class Feed(unittest.TestCase):
             feed.check_load("http://hub.example", {}, fresh=True)
         self.assertEqual(len(urls), 2)
         self.assertEqual(self.saved()["snapshot"]["level"], "busy")
+
+    def test_an_outage_nobody_watched_ends_at_the_last_look(self):
+        feed.change_watch(feed.missed, now=0)
+        feed.change_watch(feed.missed, now=15)
+        feed.change_watch(feed.reached, now=8 * 3600)
+        self.assertEqual(self.saved()["outages"], [{"from": 0, "to": 15}])
+        feed.change_watch(feed.missed, now=9 * 3600)
+        feed.change_watch(feed.missed, now=17 * 3600)
+        self.assertEqual(self.saved()["outages"][-2:], [{"from": 9 * 3600, "to": 9 * 3600}, {"from": 17 * 3600, "to": None}])
+        self.assertEqual(self.saved()["down_since"], 17 * 3600)
+
+    def test_a_refusal_is_not_an_outage(self):
+        error = feed.urllib.error.HTTPError("http://hub.example/v1/events", 403, "forbidden", {}, None)
+        with mock.patch.object(feed, "config", return_value={"hub_url": "http://hub.example", "hub_token": "t"}), \
+                mock.patch.object(feed, "follow", side_effect=[error, KeyboardInterrupt]), \
+                mock.patch.object(feed.time, "sleep"), mock.patch.object(feed.sys, "stderr"):
+            with self.assertRaises(KeyboardInterrupt):
+                feed.main()
+        self.assertIsNone(feed.watch_now().get("down_since"))
 
     def test_spans_read_short(self):
         self.assertEqual([feed.span(s) for s in (40, 240, 7800)], ["40 s", "4 min", "2 h"])

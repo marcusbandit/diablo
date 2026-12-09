@@ -18,6 +18,7 @@ past the CPU, at io pressure 40 %, and on memory, where each claude process take
 """
 
 import asyncio
+import collections
 import json
 import logging
 import os
@@ -42,7 +43,7 @@ BUSY = {"cpu_pressure": 40.0, "load_per_core": 1.5, "available_mb": 600, "memory
 OVERLOADED = {"cpu_pressure": 80.0, "load_per_core": 3.0, "available_mb": 250, "memory_pressure": 10.0,
               "io_pressure": 40.0, "swap_rate": 500.0, "lag_ms": 2000}
 
-_state = {"sample": {}, "beat": time.monotonic(), "lags": [], "stalled": False, "started": time.time(),
+_state = {"sample": {}, "beat": time.monotonic(), "lags": collections.deque(maxlen=int(LAG_WINDOW_S / BEAT_S) + 8), "stalled": False, "started": time.time(),
           "thread": None, "loop_thread": None, "pool": {}}
 _lock = threading.Lock()
 
@@ -163,7 +164,13 @@ def restarts(path, now=None):
             continue
         if isinstance(row, dict) and row.get("outcome") == "restarting":
             rows.append(row)
-    day = [row for row in rows if now - float(row.get("ts") or 0) <= DAY_S]
+    stamps = []
+    for row in rows:
+        try:
+            stamps.append(float(row.get("ts") or 0))
+        except (TypeError, ValueError):
+            stamps.append(0.0)
+    day = [stamp for stamp in stamps if now - stamp <= DAY_S]
     last = rows[-1] if rows else {}
     return {"day": len(day), "last_at": last.get("ts"), "last_reason": str(last.get("reason") or "")[:200]}
 
@@ -238,7 +245,6 @@ def lag_ms(now=None):
     now = time.monotonic() if now is None else now
     with _lock:
         lags = [lag for at, lag in _state["lags"] if now - at <= LAG_WINDOW_S]
-        _state["lags"] = [(at, lag) for at, lag in _state["lags"] if now - at <= LAG_WINDOW_S]
         stalled = now - _state["beat"]
     return round(max(lags + [max(0.0, stalled - BEAT_S)]) * 1000)
 

@@ -18,6 +18,8 @@ export type HubWatch = {
   downSince: number | null;
   restarting: { at: number; reason: string } | null;
   outages: Outage[];
+  /** The last round that found the hub away. */
+  lastLook: number | null;
 };
 
 export const KEPT_OUTAGES = 10;
@@ -25,10 +27,12 @@ export const KEPT_OUTAGES = 10;
 export const SNAPSHOT_FRESH_MS = 10 * 60_000;
 /** The hub said it restarts and is back in about 15 s; past this it is something else. */
 export const RESTART_MS = 2 * 60_000;
+/** A gap this long between rounds means nobody looked: an outage is only known up to the last look. */
+export const LOOK_GAP_MS = 5 * 60_000;
 /** A load poll at most this often; rounds come every minute while online. */
 export const LOAD_EVERY_MS = 50_000;
 
-export const emptyWatch = (): HubWatch => ({ snapshot: null, checkedAt: null, okAt: null, downSince: null, restarting: null, outages: [] });
+export const emptyWatch = (): HubWatch => ({ snapshot: null, checkedAt: null, okAt: null, downSince: null, restarting: null, outages: [], lastLook: null });
 
 export function readWatch(text: string | null): HubWatch {
   if (!text) return emptyWatch();
@@ -40,18 +44,27 @@ export function readWatch(text: string | null): HubWatch {
   }
 }
 
+/** The open outage ends: now, or at the last look when nobody looked for a while. */
+function closed(w: HubWatch, now: number): Outage[] {
+  const end = w.lastLook != null && now - w.lastLook > LOOK_GAP_MS ? w.lastLook : now;
+  return w.outages.map((o) => (o.to == null ? { ...o, to: Math.max(o.from, end) } : o));
+}
+
 /** A call went through: an open outage ends. */
 export function reached(w: HubWatch, now: number): HubWatch {
   if (w.downSince == null) return { ...w, okAt: now };
-  const outages = w.outages.map((o) => (o.to == null ? { ...o, to: now } : o));
-  return { ...w, okAt: now, downSince: null, outages };
+  return { ...w, okAt: now, downSince: null, lastLook: null, outages: closed(w, now) };
 }
 
-/** No hub answered: an outage starts, or the open one goes on. */
+/**
+ * No hub answered: an outage starts, or the open one goes on. After a long gap with nobody
+ * looking, the old one is closed at the last look and a new one starts now.
+ */
 export function missed(w: HubWatch, now: number): HubWatch {
-  if (w.downSince != null) return w;
-  const outages = [...w.outages, { from: now, to: null }].slice(-KEPT_OUTAGES);
-  return { ...w, downSince: now, outages };
+  if (w.downSince != null && !(w.lastLook != null && now - w.lastLook > LOOK_GAP_MS)) return { ...w, lastLook: now };
+  const before = w.downSince != null ? closed(w, now) : w.outages;
+  const outages = [...before, { from: now, to: null }].slice(-KEPT_OUTAGES);
+  return { ...w, downSince: now, lastLook: now, outages };
 }
 
 export function loaded(w: HubWatch, snapshot: LoadSnapshot, now: number): HubWatch {

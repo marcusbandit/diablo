@@ -49,6 +49,18 @@ describe("why the hub is away", () => {
     expect(readWatch("not json")).toEqual(emptyWatch());
   });
 
+  test("an outage nobody watched ends at the last look, not hours later", () => {
+    let w = missed(emptyWatch(), 0);
+    w = missed(w, 15_000);
+    w = reached(w, 8 * 60 * MIN);
+    expect(w.outages).toEqual([{ from: 0, to: 15_000 }]);
+    w = missed(w, 9 * 60 * MIN);
+    w = missed(w, 17 * 60 * MIN);
+    expect(w.outages.at(-2)).toEqual({ from: 9 * 60 * MIN, to: 9 * 60 * MIN });
+    expect(w.outages.at(-1)).toEqual({ from: 17 * 60 * MIN, to: null });
+    expect(w.downSince).toBe(17 * 60 * MIN);
+  });
+
   test("spans and sizes read short", () => {
     expect(span(40_000)).toBe("40 s");
     expect(span(4 * MIN)).toBe("4 min");
@@ -59,7 +71,7 @@ describe("why the hub is away", () => {
 
   test("the den's headline says why", () => {
     expect(mood("resting", 0, "offline", "overloaded").headline).toBe("The hub is overloaded. Back soon.");
-    expect(mood("resting", 0, "offline", "restarting").headline).toBe("Restarting after an update, sir.");
+    expect(mood("resting", 0, "offline", "restarting").headline).toBe("Restarting, sir. Back in a moment.");
     expect(mood("resting", 0, "offline").headline).toBe("I can't reach the hub, sir.");
     expect(mood("resting", 1, "offline", "overloaded").headline).toBe("One thing needs you, sir.");
   });

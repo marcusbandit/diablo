@@ -168,7 +168,6 @@ Window {
         "timeline-all": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 7500 }
     })
     readonly property var s: scenes[scene] ?? scenes["card-below"]
-    // Made-up task cards, timed from now, in the shape busy.py prints them.
     // An invented load snapshot for a small four core box, answering or away for a while.
     function sampleLoad(which: string): var {
         if (which === "")
@@ -186,6 +185,7 @@ Window {
             line: away ? "Couldn't reach Diablo for 4 min. Last check showed him very busy, so he is likely overloaded and should be back soon." : "Reachable and calm." };
     }
 
+    // Made-up task cards, timed from now, in the shape busy.py prints them.
     function sampleTasks(which: string): var {
         const now = Date.now() / 1000;
         const all = [

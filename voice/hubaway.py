@@ -17,7 +17,7 @@ SNAPSHOT_FRESH_S = 10 * 60
 RESTART_S = 2 * 60
 
 SPOKEN = {
-    "restarting": "I am restarting after an update. I will be back in a moment.",
+    "restarting": "I am restarting. I will be back in a moment.",
     "overloaded": "My hub is overloaded at the moment. It should recover soon.",
     "busy": "My hub is very busy and not answering right now.",
     "calm": "I can't reach my hub. It may be down, or the network is out.",

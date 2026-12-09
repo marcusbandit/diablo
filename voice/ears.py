@@ -1483,7 +1483,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         log.warning("hub chat failed: %s", error)
         tl.mark("hub_back")
         tl.note(outcome="hub unreachable")
-        return hubaway.line()
+        return hubaway.line() if isinstance(error, httpx.TransportError) else "I can't reach my hub right now."
     tl.mark("hub_back")
     heard_persona(found.get("persona"))
     interview_from(found)

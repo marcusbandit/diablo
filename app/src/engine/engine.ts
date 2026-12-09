@@ -705,7 +705,6 @@ export class Engine {
       this.stopStream();
       this.set({ link: status === 401 || status === 403 ? "refused" : "offline", hub: status === 401 || status === 403 ? hub.base : null });
       if (status !== 401 && status !== 403) this.hub = null;
-      if (status === 0) this.watch((w) => missed(w, Date.now()));
     } finally {
       this.saveSoon();
     }

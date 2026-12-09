@@ -45,6 +45,7 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -360,11 +361,12 @@ LOAD_EVERY_S = 50
 KEPT_OUTAGES = 10
 SNAPSHOT_FRESH_S = 10 * 60
 RESTART_S = 2 * 60
+LOOK_GAP_S = 5 * 60
 WATCH_LOCK = threading.Lock()
 WATCH = [None]
 WATCH_SHOWN = [""]
 AWAY_LINES = {
-    "restarting": "Couldn't reach Diablo for {d}. He is restarting after an update and should be back in a moment.",
+    "restarting": "Couldn't reach Diablo for {d}. He is restarting and should be back in a moment.",
     "overloaded": "Couldn't reach Diablo for {d}. Last check showed him very busy, so he is likely overloaded and should be back soon.",
     "busy": "Couldn't reach Diablo for {d}. Last check showed him busy, so he is likely slow to answer.",
     "calm": "Couldn't reach Diablo for {d}. Last check looked calm, so the hub may be down or restarting, or the network is out.",
@@ -407,7 +409,7 @@ def watch_now():
         if WATCH[0] is None:
             found = read_json(STATE / HUB_LOAD, {})
             WATCH[0] = {"snapshot": found.get("snapshot"), "checked_at": found.get("checked_at"), "ok_at": found.get("ok_at"),
-                        "down_since": found.get("down_since"), "restarting": found.get("restarting"),
+                        "down_since": found.get("down_since"), "restarting": found.get("restarting"), "last_look": found.get("last_look"),
                         "outages": [o for o in found.get("outages") or [] if isinstance(o, dict)][-KEPT_OUTAGES:]}
         return WATCH[0]
 
@@ -431,19 +433,35 @@ def change_watch(change, now=None):
     return watch
 
 
+def unwatched(watch, now):
+    look = watch.get("last_look")
+    return isinstance(look, (int, float)) and now - look > LOOK_GAP_S
+
+
+def close_outage(watch, now):
+    """The open outage ends now, or at the last look when nobody looked for a while."""
+    end = watch["last_look"] if unwatched(watch, now) else now
+    for outage in watch["outages"]:
+        if outage.get("to") is None:
+            outage["to"] = max(outage.get("from") or end, end)
+
+
 def reached(watch, now):
     watch["ok_at"] = now
     if watch.get("down_since") is not None:
+        close_outage(watch, now)
         watch["down_since"] = None
-        for outage in watch["outages"]:
-            if outage.get("to") is None:
-                outage["to"] = now
+        watch["last_look"] = None
 
 
 def missed(watch, now):
+    if watch.get("down_since") is not None and unwatched(watch, now):
+        close_outage(watch, now)
+        watch["down_since"] = None
     if watch.get("down_since") is None:
         watch["down_since"] = now
         watch["outages"] = (watch["outages"] + [{"from": now, "to": None}])[-KEPT_OUTAGES:]
+    watch["last_look"] = now
 
 
 def took_load(snapshot):
@@ -742,6 +760,8 @@ def main():
         say({"hub": {"url": cfg["hub_url"], "token": cfg["hub_token"]}})
         try:
             follow(cfg)
+        except urllib.error.HTTPError as error:
+            sys.stderr.write(f"busy feed: {error}\n")
         except Exception as error:
             sys.stderr.write(f"busy feed: {error}\n")
             change_watch(missed)
