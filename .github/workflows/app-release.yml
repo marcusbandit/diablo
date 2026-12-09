@@ -3,8 +3,9 @@ name: app release
 # Builds, signs and publishes the phone app as the GitHub release app-vX.Y.Z that the hub's
 # /v1/app/release feed and the in-app updater read (hub/releases.py). A push to main that raises
 # the version in app/app.config.ts publishes it; a push that leaves the version alone stops after
-# the version check. Run by hand, it builds even when the version is out already and keeps the
-# APK as a workflow artifact, so the signing can be checked without a release.
+# the version check. Run by hand on main it publishes a new version the same way; for a version
+# that is out already it still builds and keeps the APK as a workflow artifact, so the signing can
+# be checked without a release.
 # app/scripts/release.sh does the same from a box and stays the fallback.
 
 on:
@@ -48,7 +49,7 @@ jobs:
             [ "$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -1)" = "$version" ] \
               || { echo "::error::version $version is lower than the last release, $last"; exit 1; }
             git fetch -q --depth=1 origin "refs/tags/app-v$last:refs/tags/app-v$last"
-            last_code=$(git show "app-v$last:app/app.config.ts" | sed -n 's/^ *versionCode: \([0-9]*\),.*/\1/p' | sed -n 1p)
+            last_code=$({ git show "app-v$last:app/app.config.ts" 2>/dev/null || true; } | sed -n 's/^ *versionCode: \([0-9]*\),.*/\1/p' | sed -n 1p)
             [ -n "$last_code" ] && [ "$code" -gt "$last_code" ] \
               || { echo "::error::versionCode $code is not higher than $last's (${last_code:-unknown}); Android would refuse the update. Raise it in app/app.config.ts"; exit 1; }
           fi
@@ -81,8 +82,12 @@ jobs:
         if: steps.v.outputs.build == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          HUB_URL: ${{ secrets.DIABLO_HUB_URL }}
+          STANDBY_URL: ${{ secrets.DIABLO_STANDBY_URL }}
         run: |
           [ -n "$KEYSTORE_B64" ] || { echo "::error::the ANDROID_KEYSTORE_B64 secret is missing"; exit 1; }
+          # Without them app.config.ts falls back to the default hub and no standby, and the phone loses its failover.
+          [ -n "$HUB_URL" ] && [ -n "$STANDBY_URL" ] || { echo "::error::the DIABLO_HUB_URL or DIABLO_STANDBY_URL secret is missing"; exit 1; }
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
       - name: build the release APK
