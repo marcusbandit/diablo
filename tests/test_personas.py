@@ -45,9 +45,42 @@ class TestRoute(unittest.TestCase):
     def test_milim_called_answers(self):
         self.assertEqual(personas.route("open the diablo repo", addressed="milim"), personas.MILIM)
 
-    def test_an_everyday_request_goes_to_milim_after_the_diablo_wake_word(self):
+    def test_a_typed_everyday_line_goes_to_milim_even_from_a_client_that_says_diablo(self):
         self.assertEqual(personas.route("remind me to buy milk", addressed="diablo"), personas.MILIM)
         self.assertEqual(personas.route("have I eaten today", addressed="diablo"), personas.MILIM)
+
+    def test_a_typed_everyday_line_goes_to_milim(self):
+        self.assertEqual(personas.route("when would I wake up if I cook now and go to bed later"), personas.MILIM)
+
+    def test_the_diablo_wake_word_keeps_an_everyday_spoken_question(self):
+        line = "when would I wake up if I cook now and go to bed later"
+        self.assertEqual(personas.route(line, addressed="diablo", spoken=True), personas.DIABLO)
+        self.assertEqual(personas.route("remind me to buy milk", addressed="diablo", spoken=True), personas.DIABLO)
+        personas.spoke(personas.MILIM, at=1000)
+        self.assertEqual(personas.route("turn the lights off", addressed="diablo", spoken=True, now=1010),
+                         personas.DIABLO)
+
+    def test_the_milim_wake_word_keeps_a_spoken_code_question(self):
+        self.assertEqual(personas.route("open a PR for the hub fix", addressed="milim", spoken=True), personas.MILIM)
+        self.assertEqual(personas.route("check the CI on the hub", addressed="milim", spoken=True), personas.MILIM)
+
+    def test_a_spoken_line_that_opens_with_a_name_goes_to_that_name(self):
+        self.assertEqual(personas.route("Milim, open a PR", addressed="diablo", spoken=True), personas.MILIM)
+        self.assertEqual(personas.route("Melim, what is on the fleet", addressed="diablo", spoken=True), personas.MILIM)
+        self.assertEqual(personas.route("Diablo, turn the lights off", addressed="milim", spoken=True), personas.DIABLO)
+
+    def test_a_spoken_follow_up_stays_with_whoever_just_answered(self):
+        personas.spoke(personas.DIABLO, at=1000)
+        self.assertEqual(personas.route("and if I cook later?", spoken=True, now=1010), personas.DIABLO)
+        self.assertEqual(personas.route("Milim, and if I cook later?", spoken=True, now=1010), personas.MILIM)
+        personas.spoke(personas.MILIM, at=2000)
+        self.assertEqual(personas.route("check the CI on the hub", spoken=True, now=2010), personas.MILIM)
+
+    def test_a_spoken_follow_up_long_after_the_last_answer_goes_by_kind(self):
+        self.assertEqual(personas.route("turn the lights off", spoken=True), personas.MILIM)
+        personas.spoke(personas.DIABLO, at=1000)
+        self.assertEqual(personas.route("turn the lights off", spoken=True, now=1000 + personas.FOLLOW_S + 1),
+                         personas.MILIM)
 
     def test_diablo_called_keeps_serious_and_plain_lines(self):
         self.assertEqual(personas.route("check the CI on the hub", addressed="diablo"), personas.DIABLO)

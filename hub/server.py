@@ -92,9 +92,18 @@ class ChatIn(BaseModel):
     stream: bool = False
     # The box whose ears heard a spoken turn; banditbox when left out.
     host: str = ""
-    # Who he addressed: "milim" or "diablo", the wake word the ears heard. Left out, the hub
-    # picks by a name that opens the words, then by the kind of request (hub/personas.py).
+    # Who he addressed: "milim" or "diablo", the wake word the desk ears or the phone heard. On a
+    # spoken turn (source "voice", or "phone" with a persona: only its wake word sends one) it
+    # decides whatever the subject; from any other client it only wins for Milim. Left out, the
+    # hub picks by a name that opens the words, then by the kind of request (hub/personas.py).
     persona: Optional[str] = None
+
+
+def spoken_turn(source, persona):
+    """Whether a chat turn was spoken after a wake word: every turn from the desk ears, and a phone
+    turn that names a persona, which only the phone's wake word does. Typed turns keep routing by
+    subject (hub/personas.py)."""
+    return source == "voice" or (source == "phone" and bool(personas.valid(persona)))
 
 
 CONTEXT_LINES, CONTEXT_CHARS = 12, 400
@@ -739,7 +748,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     if question is not None:
         persona = personas.of_message(question)
     else:
-        persona = questions.answer_persona(answering, text, body.persona)
+        persona = questions.answer_persona(answering, text, body.persona, spoken=spoken_turn(source, body.persona))
     if question is not None:
         user_id = question["id"]
     else:
