@@ -109,7 +109,7 @@ function Heading({ children }: { children: string }) {
   return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small, letterSpacing: 0.2 }}>{children}</Text>;
 }
 
-function Chip({ label, onPress, strong, dot, selected }: { label: string; onPress: () => void; strong?: boolean; dot?: string; selected?: boolean }) {
+function Chip({ label, onPress, strong, dot, selected, ghost }: { label: string; onPress: () => void; strong?: boolean; dot?: string; selected?: boolean; ghost?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
@@ -119,7 +119,9 @@ function Chip({ label, onPress, strong, dot, selected }: { label: string; onPres
         flexDirection: "row",
         alignItems: "center",
         gap: space(2),
-        backgroundColor: strong || selected ? color.text : pressed ? color.press : color.raised,
+        backgroundColor: strong || selected ? color.text : pressed ? color.press : ghost ? "transparent" : color.raised,
+        borderWidth: ghost ? 1 : 0,
+        borderColor: color.line,
         borderRadius: radius.control,
         paddingHorizontal: space(3.5),
         paddingVertical: space(2.25),
@@ -603,12 +605,12 @@ export default function Workout() {
             {T.protecting(logger.plan.hurtingTendons.map((h) => `${h.side} ${h.label.toLowerCase()}`).join(", "))}
           </Text>
         ) : null}
-        {logger.next.length > 1 && !logger.plan?.rest ? (
+        {(logger.next.length > 1 || logger.plan) && !logger.plan?.rest ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
             {logger.next.slice(1).map((slot) => (
               <Chip key={`${slot.at}-${slot.exercise}`} label={`${slot.name}  ${slot.sets} × ${amount(slot.reps, slot.timed)}`} dot={tint(slot.group)} onPress={() => startSlot(slot)} />
             ))}
-            {logger.plan && !logger.plan.rest ? <Chip label={T.takeRest} onPress={() => void act("rest")} /> : null}
+            {logger.plan && !logger.plan.rest ? <Chip ghost label={T.takeRest} onPress={() => void act("rest")} /> : null}
           </View>
         ) : null}
       </View>
