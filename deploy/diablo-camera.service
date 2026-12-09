@@ -1,0 +1,17 @@
+[Unit]
+Description=Diablo room camera: owns the webcam, frames on the tailnet only while someone watches
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/share/diablo-camera
+EnvironmentFile=-%h/.config/diablo/local.env
+ExecStart=/usr/bin/python3 -m camera.server
+Restart=always
+RestartSec=3
+MemoryMax=256M
+MemorySwapMax=0
+CPUQuota=150%
+Nice=5
+
+[Install]
+WantedBy=default.target

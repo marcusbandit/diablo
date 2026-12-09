@@ -43,6 +43,18 @@ export function Menu({ ink }: { ink: string }) {
   );
 }
 
+/** A camera body with its lens, for the room camera. */
+export function Camera({ ink }: { ink: string }) {
+  return (
+    <View style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ position: "absolute", top: 3.5, left: 7, width: 8, height: 4, borderTopLeftRadius: 1.5, borderTopRightRadius: 1.5, backgroundColor: ink }} />
+      <View style={{ position: "absolute", top: 6, width: 20, height: 14, borderRadius: 3.5, borderWidth: 2.2, borderColor: ink, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: 7.5, height: 7.5, borderRadius: 3.75, borderWidth: 2.2, borderColor: ink }} />
+      </View>
+    </View>
+  );
+}
+
 /** A plus, for attaching. */
 export function Plus({ ink, size = 18 }: { ink: string; size?: number }) {
   return (

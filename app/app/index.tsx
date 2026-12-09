@@ -23,7 +23,7 @@ import { Chip } from "../src/ui/Ask";
 import { claudeOut, ClaudeNotice } from "../src/ui/Claude";
 import { Drawer } from "../src/ui/Drawer";
 import { EarsToggle } from "../src/ui/Ears";
-import { Menu } from "../src/ui/Icon";
+import { Camera, Menu } from "../src/ui/Icon";
 import { Overview, useAssistLeft } from "../src/ui/Overview";
 import { TalkPane } from "../src/ui/TalkPane";
 import { offered, UpdateOffer } from "../src/ui/Update";
@@ -82,6 +82,9 @@ function Top({ onMenu }: { onMenu: () => void }) {
             </Pressable>
           ) : null}
         </View>
+        <BarButton onPress={() => router.push("/camera")} label={S.camera.open}>
+          <Camera ink={color.text} />
+        </BarButton>
         <EarsToggle />
         <View style={{ paddingHorizontal: space(2.5) }}>
           <Face mood={m} onPress={() => router.push("/memory")} />

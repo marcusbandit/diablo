@@ -54,6 +54,7 @@ const byName: Record<string, Glyph> = {
 /** App chrome: names only this app uses. */
 const chrome: Record<string, Glyph> = {
   settings: "settings",
+  camera: "videocam",
   send: "arrow-upward",
   back: "arrow-back",
   menu: "menu",
