@@ -14,6 +14,7 @@ _diablo-ears() {
     'tour:play the show me what you can do tour once'
     'recordings:the last turns recordings and what was heard'
     'recheck:run a recording through gvoice again'
+    'restart:restart the service into new code once nobody is talking to him'
     'run:the service itself'
   )
   if (( CURRENT == 2 )); then
