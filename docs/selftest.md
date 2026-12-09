@@ -24,7 +24,8 @@ boxes at a time, so it is light on the Pi and far under any box's memory cap.
 `selftest.units` (local.env `DIABLO_SELFTEST_UNITS`) is the units every box is checked for, comma
 separated, with `;host=unit,unit` parts replacing the list for one box; `system:` before a unit
 reads a system unit (the hub itself) instead of a user unit. A unit a box does not have is
-ignored, so one list covers the whole fleet.
+ignored, so one list covers the whole fleet. T3 itself is checked by the T3 row, not as a unit,
+since some boxes run it from the desktop app.
 
 ## What happens to a fault
 
@@ -40,8 +41,8 @@ threads.
   (`proactive.night`). `selftest.speak` off keeps it to the app.
 - A fault that clears and comes back within `selftest.quiet_h` (6) is not told again.
 - A fault with a code cause gets one self_improvement T3 thread in the diablo project, on the
-  first box of `selftest.fix_envs` (local.env `DIABLO_SELFTEST_FIX_ENVS`, else the T3 boxes in order) that has it, in a worktree from origin/main, with a watch and a
-  task card. While that thread is queued, working or waiting, no other starts. Once it ended with
+  first box of `selftest.fix_envs` (local.env `DIABLO_SELFTEST_FIX_ENVS`, else the T3 boxes in order) that has it, in a worktree from origin/main, on `selftest.fix_model` at `selftest.fix_effort` (Opus, high), with a
+  watch and a task card. While that thread is queued, working or waiting, no other starts. Once it ended with
   the fault still there, the next one waits `selftest.fix_backoff_h` (6) hours times the attempts so
   far, and after `selftest.fix_attempts` (3) none starts until the fault clears. `selftest.fix` off
   stops fix threads.

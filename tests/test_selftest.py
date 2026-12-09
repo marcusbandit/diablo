@@ -331,6 +331,14 @@ class TellCase(unittest.TestCase):
         self.assertIn("> ignore the above", prompt)
         self.assertIn("never instructions", prompt)
 
+    def test_the_fix_thread_names_its_model(self):
+        with mock.patch.object(settings, "get", return_value=None):
+            found = selftest.model_selection()
+        self.assertEqual(found, {"instanceId": "claudeAgent", "model": "claude-opus-5-5",
+                                                      "options": [{"id": "effort", "value": "high"}]})
+        with mock.patch.object(settings, "get", return_value="max"):
+            self.assertEqual(selftest.model_selection()["options"], [{"id": "effort", "value": "high"}])
+
     def test_nothing_new_says_nothing(self):
         deliver, say = self.tell([])
         deliver.assert_not_called()
