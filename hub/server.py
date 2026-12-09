@@ -720,16 +720,6 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         if question is None:
             raise HTTPException(status_code=404, detail="no question before that reply")
         text = question["text"]
-    replied = None
-    if question is not None:
-        linked = (question["meta"] or {}).get("reply_to")
-        if isinstance(linked, dict) and linked.get("id") is not None:
-            replied = db.get_message(linked["id"])
-    elif body.reply_to is not None:
-        try:
-            replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
-        except replies.Problem as problem:
-            raise HTTPException(status_code=problem.status, detail=problem.detail)
     if question is not None and not attached:
         kept = [a.get("id") for a in (question["meta"] or {}).get("attachments") or [] if isinstance(a, dict)]
         attached = [record for record in (files.get(file_id) for file_id in kept) if record is not None]
@@ -752,16 +742,28 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             db.delete_message(earlier["id"])
         RUNNING.add(running)
     try:
+        # A retry is answered from what is stored above, so a quoted line removed since cannot fail it.
+        replied = None
+        kept_link = question if question is not None else (edited if body.reply_to is None else None)
+        if kept_link is not None:
+            linked = (kept_link["meta"] or {}).get("reply_to")
+            if isinstance(linked, dict) and linked.get("id") is not None:
+                replied = db.get_message(linked["id"])
+        elif body.reply_to is not None:
+            try:
+                replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
+            except replies.Problem as problem:
+                raise HTTPException(status_code=problem.status, detail=problem.detail)
         return await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, arrived=arrived,
                                text=text, attached=attached, section=section, source=source, edited=edited,
-                               again=again, question=question)
+                               again=again, question=question, replied=replied)
     finally:
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
 
 
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
-                    section, source, edited, again, question):
+                    section, source, edited, again, question, replied=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])

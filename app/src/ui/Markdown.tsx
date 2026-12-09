@@ -9,7 +9,7 @@ import { Check } from "./Icon";
 
 const MONO = Platform.select({ android: "monospace", ios: "Menlo", default: "ui-monospace, monospace" });
 
-/** Whether text can be selected. The conversation turns it off: there a long press opens the line's menu, which copies. */
+/** Whether text can be selected. The conversation turns it off on a phone, where a long press opens the line's menu, which copies. */
 export const Selectable = createContext(true);
 
 const open = (url: string) => void Linking.openURL(url).catch(() => undefined);

@@ -98,6 +98,23 @@ class TestReplyTurn(ReplyCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertTrue(any("Your table is at eight." in n for n in ask.call_args.kwargs["notes"]))
 
+    def test_an_edit_keeps_the_quote_of_the_line_it_replaces(self):
+        first = self.turn("hi", "Your table is at eight.", "c1")
+        second = self.turn("Make this nine", "Done.", "c2", reply_to=first["id"])
+        response, ask = self.chat("Make this half past nine", "Moved.", client_id="c3", edits=second["user_id"])
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(db.get_message(response.json()["user_id"])["meta"]["reply_to"]["id"], first["id"])
+        self.assertIn("Your table is at eight.", ask.call_args.kwargs["notes"][-1])
+
+    def test_a_retry_is_answered_even_when_the_quoted_line_is_gone(self):
+        first = self.turn("hi", "hello", "c1")
+        one = self.turn("this one", "Yes.", "c2", reply_to=first["id"])
+        db.delete_message(first["id"])
+        response, ask = self.chat("this one", client_id="c2", reply_to=first["id"])
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["id"], one["id"])
+        ask.assert_not_called()
+
     def test_the_same_client_id_answers_from_what_is_stored(self):
         first = self.turn("hi", "hello", "c1")
         one = self.turn("this one", "Yes.", "c2", reply_to=first["id"])
@@ -143,8 +160,8 @@ class TestReplyWords(unittest.TestCase):
     def test_files_with_no_words_are_named(self):
         message = {"id": 3, "role": "user", "text": replies.ATTACHED_ONLY, "ts": 1, "source": "phone",
                    "meta": {"attachments": [{"id": "f1", "name": "receipt.jpg"}]}}
-        self.assertEqual(replies.excerpt(message), "Files: receipt.jpg")
-        self.assertIn("Files: receipt.jpg", replies.note(message, "diablo", now=100))
+        self.assertEqual(replies.excerpt(message), "Attached: receipt.jpg")
+        self.assertIn("Attached: receipt.jpg", replies.note(message, "diablo", now=100))
 
     def test_cards_are_named_in_the_note(self):
         message = {"id": 4, "role": "assistant", "text": "Here it is.", "ts": time.time() - 120, "source": "telegram",

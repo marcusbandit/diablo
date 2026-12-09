@@ -48,6 +48,8 @@ const TIMES = 52;
 const REPLY_AT = 56;
 const REPLY_MAX = 72;
 const HOLD_MS = 350;
+/** In a browser a mouse drag selects text, and the line's menu is a long press away; on a phone the long press is the menu's. */
+const WEB_SELECTS = Platform.OS === "web";
 const MENU_W = 176;
 const MENU_ROW = 48;
 
@@ -90,8 +92,8 @@ function Placed({ l, who, name, receipt, marked, joined, tail, onPlace, onReply,
         const d = Math.max(0, e.translationX);
         pull.value = d <= REPLY_MAX ? d : REPLY_MAX + (d - REPLY_MAX) * 0.2;
       })
-      .onEnd(() => {
-        if (pull.value >= REPLY_AT) runOnJS(reply)();
+      .onEnd((_e, success) => {
+        if (success && pull.value >= REPLY_AT) runOnJS(reply)();
       })
       .onFinalize(() => {
         pull.value = reduce ? 0 : withSpring(0, { damping: 24, stiffness: 260, overshootClamping: true });
@@ -166,7 +168,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
             {quoted ? <Quote link={quoted} ink={ink} onPress={() => focusLine(section, quoted.id)} /> : null}
             {files.length ? <Sent files={files} ink={ink} /> : null}
             {said ? (
-              <Text style={{ color: ink, fontFamily: font.body, ...type.chat }}>
+              <Text selectable={WEB_SELECTS && !failed} style={{ color: ink, fontFamily: font.body, ...type.chat }}>
                 {said}
               </Text>
             ) : null}
@@ -469,7 +471,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
         onLayout={toEnd}
       >
         <BlockSection.Provider value={section}>
-        <Selectable.Provider value={false}>
+        <Selectable.Provider value={WEB_SELECTS}>
         <Animated.View style={slide} onLayout={(e: LayoutChangeEvent) => (slideTop.current = e.nativeEvent.layout.y)}>
         {shown.map((l, i) => (
           <Fragment key={l.key}>

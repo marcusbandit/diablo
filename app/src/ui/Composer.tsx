@@ -46,9 +46,13 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
 
   // A reply just started: the field takes the keyboard so he can write it at once.
   const replying = draft.reply?.id ?? null;
-  // A beat later, so the menu the reply came from has let go of the touch first.
+  // Only when it starts, not each time the page opens on one already waiting. A beat later, so the
+  // menu the reply came from has let go of the touch first.
+  const wasReplying = useRef(replying);
   useEffect(() => {
-    if (replying == null || !here) return;
+    const started = replying != null && replying !== wasReplying.current;
+    wasReplying.current = replying;
+    if (!started || !here) return;
     const timer = setTimeout(() => input.current?.focus(), 80);
     return () => clearTimeout(timer);
   }, [replying]);
