@@ -238,9 +238,11 @@ describe("the outbox", () => {
   });
 
   test("statuses decide what a failed send means", () => {
-    expect([0, 409, 429, 502, 503, 504].map(verdict)).toEqual(["wait", "wait", "wait", "wait", "wait", "wait"]);
-    expect([401, 403].map(verdict)).toEqual(["unpaired", "unpaired"]);
-    expect([400, 404, 500].map(verdict)).toEqual(["fail", "fail", "fail"]);
+    expect([0, 409, 429, 502, 503, 504].map((s) => verdict(s))).toEqual(["wait", "wait", "wait", "wait", "wait", "wait"]);
+    expect([401, 403].map((s) => verdict(s))).toEqual(["unpaired", "unpaired"]);
+    expect([400, 404, 500].map((s) => verdict(s))).toEqual(["fail", "fail", "fail"]);
+    expect(verdict(502, "the agent failed: rate limited")).toBe("fail");
+    expect(verdict(502, "the hub answered 502")).toBe("wait");
   });
 });
 

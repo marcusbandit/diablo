@@ -810,10 +810,11 @@ export class Engine {
           if (!this.state.turns[line.section]) this.setTurn(line.section, { state: "thinking", step: "", tool: "" });
           this.show(line.section);
         },
-        finished: (line) => {
+        finished: (line, outcome) => {
           if (!mine()) return;
           this.set({ sending: null });
-          this.setTurn(line.section, null);
+          // A line that only has to wait may still be running on the hub: its turn stays until the stream says it ended.
+          if (outcome !== "wait") this.setTurn(line.section, null);
           this.show(line.section);
         },
       });

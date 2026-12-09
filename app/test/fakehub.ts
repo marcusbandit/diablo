@@ -275,9 +275,9 @@ export class FakeHub {
       const again = this.seen.get(body.client_id);
       if (again) return this.json({ ...again, section: body.section, objects: [] });
       if (this.running.has(body.client_id)) return this.json({ detail: "still answering this message" }, 409);
-      this.running.add(body.client_id);
       const files = (body.attachments ?? []).map((id) => this.files.get(id));
       if (files.some((f) => !f)) return this.json({ detail: "no such file" }, 404);
+      this.running.add(body.client_id);
       this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}) });
       this.places.push(body.where ?? []);
       const attachments = files.map((f) => ({ id: f!.id, name: f!.name, size: f!.size, media_type: f!.media_type }));

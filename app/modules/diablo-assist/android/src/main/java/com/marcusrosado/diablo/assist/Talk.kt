@@ -28,6 +28,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
 /**
@@ -481,9 +482,9 @@ object Talk {
     val withScreen = if (screenSent) null else screen
     screenSent = true
     val out = HubLink.line(line, persona)
+    HubLink.hold(app, out)
     set(Now(Phase.THINKING, line, "", queued = waiting))
     work.execute {
-      HubLink.hold(app, out)
       val reply = try {
         patiently(mine, out.created + LINE_PATIENCE_MS) { HubLink.chat(app, out, withScreen) }
       } catch (e: Exception) {
@@ -498,8 +499,10 @@ object Talk {
     }
   }
 
+  private val waiters = AtomicInteger(0)
+
   /** True while a line or a clip waits for a hub; a line said meanwhile waits behind it. */
-  @Volatile private var waiting = false
+  private val waiting get() = waiters.get() > 0
 
   /**
    * Runs a call to the hub until it goes through, trying again while no hub can take it, sooner
@@ -507,20 +510,24 @@ object Talk {
    */
   private fun <T> patiently(mine: Int, until: Long, call: () -> T): T {
     var pause = FIRST_PAUSE_MS
+    var counted = false
     try {
       while (true) {
         try {
           return call()
         } catch (e: HubLink.Wait) {
           if (System.currentTimeMillis() + pause > until) throw e
-          waiting = true
+          if (!counted) {
+            counted = true
+            waiters.incrementAndGet()
+          }
           main.post { if (mine == turn && now.phase == Phase.THINKING && !now.queued) set(now.copy(queued = true)) }
           Thread.sleep(pause)
           pause = minOf(pause * 2, MAX_PAUSE_MS)
         }
       }
     } finally {
-      waiting = false
+      if (counted) waiters.decrementAndGet()
       main.post { if (mine == turn && now.queued) set(now.copy(queued = false)) }
     }
   }
@@ -531,12 +538,20 @@ object Talk {
    */
   fun resume(context: Context) {
     val app = context.applicationContext
+    if (!HubLink.paired(app)) return
     work.execute {
       for (line in HubLink.held(app)) {
+        if (System.currentTimeMillis() >= line.created + LINE_PATIENCE_MS) {
+          HubLink.release(app, line.clientId)
+          continue
+        }
         try {
-          if (System.currentTimeMillis() < line.created + LINE_PATIENCE_MS) patiently(-1, line.created + LINE_PATIENCE_MS) { HubLink.chat(app, line, null) }
+          patiently(-1, line.created + LINE_PATIENCE_MS) { HubLink.chat(app, line, null) }
+        } catch (_: HubLink.Wait) {
+          // Still no hub: it stays on disk for the next start.
+          return@execute
         } catch (_: Exception) {
-          // Given up on: nothing more to do with it.
+          // The hub refused it for good.
         }
         HubLink.release(app, line.clientId)
       }

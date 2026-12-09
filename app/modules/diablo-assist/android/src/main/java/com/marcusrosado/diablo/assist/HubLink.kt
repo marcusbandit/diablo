@@ -267,6 +267,9 @@ object HubLink {
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val bytes = stream?.use { s -> ByteArrayOutputStream().also { s.copyTo(it) }.toByteArray() } ?: ByteArray(0)
         if (code == 403) throw Failure("The hub no longer knows this phone. Pair me again in the app.")
+        // 409 is this hub still running the same line: only it may answer it, so no other hub is asked.
+        if (code == 409) throw Wait("I cannot reach the hub right now.")
+        if (code == 502 && bytes.toString(Charsets.UTF_8).contains("the agent failed")) throw Failure("That failed, sir.")
         if (code in WAIT_CODES) {
           last = Wait("I cannot reach the hub right now.")
           continue
