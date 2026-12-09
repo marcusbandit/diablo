@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, replies, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, replies, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -514,6 +514,19 @@ async def app_apk(tag: str, _: dict = Depends(require_token)):
     if path is None:
         raise HTTPException(status_code=404, detail="not the newest release")
     return FileResponse(path, media_type=releases.APK_TYPE, filename=path.name)
+
+
+@app.get("/v1/camera")
+async def camera_status(_: dict = Depends(require_token)):
+    return await camera.status()
+
+
+@app.get("/v1/camera/frame")
+async def camera_frame(after: Optional[int] = None, _: dict = Depends(require_token)):
+    jpeg, out = await camera.frame(after)
+    if jpeg is None:
+        return JSONResponse(status_code=503, content=out, headers={"Cache-Control": "no-store"})
+    return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Camera-Frame": str(out)})
 
 
 @app.get("/v1/standby/status")

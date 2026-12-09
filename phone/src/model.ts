@@ -1,4 +1,4 @@
-import { Hub, HubError, parsePairLink, type Block, type Fetch, type HubEvent, type Pending, type Section, type Task } from "@diablo/hub";
+import { Hub, HubError, parsePairLink, type Block, type CameraStatus, type Fetch, type HubEvent, type Pending, type Section, type Task } from "@diablo/hub";
 import * as Haptics from "expo-haptics";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
@@ -265,6 +265,20 @@ class Model {
     const shows = this.state.sections.filter((s) => !s.deleted && s.panels?.includes(module));
     const target = shows.find((s) => s.id !== MAIN) ?? shows[0];
     if (target) this.show("talk", target.id);
+  }
+
+  /** What the room camera is doing, or null while no hub answers. */
+  async camera(): Promise<CameraStatus | null> {
+    const base = this.hub?.base ?? this.state.device?.hub;
+    if (!base || !this.token) return null;
+    return new Hub(base, this.token).camera().catch(() => null);
+  }
+
+  /** The camera's next frame as an Image source, or null unpaired. */
+  cameraFrame(n: number): { uri: string; headers: Record<string, string> } | null {
+    const base = this.hub?.base ?? this.state.device?.hub;
+    if (!base || !this.token) return null;
+    return new Hub(base, this.token).cameraFrame(n);
   }
 
   /** Where a stored file lives, with the token header the hub wants, or null unpaired. */
