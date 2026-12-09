@@ -535,20 +535,29 @@ def busy_of(panel):
     return "a setup" if (panel.get("session") or {}).get("active") else ""
 
 
-def busy_of_state(saved):
+STATE_STALE_S = 300.0
+
+
+def busy_of_state(saved, now=None):
     """Why the ears are busy from the state file they write on every change (ears.json), for
-    when the control panel does not answer: the state, an answer still thinking, speech control
-    or dictation. "" when idle."""
+    when the control panel does not answer: the state (a setup holding the mic writes
+    "training"), an answer thinking or waiting to be said, speech control or dictation. "" when
+    idle. A busy file not rewritten in STATE_STALE_S belongs to a hung or crashed service and
+    raises ValueError, so it counts as not answering. A learning is not in the file; the restart
+    looks for its process."""
     state = str(saved.get("state") or "")
+    why = ""
     if state not in QUIET:
-        return state or "unknown"
-    if saved.get("thinking"):
-        return "an answer on its way"
-    if saved.get("loop"):
-        return "speech control"
-    if saved.get("dictation"):
-        return "dictation"
-    return ""
+        why = state or "unknown"
+    elif saved.get("thinking") or saved.get("pending"):
+        why = "an answer on its way"
+    elif saved.get("loop"):
+        why = "speech control"
+    elif saved.get("dictation"):
+        why = "dictation"
+    if why and (now if now is not None else time.time()) - float(saved.get("at") or 0) > STATE_STALE_S:
+        raise ValueError(f"{why} in a state file untouched for over {STATE_STALE_S:.0f} s")
+    return why
 
 
 def wait_idle(read, quiet_s, say=print, clock=None, sleep=None, every_s=0.5, unreachable_s=60.0):

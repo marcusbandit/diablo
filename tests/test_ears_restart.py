@@ -3,6 +3,7 @@
 import json
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -172,23 +173,67 @@ class RestartPaths(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         state = Path(tmp.name) / "ears.json"
         seen = []
-        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)), \
+        no_learning = lambda argv, **kw: mock.Mock(returncode=1 if argv[0] == "pgrep" else 0)
+        with mock.patch("subprocess.run", no_learning), \
                 mock.patch.object(ears, "_api", refused), mock.patch.object(ears, "STATE_FILE", state), \
                 mock.patch.object(ears_api, "wait_idle", lambda read, *a, **k: seen.extend(
-                    [state.write_text(json.dumps(s)) and read() for s in (
+                    [state.write_text(json.dumps(dict(s, at=time.time()))) and read() for s in (
                         {"state": "listening", "loop": False, "dictation": False, "thinking": 0},
-                        {"state": "asleep", "loop": False, "dictation": False, "thinking": 1},
-                        {"state": "asleep", "loop": False, "dictation": False, "thinking": 0})])):
+                        {"state": "asleep", "loop": False, "dictation": False, "thinking": 0, "pending": 1},
+                        {"state": "asleep", "loop": False, "dictation": False, "thinking": 0, "pending": 0})])):
             self.assertEqual(ears.main(["restart"]), 0)
-        self.assertEqual(seen, [{"busy": "listening"}, {"busy": "an answer on its way"}, {"busy": ""}])
+        self.assertEqual([s["busy"].split(" (from")[0] for s in seen], ["listening", "an answer on its way", ""])
+        self.assertIn("Connection refused", seen[0]["busy"])
+
+    def test_a_silent_panel_and_a_quiet_file_still_wait_for_a_learning(self):
+        from voice import ears
+
+        def refused(path):
+            raise OSError("Connection refused")
+
+        def run(argv, **kw):
+            return mock.Mock(returncode=0)
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        state = Path(tmp.name) / "ears.json"
+        state.write_text(json.dumps({"state": "asleep", "at": time.time()}))
+        seen = []
+        with mock.patch("subprocess.run", run), mock.patch.object(ears, "_api", refused), \
+                mock.patch.object(ears, "STATE_FILE", state), \
+                mock.patch.object(ears_api, "wait_idle", lambda read, *a, **k: seen.append(read())):
+            ears.main(["restart"])
+        self.assertTrue(seen[0]["busy"].startswith("learning"))
+
+    def test_a_stale_busy_state_file_counts_as_not_answering(self):
+        from voice import ears
+
+        def refused(path):
+            raise OSError("Connection refused")
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        state = Path(tmp.name) / "ears.json"
+        state.write_text(json.dumps({"state": "speaking", "at": time.time() - 3600}))
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)), \
+                mock.patch.object(ears, "_api", refused), mock.patch.object(ears, "STATE_FILE", state), \
+                mock.patch.object(ears_api, "wait_idle", lambda read, *a, **k: self.assertRaises(OSError, read)):
+            self.assertEqual(ears.main(["restart"]), 0)
 
     def test_the_state_file_reasons(self):
-        quiet = {"state": "asleep", "loop": False, "dictation": False, "thinking": 0}
-        self.assertEqual(ears_api.busy_of_state(quiet), "")
-        self.assertEqual(ears_api.busy_of_state(dict(quiet, state="speaking")), "speaking")
-        self.assertEqual(ears_api.busy_of_state(dict(quiet, loop=True)), "speech control")
-        self.assertEqual(ears_api.busy_of_state(dict(quiet, dictation=True)), "dictation")
-        self.assertEqual(ears_api.busy_of_state({}), "unknown")
+        quiet = {"state": "asleep", "at": 1000.0, "loop": False, "dictation": False, "thinking": 0, "pending": 0}
+        busy = lambda **kw: ears_api.busy_of_state(dict(quiet, **kw), now=1010.0)
+        self.assertEqual(busy(), "")
+        self.assertEqual(busy(state="speaking"), "speaking")
+        self.assertEqual(busy(state="training"), "training")
+        self.assertEqual(busy(thinking=1), "an answer on its way")
+        self.assertEqual(busy(pending=2), "an answer on its way")
+        self.assertEqual(busy(loop=True), "speech control")
+        self.assertEqual(busy(dictation=True), "dictation")
+        self.assertEqual(ears_api.busy_of_state({"at": 1000.0}, now=1010.0), "unknown")
+        self.assertEqual(ears_api.busy_of_state(dict(quiet, at=0.0), now=10 ** 9), "")
+        with self.assertRaises(ValueError):
+            ears_api.busy_of_state(dict(quiet, state="speaking"), now=1000.0 + ears_api.STATE_STALE_S + 1)
 
     def test_now_skips_the_wait(self):
         from voice import ears

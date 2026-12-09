@@ -243,7 +243,7 @@ def _set_state(state, **extra):
         REPORT.poke()
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = STATE_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"state": state, "at": time.time(), **STICKY, **extra}))
+    tmp.write_text(json.dumps({"state": state, "at": time.time(), "pending": PENDING.size(), **STICKY, **extra}))
     tmp.replace(STATE_FILE)
 
 
@@ -2723,9 +2723,12 @@ def restart_cli(now=False):
             return live if "busy" in live else _api("/v1/ears")
         except (OSError, ValueError) as error:
             try:
-                return {"busy": ears_api.busy_of_state(json.loads(STATE_FILE.read_text()))}
-            except (OSError, ValueError, AttributeError):
+                why = ears_api.busy_of_state(json.loads(STATE_FILE.read_text()))
+            except (OSError, ValueError, AttributeError, TypeError):
                 raise OSError(f"neither the control panel nor {STATE_FILE.name} answers: {error}") from error
+            if not why and subprocess.run(["pgrep", "-f", "voice.ears learn"], capture_output=True).returncode == 0:
+                why = "learning"
+            return {"busy": f"{why} (from {STATE_FILE.name}, the panel: {error})" if why else ""}
 
     if not now:
         ears_api.wait_idle(read, RESTART_QUIET_S, say=lambda line: print(line, flush=True))
