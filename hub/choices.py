@@ -5,8 +5,14 @@ question still goes to every app, Telegram and the spoken turn as before, and th
 come up over the real screen in the hand-drawn look of draw_diagram: the question written as a
 title, then one card per option with its number, label and description, the recommended one
 marked. Each piece is its own beat of a marks show with `keep`, paced by the line that names it,
-so the cards come in one by one as he says them. A question answered, withdrawn or expired takes
-its cards down, unless another show has replaced them since.
+so the cards come in one by one as he says them.
+
+The cards come down by themselves the moment the question is settled in any way: an option picked
+in any app, an answer in his own words, a newer question, cancel_question, or expiry. A new line
+from him in the same conversation that the hub did not take as an answer also takes them down
+(heard()), since he has moved on from the cards even when the brain never withdraws the question.
+Each beat carries the question in its item's `source`, so the screen store (hub/onscreen.py) finds
+the cards by question even after a restart or after on_screen drew them again.
 
 plan() needs only diagram and pointing, so the preview can lay the sample out without the hub.
 """
@@ -34,7 +40,7 @@ GAP = 40
 SPOKEN = ("One", "Two", "Three", "Four")
 
 _lock = threading.Lock()
-_current = {"show": "", "question": ""}
+_current = {"show": "", "question": "", "conv": ""}
 
 
 def from_desk(question):
@@ -121,7 +127,7 @@ def plan(question, screen=None, show=None):
     return beats
 
 
-def send(beats, publish=None):
+def send(beats, publish=None, question=None):
     """Every beat cleaned first, then all of them published, or none when one is refused."""
     from . import events
 
@@ -130,8 +136,9 @@ def send(beats, publish=None):
     if refused:
         logger.info("choice beats refused: %s", refused)
         return False
+    source = {"question": str(question.get("id") or ""), "conv": str(question.get("conv") or "")} if question else None
     for beat in cleaned:
-        beat["item"] = {"kind": "choices"}
+        beat["item"] = {"kind": "choices", **({"source": dict(source)} if source else {})}
         (publish or events.publish)({"kind": "screen", "marks": beat})
     return True
 
@@ -157,7 +164,7 @@ def draw(question, screen_of=None, publish=None):
     beats = plan(question, screen)
     if not beats or not mine(question["id"]):
         return
-    if not send(beats, publish):
+    if not send(beats, publish, question):
         return
     with _lock:
         if _current["question"] == question["id"]:
@@ -177,30 +184,68 @@ def on_question(question, start=None, publish=None):
     with _lock:
         if _current["question"] == question.get("id"):
             return
-        _current.update(question=question["id"], show="")
+        _current.update(question=question["id"], show="", conv=str(question.get("conv") or ""))
     start = start or (lambda job: threading.Thread(target=job, daemon=True, name="choice-cards").start())
     start(lambda: draw(question, publish=publish))
 
 
 def settle(question, publish=None):
-    """The cards of a question that is no longer pending come down, unless another show replaced
-    them; one still being laid out is dropped before it goes up."""
+    """The cards of a question that is no longer pending come down at once, wherever they were
+    drawn from; one still being laid out is dropped before it goes up."""
+    question_id = str(question.get("id") or "")
+    if not question_id:
+        return
     with _lock:
-        if not _current["question"] or _current["question"] != question.get("id"):
-            return
-        up = bool(_current["show"])
-        _current.update(show="", question="")
-    if up:
+        tracked = _current["question"] == question_id
+        up = tracked and bool(_current["show"])
+        if tracked:
+            _current.update(show="", question="", conv="")
+    take_down(lambda source: source.get("question") == question_id, up, publish)
+
+
+def heard(conv, publish=None):
+    """A new line from him in conv that the hub did not take as an answer: the cards of a question
+    asked there come down, as he has moved on from them, whether or not the brain withdraws it."""
+    conv = str(conv or "")
+    if not conv:
+        return
+    with _lock:
+        tracked = bool(_current["question"]) and _current["conv"] == conv
+        up = tracked and bool(_current["show"])
+        if tracked:
+            _current.update(show="", question="", conv="")
+    take_down(lambda source: source.get("conv") == conv, up, publish)
+
+
+def take_down(match, up=False, publish=None):
+    """Hides every choice item on screen whose source matches. up says the cards this process drew
+    are still up, so they are cleared even when the store kept no record of them."""
+    hidden = False
+    try:
+        from . import onscreen
+
+        for row in onscreen.items():
+            if row["kind"] != "choices":
+                continue
+            item = onscreen.get(row["id"])
+            source = (item or {}).get("data", {}).get("source")
+            if isinstance(source, dict) and match(source):
+                onscreen.hide(row["id"], publish)
+                hidden = True
+    except Exception:
+        logger.exception("could not take the choice cards down")
+    if up and not hidden:
         from . import events
 
         (publish or events.publish)({"kind": "screen", "marks": {"clear": True}})
+    return hidden
 
 
 def replaced(show):
     """Another marks show went up, so the cards on screen are no longer the question's."""
     with _lock:
         if _current["question"] and (not show or show != _current["show"]):
-            _current.update(show="", question="")
+            _current.update(show="", question="", conv="")
 
 
 SAMPLE = {

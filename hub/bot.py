@@ -9,7 +9,7 @@ from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Inp
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-from . import agent, brains, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import agent, brains, choices, db, devices, events, personas, questions, settings, stt, t3link, tts
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -152,16 +152,18 @@ def replied_question(message):
 
 
 def take_answer(message, text):
-    """The question this message answers, already recorded, or None for an ordinary message."""
+    """The question this message answers, already recorded, or None for an ordinary message. Either
+    way he has moved on from any choice cards on his desk, so they come down."""
+    choices.heard(brains.MAIN)
     found = replied_question(message)
     try:
         if found is not None:
             if questions.says_always(found, text):
                 return questions.choose(found, [], source="telegram", always=True)
             return questions.choose(found, [], text, "telegram")
-        found, choices = questions.match_reply(brains.MAIN, text)
+        found, named = questions.match_reply(brains.MAIN, text)
         if found is not None:
-            return questions.choose(found, choices, source="telegram", always=questions.says_always(found, text))
+            return questions.choose(found, named, source="telegram", always=questions.says_always(found, text))
     except questions.Problem:
         return None
     return None

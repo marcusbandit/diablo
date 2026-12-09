@@ -720,6 +720,8 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 raise HTTPException(status_code=409, detail="still answering this message")
             db.delete_message(earlier["id"])
     conv = sections.conv_for(section["id"])
+    if question is None:
+        choices.heard(conv)
     if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
         interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
         if interviewed is not None:
@@ -739,10 +741,10 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
-        found, choices = questions.match_reply(conv, text)
+        found, named = questions.match_reply(conv, text)
         if found is not None and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             try:
-                answering = questions.choose(found, choices, source=source, always=questions.says_always(found, text))
+                answering = questions.choose(found, named, source=source, always=questions.says_always(found, text))
             except questions.Problem:
                 answering = None
     if question is not None:
@@ -1550,10 +1552,11 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
     user_id = db.add_message("api", "user", text, {"chat": chat_id, "workspace": ws_id, "device": device})
     conv = brains.MAIN if chat_id in ("scratch", "main") else f"web-{chat_id}"
     said, hint, answered = text, None, None
-    found, choices = questions.match_reply(conv, text)
+    choices.heard(conv)
+    found, named = questions.match_reply(conv, text)
     if found is not None and await may_answer(found, devices.origin_for(caller, "web")):
         try:
-            answered = questions.choose(found, choices, source="web", always=questions.says_always(found, text))
+            answered = questions.choose(found, named, source="web", always=questions.says_always(found, text))
             said, hint = questions.answer_line(answered), answered.get("threads") or None
         except questions.Problem:
             answered = None
