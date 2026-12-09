@@ -458,6 +458,18 @@ export const S = {
     needs: (n: number) => (n === 1 ? `${n} needs you` : `${n} need you`),
   },
 
+  /** Replying to one line: the quote above the field and inside the reply, and the long press menu. */
+  reply: {
+    reply: "Reply",
+    copy: "Copy",
+    you: "You",
+    card: "Card",
+    files: (names: string) => `Attached: ${names}`,
+    close: "Cancel reply",
+    show: "Show original message",
+    quoted: "Replying to",
+  },
+
   /** The divider above each day's first line in the conversation. */
   days: {
     today: "Today",

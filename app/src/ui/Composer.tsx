@@ -15,6 +15,7 @@ import { where } from "../where";
 import { Chip } from "./Ask";
 import { Attaching } from "./Files";
 import { ArrowUp, Plus, Wave } from "./Icon";
+import { Quote } from "./Quote";
 
 const ROUND = 38;
 const TALLEST = 160;
@@ -40,6 +41,31 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   // The home stays mounted under the page opened over it, and must not take that page's back.
   const path = usePathname();
   useEffect(() => setPicking(false), [path]);
+  const home = useRef(path);
+  const here = path === home.current;
+
+  // A reply just started: the field takes the keyboard so he can write it at once.
+  const replying = draft.reply?.id ?? null;
+  // Only when it starts, not each time the page opens on one already waiting. A beat later, so the
+  // menu the reply came from has let go of the touch first.
+  const wasReplying = useRef(replying);
+  useEffect(() => {
+    const started = replying != null && replying !== wasReplying.current;
+    wasReplying.current = replying;
+    if (!started || !here) return;
+    const timer = setTimeout(() => input.current?.focus(), 300);
+    return () => clearTimeout(timer);
+  }, [replying]);
+
+  // Back takes the reply away before it leaves the page.
+  useEffect(() => {
+    if (replying == null || !here || Platform.OS === "web") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      drafts.replyTo(section, null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [replying, here, section]);
 
   // A browser's text area keeps its height; let it follow the text the way the phone's does.
   useLayoutEffect(() => {
@@ -63,7 +89,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     const out = drafts.take(section);
     if (!out) return;
     setPicking(false);
-    void engine.send(out.text, section, undefined, out.files, where.get(section));
+    void engine.send(out.text, section, undefined, out.files, where.get(section), out.reply ?? undefined);
     onSent?.();
     if (ENTER_SENDS) input.current?.focus();
   };
@@ -105,6 +131,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
           gap: space(1),
         }}
       >
+        {draft.reply ? <Quote link={draft.reply} ink={color.text} onClose={() => drafts.replyTo(section, null)} /> : null}
         {draft.tiles.length ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1), paddingHorizontal: space(1.5), paddingTop: space(1) }}>
             {draft.tiles.map((t) => (

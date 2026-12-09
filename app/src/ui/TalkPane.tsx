@@ -1,8 +1,9 @@
-import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { Image, type LayoutChangeEvent, Platform, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
+import { Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { BackHandler, Image, type LayoutChangeEvent, Platform, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { FadeIn, FadeOut, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, runOnJS, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAsks } from "../answers";
@@ -11,23 +12,25 @@ import { doing } from "../engine/derive";
 import { MAIN, type Shown } from "../engine/engine";
 import { type Attached, type Block, NO_WORDS } from "../engine/wire";
 import { face } from "../faces";
-import { clearFocus, useFocus } from "../focus";
+import { clearFocus, focusLine, useFocus } from "../focus";
 import { liveLine, receiptFor, stepsLine, turnSince } from "../live";
 import { mood } from "../mood";
 import { MoodBlock } from "../MoodBlock";
 import { choosePersona, labels, only, type Persona, speakers, useChosenPersona } from "../persona";
+import { linkOf, linkTo } from "../replies";
 import { S } from "../strings";
-import { color, font, space, speaker, type } from "../tokens";
+import { color, font, radius, space, speaker, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
-import { useDraft } from "../useDraft";
+import { drafts, useDraft } from "../useDraft";
 import { useNow } from "../useNow";
 import { Blocks, drawn } from "./Blocks";
 import { bubble, His, Working } from "./Bubble";
 import { Composer } from "./Composer";
-import { ArrowDown } from "./Icon";
+import { ArrowDown, Back } from "./Icon";
 import { Sent } from "./Files";
 import { drawsMail } from "../mail";
-import { Markdown } from "./Markdown";
+import { Markdown, Selectable } from "./Markdown";
+import { Quote } from "./Quote";
 import { BlockSection } from "./section";
 
 const EMPTY: Shown[] = [];
@@ -40,6 +43,18 @@ const COLUMN = 760;
 
 /** How far a drag to the left moves the lines, which is the room their times show in. */
 const TIMES = 52;
+
+/** A drag to the right this far lets go into a reply; it follows the finger a little past it, then resists. */
+const REPLY_AT = 56;
+const REPLY_MAX = 72;
+const HOLD_MS = 350;
+/** In a browser a mouse drag selects text, and the line's menu is a long press away; on a phone the long press is the menu's. */
+const WEB_SELECTS = Platform.OS === "web";
+const MENU_W = 176;
+const MENU_ROW = 48;
+
+/** A long press on a line opens this, where the finger is: the line, and where it was pressed in the window. */
+type Held = { l: Shown; who: Persona | null; x: number; y: number };
 
 const small = { color: color.dim, fontFamily: font.body, ...type.small } as const;
 const tabular = { fontVariant: ["tabular-nums"] } as const;
@@ -60,12 +75,57 @@ function DayLine({ label, reveal }: { label: string; reveal: SharedValue<number>
  * A line, with a bar beside it while it is the one brought into view, and its place reported.
  * Its time waits just past the right edge, clipped, until a drag to the left slides it in.
  */
-function Placed({ l, who, name, receipt, marked, joined, tail, onPlace }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void }) {
+function Placed({ l, who, name, receipt, marked, joined, tail, onPlace, onReply, onHold }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void; onReply: (l: Shown, who: Persona | null) => void; onHold: (held: Held) => void }) {
   const id = l.id;
+  // A drag to the right pulls the line over and lets go into a reply; a long press opens its menu.
+  const pull = useSharedValue(0);
+  const reduce = useReducedMotion();
+  const replyable = id != null && (l.role === "user" || l.role === "assistant");
+  const gesture = useMemo(() => {
+    const reply = () => onReply(l, who);
+    const hold = (x: number, y: number) => onHold({ l, who, x, y });
+    const drag = Gesture.Pan()
+      .enabled(replyable && Platform.OS !== "web")
+      .activeOffsetX(12)
+      .failOffsetY([-10, 10])
+      .onUpdate((e) => {
+        const d = Math.max(0, e.translationX);
+        pull.value = d <= REPLY_MAX ? d : REPLY_MAX + (d - REPLY_MAX) * 0.2;
+      })
+      .onEnd((_e, success) => {
+        if (success && pull.value >= REPLY_AT) runOnJS(reply)();
+      })
+      .onFinalize(() => {
+        pull.value = reduce ? 0 : withSpring(0, { damping: 24, stiffness: 260, overshootClamping: true });
+      });
+    const press = Gesture.LongPress()
+      .enabled(replyable)
+      .minDuration(HOLD_MS)
+      .onStart((e) => {
+        runOnJS(hold)(e.absoluteX, e.absoluteY);
+      });
+    return Gesture.Race(drag, press);
+  }, [l, who, replyable, onReply, onHold, pull, reduce]);
+  const slid = useAnimatedStyle(() => ({ transform: [{ translateX: pull.value }] }));
+  const hint = useAnimatedStyle(() => {
+    const t = Math.min(1, pull.value / REPLY_AT);
+    return { opacity: t, transform: [{ scale: 0.6 + 0.4 * t }] };
+  });
   return (
     <View style={{ marginTop: joined ? space(1.5) : space(6) }} onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
       {marked ? <View style={{ position: "absolute", left: -space(2.5), top: 0, bottom: 0, width: 3, borderRadius: 2, backgroundColor: color.sub }} /> : null}
-      <Line l={l} who={who} name={name} receipt={receipt} tail={tail} />
+      {replyable ? (
+        <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[{ position: "absolute", left: 0, top: 0, bottom: 0, justifyContent: "center" }, hint]}>
+          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: color.raised, alignItems: "center", justifyContent: "center" }}>
+            <Back ink={color.sub} />
+          </View>
+        </Animated.View>
+      ) : null}
+      <GestureDetector gesture={gesture}>
+        <Animated.View style={slid} collapsable={false}>
+          <Line l={l} who={who} name={name} receipt={receipt} tail={tail} />
+        </Animated.View>
+      </GestureDetector>
       {l.ts ? (
         <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: "absolute", right: -TIMES, top: 0, bottom: 0, width: TIMES, alignItems: "flex-end", justifyContent: "center" }}>
           <Text style={{ ...small, ...tabular }}>{clock(l.ts)}</Text>
@@ -76,12 +136,14 @@ function Placed({ l, who, name, receipt, marked, joined, tail, onPlace }: { l: S
 }
 
 const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; tail: boolean }) {
+  const section = useContext(BlockSection);
   if (l.role === "user") {
     const failed = l.state === "failed";
     const waiting = l.state === "queued";
     const files = Array.isArray(l.meta?.attachments) ? (l.meta.attachments as Attached[]) : [];
     const said = files.length && l.text === NO_WORDS ? "" : l.text;
     const ink = failed ? color.text : color.mineInk;
+    const quoted = linkOf(l.meta);
     return (
       <View style={{ alignItems: "flex-end", gap: space(1) }}>
         <Pressable
@@ -103,9 +165,10 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
               failed ? { borderWidth: 2, borderColor: color.attention } : null,
             ]}
           >
+            {quoted ? <Quote link={quoted} ink={ink} onPress={() => focusLine(section, quoted.id)} /> : null}
             {files.length ? <Sent files={files} ink={ink} still={failed} /> : null}
             {said ? (
-              <Text selectable={!failed} style={{ color: ink, fontFamily: font.body, ...type.chat }}>
+              <Text selectable={WEB_SELECTS && !failed} style={{ color: ink, fontFamily: font.body, ...type.chat }}>
                 {said}
               </Text>
             ) : null}
@@ -142,6 +205,46 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
 });
 
 /**
+ * What a long press on a line offers, by the finger and inside this pane, so on a split screen it
+ * never crosses the fold: above the finger when there is room, else below.
+ */
+function LineMenu({ held, size, top, onReply, onClose }: { held: Held & { ox: number; oy: number }; size: { w: number; h: number }; top: number; onReply: (l: Shown, who: Persona | null) => void; onClose: () => void }) {
+  const words = held.l.text.trim() && held.l.text !== NO_WORDS ? held.l.text : "";
+  const items: { label: string; run: () => void }[] = [{ label: S.reply.reply, run: () => onReply(held.l, held.who) }];
+  if (words) items.push({ label: S.reply.copy, run: () => void Clipboard.setStringAsync(words).catch(() => undefined) });
+  const tall = items.length * MENU_ROW + space(2);
+  const x = held.x - held.ox;
+  const y = held.y - held.oy;
+  const left = Math.max(space(2), Math.min(x - MENU_W / 2, size.w - MENU_W - space(2)));
+  const above = y - tall - space(3);
+  const place = above >= top + space(2) ? above : Math.min(y + space(3), size.h - tall - space(2));
+  return (
+    <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
+      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={S.menu.close} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} />
+      <Animated.View
+        entering={FadeIn.duration(120)}
+        accessibilityRole="menu"
+        style={{ position: "absolute", left, top: place, width: MENU_W, paddingVertical: space(1), borderRadius: radius.field, backgroundColor: color.raised, borderWidth: 1, borderColor: color.line, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } }}
+      >
+        {items.map((item) => (
+          <Pressable
+            key={item.label}
+            onPress={() => {
+              onClose();
+              item.run();
+            }}
+            accessibilityRole="menuitem"
+            style={({ pressed }) => ({ height: MENU_ROW, justifyContent: "center", paddingHorizontal: space(4), backgroundColor: pressed ? color.press : "transparent" })}
+          >
+            <Text style={{ color: color.text, fontFamily: font.body, ...type.body }}>{item.label}</Text>
+          </Pressable>
+        ))}
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
  * The conversation with him: his replies in Markdown with their steps and blocks, asks inline,
  * and the input at the bottom riding on the keyboard. On a phone it is the Talk page under a
  * band; unfolded it is the right half, beside whatever is open on the left.
@@ -171,6 +274,25 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
     lastY.current = 0;
   }, [section, who]);
   const places = useRef(new Map<number, number>());
+
+  // A reply starts from a drag on a line or from its menu, and waits in the draft above the field.
+  const onReply = useCallback((l: Shown, by: Persona | null) => drafts.replyTo(section, linkTo(l, by)), [section]);
+  const pane = useRef<ComponentRef<typeof View>>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [held, setHeld] = useState<(Held & { ox: number; oy: number }) | null>(null);
+  const onHold = useCallback((h: Held) => {
+    if (!pane.current) return setHeld({ ...h, ox: 0, oy: 0 });
+    pane.current.measureInWindow((ox: number, oy: number) => setHeld({ ...h, ox, oy }));
+  }, []);
+  useEffect(() => setHeld(null), [section, who]);
+  useEffect(() => {
+    if (!held || Platform.OS === "web") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setHeld(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [held]);
   const seek = useRef<number | null>(null);
   const [marked, setMarked] = useState<number | null>(null);
 
@@ -326,7 +448,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   );
 
   return (
-    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
+    <Animated.View ref={pane} onLayout={(e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
       {header ??
         (band ? (
           <MoodBlock band mood={m} label={since == null ? (live ?? S.state[state]) : S.state[state]} inset={insets.top} onBack={onBack} backLabel={S.backToDen} />
@@ -349,6 +471,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
         onLayout={toEnd}
       >
         <BlockSection.Provider value={section}>
+        <Selectable.Provider value={WEB_SELECTS}>
         <Animated.View style={slide} onLayout={(e: LayoutChangeEvent) => (slideTop.current = e.nativeEvent.layout.y)}>
         {shown.map((l, i) => (
           <Fragment key={l.key}>
@@ -362,10 +485,13 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
               joined={i > 0 && !starts[i] && shown[i - 1].role === l.role}
               tail={shown[i + 1]?.role !== l.role || !!starts[i + 1]}
               onPlace={onPlace}
+              onReply={onReply}
+              onHold={onHold}
             />
           </Fragment>
         ))}
         </Animated.View>
+        </Selectable.Provider>
         </BlockSection.Provider>
         {since != null && live ? (
           <View style={{ marginTop: space(6) }}>
@@ -400,6 +526,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
         <Composer section={section} placeholder={placeholder} onSent={() => (atEnd.current = true)} />
       </Animated.View>
+      {held ? <LineMenu held={held} size={size} top={insets.top} onReply={onReply} onClose={() => setHeld(null)} /> : null}
     </Animated.View>
   );
 }

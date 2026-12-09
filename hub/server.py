@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 
 from . import deliver as delivery
 from . import offline
+from . import replies
 from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
@@ -101,6 +102,9 @@ class ChatIn(BaseModel):
     # Where he is in the app as he speaks: the page, then the sheet or field open on it, as short
     # parts ("Workout", "Logging Pull-ups", "Weight field"). Read as data, never as orders.
     where: Optional[list[str]] = None
+    # The id of an earlier message in the same conversation that this line replies to. The hub keeps
+    # the link in meta.reply_to and hands the brain the original in full (hub/replies.py).
+    reply_to: Optional[int] = None
 
 
 def spoken_turn(source, persona):
@@ -753,20 +757,32 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             db.delete_message(earlier["id"])
         RUNNING.add(running)
     try:
+        # A retry is answered from what is stored above, so a quoted line removed since cannot fail it.
+        replied = None
+        kept_link = question if question is not None else (edited if body.reply_to is None else None)
+        if kept_link is not None:
+            linked = (kept_link["meta"] or {}).get("reply_to")
+            if isinstance(linked, dict) and linked.get("id") is not None:
+                replied = db.get_message(linked["id"])
+        elif body.reply_to is not None:
+            try:
+                replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
+            except replies.Problem as problem:
+                raise HTTPException(status_code=problem.status, detail=problem.detail)
         return await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, arrived=arrived,
                                text=text, attached=attached, section=section, source=source, edited=edited,
-                               again=again, question=question)
+                               again=again, question=question, replied=replied)
     finally:
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
 
 
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
-                    section, source, edited, again, question):
+                    section, source, edited, again, question, replied=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])
-    if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
+    if picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN:
         interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
         if interviewed is not None:
             return interviewed
@@ -774,7 +790,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         if offered is not None:
             return offered
         proactive.withdraw()
-    if picking is None and question is None and edited is None and not attached:
+    if picking is None and question is None and edited is None and not attached and replied is None:
         quick = await new_thread_turn(conv, text, body, caller, source, section)
         if quick is not None:
             return quick
@@ -802,7 +818,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if question is not None:
         persona = personas.of_message(question)
     else:
-        persona = questions.answer_persona(answering, text, body.persona, spoken=spoken_turn(source, body.persona))
+        persona = (None if answering is not None else replies.persona_for(replied, text, body.persona)) or \
+            questions.answer_persona(answering, text, body.persona, spoken=spoken_turn(source, body.persona))
     if question is not None:
         user_id = question["id"]
     else:
@@ -813,6 +830,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             meta_in["edits"] = edited["id"]
         if attached:
             meta_in["attachments"] = [files.public(record) for record in attached]
+        if replied is not None:
+            meta_in["reply_to"] = replies.link(replied)
         user_id = db.add_message(source, "user", text, meta_in)
     withdrawn = []
     if edited is not None:
@@ -833,6 +852,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     place = where_note(body.where)
     if place:
         notes = list(notes or []) + [place]
+    if replied is not None:
+        notes = list(notes or []) + [replies.note(replied, persona)]
     if attached:
         file_notes, file_images = files.for_turn(attached)
         notes = list(notes or []) + file_notes
@@ -1246,7 +1267,7 @@ def revoke_rule(rule_id: int, _: dict = Depends(require_token)):
 
 
 EXCERPT_IN_NOTE = 300
-ATTACHED_ONLY = "What do you make of this?"
+ATTACHED_ONLY = replies.ATTACHED_ONLY
 
 
 @app.post("/v1/files")
@@ -1399,7 +1420,8 @@ def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
             "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
-            "persona": personas.of(meta.get("persona"))}
+            "persona": personas.of(meta.get("persona")),
+            **({"reply_to": meta["reply_to"]} if isinstance(meta.get("reply_to"), dict) else {})}
 
 
 @app.get("/v1/history")
