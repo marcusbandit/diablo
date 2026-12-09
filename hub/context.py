@@ -266,6 +266,9 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
                     "said": message["text"], "reply": None, "did": "", "backend": "",
                     "threads": list(meta.get("threads") or []), "ids": [message["id"]],
                     "persona": personas.of(meta.get("persona"))}
+            linked = meta.get("reply_to")
+            if isinstance(linked, dict) and linked.get("id") is not None:
+                turn["replying"] = linked
             found.append(turn)
             waiting.setdefault(_pair_key(message), []).append(turn)
             continue
@@ -325,11 +328,27 @@ def _origin(turn):
     return where
 
 
+REPLY_CLIP = 80
+
+
+def _quoted_by(linked, me):
+    """Who said the line a reply points at, as a turn line names them."""
+    said_by = linked.get("speaker")
+    if said_by == "marcus":
+        return f"his own #{linked['id']}"
+    if me is None or personas.of(said_by) == personas.of(me):
+        return f"your #{linked['id']}"
+    return f"{personas.name(said_by)}'s #{linked['id']}"
+
+
 def _turn_line(turn, full, limits=None, me=None):
     """One turn as a line of a bracket. With me, a turn another persona answered names her instead
     of "you"."""
     said_limit, reply_limit, did_limit = limits or ((360, 280, 240) if full else (110, 90, 90))
     parts = []
+    linked = turn.get("replying")
+    if linked and turn["said"] is not None:
+        parts.append(f"replying to {_quoted_by(linked, me)} \"{_clip(linked.get('excerpt') or '', REPLY_CLIP)}\"")
     if turn["said"] is not None:
         parts.append(f"he said \"{_clip(turn['said'], said_limit)}\"")
     if turn["reply"] is None:

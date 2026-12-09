@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -84,8 +84,8 @@ export class Hub {
   }
 
   /** One turn. The hub never runs the same client id twice, so a retry is safe. */
-  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal): Promise<ChatReply> {
-    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}) };
+  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal, replyTo?: number): Promise<ChatReply> {
+    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}), ...(replyTo != null ? { reply_to: replyTo } : {}) };
     const out = await this.call<Partial<ChatReply>>("POST", "/v1/chat", body, { timeoutMs: LONG, signal });
     return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? section, objects: out.objects ?? [], answered: out.answered };
   }
@@ -143,6 +143,16 @@ export class Hub {
 
   async taskSeen(id: string): Promise<void> {
     await this.call("POST", `/v1/tasks/${enc(id)}/seen`);
+  }
+
+  /** What the room camera is doing. */
+  camera(): Promise<CameraStatus> {
+    return this.call("GET", "/v1/camera", undefined, { timeoutMs: 6000 });
+  }
+
+  /** The camera's next frame as an Image source; `n` only makes each one a new address. */
+  cameraFrame(n: number): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/camera/frame?n=${n}`, headers: this.headers(true) };
   }
 
   async reminders(): Promise<Reminder[]> {

@@ -133,7 +133,7 @@ export const S = {
     offline: "Can't reach the hub to show these.",
   },
 
-  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders" },
+  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera" },
   ears: { label: "Listening", on: "On", talking: "On", trouble: "Stopped", off: "Off" },
   room: { thinking: "Thinking", open: "Show answers", close: "Hide answers", here: (name: string) => `${name} on this page` },
 
@@ -162,6 +162,20 @@ export const S = {
     title: "Work",
     label: "Running and finished",
     empty: "Nothing running, sir.",
+  },
+
+  /** The room camera, live. */
+  camera: {
+    title: "Camera",
+    open: "Open camera",
+    full: "Show full screen",
+    close: "Close full screen",
+    waking: "Waiting for the camera, sir.",
+    away: (host: string) => `${host} isn't answering, so I have no picture.`,
+    itsBox: "The camera's computer",
+    unplugged: "The camera isn't plugged in, sir.",
+    failed: "The camera stopped, so I'm trying again.",
+    hub: "I can't reach the hub, sir.",
   },
 
   /** The reminders room. */
@@ -436,6 +450,8 @@ export const S = {
 
   menu: { open: "Open menu", close: "Close menu" },
 
+  picture: { close: "Close picture", untitled: "Open picture" },
+
   persona: {
     everyone: "Everyone",
     name: { diablo: "Diablo", milim: "Milim" } as Record<Persona, string>,
@@ -446,6 +462,18 @@ export const S = {
     greeting: "How may I help, sir?",
     latest: "Scroll to latest",
     needs: (n: number) => (n === 1 ? `${n} needs you` : `${n} need you`),
+  },
+
+  /** Replying to one line: the quote above the field and inside the reply, and the long press menu. */
+  reply: {
+    reply: "Reply",
+    copy: "Copy",
+    you: "You",
+    card: "Card",
+    files: (names: string) => `Attached: ${names}`,
+    close: "Cancel reply",
+    show: "Show original message",
+    quoted: "Replying to",
   },
 
   /** The divider above each day's first line in the conversation. */

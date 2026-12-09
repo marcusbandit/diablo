@@ -64,6 +64,8 @@ DEFAULTS = {
     "ears.loop_turn_max_s": "90",
     "ears.adaptive": "1",
     "ears.own_voice_end": "1",
+    "ears.own_speech_gate": "1",
+    "ears.own_speech_tail_s": "0.35",
     "learn.skills": "on",
     "learn.facts": "on",
     "workout.session_gap_min": "20",

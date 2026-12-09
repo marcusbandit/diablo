@@ -1,4 +1,4 @@
-import type { Attached } from "./engine/wire";
+import type { Attached, ReplyLink } from "./engine/wire";
 
 /** The hub's limits: bytes in one file, and files in one message. */
 export const FILE_BYTES = 20 * 1024 * 1024;
@@ -13,10 +13,13 @@ export type Picked = { name: string; type: string; size: number; uri: string | n
 /** One on its way into a message. `big` and `empty` never upload, `failed` uploads again on a tap. */
 export type Tile = Picked & { key: string; state: "sending" | "ready" | "failed" | "big" | "empty"; kept: Attached | null };
 
-/** What he has written and attached in one conversation but not sent. `over` once more were picked than fit. */
-export type Draft = { text: string; tiles: Tile[]; over: boolean };
+/**
+ * What he has written and attached in one conversation but not sent. `over` once more were picked
+ * than fit; `reply` is the line it will reply to.
+ */
+export type Draft = { text: string; tiles: Tile[]; over: boolean; reply: ReplyLink | null };
 
-const NONE: Draft = { text: "", tiles: [], over: false };
+const NONE: Draft = { text: "", tiles: [], over: false, reply: null };
 
 /** Something to send, and nothing still on its way. */
 export const sendable = (d: Draft) => (d.text.trim().length > 0 || d.tiles.length > 0) && d.tiles.every((t) => t.state === "ready");
@@ -46,6 +49,13 @@ export class Drafts {
     this.set(section, { ...this.get(section), text });
   }
 
+  /** Makes the next message a reply to `link`, or a plain one again with null. */
+  replyTo(section: string, link: ReplyLink | null) {
+    const d = this.get(section);
+    if (d.reply?.id === link?.id) return;
+    this.set(section, { ...d, reply: link });
+  }
+
   attach(section: string, picked: Picked[]) {
     const d = this.get(section);
     const room = PER_MESSAGE - d.tiles.length;
@@ -67,11 +77,11 @@ export class Drafts {
   }
 
   /** The finished message, and an empty field after it. Null while it cannot go. */
-  take(section: string): { text: string; files: Attached[] } | null {
+  take(section: string): { text: string; files: Attached[]; reply: ReplyLink | null } | null {
     const d = this.get(section);
     if (!sendable(d)) return null;
     this.set(section, NONE);
-    return { text: d.text.trim(), files: d.tiles.map((t) => t.kept!) };
+    return { text: d.text.trim(), files: d.tiles.map((t) => t.kept!), reply: d.reply };
   }
 
   private queue(section: string, t: Tile) {

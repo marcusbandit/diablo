@@ -1,12 +1,15 @@
 import type { Disk } from "./disk";
-import type { Attached, Block, Message, Question, Section, Task } from "./wire";
+import type { Attached, Block, Message, Question, ReplyLink, Section, Task } from "./wire";
 
 /** The device this app is paired as, and the hub that paired it. */
 export type Device = { id: number; name: string; hub: string };
 
 /** A line he wrote that the hub has not taken yet. */
-/** `where` is the page and what was open on it when he wrote the line, so he is answered there. */
-export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Attached[]; where?: string[] };
+/**
+ * `where` is the page and what was open on it when he wrote the line, so he is answered there.
+ * `reply` is the line it replies to.
+ */
+export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Attached[]; where?: string[]; reply?: ReplyLink };
 
 /** How many of a section's newest messages survive a restart. */
 export const KEEP = 500;
@@ -211,8 +214,8 @@ export class Store {
     return this.lines;
   }
 
-  async enqueue(section: string, text: string, clientId: string, files: Attached[] = [], created = Date.now() / 1000, where: string[] = []): Promise<Outgoing> {
-    const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}), ...(where.length ? { where } : {}) };
+  async enqueue(section: string, text: string, clientId: string, files: Attached[] = [], created = Date.now() / 1000, where: string[] = [], reply?: ReplyLink): Promise<Outgoing> {
+    const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}), ...(where.length ? { where } : {}), ...(reply ? { reply } : {}) };
     this.lines = [...this.lines, line];
     await this.writeOutbox();
     return line;

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/place.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const place = new Function(`${source}; return { cardRect, panelRect, panelRoom, columnsIn, listColumns, listFit, reaching, parsePoint, nearestRect, restSpot };`)();
+const place = new Function(`${source}; return { cardRect, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot };`)();
 
 const screen = { w: 2560, h: 1440 };
 const card = { w: 300, h: 120 };
@@ -64,53 +64,33 @@ test("the central card sits in the middle and fits the screen", () => {
     assert.ok(small.w <= 776 && small.h <= 476);
 });
 
-// A stroke of `d` over 120 ms: 20 px is about 170 px/s, a slow approach.
-const T = 120;
-
-test("a pointer on its card is reaching for it", () => {
-    const card = { x: 826, y: 536, w: 300, h: 120 };
-    assert.equal(place.reaching({ x: 900, y: 560 }, { x: 900, y: 560 }, T, card), true, "resting on it");
-    assert.equal(place.reaching({ x: 815, y: 530 }, { x: 815, y: 530 }, T, card), true, "just off its corner");
-    assert.equal(place.reaching({ x: 900, y: 560 }, { x: 600, y: 560 }, T, card), true, "even passing over it fast");
+test("an orb flipped above the cursor puts the card above him, off the cursor", () => {
+    const orb = { x: 800, y: 1100, w: 160, h: 100 };
+    const r = place.cardRect(orb, card, screen, 12, 10, { y: true });
+    assert.equal(r.below, false);
+    assert.equal(r.y + card.h, orb.y - 10);
+    assert.equal(place.cardRect(orb, card, screen).below, true, "unflipped it would go below, over the cursor");
 });
 
-test("a pointer at rest beside the card changes nothing", () => {
-    const card = { x: 826, y: 536, w: 300, h: 120 };
-    assert.equal(place.reaching({ x: 800, y: 400 }, { x: 800, y: 400 }, T, card), null);
-    assert.equal(place.reaching({ x: 800, y: 400 }, { x: 801, y: 402 }, T, card), null, "a jitter of a pixel or two");
+test("an orb flipped left of the cursor lines the card up with his right side", () => {
+    const orb = { x: 1200, y: 400, w: 160, h: 100 };
+    const r = place.cardRect(orb, card, screen, 12, 10, { x: true });
+    assert.equal(r.x + card.w, orb.x + orb.w);
+    assert.equal(place.cardRect(orb, card, screen).x, orb.x, "unflipped it reaches right, over the cursor");
 });
 
-test("closing in on the card holds it, heading anywhere else lets it follow", () => {
-    const card = { x: 826, y: 536, w: 300, h: 120 };
-    const at = { x: 800, y: 400 };
-    const from = (dx, dy) => ({ x: at.x - dx, y: at.y - dy });
-    assert.equal(place.reaching(at, from(10, 20), T, card), true, "down and to the right, into it");
-    assert.equal(place.reaching(at, from(20, 10), T, card), true, "a shallower line still lands on it");
-    assert.equal(place.reaching(at, from(0, 20), T, card), true, "slowly straight down lands on its near corner");
-    assert.equal(place.reaching({ x: 700, y: 400 }, { x: 700, y: 380 }, T, card), false, "straight down well left of it misses");
-    assert.equal(place.reaching(at, from(20, 0), T, card), false, "straight right passes over it");
-    assert.equal(place.reaching(at, from(0, -20), T, card), false, "up, away from it");
-    assert.equal(place.reaching(at, from(-20, 0), T, card), false, "left, away from it");
-    assert.equal(place.reaching(at, from(-10, 20), T, card), false, "down and to the left, past it");
+test("a flipped stack too tall for above clamps to the top, never below him over the cursor", () => {
+    const orb = { x: 800, y: 488, w: 160, h: 100 };
+    const tall = { w: 300, h: 800 };
+    const r = place.cardRect(orb, tall, screen, 12, 10, { y: true });
+    assert.equal(r.below, false);
+    assert.equal(r.y, 12);
 });
 
-test("a quick stroke towards the card is going somewhere else, so they follow", () => {
-    const card = { x: 826, y: 536, w: 300, h: 120 };
-    const at = { x: 800, y: 400 };
-    assert.equal(place.reaching(at, { x: 800, y: 260 }, T, card), false, "straight down at over 1000 px/s");
-    assert.equal(place.reaching(at, { x: 740, y: 280 }, T, card), false, "down and right, fast");
-    assert.equal(place.reaching(at, { x: 770, y: 340 }, T, card), true, "the same line slowing down");
-});
-
-test("a card too far down the line is not being reached for", () => {
-    const card = { x: 826, y: 1200, w: 300, h: 120 };
-    assert.equal(place.reaching({ x: 900, y: 400 }, { x: 900, y: 380 }, T, card), false);
-    assert.equal(place.reaching({ x: 900, y: 900 }, { x: 900, y: 880 }, T, card), true);
-});
-
-test("a pointer past the card and leaving it lets it follow", () => {
-    const card = { x: 826, y: 536, w: 300, h: 120 };
-    assert.equal(place.reaching({ x: 900, y: 700 }, { x: 900, y: 680 }, T, card), false);
+test("a flipped card with no room on the far side still stays on screen", () => {
+    const orb = { x: 20, y: 40, w: 160, h: 100 };
+    const r = place.cardRect(orb, card, screen, 12, 10, { x: true, y: true });
+    assert.ok(r.x >= 12 && r.y >= 12);
 });
 
 test("a cursor written as x,y reads only when both halves are numbers", () => {

@@ -239,6 +239,18 @@ and answering again are new turns that say what they replace:
   `meta.superseded_by`, and the brain is told its earlier answer was discarded. A failed turn
   leaves both as they were. 404 when the id is not a reply in that section.
 
+A reply points at one earlier line, the way a chat app quotes one (hub/replies.py, #329):
+
+- `"reply_to": <id>` names a message of his or theirs in the same section. His new line keeps the
+  link in `meta.reply_to`: `{"id", "speaker", "ts", "source", "excerpt"}` (plus `section`), where
+  `speaker` is `marcus` or the persona and `excerpt` is the first 160 characters, for the quote
+  only. The turn looks the original up by id and tells the brain who said it, when, from where and
+  its whole text, so "this" in his words has something to point at; answering again reads it the
+  same way. A reply to Diablo's or Milim's line goes to that persona unless he names or addresses
+  the other. It skips the quick paths (interviews, offers, new threads, workout cards) so the brain
+  always sees the quote. The rolling window shows `replying to ...` on that turn, and
+  `GET /v1/history` lines carry `reply_to`. 404 when the id is not a message in that section.
+
 Sending both is a 400. Clients decide how to show superseded messages; the desktop app folds old
 replies into the new one as versions and greys out a withdrawn branch.
 
@@ -994,6 +1006,21 @@ The brain reaches the same store through its tools: `recall_facts` answers `[id]
 `forget_fact {id, reason}` and `confirm_fact {id}` change one, and `save_fact` records the message
 of the turn it ran in as the source. The MCP server writes through these routes, so the apps hear
 of the change at once, and straight to the database only when the hub does not answer.
+
+## Offline snapshot
+
+`GET /v1/offline?persona=&chars=24000&host=` answers the machine token only (a paired device gets
+403): what a box needs to be him while the hub cannot be reached (hub/offline.py). The answer is
+`{version, made, persona, name, facts, skills, chars, prompt, local}`. `prompt` is the whole of him
+for a chat while the hub is away: the opening and his character from the charter, Marcus's words
+from the Character page, PERSONA.md, an offline note naming `host`, the facts the persona reads
+(confirmed first, then the newest), the rolling conversation and his skills by name, held to
+`chars` by dropping the oldest facts, then the skills, then the conversation. `facts` counts the
+facts that made it in. `local` is the same without the offline note, the
+conversation and the skills, for work that stays on one box. A fact or a conversation line that
+looks like a secret (a password, a pin code, a key, a token, a long random string) never goes in
+either.
+`diablo-core sync` fetches it and keeps it on the box (docs/local-brain.md).
 
 ## Block kinds
 

@@ -30,7 +30,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
    No Sonnet and no low effort anywhere. No API key: it is the same subscription login as the brain.
 5. Important mail goes to the app (hub/deliver.py, a message in the main conversation that pings the
    phone; Telegram too only with `delivery.telegram` set to `all`) with the deadline on top when it has one, then one line and a link that
-   opens it in Gmail (`#search/rfc822msgid:`); mail found in Spam says so. A machine repeating itself in the
+   opens it in Gmail (`#search/rfc822msgid:`); mail found in Spam says so. The mail card's Open in Gmail button wears the Gmail logo and hands that link to the Gmail app first (Android: Gmail's own link activity; iOS: the `googlegmail://` scheme), then to the browser when the app is missing or the launch fails. A machine repeating itself in the
    same thread (In-Reply-To or References naming the mail that pinged) within six hours pings once. Nothing else pings. Verification codes stay with mail-code-monitor.
 6. An important mail that pinged gets a nudge (table `nudges`). It pings once more, "Still unread", after
    `mail.nudge_hours` (3), or two hours before its deadline when that comes first, never inside

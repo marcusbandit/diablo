@@ -20,6 +20,12 @@ export type AppRelease = { tag: string; version: string; name: string; notes: st
  */
 export type ClaudeAuth = { needed: boolean; since: number | null; token: boolean; signing_in: boolean; url: string };
 
+/**
+ * A line he replied to, kept on his reply as `meta.reply_to`. The id is the link; the rest is what
+ * the quote shows. `speaker` is "marcus" for his own lines, else the persona who said it.
+ */
+export type ReplyLink = { id: number; speaker: string; ts: number | null; source: string; excerpt: string; section?: string };
+
 /** What the hub writes as his line when he sent files and no words (ATTACHED_ONLY in hub/server.py). */
 export const NO_WORDS = "What do you make of this?";
 
@@ -211,6 +217,10 @@ export type ChatReply = {
 export type Paired = { token: string; device: { id: number; name: string }; hub: string };
 
 export type Health = { ok: boolean; role?: string; stt?: string; revision?: string };
+
+/** The room camera as the hub sees it: `away` when the box it hangs on does not answer. */
+export type CameraState = "idle" | "starting" | "live" | "no_camera" | "failed" | "away";
+export type CameraStatus = { state: CameraState; detail?: string; host?: string; rotate?: number; size?: string };
 
 /** GET /v1/load: how busy the hub's box is, judged by the hub. Memory in MB. */
 export type LoadSnapshot = {
