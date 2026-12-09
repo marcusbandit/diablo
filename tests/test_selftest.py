@@ -33,6 +33,16 @@ ActiveState=failed
 LoadState=not-found
 ActiveState=inactive
 @@selftest log not-here
+@@selftest unit off-on-purpose
+LoadState=loaded
+ActiveState=inactive
+UnitFileState=disabled
+@@selftest log off-on-purpose
+@@selftest unit off-and-crashed
+LoadState=loaded
+ActiveState=failed
+UnitFileState=disabled
+@@selftest log off-and-crashed
 @@selftest claude
 {"loggedIn": true, "loginExpiresAt": "2026-12-01T10:00:00.000Z"}
 @@selftest disk
@@ -54,7 +64,7 @@ class Fake:
 class ProbeCase(unittest.TestCase):
     def check(self, output=PROBE, claude=True):
         run = mock.Mock(return_value=Fake(output))
-        names = ["system:diablo-hub", "diablo-door", "not-here"]
+        names = ["system:diablo-hub", "diablo-door", "not-here", "off-on-purpose", "off-and-crashed"]
         return selftest.check_host("hubbox", CFG, names, claude, NOW, run=run), run
 
     def test_a_probe_finds_each_kind_of_fault(self):
@@ -63,6 +73,7 @@ class ProbeCase(unittest.TestCase):
         self.assertEqual(sorted(f["what"] for f in found), sorted([
             "Mail fetch keeps failing on hubbox",
             "diablo-door is failed on hubbox",
+            "off-and-crashed is failed on hubbox",
             "Claude login on hubbox has expired",
             "The root disk on hubbox is 95% full",
             "hubbox has only 5% memory free",
@@ -75,7 +86,7 @@ class ProbeCase(unittest.TestCase):
 
     def test_the_script_reads_system_and_user_units_and_claude_only_when_asked(self):
         script = selftest.probe_script(["system:diablo-hub", "diablo-ears"], False, 60)
-        self.assertIn("systemctl show -p LoadState -p ActiveState diablo-hub.service", script)
+        self.assertIn("systemctl show -p LoadState -p ActiveState -p UnitFileState diablo-hub.service", script)
         self.assertIn("journalctl --user -u diablo-ears.service --since -60min", script)
         self.assertNotIn("claude auth status", script)
         self.assertIn("claude auth status", selftest.probe_script([], True, 60))
