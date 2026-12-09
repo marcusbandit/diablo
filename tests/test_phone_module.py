@@ -251,7 +251,7 @@ class TestRecipes(PhoneCase):
             self.assertTrue(modules.call("phone_recipe_save", body).startswith("Not saved"), body)
 
 
-class TestCommandQueue(PhoneCase):
+class ClientCase(PhoneCase):
     def setUp(self):
         super().setUp()
         for target in (server, devices):
@@ -268,6 +268,82 @@ class TestCommandQueue(PhoneCase):
         self.addCleanup(publish.stop)
         self.client = TestClient(server.app)
 
+
+class TestHookRecipes(ClientCase):
+    def body(self, **over):
+        body = {"app": "com.example.music", "hook": "activity|com.example.music.PlayerActivity",
+                "title": "Open the player", "intent": {"op": "activity", "component": "com.example.music/com.example.music.PlayerActivity",
+                                                         "flags": ["NEW_TASK"]}}
+        body.update(over)
+        return body
+
+    def add(self, **over):
+        return self.client.post("/v1/phone/recipes", json=self.body(**over), headers=HEADERS)
+
+    def test_a_hook_is_saved_under_its_title_and_found_again(self):
+        saved = self.add()
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.json(), {"ok": True, "name": "open_the_player", "replaced": False})
+        self.assertEqual(self.add().json()["replaced"], True)
+        listed = self.client.get("/v1/phone/recipes?app=com.example.music", headers=HEADERS).json()["recipes"]
+        self.assertEqual(listed, [{"name": "open_the_player", "app": "com.example.music",
+                                   "hook": "activity|com.example.music.PlayerActivity", "description": "Open the player"}])
+        self.assertEqual(self.client.get("/v1/phone/recipes?app=com.example.other", headers=HEADERS).json()["recipes"], [])
+        spec = phone.expand("open_the_player")
+        self.assertEqual(spec["component"], "com.example.music/com.example.music.PlayerActivity")
+        self.assertIn("open_the_player (com.example.music): Open the player", modules.call("phone_recipes", {}))
+
+    def test_the_same_title_in_two_apps_keeps_both(self):
+        first = self.add().json()["name"]
+        other = self.add(app="com.example.radio", hook="activity|com.example.radio.PlayerActivity",
+                         intent={"op": "activity", "component": "com.example.radio/.PlayerActivity"}).json()["name"]
+        self.assertEqual(first, "open_the_player")
+        self.assertNotEqual(other, first)
+        self.assertTrue(other.startswith("open_the_player_"))
+        self.assertEqual(len(phone.load_recipes()), 2)
+
+    def test_a_title_that_is_a_builtin_or_has_no_letters_still_gets_a_valid_name(self):
+        self.assertTrue(self.add(title="Navigate").json()["name"].startswith("navigate_"))
+        self.assertEqual(self.add(hook="shortcut|9", title="42").json()["name"], "hook_42")
+
+    def test_forget_by_name(self):
+        name = self.add().json()["name"]
+        self.assertEqual(self.client.delete(f"/v1/phone/recipes/{name}", headers=HEADERS).status_code, 200)
+        self.assertEqual(self.client.get("/v1/phone/recipes", headers=HEADERS).json()["recipes"], [])
+        self.assertEqual(self.client.delete(f"/v1/phone/recipes/{name}", headers=HEADERS).status_code, 404)
+
+    def test_bad_hooks_are_refused(self):
+        for over in ({"title": ""}, {"hook": ""}, {"intent": {"op": "teleport"}}, {"app": "not a package"}, {"intent": None}):
+            self.assertEqual(self.add(**over).status_code, 400, over)
+        self.assertEqual(self.client.post("/v1/phone/recipes", json=[1], headers=HEADERS).status_code, 400)
+
+    def test_a_hook_id_that_is_too_long_is_refused_not_cut(self):
+        self.assertEqual(self.add(hook="activity|" + "x" * 300).status_code, 400)
+
+    def test_diablo_replacing_a_hook_recipe_keeps_its_hook(self):
+        name = self.add().json()["name"]
+        modules.call("phone_recipe_save", {"name": name, "app": "com.example.music", "description": "Play",
+                                           "intent": {"op": "activity", "action": "android.intent.action.VIEW"}})
+        listed = self.client.get("/v1/phone/recipes", headers=HEADERS).json()["recipes"]
+        self.assertEqual([r["name"] for r in listed], [name])
+
+    def test_two_adds_at_once_with_the_same_title_never_share_a_name(self):
+        from concurrent.futures import ThreadPoolExecutor
+        def add(n):
+            return self.add(app=f"com.example.app{n}", hook=f"activity|com.example.app{n}.Main",
+                            intent={"op": "activity", "component": f"com.example.app{n}/.Main"}).json()["name"]
+        with ThreadPoolExecutor(8) as pool:
+            names = list(pool.map(add, range(8)))
+        self.assertEqual(len(set(names)), 8)
+        self.assertEqual(len(phone.load_recipes()), 8)
+
+    def test_recipes_diablo_saved_himself_are_not_hook_rows(self):
+        modules.call("phone_recipe_save", {"name": "music_search", "app": "com.example.music", "description": "Search",
+                                           "intent": {"op": "activity", "action": "android.intent.action.VIEW"}})
+        self.assertEqual(self.client.get("/v1/phone/recipes", headers=HEADERS).json()["recipes"], [])
+
+
+class TestCommandQueue(ClientCase):
     def send(self, body):
         return self.client.post("/v1/phone/commands", json=body, headers=HEADERS)
 

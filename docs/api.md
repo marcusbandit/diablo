@@ -771,6 +771,18 @@ the hook id exactly as sent, so a hook is named once; a request for an app whose
 for it, then names only what that run did not cover. The standby only answers what it has. `GET /v1/phone/hooks/names?app=` answers the saved names as
 `{"apps": {package: {id: name}}}`, every app's when `app` is left out.
 
+### Hook recipes
+
+A hook row on the app's page can be added to Diablo one by one. `POST /v1/phone/recipes {"app", "hook",
+"title", "intent", "params"?}` saves the hook as a `phone_command` recipe, the same store as
+`phone_recipe_save`: `hook` is the id the hook's plain name is saved under, `title` its plain name, and
+`intent` the spec the app built for it, checked like any recipe. The recipe is named after the title in
+snake case (`open_the_player`), with a short tag of the hook added when another recipe already has the
+name, and its description is the title. Adding the same hook again replaces its recipe. It answers
+`{"ok", "name", "replaced"}`; a bad hook is a 400. `GET /v1/phone/recipes?app=` lists the recipes that
+came from a hook row, `{"recipes": [{name, app, hook, description}]}`; recipes Diablo saved himself have
+no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404 when there is none.
+
 ## Events
 
 `GET /v1/events` is a server-sent event stream. Each `data:` line is JSON with a `kind`:
