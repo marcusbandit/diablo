@@ -641,7 +641,7 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
         if job is not None and not job["done"].is_set():
             # Its words are on the way; a second speech to text would only race it.
             continue
-        if policy.adaptive and probe is not None and not checked:
+        if policy.adaptive and probe is not None and not checked and not endturn.long_talk(policy, talk_s):
             checked = True
             probed = time.monotonic()
             try:
@@ -652,9 +652,9 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             if tl is not None:
                 tl.add_ms("probe_ms", (time.monotonic() - probed) * 1000)
             continue
-        if endturn.decide(quiet, text, policy) == "end":
+        if endturn.decide(quiet, text, policy, talk_s) == "end":
             break
-        if not held and text is not None and hold is not None:
+        if not held and (text is not None or endturn.long_talk(policy, talk_s)) and hold is not None:
             held = True
             hold(True)
     if held and hold is not None:

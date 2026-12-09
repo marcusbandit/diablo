@@ -3,12 +3,17 @@
 A breath or a moment to think is 1 to 2 seconds of quiet in the middle of a sentence. The
 ears used to close the turn after 1.2 s, so he rushed. Now a short quiet only counts once
 the words so far read as a finished sentence; if they trail off, the ears hold longer, and
-a hard cap on the whole turn keeps them from waiting forever.
+a hard cap on the whole turn keeps them from waiting forever. Once he has talked for more
+than LONG_TALK_S he is telling something at length, with long pauses and fillers between
+sentences, so only ears.silence_long_s of quiet ends it, whatever the words read like, and
+the words are not read for it (2026-12-09, a 90 s note cut off at the cap and full stops
+ending long talk after 2 s). ears.adaptive 0, as in dictation, keeps the plain base quiet.
 
-    ears.silence_s         quiet that ends a turn whose words are finished (default 2.0)
-    ears.silence_open_s    quiet that ends a turn whose words trail off (default 3.5)
+    ears.silence_s         quiet that ends a short turn whose words are finished (default 2.0)
+    ears.silence_open_s    quiet that ends a turn whose words trail off (default 4.5)
+    ears.silence_long_s    quiet that ends a turn after more than LONG_TALK_S of talk (default 4.5)
     ears.silence_short_s   quiet that ends a short command like "next song" (default 1.0)
-    ears.turn_max_s        longest turn in seconds (default 90)
+    ears.turn_max_s        longest turn in seconds (default 480)
     ears.adaptive          1 to read the words, 0 for the plain base quiet always (default 1)
     ears.own_voice_end     1 lets only his voice keep a turn open (voice/ownvoice.py) (default 1)
 
@@ -22,9 +27,10 @@ from dataclasses import dataclass
 
 DEFAULTS = {
     "ears.silence_s": "2.0",
-    "ears.silence_open_s": "3.5",
+    "ears.silence_open_s": "4.5",
+    "ears.silence_long_s": "4.5",
     "ears.silence_short_s": "1.0",
-    "ears.turn_max_s": "90",
+    "ears.turn_max_s": "480",
     "ears.adaptive": "1",
     "ears.own_voice_end": "1",
 }
@@ -46,6 +52,8 @@ COMMAND_WORDS = 4
 # ...and takes this long to say at most. Longer talk is a sentence, so its pauses are first
 # read at the base quiet, as before, and a breath costs no extra speech to text.
 COMMAND_SPEECH_S = 1.8
+# More talk than this is no quick question: he is telling something, and pauses are thinking.
+LONG_TALK_S = 6.0
 
 ENDING_PUNCT = ".?!"
 TRAILING_MARKS = (",", ";", ":", "-", "...", "\u2026", "\u2014", "\u2013")
@@ -54,8 +62,9 @@ TRAILING_MARKS = (",", ";", ":", "-", "...", "\u2026", "\u2014", "\u2013")
 @dataclass(frozen=True)
 class Policy:
     base_s: float = 2.0
-    open_s: float = 3.5
-    max_s: float = 90.0
+    open_s: float = 4.5
+    long_s: float = 4.5
+    max_s: float = 480.0
     short_s: float = 1.0
     adaptive: bool = True
     own_voice: bool = True
@@ -82,12 +91,14 @@ class Policy:
 
         base = number(("ears.silence_s", "silence_tail_s"), cls.base_s, 0.3, 10.0)
         longer = number(("ears.silence_open_s",), cls.open_s, 0.3, 15.0)
+        long_talk = number(("ears.silence_long_s",), cls.long_s, 0.3, 15.0)
         def flag(key):
             return str(lookup(key) if lookup(key) is not None else "1").strip().lower() not in OFF
 
         return cls(
             base_s=base,
             open_s=max(longer, base),
+            long_s=max(long_talk, longer, base),
             short_s=min(number(("ears.silence_short_s",), cls.short_s, 0.3, 10.0), base),
             max_s=number(("ears.turn_max_s",), cls.max_s, 5.0, 600.0),
             adaptive=flag("ears.adaptive"),
@@ -131,13 +142,23 @@ def is_command(text):
     return words[-1] not in OPEN_WORDS
 
 
-def quiet_needed(text, policy):
-    """Seconds of quiet that end a turn whose words so far are `text`."""
+def quiet_needed(text, policy, talk_s=0.0):
+    """Seconds of quiet that end a turn whose words so far are `text`, after talk_s of talk."""
     if not policy.adaptive:
         return policy.base_s
+    if long_talk(policy, talk_s):
+        return policy.long_s
     if is_command(text):
         return policy.short_s
     return policy.open_s if trails_off(text) else policy.base_s
+
+
+def long_talk(policy, talk_s):
+    """True once he has talked long enough that only the long quiet ends the turn.
+
+    Dictation and the other plain base quiet uses (ears.adaptive 0) keep their own pause.
+    """
+    return policy.adaptive and talk_s > LONG_TALK_S
 
 
 def first_check_s(policy, heard_s=0.0):
@@ -150,12 +171,13 @@ def first_check_s(policy, heard_s=0.0):
     return min(policy.short_s, policy.base_s)
 
 
-def decide(quiet_s, text, policy):
-    """'end' or 'wait' for this much quiet after these words.
+def decide(quiet_s, text, policy, talk_s=0.0):
+    """'end' or 'wait' for this much quiet after these words and talk_s of talk.
 
     text None means the words are not known (the check failed or was not run): the base
-    quiet decides.
+    quiet decides, or the long quiet after long talk.
     """
     if text is None:
-        return "end" if quiet_s >= policy.base_s else "wait"
-    return "end" if quiet_s >= quiet_needed(text, policy) else "wait"
+        needed = policy.long_s if long_talk(policy, talk_s) else policy.base_s
+        return "end" if quiet_s >= needed else "wait"
+    return "end" if quiet_s >= quiet_needed(text, policy, talk_s) else "wait"

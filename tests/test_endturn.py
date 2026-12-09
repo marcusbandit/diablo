@@ -74,6 +74,23 @@ class TestDecide(unittest.TestCase):
     def test_long_pause_always_ends(self):
         self.assertEqual(endturn.decide(30.0, "Turn the lights off and", POLICY), "end")
 
+    def test_after_long_talk_a_full_stop_waits_for_the_long_quiet(self):
+        line = "I want a very quick toggle for whether or not he is."
+        self.assertEqual(endturn.decide(2.0, line, POLICY, talk_s=3.0), "end")
+        self.assertEqual(endturn.decide(4.4, line, POLICY, talk_s=40.0), "wait")
+        self.assertEqual(endturn.decide(4.5, line, POLICY, talk_s=40.0), "end")
+        self.assertEqual(endturn.decide(4.4, None, POLICY, talk_s=40.0), "wait")
+        self.assertEqual(endturn.decide(4.4, "Next song", POLICY, talk_s=40.0), "wait")
+
+    def test_dictation_keeps_its_short_pause_after_long_talk(self):
+        plain = endturn.Policy(base_s=1.2, adaptive=False)
+        self.assertEqual(endturn.decide(1.2, "A long piece of a mail.", plain, talk_s=40.0), "end")
+        self.assertEqual(endturn.decide(1.2, None, plain, talk_s=40.0), "end")
+
+    def test_a_longer_open_quiet_raises_the_long_quiet(self):
+        policy = endturn.Policy.from_cfg({"ears.silence_open_s": "8"})
+        self.assertEqual(policy.long_s, 8.0)
+
     def test_unknown_words_use_the_base(self):
         self.assertEqual(endturn.decide(1.9, None, POLICY), "wait")
         self.assertEqual(endturn.decide(2.0, None, POLICY), "end")
@@ -90,7 +107,7 @@ class TestDecide(unittest.TestCase):
 class TestPolicy(unittest.TestCase):
     def test_defaults(self):
         policy = endturn.Policy.from_cfg({})
-        self.assertEqual((policy.base_s, policy.open_s, policy.max_s, policy.adaptive), (2.0, 3.5, 90.0, True))
+        self.assertEqual((policy.base_s, policy.open_s, policy.long_s, policy.max_s, policy.adaptive), (2.0, 4.5, 4.5, 480.0, True))
 
     def test_hub_strings_are_read(self):
         policy = endturn.Policy.from_cfg({"ears.silence_s": "2.4", "ears.silence_open_s": "4",
@@ -208,8 +225,8 @@ class TestReplay(unittest.TestCase):
         mic = stream((1.5, 1), (8.0, 0))
         heard, events = self.run_record(mic, Probe("Turn the lights off and"))
         seconds = len(heard[0]) / wake.RATE
-        self.assertGreaterEqual(seconds, 1.5 + 3.5)
-        self.assertLess(seconds, 1.5 + 3.8)
+        self.assertGreaterEqual(seconds, 1.5 + 4.5)
+        self.assertLess(seconds, 1.5 + 4.8)
         self.assertEqual(events, [True, False])
         self.assertEqual(heard.text, "Turn the lights off and")
 
@@ -221,6 +238,29 @@ class TestReplay(unittest.TestCase):
         self.assertEqual(len(probe.calls), 2)
         self.assertEqual(heard.text, "Turn the lights off and the music too.")
         self.assertGreater(len(heard[0]) / wake.RATE, 1.5 + 2.6 + 1.5 + 1.9)
+
+    def test_long_talk_with_full_stops_and_long_pauses_stays_one_turn(self):
+        # 2026-12-09: a note told slowly, a full stop and three or four seconds of thinking
+        # between sentences, ended at the first full stop's 2 s quiet or at the old 90 s cap.
+        parts = []
+        for _ in range(8):
+            parts += [(10.0, 1), (3.0, 0), (2.0, 1), (4.0, 0)]
+        parts += [(10.0, 1), (8.0, 0)]
+        mic = stream(*parts)
+        spoken = sum(seconds for seconds, _ in parts[:-1])
+        self.assertGreater(spoken, 120)
+        probe = Probe(*["I want a very quick toggle for whether or not he is."] * 40)
+        (audio, spoke), _ = self.run_record(mic, probe)
+        self.assertTrue(spoke)
+        self.assertEqual(probe.calls, [])
+        seconds = len(audio) / wake.RATE
+        self.assertGreaterEqual(seconds, spoken + 4.5)
+        self.assertLess(seconds, spoken + 5.0)
+
+    def test_a_short_question_still_ends_at_the_base(self):
+        mic = stream((3.0, 1), (6.0, 0))
+        heard, _ = self.run_record(mic, Probe("What is on my calendar today?"))
+        self.assertLess(len(heard[0]) / wake.RATE, 3.0 + 2.3)
 
     def test_hard_max_ends_a_turn_that_never_stops(self):
         mic = stream((20.0, 1))
