@@ -617,7 +617,8 @@ def facts_replaced_by(fact_id):
 
 
 _SEES = ("NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(f.tags) THEN f.tags ELSE '[]' END)"
-         " WHERE json_each.value LIKE 'persona/%' AND json_each.value != ?)")
+         " WHERE lower(json_each.value) LIKE 'persona/%' AND lower(json_each.value) IN ('persona/diablo', 'persona/milim')"
+         " AND lower(json_each.value) != ?)")
 
 
 def get_facts(q=None, limit=20, scope="kept", persona=None):
@@ -1422,8 +1423,8 @@ def flight_replies(since, hidden_sections=(), limit=200):
     return out
 
 
-PERSONA_OF = ("(CASE WHEN meta IS NOT NULL AND json_valid(meta) THEN COALESCE(json_extract(meta, '$.persona'), 'diablo')"
-              " ELSE 'diablo' END)")
+PERSONA_OF = ("(CASE WHEN meta IS NOT NULL AND json_valid(meta)"
+              " AND lower(trim(COALESCE(json_extract(meta, '$.persona'), ''))) = 'milim' THEN 'milim' ELSE 'diablo' END)")
 
 
 def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(), persona=None):

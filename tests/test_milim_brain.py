@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, context, db, devices, memory, personas, rolling, route, server, standby, threads
+from hub import agent, brains, charter, context, db, devices, memory, personas, questions, rolling, route, server, standby, threads
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -130,6 +130,43 @@ class TestHistories(Base):
         self.assertIn("you said \"Pasta for dinner tonight!\"", threads.history("dinner", persona=personas.MILIM))
 
 
+class TestAnswers(Base):
+    def test_a_yes_minutes_later_reaches_the_persona_who_asked(self):
+        _, reply = self.turn("anything for groceries?", "Should I add milk?", personas.MILIM, ago=600)
+        question = {"id": "q1", "message": reply}
+        self.assertEqual(questions.asked_by(question), personas.MILIM)
+        self.assertEqual(questions.answer_persona(question, "yes", None), personas.MILIM)
+        self.assertEqual(questions.answer_persona(question, "Diablo, yes", None), personas.DIABLO)
+        self.assertEqual(questions.answer_persona(question, "yes", "diablo"), personas.DIABLO)
+        self.assertEqual(questions.answer_persona(None, "yes", None), personas.DIABLO)
+
+    def test_a_linked_question_remembers_who_asked(self):
+        stored = {}
+        with mock.patch.object(questions, "get", return_value={"id": "q2", "state": "pending"}), \
+             mock.patch.object(questions, "_put", side_effect=lambda q, *a, **k: stored.update(q) or True):
+            questions.link(7, "phone", {"objects": [{"kind": "question", "id": "q2"}], "persona": "milim"})
+        self.assertEqual(stored["persona"], personas.MILIM)
+        self.assertEqual(questions.asked_by(stored), personas.MILIM)
+
+    def test_the_api_fallback_answers_in_her_own_character(self):
+        self.turn("open the repo", "Opened, sir.", personas.DIABLO, ago=120)
+        self.turn("lights off", "Off!", personas.MILIM, ago=60)
+        seen = {}
+
+        def chat(messages, tools=None, brain=None):
+            seen["messages"] = messages
+            return {"role": "assistant", "content": "Here!"}
+
+        with mock.patch.object(agent.llm, "chat", side_effect=chat):
+            agent.run_agent("dinner?", {}, ctx={"persona": personas.MILIM})
+        system = seen["messages"][0]["content"]
+        self.assertTrue(system.startswith("You are Milim"))
+        self.assertNotIn("You are his butler", system)
+        said = [m["content"] for m in seen["messages"][1:]]
+        self.assertIn("Off!", said)
+        self.assertNotIn("Opened, sir.", said)
+
+
 class TestMigration(Base):
     def test_lines_answered_by_milim_move_to_her_history(self):
         hers, her_reply = self.turn("lights off", "Off!", personas.MILIM, ago=120, stamp_user=False)
@@ -146,8 +183,10 @@ class TestMigration(Base):
     def test_the_split_runs_once_and_lets_the_shared_session_go(self):
         self.turn("lights off", "Off!", personas.MILIM, ago=60, stamp_user=False)
         db.set_setting(brains.session_key("claude", "main"), "old-shared-session")
+        db.set_setting("memory.summary", json.dumps({"text": "both of them", "upto": time.time(), "at": time.time()}))
         server.split_personas()
         self.assertEqual(db.get_setting(brains.session_key("claude", "main")), "")
+        self.assertFalse(db.get_setting("memory.summary"))
         self.assertTrue(db.get_setting(context.STAMPED_KEY))
         db.set_setting(brains.session_key("claude", "main"), "his-new-session")
         server.split_personas()
@@ -173,6 +212,16 @@ class TestFacts(Base):
         memory.tool("save_fact", {"text": "Marcus likes short answers.", "tags": ["style"], "shared": True}, persona=personas.MILIM)
         for text in ("Sometown", "more music", "short answers"):
             self.assertIn(text, memory.tool("recall_facts", {"query": text}, persona=personas.DIABLO), text)
+
+    def test_she_is_told_when_her_private_save_became_shared(self):
+        db.add_fact("Marcus naps at noon.", ["routine"])
+        self.assertEqual(memory.tool("save_fact", {"text": "Marcus naps at noon.", "tags": ["routine"], "shared": False},
+                                     persona=personas.MILIM), "fact saved")
+
+    def test_a_persona_spelled_another_way_is_read_the_same_in_sql(self):
+        db.add_message("phone", "assistant", "Hi!", {"persona": "Milim"})
+        self.assertEqual(db.history_personas()["milim"], 1)
+        self.assertEqual([m["text"] for m in db.history(persona="milim")], ["Hi!"])
 
     def test_shared_false_keeps_a_manner_order_her_own(self):
         memory.tool("save_fact", {"text": "Milim says hiya.", "tags": ["manner"], "shared": False}, persona=personas.MILIM)
@@ -289,8 +338,8 @@ class TestCharters(unittest.TestCase):
         self.assertIn("# What you are", hers)
         self.assertEqual(charter.charter(personas.MILIM), hers)
         for text in (his, hers):
-            self.assertNotIn("—", text)
-            self.assertNotIn("–", text)
+            self.assertNotIn("\u2014", text)
+            self.assertNotIn("\u2013", text)
 
 
 class TestHistoryApi(Base):

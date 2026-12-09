@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, questions
+from . import brain, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions
 
 logger = logging.getLogger(__name__)
 
@@ -792,16 +792,17 @@ def _content(message):
 
 
 def run_agent(user_text, cfg, brain=None, ctx=None):
-    history = db.get_messages(20)
-    facts = db.get_facts(limit=10, persona=(ctx or {}).get("persona"))
-    system = SYSTEM_PROMPT
+    from . import charter
+
+    who = personas.of((ctx or {}).get("persona"))
+    history = [m for m in db.get_messages(40) if personas.of_message(m) == who][-20:]
+    facts = db.get_facts(limit=10, persona=who)
+    system = charter.MILIM_OPENING if who == personas.MILIM else SYSTEM_PROMPT
     voice = persona.persona_text()
     if voice:
         system += "\n\n" + voice
     system += "\n\n" + BRAIN_PROMPT
-    from . import charter
-
-    system += "\n\n" + charter.character_section()
+    system += "\n\n" + charter.character_section(who)
     if facts:
         system += "\n\nKnown facts:\n" + "\n".join("- " + fact["text"] for fact in facts)
     ctx = ctx or {}

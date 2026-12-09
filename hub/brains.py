@@ -159,12 +159,13 @@ SPLIT_KEY = "brain.personas_split"
 
 def split_brains():
     """Once, the first time this hub runs with a brain per persona: Diablo's stored session still
-    holds Milim's turns as his own, so it is let go, and his next turn starts fresh with his own
-    rolling window. Her session starts fresh anyway. True when it did that now."""
+    holds Milim's turns as his own, so it is let go with the rolling summary folded from both, and
+    his next turn starts fresh with his own rolling window. Her session starts fresh anyway. True when it did that now."""
     if settings.get(SPLIT_KEY):
         return False
     for name in BACKENDS:
         settings.set_setting(session_key(name, MAIN), "")
+    settings.set_setting(rolling.summary_key(personas.DIABLO), "")
     settings.set_setting(SPLIT_KEY, str(int(time.time())))
     logger.info("a brain per persona: the shared main session is let go, both start fresh")
     return True
@@ -904,7 +905,7 @@ def keep_in_front(decision):
         decision.think = thinks
 
 
-def launch_deep(conv, text, images, decision, guard):
+def launch_deep(conv, text, images, decision, guard, persona=None):
     """Heavy work asked for aloud goes to its own run on the asked-for model; the spoken turn stays quick.
     Only an unrestricted turn may start one, and the lock is read again just before it starts."""
     model, effort_level = decision.background
@@ -912,10 +913,10 @@ def launch_deep(conv, text, images, decision, guard):
                             path=list(decision.path), explicit=True)
     picked.model, picked.effort = model, effort_level
     logger.info("%s: %r goes to a background run on %s %s", conv, text[:80], model, effort_level)
-    return background(run_deep(conv, text, images, picked, guard))
+    return background(run_deep(conv, text, images, picked, guard, persona))
 
 
-async def run_deep(conv, text, images, decision, guard):
+async def run_deep(conv, text, images, decision, guard, persona=None):
     from . import deliver as delivery
 
     started = time.time()
@@ -925,7 +926,8 @@ async def run_deep(conv, text, images, decision, guard):
         again = await asyncio.to_thread(lockguard.for_turn, guard.origin)
         if guard.restricted or again.restricted:
             raise RuntimeError("the desk locked before it could start")
-        turn = await run_side(conv, prefix(DEEP_ORIGIN) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN)
+        mine = {"persona": personas.of(persona)} if personas.of(persona) != personas.DIABLO else {}
+        turn = await run_side(conv, prefix(DEEP_ORIGIN) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, **mine)
         reply = turn.text.strip() or (f"The background run failed: {turn.error[:300]}" if turn.error else agent.FALLBACK)
         did = turn.did or did_for(turn)
     except Exception as error:
@@ -941,7 +943,8 @@ async def run_deep(conv, text, images, decision, guard):
         except Exception:
             logger.exception("could not record the background run for %s", conv)
     try:
-        await delivery.deliver(reply, "report", origin=DEEP_ORIGIN, meta={"did": did, "pushed": False, "deep": True})
+        await delivery.deliver(reply, "report", origin=DEEP_ORIGIN,
+                               meta={"did": did, "pushed": False, "deep": True, "persona": personas.of(persona)})
     except Exception:
         logger.exception("could not deliver the background run for %s", conv)
 
@@ -1847,7 +1850,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             logger.info("%s: no background run for %r while the desk is locked", conv, said[:80])
             keep_in_front(decision)
         else:
-            launch_deep(conv, text, images, decision, guard)
+            launch_deep(conv, text, images, decision, guard, persona)
             notes = [DEEP_NOTE] + list(notes or [])
     waiting_mail, mail_ids = await asyncio.to_thread(mail_note, conv, machine, guard)
     if waiting_mail:

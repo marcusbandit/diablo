@@ -550,7 +550,9 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
                 shown_turns.add(tuple(turn["ids"]))
                 lines.append("  " + context._turn_line(turn, i < 2))
             blocks.append([head] + lines)
-    recent = last_turns(1, skip=said, now=now) if recent_ids is None else []
+    recent = last_turns(1 if persona is None else 6, skip=said, now=now) if recent_ids is None else []
+    if persona is not None:
+        recent = [t for t in recent if t.get("persona") == personas.of(persona)][:1]
     just = [t for t in recent if t["age"] <= FOLLOW_S and tuple(t["ids"]) not in shown_turns and not result.minimal
             and not (held in (t.get("threads") or []) and seen_by_claude(t))]
     tail = [line for t in just for line in ("Just before:", context._turn_line(t, False))]

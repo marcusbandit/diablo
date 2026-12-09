@@ -729,7 +729,10 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 answering = questions.choose(found, choices, source=source, always=questions.says_always(found, text))
             except questions.Problem:
                 answering = None
-    persona = personas.route(text, body.persona)
+    if question is not None:
+        persona = personas.of_message(question)
+    else:
+        persona = questions.answer_persona(answering, text, body.persona)
     if question is not None:
         user_id = question["id"]
     else:

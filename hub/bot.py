@@ -173,7 +173,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
         answering = take_answer(message, text)
     if answering is not None:
         meta = dict(meta or {}, answers=answering["id"])
-    persona = personas.spoke(personas.route(text))
+    persona = personas.spoke(questions.answer_persona(answering, text))
     said_id = db.add_message("telegram", "user", text, dict(meta or {}, persona=persona))
     said = questions.answer_line(answering) if answering is not None else text
     hint = {"thread_hint": answering["threads"]} if answering is not None and answering.get("threads") else {}
@@ -547,7 +547,7 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if settings.get("tts_provider") in ("", "none"):
             await answer(update, context, text, meta={"voice": True, "language": language}, answering=answering)
             return
-        persona = personas.spoke(personas.route(text))
+        persona = personas.spoke(questions.answer_persona(answering, text))
         heard = {"voice": True, "language": language, "persona": persona, **({"answers": answering["id"]} if answering else {})}
         said_id = db.add_message("telegram", "user", text, heard)
         await context.bot.send_chat_action(message.chat_id, ChatAction.RECORD_VOICE)

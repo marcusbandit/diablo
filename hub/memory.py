@@ -222,8 +222,10 @@ def tool(name, arguments, source=None, write=None, persona=None):
             tags = [str(t) for t in tags if str(t).strip()] if isinstance(tags, list) else []
             shared = arguments.get("shared")
             tags = personas.save_tags(tags, persona, shared if isinstance(shared, bool) else None)
-            write("save", text=text, tags=tags, source=source)
-            return "fact saved" if personas.owner(tags) is None else "fact saved in your own memory"
+            stored = write("save", text=text, tags=tags, source=source)
+            kept = db.get_fact(stored["id"]) if isinstance(stored, dict) and stored.get("id") else None
+            kept_tags = kept["tags"] if kept is not None else tags
+            return "fact saved" if personas.owner(kept_tags) is None else "fact saved in your own memory"
         try:
             fact_id = int(arguments.get("id"))
         except (TypeError, ValueError):

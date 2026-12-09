@@ -53,7 +53,7 @@ Conversations: Telegram, the fleet app and the web app's scratch chat share the 
 
 ## Two brains: Diablo and Milim (2026-12-09)
 
-Milim, his second persona, has a brain of her own. Routing is unchanged (hub/personas.py: the wake word or a client's `persona`, then a name that opens the line, then the kind of request, then whoever answered in the last three minutes); what changed is what each one runs in and remembers.
+Milim, his second persona, has a brain of her own. Routing is unchanged (hub/personas.py: the wake word or a client's `persona`, then a name that opens the line, then the kind of request, then whoever answered in the last three minutes), except that an answer to a question goes to the persona who asked it unless he names the other (`questions.answer_persona`); what changed is what each one runs in and remembers.
 
 Per persona:
 - Session: one claude session each in the main conversation, stored under `brain.session.claude.main` for Diablo and `brain.session.claude.main.milim` for her (`personas.brain_key`). Both stay warm; `milim.keep_warm` off lets hers go after the idle reaper's 15 minutes. Turns in one conversation still run one at a time; a spoken line that runs beside a busy turn forks the persona's own session.
@@ -69,7 +69,7 @@ Pointers instead of merged histories: under each one's own turns, the other's ne
 
 Clients: History lines and section messages carry `persona`; `GET /v1/history?persona=` filters and `personas` counts each (docs/api.md). The central card's History tab and the app's chat label who answered and filter per persona.
 
-Migration (once, `personas.stamped`): at startup the hub stamps `persona: milim` into the meta of lines he said whose reply was already hers, adding a key and removing nothing, then lets the old shared session go (`brain.personas_split`) so Diablo's next turn starts fresh with only his own window. The standby never runs it; it mirrors the Pi.
+Migration (once, `personas.stamped`): at startup the hub stamps `persona: milim` into the meta of lines he said whose reply was already hers, adding a key and removing nothing, then lets the old shared session and the summary folded from both go (`brain.personas_split`) so Diablo's next turn starts fresh with only his own window. The standby never runs it; it mirrors the Pi.
 
 ## Sessions that speak as Diablo
 

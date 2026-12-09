@@ -141,10 +141,11 @@ def own_words(who=None):
             "speak, and what he tells you later, aloud or typed, builds on it:\n\n" + words)
 
 
-def character_section():
-    """The character rule and his own words, for prompts that do not carry the whole charter."""
-    words = own_words()
-    return CHARACTER + ("\n\n" + words if words else "")
+def character_section(who=None):
+    """The character rule and his own words, for prompts that do not carry the whole charter:
+    Diablo's by default, Milim's for her."""
+    words = own_words(who)
+    return (MILIM_CHARACTER if personas.of(who) == personas.MILIM else CHARACTER) + ("\n\n" + words if words else "")
 
 
 def charter(who=None):
