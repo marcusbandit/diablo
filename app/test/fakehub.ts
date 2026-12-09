@@ -854,3 +854,18 @@ export function seedFlight(hub: FakeHub) {
   });
   hub.trip = { flight: flightBlock(), message: reply.id, section: "diablo", leg: 0, departs: Date.parse("2026-12-12T06:10:00Z") / 1000 };
 }
+
+/** Invented mail pushes as the hub sends them: a new mail with a deadline, a reminder that one is still unread, and a code. */
+export function mailBlocks(): Record<string, unknown>[] {
+  const url = "https://mail.google.com/mail/u/?authuser=you%40example.com#search/rfc822msgid%3Aone%40example.com";
+  return [
+    { kind: "mail", id: "mail1", from: "Alex Example", address: "alex@example.com", subject: "Draft for Friday", summary: "Wants your notes on the draft before the Friday meeting.", account: "you@example.com", url, unread: false, due: 0, due_words: "Fri 11 Dec 17:00", due_state: "later" },
+    { kind: "mail", id: "mail2", from: "Sam Example", address: "sam@example.com", subject: "Lease renewal", summary: "Asks you to sign the lease renewal.", account: "you@example.com", url, unread: true, due: 0, due_words: "today 15:00", due_state: "past" },
+    { kind: "mail", id: "mail3", from: "Example Service", address: "noreply@service.example", subject: "Your sign-in code", summary: "A sign-in code for Example Service.", account: "you@example.com", url, unread: false, code: "482913" },
+  ];
+}
+
+/** The mail pushes, each one plain line with its mail card. Every value is invented. */
+export function seedMail(hub: FakeHub) {
+  for (const b of mailBlocks()) hub.say(`${b.from}: ${b.summary}`, "diablo", "assistant", { kind: "mail", pushed: true, objects: [b] });
+}

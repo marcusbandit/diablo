@@ -59,6 +59,13 @@ export const S = {
     months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   },
 
+  mail: {
+    open: "Open in Gmail",
+    unread: "Still unread",
+    due: (when: string) => `Due ${when}`,
+    pastDue: (when: string) => `Was due ${when}`,
+  },
+
   needs: {
     title: "Needs you",
     label: "Waiting on you",

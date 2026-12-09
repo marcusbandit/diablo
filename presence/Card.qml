@@ -178,6 +178,39 @@ Rectangle {
             }
         }
 
+        // A link the card offers, such as a mail's Open in Gmail.
+        Rectangle {
+            visible: (card.info.open?.url ?? "") !== ""
+            width: openLabel.implicitWidth + 26
+            height: visible ? 32 : 0
+            radius: 16
+            color: openArea.containsMouse ? card.style.line : card.style.raised
+            border.width: 1
+            border.color: card.style.line
+
+            Text {
+                id: openLabel
+
+                anchors.centerIn: parent
+                text: card.info.open?.label ?? ""
+                color: card.style.text
+                font.family: card.style.family
+                font.pixelSize: card.style.caption
+            }
+
+            MouseArea {
+                id: openArea
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    Qt.openUrlExternally(card.info.open.url);
+                    card.dismiss(card.info.id);
+                }
+            }
+        }
+
         Repeater {
             model: card.info.code ?? []
 

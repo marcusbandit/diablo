@@ -20,8 +20,11 @@ class NewsCase(MailCase):
         self.say_answer = {"ok": True}
         self.desk = ("free", "")
 
-        async def fake_push(text):
+        self.cards = []
+
+        async def fake_push(text, mail=None):
             self.pushes.append(text)
+            self.cards.append(mail)
             return True
 
         def fake_say(line):
@@ -72,6 +75,8 @@ class TestPush(NewsCase):
                   "It expires in 10 minutes. Copyright 2026.\nhttps://service.example/a/123456")
         self.poll()
         self.assertIn("<b>Code</b> 482913", self.pushes[0])
+        self.assertEqual(self.cards[0]["code"], "482913")
+        self.assertEqual(self.cards[0]["from"], "Example Service")
 
     def test_noise_stays_quiet(self):
         self.baseline()
