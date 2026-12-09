@@ -20,3 +20,5 @@ fi
 bun install --frozen-lockfile --filter web --filter @diablo/hub
 bun run --filter web build
 [[ -f web/dist/index.html ]] || { echo "$who: the web build left no web/dist/index.html" >&2; exit 1; }
+mkdir -p web/dist/faces
+cp design/brand/faces/*.svg web/dist/faces/

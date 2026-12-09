@@ -25,6 +25,10 @@ text backend that takes the next voice note (`local`, `cloud`, or empty when non
 `{"order", "active", "backends": [{"name", "model", "healthy", "checked"}], "last": {"backend", "at"}}`.
 Both read cached health; `wait=true` checks first. docs/stt.md.
 
+The web build is served at `/app` with no token, and his face drawings with it: `/app/icon.svg` is
+the logo and `/app/faces/<mood>.svg` each drawn mood in design/brand/faces (thinking, working,
+delighted, sorry and the rest). Other apps, such as banditshell's launcher, show his mood from these.
+
 `POST /v1/stt` with a token takes a clip as the raw body (a wav, or name it in `X-Filename`) and
 answers `{"text", "language", "backend"}`, transcribed the way voice notes are. Every backend down
 is a 503. Ears on a box without a GPU use it (`stt_via = "hub"`), and the desk's ears send a clip
