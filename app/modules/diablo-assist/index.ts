@@ -18,16 +18,18 @@ export type AssistStatus = {
 };
 
 /** The voice conversation the phone holds with him, as the native side reports it. */
-export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking" | "trouble"; heard: string; reply: string; asks: boolean; queued?: boolean };
+export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking" | "trouble"; heard: string; reply: string; asks: boolean; queued?: boolean; dictating?: boolean };
 
 type Native = {
   talkNow(): TalkNow;
   talkHear(): Promise<void>;
+  talkDictate?(): Promise<void>;
   talkFinish(): Promise<void>;
   talkStopSpeaking(): Promise<void>;
   talkQuiet(): Promise<void>;
   talkLevel(): number;
   addListener(event: "onTalk", fn: (now: TalkNow) => void): { remove(): void };
+  addListener(event: "onDictated", fn: (out: { text: string }) => void): { remove(): void };
   configure(hubs: string[], token: string | null): void;
   status(): AssistStatus;
   openAssistantSettings(): void;
@@ -64,5 +66,9 @@ export const assist = {
     quiet: () => void native?.talkQuiet().catch(() => undefined),
     level: (): number => native?.talkLevel() ?? 0,
     watch: (fn: (now: TalkNow) => void) => native?.addListener("onTalk", fn) ?? { remove() {} },
+    /** Dictation for a text field: one line heard, its words handed back, nothing sent to him. */
+    canDictate: native?.talkDictate != null,
+    dictate: () => void native?.talkDictate?.().catch(() => undefined),
+    dictated: (fn: (text: string) => void) => native?.addListener("onDictated", (out) => fn(out.text)) ?? { remove() {} },
   },
 };
