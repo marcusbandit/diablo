@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parent.parent
 CHECK = textwrap.dedent("""
     local d = require("diablo")
     d.setup({ core = vim.env.FAKE_CORE, status = false })
+    vim.o.number = true
+    vim.o.signcolumn = "yes"
+    vim.o.foldcolumn = "2"
     local out = {}
     local function note(k, v) table.insert(out, k .. "=" .. tostring(v)) end
     d.run("hello", vim.env.PROJECT)
@@ -28,6 +31,7 @@ CHECK = textwrap.dedent("""
     note("runs", runs())
     note("status_done", d.status())
     note("session_file", d.session_file(vim.env.PROJECT))
+    note("panel_width", math.floor(vim.o.columns * 0.4))
     vim.fn.writefile(out, vim.env.RESULT)
     vim.cmd("qa!")
 """)
@@ -40,7 +44,7 @@ class TestPanel(unittest.TestCase):
             tmp = Path(tmp)
             args = tmp / "args"
             core = tmp / "core"
-            core.write_text(f"#!/bin/sh\necho \"$@\" >> {args}\ncat >/dev/null\necho working\nsleep 0.4\n")
+            core.write_text(f"#!/bin/sh\necho \"$@\" >> {args}\nstty size </dev/tty >> {args}.size\ncat >/dev/null\necho working\nsleep 0.4\n")
             core.chmod(0o755)
             check = tmp / "check.lua"
             check.write_text(CHECK)
@@ -59,6 +63,8 @@ class TestPanel(unittest.TestCase):
             self.assertEqual(got["runs"], "2")
             self.assertTrue(got["session_file"].startswith(str(tmp / "state")))
             self.assertIn(f"--session-file {got['session_file']}", args.read_text())
+            widths = {line.split()[1] for line in (tmp / "args.size").read_text().splitlines()}
+            self.assertEqual(widths, {got["panel_width"]})
 
 
 if __name__ == "__main__":
