@@ -82,6 +82,15 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(endturn.decide(4.4, None, POLICY, talk_s=40.0), "wait")
         self.assertEqual(endturn.decide(4.4, "Next song", POLICY, talk_s=40.0), "wait")
 
+    def test_dictation_keeps_its_short_pause_after_long_talk(self):
+        plain = endturn.Policy(base_s=1.2, adaptive=False)
+        self.assertEqual(endturn.decide(1.2, "A long piece of a mail.", plain, talk_s=40.0), "end")
+        self.assertEqual(endturn.decide(1.2, None, plain, talk_s=40.0), "end")
+
+    def test_a_longer_open_quiet_raises_the_long_quiet(self):
+        policy = endturn.Policy.from_cfg({"ears.silence_open_s": "8"})
+        self.assertEqual(policy.long_s, 8.0)
+
     def test_unknown_words_use_the_base(self):
         self.assertEqual(endturn.decide(1.9, None, POLICY), "wait")
         self.assertEqual(endturn.decide(2.0, None, POLICY), "end")
@@ -243,6 +252,7 @@ class TestReplay(unittest.TestCase):
         probe = Probe(*["I want a very quick toggle for whether or not he is."] * 40)
         (audio, spoke), _ = self.run_record(mic, probe)
         self.assertTrue(spoke)
+        self.assertEqual(probe.calls, [])
         seconds = len(audio) / wake.RATE
         self.assertGreaterEqual(seconds, spoken + 4.5)
         self.assertLess(seconds, spoken + 5.0)

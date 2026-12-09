@@ -60,6 +60,7 @@ DEFAULTS = {
     "ears.silence_long_s": "4.5",
     "ears.silence_short_s": "1.0",
     "ears.turn_max_s": "480",
+    "ears.loop_turn_max_s": "90",
     "ears.adaptive": "1",
     "ears.own_voice_end": "1",
     "learn.skills": "on",

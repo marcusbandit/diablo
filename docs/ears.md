@@ -335,8 +335,8 @@ trail off, the turn stays open until `ears.silence_open_s` of quiet: a comma, a 
 dots, no full stop, or a last word like and, but, because, or, to, the, uh, um. A full stop
 or question mark after a number, or after "please", ends it. Past 6 s of his talk none of
 that counts: he is telling something at length, so only `ears.silence_long_s` of quiet ends
-the turn. If the check fails or `ears.adaptive` is 0, the base quiet alone decides, or the
-long quiet after long talk.
+the turn, and the words are not read for it. If the check fails, the base quiet decides, or
+the long quiet after long talk; with `ears.adaptive` 0, as in dictation, the base quiet alone.
 
 While the turn is held open the state stays `listening` and `ears.json`, `GET /v1/ears` and
 `GET /v1/ears/live` carry `"holding": true`; the Voice page then reads "Still listening.
@@ -349,6 +349,7 @@ Take your time." No sound is added.
 | `ears.silence_long_s` | 4.5 | quiet that ends a turn after more than 6 s of talk, whatever the words read like |
 | `ears.silence_short_s` | 1.0 | quiet that ends a short command: 4 words or fewer, said in under 1.8 s, not ending on "and", "the" or a comma |
 | `ears.turn_max_s` | 480 | longest turn, in seconds |
+| `ears.loop_turn_max_s` | 90 | longest line in speech control, so music cannot hold the mic |
 | `ears.adaptive` | 1 | 0 reads no words and always waits the base quiet |
 | `ears.own_voice_end` | 1 | 0 lets any voice keep a turn open, as before (next section) |
 

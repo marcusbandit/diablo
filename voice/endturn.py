@@ -5,8 +5,9 @@ ears used to close the turn after 1.2 s, so he rushed. Now a short quiet only co
 the words so far read as a finished sentence; if they trail off, the ears hold longer, and
 a hard cap on the whole turn keeps them from waiting forever. Once he has talked for more
 than LONG_TALK_S he is telling something at length, with long pauses and fillers between
-sentences, so only ears.silence_long_s of quiet ends it, whatever the words read like
-(2026-12-09, a 90 s note cut off at the cap and full stops ending long talk after 2 s).
+sentences, so only ears.silence_long_s of quiet ends it, whatever the words read like, and
+the words are not read for it (2026-12-09, a 90 s note cut off at the cap and full stops
+ending long talk after 2 s). ears.adaptive 0, as in dictation, keeps the plain base quiet.
 
     ears.silence_s         quiet that ends a short turn whose words are finished (default 2.0)
     ears.silence_open_s    quiet that ends a turn whose words trail off (default 4.5)
@@ -97,7 +98,7 @@ class Policy:
         return cls(
             base_s=base,
             open_s=max(longer, base),
-            long_s=max(long_talk, base),
+            long_s=max(long_talk, longer, base),
             short_s=min(number(("ears.silence_short_s",), cls.short_s, 0.3, 10.0), base),
             max_s=number(("ears.turn_max_s",), cls.max_s, 5.0, 600.0),
             adaptive=flag("ears.adaptive"),
@@ -143,13 +144,21 @@ def is_command(text):
 
 def quiet_needed(text, policy, talk_s=0.0):
     """Seconds of quiet that end a turn whose words so far are `text`, after talk_s of talk."""
-    if talk_s > LONG_TALK_S:
-        return policy.long_s
     if not policy.adaptive:
         return policy.base_s
+    if long_talk(policy, talk_s):
+        return policy.long_s
     if is_command(text):
         return policy.short_s
     return policy.open_s if trails_off(text) else policy.base_s
+
+
+def long_talk(policy, talk_s):
+    """True once he has talked long enough that only the long quiet ends the turn.
+
+    Dictation and the other plain base quiet uses (ears.adaptive 0) keep their own pause.
+    """
+    return policy.adaptive and talk_s > LONG_TALK_S
 
 
 def first_check_s(policy, heard_s=0.0):
@@ -169,6 +178,6 @@ def decide(quiet_s, text, policy, talk_s=0.0):
     quiet decides, or the long quiet after long talk.
     """
     if text is None:
-        needed = policy.long_s if talk_s > LONG_TALK_S else policy.base_s
+        needed = policy.long_s if long_talk(policy, talk_s) else policy.base_s
         return "end" if quiet_s >= needed else "wait"
     return "end" if quiet_s >= quiet_needed(text, policy, talk_s) else "wait"
