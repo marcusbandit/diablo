@@ -348,10 +348,11 @@ def is_mine(question):
 
 
 def waiting_on_him():
-    """A question already waits on him: Diablo's own in the main conversation, or an open offer."""
-    from . import brains, questions
+    """A question already waits on him: Diablo's own in the main conversation, an open offer, or an
+    interview question another agent asked through him."""
+    from . import brains, interview, questions
 
-    return bool(questions.pending(brains.MAIN) or questions.pending(CONV))
+    return bool(questions.pending(brains.MAIN) or questions.pending(CONV) or interview.asking())
 
 
 class Loop:

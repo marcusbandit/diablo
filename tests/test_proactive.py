@@ -510,6 +510,11 @@ class EarsSayCase(unittest.TestCase):
             raise urllib.error.HTTPError("http://127.0.0.1", 409, "Conflict", {}, io.BytesIO(b'{"ok": false, "why": "busy (listening)"}'))
 
         self.assertEqual(quiet.say("Mail.", opener=opener, ask=False), {"ok": False, "why": "busy (listening)"})
+    def test_an_interview_question_is_handed_on_with_its_flag(self):
+        got = []
+        status, _ = self.controller(lambda text, interview=False: (got.append((text, interview)), (True, ""))[1]).say(
+            {"text": "First: why?", "interview": True})
+        self.assertEqual((status, got), (200, [("First: why?", True)]))
 
     def test_busy_ears_refuse_with_why(self):
         status, body = self.controller(lambda text: (False, "busy (thinking)")).say({"text": "Music?"})
