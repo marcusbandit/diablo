@@ -172,12 +172,18 @@ def stand_in(run):
     return spelled
 
 
+def _glued(text):
+    """Whether text, the part of a neighbour that shares a word with a stand-in, holds a letter or
+    digit: a comma, a quote or a bracket can go with the stand-in; the s of "sakura's" cannot."""
+    return any(c.isalnum() for c in text)
+
+
 def plan(runs, base):
     """(transcript, slots) for saying the runs as one request in the base language, every foreign
     run written by its stand-in; a slot is (first token, end token, run index) of
-    transcript.split(). None when a foreign run has no stand-in or is glued to a neighbour without
-    a space, since its word would then take part of the English with it."""
-    text, slots = "", []
+    transcript.split(). None when a foreign run has no stand-in or shares a word with letters of a
+    neighbour, since cutting that word out would take part of the English with it."""
+    text, spans = "", []
     for index, (code, run) in enumerate(runs):
         if code == base:
             text += run
@@ -187,13 +193,19 @@ def plan(runs, base):
             return None
         lead = run[:len(run) - len(run.lstrip())]
         tail = run[len(run.rstrip()):]
-        if text and not text[-1].isspace() and not lead:
+        before = text.split()[-1] if text and not text[-1].isspace() and not lead else ""
+        after = runs[index + 1][1] if index + 1 < len(runs) and not tail else ""
+        after = after.split()[0] if after[:1] and not after[:1].isspace() else ""
+        if _glued(before) or _glued(after):
             return None
-        if index + 1 < len(runs) and not tail and runs[index + 1][1][:1] and not runs[index + 1][1][:1].isspace():
-            return None
-        first = len((text + lead).split())
+        start = len(text + lead)
         text += lead + word + tail
-        slots.append((first, first + len(word.split()), index))
+        spans.append((start, start + len(word), index))
+    words = [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+    slots = []
+    for start, end, index in spans:
+        covered = [i for i, (a, b) in enumerate(words) if a < end and b > start]
+        slots.append((covered[0], covered[-1] + 1, index))
     return text, slots
 
 
@@ -222,13 +234,23 @@ def spliced(base, words, slots, rate=RATE):
     def frame(t):
         return min(len(levels) - 1, max(0, int(t * rate) // size))
 
-    def cut(lo, hi, fallback):
+    def quiet(lo, hi):
         lo_i, hi_i = frame(lo), frame(hi)
-        if hi_i >= lo_i:
-            best = min(range(lo_i, hi_i + 1), key=lambda i: (levels[i], abs(i - (lo_i + hi_i) / 2)))
-            around = max(levels[frame(lo - REACH_S):frame(hi + REACH_S) + 1])
-            if levels[best] <= _floor() or levels[best] * dip <= around:
-                return min(len(samples), best * size + size // 2), FADE_S
+        if hi_i < lo_i:
+            return None
+        best = min(range(lo_i, hi_i + 1), key=lambda i: (levels[i], abs(i - (lo_i + hi_i) / 2)))
+        around = max(levels[frame(lo - REACH_S):frame(hi + REACH_S) + 1])
+        if levels[best] <= _floor() or levels[best] * dip <= around:
+            return min(len(samples), best * size + size // 2)
+        return None
+
+    def cut(gap, lo, hi, fallback):
+        """The pause between the two words' times first, then the wider window, then fallback."""
+        found = quiet(max(lo, gap[0] - FRAME_S), min(hi, gap[1] + FRAME_S))
+        if found is None:
+            found = quiet(lo, hi)
+        if found is not None:
+            return found, FADE_S
         return min(len(samples), max(0, int(fallback * rate))), BLEND_S
 
     def middle(i):
@@ -238,10 +260,12 @@ def spliced(base, words, slots, rate=RATE):
     for first, end, clip, label in slots:
         start, stop = words[first][1], words[end - 1][2]
         own = (start + stop) / 2
-        left, left_fade = cut(max(middle(first - 1) if first else 0.0, start - REACH_S), min(own, start + REACH_S),
-                              min(own, start + LEAN_S))
-        right, right_fade = cut(max(own, stop - REACH_S), min(middle(end) if end < len(words) else total, stop + REACH_S),
-                                max(own, stop - LEAN_S))
+        before = words[first - 1][2] if first else 0.0
+        after = words[end][1] if end < len(words) else total
+        left, left_fade = cut((min(before, start), start), max(middle(first - 1) if first else 0.0, start - REACH_S),
+                              min(own, start + REACH_S), min(own, start + LEAN_S))
+        right, right_fade = cut((stop, max(after, stop)), max(own, stop - REACH_S),
+                                min(middle(end) if end < len(words) else total, stop + REACH_S), max(own, stop - LEAN_S))
         left = max(left, at)
         if right <= left:
             return None
@@ -336,7 +360,7 @@ def clips():
     if where.lower() in ("off", "0", "no", "false"):
         return None
     if where not in _clips:
-        _clips[where] = Clips(where or None)
+        _clips[where] = Clips(Path(where).expanduser() if where else None)
     return _clips[where]
 
 
@@ -372,6 +396,9 @@ def speak(runs, base, fetch, voice=None, cache=None):
         except Refused:
             log.warning("the voice refused %s for %r", code, transcript)
             return None
+        except Exception:
+            log.exception("the %s clip for %r failed, saying it in %s", code, transcript, base)
+            return None
         pcm, cut = trimmed(pcm)
         words = [(w, max(0.0, a - cut), max(0.0, b - cut)) for w, a, b in words]
         if key is not None:
@@ -395,12 +422,14 @@ def speak(runs, base, fetch, voice=None, cache=None):
         transcript, slots = planned
         tokens = transcript.split()
         pcm, words = said
-        if lined_up(tokens, words, slots):
+        if not lined_up(tokens, words, slots):
+            log.info("%d word times for %d tokens, joining the runs instead", len(words), len(tokens))
+        else:
             fills = [(first, end, made[index][0], tokens[first:end]) for first, end, index in slots if made[index]]
             out = spliced(pcm, words, fills) if fills else (pcm, words)
             if out is not None:
                 return out
-        log.info("word times did not line up with %d tokens, joining the runs instead", len(tokens))
+            log.info("the cuts around the foreign words crossed, joining the runs instead")
     missing = [i for i in range(len(runs)) if i not in rest and made.get(i) is None]
     if missing:
         with ThreadPoolExecutor(max_workers=min(len(missing), 3)) as pool:

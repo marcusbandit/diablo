@@ -114,6 +114,14 @@ class TestStandIn(unittest.TestCase):
         runs = [("en", "to "), ("da", "Example Town"), ("en", " now")]
         self.assertEqual(speechjoin.plan(runs, "en"), ("to Example Town now", [(1, 3, 1)]))
 
+    def test_punctuation_beside_a_stand_in_goes_with_it(self):
+        self.assertEqual(speechjoin.plan([("en", "On "), ("ja", "ヤマボックス"), ("en", ", now.")], "en"),
+                         ("On yamabokkusu, now.", [(1, 2, 1)]))
+        self.assertEqual(speechjoin.plan([("en", 'Ask "'), ("ja", "さくら"), ("en", '" now')], "en"),
+                         ('Ask "sakura" now', [(1, 2, 1)]))
+        self.assertEqual(speechjoin.plan([("ja", "すごい です ね"), ("en", ", sir")], "en"),
+                         ("sugoi desu ne, sir", [(0, 3, 0)]))
+
     def test_a_word_glued_to_english_is_not_planned(self):
         self.assertIsNone(speechjoin.plan([("en", "It asks: "), ("ja", "サクラ"), ("en", "'s disk")], "en"))
         self.assertIsNone(speechjoin.plan([("en", "Off to "), ("ja", "東京"), ("en", " now")], "en"))
@@ -164,6 +172,24 @@ class TestSpeak(unittest.TestCase):
         pcm, words = speechjoin.speak(self.RUNS, "en", fetcher(voice))
         self.assertEqual(pcm, fakevoice.said("The sakura thread will clear.", "en")[0])
         self.assertEqual([w for w, _, _ in words], ["The", "sakura", "thread", "will", "clear."])
+
+    def test_a_foreign_clip_that_fails_keeps_the_stand_in(self):
+        voice = fakevoice.Voice()
+        fetch = fetcher(voice)
+
+        def failing(transcript, language):
+            if language == "ja":
+                raise RuntimeError("the voice is down")
+            return fetch(transcript, language)
+
+        pcm, _ = speechjoin.speak(self.RUNS, "en", failing)
+        self.assertEqual(pcm, fakevoice.said("The sakura thread will clear.", "en")[0])
+
+    def test_a_name_before_a_comma_is_set_into_the_line(self):
+        voice = fakevoice.Voice()
+        pcm, words = speechjoin.speak([("en", "On "), ("ja", "サクラ"), ("en", ", now.")], "en", fetcher(voice))
+        self.assertEqual(sorted(voice.asked()), [("en", "On sakura, now."), ("ja", "サクラ")])
+        self.assertEqual([w for w, _, _ in words], ["On", "sakura,", "now."])
 
     def test_a_refused_lone_word_is_said_in_the_reply_language(self):
         voice = fakevoice.Voice(error={"ja"})
@@ -223,6 +249,8 @@ class TestClips(unittest.TestCase):
             self.assertIsNone(speechjoin.clips())
         with mock.patch.dict(os.environ, {"DIABLO_SPEECH_CACHE": str(self.root)}):
             self.assertEqual(speechjoin.clips().root, self.root)
+        with mock.patch.dict(os.environ, {"DIABLO_SPEECH_CACHE": "~/speech-clips-test"}):
+            self.assertEqual(speechjoin.clips().root, Path.home() / "speech-clips-test")
 
 
 if __name__ == "__main__":

@@ -31,8 +31,9 @@ name itself in line 3 never made it into the transcript.
 2. Each foreign run is a request of its own language, beside the first. Its clip is trimmed to its
    sound, with 15 ms kept at each end.
 3. The foreign clip replaces the stand-in's words, found from Cartesia's word times. A cut sits in
-   the pause before or after the stand-in when one lies within 60 ms of the word time (a frame at
-   least 12 dB under its surroundings, or under -45 dBFS) and is crossfaded over 8 ms. Where the
+   the pause before or after the stand-in: first between the two words' times, then anywhere
+   within 60 ms of the word time (a frame at least 12 dB under its surroundings, or under -45
+   dBFS), crossfaded over 8 ms. A comma, quote or bracket on the stand-in goes with it. Where the
    words run together with no pause (line 3, "on <name> is"), the cut sits 20 ms inside the stand-in
    so the English words on both sides stay whole, crossfaded over 30 ms.
 4. When that cannot be done, the runs are said one by one as before, but every inner edge is
@@ -62,14 +63,14 @@ middle of the switched word, and the same on the far side.
 
 | Line | Before (ms) | After (ms) | After, second time (ms) |
 |---|---|---|---|
-| 1. "The <name> thread will clear the caches." | 125 / 135 | 55 / 10 | 50 / 10 |
-| 2. "...and I chose rustup so <name> builds like the other boxes." | 190 / 110 | 60 / 30 | 40 / 65 |
-| 3. "A thread on <name> is fixing the mic..." | 135 / 60 | 0 / 15 | 0 / 10 |
+| 1. "The <name> thread will clear the caches." | 125 / 135 | 25 / 10 | 25 / 10 |
+| 2. "...and I chose rustup so <name> builds like the other boxes." | 190 / 110 | 25 / 60 | 10 / 20 |
+| 3. "A thread on <name> is fixing the mic..." | 135 / 60 | 0 / 10 | 0 / 10 |
 
 Each <name> is a four or five kana box name in romaji, the same name in lines 1 and 2. The second
 rendering took no Japanese request: the clip came from the cache, and line 2 of the first
 rendering already reused line 1's. Whisper on the new audio heard every word, the name included,
-and no sentence break around it: "...and I chose rust up, so <name> builds like the other boxes."
+and no sentence break around it: "...and I chose Rustup so <name> builds like the other boxes."
 
 Splicing costs 11 to 19 ms of CPU per line. The English request is longer than its old pieces and
 took 0.65 to 0.85 s against 0.5 to 0.65 s; lines after the first are fetched while the one before
