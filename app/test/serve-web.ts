@@ -1,15 +1,16 @@
 // Serves the exported browser build with a fake hub on the same origin, as the real hub serves
-// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--long | --flight | --empty] [--claude-out]
+// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--long | --flight | --milim | --empty] [--claude-out]
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 import { join } from "node:path";
 
-import { FakeHub, seed, seedFlight, seedLong } from "./fakehub";
+import { FakeHub, seed, seedFlight, seedLong, seedMilim } from "./fakehub";
 
 const hub = new FakeHub();
 hub.chatDelayMs = 9000;
 seed(hub);
 if (process.argv.includes("--long")) seedLong(hub);
+if (process.argv.includes("--milim")) seedMilim(hub);
 if (process.argv.includes("--flight")) seedFlight(hub);
 if (process.argv.includes("--claude-out")) hub.claude = { ...hub.claude, needed: true, since: Date.now() / 1000 - 3600 };
 hub.claudeLoginMs = 1500;

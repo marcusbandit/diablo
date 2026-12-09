@@ -47,6 +47,12 @@ export const state = {
 
 export type State = keyof typeof state;
 
+/** Who is speaking: each assistant's stripe and name colour in the conversation. */
+export const speaker = {
+  diablo: "#a58bf5",
+  milim: "#f07fae",
+} as const;
+
 /** Status chips, filled, with dark ink. */
 export const tone = {
   fail: "#ec6a6a",
