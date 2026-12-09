@@ -23,6 +23,7 @@ export type Shown = {
   /** Unix seconds. */
   ts: number;
   meta: Record<string, unknown> | null;
+  persona: string | null;
   state: "sent" | "queued" | "sending" | "failed";
   clientId: string | null;
   error: string | null;
@@ -906,12 +907,13 @@ export class Engine {
       const meta = m.meta ?? null;
       if (meta?.superseded_by != null) continue;
       const clientId = meta?.client_id != null ? String(meta.client_id) : null;
-      out.push({ key: `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, state: "sent", clientId, error: null });
+      const persona = typeof m.persona === "string" && m.persona ? m.persona : typeof meta?.persona === "string" ? meta.persona : null;
+      out.push({ key: `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null });
     }
     for (const l of this.store.outbox) {
       if (l.section !== section) continue;
       const state = l.state === "failed" ? "failed" : this.state.sending === l.clientId ? "sending" : "queued";
-      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files ? { attachments: l.files } : null, state, clientId: l.clientId, error: l.error });
+      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files ? { attachments: l.files } : null, persona: null, state, clientId: l.clientId, error: l.error });
     }
     return out;
   }

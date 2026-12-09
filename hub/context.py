@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import db, settings
+from . import db, personas, settings
 
 STATE = Path.home() / ".local" / "state" / "diablo" / "context.json"
 KEEP = 20
@@ -264,7 +264,8 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
         if message["role"] == "user":
             turn = {"ts": message["ts"], "source": message["source"], "section": meta.get("section"),
                     "said": message["text"], "reply": None, "did": "", "backend": "",
-                    "threads": list(meta.get("threads") or []), "ids": [message["id"]]}
+                    "threads": list(meta.get("threads") or []), "ids": [message["id"]],
+                    "persona": personas.of(meta.get("persona"))}
             found.append(turn)
             waiting.setdefault(_pair_key(message), []).append(turn)
             continue
@@ -274,7 +275,8 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
             turn = {"ts": message["ts"], "source": message["source"], "section": meta.get("section"), "said": None,
                     "threads": [], "ids": []}
             found.append(turn)
-        turn.update(reply=message["text"], did=str(meta.get("did") or ""), backend=str(meta.get("backend") or ""))
+        turn.update(reply=message["text"], did=str(meta.get("did") or ""), backend=str(meta.get("backend") or ""),
+                    persona=personas.valid(meta.get("persona")) or turn.get("persona") or personas.DIABLO)
         turn["ids"].append(message["id"])
         for thread in meta.get("threads") or []:
             if thread not in turn["threads"]:
@@ -297,6 +299,25 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
     return [{**t, "age": now - t["ts"]} for t in kept[:limit]]
 
 
+STAMPED_KEY = "personas.stamped"
+
+
+def persona_stamps(rows):
+    """{message id: persona} for the lines he said that the stored meta does not name a persona for,
+    where the reply that answered them does: how turns from before each persona had a history of her
+    own are moved into hers. Diablo's are left alone, since a line with no persona is his."""
+    out = {}
+    by_id = {m["id"]: m for m in rows}
+    for turn in turns(now=float("inf"), limit=len(rows) + 1, rows=rows, horizon=float("inf")):
+        if turn.get("persona") == personas.DIABLO or turn["said"] is None or len(turn["ids"]) < 2:
+            continue
+        user_id = turn["ids"][0]
+        message = by_id.get(user_id)
+        if message is not None and not (message["meta"] or {}).get("persona"):
+            out[user_id] = turn["persona"]
+    return out
+
+
 def _origin(turn):
     where = turn["source"] or "unknown"
     if turn.get("section") and turn["section"] != "diablo":
@@ -304,7 +325,9 @@ def _origin(turn):
     return where
 
 
-def _turn_line(turn, full, limits=None):
+def _turn_line(turn, full, limits=None, me=None):
+    """One turn as a line of a bracket. With me, a turn another persona answered names her instead
+    of "you"."""
     said_limit, reply_limit, did_limit = limits or ((360, 280, 240) if full else (110, 90, 90))
     parts = []
     if turn["said"] is not None:
@@ -312,7 +335,9 @@ def _turn_line(turn, full, limits=None):
     if turn["reply"] is None:
         parts.append("no answer is recorded yet")
     else:
-        who = "you said" if turn["said"] is not None else "you told him"
+        theirs = me is not None and turn.get("persona", personas.DIABLO) != personas.of(me)
+        name = personas.name(turn.get("persona")) if theirs else "you"
+        who = f"{name} said" if turn["said"] is not None else f"{name} told him"
         parts.append(f"{who} \"{_clip(turn['reply'], reply_limit)}\"")
     did = turn.get("did") or ""
     if did and did.lower().rstrip(".") not in (turn["reply"] or "").lower():

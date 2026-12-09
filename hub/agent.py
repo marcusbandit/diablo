@@ -85,7 +85,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "save_fact",
-            "description": "Save a lasting fact about Marcus, his setup, or his preferences.",
+            "description": "Save a lasting fact about Marcus, his setup, or his preferences. Facts about him are shared by Diablo and Milim; a fact about you alone goes in your own memory with shared false.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -94,6 +94,10 @@ TOOLS = [
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "Short topic tags.",
+                    },
+                    "shared": {
+                        "type": "boolean",
+                        "description": "false for a fact about you alone: your own promises, your running jokes, how he wants your voice in particular. Left out, the fact is shared, as every fact about him should be.",
                     },
                 },
                 "required": ["text", "tags"],
@@ -707,7 +711,7 @@ def _call_tool(name, arguments, ctx=None):
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
                                      (ctx or {}).get("guard_conv") or "main")
     if name in memory.TOOLS:
-        return memory.tool(name, arguments, source=(ctx or {}).get("message"))
+        return memory.tool(name, arguments, source=(ctx or {}).get("message"), persona=(ctx or {}).get("persona"))
     if name == "set_speech_rate":
         try:
             speed = max(0.5, min(2.0, float(arguments.get("speed", 1.0))))
@@ -789,7 +793,7 @@ def _content(message):
 
 def run_agent(user_text, cfg, brain=None, ctx=None):
     history = db.get_messages(20)
-    facts = db.get_facts(limit=10)
+    facts = db.get_facts(limit=10, persona=(ctx or {}).get("persona"))
     system = SYSTEM_PROMPT
     voice = persona.persona_text()
     if voice:

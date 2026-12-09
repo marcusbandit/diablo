@@ -173,15 +173,15 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
         answering = take_answer(message, text)
     if answering is not None:
         meta = dict(meta or {}, answers=answering["id"])
-    said_id = db.add_message("telegram", "user", text, meta)
+    persona = personas.spoke(personas.route(text))
+    said_id = db.add_message("telegram", "user", text, dict(meta or {}, persona=persona))
     said = questions.answer_line(answering) if answering is not None else text
     hint = {"thread_hint": answering["threads"]} if answering is not None and answering.get("threads") else {}
-    persona = personas.spoke(personas.route(text))
     progress = Progress(message, getattr(context, "bot", None))
     progress.start()
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
-                                notes=personas.notes(persona), message_id=said_id, **hint)
+                                persona=persona, message_id=said_id, **hint)
     except BaseException:
         if answering is not None:
             questions.reopen(answering)
@@ -547,15 +547,15 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if settings.get("tts_provider") in ("", "none"):
             await answer(update, context, text, meta={"voice": True, "language": language}, answering=answering)
             return
-        heard = {"voice": True, "language": language, **({"answers": answering["id"]} if answering else {})}
+        persona = personas.spoke(personas.route(text))
+        heard = {"voice": True, "language": language, "persona": persona, **({"answers": answering["id"]} if answering else {})}
         said_id = db.add_message("telegram", "user", text, heard)
         await context.bot.send_chat_action(message.chat_id, ChatAction.RECORD_VOICE)
         said = questions.answer_line(answering) if answering else text
         hint = {"thread_hint": answering["threads"]} if answering and answering.get("threads") else {}
-        persona = personas.spoke(personas.route(text))
         try:
             turn = await brains.ask(brains.MAIN, said, origin="telegram voice note",
-                                    notes=[VOICE_BRIEF] + (personas.notes(persona) or []), message_id=said_id, **hint)
+                                    notes=[VOICE_BRIEF], persona=persona, message_id=said_id, **hint)
         except BaseException:
             if answering:
                 questions.reopen(answering)

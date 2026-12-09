@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Image, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated";
@@ -13,6 +13,7 @@ import { clearFocus, useFocus } from "../focus";
 import { liveLine, receiptFor, stepsLine, turnSince } from "../live";
 import { mood } from "../mood";
 import { MoodBlock } from "../MoodBlock";
+import { choosePersona, labels, only, type Persona, useChosenPersona } from "../persona";
 import { S } from "../strings";
 import { color, font, space, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
@@ -28,6 +29,7 @@ import { BlockSection } from "./section";
 
 const EMPTY: Shown[] = [];
 const PAGE = 40;
+const FILL_PAGES = 3;
 /** How long a line brought into view stays marked. */
 const MARKED_MS = 4000;
 /** The conversation stays a column a person can read, however wide the browser is. */
@@ -36,17 +38,17 @@ const COLUMN = 760;
 const small = { color: color.dim, fontFamily: font.body, ...type.small } as const;
 
 /** A line, with a bar beside it while it is the one brought into view, and its place reported. */
-function Placed({ l, receipt, marked, joined, tail, onPlace }: { l: Shown; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void }) {
+function Placed({ l, name, receipt, marked, joined, tail, onPlace }: { l: Shown; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void }) {
   const id = l.id;
   return (
     <View style={{ marginTop: joined ? space(1.5) : space(6) }} onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
       {marked ? <View style={{ position: "absolute", left: -space(2.5), top: 0, bottom: 0, width: 3, borderRadius: 2, backgroundColor: color.sub }} /> : null}
-      <Line l={l} receipt={receipt} tail={tail} />
+      <Line l={l} name={name} receipt={receipt} tail={tail} />
     </View>
   );
 }
 
-const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boolean; tail: boolean }) {
+const Line = memo(function Line({ l, name, receipt, tail }: { l: Shown; name: Persona | null; receipt: boolean; tail: boolean }) {
   if (l.role === "user") {
     const failed = l.state === "failed";
     const waiting = l.state === "queued";
@@ -95,6 +97,7 @@ const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boole
   const did = steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null;
   return (
     <View style={{ gap: space(1.5) }}>
+      {name ? <Text style={{ ...small, color: color.sub, fontFamily: font.medium, letterSpacing: 0.2 }}>{S.persona.name[name]}</Text> : null}
       {said || rest.length ? (
         <His tail={tail && !asked.length} wide={rest.length > 0}>
           {did}
@@ -119,11 +122,13 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const s = useEngine((x) => x);
   const asks = useAsks();
   const typed = useDraft(section).text;
+  const who = useChosenPersona();
   const [limit, setLimit] = useState(PAGE);
   // A new section is a new conversation: start again from its newest lines, at the end.
-  const [shownFor, setShownFor] = useState(section);
-  if (shownFor !== section) {
-    setShownFor(section);
+  const view = `${section}:${who ?? ""}`;
+  const [shownFor, setShownFor] = useState(view);
+  if (shownFor !== view) {
+    setShownFor(view);
     setLimit(PAGE);
   }
   const loading = useRef(false);
@@ -135,13 +140,15 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   useLayoutEffect(() => {
     atEnd.current = true;
     lastY.current = 0;
-  }, [section]);
+  }, [section, who]);
   const places = useRef(new Map<number, number>());
   const seek = useRef<number | null>(null);
   const [marked, setMarked] = useState<number | null>(null);
 
-  const lines = s.conversations[section] ?? EMPTY;
+  const all = s.conversations[section] ?? EMPTY;
+  const lines = useMemo(() => only(all, who), [all, who]);
   const shown = lines.length > limit ? lines.slice(-limit) : lines;
+  const names = labels(shown);
   const shownLimit = useRef(limit);
   shownLimit.current = limit;
 
@@ -151,6 +158,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const wanted = focus && focus.section === section ? focus : null;
   useEffect(() => {
     if (!wanted) return;
+    choosePersona(null);
     let live = true;
     void engine.reach(section, wanted.id).then((found) => {
       if (!live) return;
@@ -169,6 +177,22 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       live = false;
     };
   }, [wanted?.at, section]);
+
+  const short = who != null && lines.length < PAGE;
+  useEffect(() => {
+    if (!short) return;
+    let live = true;
+    void (async () => {
+      for (let n = 0; n < FILL_PAGES && live; n++) {
+        if (!(await engine.older(section))) return;
+        const held = only(engine.getState().conversations[section] ?? EMPTY, who);
+        if (held.length >= PAGE) return;
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [short, who, section]);
 
   useEffect(() => {
     if (marked == null) return;
@@ -264,6 +288,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
           <Placed
             key={l.key}
             l={l}
+            name={names[i]}
             receipt={l.key === receipt}
             marked={l.id != null && l.id === marked}
             joined={i > 0 && shown[i - 1].role === l.role}

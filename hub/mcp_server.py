@@ -1103,7 +1103,7 @@ def call(name, arguments):
         return update_task(arguments)
     if name == "thread_history":
         from . import threads
-        return threads.history(arguments.get("query"))
+        return threads.history(arguments.get("query"), persona=os.environ.get("DIABLO_PERSONA"))
     if name == "restart_self":
         return restart(arguments)
     if name in skillbook.TOOL_NAMES:
@@ -1113,7 +1113,7 @@ def call(name, arguments):
     if modules.owner(name) is not None:
         return modules.call(name, arguments)
     if name in memory.TOOLS:
-        return memory.tool(name, arguments, source=turn_message(), write=write_fact)
+        return memory.tool(name, arguments, source=turn_message(), write=write_fact, persona=os.environ.get("DIABLO_PERSONA"))
     if name in SHARED:
         return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch"})
     return f"unknown tool {name}"

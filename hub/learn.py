@@ -591,13 +591,13 @@ class FactsNote:
 _shown = {}
 
 
-def select_facts(said, newest=CONTEXT_NEWEST, related=CONTEXT_RELATED):
-    picked = db.get_facts(limit=newest)
+def select_facts(said, newest=CONTEXT_NEWEST, related=CONTEXT_RELATED, persona=None):
+    picked = db.get_facts(limit=newest, persona=persona)
     ids = {f["id"] for f in picked}
     keys = sorted(set(threads.words(said)), key=len, reverse=True)[:6]
     scores, found = collections.Counter(), {}
     for key in keys:
-        for fact in db.get_facts(q=key, limit=related):
+        for fact in db.get_facts(q=key, limit=related, persona=persona):
             scores[fact["id"]] += 1
             found[fact["id"]] = fact
     for fact_id, _ in sorted(scores.items(), key=lambda kv: (-kv[1], -kv[0]))[:related]:
@@ -614,10 +614,11 @@ def render_facts(facts, gone=()):
     return "\n".join(lines) + ")"
 
 
-def facts_for_turn(key, said, session="", fresh=False):
-    """The facts block for a turn in one lane: only what its session has not been given yet."""
+def facts_for_turn(key, said, session="", fresh=False, persona=None):
+    """The facts block for a turn in one lane: only what its session has not been given yet. With a
+    persona, only the facts she reads: the shared layer and her own."""
     try:
-        facts = select_facts(said)
+        facts = select_facts(said, persona=persona)
         state = _shown.get(key)
         seen = dict(state["seen"]) if state and not fresh and session and state["session"] == session else {}
         new = [f for f in facts if seen.get(f["id"]) != digest(f["text"])]

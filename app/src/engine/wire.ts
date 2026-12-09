@@ -44,6 +44,7 @@ export type Message = {
   ts: number;
   meta?: Record<string, unknown> | null;
   threads?: string[];
+  persona?: string;
 };
 
 export type QuestionState = "pending" | "answered" | "expired" | "cancelled" | "superseded";
