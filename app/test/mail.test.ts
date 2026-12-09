@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseMail } from "../src/mail";
+import { drawsMail, parseMail } from "../src/mail";
 import { mailBlocks } from "./fakehub";
 
 describe("mail card", () => {
@@ -18,4 +18,9 @@ describe("mail card", () => {
     expect(m.url).toBe("");
     expect(m.dueState).toBe("");
   });
+});
+
+test("an empty mail block leaves the message's own line", () => {
+  expect(drawsMail({ kind: "mail" })).toBe(false);
+  expect(drawsMail({ kind: "mail", address: "alex@example.com" })).toBe(true);
 });

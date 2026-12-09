@@ -31,3 +31,9 @@ export function parseMail(b: Record<string, unknown>): Mail {
     code: str(b.code),
   };
 }
+
+/** Whether the mail card has anything to draw; one with no sender and no summary leaves the message's own line. */
+export const drawsMail = (b: Record<string, unknown>) => {
+  const m = parseMail(b);
+  return Boolean(m.from || m.summary);
+};

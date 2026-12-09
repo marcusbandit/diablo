@@ -78,7 +78,7 @@ const His = memo(function His({ m }: { m: Shown }) {
   const objects = objectsOf(m);
   return (
     <View style={{ gap: sp(3) }}>
-      {m.text.trim() && !objects.some((o) => o.kind === "mail") ? <Markdown text={m.text} /> : null}
+      {m.text.trim() && !objects.some((o) => o.kind === "mail" && Boolean((o as { from?: string; summary?: string }).from || (o as { summary?: string }).summary)) ? <Markdown text={m.text} /> : null}
       <BlockList blocks={objects} />
       <Label color={c.faint}>{clock(m.ts)}</Label>
     </View>

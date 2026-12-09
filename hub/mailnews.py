@@ -265,7 +265,7 @@ async def push(text, mail=None):
         if mail is not None:
             from . import mailbox
 
-            return bool(await deliver.deliver(mailbox.mail_line(mail), "mail", objects=[mail], telegram_text=text,
+            return bool(await deliver.deliver(mailbox.mail_text(mail), "mail", objects=[mail], telegram_text=text,
                                               markup="html"))
         return bool(await deliver.deliver(text, "mail", markup="html"))
     except Exception:

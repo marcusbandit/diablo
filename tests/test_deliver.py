@@ -122,7 +122,9 @@ class TestDeliver(Case):
         text = mailbox.ping_text(row, "you@example.com", "https://mail.example.com/m?a=1&b=2")
         asyncio.run(mailbox.notify(text, mail=mail))
         stored = self.last()
-        self.assertEqual(stored["text"], r"Alex \*Example\*: Wants the report(https://evil.example) by Friday")
+        self.assertEqual(stored["text"], "Alex \\*Example\\*: Wants the report(https://evil.example) by Friday\n"
+                         "[Open in Gmail](https://mail.example.com/m?a=1&b=2), you@example.com")
+        self.assertEqual(mailbox.mail_line({**mail, "summary": "", "due_words": "today 15:00"}), "Alex *Example* Due today 15:00.")
         self.assertEqual(stored["meta"]["objects"], [mail])
         self.assertEqual(mail["id"], "mail7")
         self.assertEqual(mail["url"], "https://mail.example.com/m?a=1&b=2")

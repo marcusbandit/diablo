@@ -701,7 +701,7 @@ async def notify(text, choice=None, approval=None, mail=None):
 
     if mail is not None:
         try:
-            return bool(await deliver.deliver(mail_line(mail), "mail", objects=[mail], telegram_text=text,
+            return bool(await deliver.deliver(mail_text(mail), "mail", objects=[mail], telegram_text=text,
                                               markup="html"))
         except Exception:
             log.exception("mail ping failed")
@@ -831,8 +831,18 @@ def mail_line(mail):
     head = "Still unread. " if mail.get("unread") else f"{mail['note']}. " if mail.get("note") else ""
     due = f" Due {mail['due_words']}." if mail.get("due_words") else ""
     code = f" Code {mail['code']}." if mail.get("code") else ""
-    summary = mail["summary"] if not (due or code) or mail["summary"][-1:] in ".!?" else f"{mail['summary']}."
-    return f"{head}{mail['from']}: {summary}{due}{code}".strip()
+    summary = mail["summary"]
+    if summary and (due or code) and summary[-1] not in ".!?":
+        summary += "."
+    said = f"{mail['from']}: {summary}" if summary else mail["from"]
+    return f"{head}{said}{due}{code}".strip()
+
+
+def mail_text(mail):
+    """The stored text of a mail push, as Telegram HTML: the plain line and its Gmail link, so an app that
+    does not draw the mail card yet still opens the mail."""
+    link = f"\n<a href=\"{html.escape(mail['url'])}\">Open in Gmail</a>, {html.escape(mail['account'])}" if mail.get("url") else ""
+    return f"{html.escape(mail_line(mail))}{link}"
 
 
 def ping_text(row, account_email, link, due=None, lead=""):

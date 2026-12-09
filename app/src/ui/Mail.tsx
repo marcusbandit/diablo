@@ -1,6 +1,6 @@
 import { Linking, Platform, Text, View } from "react-native";
 
-import { parseMail } from "../mail";
+import { drawsMail, parseMail } from "../mail";
 import { S } from "../strings";
 import { color, font, radius, space, tone, type } from "../tokens";
 import { Chip } from "./Ask";
@@ -19,7 +19,7 @@ function Tag({ label, ink }: { label: string; ink: string }) {
 /** A mail he was told about: who sent it, what it wants, its deadline and whether it is still unread, and a way into Gmail. */
 export function MailCard({ b }: { b: Record<string, unknown> }) {
   const m = parseMail(b);
-  if (!m.from && !m.summary) return null;
+  if (!drawsMail(b)) return null;
   const dueInk = m.dueState === "past" ? tone.fail : tone.warn;
   const subject = m.subject && m.subject !== m.summary ? m.subject : "";
   return (

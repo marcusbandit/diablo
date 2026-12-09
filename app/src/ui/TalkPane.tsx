@@ -24,6 +24,7 @@ import { bubble, His, Working } from "./Bubble";
 import { Composer } from "./Composer";
 import { ArrowDown } from "./Icon";
 import { Sent } from "./Files";
+import { drawsMail } from "../mail";
 import { Markdown } from "./Markdown";
 import { BlockSection } from "./section";
 
@@ -94,7 +95,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
   const asked = objects.filter((b) => b?.kind === "question");
   const rest = drawn(objects.filter((b) => b?.kind !== "question"));
   // A mail card carries the whole mail; its plain line is for the notification and the history.
-  const said = l.text.trim().length > 0 && !rest.some((b) => b.kind === "mail");
+  const said = l.text.trim().length > 0 && !rest.some((b) => b.kind === "mail" && drawsMail(b));
   const did = steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null;
   const stripe = speaker[who ?? "diablo"];
   return (
