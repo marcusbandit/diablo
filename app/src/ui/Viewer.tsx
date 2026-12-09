@@ -1,4 +1,4 @@
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentRef, createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Easing,
@@ -317,5 +317,27 @@ export function Viewer({ source, label, ratio: known, onClose }: { source: Image
         </Pressable>
       </Animated.View>
     </Modal>
+  );
+}
+
+type Shown = { source: ImageURISource; label?: string; ratio?: number };
+
+const Show = createContext<(picture: Shown) => void>(() => undefined);
+
+/** Opens a picture full screen from anywhere below it. */
+export const useViewer = () => useContext(Show);
+
+/**
+ * Holds the open picture above every layout, so a turn or a fold that moves the conversation to
+ * another pane keeps it open.
+ */
+export function ViewerHost({ children }: { children: ReactNode }) {
+  const [shown, setShown] = useState<Shown | null>(null);
+  const close = useCallback(() => setShown(null), []);
+  return (
+    <Show.Provider value={setShown}>
+      {children}
+      {shown ? <Viewer source={shown.source} label={shown.label} ratio={shown.ratio} onClose={close} /> : null}
+    </Show.Provider>
   );
 }

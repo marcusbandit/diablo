@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
 
 import type { Tile } from "../drafts";
@@ -7,7 +6,7 @@ import { S } from "../strings";
 import { color, font, radius, space, type } from "../tokens";
 import { Cross } from "./Icon";
 import { useStored } from "./Stored";
-import { Viewer } from "./Viewer";
+import { useViewer } from "./Viewer";
 
 const TILE = 72;
 
@@ -20,11 +19,10 @@ const isPicture = (f: Attached) => ["image/jpeg", "image/png", "image/webp", "im
 
 function Photo({ f, wide, still }: { f: Attached; wide: boolean; still: boolean }) {
   const { source, onLoad } = useStored(f.id);
-  const [full, setFull] = useState(false);
+  const show = useViewer();
   return (
-    <>
     <Pressable
-      onPress={() => setFull(true)}
+      onPress={() => source && show({ source, label: f.name })}
       disabled={!source || still}
       accessibilityRole={still ? undefined : "imagebutton"}
       accessibilityLabel={f.name}
@@ -32,8 +30,6 @@ function Photo({ f, wide, still }: { f: Attached; wide: boolean; still: boolean 
     >
       {source ? <Image source={source} style={{ width: "100%", height: "100%" }} resizeMode="cover" resizeMethod="resize" onLoad={onLoad} accessibilityLabel={f.name} /> : null}
     </Pressable>
-    {full && source ? <Viewer source={source} label={f.name} onClose={() => setFull(false)} /> : null}
-    </>
   );
 }
 
@@ -67,11 +63,11 @@ export function Attaching({ t, onRemove, onAgain }: { t: Tile; onRemove: () => v
   const refused = t.state === "big" ? S.attach.tooBig : t.state === "empty" ? S.attach.empty : null;
   const wrong = t.state === "failed" || refused !== null;
   const picture = !!t.uri && !refused;
-  const [full, setFull] = useState(false);
+  const show = useViewer();
   return (
     <View style={{ paddingTop: space(1.5), paddingRight: space(1.5) }}>
       <Pressable
-        onPress={t.state === "failed" ? onAgain : () => setFull(true)}
+        onPress={t.state === "failed" ? onAgain : () => t.uri && show({ source: { uri: t.uri }, label: t.name })}
         disabled={t.state !== "failed" && !picture}
         accessibilityRole={t.state === "failed" ? "button" : picture ? "imagebutton" : undefined}
         accessibilityLabel={t.state === "failed" ? `${t.name}. ${S.attach.again}` : t.name}
@@ -103,7 +99,6 @@ export function Attaching({ t, onRemove, onAgain }: { t: Tile; onRemove: () => v
       >
         <Cross ink={color.mineInk} />
       </Pressable>
-      {full && t.uri ? <Viewer source={{ uri: t.uri }} label={t.name} onClose={() => setFull(false)} /> : null}
     </View>
   );
 }

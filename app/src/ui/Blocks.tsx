@@ -15,7 +15,7 @@ import { MailCard } from "./Mail";
 import { Code, columns } from "./Markdown";
 import { BlockSection } from "./section";
 import { useStored } from "./Stored";
-import { Viewer } from "./Viewer";
+import { useViewer } from "./Viewer";
 
 type B = Block & Record<string, unknown>;
 
@@ -149,12 +149,12 @@ function Picture({ b }: { b: B }) {
   const file = str(b.file);
   const stored = useStored(file || null);
   const src = file ? stored.source : b.url ? { uri: str(b.url) } : null;
-  const [full, setFull] = useState(false);
+  const show = useViewer();
   if (!src) return null;
   const label = str(b.caption) || str(b.title) || S.picture.untitled;
   return (
     <View style={{ gap: space(1) }}>
-      <Pressable onPress={() => setFull(true)} accessibilityRole="imagebutton" accessibilityLabel={label}>
+      <Pressable onPress={() => show({ source: src, label, ratio })} accessibilityRole="imagebutton" accessibilityLabel={label}>
         <Image
           source={src}
           onLoad={(e) => {
@@ -167,7 +167,6 @@ function Picture({ b }: { b: B }) {
           accessibilityLabel={label}
         />
       </Pressable>
-      {full ? <Viewer source={src} label={label} ratio={ratio} onClose={() => setFull(false)} /> : null}
       {b.caption ? <Text style={quiet}>{str(b.caption)}</Text> : null}
     </View>
   );
