@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import json
 import logging
 import os
@@ -112,29 +113,51 @@ class ChatIn(BaseModel):
     transcript: str = ""
 
 
-def line_origin(body, caller, source, attached):
-    """The origin record stored on his line (hub/origin.py), or None when it cannot be made."""
+LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
+
+
+async def line_origin(body, caller, source, attached):
+    """The origin record stored on his line (hub/origin.py), with the screen lock state when the
+    line came from the locked box, or None when it cannot be made. A typed line asks the box, which
+    the turn's own guard then finds in its cache; a spoken line takes only a fresh cached reading,
+    so the ears never wait on it."""
     try:
-        return origin_mod.record(
-            caller, source, client=body.client, host=voice_host(caller, body.host), input_mode=body.input,
+        host = voice_host(caller, body.host)
+        came = origin_mod.record(
+            caller, source, client=body.client, host=host, input_mode=body.input,
             kind=body.device_kind, spoken=spoken_turn(source, body.persona), context=body.context,
             images=len(body.images or []), where=body.where, attached=attached, desktop=body.desktop,
-            transcript=body.transcript)
+            transcript=body.transcript, phone_device=phone_reporter(caller))
     except Exception:
         logger.exception("could not record where the line came from")
         return None
-
-
-def note_lock(message_id, came, origin, since):
-    """Adds the screen lock state the turn's guard read to the line's origin."""
-    if not came:
-        return
     try:
-        screen = lockguard.last_seen(origin, since - lockguard.CACHE_SECONDS)
-        if screen:
-            db.set_message_origin(message_id, origin_mod.with_screen(came, screen))
+        said = devices.origin_for(caller, source, host, body.client)
+        if source == "voice":
+            screen = lockguard.last_seen(said, time.monotonic() - lockguard.CACHE_SECONDS)
+        else:
+            screen = (await asyncio.to_thread(read_lock, said)).screen
+        return origin_mod.with_screen(came, screen)
     except Exception:
-        logger.exception("could not note the lock state on the line")
+        logger.exception("could not read the lock state for the line")
+        return came
+
+
+def read_lock(origin):
+    return lockguard.for_turn(origin)
+
+
+def with_origin(meta):
+    """meta for his stored line, with the turn's origin record when chat_turn made one."""
+    came = LINE_ORIGIN.get()
+    return dict(meta, origin=came) if came else meta
+
+
+def phone_reporter(caller):
+    """Whether the caller is the device that posts the phone report, so its place may go on its lines."""
+    device = (caller or {}).get("device") or {}
+    sender = str(app_settings.get("phone.report_device") or "")
+    return bool(device.get("id")) and sender == str(device.get("id"))
 
 
 def spoken_turn(source, persona):
@@ -787,6 +810,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])
+    came = await line_origin(body, caller, source, attached)
+    LINE_ORIGIN.set(came if question is None else None)
     if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
         interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
         if interviewed is not None:
@@ -824,7 +849,6 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         persona = personas.of_message(question)
     else:
         persona = questions.answer_persona(answering, text, body.persona, spoken=spoken_turn(source, body.persona))
-    came = None
     if question is not None:
         user_id = question["id"]
     else:
@@ -835,16 +859,11 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             meta_in["edits"] = edited["id"]
         if attached:
             meta_in["attachments"] = [files.public(record) for record in attached]
-        came = line_origin(body, caller, source, attached)
-        if came is not None:
-            meta_in["origin"] = came
-        user_id = db.add_message(source, "user", text, meta_in)
+        user_id = db.add_message(source, "user", text, with_origin(meta_in))
     withdrawn = []
     if edited is not None:
         withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
-    if question is not None:
-        came = (question["meta"] or {}).get("origin")
     back_line = origin_mod.reply_line(came)
     if back_line:
         notes = [back_line]
@@ -879,7 +898,6 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     early = on_say if source == "voice" else None
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
-    asked_at = time.monotonic()
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
@@ -925,7 +943,6 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["regenerates"] = again["id"]
         meta["question"] = user_id
     reply_id = db.add_message(source, "assistant", reply, meta)
-    note_lock(user_id, came, origin, asked_at)
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)
@@ -963,8 +980,8 @@ async def interview_turn(text, body, source, section, found=None):
     if found is None:
         return None
     item = found["interview"]
-    user_id = db.add_message(source, "user", text, {"section": section["id"], "client_id": body.client_id,
-                                                     "kind": interview.KIND, "interview": item["id"]})
+    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
+                                                                 "kind": interview.KIND, "interview": item["id"]}))
     shown = "\n\n".join(part for part in (found["reply"], found["say"]) if part)
     reply_id = db.add_message(source, "assistant", shown or "Noted.", {
         "section": section["id"], "client_id": body.client_id, "backend": interview.KIND, "kind": interview.KIND,
@@ -1075,7 +1092,7 @@ async def proactive_turn(text, body, source, caller=None):
     if not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
         return None
     try:
-        out = await delivery.answer_action(found, [choice], "", source, body.client_id)
+        out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
     except questions.Problem:
         return None
     persona = personas.spoke(checkins.persona_of(found))
@@ -1130,7 +1147,7 @@ async def new_thread_turn(conv, text, body, caller, source, section):
     meta_in = {"section": section["id"], "client_id": body.client_id}
     if found is not None:
         meta_in["answers"] = found["id"]
-    user_id = db.add_message(source, "user", text, meta_in)
+    user_id = db.add_message(source, "user", text, with_origin(meta_in))
     publish(dict(where, state="doing", step="new T3 thread", tool="T3"))
     try:
         if rows is None:
@@ -1172,8 +1189,8 @@ async def workout_card_turn(conv, text, body, source, section):
     if line is None:
         return None
     where = {"kind": "turn", "section": section["id"], "source": source}
-    user_id = db.add_message(source, "user", text, {"section": section["id"], "client_id": body.client_id,
-                                                    "persona": personas.DIABLO})
+    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
+                                                                "persona": personas.DIABLO}))
     meta = {"section": section["id"], "client_id": body.client_id, "objects": [], "backend": "workout",
             "persona": personas.DIABLO}
     reply_id = db.add_message(source, "assistant", line, meta)
@@ -1603,7 +1620,7 @@ PHONE_REPORT_BYTES = 20 * 1024
 
 
 @app.post("/v1/phone/report")
-async def phone_report_v1(request: Request, _: dict = Depends(require_token)):
+async def phone_report_v1(request: Request, caller: dict = Depends(require_token)):
     body = await _small_json(request, PHONE_REPORT_BYTES, "the report")
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="the report must be a json object")
@@ -1618,6 +1635,9 @@ async def phone_report_v1(request: Request, _: dict = Depends(require_token)):
             body["location"] = earlier["location"]
     app_settings.set_setting("phone.report", json.dumps(body))
     app_settings.set_setting("phone.received", str(time.time()))
+    sender = ((caller or {}).get("device") or {}).get("id")
+    if sender is not None:
+        app_settings.set_setting("phone.report_device", str(sender))
     return {"ok": True}
 
 

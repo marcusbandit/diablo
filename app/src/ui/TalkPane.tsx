@@ -29,7 +29,7 @@ import { Sent } from "./Files";
 import { drawsMail } from "../mail";
 import { Markdown } from "./Markdown";
 import { originOf } from "../origin";
-import { OriginBadge, OriginSheet } from "./Origin";
+import { BADGE_ROOM, OriginBadge, OriginScope } from "./Origin";
 import { BlockSection } from "./section";
 
 const EMPTY: Shown[] = [];
@@ -99,6 +99,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
               <Text style={{ color: color.attentionInk, fontFamily: font.heavy, ...type.body }}>!</Text>
             </View>
           ) : null}
+          <View style={came ? { flexShrink: 1, paddingTop: BADGE_ROOM.top, paddingRight: BADGE_ROOM.right } : { flexShrink: 1 }}>
           <View
             style={[
               bubble(true, tail),
@@ -112,7 +113,8 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
                 {said}
               </Text>
             ) : null}
-            {came ? <OriginBadge origin={came} /> : null}
+          </View>
+          {came ? <OriginBadge origin={came} /> : null}
           </View>
         </Pressable>
         {receipt ? <Text style={small}>{S.receipt}</Text> : null}
@@ -331,6 +333,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
+      <OriginScope>
       {header ??
         (band ? (
           <MoodBlock band mood={m} label={since == null ? (live ?? S.state[state]) : S.state[state]} inset={insets.top} onBack={onBack} backLabel={S.backToDen} />
@@ -404,7 +407,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
         <Composer section={section} placeholder={placeholder} onSent={() => (atEnd.current = true)} />
       </Animated.View>
-      <OriginSheet />
+      </OriginScope>
     </Animated.View>
   );
 }

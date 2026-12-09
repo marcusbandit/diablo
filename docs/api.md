@@ -259,7 +259,8 @@ the chat body; each is a short word, and anything else is cleaned or dropped:
   off the client and the paired device's name; boxes listed in the `origin.laptops` setting (comma
   separated, from `DIABLO_LAPTOPS` in local.env) count as laptops.
 - `"transcript"`: what turned speech into the words: `hub` (the hub's speech to text), `whisper`,
-  `device`, or a short name of its own.
+  `device` (the phone's own recognizer, when the hub could not hear the clip), or a short name of its
+  own. The phone assistant sends `input: typed` and no transcript for a line typed in its bar.
 
 The record, as stored and as `GET /v1/history` returns it under `origin` on his lines (`GET
 /v1/sections/{id}/messages` returns it inside `meta`):
@@ -272,11 +273,13 @@ The record, as stored and as `GET /v1/history` returns it under `origin` on his 
  "attached": [{"kind": "lock", "label": "Screen lock", "value": "Unlocked"}]}
 ```
 
-`attached` holds what came with the line, each kind at most once: `lock` (the screen lock the turn's
-guard read, for lines from the locked box), `screen_text` (the `context` lines), `screenshot` (that
+`attached` holds what came with the line, each kind at most once: `lock` (the screen lock read for
+lines from the locked box before the line is stored; a spoken line takes it only from a reading
+under three seconds old, so the ears never wait on it), `screen_text` (the `context` lines), `screenshot` (that
 one was sent; the picture itself is not kept), `place` (`where`), `files`, `desktop` (how many
 windows and players, never their titles), `transcript`, and `location` (the place the phone last
-reported and how old it was, for lines from a phone; never coordinates). The words in `title`,
+reported and how old it was, only on lines from the device that posts the phone report; never
+coordinates). The words in `title`,
 `rows` and `attached` are final, so a client only draws them. A line from before origins has no
 `origin`; clients show no badge for it.
 

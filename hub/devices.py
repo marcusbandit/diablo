@@ -108,9 +108,6 @@ def voice_kind(host=""):
     return KINDS["voice"] if not host or host == desk_host() else SPOKEN_ON.format(host=host)
 
 
-CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone"}
-
-
 def origin_for(caller, source, host="", client=""):
     """Which client and which device a message came from, for the per-turn bracket.
     A spoken turn names the box whose ears heard it when that is not the desk box. A client named
@@ -118,6 +115,8 @@ def origin_for(caller, source, host="", client=""):
     on phone."""
     source = str(source or "").strip() or "fleet"
     client = str(client or "").strip().lower()
+    from .origin import CLIENT_SOURCES
+
     if CLIENT_SOURCES.get(client) == source:
         source = client
     kind = voice_kind(host) if source == "voice" else KINDS.get(source, f"{source} app")

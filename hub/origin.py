@@ -43,12 +43,16 @@ def _plain(value, limit=FIELD_CHARS):
     return " ".join(str(value or "").split())[:limit]
 
 
+CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone"}
+
+
 def client_of(source, client=""):
-    """The client id for a line: what the client named itself, else what its source says."""
-    named = _slug(client)
-    if named:
-        return named
+    """The client id for a line: what its source says, or the client it names when that client
+    belongs to the source (the launcher on desktop, the assistant on phone), as the bracket reads it."""
     source = _slug(source) or "fleet"
+    named = _slug(client)
+    if named and CLIENT_SOURCES.get(named) == source:
+        return named
     return SOURCE_CLIENT.get(source, source)
 
 
@@ -63,7 +67,11 @@ def laptops():
         raw = str(settings.get("origin.laptops") or "")
     except Exception:
         raw = ""
-    return {part.strip().lower() for part in raw.split(",") if part.strip()}
+    return {word for part in raw.split(",") for word in _words(part.split(".")[0])}
+
+
+def _words(text):
+    return set(re.findall(r"[a-z0-9]+", str(text or "").lower()))
 
 
 def device_kind(client, device, named=""):
@@ -74,7 +82,7 @@ def device_kind(client, device, named=""):
         return named
     if client in ("phone", "assist"):
         return "phone"
-    words = set(re.findall(r"[a-z0-9-]+", str(device or "").lower()))
+    words = _words(device)
     if words & (laptops() | {"laptop"}):
         return "laptop"
     if words & {"phone", "pixel", "fold"}:
@@ -163,11 +171,13 @@ def title(rec):
 
 
 def record(caller, source, *, client="", host="", input_mode="", kind="", spoken=False, context=None,
-           images=0, where=None, attached=None, desktop=None, transcript="", now=None):
+           images=0, where=None, attached=None, desktop=None, transcript="", phone_device=False, now=None):
     """The origin of one line, ready to store on the message.
 
     caller is the token's owner (a paired device names the device), host the box whose ears heard
     a spoken line. Everything a client sends is trimmed here, so no client can flood the record.
+    phone_device says the caller is the phone that posts the phone report, whose last place may go
+    on its line.
     """
     client = client_of(source, client)
     device = _plain(((caller or {}).get("device") or {}).get("name"))
@@ -195,7 +205,7 @@ def record(caller, source, *, client="", host="", input_mode="", kind="", spoken
     heard = TRANSCRIBERS.get(heard.lower(), heard) or ("Whisper" if client == "ears" else "")
     if rec["input"] != "typed" and heard:
         things.append(item("transcript", "Transcribed by", heard))
-    if rec["kind"] == "phone":
+    if phone_device:
         things.append(item("location", "Location", phone_place(now)))
     rec["attached"] = [thing for thing in things if thing][:ITEMS_MAX]
     return finish(rec)

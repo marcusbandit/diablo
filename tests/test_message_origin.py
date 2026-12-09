@@ -77,17 +77,27 @@ class TestRecord(Base):
 
     def test_unknown_values_are_cleaned(self):
         rec = origin.record(self.phone(), "phone", client="<b>bad</b>", input_mode="shouting", kind="toaster")
-        self.assertEqual(rec["client"], "bbadb")
+        self.assertEqual(rec["client"], "phone")
         self.assertEqual(rec["input"], "typed")
         self.assertEqual(rec["kind"], "phone")
 
     def test_phone_place_is_added_without_coordinates(self):
         report = {"location": {"lat": 1.5, "lon": 2.5, "place": "Example Park", "ts": time.time() - 300}}
         with mock.patch("hub.settings.get", side_effect=lambda k: json.dumps(report) if k == "phone.report" else no_settings(k)):
-            rec = origin.record(self.phone(), "phone")
+            rec = origin.record(self.phone(), "phone", phone_device=True)
+            other = origin.record(self.phone("Other Phone"), "phone")
         place = [thing for thing in rec["attached"] if thing["kind"] == "location"]
         self.assertEqual(place, [{"kind": "location", "label": "Location", "value": "Example Park, 5 min before"}])
         self.assertNotIn("1.5", json.dumps(rec))
+        self.assertFalse([thing for thing in other["attached"] if thing["kind"] == "location"])
+
+    def test_a_client_counts_only_on_its_own_source(self):
+        self.assertEqual(origin.record({"master": True}, "voice", client="assist")["client"], "ears")
+        self.assertEqual(origin.record(self.phone(), "phone", client="ears")["client"], "phone")
+
+    def test_laptop_names_with_odd_characters_match(self):
+        with mock.patch("hub.settings.get", side_effect=lambda k: "lap_box.local" if k == "origin.laptops" else no_settings(k)):
+            self.assertEqual(origin.record(self.phone("lap_box"), "desktop", client="launcher")["kind"], "laptop")
 
     def test_desktop_counts_only(self):
         rec = origin.record({"master": True}, "voice", desktop={"windows": [{"title": "secret"}, {}], "players": [{}]})
@@ -167,20 +177,36 @@ class TestChat(Base):
         lines = self.client.get("/v1/history", headers=HEADERS).json()["messages"]
         self.assertNotIn("origin", [line for line in lines if line["id"] == old][0])
 
-    def test_lock_state_read_by_the_guard_is_kept(self):
-        def ask(*args, **kwargs):
-            with lockguard._cache_lock:
-                lockguard._cache.update(at=time.monotonic(), screen="unlocked")
-            return brains.Turn(text="Done.", backend="claude")
+    def test_lock_state_is_on_the_line_when_it_is_stored(self):
+        stored = []
+        real_add = db.add_message
+
+        def add(source, role, text, meta):
+            stored.append((role, dict(meta or {})))
+            return real_add(source, role, text, meta)
 
         with mock.patch.object(lockguard, "host", return_value="deskbox"), \
-                mock.patch.object(server.brains, "ask", mock.AsyncMock(side_effect=ask)), \
-                mock.patch.object(server, "publish"):
-            out = self.client.post("/v1/chat", headers=self.pair("deskbox desktop"),
-                                   json={"text": "hi", "source": "desktop"}).json()
-        stored = db.get_message(out["user_id"])["meta"]["origin"]
-        self.assertEqual(stored["attached"][0], {"kind": "lock", "label": "Screen lock", "value": "Unlocked"})
+                mock.patch.object(lockguard, "probe", return_value="unlocked"), \
+                mock.patch.object(server, "read_lock", lockguard.for_turn), \
+                mock.patch.object(server.db, "add_message", side_effect=add):
+            self.chat(self.pair("deskbox desktop"), source="desktop")
+        first = stored[0]
+        self.assertEqual(first[0], "user")
+        self.assertEqual(first[1]["origin"]["attached"][0], {"kind": "lock", "label": "Screen lock", "value": "Unlocked"})
 
+    def test_answer_again_names_where_this_request_came_from(self):
+        _, out = self.chat(self.pair("Test Fold"), source="phone")
+        kwargs, _ = self.chat(self.pair("deskbox desktop"), source="desktop", regenerates=out["id"])
+        self.assertIn("through the desktop app on deskbox desktop", kwargs["notes"][0])
+        stored = db.get_message(out["user_id"])["meta"]["origin"]
+        self.assertEqual(stored["client"], "phone")
+
+    def test_a_line_answered_without_the_brain_still_gets_its_origin(self):
+        found = {"interview": {"id": "i1"}, "reply": "Next one.", "say": "", "done": False}
+        with mock.patch.object(server.interview, "answer", return_value=found), mock.patch.object(server, "publish"):
+            out = self.client.post("/v1/chat", headers=self.pair("Test Fold"), json={"text": "blue", "source": "phone"}).json()
+        self.assertEqual(out["backend"], "interview")
+        self.assertEqual(db.get_message(out["user_id"])["meta"]["origin"]["client"], "phone")
 
 if __name__ == "__main__":
     unittest.main()

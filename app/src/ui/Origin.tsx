@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { BackHandler, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -87,35 +87,38 @@ function Marks({ o, ink, s = 1 }: { o: Origin; ink: string; s?: number }) {
   );
 }
 
-let open: Origin | null = null;
-const listeners = new Set<() => void>();
-const tell = () => listeners.forEach((fn) => fn());
-const subscribe = (fn: () => void) => {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-};
+const Show = createContext<(o: Origin | null) => void>(() => undefined);
 
-export function showOrigin(o: Origin | null) {
-  open = o;
-  tell();
+/** Room above and right of his bubble that the badge sits in, so all of it takes a tap. */
+export const BADGE_ROOM = { top: 6, right: 6 } as const;
+
+/**
+ * One pane's origin sheet: the badges inside open it, and it lies over this pane only. Talk wraps
+ * its content in one, so a sheet never shows in another pane and goes when its pane goes.
+ */
+export function OriginScope({ children }: { children: ReactNode }) {
+  const [o, setO] = useState<Origin | null>(null);
+  return (
+    <Show.Provider value={setO}>
+      {children}
+      {o ? <OriginSheet o={o} close={() => setO(null)} /> : null}
+    </Show.Provider>
+  );
 }
-
-const useOpen = () => useSyncExternalStore(subscribe, () => open, () => open);
 
 /** The small mark on the top right corner of his bubble. A tap opens what sent it. */
 export function OriginBadge({ origin }: { origin: Origin }) {
+  const show = useContext(Show);
   return (
     <Pressable
-      onPress={() => showOrigin(origin)}
-      hitSlop={12}
+      onPress={() => show(origin)}
+      hitSlop={{ top: 0, right: 0, left: 10, bottom: 10 }}
       accessibilityRole="button"
       accessibilityLabel={origin.title}
       style={({ pressed }) => ({
         position: "absolute",
-        top: -space(2),
-        right: -space(1.5),
+        top: 0,
+        right: 0,
         height: 20,
         minWidth: 20,
         paddingHorizontal: 3,
@@ -148,28 +151,26 @@ function Row({ label, value }: { label: string; value: string }) {
  * Talk's own pane, so split it stays on Talk's half, and it never takes more than the lower half,
  * so a tabletop fold keeps it under the hinge. Back, the scrim and the cross close it.
  */
-export function OriginSheet() {
-  const o = useOpen();
+function OriginSheet({ o, close }: { o: Origin; close: () => void }) {
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [o]);
   useEffect(() => {
-    if (!o || Platform.OS === "web") return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => (showOrigin(null), true));
+    if (Platform.OS === "web") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => (close(), true));
     return () => sub.remove();
-  }, [o]);
+  }, [close]);
   useEffect(() => {
-    if (!o || Platform.OS !== "web" || typeof window === "undefined") return;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && showOrigin(null);
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [o]);
-  if (!o) return null;
+  }, [close]);
   return (
     <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, justifyContent: "flex-end" }}>
       <Animated.View entering={reduce ? undefined : FadeIn.duration(motion.fade)} exiting={reduce ? undefined : FadeOut.duration(motion.fade)} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }}>
-        <Pressable onPress={() => showOrigin(null)} accessibilityRole="button" accessibilityLabel={S.origin.close} style={{ flex: 1, backgroundColor: color.scrim }} />
+        <Pressable onPress={() => close()} accessibilityRole="button" accessibilityLabel={S.origin.close} style={{ flex: 1, backgroundColor: color.scrim }} />
       </Animated.View>
       <Animated.View
         entering={reduce ? undefined : SlideInDown.duration(motion.fade)}
@@ -194,7 +195,7 @@ export function OriginSheet() {
             {o.title}
           </Text>
           <Pressable
-            onPress={() => showOrigin(null)}
+            onPress={() => close()}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={S.origin.close}

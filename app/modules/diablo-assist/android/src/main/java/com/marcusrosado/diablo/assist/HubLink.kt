@@ -71,6 +71,7 @@ object HubLink {
     val section: String,
     val where: List<String>,
     val created: Long,
+    val heardBy: String? = null,
   ) {
     fun json(): JSONObject = JSONObject()
       .put("client_id", clientId)
@@ -79,6 +80,7 @@ object HubLink {
       .put("section", section)
       .put("where", JSONArray(where))
       .put("created", created)
+      .put("heard_by", heardBy ?: JSONObject.NULL)
 
     companion object {
       fun from(o: JSONObject): Line? {
@@ -91,13 +93,18 @@ object HubLink {
           o.optString("section").ifBlank { SECTION },
           (0 until list.length()).map { list.optString(it) },
           o.optLong("created"),
+          if (o.isNull("heard_by")) null else o.optString("heard_by").ifBlank { null },
         )
       }
     }
   }
 
-  fun line(text: String, persona: String?) =
-    Line("assist-" + UUID.randomUUID(), text, persona, placeSection ?: SECTION, placeParts, System.currentTimeMillis())
+  /** What heard a spoken line, as the hub's origin record names it (docs/api.md, "Where a line came from"). */
+  const val HEARD_BY_HUB = "hub"
+  const val HEARD_BY_DEVICE = "device"
+
+  fun line(text: String, persona: String?, heardBy: String? = null) =
+    Line("assist-" + UUID.randomUUID(), text, persona, placeSection ?: SECTION, placeParts, System.currentTimeMillis(), heardBy)
 
   private val heldLock = Any()
 
@@ -132,11 +139,11 @@ object HubLink {
       .put("text", line.text)
       .put("source", "phone")
       .put("client", "assist")
-      .put("input", "voice")
-      .put("transcript", "hub")
+      .put("input", if (line.heardBy != null) "voice" else "typed")
       .put("section", line.section)
       .put("client_id", line.clientId)
     line.persona?.let { body.put("persona", it) }
+    line.heardBy?.let { body.put("transcript", it) }
     if (line.where.isNotEmpty()) body.put("where", JSONArray(line.where))
     screen?.let {
       if (it.lines.isNotEmpty()) body.put("context", JSONArray(it.lines))
