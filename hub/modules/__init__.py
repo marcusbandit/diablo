@@ -18,12 +18,12 @@ import logging
 import time
 
 from .. import events
-from . import groceries, health, jorbis, lights, machines, mail, meals, network, parcels, reminders, today, usage, workout
+from . import groceries, health, jorbis, lights, machines, mail, meals, network, parcels, phone, reminders, today, usage, workout
 from .common import ActFailed, notice, unavailable
 
 log = logging.getLogger(__name__)
 
-ORDER = (today, workout, groceries, meals, health, lights, reminders, mail, parcels, jorbis, network, machines, usage)
+ORDER = (today, workout, groceries, meals, health, phone, lights, reminders, mail, parcels, jorbis, network, machines, usage)
 BY_ID = {module.ID: module for module in ORDER}
 
 

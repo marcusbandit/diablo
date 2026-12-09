@@ -280,8 +280,21 @@ def phone_status(fresh=False, detail=False):
                 report, received = newer, at
                 break
     if report is None:
-        return "the phone has not reported to the hub yet"
-    return phone_summary({"report": report, "received": received, "age": round(time.time() - received, 1)}, detail=detail)
+        text = "the phone has not reported to the hub yet"
+    else:
+        text = phone_summary({"report": report, "received": received, "age": round(time.time() - received, 1)}, detail=detail)
+    trip = _trip_line()
+    return f"{text}\n{trip}" if trip else text
+
+
+def _trip_line():
+    """The running trip's line from hub/modules/phone.py, or None; a missing database is no trip."""
+    from .modules import phone
+
+    try:
+        return phone.fresh_trip_line()
+    except Exception:
+        return None
 
 
 def fleet_power(host, action):

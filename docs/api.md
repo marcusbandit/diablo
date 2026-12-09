@@ -643,6 +643,57 @@ Any block can carry two layout hints that older clients ignore: `bare` asks a cl
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's
 `generated` is the hub's clock when it built the page; a client shows it as how old the data is.
 
+## Phone: trips, commands and hooks
+
+hub/modules/phone.py, module `phone`. Every route takes a device token; hub_token also works.
+
+`POST /v1/phone/trip` takes the trip Google Maps shows in its navigation notification, posted by the
+app while a trip runs and once more with `active` false when Maps drops the notification:
+`{"active", "app", "destination", "eta", "eta_ts", "remaining_distance", "remaining_time",
+"remaining_s", "next", "next_distance", "lines", "started", "updated", "tz"}`. Every field but `active`
+may be null. Text is trimmed and capped, `lines` keeps up to 8 strings of 200 characters, times are
+Unix seconds (milliseconds are read as such), and unknown keys are dropped; a wrong type or a number out
+of range is a 400. An ended trip keeps what the running one knew, with `ended`. It answers `{"ok",
+"trip"}` and sends a `panel` event for `phone`. `GET /v1/phone/trip` answers `{"trip": {...} | null,
+"received"}`. The brain reads it through `phone_trip`, and `phone_status` adds the same line while a
+trip runs and was heard from in the last 10 minutes. The `phone` panel shows a small trip card while
+one runs, and nothing otherwise.
+
+Commands make the phone fire an intent. The phone only knows the generic spec: `{"op": "activity" |
+"broadcast" | "service" | "media_key", "action"?, "data"?, "type"?, "package"?, "component"?
+("pkg/cls", cls may start with "."), "categories"?, "flags"? (`NEW_TASK`, `CLEAR_TOP`, `CLEAR_TASK`,
+`SINGLE_TOP`, `NO_HISTORY`, `REORDER_TO_FRONT`, `EXCLUDE_FROM_RECENTS`), "extras"?, "key"? (media_key
+only: `play_pause`, `play`, `pause`, `next`, `previous`, `stop`), "label"}`. An extra is a string, number, bool, list of strings, or `{"type", "value"}`
+with type `string`, `int`, `long`, `bool`, `double`, `float`, `string_array`, `int_array` or `uri`; at
+most 32. The hub checks every spec before it goes out. Built-in commands expand into specs on the hub
+(navigate, route, alarm, timer, open_url, open_app, call, message, media), and so do the recipes Diablo
+saves himself (`phone_recipe_save`, kept in `phone/phone-recipes.json` beside the database), so a new
+app integration never needs an app release.
+
+- `POST /v1/phone/commands {"command", "args"} | {"intent"}, "wait"?` expands and checks it (a 400 says
+  what is wrong), keeps it for 120 s, sends the `phone_command` event and waits up to `wait` seconds
+  (default 8, at most 15) for the phone's result. It answers `{"id", "state": "done" | "failed" |
+  "pending" | "expired", "detail", "spec", "claimed", "expires"}`.
+- `GET /v1/phone/commands` lists the commands still waiting, unclaimed and unexpired, for a phone that
+  just reconnected: `{"commands": [{id, spec, created, expires}], "now"}`. `GET
+  /v1/phone/commands/{id}` answers one as above.
+- `POST /v1/phone/commands/{id}/claim` answers `{"id", "spec"}` to the first caller only; then 409. An
+  unknown or expired command is a 404. Only the claimer runs it.
+- `POST /v1/phone/commands/{id}/result {"ok", "detail"}` finishes it and wakes the waiting request; a
+  second result is a 409.
+
+The queue lives in the hub process, in memory; a restart forgets what was waiting.
+
+`POST /v1/phone/hooks` takes the phone's audit of every installed app: `{"generated", "device", "sdk",
+"apps": [{"package", "label", "version", "system", "launchable", "activities", "services", "receivers",
+"providers", "shortcuts", "capabilities", "dynamic_shortcuts"}]}`, gzipped (`Content-Encoding: gzip` or
+`Content-Type: application/gzip`) or plain. It may be 8 MB packed and 64 MB unpacked. The hub keeps
+the latest, gzipped, as `phone/phone-hooks.json.gz` beside the database and answers `{"ok", "apps"}`.
+`GET /v1/phone/hooks?app=&query=&limit=&full=` answers what `phone_hooks` does: no arguments gives an
+overview of every app (counts and link schemes and hosts, under about 40 KB), `app` (package or part of
+its name) that app in full (long lists cut past about 60 KB, marked `trimmed`), `query` the matching
+components, shortcuts and capabilities, and `full=true` the whole audit. A 404 means none was uploaded.
+
 ## Events
 
 `GET /v1/events` is a server-sent event stream. Each `data:` line is JSON with a `kind`:
@@ -683,6 +734,9 @@ without a card around it, and `wide` keeps a `list` out of a two column layout. 
   with `id` for a fact. A client may show it quietly; it never pushes to Telegram.
 - `phone`: `{"kind": "phone", "cmd": "report"}` asks the phone app to post `POST /v1/phone/report`
   now, because the brain wants a fresh look.
+- `phone_command`: a command for the phone. `{"kind": "phone_command", "id", "spec", "expires"}`. A
+  phone claims it with `POST /v1/phone/commands/{id}/claim` before it runs the spec, and posts how it
+  went to `.../result`.
 - `memory`: a fact was changed through the API. `{"kind": "memory", "change": "edited" | "let_go" |
   "restored" | "confirmed", "id"}`. Read the memory page or the fact again.
 

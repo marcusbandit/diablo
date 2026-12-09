@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../modules/diablo-assist";
 import { health, type HealthStatus } from "../modules/diablo-health";
+import { phone } from "../modules/diablo-phone";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { cause, span, size, type HubWatch } from "../src/engine/hubload";
@@ -85,6 +86,13 @@ export default function Settings() {
           ? S.health.partial(body.kinds.length, body.total)
           : S.health.off;
 
+  const [trips, setTrips] = useState(() => phone.tripStatus());
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (x) => x === "active" && setTrips(phone.tripStatus()));
+    return () => sub.remove();
+  }, []);
+  const tripLine = trips.trip?.active && trips.trip.eta ? S.trip.driving(trips.trip.eta) : trips.access ? S.trip.on : S.trip.off;
+
   const hearing = ears.wake ? (S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting) : undefined;
   const earsTrouble = ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused";
 
@@ -120,10 +128,20 @@ export default function Settings() {
             <Line label={S.health.settings} value={bodyLine} onPress={() => router.push("/health")} />
           </Group>
         ) : null}
+        {phone.available ? (
+          <Group title={S.settings.phone}>
+            <Line label={S.trip.settings} value={tripLine} onPress={() => router.push("/trip")} />
+          </Group>
+        ) : null}
         <HubStatus watch={s.hubWatch} online={s.link === "online"} />
         {claude ? (
           <Group title={S.settings.hub}>
             <Line label={S.settings.claude} value={claude.needed ? S.settings.claudeNeeded : S.settings.claudeFine} warn={claude.needed} onPress={() => router.push("/claude")} />
+          </Group>
+        ) : null}
+        {phone.available ? (
+          <Group title={S.settings.debug}>
+            <Line label={S.hooks.run} onPress={() => router.push({ pathname: "/hooks", params: { run: "1" } })} />
           </Group>
         ) : null}
       </ScrollView>

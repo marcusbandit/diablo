@@ -1562,6 +1562,110 @@ async def phone_report_v1(request: Request, _: dict = Depends(require_token)):
     return {"ok": True}
 
 
+async def json_body(request: Request, what: str):
+    try:
+        return await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{what} must be JSON")
+
+
+@app.get("/v1/phone/trip")
+def phone_trip_state(_: None = Depends(require_token)):
+    trip, received = modules.phone.stored_trip()
+    return {"trip": trip, "received": received or None}
+
+
+@app.post("/v1/phone/trip")
+async def phone_trip_report(request: Request, caller: dict = Depends(require_token)):
+    body = await json_body(request, "the trip")
+    device = (caller.get("device") or {}).get("name")
+    try:
+        trip = modules.phone.record_trip(body, device=device)
+    except modules.phone.TripError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    publish({"kind": "panel", "modules": [modules.phone.ID]})
+    return {"ok": True, "trip": trip}
+
+
+@app.post("/v1/phone/commands")
+async def phone_command_send(request: Request, _: dict = Depends(require_token)):
+    body = await json_body(request, "the command")
+    try:
+        spec, wait = modules.phone.parse_request(body)
+    except modules.phone.CommandError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    queue = modules.phone.queue
+    record = queue.add(spec)
+    publish({"kind": "phone_command", "id": record["id"], "spec": spec, "expires": record["expires"]})
+    record = await queue.wait(record["id"], wait)
+    return queue.answer(record)
+
+
+@app.get("/v1/phone/commands")
+def phone_command_pending(_: dict = Depends(require_token)):
+    return {"commands": modules.phone.queue.pending(), "now": time.time()}
+
+
+@app.get("/v1/phone/commands/{command_id}")
+def phone_command_state(command_id: str, _: dict = Depends(require_token)):
+    record = modules.phone.queue.get(command_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="no such command")
+    return modules.phone.queue.answer(record)
+
+
+@app.post("/v1/phone/commands/{command_id}/claim")
+def phone_command_claim(command_id: str, caller: dict = Depends(require_token)):
+    device = (caller.get("device") or {}).get("name") or ("hub" if caller.get("master") else None)
+    try:
+        spec = modules.phone.queue.claim(command_id, device)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="no such command, or it expired")
+    except PermissionError:
+        raise HTTPException(status_code=409, detail="already claimed")
+    return {"id": command_id, "spec": spec}
+
+
+@app.post("/v1/phone/commands/{command_id}/result")
+async def phone_command_result(command_id: str, request: Request, _: dict = Depends(require_token)):
+    body = await json_body(request, "the result")
+    if not isinstance(body, dict) or not isinstance(body.get("ok"), bool):
+        raise HTTPException(status_code=400, detail="the result is {\"ok\": true or false, \"detail\"}")
+    try:
+        record = modules.phone.queue.finish(command_id, body["ok"], str(body.get("detail") or ""))
+    except LookupError:
+        raise HTTPException(status_code=404, detail="no such command, or it expired")
+    except PermissionError:
+        raise HTTPException(status_code=409, detail="it already has a result")
+    return dict(modules.phone.queue.answer(record), ok=True)
+
+
+@app.post("/v1/phone/hooks")
+async def phone_hooks_upload(request: Request, _: dict = Depends(require_token)):
+    packed = "gzip" in request.headers.get("content-encoding", "").lower() or "gzip" in request.headers.get("content-type", "").lower()
+    cap = modules.phone.HOOKS_GZIP_BYTES if packed else modules.phone.HOOKS_JSON_BYTES
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > cap:
+        raise HTTPException(status_code=413, detail=f"the audit is over {cap // (1024 * 1024)} MB")
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > cap:
+            raise HTTPException(status_code=413, detail=f"the audit is over {cap // (1024 * 1024)} MB")
+    try:
+        count = await asyncio.to_thread(modules.phone.store_hooks, bytes(data), packed)
+    except modules.phone.HooksError as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    return {"ok": True, "apps": count}
+
+
+@app.get("/v1/phone/hooks")
+def phone_hooks_read(app: str = "", query: str = "", limit: int = 0, full: bool = False, _: dict = Depends(require_token)):
+    if modules.phone.load_hooks() is None:
+        raise HTTPException(status_code=404, detail=modules.phone.NO_HOOKS)
+    return modules.phone.hooks_view(app or None, query or None, limit or None, full)
+
+
 @app.get("/v1/usage")
 def usage_report(since: Optional[float] = None, _: None = Depends(require_token)):
     return usage.report(since, wait=True)

@@ -86,6 +86,11 @@ export const healthIntro = {
   mark: async () => undefined,
 };
 
+export const tripIntro = {
+  seen: async () => true,
+  mark: async () => undefined,
+};
+
 /** The browser shares the file where it can, and otherwise saves it. */
 export async function shareText(name: string, text: string): Promise<void> {
   const file = new File([text], name, { type: "text/markdown" });

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../modules/diablo-assist";
 import { health } from "../modules/diablo-health";
+import { phone } from "../modules/diablo-phone";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { MAIN } from "../src/engine/engine";
@@ -15,7 +16,7 @@ import { liveLine } from "../src/live";
 import { mood } from "../src/mood";
 import { useChosenPersona } from "../src/persona";
 import { BarButton, Face, WorkLine } from "../src/MoodBlock";
-import { assistIntro, healthIntro, welcome } from "../src/platform";
+import { assistIntro, healthIntro, tripIntro, welcome } from "../src/platform";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
@@ -37,6 +38,8 @@ let introOpened = false;
 let welcomeChecked = false;
 /** Whether the health introduction was opened in this run of the app. */
 let healthOpened = false;
+/** Whether the trips introduction was opened in this run of the app. */
+let tripOpened = false;
 
 /** The top of the conversation: the menu, his name with what he is doing, and his face. */
 function Top({ onMenu }: { onMenu: () => void }) {
@@ -190,6 +193,21 @@ export default function Home() {
       if (st.sdk === "missing" || st.kinds.length > 0 || st.location !== "none") return;
       healthOpened = true;
       router.push("/health");
+    }).catch(() => undefined);
+  }, [link]);
+
+  // The trips introduction opens once by itself, after the assistant's and Health Connect's have
+  // had their turn, so the three never queue up. Skipped, Settings keeps the way back.
+  useEffect(() => {
+    if (link !== "online" || !phone.available || introOpened || healthOpened || tripOpened) return;
+    void Promise.all([assistIntro.seen(), healthIntro.seen(), tripIntro.seen(), health.status()]).then(([assistSeen, healthSeen, seen, st]) => {
+      const a = assist.status();
+      const assistPending = assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay);
+      const healthPending = health.available && st.sdk !== "missing" && st.granted.length === 0;
+      if (tripOpened || healthOpened || introOpened || seen || (assistPending && !assistSeen) || (healthPending && !healthSeen)) return;
+      if (phone.tripStatus().access) return;
+      tripOpened = true;
+      router.push("/trip");
     }).catch(() => undefined);
   }, [link]);
 

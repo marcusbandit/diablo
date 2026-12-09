@@ -230,6 +230,25 @@ The module needs no JavaScript to run, so it also starts after a reboot and an a
 Onboarding asks once, after showing what a notification looks like with the real sections and
 their latest replies; settings holds the same switch, Send a test and the channel settings.
 
+## Trips, commands and hooks
+
+The hub side is hub/modules/phone.py; the routes are in docs/api.md, Phone.
+
+- Trips: the app reads Google Maps' ongoing navigation notification and posts it to
+  `POST /v1/phone/trip` while a trip runs, and once with `active` false when it ends. Diablo answers
+  "when do I arrive", "how long left" and "what's my next turn" from it with `phone_trip`.
+- Commands: the phone fires generic intent specs and nothing else. It listens for the
+  `phone_command` event, claims the command, fires the spec and posts the result; on reconnect it asks
+  `GET /v1/phone/commands` for what is still waiting. Built-ins (navigation, routes with stops,
+  alarms, timers, links, apps, dial and text drafts, media keys) and the recipes Diablo saves expand
+  into specs on the hub, so a new app integration is a hub change, never an app release. A new
+  navigation replaces the running one, which is how Diablo changes a trip.
+- Hooks: the app uploads an audit of every installed app's deep links, exported components,
+  shortcuts and App Actions to `POST /v1/phone/hooks`. Diablo reads it with `phone_hooks`. The app's
+  Add to Diablo button sends a chat turn with one app's audit attached; Diablo reads its hooks and
+  saves `phone_command` recipes for them. Only a hook a plain intent cannot reach (a bound service, a
+  special permission, a result to read back) needs an app change, and he hands that to a T3 thread.
+
 ## Onboarding
 
 First launch shows four pages before the main screen: what Diablo is (the sections and a live
