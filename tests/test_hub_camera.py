@@ -1,0 +1,106 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import httpx
+
+from hub import camera
+from tests.test_hub_api import HEADERS, ApiCase
+
+JPEG = b"\xff\xd8fake\xff\xd9"
+
+
+def transport(handler):
+    return mock.patch.object(camera, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+
+class CameraCase(ApiCase):
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict("os.environ", {"DIABLO_CAMERA_URL": "http://camerabox.example.com:8759/"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_needs_the_token(self):
+        self.assertEqual(self.client.get("/v1/camera").status_code, 403)
+        self.assertEqual(self.client.get("/v1/camera/frame").status_code, 403)
+
+    def test_status_passes_through_with_the_host(self):
+        def handler(request):
+            self.assertEqual(str(request.url), "http://camerabox.example.com:8759/health")
+            return httpx.Response(200, json={"state": "idle", "rotate": 180})
+
+        with transport(handler):
+            out = self.client.get("/v1/camera", headers=HEADERS).json()
+        self.assertEqual(out, {"state": "idle", "rotate": 180, "host": "camerabox"})
+
+    def test_a_box_that_does_not_answer_is_away(self):
+        def handler(request):
+            raise httpx.ConnectError("refused", request=request)
+
+        with transport(handler):
+            out = self.client.get("/v1/camera", headers=HEADERS).json()
+        self.assertEqual(out["state"], "away")
+        self.assertEqual(out["host"], "camerabox")
+
+    def test_frame_is_the_jpeg(self):
+        def handler(request):
+            self.assertEqual(request.url.params.get("after"), "7")
+            return httpx.Response(200, content=JPEG, headers={"Content-Type": "image/jpeg", "X-Camera-Frame": "8"})
+
+        with transport(handler):
+            response = self.client.get("/v1/camera/frame?after=7", headers=HEADERS)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, JPEG)
+        self.assertEqual(response.headers["x-camera-frame"], "8")
+        self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_no_frame_says_why(self):
+        def handler(request):
+            return httpx.Response(503, json={"state": "no_camera", "detail": "unplugged"})
+
+        with transport(handler):
+            response = self.client.get("/v1/camera/frame", headers=HEADERS)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["state"], "no_camera")
+
+    def test_frame_from_an_away_box(self):
+        def handler(request):
+            raise httpx.ConnectTimeout("slow", request=request)
+
+        with transport(handler):
+            response = self.client.get("/v1/camera/frame", headers=HEADERS)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["state"], "away")
+
+
+class TestAddress(unittest.TestCase):
+    def test_defaults_to_the_standby_box(self):
+        env = {"DIABLO_CAMERA_URL": "", "DIABLO_STANDBY_URL": "http://standby.example.com:8755"}
+        with mock.patch.dict("os.environ", env):
+            self.assertEqual(camera.base(), "http://standby.example.com:8759")
+            self.assertEqual(camera.host(), "standby")
+
+    def test_no_address_is_away(self):
+        import asyncio
+        with mock.patch.dict("os.environ", {"DIABLO_CAMERA_URL": "", "DIABLO_STANDBY_URL": ""}):
+            self.assertEqual(camera.base(), "")
+            self.assertEqual(asyncio.run(camera.status())["state"], "away")
+            jpeg, out = asyncio.run(camera.frame())
+        self.assertIsNone(jpeg)
+        self.assertEqual(out["detail"], "no camera address")
+
+
+class TestHost(unittest.TestCase):
+    def test_short_name_or_address(self):
+        with mock.patch.dict("os.environ", {"DIABLO_CAMERA_URL": "http://100.64.0.2:8759"}):
+            self.assertEqual(camera.host(), "100.64.0.2")
+        with mock.patch.dict("os.environ", {"DIABLO_CAMERA_URL": "http://box.tailnet.example:8759"}):
+            self.assertEqual(camera.host(), "box")
+
+
+if __name__ == "__main__":
+    unittest.main()

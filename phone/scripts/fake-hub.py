@@ -107,6 +107,7 @@ def hub_env(folder, port, url):
         "DIABLO_CLAUDE": nowhere,
         "DIABLO_MAIL_DB": str(folder / "mail.db"),
         "DIABLO_FLEET_URL": "http://127.0.0.1:9",
+        "DIABLO_CAMERA_URL": os.environ.get("DIABLO_FAKE_CAMERA_URL") or "http://127.0.0.1:9",
         "DIABLO_TAILNET": "tailnet.example.ts.net",
         "DIABLO_HOME_SUBNET": "198.51.100.0/24",
         "DIABLO_MAIL_ACCOUNTS": "main=you@example.com",

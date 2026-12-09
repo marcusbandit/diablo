@@ -2,6 +2,7 @@ import { sseParser } from "./sse";
 import type {
   Block,
   BrainInfo,
+  CameraStatus,
   ChatReply,
   Device,
   Fact,
@@ -316,6 +317,16 @@ export class Hub {
    */
   file(fileId: string): { uri: string; headers: Record<string, string> } {
     return { uri: `${this.base}/v1/files/${encodeURIComponent(fileId)}`, headers: this.headers(true) };
+  }
+
+  /** What the room camera is doing. */
+  camera(): Promise<CameraStatus> {
+    return this.request("GET", "/v1/camera");
+  }
+
+  /** The camera's next frame as an Image source; `n` only makes each one a new address. */
+  cameraFrame(n: number): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/camera/frame?n=${n}`, headers: this.headers(true) };
   }
 
   /** The event stream as a URL with the token in it, for the browser's EventSource. */
