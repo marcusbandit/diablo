@@ -370,7 +370,10 @@ class TestTelling(MailCase):
                   "\x1b[96mNote\x1b[0m: Run with --debug to enable logs with spantrace.\n"
                   "\x1b[96mNote\x1b[0m: Run with --trace to enable verbose logs with backtrace.\n")
         self.assertEqual(mailbox.failure(stderr), "cannot list imap envelopes: page 4 out of bounds")
-        self.assertEqual(mailbox.failure(""), "himalaya failed with no output")
+        self.assertEqual(mailbox.failure("ERROR something odd\n" * 40 + "Error:\n   0: the real one\n"), "the real one")
+        self.assertEqual(mailbox.failure("535: 5.7.8 Username and Password not accepted"),
+                         "535: 5.7.8 Username and Password not accepted")
+        self.assertEqual(mailbox.failure(""), "")
 
     def test_more_unread_than_one_old_page_still_closes_read_mail(self):
         self.baseline()
@@ -379,8 +382,13 @@ class TestTelling(MailCase):
         for uid in range(3, 8):
             self.inbox.add("gmail", uid, "x@shop.example", "noise", extra=BULK)
         self.inbox.seen.add(("gmail", "", 2))
-        self.later(0.2)
+        calls = []
+        real = mailbox.himalaya
+        with mock.patch.object(mailbox, "himalaya", lambda *a, **k: calls.append(a) or real(*a, **k)):
+            self.later(0.2)
         self.assertEqual(mailbox.open_nudges(), [])
+        searches = [a for a in calls if a[:2] == ("envelope", "list") and a[-3:] == ("not", "flag", "seen")]
+        self.assertEqual([a[a.index("--page") + 1] for a in searches], ["1"])
 
     def test_too_many_unread_to_list_closes_nothing(self):
         self.baseline()

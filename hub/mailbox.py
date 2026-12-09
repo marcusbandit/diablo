@@ -343,18 +343,20 @@ NOISE_RE = re.compile(r"^\S*\s*(WARN|INFO|DEBUG|TRACE)\s|^Note:")
 
 def failure(output, limit=300):
     """What himalaya said went wrong, without colour codes, its WARN log lines (imap_codec warns on every Gmail
-    reply) or its --debug hints, so the error line itself is what gets logged."""
+    reply) or its --debug hints. The numbered causes after its last "Error:" line are the message; without one,
+    the tail of what is left."""
     lines = [line.strip() for line in ANSI_RE.sub("", output or "").splitlines()]
     kept = [line for line in lines if line and not NOISE_RE.match(line)]
-    if kept and kept[0] == "Error:" and len(kept) > 1:
-        kept = kept[1:]
-    return " ".join(re.sub(r"^\d+:\s*", "", line) for line in kept)[:limit] or "himalaya failed with no output"
+    marks = [i for i, line in enumerate(kept) if line == "Error:"]
+    if marks and marks[-1] + 1 < len(kept):
+        return " ".join(re.sub(r"^\d+:\s*", "", line) for line in kept[marks[-1] + 1:])[:limit]
+    return " ".join(kept)[-limit:]
 
 
 def himalaya(*args, stdin=None, timeout=90):
     done = subprocess.run([HIMALAYA, *args], input=stdin, capture_output=True, text=True, timeout=timeout)
     if done.returncode != 0:
-        raise RuntimeError(failure(done.stderr or done.stdout))
+        raise RuntimeError(failure(done.stderr) or failure(done.stdout) or "himalaya failed with no output")
     return done.stdout
 
 
