@@ -8,8 +8,8 @@ const FADE = space(12);
 
 /**
  * Words that scroll inside their own area and fade out at its top and bottom edges into `bg`,
- * instead of being cut off hard. `follow` keeps the newest line in view as the words grow, so
- * older lines rise into the top fade; otherwise a new `start` begins again at the top.
+ * instead of being cut off hard. `follow` keeps the newest line in view and clear as the words
+ * grow, so older lines rise into the top fade; otherwise a new `start` begins again at the top.
  */
 export function Faded({ bg, follow, start, children }: { bg: string; follow: boolean; start: string; children: ReactNode }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -29,14 +29,14 @@ export function Faded({ bg, follow, start, children }: { bg: string; follow: boo
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, paddingVertical: FADE }}
+        contentContainerStyle={{ flexGrow: 1, paddingTop: FADE, paddingBottom: follow ? space(2) : FADE }}
         showsVerticalScrollIndicator={false}
         onContentSizeChange={() => follow && scroll.current?.scrollToEnd({ animated: true })}
       >
         {children}
       </ScrollView>
       <View pointerEvents="none" style={edge("top")} />
-      <View pointerEvents="none" style={edge("bottom")} />
+      {follow ? null : <View pointerEvents="none" style={edge("bottom")} />}
     </View>
   );
 }
