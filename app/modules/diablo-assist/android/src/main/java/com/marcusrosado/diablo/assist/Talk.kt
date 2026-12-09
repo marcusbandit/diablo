@@ -147,9 +147,9 @@ object Talk {
     context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
   /**
-   * Listens for one line: the phone records until he has been quiet for Endpoint.QUIET_MS and the hub
-   * transcribes the clip. Meanwhile the phone's own recognizer hears the same audio, so his words
-   * show while he speaks.
+   * Listens for one line: the phone records until Endpoint hears the turn end, about a second of
+   * real quiet after he spoke, and the hub transcribes the clip. Meanwhile the phone's own
+   * recognizer hears the same audio, so his words show while he speaks.
    */
   fun hear(context: Context) {
     stopHearing()
@@ -375,9 +375,9 @@ object Talk {
   }
 
   /**
-   * Records 16 kHz mono PCM until Endpoint says the line is over: a long real quiet after he
-   * spoke, a tap, or minutes on end. The listening chime is still sounding for the first
-   * LISTEN_MS, so it never counts as speech.
+   * Records 16 kHz mono PCM until Endpoint says the line is over: a second or so of real quiet
+   * after he spoke, a little more after a filler, a tap, or minutes on end. The listening chime
+   * is still sounding for the first LISTEN_MS, so it never counts as speech.
    */
   @Suppress("MissingPermission")
   private fun record(me: Thread): Heard {
@@ -412,7 +412,13 @@ object Talk {
         micLevel = (rms / 3000.0).toFloat().coerceIn(0f, 1f)
         val heard = heardLive()
         val count = if (heard.isEmpty()) 0 else heard.split(Regex("\\s+")).size
-        val step = end.frame(rms, n * 1000 / RATE, newWords = count > wordsBefore, anyWords = count > 0)
+        val step = end.frame(
+          rms,
+          n * 1000 / RATE,
+          newWords = count > wordsBefore,
+          anyWords = count > 0,
+          trailingFiller = count > 0 && Endpoint.endsOnFiller(heard),
+        )
         wordsBefore = maxOf(wordsBefore, count)
         if (step == Endpoint.Step.UNHEARD) return if (peak == 0) Heard.Silenced else Heard.Unheard
         if (step == Endpoint.Step.DONE || finishRecording) break
@@ -426,7 +432,7 @@ object Talk {
       rec.release()
     }
     if (stopRecording || recording !== me) return Heard.Stopped
-    Log.i(TAG, "heard ${end.totalMs} ms, ${pcm.size()} bytes")
+    Log.i(TAG, "heard ${end.totalMs} ms, ${pcm.size()} bytes, ended ${end.quiet} ms after speech")
     if (!end.spoke) return if (peak == 0) Heard.Silenced else Heard.Unheard
     return Heard.Clip(wav(pcm.toByteArray()))
   }
