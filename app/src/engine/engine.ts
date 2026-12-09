@@ -3,7 +3,7 @@ import { Hub, HubError, type Fetch } from "./hub";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device } from "./store";
-import type { AppRelease, ApprovalRule, Attached, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -233,7 +233,7 @@ export class Engine {
    * Queues a line and sends it once a hub takes it. A line that answers an ask names it with
    * `answers`, so the ask stays answered across a restart until that line is thrown away.
    */
-  async send(text: string, section = MAIN, answers?: string, files: Attached[] = []): Promise<void> {
+  async send(text: string, section = MAIN, answers?: string, files: Attached[] = [], where: string[] = []): Promise<void> {
     const line = text.trim();
     if (!line && !files.length) return;
     await this.opened;
@@ -242,7 +242,7 @@ export class Engine {
       this.store.addAnswered(answers, clientId);
       this.set({ answered: this.store.answered.map((a) => a.key) });
     }
-    await this.store.enqueue(section, line, clientId, files);
+    await this.store.enqueue(section, line, clientId, files, undefined, where);
     this.show(section);
     void this.flushOutbox();
   }
@@ -324,6 +324,11 @@ export class Engine {
     } catch (error) {
       return error instanceof HubError && error.status === 404 ? null : undefined;
     }
+  }
+
+  /** What his plain words meant, or null when no hub answered in time. */
+  async resolve(kind: string, text: string): Promise<Resolved | null> {
+    return (await this.hub?.resolve(kind, text).catch(() => null)) ?? null;
   }
 
   async panel(section: string): Promise<Block[] | null> {
@@ -722,7 +727,7 @@ export class Engine {
     if (this.flushing || !hub || !this.token) return;
     this.flushing = true;
     try {
-      const out = await flush(this.store, (line) => hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id)), {
+      const out = await flush(this.store, (line) => hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where), {
         hold: (line) => hub.standby && Boolean(line.files?.length),
         started: (line) => {
           this.set({ sending: line.clientId });

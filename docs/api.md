@@ -164,6 +164,12 @@ threads change, with `tags: {"<message id>": [...]}` when messages were re-filed
 the tool steps that made it, `[{step, tool}]` as in the `turn` event, when there were any. `client_id` makes a retry safe: the
 same id never runs twice. `objects` are blocks, the same kinds a panel uses.
 
+An app turn may add `"where": ["Workout", "Logging Pull-ups", "3 × 6 at +5 kg", "In the Weight field"]`,
+the page he is on and what is open on it, at most 6 parts of 80 characters. The brain gets it as one
+note, read as data, so "this one" and "here" mean what is in front of him. The app sends it from
+every section page with its own field, and the phone's voice sends it while the app is in front, with
+that page's section, so the answer lands in the page (`HubLink.where`).
+
 A voice turn from the ears may add `"desktop": {"windows": [{address, class, title, workspace,
 focused}], "players": [...]}`. Jev then also decides whether the line is one plain desktop command
 (close or switch to a window, a workspace, play, pause, next, previous, volume, mute) in the call it
@@ -226,6 +232,17 @@ replies into the new one as versions and greys out a withdrawn branch.
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
 default 15); a client that wants to notice a silent hub quickly asks for a short one.
+
+## Plain words
+
+`POST /v1/resolve {"kind": "exercise", "text": "that one where I bounce on my toes"}` answers what he
+most likely meant: `{"kind", "text", "match", "also", "sure", "by"}`. `match` is
+`{id, name, group, timed, known, point?}` or null, `also` up to three other readings, `sure` 0 to 1,
+`by` is `name` (the library knows the words), `diablo` (one Haiku call through the claude CLI with the
+whole list in its fixed prompt, hub/plainwords.py) or `search` (the name search, when the call fails
+or takes over 12 s). An exercise the library lacks comes back under its usual name with `known` false
+and its group, never as his words; logging it with that `group` and `timed` adds it. Answers are kept
+ten minutes per text. A standby serving the phone answers it too.
 
 ## Questions
 

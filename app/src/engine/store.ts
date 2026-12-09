@@ -5,7 +5,8 @@ import type { Attached, Block, Message, Question, Section, Task } from "./wire";
 export type Device = { id: number; name: string; hub: string };
 
 /** A line he wrote that the hub has not taken yet. */
-export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Attached[] };
+/** `where` is the page and what was open on it when he wrote the line, so he is answered there. */
+export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Attached[]; where?: string[] };
 
 /** How many of a section's newest messages survive a restart. */
 export const KEEP = 500;
@@ -210,8 +211,8 @@ export class Store {
     return this.lines;
   }
 
-  async enqueue(section: string, text: string, clientId: string, files: Attached[] = [], created = Date.now() / 1000): Promise<Outgoing> {
-    const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}) };
+  async enqueue(section: string, text: string, clientId: string, files: Attached[] = [], created = Date.now() / 1000, where: string[] = []): Promise<Outgoing> {
+    const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}), ...(where.length ? { where } : {}) };
     this.lines = [...this.lines, line];
     await this.writeOutbox();
     return line;

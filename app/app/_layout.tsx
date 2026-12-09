@@ -17,6 +17,7 @@ import { color, font, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
 import { useEngineLifecycle } from "../src/useEngine";
 import { useUpdateChecks } from "../src/useUpdate";
+import { where } from "../src/where";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -39,6 +40,7 @@ function Shell() {
   const split = width >= WIDE;
   const path = usePathname();
   const room = ROOMS[path];
+  useEffect(() => where.follow(path), [path]);
   // Voice and the welcome take the whole screen, split or not.
   const whole = path === "/voice" || path === "/welcome";
   return (

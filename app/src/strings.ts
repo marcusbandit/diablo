@@ -120,6 +120,8 @@ export const S = {
   },
 
   rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders" },
+  ears: { label: "Listening", on: "On", talking: "On", trouble: "Stopped", off: "Off" },
+  room: { thinking: "Thinking", open: "Show answers", close: "Hide answers", here: (name: string) => `${name} on this page` },
 
   /** The den's panels, each a glance at a room that opens it. */
   glance: {

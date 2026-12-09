@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -17,6 +17,8 @@ export class HubError extends Error {
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const LONG = 10 * 60_000;
+/** The hub waits up to 12 s on the model, then answers from its name search. */
+const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
 /** A cold hub asks GitHub first, which can take a while. */
 const RELEASE = 30_000;
@@ -74,10 +76,15 @@ export class Hub {
   }
 
   /** One turn. The hub never runs the same client id twice, so a retry is safe. */
-  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = []): Promise<ChatReply> {
-    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}) };
+  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = []): Promise<ChatReply> {
+    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}) };
     const out = await this.call<Partial<ChatReply>>("POST", "/v1/chat", body, { timeoutMs: LONG });
     return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? section, objects: out.objects ?? [], answered: out.answered };
+  }
+
+  /** What his plain words most likely meant: "the bouncy thing on my toes" to Pogo hops. */
+  async resolve(kind: string, text: string): Promise<Resolved> {
+    return await this.call<Resolved>("POST", "/v1/resolve", { kind, text }, { timeoutMs: RESOLVE_MS });
   }
 
   async stopTurn(section: string): Promise<boolean> {

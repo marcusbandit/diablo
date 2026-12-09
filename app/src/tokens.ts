@@ -47,6 +47,18 @@ export const state = {
 
 export type State = keyof typeof state;
 
+/**
+ * Training groups in the workout charts, in this fixed order: the dataviz reference palette's
+ * dark steps (blue, aqua, yellow, violet), checked against bg with its validator. Orange stays
+ * out: it is attention's colour here.
+ */
+export const group = {
+  push: "#338ced",
+  pull: "#00a888",
+  legs: "#d28e05",
+  core: "#9887ef",
+} as const;
+
 /** Status chips, filled, with dark ink. */
 export const tone = {
   fail: "#ec6a6a",

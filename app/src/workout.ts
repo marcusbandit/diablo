@@ -1,6 +1,9 @@
 import type { Block } from "./engine/wire";
 
-export type Exercise = { id: string; name: string; group: string; timed: boolean; aliases?: string[]; point?: string };
+export type Exercise = { id: string; name: string; group: string; timed: boolean; aliases?: string[]; point?: string; known?: boolean };
+
+/** How a set felt, as the hub stores it. */
+export type Effort = "easy" | "normal" | "hard";
 
 export type Session = {
   id: string;
@@ -14,7 +17,16 @@ export type Session = {
   at: string;
   open: boolean;
   suggest?: number;
+  effort?: Effort;
+  /** The training day, for history rows: YYYY-MM-DD. */
+  day?: string;
 };
+
+/** A session the plan suggests next. */
+export type Slot = { at: string; exercise: string; name: string; group: string; sets: number; reps: number; timed: boolean };
+
+/** Sets a day by group, the last two weeks, oldest first. */
+export type Bars = { labels: string[]; dates: string[]; series: { name: string; values: number[] }[] };
 
 export type DayPlan = {
   day: string;
@@ -40,6 +52,9 @@ export type Logger = {
   defaults: Exercise[];
   library: Exercise[];
   plan: DayPlan | null;
+  next: Slot[];
+  /** Each recent exercise's last sessions, newest first. */
+  history: Record<string, Session[]>;
 };
 
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
@@ -76,6 +91,8 @@ function session(v: unknown): Session | null {
     at: str(s.at),
     open: s.open === true,
     suggest: typeof s.suggest === "number" ? s.suggest : undefined,
+    effort: s.effort === "easy" || s.effort === "normal" || s.effort === "hard" ? s.effort : undefined,
+    day: str(s.day) || undefined,
   };
 }
 
@@ -117,7 +134,37 @@ export function readLogger(blocks: Block[] | null): Logger | null {
     defaults: list(b.defaults),
     library: list(b.library),
     plan: readPlan(b.plan),
+    next: arr<Record<string, unknown>>(b.next)
+      .filter((x) => x && str(x.exercise) && str(x.name))
+      .map((x) => ({ at: str(x.at), exercise: str(x.exercise), name: str(x.name), group: str(x.group), sets: num(x.sets, 3), reps: num(x.reps, 10), timed: x.timed === true })),
+    history: Object.fromEntries(
+      Object.entries((b.history as Record<string, unknown>) ?? {}).map(([k, v]) => [k, arr<unknown>(v).map(session).filter((x): x is Session => x !== null)]),
+    ),
   };
+}
+
+/** The hub's sets-a-day chart, or null when there is nothing trained to draw. */
+export function readBars(blocks: Block[] | null): Bars | null {
+  const b = blocks?.find((x) => x && x.kind === "bars") as Record<string, unknown> | undefined;
+  if (!b) return null;
+  const labels = arr<string>(b.labels).map(String);
+  const series = arr<Record<string, unknown>>(b.series)
+    .filter((x) => x && str(x.name))
+    .map((x) => ({ name: str(x.name), values: labels.map((_, i) => num(arr<unknown>(x.values)[i])) }));
+  if (!labels.length || !series.some((x) => x.values.some((v) => v > 0))) return null;
+  return { labels, dates: arr<string>(b.dates).map(String), series };
+}
+
+/** What to log next for one exercise: the last session's size, one more when it felt easy, the same when hard. */
+export function suggestNext(history: Session[] | undefined, timed: boolean, openSets = 0): { sets: number; reps: number; weight: string } {
+  const last = history?.find((s) => !s.open) ?? history?.[0];
+  if (!last || !last.sets.length) return { sets: openSets ? 1 : 3, reps: timed ? 30 : 10, weight: "" };
+  const top = Math.max(...last.sets);
+  const step = timed ? 5 : 1;
+  const reps = last.effort === "easy" ? top + step : last.effort === "hard" ? last.sets[last.sets.length - 1] : top;
+  const w = last.weights?.find((x) => typeof x === "number") ?? last.weightKg;
+  const sign = last.weightKind === "added" ? "+" : last.weightKind === "assisted" ? "-" : "";
+  return { sets: openSets ? 1 : Math.max(1, Math.min(10, last.sets.length)), reps: Math.max(1, reps), weight: w ? `${sign}${w}` : "" };
 }
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -161,6 +208,16 @@ export function searchExercises(library: Exercise[], query: string, limit = 12):
   return scored.slice(0, limit).map((s) => s.e);
 }
 
+const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+
+/** Whether typed words read as a description for Diablo rather than the start of a name the list holds. */
+export function vague(query: string, hits: Exercise[]): boolean {
+  const key = squash(query);
+  if (!key) return false;
+  const named = hits.some((h) => [h.name, ...(h.aliases ?? [])].some((n) => squash(n).startsWith(key)));
+  return !named && (wordCount(query) >= 2 || hits.length === 0);
+}
+
 export const amount = (n: number, timed: boolean) => (timed ? `${n} s` : `${n}`);
 
 export function formatWeight(kg?: number | null, kind?: "total" | "added" | "assisted"): string {
@@ -177,8 +234,12 @@ export function logAct(
   reps: number,
   weightKg?: number,
   weightKind?: "total" | "added" | "assisted",
+  more: { effort?: Effort; group?: string; timed?: boolean } = {},
 ): Record<string, unknown> {
   const extra: Record<string, unknown> = {};
+  if (more.effort) extra.effort = more.effort;
+  if (more.group) extra.group = more.group;
+  if (typeof more.timed === "boolean") extra.timed = more.timed;
   if (typeof weightKg === "number" && Number.isFinite(weightKg) && weightKg > 0) {
     extra.weight_kg = Math.round(weightKg * 100) / 100;
     if (weightKind) extra.weight_kind = weightKind;

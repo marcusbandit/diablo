@@ -34,6 +34,7 @@ type Native = {
   openOverlaySettings(): void;
   setWake(on: boolean): void;
   resumeWake(): void;
+  setWhere(section: string | null, parts: string[]): void;
 };
 
 const native = Platform.OS === "android" ? requireOptionalNativeModule<Native>("DiabloAssist") : null;
@@ -52,6 +53,8 @@ export const assist = {
   openOverlaySettings: () => native?.openOverlaySettings(),
   setWake: (on: boolean) => native?.setWake(on),
   resumeWake: () => native?.resumeWake(),
+  /** The section and place in the app his voice there belongs to; null while the app is away. */
+  setWhere: (section: string | null, parts: string[]) => native?.setWhere?.(section, parts),
   /** Voice in the app: listen for one line, which goes to the hub and comes back spoken in his voice. */
   talk: {
     now: (): TalkNow => native?.talkNow() ?? RESTING,
