@@ -25,6 +25,17 @@ With `[local]` set, `config::settings` hands the turn loop the same keys the hub
 A local brain gets a 30 minute request timeout and a one hour turn budget instead of 3 and 15
 minutes, and its reasoning goes back into the history with each tool call.
 
+## Who he is offline
+
+A local model knows nothing of him by itself. While the hub answers, `diablo-core sync` fetches the
+offline snapshot (`GET /v1/offline`, docs/api.md) and keeps it in
+`~/.local/share/diablo/offline.json`, mode 600 (`DIABLO_OFFLINE_SNAPSHOT` moves it). banditshell's
+launcher runs it every 15 minutes while the hub is up. Every new terminal session (`diablo-core
+run`, the TUI, the Neovim panel) opens with the snapshot's `local` part: his character and the facts
+about Marcus, without the fleet's conversation. A client that wants the whole of him for a chat,
+like the launcher when the hub is down, starts a session with `POST /sessions` and
+`{"system": <the snapshot's prompt>}`.
+
 ## The model (2026-12-09)
 
 On a laptop with 22 GB of shared memory and a Radeon 860M, the pick is **Qwen4-35B-A3B** at
@@ -100,6 +111,11 @@ return { dir = "~/Projects/diablo/nvim", name = "diablo", config = function() re
 - `<leader>dd` in normal mode: a task about this file, with the cursor line.
 - `<leader>dd` on a visual selection, or `:'<,'>Diablo <task>`: the selected lines go with it.
 - `<leader>do` or `:DiabloOpen`: the full agent in a side split, in the project of this file.
+- `<leader>dh` or `:DiabloToggle`: show or hide the panel on the right.
 
-The task runs through `diablo-core run` in the file's git root. The steps show in a split on the
-right, and when he is done the buffers he changed reload. `q` closes the split.
+The task runs through `diablo-core run` in the file's git root. The panel starts hidden, online or
+offline: while he works, a spinner and his name sit in the statusline (lualine when it is there),
+then a tick or a cross for a few seconds. `<leader>dh` shows his steps in a split on the right, `q`
+hides it again, and when he is done the buffers he changed reload. Each project keeps one
+conversation on this box (`--session-file`, under Neovim's state folder), so a later task there
+knows the earlier ones; nothing of it goes to the hub's chat, its history or the phone.

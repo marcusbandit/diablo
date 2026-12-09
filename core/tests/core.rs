@@ -215,3 +215,30 @@ fn unknown_local_mode_is_refused() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     assert!(runtime.block_on(config::settings(&cfg)).is_err());
 }
+
+#[test]
+fn the_snapshot_is_kept_private_and_read_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("diablo/offline.json");
+    let body = r#"{"version":1,"made":1.0,"name":"Diablo","facts":2,"prompt":"You are Diablo.","local":"You are Diablo, at home."}"#;
+    diablo_core::offline::write(&path, body).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    let found = diablo_core::offline::read(&path).unwrap();
+    assert_eq!((found.facts, found.local.as_str()), (2, "You are Diablo, at home."));
+    assert!(diablo_core::offline::write(&path, r#"{"prompt":"  "}"#).is_err());
+    assert!(diablo_core::offline::write(&path, "not json").is_err());
+    assert_eq!(diablo_core::offline::read(&path).unwrap().prompt, "You are Diablo.");
+}
+
+#[test]
+fn the_terminal_prompt_opens_with_who_he_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let plain = diablo_core::turn::system_prompt_with(dir.path(), None);
+    assert!(plain.starts_with("You are Diablo, the primordial demon butler"));
+    let known = diablo_core::turn::system_prompt_with(dir.path(), Some("You are Diablo.\n\n# What you know about him\n- Alex Example likes tea".to_string()));
+    assert!(known.starts_with("You are Diablo.\n\n# What you know about him"));
+    assert!(known.contains("# This session\n\nYou are his hands-on agent in the terminal"));
+    assert!(known.contains("nothing of it goes to the hub"));
+    assert!(!known.contains("serving Marcus as your lord"));
+}

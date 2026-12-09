@@ -950,6 +950,19 @@ The brain reaches the same store through its tools: `recall_facts` answers `[id]
 of the turn it ran in as the source. The MCP server writes through these routes, so the apps hear
 of the change at once, and straight to the database only when the hub does not answer.
 
+## Offline snapshot
+
+`GET /v1/offline?persona=&chars=24000&host=` answers the machine token only (a paired device gets
+403): what a box needs to be him while the hub cannot be reached (hub/offline.py). The answer is
+`{version, made, persona, name, facts, skills, chars, prompt, local}`. `prompt` is the whole of him
+for a chat while the hub is away: the opening and his character from the charter, Marcus's words
+from the Character page, PERSONA.md, an offline note naming `host`, the facts the persona reads
+(confirmed first, then the newest), the rolling conversation and his skills by name, trimmed to
+`chars` by dropping the oldest facts. `local` is the same without the offline note, the
+conversation and the skills, for work that stays on one box. A fact that looks like a secret
+(a password, a code, a key, a token, a long random string) never goes in either.
+`diablo-core sync` fetches it and keeps it on the box (docs/local-brain.md).
+
 ## Block kinds
 
 Panels and replies use the same blocks, JSON objects told apart by `kind`. A client skips a kind
