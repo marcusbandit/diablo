@@ -36,7 +36,7 @@ import {
 
 const SECTION = "workout";
 /** A group's colour in dots and the chart; cardio and anything else stays neutral. */
-const tint = (g: string | undefined): string => tint(g);
+const tint = (g: string | undefined): string => (g ? groupColor[g as keyof typeof groupColor] : undefined) ?? color.dim;
 /** Words that read as a description rather than a name go to Diablo after this pause in typing. */
 const ASK_AFTER_MS = 450;
 
@@ -588,7 +588,7 @@ export default function Workout() {
             accessibilityLabel={`${T.start} ${logger.next[0].name}`}
             style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space(4), padding: space(4), borderRadius: radius.card, backgroundColor: pressed ? color.press : color.raised })}
           >
-            <View style={{ width: 4, alignSelf: "stretch", borderRadius: 2, backgroundColor: groupColor[logger.next[0].group as keyof typeof groupColor] ?? color.sub }} />
+            <View style={{ width: 4, alignSelf: "stretch", borderRadius: 2, backgroundColor: tint(logger.next[0].group) }} />
             <View style={{ flex: 1, minWidth: 0, gap: space(0.5) }}>
               <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{logger.next[0].name}</Text>
               <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body, fontVariant: ["tabular-nums"] }}>
