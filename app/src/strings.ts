@@ -323,10 +323,10 @@ export const S = {
   /** Hub status in Settings, and why the hub can't be reached. */
   hubStatus: {
     headline: {
-      restarting: "I am restarting after an update. Back in a moment.",
-      overloaded: "I can't reach the hub. It was overloaded and should be back soon.",
-      busy: "I can't reach the hub. It was busy and may be slow to answer.",
-      calm: "The hub was calm, yet I can't reach it. It may be down, or the network.",
+      restarting: "Restarting after an update, sir.",
+      overloaded: "The hub is overloaded. Back soon.",
+      busy: "The hub is busy and slow to answer.",
+      calm: "I can't reach the hub. It may be down.",
       unknown: "I can't reach the hub, sir.",
     } as Record<Cause, string>,
     line: {

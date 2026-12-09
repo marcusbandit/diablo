@@ -28,7 +28,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-SAMPLE_S = 5.0
+SAMPLE_S = 10.0
 BEAT_S = 0.25
 STALL_S = 2.0
 LAG_WINDOW_S = 60.0

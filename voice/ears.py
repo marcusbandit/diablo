@@ -35,7 +35,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -1483,7 +1483,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         log.warning("hub chat failed: %s", error)
         tl.mark("hub_back")
         tl.note(outcome="hub unreachable")
-        return "I can't reach my hub right now."
+        return hubaway.line()
     tl.mark("hub_back")
     heard_persona(found.get("persona"))
     interview_from(found)

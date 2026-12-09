@@ -58,8 +58,8 @@ describe("why the hub is away", () => {
   });
 
   test("the den's headline says why", () => {
-    expect(mood("resting", 0, "offline", "overloaded").headline).toBe("I can't reach the hub. It was overloaded and should be back soon.");
-    expect(mood("resting", 0, "offline", "restarting").headline).toBe("I am restarting after an update. Back in a moment.");
+    expect(mood("resting", 0, "offline", "overloaded").headline).toBe("The hub is overloaded. Back soon.");
+    expect(mood("resting", 0, "offline", "restarting").headline).toBe("Restarting after an update, sir.");
     expect(mood("resting", 0, "offline").headline).toBe("I can't reach the hub, sir.");
     expect(mood("resting", 1, "offline", "overloaded").headline).toBe("One thing needs you, sir.");
   });

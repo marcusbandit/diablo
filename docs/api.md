@@ -25,6 +25,21 @@ text backend that takes the next voice note (`local`, `cloud`, or empty when non
 `{"order", "active", "backends": [{"name", "model", "healthy", "checked"}], "last": {"backend", "at"}}`.
 Both read cached health; `wait=true` checks first. docs/stt.md.
 
+`GET /v1/load` (token) is how busy the hub's box is, for the Hub status in both clients' Settings
+and for the line they show when the hub can't be reached. It runs no turn and no model call: a
+thread in hub/load.py samples /proc every 10 s and the request copies that sample. It answers
+`{"at", "level", "why", "role", "up_s", "sampled", "lag_ms", "threads", "hub", "box"}`. `level` is
+`calm`, `busy` or `overloaded` and `why` names what tipped it (`cpu_pressure`, `load_per_core`,
+`memory`, `memory_pressure`, `io_pressure`, `swap_rate`, `lag_ms`, `turns`); the marks are
+`load.BUSY` and `load.OVERLOADED`, measured on the Pi. `hub` holds `turns`, `sessions` (warm
+claude sessions), `subagents` (turns in a Task or Agent step), `watched_threads`, what the hub
+started (`processes`, `memory_mb`, `claude`, `mcp`), `box_processes` and `restarts` (`day`,
+`last_at`, `last_reason`). `box` holds `cores`, `load`, the pressure figures, memory and swap in MB
+and `swap_rate` in pages a second. `lag_ms` is the event loop's worst lag in the last minute; a stall
+of 2 s or more logs the loop's stack once, which names what blocked it. The phone polls it with each
+minute's round and at once after the hub was away; the desktop's busy.py does the same and keeps it
+in hub-load.json (docs/presence.md).
+
 The web build is served at `/app` with no token, and his face drawings with it: `/app/icon.svg` is
 the logo and `/app/faces/<mood>.svg` each drawn mood in design/brand/faces (thinking, working,
 delighted, sorry and the rest). Other apps, such as banditshell's launcher, show his mood from these.
@@ -450,6 +465,9 @@ ones do not block, the brain asks them. With `dry_run` nothing is scheduled. Oth
 has `restarting: true`: the hub waits for the reply to finish and for the same checks to pass again
 (quiet for 5 s in a row, so the reply has reached him; up to 3 minutes, else it cancels and leaves the brain a note), then ends its process and systemd
 brings it back. The next turn tells Marcus in one line. The brain calls it as the `restart_self` tool.
+Right before it ends, a `restarting` event (`{"kind": "restarting", "reason", "at", "back_s"}`) goes to
+every event stream and the streams are closed, so the restart does not wait out uvicorn's graceful
+timeout on them and the clients can say he is restarting rather than unreachable.
 
 ## Updating himself after a merge
 

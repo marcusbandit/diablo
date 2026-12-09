@@ -128,6 +128,8 @@ Window {
         "panel-captions-link": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", voiced: true, lines: win.linkText, said: win.linkLines(2.6) } } },
         "panel-captions": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", voiced: true, lines: win.replyText, said: win.captionLines(2.6) } } },
         "panel-settings": { mood: "asleep", panel: { view: "settings" } },
+        "panel-hub": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "calm" } },
+        "panel-hub-away": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "away" } },
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },
         "panel-voice-waiting": { mood: "speaking", panel: { view: "settings", page: "voice", short: true } },
         "panel-training": { mood: "listening", panel: { view: "settings", page: "voice" } },
@@ -167,6 +169,23 @@ Window {
     })
     readonly property var s: scenes[scene] ?? scenes["card-below"]
     // Made-up task cards, timed from now, in the shape busy.py prints them.
+    // An invented load snapshot for a small four core box, answering or away for a while.
+    function sampleLoad(which: string): var {
+        if (which === "")
+            return null;
+        const now = Date.now() / 1000;
+        const away = which === "away";
+        const snapshot = { level: away ? "overloaded" : "calm", why: away ? ["memory"] : [], lag_ms: 12,
+            hub: { turns: away ? 4 : 1, sessions: 3, subagents: away ? 2 : 0, watched_threads: 4, processes: 14, memory_mb: 820, mcp: 6, box_processes: 212,
+                restarts: { day: 2 } },
+            box: { cores: 4, load: [away ? 6.2 : 1.4, 1.3, 1.6], memory_total_mb: 3778, memory_available_mb: away ? 180 : 2200, swap_used_mb: away ? 900 : 70 } };
+        const outages = [{ from: now - 3 * 3600, to: now - 3 * 3600 + 15 }, { from: now - 3600, to: now - 3600 + 40 }];
+        if (away)
+            outages.push({ from: now - 240, to: null });
+        return { snapshot: snapshot, checked_at: now - 300, ok_at: away ? now - 250 : now - 20, down_since: away ? now - 240 : null, outages: outages,
+            line: away ? "Couldn't reach Diablo for 4 min. Last check showed him very busy, so he is likely overloaded and should be back soon." : "Reachable and calm." };
+    }
+
     function sampleTasks(which: string): var {
         const now = Date.now() / 1000;
         const all = [
@@ -406,6 +425,7 @@ Window {
         hubUrl: win.hub
         hubToken: "preview-token"
         tasks: win.sampleTasks(win.s.panel?.tasks ?? "none")
+        hubLoad: win.sampleLoad(win.s.panel?.hub ?? "")
         commands: win.sampleRuns
         Component.onCompleted: if (win.s.panel?.query)
             historySearch(win.s.panel.query)
