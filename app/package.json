@@ -1,6 +1,6 @@
 {
   "name": "diablo-app",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -12,6 +12,7 @@
     "@expo/metro-runtime": "~58.0.17",
     "expo": "~58.0.25",
     "expo-build-properties": "~58.0.12",
+    "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
     "expo-document-picker": "~58.0.5",

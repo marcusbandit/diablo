@@ -20,6 +20,12 @@ export type AppRelease = { tag: string; version: string; name: string; notes: st
  */
 export type ClaudeAuth = { needed: boolean; since: number | null; token: boolean; signing_in: boolean; url: string };
 
+/**
+ * A line he replied to, kept on his reply as `meta.reply_to`. The id is the link; the rest is what
+ * the quote shows. `speaker` is "marcus" for his own lines, else the persona who said it.
+ */
+export type ReplyLink = { id: number; speaker: string; ts: number | null; source: string; excerpt: string; section?: string };
+
 /** What the hub writes as his line when he sent files and no words (ATTACHED_ONLY in hub/server.py). */
 export const NO_WORDS = "What do you make of this?";
 

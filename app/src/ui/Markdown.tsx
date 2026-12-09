@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { createContext, memo, useContext, useMemo } from "react";
 import { Linking, PixelRatio, Platform, Text, View, type TextStyle } from "react-native";
 // Gesture handler's scroll view takes a sideways drag before the drawer's swipe can.
 import { ScrollView } from "react-native-gesture-handler";
@@ -9,11 +9,15 @@ import { Check } from "./Icon";
 
 const MONO = Platform.select({ android: "monospace", ios: "Menlo", default: "ui-monospace, monospace" });
 
+/** Whether text can be selected. The conversation turns it off: there a long press opens the line's menu, which copies. */
+export const Selectable = createContext(true);
+
 const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
 
 function Spans({ spans, base }: { spans: Span[]; base: TextStyle }) {
+  const selectable = useContext(Selectable);
   return (
-    <Text style={base} selectable>
+    <Text style={base} selectable={selectable}>
       {spans.map((s, i) => {
         const style: TextStyle = {
           ...(s.bold ? { fontFamily: font.medium, fontWeight: "600" } : null),
@@ -77,9 +81,10 @@ function Block({ b, ink }: { b: Md; ink: string }) {
 
 /** Code on a darker panel that scrolls sideways. */
 export function Code({ text }: { text: string }) {
+  const selectable = useContext(Selectable);
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, backgroundColor: color.raised, borderRadius: radius.field }} contentContainerStyle={{ paddingHorizontal: space(3), paddingVertical: space(2.5) }}>
-      <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: color.text }}>
+      <Text selectable={selectable} style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: color.text }}>
         {text}
       </Text>
     </ScrollView>
