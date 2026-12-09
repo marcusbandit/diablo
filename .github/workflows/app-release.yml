@@ -5,7 +5,7 @@ name: app release
 # the version in app/app.config.ts publishes it; a push that leaves the version alone stops after
 # the version check. Run by hand on main it publishes a new version the same way; for a version
 # that is out already it still builds and keeps the APK as a workflow artifact, so the signing can
-# be checked without a release.
+# be checked without a release. Every build keeps its APK as an artifact for a week.
 # app/scripts/release.sh does the same from a box and stays the fallback.
 
 on:
@@ -129,7 +129,7 @@ jobs:
           mv "$apk" "$RUNNER_TEMP/diablo-next-$VERSION.apk"
 
       - name: keep the APK
-        if: steps.v.outputs.build == 'true' && steps.v.outputs.publish != 'true'
+        if: steps.v.outputs.build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: diablo-next-${{ steps.v.outputs.version }}
