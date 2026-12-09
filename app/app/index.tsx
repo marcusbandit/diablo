@@ -184,7 +184,7 @@ export default function Home() {
       const a = assist.status();
       const assistPending = assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay);
       if (healthOpened || introOpened || seen || (assistPending && !assistSeen)) return;
-      if (st.sdk === "missing" || st.granted.length > 0) return;
+      if (st.sdk === "missing" || st.kinds.length > 0 || st.location !== "none") return;
       healthOpened = true;
       router.push("/health");
     }).catch(() => undefined);

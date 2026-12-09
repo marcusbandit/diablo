@@ -5,15 +5,13 @@ import { AppState, BackHandler, Pressable, ScrollView, Text, View } from "react-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { health, lastDay, type HealthDay, type HealthStatus } from "../modules/diablo-health";
-import { syncHealth } from "../src/healthSync";
+import { reportPhone, syncHealth } from "../src/healthSync";
 import { MoodBlock } from "../src/MoodBlock";
 import { healthIntro } from "../src/platform";
 import { S } from "../src/strings";
 import { color, font, radius, space, state, type } from "../src/tokens";
-import { bubble } from "../src/ui/Bubble";
-import { engine, useEngine } from "../src/useEngine";
 
-type Phase = "ask" | "done" | "denied" | "missing";
+type Phase = "ask" | "partial" | "done" | "denied" | "missing";
 
 const GREEN = { fill: state.speaking, ink: "#0c1f15" };
 const ORANGE = { fill: color.attention, ink: color.attentionInk };
@@ -21,75 +19,66 @@ const ORANGE = { fill: color.attention, ink: color.attentionInk };
 function phaseOf(status: HealthStatus | null, asked: boolean): Phase {
   if (!status) return "ask";
   if (status.sdk !== "available") return "missing";
-  if (status.granted.length > 0) return "done";
+  if (status.all && status.location === "always") return "done";
+  if (status.kinds.length > 0 || status.location !== "none") return "partial";
   return asked ? "denied" : "ask";
 }
 
-function Stat({ label, value, dim }: { label: string; value: string; dim?: boolean }) {
+function Gain({ title, question, answer }: { title: string; question: string; answer?: string | null }) {
   return (
-    <View style={{ width: "50%", paddingVertical: space(2), paddingRight: space(2), minWidth: 0 }}>
-      <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{label}</Text>
-      <Text style={{ color: dim ? color.dim : color.text, fontFamily: font.display, ...type.title }}>{value}</Text>
+    <View style={{ width: "100%", gap: space(1), minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space(2.5) }}>
+        <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub, width: 72 }}>{title}</Text>
+        <View style={{ flex: 1, minWidth: 0, backgroundColor: color.mine, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(1.5) }}>
+          <Text style={{ color: color.mineInk, fontFamily: font.regular, ...type.sub }}>{question}</Text>
+        </View>
+      </View>
+      {answer ? (
+        <View style={{ marginLeft: 72 + space(2.5), backgroundColor: color.his, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(1.5) }}>
+          <Text style={{ color: color.text, fontFamily: font.regular, ...type.sub }}>{answer}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
 
-/** Today as he will see it: the question he can ask, and the numbers Diablo answers from. */
-function Preview({ day, eaten }: { day: HealthDay | null; eaten: number | null }) {
-  const burned = day?.total_kcal ?? null;
-  const net = burned != null && eaten != null ? eaten - burned : null;
+function Card({ title, value, button, onPress, tone }: { title: string; value: string; button: string; onPress: () => void; tone: { fill: string; ink: string } }) {
   return (
-    <View style={{ backgroundColor: color.raised, borderRadius: radius.field, padding: space(3.5), gap: space(3), width: "100%", maxWidth: 420, alignSelf: "center" }}>
-      <View style={[bubble(true, true), { alignSelf: "flex-end", maxWidth: "88%", backgroundColor: color.mine }]}>
-        <Text style={{ color: color.mineInk, fontFamily: font.regular, ...type.chat }}>{S.health.question}</Text>
+    <View style={{ backgroundColor: color.raised, borderRadius: radius.field, padding: space(3.5), gap: space(3), width: "100%", minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space(2) }}>
+        <Text style={{ color: color.text, fontFamily: font.display, ...type.title, flexShrink: 1 }}>{title}</Text>
+        <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub, flexShrink: 1, textAlign: "right" }}>{value}</Text>
       </View>
-      {burned != null && eaten != null ? (
-        <View style={[bubble(false, true), { alignSelf: "flex-start", maxWidth: "88%", backgroundColor: color.his }]}>
-          <Text style={{ color: color.text, fontFamily: font.regular, ...type.chat }}>{S.health.answer(burned, eaten)}</Text>
-        </View>
-      ) : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        <Stat label={S.health.eaten} value={eaten != null ? S.health.kcal(eaten) : S.health.unknown} dim={eaten == null} />
-        <Stat label={S.health.burned} value={burned != null ? S.health.kcal(burned) : S.health.unknown} dim={burned == null} />
-        <Stat label={S.health.net} value={net != null ? S.health.kcal(net) : S.health.unknown} dim={net == null} />
-        <Stat label={S.health.steps} value={day?.steps != null ? S.health.count(day.steps) : S.health.unknown} dim={day?.steps == null} />
-      </View>
+      <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ backgroundColor: tone.fill, borderRadius: radius.field, paddingVertical: space(2.5), alignItems: "center", opacity: pressed ? 0.85 : 1 })}>
+        <Text style={{ color: tone.ink, fontFamily: font.heavy, ...type.body }}>{button}</Text>
+      </Pressable>
     </View>
   );
 }
 
 /**
- * Health Connect, introduced: what Diablo can tell him once he may read it (today's eaten beside a
- * burned that waits for the yes), then Health Connect's own page for the four reads, checked on the
- * way back. Later leaves it; Settings keeps the way back here.
+ * Health Connect and location, introduced: what Diablo can tell him once he may read them, then a card
+ * for each ask with its own button, checked on the way back. A partial yes is a yes; the rest can wait.
+ * Later leaves it, and Settings keeps the way back here.
  */
 export default function Health() {
   const insets = useSafeAreaInsets();
   const [status, setStatus] = useState<HealthStatus | null>(null);
   const [day, setDay] = useState<HealthDay | null>(null);
-  const [eaten, setEaten] = useState<number | null>(null);
-  const [asked, setAsked] = useState(false);
-  const link = useEngine((s) => s.link);
-  const phase = phaseOf(status, asked);
+  const [asked, setAsked] = useState<{ hc: number | null; loc: string | null }>({ hc: null, loc: null });
+  const phase = phaseOf(status, asked.hc !== null || asked.loc !== null);
 
   const read = useCallback(async () => {
     const now = await health.status().catch(() => null);
     if (!now) return;
     setStatus(now);
-    if (now.granted.length > 0) {
+    if (now.kinds.length > 0) {
       setDay((d) => d ?? lastDay(now));
       const fresh = await syncHealth(true);
-      if (fresh) {
-        setDay(fresh);
-        if (fresh.eaten_kcal != null) setEaten(fresh.eaten_kcal);
-      }
+      if (fresh) setDay(fresh);
     }
+    if (now.location !== "none") void reportPhone(true);
   }, []);
-
-  useEffect(() => {
-    if (link !== "online") return;
-    void engine.eaten().then((kcal) => kcal != null && setEaten((e) => e ?? kcal));
-  }, [link]);
 
   useEffect(() => {
     void read();
@@ -113,58 +102,67 @@ export default function Health() {
     }, [leave]),
   );
 
-  const act = async () => {
-    if (phase === "done") return leave();
-    if (phase === "missing") {
+  const kinds = status?.kinds.length ?? 0;
+  const total = status?.total ?? 0;
+  const hcState = !status || status.sdk !== "available" ? "missing" : kinds === 0 ? "off" : status.all ? "all" : "some";
+  const locState = status?.location ?? "none";
+
+  const hc = async () => {
+    if (hcState === "missing") {
       health.openStore();
       return;
     }
-    if (phase === "denied") {
+    if (hcState === "all" || asked.hc === kinds) {
       health.openSettings();
       return;
     }
+    setAsked((a) => ({ ...a, hc: kinds }));
     try {
-      const now = await health.request();
-      setStatus(now);
-      if (now.granted.length > 0) void read();
+      setStatus(await health.request());
     } catch {
-      void read();
     }
-    setAsked(true);
+    void read();
+  };
+
+  const location = async () => {
+    if (locState === "always" || asked.loc === locState) {
+      health.openAppSettings();
+      return;
+    }
+    setAsked((a) => ({ ...a, loc: locState }));
+    try {
+      setStatus(await health.requestLocation(locState === "while_using"));
+    } catch {
+    }
+    void read();
   };
 
   const tone = phase === "denied" || phase === "missing" ? ORANGE : GREEN;
-  const headline = { ask: S.health.ask, done: S.health.done, denied: S.health.denied, missing: S.health.missing }[phase];
-  const face = phase === "done" ? "delighted" : phase === "ask" ? "expectant" : "sorry";
-  const button = { ask: S.health.allow, done: S.health.next, denied: S.health.open, missing: S.health.get }[phase];
+  const face = phase === "done" ? "delighted" : phase === "ask" ? "expectant" : phase === "partial" ? "delighted" : "sorry";
+  const hcValue = hcState === "all" ? S.health.hc.all : hcState === "some" ? S.health.hc.some(kinds, total) : S.health.hc.off;
+  const hcButton = hcState === "missing" ? S.health.hc.get : hcState === "all" ? S.health.hc.manage : hcState === "some" ? S.health.hc.rest : asked.hc !== null ? S.health.hc.open : S.health.hc.allow;
+  const locValue = locState === "always" ? S.health.loc.always : locState === "while_using" ? S.health.loc.whileUsing : S.health.loc.off;
+  const locButton = locState === "always" ? S.health.loc.manage : locState === "while_using" ? S.health.loc.alwaysButton : asked.loc !== null ? S.health.loc.open : S.health.loc.allow;
+  const anything = kinds > 0 || locState !== "none";
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style="dark" />
-      <MoodBlock mood={{ ...tone, face, line: null, headline }} label={S.health.label} height={190} inset={insets.top} onBack={leave} backLabel={S.back} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: space(3.5), paddingBottom: space(3.5) + insets.bottom, gap: space(4) }}>
-        <View style={{ flex: 1, justifyContent: "center" }}>
-          <Preview day={day} eaten={eaten} />
+      <MoodBlock mood={{ ...tone, face, line: null, headline: S.health.headline[phase] }} label={S.health.label} height={190} inset={insets.top} onBack={leave} backLabel={S.back} />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: space(3.5), paddingBottom: space(3.5) + insets.bottom, gap: space(4), alignItems: "center" }}>
+        <View style={{ backgroundColor: color.raised, borderRadius: radius.field, padding: space(3.5), gap: space(2.5), width: "100%", maxWidth: 420 }}>
+          {S.health.gains.map((g, i) => (
+            <Gain key={g.title} title={g.title} question={g.question} answer={i === 3 && day?.steps != null ? S.health.steps(day.steps) : null} />
+          ))}
         </View>
-        {phase === "ask" ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: space(1.5) }}>
-            {(status?.backgroundAvailable ? S.health.clicksBackground : S.health.clicks).map((c, i) => (
-              <View key={`${c}-${i}`} style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
-                {i > 0 ? <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{S.health.then}</Text> : null}
-                <Text style={{ color: color.text, fontFamily: font.medium, ...type.sub, backgroundColor: color.raised, borderRadius: radius.control, paddingHorizontal: space(2), paddingVertical: space(1) }}>{c}</Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        <View style={{ gap: space(1), width: "100%", maxWidth: 420, alignSelf: "center" }}>
-          <Pressable onPress={() => void act()} accessibilityRole="button" style={({ pressed }) => ({ backgroundColor: tone.fill, borderRadius: radius.field, paddingVertical: space(3), alignItems: "center", opacity: pressed ? 0.85 : 1 })}>
-            <Text style={{ color: tone.ink, fontFamily: font.heavy, ...type.body }}>{button}</Text>
+        <View style={{ gap: space(2.5), width: "100%", maxWidth: 420 }}>
+          <Card title={S.health.hc.title} value={hcValue} button={hcButton} onPress={() => void hc()} tone={hcState === "missing" ? ORANGE : GREEN} />
+          <Card title={S.health.loc.title} value={locValue} button={locButton} onPress={() => void location()} tone={GREEN} />
+        </View>
+        <View style={{ width: "100%", maxWidth: 420 }}>
+          <Pressable onPress={leave} accessibilityRole="button" style={{ alignItems: "center", paddingVertical: space(2) }}>
+            <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{anything ? S.health.next : S.health.later}</Text>
           </Pressable>
-          {phase === "done" ? null : (
-            <Pressable onPress={leave} accessibilityRole="button" style={{ alignItems: "center", paddingVertical: space(2) }}>
-              <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{S.health.later}</Text>
-            </Pressable>
-          )}
         </View>
       </ScrollView>
     </View>

@@ -71,8 +71,17 @@ export default function Settings() {
     const sub = AppState.addEventListener("change", (x) => x === "active" && readBody());
     return () => sub.remove();
   }, []);
-  const bodyOn = !!body && body.sdk === "available" && body.granted.length > 0;
-  const bodyLine = !body ? null : body.sdk !== "available" ? S.health.absent : bodyOn ? S.health.connected(body.lastSync ? since(body.lastSync) : null) : S.health.off;
+  const bodyAny = !!body && body.sdk === "available" && (body.kinds.length > 0 || body.location !== "none");
+  const bodyAll = !!body && body.all && body.location === "always";
+  const bodyLine = !body
+    ? null
+    : body.sdk !== "available" && body.location === "none"
+      ? S.health.absent
+      : bodyAll
+        ? S.health.connected(body.lastSync ? since(body.lastSync) : null)
+        : bodyAny
+          ? S.health.partial(body.kinds.length, body.total)
+          : S.health.off;
 
   const hearing = ears.wake ? (S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting) : undefined;
   const earsTrouble = ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused";
@@ -106,7 +115,7 @@ export default function Settings() {
         ) : null}
         {health.available && bodyLine ? (
           <Group title={S.health.label}>
-            <Line label={S.health.settings} value={bodyLine} onPress={() => (bodyOn ? health.openSettings() : router.push("/health"))} />
+            <Line label={S.health.settings} value={bodyLine} onPress={() => router.push("/health")} />
           </Group>
         ) : null}
         {claude ? (

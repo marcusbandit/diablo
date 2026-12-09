@@ -20,3 +20,14 @@ export function syncHealth(force = false): Promise<HealthDay | null> {
     });
   return running;
 }
+
+const PHONE_EVERY_MS = 2 * 60_000;
+let phoneAt = 0;
+
+/** Sends the phone's status and location to the hub, at most every two minutes unless forced. */
+export function reportPhone(force = false): Promise<void> {
+  if (!health.available) return Promise.resolve();
+  if (!force && Date.now() - phoneAt < PHONE_EVERY_MS) return Promise.resolve();
+  phoneAt = Date.now();
+  return health.reportPhone().catch(() => undefined);
+}

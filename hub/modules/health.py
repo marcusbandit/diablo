@@ -4,6 +4,9 @@ The Diablo app on his phone reads Health Connect (where Google Fit, Fitbit and a
 and posts the day's totals to POST /v1/activity when it opens and every half hour in the
 background. The day starts at 04:00 on the phone, the same as the meal log here, so burned and
 eaten line up. Only the latest report per day is kept, for 60 days.
+
+Every other Health Connect record (sleep, heart rate, weight, nutrition and the rest) arrives at
+POST /v1/health/records and is read by health_query; that side lives in healthdata.py.
 """
 
 import datetime as dt
@@ -12,7 +15,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from .. import db
-from . import meals
+from . import healthdata, meals
 
 ID = "health"
 TITLE = "Health"
@@ -45,9 +48,32 @@ TOOLS = [
             "Marcus's activity today from his phone's Health Connect (Google Fit, Fitbit, Pixel Watch): calories "
             "burned in total (resting plus active) and active, steps, exercise sessions, how fresh the report is, "
             "and what he ate today with eaten minus burned. The day starts at 04:00. Use it when he asks how much "
-            "he burned, walked, moved or trained, or whether he is in a deficit."
+            "he burned, walked, moved or trained, or whether he is in a deficit. Also gives last night's sleep in one "
+            "line and names the other health data health_query can read."
         ),
         "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "health_query",
+        "description": (
+            "Marcus's full Health Connect history from his phone, any kind over any range: sleep (nights, stages, "
+            "bed and wake times), heart rate, resting heart rate, HRV, blood oxygen, breathing rate, temperature, "
+            "weight, body fat and other body measurements, blood pressure, blood glucose, VO2 max, steps, distance, "
+            "floors, calories, water, exercise sessions with distance and route, meditation, nutrition, and cycle "
+            "tracking. Answers with per-day totals or averages, min, max, latest value and how fresh the data is. "
+            "Use it for anything health_status does not cover: \"how did I sleep this week\", \"what is my weight "
+            "trend\", \"my heart rate today\". type list (or no type) says which kinds have data."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "type": {"type": "string", "description": "the kind, like sleep, heart rate, weight, steps, water, blood pressure, nutrition, exercise, cycle; list for what has data"},
+                "days": {"type": "integer", "description": "calendar days ending today, each from 04:00 on his phone; default 1 (today), at most 400"},
+                "since": {"type": "string", "description": "first day, YYYY-MM-DD"},
+                "until": {"type": "string", "description": "last day, YYYY-MM-DD"},
+                "detail": {"type": "boolean", "description": "more sessions, every reading and every nutrient"},
+            },
+        },
     },
 ]
 
@@ -120,7 +146,10 @@ def clean(report):
             "minutes": minutes if minutes is not None else int(round(max(0, end - start) / 60)),
         })
     granted = [g for g in granted if isinstance(g, str) and g in READS]
-    return {
+    kinds = report.get("kinds")
+    if kinds is not None and not isinstance(kinds, list):
+        raise ReportError("kinds must be a list")
+    kept = {
         "day": day,
         "since": since,
         "until": until,
@@ -133,6 +162,9 @@ def clean(report):
         "exercise_min": _num(report.get("exercise_min"), MAX_MIN, "exercise_min"),
         "exercise": sessions,
     }
+    if kinds is not None:
+        kept["kinds"] = sorted({k for k in kinds if isinstance(k, str) and k in healthdata.KINDS})
+    return kept
 
 
 def record(report, device=None, now=None):
@@ -141,6 +173,8 @@ def record(report, device=None, now=None):
     if device:
         kept["device"] = _text(device, 60)
     db.put_activity(kept["day"], kept, received=now)
+    if "kinds" in kept:
+        healthdata.remember_kinds(kept["kinds"], now)
     return kept
 
 
@@ -232,18 +266,25 @@ def net_line(report, now=None):
 def status_text(now=None):
     now = time.time() if now is None else now
     report = latest()
+    sleep = healthdata.sleep_line(now, healthdata.phone_zone())
+    more = healthdata.available_line()
     if report is None:
-        return NO_REPORT
-    age = meals.since_text(now - report["received"])
-    read_at = clock(report["until"], report.get("tz"))
-    if now >= report.get("day_end", report["since"] + 86400):
-        return (f"No report from his phone yet today; the last one, {age} old, was for {report['day']}: "
-                f"{burned_line(report)}.")
-    lines = [f"Today since 04:00, read on his phone at {read_at} ({age} ago): {burned_line(report)}."]
-    exercise = exercise_line(report)
-    if exercise:
-        lines.append(exercise)
-    lines.append(net_line(report, now))
+        if sleep is None and more is None:
+            return NO_REPORT
+        lines = ["No activity report from his phone yet today."]
+    elif now >= report.get("day_end", report["since"] + 86400):
+        age = meals.since_text(now - report["received"])
+        lines = [f"No report from his phone yet today; the last one, {age} old, was for {report['day']}: "
+                 f"{burned_line(report)}."]
+    else:
+        age = meals.since_text(now - report["received"])
+        read_at = clock(report["until"], report.get("tz"))
+        lines = [f"Today since 04:00, read on his phone at {read_at} ({age} ago): {burned_line(report)}."]
+        exercise = exercise_line(report)
+        if exercise:
+            lines.append(exercise)
+        lines.append(net_line(report, now))
+    lines.extend(line for line in (sleep, more) if line)
     return "\n".join(lines)
 
 
@@ -263,6 +304,8 @@ def meals_line(now=None):
 def call(name, arguments):
     if name == "health_status":
         return status_text()
+    if name == "health_query":
+        return healthdata.query(arguments)
     raise LookupError(name)
 
 

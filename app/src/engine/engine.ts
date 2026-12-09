@@ -116,6 +116,8 @@ const visible = (s: Section) => !s.deleted && (!s.hidden || s.id === MAIN);
  * fake hub.
  */
 export class Engine {
+  /** Called when the hub asks the phone to report its status and location now. */
+  onPhoneRequest: (() => void) | null = null;
   private store!: Store;
   private token: string | null = null;
   private listeners = new Set<() => void>();
@@ -866,6 +868,9 @@ export class Engine {
         void this.syncClaude(hub);
         break;
       }
+      case "phone":
+        if ((event as { cmd?: unknown }).cmd === "report") this.onPhoneRequest?.();
+        break;
       case "memory":
       case "learned":
         if (event.kind === "memory" || (event as { what?: unknown }).what === "fact") this.set({ memoryTick: this.state.memoryTick + 1 });
