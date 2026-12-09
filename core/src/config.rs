@@ -3,10 +3,39 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, Default)]
 pub struct LocalConfig {
+    #[serde(default)]
     pub hub_url: String,
+    #[serde(default)]
     pub hub_token: String,
+    /// A model on this box, for work with no network. See docs/local-brain.md.
+    #[serde(default)]
+    pub local: Option<LocalBrain>,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct LocalBrain {
+    /// An OpenAI compatible endpoint on this box (Ollama, llama-server).
+    #[serde(default = "default_local_base")]
+    pub base_url: String,
+    pub model: String,
+    /// "always": every turn on this box runs on the local model and the hub is
+    /// never asked. "offline": the hub's brain while the hub answers, the local
+    /// model when it does not.
+    #[serde(default = "default_local_mode")]
+    pub mode: String,
+    /// reasoning_effort for models that think: low, medium or high.
+    #[serde(default)]
+    pub reasoning: String,
+}
+
+fn default_local_base() -> String {
+    "http://127.0.0.1:11434/v1".to_string()
+}
+
+fn default_local_mode() -> String {
+    "always".to_string()
 }
 
 pub fn config_path() -> PathBuf {
@@ -19,13 +48,55 @@ pub fn load() -> Result<LocalConfig> {
     let path = config_path();
     let raw = std::fs::read_to_string(&path)
         .with_context(|| format!("reading {}", path.display()))?;
-    let config: LocalConfig = toml::from_str(&raw).context("parsing config.toml")?;
-    Ok(config)
+    parse(&raw)
 }
 
+pub fn parse(raw: &str) -> Result<LocalConfig> {
+    toml::from_str(raw).context("parsing config.toml")
+}
+
+/// The settings a local brain runs on: the same keys the hub serves, so
+/// brains::resolve and the tool loop need no second path.
+pub fn local_settings(brain: &LocalBrain) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    map.insert("llm_base_url".to_string(), brain.base_url.clone());
+    // Ollama and llama-server take any key; resolve wants one to be set.
+    map.insert("llm_api_key".to_string(), "local".to_string());
+    map.insert("llm_model".to_string(), brain.model.clone());
+    map.insert("brain.local".to_string(), "1".to_string());
+    if !brain.reasoning.is_empty() {
+        map.insert("brain.reasoning".to_string(), brain.reasoning.clone());
+    }
+    map
+}
+
+/// The settings for a turn. With `[local] mode = "always"` the hub is never
+/// asked, so nothing leaves the box. With mode "offline" the hub is asked
+/// first and the local model takes over when it cannot be reached.
 pub async fn settings(config: &LocalConfig) -> Result<HashMap<String, String>> {
+    if let Some(local) = &config.local {
+        if local.mode != "offline" {
+            return Ok(local_settings(local));
+        }
+        return match hub_settings(config, std::time::Duration::from_secs(3)).await {
+            Ok(map) => Ok(map),
+            Err(_) => Ok(local_settings(local)),
+        };
+    }
+    hub_settings(config, std::time::Duration::from_secs(15)).await
+}
+
+async fn hub_settings(
+    config: &LocalConfig,
+    connect_timeout: std::time::Duration,
+) -> Result<HashMap<String, String>> {
+    if config.hub_url.is_empty() {
+        anyhow::bail!("no hub_url in config.toml and no [local] brain");
+    }
     let url = format!("{}/v1/settings", config.hub_url.trim_end_matches('/'));
-    let response = reqwest::Client::new()
+    let response = reqwest::Client::builder()
+        .connect_timeout(connect_timeout)
+        .build()?
         .get(url)
         .header("X-Diablo-Token", &config.hub_token)
         .timeout(std::time::Duration::from_secs(15))

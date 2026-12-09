@@ -10,7 +10,7 @@ fn main() {
         _ => {
             eprintln!("diablo core: the brain, database and agent loop in rust");
             eprintln!("  diablo-core serve [--port N]    the local api on 127.0.0.1, default port 8766");
-            eprintln!("  diablo-core run \"task\" [--cwd path] [--brain rank]  one headless turn in a fresh session");
+            eprintln!("  diablo-core run \"task\"|- [--cwd path] [--brain rank]  one headless turn in a fresh session, - reads the task from stdin");
             eprintln!("  diablo-core sessions list       every stored session, newest first");
             std::process::exit(1);
         }
@@ -42,8 +42,13 @@ async fn run_main(args: &[String]) -> anyhow::Result<()> {
             }
         }
     }
-    if text.is_empty() {
-        anyhow::bail!("give the task as the first argument");
+    if text == "-" {
+        use std::io::Read;
+        text.clear();
+        std::io::stdin().read_to_string(&mut text)?;
+    }
+    if text.trim().is_empty() {
+        anyhow::bail!("give the task as the first argument, or - to read it from stdin");
     }
     let cwd = cwd_from(cwd);
     let local = config::load()?;
@@ -56,29 +61,63 @@ async fn run_main(args: &[String]) -> anyhow::Result<()> {
     let mut record = sessions::new_record(&cwd, &turn::system_prompt(&cwd));
     let runner = turn::Runner::new(&cwd);
     let mut session = record.messages.clone();
-    let mut sink = |event: turn::StepEvent| {
-        println!("{} {}", event.kind, event.detail);
-        if !event.output.is_empty() {
-            println!("  = {}", event.output.replace('\n', " "));
-        }
+    // The reply streams as it is written; each tool step is one line, and a
+    // stretch of thinking shows as one dim line instead of the whole thought.
+    let mut tail = String::new();
+    let mut last_kind = String::new();
+    let reply = {
+        let mut sink = |event: turn::StepEvent| {
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            match event.kind.as_str() {
+                "reply_delta" => {
+                    tail.push_str(&event.detail);
+                    let _ = write!(out, "{}", event.detail);
+                }
+                "thinking" => {
+                    if last_kind != "thinking" {
+                        if !tail.is_empty() {
+                            let _ = writeln!(out);
+                        }
+                        let _ = writeln!(out, "\x1b[2m· thinking\x1b[0m");
+                        tail.clear();
+                    }
+                }
+                _ => {
+                    if !tail.is_empty() {
+                        let _ = writeln!(out);
+                    }
+                    tail.clear();
+                    let _ = writeln!(out, "\x1b[36m› {}\x1b[0m", event.detail);
+                    for line in event.output.lines().filter(|l| !l.trim().is_empty()).take(4) {
+                        let _ = writeln!(out, "\x1b[2m  {}\x1b[0m", line);
+                    }
+                }
+            }
+            last_kind = event.kind.clone();
+            let _ = out.flush();
+        };
+        runner
+            .run_turn(
+                &settings,
+                &brain_wanted,
+                &mut session,
+                &text,
+                &std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+                &mut sink,
+            )
+            .await?
     };
-    let reply = runner
-        .run_turn(
-            &settings,
-            &brain_wanted,
-            &mut session,
-            &text,
-            &std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-            &mut sink,
-        )
-        .await?;
     turn::Runner::trim(&mut session);
     record.messages = session;
     sessions::settle_title(&mut record);
     record.updated = chrono::Local::now().to_rfc3339();
     sessions::Store::new().save(&record)?;
-    println!();
-    println!("{reply}");
+    if tail.trim().is_empty() {
+        println!("{reply}");
+    } else {
+        println!();
+    }
     Ok(())
 }
 

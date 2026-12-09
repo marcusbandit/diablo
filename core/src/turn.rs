@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const TURN_TIMEOUT_SECS: u64 = 900;
+/// A local model works a long task at a few dozen tokens a second.
+pub const LOCAL_TURN_TIMEOUT_SECS: u64 = 3600;
 pub const HISTORY_KEEP: usize = 80;
 pub const MAX_STEPS: usize = 60;
 
@@ -51,7 +53,8 @@ impl Runner {
         on_event: &mut (dyn FnMut(StepEvent) + Send),
     ) -> Result<String> {
         let brain: Brain = brains::resolve(settings, brain_wanted)?;
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(TURN_TIMEOUT_SECS);
+        let budget = if brain.local { LOCAL_TURN_TIMEOUT_SECS } else { TURN_TIMEOUT_SECS };
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(budget);
         session.push(json!({"role": "user", "content": text}));
         let mut steps = 0;
         loop {

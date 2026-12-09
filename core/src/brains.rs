@@ -10,6 +10,10 @@ pub struct Brain {
     pub base: String,
     pub key: String,
     pub model: String,
+    /// A model on this box: slower, so longer timeouts, and its reasoning
+    /// goes back with the history the way Ollama's gpt-oss template wants.
+    pub local: bool,
+    pub reasoning: String,
 }
 
 pub fn resolve(settings: &HashMap<String, String>, requested: &str) -> Result<Brain> {
@@ -38,7 +42,13 @@ pub fn resolve(settings: &HashMap<String, String>, requested: &str) -> Result<Br
         if base.is_empty() || key.is_empty() || model_id.is_empty() {
             bail!("unknown provider: {provider}");
         }
-        return Ok(Brain { base: base.trim_end_matches('/').to_string(), key, model: model_id });
+        return Ok(Brain {
+            base: base.trim_end_matches('/').to_string(),
+            key,
+            model: model_id,
+            local: false,
+            reasoning: "low".to_string(),
+        });
     }
     let base = settings.get("llm_base_url").cloned().unwrap_or_default();
     let key = settings.get("llm_api_key").cloned().unwrap_or_default();
@@ -50,7 +60,19 @@ pub fn resolve(settings: &HashMap<String, String>, requested: &str) -> Result<Br
     if base.is_empty() || key.is_empty() || model.is_empty() {
         bail!("the provider settings are missing");
     }
-    Ok(Brain { base: base.trim_end_matches('/').to_string(), key, model: model.trim().to_string() })
+    let local = settings.get("brain.local").map(|v| v == "1").unwrap_or(false);
+    let reasoning = settings
+        .get("brain.reasoning")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "low".to_string());
+    Ok(Brain {
+        base: base.trim_end_matches('/').to_string(),
+        key,
+        model: model.trim().to_string(),
+        local,
+        reasoning,
+    })
 }
 
 type OnDelta<'a> = &'a mut (dyn FnMut(&str) + Send);
@@ -84,15 +106,18 @@ pub async fn chat_stream_full(
         "messages": messages,
         "temperature": 0.6,
         "tools": crate::tools::schema(),
-        "reasoning_effort": "low",
+        "reasoning_effort": brain.reasoning,
         "stream": true,
     });
     let url = format!("{}/chat/completions", brain.base);
+    // A local model on an integrated GPU reads a long history slowly before
+    // its first token, and then writes at a few dozen tokens a second.
+    let request_secs = if brain.local { 1800 } else { 180 };
     let response = client
         .post(url)
         .bearer_auth(&brain.key)
         .json(&body)
-        .timeout(std::time::Duration::from_secs(180))
+        .timeout(std::time::Duration::from_secs(request_secs))
         .send()
         .await?;
     let status = response.status();
@@ -106,6 +131,7 @@ pub async fn chat_stream_full(
     let mut stream = response.bytes_stream();
     let mut buffer = String::new();
     let mut content = String::new();
+    let mut thinking = String::new();
     let mut calls: Vec<(usize, String, String, String)> = Vec::new();
     while let Some(chunk) = stream.next().await {
         let bytes = chunk?;
@@ -128,6 +154,7 @@ pub async fn chat_stream_full(
                 .and_then(|t| t.as_str())
             {
                 if !text.is_empty() {
+                    thinking.push_str(text);
                     on_reasoning(text);
                 }
             }
@@ -169,6 +196,9 @@ pub async fn chat_stream_full(
     let mut message = serde_json::json!({"role": "assistant"});
     if !content.is_empty() {
         message["content"] = Value::String(content);
+    }
+    if brain.local && !thinking.is_empty() && !calls.is_empty() {
+        message["reasoning"] = Value::String(thinking);
     }
     if !calls.is_empty() {
         calls.sort_by_key(|(slot, _, _, _)| *slot);
