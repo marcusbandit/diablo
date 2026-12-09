@@ -19,24 +19,36 @@ class DiabloAssistModule : Module() {
 
   private val onTalk: (Talk.Now) -> Unit = { sendEvent("onTalk", talkMap(it)) }
 
+  private val onDictated: (String, String?) -> Unit = { text, why -> sendEvent("onDictated", mapOf("text" to text, "why" to why)) }
+
   private fun talkMap(n: Talk.Now) = mapOf(
     "phase" to n.phase.name.lowercase(),
     "heard" to n.heard,
     "reply" to n.reply,
     "asks" to n.asks,
     "queued" to n.queued,
+    "dictating" to n.dictating,
   )
 
   override fun definition() = ModuleDefinition {
     Name("DiabloAssist")
 
-    Events("onTalk")
+    Events("onTalk", "onDictated")
 
-    OnStartObserving { Talk.listen(onTalk) }
+    OnStartObserving {
+      Talk.listen(onTalk)
+      Talk.dictated = onDictated
+    }
 
-    OnStopObserving { Talk.unlisten(onTalk) }
+    OnStopObserving {
+      Talk.unlisten(onTalk)
+      if (Talk.dictated === onDictated) Talk.dictated = null
+    }
 
-    OnDestroy { Talk.unlisten(onTalk) }
+    OnDestroy {
+      Talk.unlisten(onTalk)
+      if (Talk.dictated === onDictated) Talk.dictated = null
+    }
 
     // Voice in the app itself: the same conversation the assistant holds, shown full screen.
     Function("talkNow") { talkMap(Talk.now) }
@@ -50,6 +62,11 @@ class DiabloAssistModule : Module() {
       Talk.begin()
       Talk.hear(context)
     }.runOnQueue(Queues.MAIN)
+
+    // The composer's mic: one line heard, its words back to the field, nothing sent.
+    AsyncFunction("talkDictate") { Talk.dictate(context) }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("talkStopDictating") { Talk.stopDictating() }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("talkFinish") { Talk.finishHearing() }.runOnQueue(Queues.MAIN)
 

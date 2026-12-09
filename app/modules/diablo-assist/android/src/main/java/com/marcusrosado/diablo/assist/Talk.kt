@@ -43,8 +43,9 @@ object Talk {
   /**
    * asks: the reply waits on Marcus. spoken: he said it aloud, so it was heard, not only read.
    * queued: his line waits for a hub that is down or restarting, and goes by itself once one is back.
+   * dictating: what is heard goes into the app's field as text, not to him.
    */
-  data class Now(val phase: Phase, val heard: String, val reply: String, val asks: Boolean = false, val spoken: Boolean = false, val queued: Boolean = false)
+  data class Now(val phase: Phase, val heard: String, val reply: String, val asks: Boolean = false, val spoken: Boolean = false, val queued: Boolean = false, val dictating: Boolean = false)
 
   private const val HEARD_MS = 2_500L
   private const val READ_MS = 2_000L
@@ -84,6 +85,17 @@ object Talk {
   private var screenSent = false
   private var turn = 0
 
+  /** True while the line being heard is dictation for the app's field. */
+  @Volatile var dictating = false
+    private set
+  /** Counts dictations, so one that was stopped or replaced never reports. */
+  private var dictation = 0
+  /**
+   * Takes what dictation heard, on the main thread: the words, empty when nothing was heard, and
+   * why when the microphone itself failed.
+   */
+  var dictated: ((String, String?) -> Unit)? = null
+
   /** How loud Marcus is right now while he is heard, 0 to 1, for the halo. */
   @Volatile var micLevel = 0f
     private set
@@ -122,8 +134,9 @@ object Talk {
   }
 
   private fun set(next: Now) {
-    now = next
-    main.post { listeners.toList().forEach { it(next) } }
+    val out = if (dictating) next.copy(dictating = true) else next
+    now = out
+    main.post { listeners.toList().forEach { it(out) } }
   }
 
   val busy get() = now.phase == Phase.THINKING || now.phase == Phase.SPEAKING
@@ -173,6 +186,38 @@ object Talk {
     throughHub(context.applicationContext)
   }
 
+  /**
+   * Listens for one line the same way, but hands the words to the app's field instead of sending
+   * them. Never over a line he is still thinking about or saying.
+   */
+  fun dictate(context: Context) {
+    if (busy || !micAllowed(context)) {
+      main.post { dictated?.invoke("", null) }
+      return
+    }
+    stopHearing()
+    stopSpeaking()
+    dictation++
+    dictating = true
+    micLevel = 0f
+    freshWords(context.applicationContext)
+    Chime.play(Chime.Sound.LISTEN)
+    throughHub(context.applicationContext)
+  }
+
+  /** Ends dictation number `id` with its words, unless it was stopped or replaced since. */
+  private fun dictatedNow(id: Int, text: String, why: String? = null) {
+    if (!dictating || id != dictation) return
+    dictating = false
+    set(idle())
+    dictated?.invoke(text.trim(), why)
+  }
+
+  /** The field that asked for dictation went away: stop hearing for it, and keep nothing. */
+  fun stopDictating() {
+    if (dictating) stopHearing()
+  }
+
   /** The words the hub says speech to text gets wrong, asked for again every few minutes. */
   private fun freshWords(context: Context) {
     val at = System.currentTimeMillis()
@@ -188,11 +233,14 @@ object Talk {
   }
 
   fun stopHearing() {
+    val wasDictating = dictating
+    dictating = false
     stopLive()
     stopRecording = true
     recording = null
     micLevel = 0f
-    if (now.phase == Phase.LISTENING) set(Now(Phase.RESTING, "", now.reply, now.asks))
+    // A dictation being transcribed is not a line he is thinking about: it ends here too.
+    if (now.phase == Phase.LISTENING || (wasDictating && now.phase == Phase.THINKING)) set(Now(Phase.RESTING, "", now.reply, now.asks))
   }
 
   /** He tapped while being heard: what was said so far goes now, without waiting for the pause. */
@@ -320,6 +368,8 @@ object Talk {
     settled = ""
     live = ""
     val mine = turn
+    val forField = dictating
+    val id = dictation
     val thread = Thread {
       val me = Thread.currentThread()
       val heard = try {
@@ -332,6 +382,16 @@ object Talk {
       recording = null
       micLevel = 0f
       main.post { if (recording == null) stopLive() }
+      if (forField && heard !is Heard.Clip) {
+        val why = when (heard) {
+          Heard.Silenced -> "Another app has the microphone, sir."
+          Heard.Broken -> "I couldn't open the microphone, sir."
+          else -> null
+        }
+        main.post { dictatedNow(id, "", why) }
+        return@Thread
+      }
+      if (forField && (!dictating || id != dictation)) return@Thread
       val wav = when (heard) {
         is Heard.Clip -> heard.wav
         Heard.Stopped -> {
@@ -359,10 +419,15 @@ object Talk {
             if (e !is HubLink.Wait) throw e
             patiently(mine, System.currentTimeMillis() + CLIP_PATIENCE_MS) { HubLink.transcribe(context, wav) }
           } catch (e2: Exception) {
-            if (mine == turn) trouble(context, e2)
+            if (forField) main.post { dictatedNow(id, "") } else if (mine == turn) trouble(context, e2)
             return@Thread
           }
         }
+      }
+      if (forField) {
+        val fixed = if (text.isEmpty()) "" else words(context).fix(text)
+        main.post { dictatedNow(id, fixed) }
+        return@Thread
       }
       if (mine != turn) return@Thread
       if (text.isEmpty()) missed(context, "I didn't catch that, sir.") else main.post { if (mine == turn) send(context, words(context).fix(text), heardBy) }

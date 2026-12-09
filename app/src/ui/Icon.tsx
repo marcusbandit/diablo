@@ -130,3 +130,25 @@ export function Check({ on, ink, mark }: { on: boolean; ink: string; mark: strin
     </View>
   );
 }
+
+/** A framed picture with a hill and the sun, for photos. */
+export function Picture({ ink }: { ink: string }) {
+  return (
+    <View style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: 20, height: 16, borderRadius: 3.5, borderWidth: 1.8, borderColor: ink, overflow: "hidden" }}>
+        <View style={{ position: "absolute", top: 2.5, right: 3, width: 4, height: 4, borderRadius: 2, backgroundColor: ink }} />
+        <View style={{ position: "absolute", bottom: -7, left: 1, width: 11, height: 11, borderLeftWidth: 1.8, borderTopWidth: 1.8, borderColor: ink, transform: [{ rotate: "45deg" }] }} />
+      </View>
+    </View>
+  );
+}
+
+/** A folder, for files. */
+export function Folder({ ink }: { ink: string }) {
+  return (
+    <View style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ position: "absolute", top: 3.5, left: 1, width: 9, height: 5, borderTopLeftRadius: 2.5, borderTopRightRadius: 2.5, borderWidth: 1.8, borderBottomWidth: 0, borderColor: ink }} />
+      <View style={{ position: "absolute", top: 6.5, left: 1, width: 20, height: 13, borderRadius: 3, borderWidth: 1.8, borderColor: ink }} />
+    </View>
+  );
+}

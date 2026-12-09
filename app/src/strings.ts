@@ -506,6 +506,8 @@ export const S = {
   /** Voice mode: the four dots, full screen. */
   voice: {
     open: "Start voice",
+    dictate: "Dictate",
+    dictateStop: "Stop dictating",
     listen: "Start listening",
     send: "Send now",
     end: "End voice",
