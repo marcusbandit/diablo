@@ -365,6 +365,13 @@ def fix_prompt(item):
     )
 
 
+def model_selection():
+    """The fix thread's model: selftest.fix_model with selftest.fix_effort, on Claude."""
+    model = str(settings.get("selftest.fix_model") or settings.DEFAULTS["selftest.fix_model"]).strip()
+    effort = str(settings.get("selftest.fix_effort") or settings.DEFAULTS["selftest.fix_effort"]).strip()
+    return {"instanceId": "claudeAgent", "model": model, "options": [{"id": "effort", "value": effort}]}
+
+
 def default_launch(item, cfg):
     """Starts the fix thread: {"thread", "env"}, or None when no box with the diablo project is up."""
     from . import db, newthread, t3link, tasks
@@ -377,6 +384,7 @@ def default_launch(item, cfg):
     title = f"Self-test: {item['what']}"[:80]
     data = t3link.call_tool(project["env"], "t3_thread_launch", {
         "projectId": project["id"], "title": title, "message": fix_prompt(item), "runtimeMode": "full-access",
+        "modelSelection": model_selection(),
         "workspaceStrategy": {"type": "worktree", "baseRef": "origin/main", "startFromOrigin": True},
         "clientRequestId": "selftest-" + hashlib.sha1(f"{item['key']}|{time.time():.0f}".encode()).hexdigest()[:16],
     }, 60)
