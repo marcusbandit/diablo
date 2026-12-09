@@ -42,6 +42,8 @@ MAX_CONTEXT_CHARS = 4000
 KEEP_DONE = 30
 DEFAULTS = {"answer_s": 600, "retry_s": 600, "later_s": 1800, "expires_s": 2 * 86400}
 OPEN = ("queued", "asking")
+HIS = ("voice", "phone", "web", "app", "desktop", "presence", "telegram")
+MAX_ANSWER_CHARS = 4000
 SHORT = 7
 
 ACKS = ("Noted.", "Got it.", "Thank you, sir.", "Understood.")
@@ -53,10 +55,10 @@ REPEAT = re.compile(r"^(repeat( (it|that|the question))?|again|say (it|that) aga
                     r"come again|pardon|sorry|what did you say|one more time)$")
 CANCEL = re.compile(r"^(cancel( (it|the (questions|interview)))?|forget it|forget (the|these) questions|"
                     r"never mind the questions|drop (it|the (questions|interview)))$")
-ADD = re.compile(r"^(and also|oh and|also|one more thing|to add|add (that|to that)|and another thing)\b[\s,:.]*",
-                 re.IGNORECASE)
+ADD = re.compile(r"^(and also|oh and|also|one more thing|and another thing)\b[\s,:.]*", re.IGNORECASE)
 
 _lock = threading.Lock()
+_finishing = set()
 
 
 class Problem(Exception):
@@ -236,15 +238,26 @@ def advance(item):
     return False
 
 
-def answer(text, now=None, path=None, rng=None):
+def answer(text, now=None, path=None, rng=None, interview_id=None):
     """His line while an interview waits on him: {"interview", "reply", "say", "done"}, or None when no
     interview is asking. reply is what he hears first, say the question that follows with the window open."""
     now = time.time() if now is None else now
     pick = (rng.choice if rng else (lambda seq: seq[int(now) % len(seq)]))
 
     def step(state):
-        item = next((i for i in state["interviews"] if i["state"] == "asking" and i.get("asked_at")
-                     and now - i["asked_at"] <= number("answer_s")), None)
+        if interview_id is not None:
+            item = next((i for i in state["interviews"] if i["id"] == interview_id), None)
+            if item is None:
+                raise Problem(404, "no such interview")
+            if item["state"] not in OPEN:
+                raise Problem(409, f"the interview is {item['state']}")
+            other = next((i for i in state["interviews"] if i["state"] == "asking" and i is not item), None)
+            if other is not None:
+                raise Problem(409, "another interview is asking him right now")
+            item.update(state="asking", asked_at=now, started=True)
+        else:
+            item = next((i for i in state["interviews"] if i["state"] == "asking" and i.get("asked_at")
+                         and now - i["asked_at"] <= number("answer_s")), None)
         if item is None:
             return None
         kind = classify(text)
@@ -264,7 +277,7 @@ def answer(text, now=None, path=None, rng=None):
             previous = next((p for p in reversed(item["questions"][:item["index"]]) if p["state"] == "answered"), None)
             extra = ADD.sub("", text.strip(), count=1).strip()
             if previous is not None and extra:
-                previous["answer"] = f"{previous['answer']} {extra}".strip()
+                previous["answer"] = f"{previous['answer']} {extra}".strip()[:MAX_ANSWER_CHARS]
                 item["asked_at"] = now
                 return {"interview": item, "reply": "Added.", "say": as_question(q["text"]), "done": False,
                         "kind": kind}
@@ -272,7 +285,7 @@ def answer(text, now=None, path=None, rng=None):
         if kind == "skip":
             q["state"] = "skipped"
         else:
-            q.update(state="answered", answer=" ".join(text.split()))
+            q.update(state="answered", answer=" ".join(text.split())[:MAX_ANSWER_CHARS])
         q["at"] = now
         if advance(item):
             item["asked_at"] = now
@@ -287,19 +300,7 @@ def answer(text, now=None, path=None, rng=None):
 
 def answer_by_id(interview_id, text, skip=False, now=None, path=None):
     """An answer to the current question from the app or an agent. The same shape as answer()."""
-    now = time.time() if now is None else now
-
-    def step(state):
-        item = next((i for i in state["interviews"] if i["id"] == interview_id), None)
-        if item is None:
-            raise Problem(404, "no such interview")
-        if item["state"] not in OPEN:
-            raise Problem(409, f"the interview is {item['state']}")
-        item.update(state="asking", asked_at=now)
-        return item
-
-    update(step, path)
-    return answer("skip" if skip else text, now=now, path=path)
+    return answer("skip" if skip else text, now=now, path=path, interview_id=interview_id)
 
 
 def cancel(interview_id, now=None, path=None):
@@ -367,12 +368,24 @@ def thread_message(item, saved):
 
 
 async def finish(item_id, deliver=None, call_tool=None, desk=None, path=None):
-    """Saves, notes it in the app and tells the calling thread, once per interview."""
+    """Saves, notes it in the app and tells the calling thread, once per interview, however many
+    callers race to finish it."""
+
+    with _lock:
+        item = next((i for i in load(path)["interviews"] if i["id"] == item_id), None)
+        if item is None or item.get("told") is not None or item_id in _finishing:
+            return None
+        _finishing.add(item_id)
+    try:
+        return await _finish(item, deliver, call_tool, desk, path)
+    finally:
+        _finishing.discard(item_id)
+
+
+async def _finish(item, deliver, call_tool, desk, path):
     from . import deliver as delivery, t3link
 
-    item = next((i for i in load(path)["interviews"] if i["id"] == item_id), None)
-    if item is None or item.get("told") is not None:
-        return None
+    item_id = item["id"]
     saved = await asyncio.to_thread(save_answers, item, desk)
     text = report(item, saved)
     try:
@@ -394,7 +407,7 @@ async def finish(item_id, deliver=None, call_tool=None, desk=None, path=None):
         for found in state["interviews"]:
             if found["id"] == item_id:
                 found["saved"], found["told"] = saved, told
-        done = [i for i in state["interviews"] if i["state"] not in OPEN]
+        done = [i for i in state["interviews"] if i["state"] not in OPEN and i.get("told") is not None]
         for old in done[:-KEEP_DONE]:
             state["interviews"].remove(old)
 

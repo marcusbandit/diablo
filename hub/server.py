@@ -707,7 +707,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             db.delete_message(earlier["id"])
     conv = sections.conv_for(section["id"])
     if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
-        interviewed = await interview_turn(text, body, source, section)
+        interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
         if interviewed is not None:
             return interviewed
         offered = await proactive_turn(text, body, source)
@@ -865,7 +865,8 @@ async def interview_turn(text, body, source, section, found=None):
                                                      "kind": interview.KIND, "interview": item["id"]})
     shown = "\n\n".join(part for part in (found["reply"], found["say"]) if part)
     reply_id = db.add_message(source, "assistant", shown or "Noted.", {
-        "section": section["id"], "backend": interview.KIND, "kind": interview.KIND, "interview": item["id"]})
+        "section": section["id"], "client_id": body.client_id, "backend": interview.KIND, "kind": interview.KIND,
+        "interview": item["id"]})
     publish({"kind": "turn", "section": section["id"], "source": source, "state": "done", "id": reply_id})
     out = {"reply": found["reply"], "backend": interview.KIND, "id": reply_id, "section": section["id"],
            "user_id": user_id, "objects": [], "threads": [], "persona": personas.DIABLO, "interview": item["id"]}
@@ -935,6 +936,11 @@ async def interview_answer(interview_id: str, body: InterviewAnswerIn, _: dict =
     """An answer to the current question typed in an app instead of said aloud."""
     if not body.skip and not body.text.strip():
         raise HTTPException(status_code=400, detail="empty text")
+    if body.client_id is not None:
+        _, answered = db.by_client_id(body.client_id, sections.MAIN_ID)
+        if answered is not None and (answered["meta"] or {}).get("interview") == interview_id:
+            return {"reply": answered["text"], "backend": interview.KIND, "id": answered["id"],
+                    "section": sections.MAIN_ID, "objects": [], "threads": [], "interview": interview_id}
     try:
         found = await asyncio.to_thread(interview.answer_by_id, interview_id, body.text.strip(), body.skip)
     except interview.Problem as problem:

@@ -137,6 +137,62 @@ class TestAsking(Base):
         self.assertEqual(interview.classify("cancel the interview"), "cancel")
 
 
+class TestReviewCases(Base):
+    def test_an_answer_that_starts_with_to_add_is_an_answer(self):
+        item, _ = self.start()
+        interview.answer("one")
+        interview.answer("To add friends from my contacts")
+        kept = interview.get(item["id"])["questions"]
+        self.assertEqual((kept[0]["answer"], kept[1]["answer"]), ("one", "To add friends from my contacts"))
+
+    def test_a_typed_answer_goes_to_the_named_interview_only(self):
+        first, _ = self.start()
+        second = interview.create({"questions": ["Why?"]})
+        with self.assertRaises(interview.Problem) as caught:
+            interview.answer_by_id(second["id"], "Daily")
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(interview.get(first["id"])["questions"][0]["state"], "open")
+        self.assertEqual(interview.get(second["id"])["state"], "queued")
+
+    def test_finish_runs_once_when_two_callers_race(self):
+        item, _ = self.start(save={"path": "~/a.md"})
+        interview.cancel(item["id"])
+        saves = []
+
+        def desk(args):
+            saves.append(args)
+            time.sleep(0.05)
+            return {"ok": True, "path": "~/a.md"}
+
+        async def deliver(text, kind, client_id=None):
+            await asyncio.sleep(0.05)
+
+        async def both():
+            await asyncio.gather(interview.finish(item["id"], deliver=deliver, desk=desk),
+                                 interview.finish(item["id"], deliver=deliver, desk=desk))
+
+        asyncio.run(both())
+        self.assertEqual(len(saves), 1)
+
+    def test_pruning_keeps_what_was_never_told(self):
+        def many(state):
+            for n in range(interview.KEEP_DONE + 5):
+                state["interviews"].append({"id": f"old{n}", "state": "done", "told": {"app": True}, "questions": []})
+            state["interviews"].insert(0, {"id": "untold", "state": "expired", "told": None, "questions": [],
+                                           "title": "x", "from": "y", "save": None, "notify": None})
+        interview.update(many)
+        item, _ = self.start()
+        interview.cancel(item["id"])
+
+        async def deliver(text, kind, client_id=None):
+            return None
+
+        asyncio.run(interview.finish(item["id"], deliver=deliver))
+        ids = [i["id"] for i in interview.load()["interviews"]]
+        self.assertIn("untold", ids)
+        self.assertNotIn("old0", ids)
+
+
 class TestFinish(Base):
     def test_finish_saves_notes_the_app_and_tells_the_thread_once(self):
         item, _ = self.start(save={"path": "~/notes/app.md", "heading": "## interview"},
@@ -228,6 +284,28 @@ class TestServer(Base):
                          ("interview", "Which friends would join first?", made["id"]))
         got = self.client.get(f"/v1/interviews/{made['id']}", headers=HEADERS).json()
         self.assertEqual(got["questions"][0]["answer"], "When my friends are on it")
+
+    def test_a_turn_from_another_agent_is_never_taken_as_his_answer(self):
+        self.client.post("/v1/interviews", headers=HEADERS, json={"questions": QUESTIONS})
+        interview.tick(desk=lambda now: self.where, say=self.say)
+        turn = server.brains.Turn(text="Fine.", backend="claude")
+        ask = mock.AsyncMock(return_value=turn)
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "build is green", "source": "t3"})
+        self.assertEqual(response.status_code, 200)
+        ask.assert_called_once()
+        self.assertEqual(interview.listed()[0]["questions"][0]["state"], "open")
+
+    def test_a_resent_spoken_answer_gets_the_stored_reply(self):
+        self.client.post("/v1/interviews", headers=HEADERS, json={"questions": QUESTIONS})
+        interview.tick(desk=lambda now: self.where, say=self.say)
+        with mock.patch.object(server, "publish"):
+            first = self.client.post("/v1/chat", headers=HEADERS,
+                                     json={"text": "Daily", "source": "voice", "client_id": "c1"}).json()
+            again = self.client.post("/v1/chat", headers=HEADERS,
+                                     json={"text": "Daily", "source": "voice", "client_id": "c1"})
+        self.assertEqual((again.status_code, again.json()["id"]), (200, first["id"]))
+        self.assertEqual(interview.listed()[0]["questions"][1]["state"], "open")
 
     def test_a_typed_answer_and_cancel(self):
         made = self.client.post("/v1/interviews", headers=HEADERS, json={"questions": QUESTIONS}).json()
