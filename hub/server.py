@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
+from . import offline
 from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
@@ -2129,6 +2130,14 @@ def write_setting(key: str, body: SettingIn, _: None = Depends(require_token)):
         raise HTTPException(status_code=403, detail="his character changes only on the Character page")
     db.set_setting(key, body.value)
     return {"ok": True}
+
+
+@app.get("/v1/offline")
+def offline_snapshot(persona: Optional[str] = None, chars: int = offline.PROMPT_CHARS, host: str = "",
+                     caller: dict = Depends(require_token)):
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the machine token reads the offline snapshot")
+    return offline.snapshot(persona, chars, host[:64])
 
 
 class CharacterIn(BaseModel):
