@@ -92,8 +92,10 @@ class ChatIn(BaseModel):
     stream: bool = False
     # The box whose ears heard a spoken turn; banditbox when left out.
     host: str = ""
-    # Who he addressed: "milim" or "diablo", the wake word the ears heard. Left out, the hub
-    # picks by a name that opens the words, then by the kind of request (hub/personas.py).
+    # Who he addressed: "milim" or "diablo", the wake word the ears heard. On a spoken turn
+    # (source "voice") it decides whatever the subject; from any other client it only wins for
+    # Milim. Left out, the hub picks by a name that opens the words, then by the kind of request
+    # (hub/personas.py).
     persona: Optional[str] = None
 
 
@@ -739,7 +741,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     if question is not None:
         persona = personas.of_message(question)
     else:
-        persona = questions.answer_persona(answering, text, body.persona)
+        persona = questions.answer_persona(answering, text, body.persona, spoken=source == "voice")
     if question is not None:
         user_id = question["id"]
     else:

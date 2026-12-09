@@ -140,6 +140,11 @@ class TestAnswers(Base):
         self.assertEqual(questions.answer_persona(question, "yes", "diablo"), personas.DIABLO)
         self.assertEqual(questions.answer_persona(None, "yes", None), personas.DIABLO)
 
+    def test_a_spoken_answer_goes_to_the_wake_word_whatever_the_subject(self):
+        self.assertEqual(questions.answer_persona(None, "lights off", "diablo", spoken=True), personas.DIABLO)
+        self.assertEqual(questions.answer_persona(None, "lights off", "diablo"), personas.MILIM)
+        self.assertEqual(questions.answer_persona(None, "merge the PR", "milim", spoken=True), personas.MILIM)
+
     def test_a_linked_question_remembers_who_asked(self):
         stored = {}
         with mock.patch.object(questions, "get", return_value={"id": "q2", "state": "pending"}), \
@@ -390,6 +395,35 @@ class TestHistoryApi(Base):
         self.assertNotIn("[speaking as Milim]", json.dumps(asked.get("notes")))
         said = db.get_message(reply.json()["user_id"])
         self.assertEqual(said["meta"]["persona"], personas.MILIM)
+
+    def chat(self, body):
+        asked = {}
+
+        async def fake_ask(conv, text, **kwargs):
+            asked.update(kwargs, conv=conv)
+            return brains.Turn(text="Done.", backend="claude")
+
+        with mock.patch.object(brains, "ask", fake_ask), \
+             mock.patch.object(server, "proactive_turn", mock.AsyncMock(return_value=None)), \
+             mock.patch.object(server, "new_thread_turn", mock.AsyncMock(return_value=None)):
+            reply = self.client.post("/v1/chat", json=body, headers=HEADERS)
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertEqual(asked["persona"], reply.json()["persona"])
+        return reply.json()["persona"]
+
+    def test_a_spoken_everyday_question_after_the_diablo_wake_word_is_his(self):
+        line = "when would I wake up if I cook dinner now and go to bed later"
+        self.assertEqual(self.chat({"text": line, "source": "voice", "persona": "diablo"}), personas.DIABLO)
+
+    def test_a_spoken_code_question_after_the_milim_wake_word_is_hers(self):
+        self.assertEqual(self.chat({"text": "merge the pull request on the hub", "source": "voice", "persona": "milim"}),
+                         personas.MILIM)
+
+    def test_a_typed_everyday_line_still_goes_to_her(self):
+        line = "when would I wake up if I cook dinner now and go to bed later"
+        self.assertEqual(self.chat({"text": line, "source": "phone"}), personas.MILIM)
+        self.assertEqual(self.chat({"text": line, "source": "web", "persona": "diablo"}), personas.MILIM)
+        self.assertEqual(self.chat({"text": "Diablo, " + line, "source": "phone"}), personas.DIABLO)
 
 
 if __name__ == "__main__":

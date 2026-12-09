@@ -124,12 +124,20 @@ def kind(text):
     return None
 
 
-def route(text, addressed=None, now=None):
-    """Who answers a turn: a name that opens the words, then Milim when she was addressed (her wake
-    word, or a client that says so), then the kind of request, so an everyday one goes to Milim even
-    when the ears woke on Diablo, the house's own name, then the one addressed, then whoever
-    answered in the last FOLLOW_S, then Diablo."""
+def route(text, addressed=None, now=None, spoken=False):
+    """Who answers a turn.
+
+    A spoken turn (spoken, the ears) with a wake word goes to the persona whose name woke the ears,
+    whatever the subject: "Diablo, when would I wake up if I cooked now" is Diablo's. Only a name
+    that opens the words beats it, so "Milim, ..." after a Diablo wake is still hers.
+
+    A typed turn, and a spoken one with no wake word (a follow-up), goes by a name that opens the
+    words, then Milim when a client addressed her, then the kind of request, so an everyday line
+    typed in an app goes to Milim, then the one addressed, then whoever answered in the last
+    FOLLOW_S, then Diablo."""
     addressed = valid(addressed)
+    if spoken and addressed:
+        return named(text) or addressed
     return named(text) or (MILIM if addressed == MILIM else None) or kind(text) or addressed or recent(FOLLOW_S, now)
 
 

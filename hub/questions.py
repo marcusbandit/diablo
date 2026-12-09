@@ -464,11 +464,12 @@ def asked_by(question):
     return found
 
 
-def answer_persona(question, text, addressed=None):
+def answer_persona(question, text, addressed=None, spoken=False):
     """Who answers a line that answers a question: the one he addressed or named, else the persona
-    who asked, so a "yes" minutes later still reaches her; then the usual routing."""
+    who asked, so a "yes" minutes later still reaches her; then the usual routing. spoken: the line
+    came from the ears, so the wake word in addressed decides whatever the subject."""
     asked = None if addressed or personas.named(text) else asked_by(question)
-    return personas.route(text, addressed or asked)
+    return personas.route(text, addressed or asked, spoken=spoken and bool(addressed))
 
 
 def _change(question, state, now=None, expect=None, **fields):
