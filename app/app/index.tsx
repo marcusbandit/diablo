@@ -97,10 +97,10 @@ export default function Den() {
     return () => sub.remove();
   }, []);
   useEffect(() => {
-    if (s.link !== "online" || !assistLeft || introOpened) return;
+    if (s.link !== "online" || !assistLeft || introOpened || healthOpened) return;
     void assistIntro.seen().then((seen) => {
       // The link can come back online before the first push settles; the introduction opens once.
-      if (seen || introOpened) return;
+      if (seen || introOpened || healthOpened) return;
       introOpened = true;
       router.push("/assistant");
     });
@@ -111,12 +111,15 @@ export default function Den() {
   useEffect(() => {
     if (s.link !== "online" || !health.available || introOpened || healthOpened) return;
     void Promise.all([assistIntro.seen(), healthIntro.seen(), health.status()]).then(([assistSeen, seen, st]) => {
-      if (healthOpened || introOpened || seen || (assistLeft && !assistSeen)) return;
+      // Read the assistant's steps here, not from state, which may not have caught up yet.
+      const a = assist.status();
+      const assistPending = assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay);
+      if (healthOpened || introOpened || seen || (assistPending && !assistSeen)) return;
       if (st.sdk === "missing" || st.granted.length > 0) return;
       healthOpened = true;
       router.push("/health");
-    });
-  }, [s.link, assistLeft]);
+    }).catch(() => undefined);
+  }, [s.link]);
 
   const shownAsks = asks.slice(0, ASKS_SHOWN);
   const wide = width >= TWO_COLUMNS;

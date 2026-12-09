@@ -66,7 +66,7 @@ export default function Settings() {
   const [body, setBody] = useState<HealthStatus | null>(null);
   useEffect(() => {
     if (!health.available) return;
-    const readBody = () => void health.status().then(setBody);
+    const readBody = () => void health.status().then(setBody, () => undefined);
     readBody();
     const sub = AppState.addEventListener("change", (x) => x === "active" && readBody());
     return () => sub.remove();

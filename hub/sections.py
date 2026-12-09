@@ -70,7 +70,7 @@ SEEDS = [
             " read with meal_status, take a wrong one out with meal_remove. What he burned today comes from"
             " health_status."
         ),
-        "position": 8, "panels": ["meals"],
+        "position": 8, "panels": ["meals", "health"],
     },
 ]
 PANEL_RE = re.compile(r"^[a-z0-9-]{1,32}$")

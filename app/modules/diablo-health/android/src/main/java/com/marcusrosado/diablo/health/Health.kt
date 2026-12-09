@@ -21,6 +21,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -34,7 +35,7 @@ object Health {
   const val PROVIDER = "com.google.android.apps.healthdata"
   private const val PREFS = "diablo-health"
   private const val WORK = "diablo-health-report"
-  private const val DAY_ROLL_H = 4L
+  private const val DAY_ROLL_H = 4
   private const val MAX_SESSIONS = 20
 
   val READ: Map<String, String> = mapOf(
@@ -71,6 +72,9 @@ object Health {
   )
 
   class Failure(message: String) : Exception(message)
+
+  /** The hub answered and said no: the next hub would only say the same, or that it is a standby. */
+  class Refused(message: String) : Exception(message)
 
   fun sdk(context: Context): String = when (HealthConnectClient.getSdkStatus(context, PROVIDER)) {
     HealthConnectClient.SDK_AVAILABLE -> "available"
@@ -121,7 +125,7 @@ object Health {
 
   /** The start of today, 04:00 local time, and of tomorrow. */
   fun day(now: ZonedDateTime = ZonedDateTime.now()): Pair<ZonedDateTime, ZonedDateTime> {
-    var start = now.toLocalDate().atStartOfDay(now.zone).plusHours(DAY_ROLL_H)
+    var start = now.toLocalDate().atTime(LocalTime.of(DAY_ROLL_H, 0)).atZone(now.zone)
     if (now.isBefore(start)) start = start.minusDays(1)
     return start to start.plusDays(1)
   }
@@ -204,8 +208,11 @@ object Health {
         conn.setRequestProperty("X-Diablo-Token", token)
         conn.outputStream.use { it.write(data) }
         val code = conn.responseCode
+        if (code in 400..499) throw Refused("the hub refused the report ($code)")
         if (code !in 200..299) throw Failure("the hub answered $code")
         return JSONObject(conn.inputStream.use { it.readBytes() }.decodeToString())
+      } catch (e: Refused) {
+        throw e
       } catch (e: Exception) {
         last = e
       }
@@ -224,6 +231,9 @@ object Health {
       read(context)
     } catch (e: SecurityException) {
       p.edit().putString("last_error", "not allowed to read").apply()
+      return null
+    } catch (e: Exception) {
+      p.edit().putString("last_error", e.message ?: "Health Connect could not be read").apply()
       return null
     } ?: return null
     val out = report.toMutableMap()

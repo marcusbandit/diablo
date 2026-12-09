@@ -98,10 +98,23 @@ class HealthCase(unittest.TestCase):
         self.assertNotIn("No exercise sessions", text)
 
     def test_nonsense_is_refused(self):
-        for bad in (report(day="today"), report(steps=-5), report(total_kcal="lots"), report(until=at(3)), "no"):
+        for bad in (report(day="today"), report(steps=-5), report(total_kcal="lots"), report(until=at(3)), "no",
+                    report(exercise={}), report(granted=5), report(exercise=[{"start": "x", "end": 1}])):
             with self.assertRaises(health.ReportError):
                 health.record(bad, now=at(14))
         self.assertIsNone(health.latest())
+
+    def test_eaten_counts_the_phones_own_day(self):
+        meals.log("pasta", now=at(3, 30))
+        meals.log("pasta", now=at(12))
+        abroad = report(since=at(2), until=at(14), day_end=at(2, day=dt.date(2026, 3, 11)), tz="UTC")
+        health.record(abroad, now=at(14))
+        self.assertEqual(health.eaten(health.latest(), now=at(14)), (1400, 2))
+        self.assertEqual(health.eaten(now=at(14)), (700, 1))
+
+    def test_session_times_are_the_phones(self):
+        self.assertEqual(health.clock(dt.datetime(2026, 3, 10, 12, tzinfo=dt.timezone.utc).timestamp(), "UTC"), "12:00")
+        self.assertEqual(health.clock(at(12), "Not/AZone"), "12:00")
 
     def test_health_status_is_harmless_while_locked(self):
         self.assertIn("health_status", lockguard.SAFE_HOUSE)

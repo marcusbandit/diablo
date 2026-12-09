@@ -6,8 +6,10 @@ background. The day starts at 04:00 on the phone, the same as the meal log here,
 eaten line up. Only the latest report per day is kept, for 60 days.
 """
 
+import datetime as dt
 import re
 import time
+from zoneinfo import ZoneInfo
 
 from .. import db
 from . import meals
@@ -97,8 +99,14 @@ def clean(report):
     day_end = _stamp(report.get("day_end"), "day_end", required=False) or since + 86400
     if not since <= until <= day_end + 3600:
         raise ReportError("until must fall inside the day")
+    listed = report.get("exercise")
+    granted = report.get("granted")
+    listed = [] if listed is None else listed
+    granted = [] if granted is None else granted
+    if not isinstance(listed, list) or not isinstance(granted, list):
+        raise ReportError("exercise and granted must be lists")
     sessions = []
-    for item in (report.get("exercise") or [])[:MAX_SESSIONS]:
+    for item in listed[:MAX_SESSIONS]:
         if not isinstance(item, dict):
             continue
         start = _stamp(item.get("start"), "exercise start")
@@ -111,7 +119,7 @@ def clean(report):
             "end": max(start, end),
             "minutes": minutes if minutes is not None else int(round(max(0, end - start) / 60)),
         })
-    granted = [g for g in (report.get("granted") or []) if g in READS]
+    granted = [g for g in granted if isinstance(g, str) and g in READS]
     return {
         "day": day,
         "since": since,
@@ -152,8 +160,15 @@ def current(now=None):
     return report
 
 
-def clock(ts):
-    return time.strftime("%H:%M", time.localtime(ts))
+def clock(ts, tz=None):
+    """A time of day in the phone's own zone when it said which, else the hub's."""
+    try:
+        zone = ZoneInfo(tz) if tz else None
+    except (KeyError, ValueError):
+        zone = None
+    if zone is None:
+        return time.strftime("%H:%M", time.localtime(ts))
+    return dt.datetime.fromtimestamp(ts, zone).strftime("%H:%M")
 
 
 def burned_line(report):
@@ -189,17 +204,24 @@ def exercise_line(report):
     rows = []
     for s in sessions:
         name = s["type"] + (f" \"{s['title']}\"" if s.get("title") else "")
-        rows.append(f"{name} {clock(s['start'])} to {clock(s['end'])} ({s['minutes']} min)")
+        tz = report.get("tz")
+        rows.append(f"{name} {clock(s['start'], tz)} to {clock(s['end'], tz)} ({s['minutes']} min)")
     return head + "; ".join(rows) + "."
 
 
-def eaten(now=None):
+def eaten(report=None, now=None):
+    """What he ate in the report's own day, from 04:00 on the phone, so burned and eaten cover the same
+    hours wherever he is; without a report, the hub's day."""
     now = time.time() if now is None else now
-    return meals.today_total(now), len(meals.today_meals(now))
+    if report is None:
+        return meals.today_total(now), len(meals.today_meals(now))
+    until = min(now, report.get("day_end", report["since"] + 86400))
+    rows = [meals.shape(r) for r in db.meals(since=report["since"], until=until)]
+    return sum(m["kcal"] or 0 for m in rows), len(rows)
 
 
 def net_line(report, now=None):
-    kcal, count = eaten(now)
+    kcal, count = eaten(report, now)
     line = f"Eaten today: {kcal} kcal over {count} meal{'s' * (count != 1)}."
     if report.get("total_kcal") is not None:
         net = kcal - report["total_kcal"]
@@ -213,7 +235,7 @@ def status_text(now=None):
     if report is None:
         return NO_REPORT
     age = meals.since_text(now - report["received"])
-    read_at = clock(report["until"])
+    read_at = clock(report["until"], report.get("tz"))
     if now >= report.get("day_end", report["since"] + 86400):
         return (f"No report from his phone yet today; the last one, {age} old, was for {report['day']}: "
                 f"{burned_line(report)}.")
@@ -234,7 +256,7 @@ def meals_line(now=None):
     line = f"Burned today: {report['total_kcal']} kcal in total"
     if report.get("active_kcal") is not None:
         line += f", {report['active_kcal']} active"
-    net = meals.today_total(now) - report["total_kcal"]
+    net = eaten(report, now)[0] - report["total_kcal"]
     return line + f" (his phone, {meals.since_text(now - report['received'])} ago). Eaten minus burned: {net:+d} kcal."
 
 

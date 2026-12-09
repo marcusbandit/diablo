@@ -218,6 +218,7 @@ export const S = {
     later: "Later",
     then: "then",
     clicks: ["Allow all", "Allow"],
+    clicksBackground: ["Allow all", "Allow", "Allow"],
     settings: "Health data",
     connected: (ago: string | null) => (ago ? `Connected · ${ago} ago` : "Connected"),
     off: "Not connected",

@@ -1300,7 +1300,8 @@ def meals_log(body: MealIn, _: None = Depends(require_token)):
 
 @app.get("/v1/activity")
 def activity_state(_: None = Depends(require_token)):
-    kcal, count = modules.health.eaten()
+    report = modules.health.current()
+    kcal, count = modules.health.eaten(report)
     return {"report": modules.health.latest(), "eaten_kcal": kcal, "meals": count}
 
 
@@ -1315,7 +1316,7 @@ async def activity_report(request: Request, caller: dict = Depends(require_token
         report = modules.health.record(body, device=device)
     except modules.health.ReportError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    kcal, count = modules.health.eaten()
+    kcal, count = modules.health.eaten(report)
     return {"ok": True, "day": report["day"], "eaten_kcal": kcal, "meals": count}
 
 

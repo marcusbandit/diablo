@@ -11,7 +11,7 @@ import { healthIntro } from "../src/platform";
 import { S } from "../src/strings";
 import { color, font, radius, space, state, type } from "../src/tokens";
 import { bubble } from "../src/ui/Bubble";
-import { engine } from "../src/useEngine";
+import { engine, useEngine } from "../src/useEngine";
 
 type Phase = "ask" | "done" | "denied" | "missing";
 
@@ -69,10 +69,12 @@ export default function Health() {
   const [day, setDay] = useState<HealthDay | null>(null);
   const [eaten, setEaten] = useState<number | null>(null);
   const [asked, setAsked] = useState(false);
+  const link = useEngine((s) => s.link);
   const phase = phaseOf(status, asked);
 
   const read = useCallback(async () => {
-    const now = await health.status();
+    const now = await health.status().catch(() => null);
+    if (!now) return;
     setStatus(now);
     if (now.granted.length > 0) {
       setDay((d) => d ?? lastDay(now));
@@ -85,8 +87,12 @@ export default function Health() {
   }, []);
 
   useEffect(() => {
-    void read();
+    if (link !== "online") return;
     void engine.eaten().then((kcal) => kcal != null && setEaten((e) => e ?? kcal));
+  }, [link]);
+
+  useEffect(() => {
+    void read();
     const sub = AppState.addEventListener("change", (s) => s === "active" && void read());
     return () => sub.remove();
   }, [read]);
@@ -115,10 +121,14 @@ export default function Health() {
       health.openSettings();
       return;
     }
-    const now = await health.request();
+    try {
+      const now = await health.request();
+      setStatus(now);
+      if (now.granted.length > 0) void read();
+    } catch {
+      void read();
+    }
     setAsked(true);
-    setStatus(now);
-    if (now.granted.length > 0) void read();
   };
 
   const tone = phase === "denied" || phase === "missing" ? ORANGE : GREEN;
@@ -136,8 +146,8 @@ export default function Health() {
         </View>
         {phase === "ask" ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: space(1.5) }}>
-            {S.health.clicks.map((c, i) => (
-              <View key={c} style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
+            {(status?.backgroundAvailable ? S.health.clicksBackground : S.health.clicks).map((c, i) => (
+              <View key={`${c}-${i}`} style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
                 {i > 0 ? <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{S.health.then}</Text> : null}
                 <Text style={{ color: color.text, fontFamily: font.medium, ...type.sub, backgroundColor: color.raised, borderRadius: radius.control, paddingHorizontal: space(2), paddingVertical: space(1) }}>{c}</Text>
               </View>
