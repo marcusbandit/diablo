@@ -13,6 +13,9 @@ export class HubError extends Error {
   }
 }
 
+/** One app's hooks, for the hub to name: each hook's id, kind, raw name and a few lines. */
+export type HookNaming = { package: string; label: string; hooks: { id: string; kind: string; name: string; lines: string[] }[] };
+
 /** The platform's fetch. The phone passes expo/fetch, whose body can be read as it arrives. */
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -20,6 +23,8 @@ const LONG = 10 * 60_000;
 /** The hub waits up to 12 s on the model, then answers from its name search. */
 const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
+/** A big app is named in a few calls of up to two minutes each. */
+const NAMING = 5 * 60_000;
 /** A cold hub asks GitHub first, which can take a while. */
 const RELEASE = 30_000;
 /** The hub waits up to 25 s for claude to show its sign-in link. */
@@ -88,6 +93,17 @@ export class Hub {
   /** What his plain words most likely meant: "the bouncy thing on my toes" to Pogo hops. */
   async resolve(kind: string, text: string, signal?: AbortSignal): Promise<Resolved> {
     return await this.call<Resolved>("POST", "/v1/resolve", { kind, text }, { timeoutMs: RESOLVE_MS, signal });
+  }
+
+  /** The plain names of hooks the hub has saved, every app's or one app's. */
+  async hookNames(pkg?: string): Promise<Record<string, Record<string, string>>> {
+    const q = pkg ? `?app=${enc(pkg)}` : "";
+    return (await this.call<{ apps?: Record<string, Record<string, string>> }>("GET", `/v1/phone/hooks/names${q}`)).apps ?? {};
+  }
+
+  /** Names an app's hooks that have no name yet, one model call per app, and answers all its names. */
+  async nameHooks(body: HookNaming): Promise<Record<string, string>> {
+    return (await this.call<{ names?: Record<string, string> }>("POST", "/v1/phone/hooks/names", body, { timeoutMs: NAMING })).names ?? {};
   }
 
   async stopTurn(section: string): Promise<boolean> {

@@ -699,6 +699,20 @@ overview of every app (counts and link schemes and hosts, under about 40 KB), `a
 its name) that app in full (long lists cut past about 60 KB, marked `trimmed`), `query` the matching
 components, shortcuts and capabilities, and `full=true` the whole audit. A 404 means none was uploaded.
 
+### Hook names
+
+The app's audit lists every hook under a plain name, with the raw name under it (hub/hooknames.py).
+`POST /v1/phone/hooks/names {"package", "label", "hooks": [{"id", "kind", "name", "lines"}]}` names
+one app's hooks: `id` is the app's own key for the hook (`activity|<class>`, `shortcut|<id>`,
+`action|<name>`, ...), `name` the raw name and `lines` a few lines of its filters. The hooks without
+a saved name go to Haiku 5.5 at medium effort through the claude CLI, at most 80 a call and two
+calls at a time, and the answer is `{"package", "names": {id: name}, "missing"}`, where `missing`
+counts the hooks still unnamed after a failed call. Names are kept in
+`phone/phone-hook-names.json` beside the database, keyed by package and hook id, so a hook is named
+once; a second request for the same app while one runs waits for the same calls. The standby only
+answers what it has. `GET /v1/phone/hooks/names?app=` answers the saved names as
+`{"apps": {package: {id: name}}}`, every app's when `app` is left out.
+
 ## Events
 
 `GET /v1/events` is a server-sent event stream. Each `data:` line is JSON with a `kind`:

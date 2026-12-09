@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -1670,6 +1670,24 @@ def phone_hooks_read(app: str = "", query: str = "", limit: int = 0, full: bool 
     if modules.phone.load_hooks() is None:
         raise HTTPException(status_code=404, detail=modules.phone.NO_HOOKS)
     return modules.phone.hooks_view(app or None, query or None, limit or None, full)
+
+
+@app.get("/v1/phone/hooks/names")
+def phone_hook_names(app: str = "", _: dict = Depends(require_token)):
+    if app:
+        return {"apps": {app: hooknames.names(app)}}
+    return {"apps": hooknames.names()}
+
+
+@app.post("/v1/phone/hooks/names")
+async def phone_hook_names_make(request: Request, _: dict = Depends(require_token)):
+    body = await json_body(request, "the app's hooks")
+    if not isinstance(body, dict) or not isinstance(body.get("package"), str) or not isinstance(body.get("hooks"), list):
+        raise HTTPException(status_code=400, detail="the body is {\"package\", \"label\", \"hooks\": [{\"id\", \"kind\", \"name\", \"lines\"}]}")
+    try:
+        return await hooknames.name_app(body["package"], body.get("label"), body["hooks"])
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.get("/v1/usage")

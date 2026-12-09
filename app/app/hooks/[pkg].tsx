@@ -8,7 +8,7 @@ import type { AppHooks, Component } from "../../modules/diablo-phone";
 import { useAsks } from "../../src/answers";
 import { doing } from "../../src/engine/derive";
 import { MAIN } from "../../src/engine/engine";
-import { addPrompt, appFile, shortName, uris, type HookKind } from "../../src/hooks";
+import { actionId, addPrompt, appFile, componentId, shortcutId, shortName, uris, type HookKind } from "../../src/hooks";
 import { useSplit } from "../../src/layout";
 import { mood } from "../../src/mood";
 import { MoodBlock } from "../../src/MoodBlock";
@@ -16,11 +16,14 @@ import { S } from "../../src/strings";
 import { color, font, radius, space, state, type } from "../../src/tokens";
 import { audits, useAudit } from "../../src/useAudit";
 import { engine, useEngine } from "../../src/useEngine";
+import { hookNames, useHookNames } from "../../src/useHookNames";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/hooks"));
 const GREEN = { fill: state.speaking, ink: "#0c1f15" };
 
 type Send = "idle" | "sending" | "sent" | "failed";
+
+const NONE: Record<string, string> = {};
 
 function Section({ kind, children, count }: { kind: HookKind; count: number; children: React.ReactNode }) {
   if (!count) return null;
@@ -40,13 +43,27 @@ function Line({ text, tone = color.sub }: { text: string; tone?: string }) {
   );
 }
 
-function ComponentCard({ c, pkg, first, provider }: { c: Component; pkg: string; first: boolean; provider?: boolean }) {
+/** A hook's plain name, with its raw name under it; only the raw name until the hub has named it. */
+function Title({ plain, raw }: { plain?: string; raw: string }) {
+  return (
+    <View style={{ gap: space(0.5) }}>
+      <Text selectable style={{ color: color.text, fontFamily: plain ? font.medium : font.regular, ...type.body }}>
+        {plain ?? raw}
+      </Text>
+      {plain ? (
+        <Text selectable style={{ color: color.dim, fontFamily: font.regular, ...type.small }}>
+          {raw}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function ComponentCard({ c, kind, pkg, first, named }: { c: Component; kind: HookKind; pkg: string; first: boolean; named: Record<string, string> }) {
   return (
     <View style={{ paddingHorizontal: space(4), paddingVertical: space(3), gap: space(1), borderTopWidth: first ? 0 : 1, borderTopColor: color.line }}>
-      <Text selectable style={{ color: color.text, fontFamily: font.regular, ...type.body }}>
-        {shortName(c.name, pkg)}
-      </Text>
-      {provider && c.authority ? <Line text={`content://${c.authority}`} /> : null}
+      <Title plain={named[componentId(kind, c)]} raw={shortName(c.name, pkg)} />
+      {kind === "provider" && c.authority ? <Line text={`content://${c.authority}`} /> : null}
       {c.filters.map((f, i) => (
         <View key={i} style={{ gap: space(0.5), paddingTop: space(1) }}>
           {f.actions.map((x) => (
@@ -81,12 +98,18 @@ export default function AppHooksPage() {
   const asks = useAsks();
   const m = mood(doing(s, false), asks.length, s.link);
   const [send, setSend] = useState<Send>("idle");
+  const names = useHookNames();
 
   useEffect(() => {
     void audits.load();
   }, []);
 
   const app: AppHooks | undefined = a.audit?.apps.find((x) => x.package === pkg);
+  const named = (app && names[app.package]) || NONE;
+
+  useEffect(() => {
+    if (app) void hookNames.name(app);
+  }, [app]);
 
   const add = async () => {
     if (!a.audit || !app || send === "sending") return;
@@ -124,30 +147,28 @@ export default function AppHooksPage() {
           </View>
           <Section kind="activity" count={app.activities.length}>
             {app.activities.map((c, i) => (
-              <ComponentCard key={c.name} c={c} pkg={app.package} first={i === 0} />
+              <ComponentCard key={c.name} c={c} kind="activity" pkg={app.package} first={i === 0} named={named} />
             ))}
           </Section>
           <Section kind="service" count={app.services.length}>
             {app.services.map((c, i) => (
-              <ComponentCard key={c.name} c={c} pkg={app.package} first={i === 0} />
+              <ComponentCard key={c.name} c={c} kind="service" pkg={app.package} first={i === 0} named={named} />
             ))}
           </Section>
           <Section kind="receiver" count={app.receivers.length}>
             {app.receivers.map((c, i) => (
-              <ComponentCard key={c.name} c={c} pkg={app.package} first={i === 0} />
+              <ComponentCard key={c.name} c={c} kind="receiver" pkg={app.package} first={i === 0} named={named} />
             ))}
           </Section>
           <Section kind="provider" count={app.providers.length}>
             {app.providers.map((c, i) => (
-              <ComponentCard key={c.name} c={c} pkg={app.package} first={i === 0} provider />
+              <ComponentCard key={c.name} c={c} kind="provider" pkg={app.package} first={i === 0} named={named} />
             ))}
           </Section>
           <Section kind="shortcut" count={app.shortcuts.length}>
             {app.shortcuts.map((x, i) => (
               <View key={`${x.id}-${i}`} style={{ paddingHorizontal: space(4), paddingVertical: space(3), gap: space(1), borderTopWidth: i ? 1 : 0, borderTopColor: color.line }}>
-                <Text selectable style={{ color: color.text, fontFamily: font.regular, ...type.body }}>
-                  {x.long_label ?? x.label ?? x.id}
-                </Text>
+                <Title plain={named[shortcutId(x, i)]} raw={x.long_label ?? x.label ?? x.id ?? "?"} />
                 {x.intents.map((it, j) => (
                   <Fragment key={j}>
                     {[it.action, it.data, it.class ?? it.package].filter((v): v is string => !!v).map((v) => (
@@ -161,9 +182,7 @@ export default function AppHooksPage() {
           <Section kind="action" count={app.capabilities.length}>
             {app.capabilities.map((c, i) => (
               <View key={`${c.name}-${i}`} style={{ paddingHorizontal: space(4), paddingVertical: space(3), gap: space(1), borderTopWidth: i ? 1 : 0, borderTopColor: color.line }}>
-                <Text selectable style={{ color: color.text, fontFamily: font.regular, ...type.body }}>
-                  {c.name}
-                </Text>
+                <Title plain={named[actionId(c, i)]} raw={c.name ?? "?"} />
                 {c.intents.map((it, j) => (
                   <Fragment key={j}>
                     {[it.action, it.url_template ?? it.data, it.class ?? it.package].filter((v): v is string => !!v).map((v) => (
