@@ -118,6 +118,19 @@ def hypr(*args):
     return out.strip() if out else None
 
 
+def spotify_window():
+    """Whether a Spotify window is open, read from Hyprland. Unread counts as open, so a blind look
+    never starts a second Spotify."""
+    out = hypr("-j", "clients")
+    try:
+        clients = json.loads(out) if out else None
+    except ValueError:
+        clients = None
+    if not isinstance(clients, list):
+        return True
+    return any(isinstance(c, dict) and str(c.get("class") or "").lower() == SPOTIFY for c in clients)
+
+
 def window():
     """(focused window key, fullscreen) from Hyprland, (None, None) when it did not answer. The key is
     the window's address and class, never its title, which many apps change on their own."""
@@ -218,8 +231,10 @@ def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
     """Resumes Spotify where he left it. Not running: start it, wait for its player, then play."""
     found = players() or {}
     how = "resumed"
-    if SPOTIFY not in found:
-        if hypr("dispatch", "exec", SPOTIFY) is None:
+    if SPOTIFY not in found and not spotify_window():
+        # A second launch of a running Spotify raises its window, and Hyprland's focus_on_activate
+        # then pulls special:music up over his work. Only a Spotify with no window is started.
+        if run(["hyprctl", "-i", "0", "dispatch", "exec", SPOTIFY]) is None:
             try:
                 subprocess.Popen([SPOTIFY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             except OSError as error:

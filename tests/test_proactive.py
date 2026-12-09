@@ -375,14 +375,34 @@ class QuietProbeCase(unittest.TestCase):
                 return "".join(f"{k}|{v}\n" for k, v in found.items())
             if argv[-1] == "status":
                 return answers["status"]
-            return ""
+            if argv[-2:] == ["-j", "clients"]:
+                return "[]"
+            return "ok\n"
 
-        with mock.patch.object(quiet, "run", side_effect=run):
+        # Never a real launch: a second Spotify raises the running one over his work (2026-12-09).
+        with mock.patch.object(quiet, "run", side_effect=run) as ran, \
+                mock.patch.object(quiet.subprocess, "Popen") as popen:
             out = quiet.play(sleep=lambda s: None, clock=lambda: next(clock))
         self.assertEqual(out, {"ok": False, "why": "Spotify has nothing to play"})
+        self.assertIn(["hyprctl", "-i", "0", "dispatch", "exec", "spotify"], [c.args[0] for c in ran.call_args_list])
+        popen.assert_not_called()
         answers.update(players=[{"spotify": "Paused"}], status="Playing")
         with mock.patch.object(quiet, "run", side_effect=run):
             self.assertEqual(quiet.play(sleep=lambda s: None, clock=lambda: next(clock)), {"ok": True, "how": "resumed"})
+
+    def test_an_open_spotify_window_is_never_launched_again(self):
+        """playerctl blind, Spotify's window open or unreadable: no launch, so nothing comes forward."""
+        for clients in ('[{"class": "Spotify"}]', None):
+            def run(argv, timeout=5):
+                return clients if argv[-2:] == ["-j", "clients"] else None
+
+            with self.subTest(clients=clients), \
+                    mock.patch.object(quiet, "run", side_effect=run) as ran, \
+                    mock.patch.object(quiet.subprocess, "Popen") as popen:
+                self.assertEqual(quiet.play(sleep=lambda s: None, clock=iter(range(100)).__next__),
+                                 {"ok": False, "why": "Spotify would not play"})
+            self.assertFalse(any("exec" in c.args[0] for c in ran.call_args_list))
+            popen.assert_not_called()
 
     def test_ears_state_goes_stale(self):
         with tempfile.TemporaryDirectory() as tmp:
