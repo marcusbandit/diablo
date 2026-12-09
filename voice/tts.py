@@ -341,7 +341,7 @@ class Speaker:
         with tempfile.NamedTemporaryFile(suffix=".wav", dir="/tmp/opencode", delete=False) as handle:
             handle.write(wav_bytes)
             path = handle.name
-        sound = ownsound.GATE.open()
+        sound = ownsound.GATE.open(expected=duration)
         try:
             proc = self._spawn(path)
             started = self._clock()

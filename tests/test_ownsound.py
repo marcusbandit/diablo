@@ -65,6 +65,12 @@ class TestSpans(unittest.TestCase):
         self.assertTrue(self.gate.busy(at=10.0 + ownsound.MAX_OPEN_S - 1))
         self.assertFalse(self.gate.busy(at=10.0 + ownsound.MAX_OPEN_S + 1))
 
+    def test_a_clip_of_known_length_holds_past_the_limit_for_unknown_ones(self):
+        self.gate.open(at=10.0, expected=60.0)
+        self.assertTrue(self.gate.busy(at=10.0 + ownsound.MAX_OPEN_S + 5))
+        self.assertTrue(self.gate.busy(at=10.0 + 60.0))
+        self.assertFalse(self.gate.busy(at=10.0 + 60.0 + ownsound.OPEN_MARGIN_S + 1))
+
     def test_old_spans_are_dropped(self):
         for i in range(5):
             self.gate.mark(float(i), i + 0.5)
@@ -160,6 +166,12 @@ class TestSources(unittest.TestCase):
         self.assertTrue(clip.finished.is_set())
         self.assertFalse(self.gate.busy(at=clip.ended_at + ownsound.TAIL_S + 0.01))
 
+    def test_a_clip_queued_behind_a_long_one_is_held_for_both(self):
+        self.output.play(np.zeros(40000), 1000)
+        self.output.play(np.zeros(20000), 1000)
+        self.assertTrue(self.gate.busy(at=self.now[0] + 55.0))
+        self.assertTrue(self.gate.busy(at=self.now[0] + 59.0))
+
     def test_closing_the_stream_releases_what_was_queued(self):
         self.output.play(np.zeros(10000), 1000)
         self.output.close()
@@ -177,7 +189,7 @@ class TestSources(unittest.TestCase):
         with mock.patch.object(chime.subprocess, "Popen"), mock.patch.object(chime, "path", return_value="x.wav"):
             before = time.monotonic()
             chime.play("listen")
-        (_, start, end), = ownsound.GATE._spans
+        (_, start, end, _), = ownsound.GATE._spans
         self.assertGreaterEqual(start, before)
         self.assertAlmostEqual(end - start, chime.START_S + chime.seconds("listen"), places=3)
         self.assertTrue(ownsound.GATE.busy(at=start + 0.5))

@@ -17,6 +17,7 @@ import time
 TAIL_S = 0.35
 KEEP_S = 60.0
 MAX_OPEN_S = 45.0
+OPEN_MARGIN_S = 5.0
 
 
 class OwnSound:
@@ -26,12 +27,12 @@ class OwnSound:
         self._spans = []
         self._next = 0
 
-    def open(self, at=None):
-        """A sound of unknown length starts now. Returns the token close() takes."""
+    def open(self, at=None, expected=None):
+        """A sound starts now, of `expected` seconds when that is known. Returns the token close() takes."""
         at = self._clock() if at is None else at
         with self._lock:
             self._next += 1
-            self._spans.append([self._next, at, None])
+            self._spans.append([self._next, at, None, MAX_OPEN_S if expected is None else expected + OPEN_MARGIN_S])
             self._prune(at)
             return self._next
 
@@ -47,7 +48,7 @@ class OwnSound:
         """A sound of known length: a chime."""
         with self._lock:
             self._next += 1
-            self._spans.append([self._next, start, max(end, start)])
+            self._spans.append([self._next, start, max(end, start), 0.0])
             self._prune(start)
 
     def busy(self, at=None, tail=TAIL_S):
@@ -55,11 +56,11 @@ class OwnSound:
         than `tail` seconds after the last one ended."""
         at = self._clock() if at is None else at
         with self._lock:
-            return any(start <= at and at <= (start + MAX_OPEN_S if end is None else end) + tail
-                       for _, start, end in self._spans)
+            return any(start <= at and at <= (start + limit if end is None else end) + tail
+                       for _, start, end, limit in self._spans)
 
     def _prune(self, now):
-        self._spans = [s for s in self._spans if (s[1] + MAX_OPEN_S if s[2] is None else s[2]) >= now - KEEP_S]
+        self._spans = [s for s in self._spans if (s[1] + s[3] if s[2] is None else s[2]) >= now - KEEP_S]
 
 
 GATE = OwnSound()

@@ -134,7 +134,8 @@ class Output:
         with self._lock:
             self._ensure(rate)
             self._cancel_close()
-            clip.sound = self._own.open()
+            ahead = sum((len(c.samples) - c.pos) / c.rate for c in self._queue)
+            clip.sound = self._own.open(expected=ahead + clip.seconds)
             self._queue.append(clip)
         return clip
 
