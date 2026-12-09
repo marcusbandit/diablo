@@ -213,6 +213,31 @@ class TestRepliesStayWithTheirLine(DbCase):
         self.assertEqual(turn.text, "Second answer.")
         self.assertEqual(said, ["Second answer."])
 
+    def test_an_error_before_the_echo_is_the_turns_own(self):
+        session = brains.ClaudeSession("main")
+        session.proc = mock.MagicMock()
+        session.proc.stdout = FakeStream([
+            {"type": "system", "subtype": "init", "session_id": "s-1"},
+            {"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "usage limit reached"},
+        ])
+        result = brains.Turn()
+        with mock.patch.object(brains, "unprompted") as sent:
+            asyncio.run(session._read(result, None, None, "u-1"))
+        self.assertIn("usage limit reached", result.error)
+        sent.assert_not_called()
+
+    def test_a_turn_cut_off_mid_read_ends_the_process(self):
+        fake = FakeClaude(["One. Two."])
+        fake.kill = mock.Mock()
+        session = self.session(fake)
+
+        async def on_say(line):
+            raise RuntimeError("the client went away")
+
+        with self.assertRaises(RuntimeError):
+            asyncio.run(session.turn("hi", "m", "medium", on_say=on_say))
+        fake.kill.assert_called_once()
+
     def test_idle_drain_delivers_an_unprompted_turn_at_once(self):
         fake = FakeClaude(["Started."], unprompted="The background job finished.")
         session = self.session(fake)

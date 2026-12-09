@@ -464,6 +464,7 @@ class ClaudeSession:
         env.pop("CLAUDECODE", None)
         self.stderr.clear()
         self.spent = {}
+        self.stray_texts = []
         self.proc = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.PIPE,
@@ -607,6 +608,9 @@ class ClaudeSession:
             result.error = f"the turn ran past {TURN_SECONDS // 60} minutes and was stopped"
         except (BrokenPipeError, ConnectionResetError):
             result.error = "the claude process was gone"
+        except BaseException:
+            self.kill()
+            raise
         finally:
             self.busy = False
             self.last_used = time.monotonic()
@@ -640,10 +644,12 @@ class ClaudeSession:
             if text and not failed and not self.side:
                 unprompted(self.conv, self.persona, text)
 
-    async def drain(self):
+    async def drain(self, budget=1.0):
         """Reads what an idle process wrote since its last turn, so a turn it ran on its own
-        reaches the app now rather than when he next speaks."""
-        while self.alive() and not self.busy:
+        reaches the app now rather than when he next speaks. It stops after budget seconds, so a
+        long unprompted reply never holds the conversation's lock; the rest waits for the next drain."""
+        until = time.monotonic() + budget
+        while self.alive() and not self.busy and time.monotonic() < until:
             try:
                 line = await asyncio.wait_for(self.proc.stdout.readline(), timeout=0.05)
             except asyncio.TimeoutError:
@@ -701,7 +707,7 @@ class ClaudeSession:
                         settings.set_setting(session_key("claude", self.key), sid)
             elif kind == "rate_limit_event":
                 record_limits(event.get("rate_limit_info") or {})
-            elif not acked:
+            elif not acked and not (kind == "result" and event.get("is_error") and not self.stray_texts):
                 self.stray(event)
             elif kind == "stream_event":
                 if event.get("parent_tool_use_id"):
@@ -1152,11 +1158,13 @@ async def reap_idle():
         for key, session in list(_sessions.items()):
             if key not in warm and not session.busy and now - session.last_used > IDLE_SECONDS and session.alive():
                 logger.info("closing idle claude session for %s", key)
+                await session.drain()
                 await session.close()
         for lanes in list(_lanes.values()):
             for lane, session in list(lanes.recent.items()):
                 if not session.busy and now - session.last_used > IDLE_SECONDS:
                     lanes.recent.pop(lane, None)
+                    await session.drain()
                     await session.close()
         learn.tick(busy=any_busy())
 
