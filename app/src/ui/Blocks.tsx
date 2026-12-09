@@ -14,6 +14,7 @@ import { MailCard } from "./Mail";
 import { Code, columns } from "./Markdown";
 import { BlockSection } from "./section";
 import { useStored } from "./Stored";
+import { Viewer } from "./Viewer";
 
 type B = Block & Record<string, unknown>;
 
@@ -147,20 +148,25 @@ function Picture({ b }: { b: B }) {
   const file = str(b.file);
   const stored = useStored(file || null);
   const src = file ? stored.source : b.url ? { uri: str(b.url) } : null;
+  const [full, setFull] = useState(false);
   if (!src) return null;
+  const label = str(b.caption) || str(b.title);
   return (
     <View style={{ gap: space(1) }}>
-      <Image
-        source={src}
-        onLoad={(e) => {
-          stored.onLoad();
-          const { width, height } = e.nativeEvent.source ?? {};
-          if (width && height) setRatio(width / height);
-        }}
-        style={{ width: "100%", aspectRatio: ratio, borderRadius: 6, backgroundColor: color.raised }}
-        resizeMode="contain"
-        accessibilityLabel={str(b.caption) || str(b.title)}
-      />
+      <Pressable onPress={() => setFull(true)} accessibilityRole="imagebutton" accessibilityLabel={label}>
+        <Image
+          source={src}
+          onLoad={(e) => {
+            stored.onLoad();
+            const { width, height } = e.nativeEvent.source ?? {};
+            if (width && height) setRatio(width / height);
+          }}
+          style={{ width: "100%", aspectRatio: ratio, borderRadius: 6, backgroundColor: color.raised }}
+          resizeMode="contain"
+          accessibilityLabel={label}
+        />
+      </Pressable>
+      {full ? <Viewer source={src} label={label} ratio={ratio} onClose={() => setFull(false)} /> : null}
       {b.caption ? <Text style={quiet}>{str(b.caption)}</Text> : null}
     </View>
   );
