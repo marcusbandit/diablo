@@ -4,34 +4,43 @@ import shutil
 import struct
 import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from . import personas, pronunciation, saying, settings, usage
+from . import personas, pronunciation, saying, settings, speechjoin, usage
 
 log = logging.getLogger("diablo.tts")
 
 CARTESIA_BASE = "https://api.cartesia.ai"
 
 def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO):
+    """(pcm, words) of one request on Cartesia's streaming endpoint, raw 16 bit at
+    speechjoin.RATE with the time of every word."""
+    model = settings.get("tts_model") or "sonic-latest"
     speed = float(settings.get("speech_rate") or 1.0) if language.startswith("en") else 1.0
-    response = httpx.post(
-        f"{CARTESIA_BASE}/tts/bytes",
-        headers={"X-API-Key": settings.get("tts_api_key"), "Cartesia-Version": "2026-08-14"},
-        json={
-            "model_id": settings.get("tts_model") or "sonic-latest",
-            "transcript": text,
-            "voice": personas.voice(settings, persona),
-            "speed": speed,
-            "language": language,
-            "output_format": {"container": "wav", "encoding": "pcm_s16le", "sample_rate": 24000},
-        },
-        timeout=60,
-    )
-    usage.record_speech(settings.get("tts_model") or "sonic-latest", text, ok=response.is_success, origin=origin)
-    response.raise_for_status()
-    return response.content
+    ok = False
+    try:
+        with httpx.stream(
+            "POST",
+            f"{CARTESIA_BASE}/tts/sse",
+            headers={"X-API-Key": settings.get("tts_api_key"), "Cartesia-Version": "2026-08-14"},
+            json={
+                "model_id": model,
+                "transcript": text,
+                "voice": personas.voice(settings, persona),
+                "speed": speed,
+                "language": language,
+                "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": speechjoin.RATE},
+                "add_timestamps": True,
+            },
+            timeout=60,
+        ) as response:
+            response.raise_for_status()
+            said = speechjoin.cartesia_events(response.iter_lines())
+        ok = True
+        return said
+    finally:
+        usage.record_speech(model, text, ok=ok, origin=origin)
 
 
 def _openai(text):
@@ -104,41 +113,35 @@ def whole_wav(audio):
     return _wav(*found) if found else audio
 
 
-def joined_wav(clips):
-    """One wav of the clips back to back, all in the first clip's format."""
-    found = [part for part in (_pcm(clip) for clip in clips) if part]
-    if not found:
-        return clips[0] if clips else b""
-    kept = [data for fmt, data in found if fmt == found[0][0]]
-    if len(kept) < len(clips):
-        log.warning("speech joined %d of %d clips, the rest were not wavs in one format", len(kept), len(clips))
-    return _wav(found[0][0], b"".join(kept))
+def _wav_of(pcm, rate=speechjoin.RATE):
+    fmt = struct.pack("<HHIIHH", 1, 1, rate, rate * 2, 2, 16)
+    return _wav(fmt, pcm)
 
 
 def _cartesia_runs(text, language, origin, persona=personas.DIABLO):
-    """Listed words and Japanese readings in their own language (hub/pronunciation.py), each run its
-    own request."""
-    runs = [(code, run.strip()) for code, run in pronunciation.spoken(text, language) if run.strip()]
+    """Listed words and Japanese readings in their own language (hub/pronunciation.py), set into
+    the line said whole in the reply language (hub/speechjoin.py)."""
+    runs = [(code, run) for code, run in pronunciation.spoken(text, language) if run.strip()]
     if not runs:
-        return _cartesia(saying.for_speech(text), language, origin, persona)
+        runs = [(language, saying.for_speech(text))]
     if len(runs) > 1 or runs[0][0] != language:
         log.info("speech in %d runs: %s", len(runs),
-                 "; ".join(f"{code}: {run!r}" if code != language else f"{code}: {len(run)} chars" for code, run in runs))
+                 "; ".join(f"{code}: {run.strip()!r}" if code != language else f"{code}: {len(run.strip())} chars"
+                           for code, run in runs))
 
-    def render(run):
-        code, words = run
+    def fetch(words, code):
         try:
             return _cartesia(words, code, origin, persona)
-        except httpx.HTTPStatusError as error:
-            if code == language or error.response.status_code not in (400, 422):
+        except (httpx.HTTPStatusError, ValueError) as error:
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            if code == language or (status is not None and status not in (400, 422)):
                 raise
-            log.warning("cartesia refused language %s (%s), said in %s", code, error.response.status_code, language)
-            return _cartesia(words, language, origin, persona)
+            raise speechjoin.Refused(f"{code}: {status or error}") from error
 
-    if len(runs) == 1:
-        return render(runs[0])
-    with ThreadPoolExecutor(max_workers=min(len(runs), 3)) as pool:
-        return joined_wav(list(pool.map(render, runs)))
+    voice = ["cartesia", settings.get("tts_model") or "sonic-latest", personas.voice(settings, persona),
+             settings.get("speech_rate") or 1.0]
+    pcm, _ = speechjoin.speak(runs, language, fetch, voice=voice, cache=speechjoin.clips())
+    return _wav_of(pcm)
 
 
 def speak(text, voice_note=False, language="en", origin="voice note", persona=None):

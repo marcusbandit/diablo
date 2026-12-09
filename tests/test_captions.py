@@ -11,6 +11,7 @@ import wave
 from pathlib import Path
 from unittest import mock
 
+from tests import fakevoice
 from voice import captions, presence, tts
 
 
@@ -255,77 +256,44 @@ class TestCartesiaStream(unittest.TestCase):
 
 
 class TestDeskJapaneseRuns(unittest.TestCase):
-    def test_a_reading_is_its_own_japanese_request_and_the_word_times_follow_on(self):
-        sent = []
-
-        def stream(method, url, headers=None, json=None, timeout=None):
-            sent.append(dict(json))
-            pcm = b"\x00\x00" * (tts.CARTESIA_RATE // 2)
-
-            class Response:
-                def __enter__(self):
-                    return self
-
-                def __exit__(self, *exc):
-                    return False
-
-                def raise_for_status(self):
-                    pass
-
-                def iter_lines(self):
-                    return iter(sse({"type": "chunk", "data": base64.b64encode(pcm).decode()},
-                                    {"type": "timestamps", "word_timestamps": {"words": [json["transcript"]],
-                                                                               "start": [0.1], "end": [0.4]}},
-                                    {"type": "done"}))
-            return Response()
-
+    def test_a_reading_is_set_into_the_line_and_the_word_times_follow_it(self):
+        voice = fakevoice.Voice()
         speaker = tts.Speaker({}, None, spawn=lambda path: None)
         with mock.patch.dict(os.environ, {"DIABLO_SAY_AS": "yamabox=ヤマボックス"}), \
                 mock.patch.object(tts.pronunciation, "PATH", Path("/nonexistent/pronunciation.toml")), \
-                mock.patch("httpx.stream", side_effect=stream), mock.patch("voice.hubclient.report_usage"):
+                mock.patch("httpx.stream", side_effect=voice.stream), mock.patch("voice.hubclient.report_usage") as usage:
             wav = speaker._cloud_wav("On yamabox now.", {"tts_provider": "cartesia", "tts_voice_id": "v",
                                                          "speech_rate": "1.2"})
-        self.assertEqual(sorted((b["language"], b["transcript"], b["speed"]) for b in sent),
-                         [("en", "On", 1.2), ("en", "now.", 1.2), ("ja", "ヤマボックス", 1.0)])
-        self.assertEqual(wav.words, [("On", 0.1, 0.4), ("ヤマボックス", 0.6, 0.9), ("now.", 1.1, 1.4)])
+        self.assertEqual(sorted((b["language"], b["transcript"], b["speed"]) for b in voice.sent),
+                         [("en", "On yamabokkusu now.", 1.2), ("ja", "ヤマボックス", 1.0)])
+        self.assertEqual([w for w, _, _ in wav.words], ["On", "yamabokkusu", "now."])
+        self.assertEqual([a for _, a, _ in wav.words], sorted(a for _, a, _ in wav.words))
+        self.assertEqual(usage.call_args.args[4], len("On yamabokkusu now.") + len("ヤマボックス"))
         with wave.open(io.BytesIO(wav)) as handle:
-            self.assertEqual(handle.getnframes(), 3 * tts.CARTESIA_RATE // 2)
+            self.assertEqual(handle.getframerate(), tts.CARTESIA_RATE)
 
 
 class TestDeskRefusedLanguage(unittest.TestCase):
-    def test_a_language_refused_inside_the_stream_is_said_in_english(self):
-        sent = []
-
-        def stream(method, url, headers=None, json=None, timeout=None):
-            sent.append((json["language"], json["transcript"]))
-            pcm = b"\x00\x00" * 2400
-            events = ([{"type": "error", "error": "unsupported language"}] if json["language"] == "ja" else
-                      [{"type": "chunk", "data": base64.b64encode(pcm).decode()}, {"type": "done"}])
-
-            class Response:
-                def __enter__(self):
-                    return self
-
-                def __exit__(self, *exc):
-                    return False
-
-                def raise_for_status(self):
-                    pass
-
-                def iter_lines(self):
-                    return iter(sse(*events))
-            return Response()
-
+    def test_a_language_refused_inside_the_stream_leaves_the_word_in_english(self):
+        voice = fakevoice.Voice(error={"ja"})
         speaker = tts.Speaker({}, None, spawn=lambda path: None)
         with mock.patch.dict(os.environ, {"DIABLO_SAY_AS": "yamabox=ヤマボックス"}), \
                 mock.patch.object(tts.pronunciation, "PATH", Path("/nonexistent/pronunciation.toml")), \
-                mock.patch("httpx.stream", side_effect=stream), \
+                mock.patch("httpx.stream", side_effect=voice.stream), \
                 mock.patch("voice.hubclient.report_usage") as usage:
             wav = speaker._cloud_wav("On yamabox now.", {"tts_provider": "cartesia", "tts_voice_id": "v"})
-        self.assertIn(("en", "ヤマボックス"), sent)
-        self.assertEqual(usage.call_args.args[4], len("On") + 2 * len("ヤマボックス") + len("now."))
+        self.assertEqual(sorted(voice.asked()), [("en", "On yamabokkusu now."), ("ja", "ヤマボックス")])
+        self.assertEqual(usage.call_args.args[4], len("On yamabokkusu now.") + len("ヤマボックス"))
         with wave.open(io.BytesIO(wav)) as handle:
-            self.assertEqual(handle.getnframes(), 3 * 2400)
+            self.assertEqual(handle.readframes(handle.getnframes()), fakevoice.said("On yamabokkusu now.", "en")[0])
+
+    def test_a_base_language_failure_still_fails_the_line(self):
+        voice = fakevoice.Voice(error={"en"})
+        speaker = tts.Speaker({}, None, spawn=lambda path: None)
+        with mock.patch.object(tts.pronunciation, "PATH", Path("/nonexistent/pronunciation.toml")), \
+                mock.patch("httpx.stream", side_effect=voice.stream), mock.patch("voice.hubclient.report_usage"):
+            with self.assertRaises(ValueError):
+                speaker._cloud_wav("Lights on.", {"tts_provider": "cartesia", "tts_voice_id": "v"})
 
 
 class TestFetchCaption(unittest.TestCase):

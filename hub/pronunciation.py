@@ -7,7 +7,7 @@ a repo value: ~/.config/diablo/pronunciation.toml on the hub, one table per lang
 edit needs no restart; a missing or broken file changes nothing.
 
 Cartesia takes one language per request and no tag inside the transcript, so a reply is cut into
-runs by language here and hub/tts.py renders each run with its own language field.
+runs by language here; hub/speechjoin.py says them as one line (docs/speech-switch.md).
 
 `spoken` is what the voice is sent: the runs with the readings from hub/saying.py swapped in,
 romaji in an English reply turned into kana (hub/romaji.py), and every stretch of Japanese script

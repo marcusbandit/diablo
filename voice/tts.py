@@ -1,6 +1,4 @@
-import base64
 import io
-import json
 import logging
 import queue
 import random
@@ -9,14 +7,13 @@ import tempfile
 import threading
 import time
 import wave
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 
 from . import captions, chime, eyes, hubclient, interrupt, mouth, ownsound, playback
 from . import state as vstate
-from hub import personas, pronunciation, saying
+from hub import personas, pronunciation, saying, speechjoin
 
 log = logging.getLogger("diablo.tts")
 
@@ -73,30 +70,9 @@ def _wav(pcm, rate):
     return buf.getvalue()
 
 
-def cartesia_events(lines):
-    """PCM and word timestamps out of Cartesia's /tts/sse stream: (pcm bytes, [(word, start,
-    end)]). Raises ValueError on an error event or a stream that never said it was done."""
-    pcm, words, done = bytearray(), [], False
-    for line in lines:
-        if not line or not line.startswith("data:"):
-            continue
-        event = json.loads(line[5:])
-        kind = event.get("type")
-        if kind == "chunk" and event.get("data"):
-            pcm += base64.b64decode(event["data"])
-        elif kind == "timestamps":
-            stamps = event.get("word_timestamps") or {}
-            words += list(zip(stamps.get("words") or [], stamps.get("start") or [], stamps.get("end") or []))
-        elif kind == "done":
-            done = True
-        elif kind == "error":
-            raise ValueError(str(event.get("error") or event.get("title") or "speech failed"))
-    if not done or not pcm:
-        raise ValueError("the speech stream ended early")
-    return bytes(pcm), [(str(w), float(a), float(b)) for w, a, b in words]
+cartesia_events = speechjoin.cartesia_events
 
-
-CARTESIA_RATE = 24000
+CARTESIA_RATE = speechjoin.RATE
 
 
 def _spawn_player(path):
@@ -159,64 +135,52 @@ class Speaker:
     def _cartesia(self, text, cfg):
         """One line from Cartesia's streaming endpoint, with the timestamp of every word. The
         stream is read whole: the reply plays a line once it is in, as it always has. Japanese
-        readings and listed words go in requests of their own language (hub/pronunciation.py),
-        joined into one clip with their word times moved along."""
+        readings and listed words are said in their own language and set into the line said
+        whole in English, so a switch sounds like one voice going on (hub/speechjoin.py)."""
         model = cfg.get("tts_model") or "sonic-latest"
         base = str(cfg.get("utterance_language") or "en")
-        runs = [(code, run.strip()) for code, run in pronunciation.spoken(text, base) if run.strip()]
+        runs = [(code, run) for code, run in pronunciation.spoken(text, base) if run.strip()]
         if not runs:
             runs = [(base, saying.for_speech(text))]
         if len(runs) > 1 or runs[0][0] != base:
             log.info("speech in %d runs: %s", len(runs),
-                     "; ".join(f"{code}: {run!r}" if code != base else f"{code}: {len(run)} chars" for code, run in runs))
+                     "; ".join(f"{code}: {run.strip()!r}" if code != base else f"{code}: {len(run.strip())} chars"
+                               for code, run in runs))
         headers = {"X-API-Key": cfg.get("tts_api_key", ""), "Cartesia-Version": "2026-08-14"}
+        voice = cfg.get("tts_voice_id") or ""
+        rate = float(cfg.get("speech_rate") or 1.0)
+        sent = []
 
         def fetch(transcript, language):
+            sent.append(len(transcript))
             body = {
                 "model_id": model,
                 "transcript": transcript,
-                "voice": cfg.get("tts_voice_id") or "",
-                "speed": float(cfg.get("speech_rate") or 1.0) if language.startswith("en") else 1.0,
+                "voice": voice,
+                "speed": rate if language.startswith("en") else 1.0,
                 "language": language,
                 "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": CARTESIA_RATE},
                 "add_timestamps": True,
             }
-            with httpx.stream("POST", "https://api.cartesia.ai/tts/sse", headers=headers, json=body,
-                              timeout=60) as response:
-                response.raise_for_status()
-                return cartesia_events(response.iter_lines())
-
-        sent = []
-
-        def render(run):
-            code, transcript = run
-            sent.append(len(transcript))
             try:
-                return fetch(transcript, code)
+                with httpx.stream("POST", "https://api.cartesia.ai/tts/sse", headers=headers, json=body,
+                                  timeout=60) as response:
+                    response.raise_for_status()
+                    return cartesia_events(response.iter_lines())
             except (httpx.HTTPStatusError, ValueError) as error:
                 status = getattr(getattr(error, "response", None), "status_code", None)
-                if code == base or (status is not None and status not in (400, 422)):
+                if language == base or (status is not None and status not in (400, 422)):
                     raise
-                log.warning("cartesia refused language %s (%s), said in %s", code, status or error, base)
-                sent.append(len(transcript))
-                return fetch(transcript, base)
+                raise speechjoin.Refused(f"{language}: {status or error}") from error
 
         ok = False
-        pcm, words = bytearray(), []
         try:
-            if len(runs) == 1:
-                clips = [render(runs[0])]
-            else:
-                with ThreadPoolExecutor(max_workers=min(len(runs), 3)) as pool:
-                    clips = list(pool.map(render, runs))
-            for part, said in clips:
-                offset = len(pcm) / (2 * CARTESIA_RATE)
-                words += [(w, a + offset, b + offset) for w, a, b in said]
-                pcm += part
+            pcm, words = speechjoin.speak(runs, base, fetch, voice=["cartesia", model, voice, rate],
+                                          cache=speechjoin.clips())
             ok = True
         finally:
             hubclient.report_usage(cfg, "cartesia", model, "characters", sum(sent) or len(text), "desk", ok=ok)
-        wav = TimedWav(_wav(bytes(pcm), CARTESIA_RATE))
+        wav = TimedWav(_wav(pcm, CARTESIA_RATE))
         wav.words = words
         return wav
 

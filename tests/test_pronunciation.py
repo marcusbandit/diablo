@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 
 from hub import db, pronunciation, tts
+from tests import fakevoice
 
 LEXICON = """
 [da]
@@ -181,64 +182,61 @@ class SpeechRunsTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.sent = []
 
-    def post(self, refuse=()):
-        def post(url, headers=None, json=None, timeout=None):
-            self.sent.append(dict(json))
-            request = httpx.Request("POST", url)
-            if json["language"] in refuse:
-                return httpx.Response(400, json={"error": "bad language"}, request=request)
-            frame = {"en": b"\x01\x00", "da": b"\x02\x00", "ja": b"\x03\x00"}.get(json["language"], b"\x09\x00")
-            return httpx.Response(200, content=wav(frame * 10), request=request)
-        return post
+    def voice(self, **kwargs):
+        self.fake = fakevoice.Voice(**kwargs)
+        return mock.patch.object(tts.httpx, "stream", self.fake.stream)
 
-    def test_the_listed_word_goes_out_with_its_language_tag(self):
-        with mock.patch.object(tts.httpx, "post", self.post()):
-            audio = tts.speak("We drive to Example Town tonight.")
-        tagged = sorted((s["language"], s["transcript"]) for s in self.sent)
-        self.assertEqual(tagged, [("da", "Example Town"), ("en", "We drive to"), ("en", "tonight.")])
+    def asked(self):
+        return self.fake.asked()
+
+    def levels(self, audio):
         with wave.open(io.BytesIO(audio)) as w:
-            self.assertEqual(w.getnframes(), 30)
-            self.assertEqual(w.readframes(30), b"\x01\x00" * 10 + b"\x02\x00" * 10 + b"\x01\x00" * 10)
+            data = w.readframes(w.getnframes())
+        values = [int.from_bytes(data[i:i + 2], "little", signed=True) for i in range(0, len(data), 2)]
+        return [v for i, v in enumerate(values) if v in fakevoice.LEVEL.values() and (i == 0 or values[i - 1] != v)]
+
+    def test_the_listed_word_is_set_into_the_line_said_whole(self):
+        with self.voice():
+            audio = tts.speak("We drive to Example Town tonight.")
+        self.assertEqual(sorted(self.asked()), [("da", "Example Town"), ("en", "We drive to Example Town tonight.")])
+        self.assertEqual(self.levels(audio), [4000, 4000, 4000, 6000, 6000, 4000])
 
     def test_a_reply_with_no_listed_word_is_one_request_as_before(self):
-        with mock.patch.object(tts.httpx, "post", self.post()):
+        with self.voice():
             tts.speak("Lights on, sir.")
-        self.assertEqual([(s["language"], s["transcript"]) for s in self.sent], [("en", "Lights on, sir.")])
+        self.assertEqual(self.asked(), [("en", "Lights on, sir.")])
 
     def test_a_reply_that_is_only_a_listed_word_is_one_request_in_its_language(self):
-        with mock.patch.object(tts.httpx, "post", self.post()):
+        with self.voice():
             tts.speak("Samplebox")
-        self.assertEqual([(s["language"], s["transcript"]) for s in self.sent], [("ja", "Samplebox")])
+        self.assertEqual(self.asked(), [("ja", "Samplebox")])
 
-    def test_a_language_the_voice_refuses_is_said_in_the_reply_language(self):
-        with mock.patch.object(tts.httpx, "post", self.post(refuse={"de-DE"})):
+    def test_a_language_the_voice_refuses_keeps_the_word_in_the_reply_language(self):
+        with self.voice(refuse={"de-DE"}):
             audio = tts.speak("Say Probewort now")
-        self.assertIn(("en", "Probewort"), [(s["language"], s["transcript"]) for s in self.sent])
-        with wave.open(io.BytesIO(audio)) as w:
-            self.assertEqual(w.getnframes(), 30)
+        self.assertEqual(sorted(self.asked()), [("de-DE", "Probewort"), ("en", "Say Probewort now")])
+        self.assertEqual(self.levels(audio), [4000, 4000, 4000])
 
     def test_a_reply_that_is_only_a_refused_word_is_still_said(self):
-        with mock.patch.object(tts.httpx, "post", self.post(refuse={"de-DE"})):
+        with self.voice(refuse={"de-DE"}):
             audio = tts.speak("Probewort")
-        self.assertEqual([(s["language"], s["transcript"]) for s in self.sent],
-                         [("de-DE", "Probewort"), ("en", "Probewort")])
-        with wave.open(io.BytesIO(audio)) as w:
-            self.assertEqual(w.getnframes(), 10)
+        self.assertEqual(self.asked(), [("de-DE", "Probewort"), ("en", "Probewort")])
+        self.assertEqual(self.levels(audio), [4000])
 
     def test_a_japanese_name_reaches_the_voice_in_kana_and_in_japanese(self):
-        with mock.patch.dict(os.environ, SAY_AS), mock.patch.object(tts.httpx, "post", self.post()), \
-                self.assertLogs("diablo.tts", "INFO") as logged:
-            tts.speak("On it, on yamabox and kumo.")
-        sent = [(s["language"], s["transcript"]) for s in self.sent]
-        self.assertEqual(sorted(sent), [("en", "On it, on"), ("en", "and"), ("ja", "クモ."), ("ja", "ヤマボックス")])
+        with mock.patch.dict(os.environ, SAY_AS), self.voice(), self.assertLogs("diablo.tts", "INFO") as logged:
+            audio = tts.speak("On it, on yamabox and kumo.")
+        sent = self.asked()
+        self.assertEqual(sorted(sent), [("en", "On it, on yamabokkusu and kumo."), ("ja", "クモ."), ("ja", "ヤマボックス")])
         self.assertFalse(any("yamabox" in transcript.lower() for _, transcript in sent))
         self.assertIn("ja: 'ヤマボックス'", "\n".join(logged.output))
+        self.assertEqual(self.levels(audio), [4000, 4000, 4000, 8000, 4000, 8000])
 
     def test_the_english_speed_stays_on_english_runs_only(self):
         db.set_setting("speech_rate", "1.2")
-        with mock.patch.object(tts.httpx, "post", self.post()):
+        with self.voice():
             tts.speak("To Example Town")
-        speeds = {s["language"]: s["speed"] for s in self.sent}
+        speeds = {s["language"]: s["speed"] for s in self.fake.sent}
         self.assertEqual(speeds, {"en": 1.2, "da": 1.0})
 
 

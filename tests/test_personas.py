@@ -140,24 +140,19 @@ class TestVoice(unittest.TestCase):
     def test_the_hub_speaks_each_persona_in_its_voice(self):
         from hub import tts
 
-        sent = []
+        from tests import fakevoice
 
-        class Response:
-            is_success = True
-            content = b"RIFF"
-
-            def raise_for_status(self):
-                pass
-
+        voice = fakevoice.Voice()
         values = {"tts_provider": "cartesia", "tts_voice_id": ARCHIE, "milim.voice_id": GEMMA, "tts_api_key": "k"}
         with mock.patch.object(tts.settings, "get", side_effect=lambda key: values.get(key, "")), \
-                mock.patch.object(tts.httpx, "post", side_effect=lambda *a, **k: sent.append(k["json"]["voice"]) or Response()), \
+                mock.patch.object(tts.httpx, "stream", voice.stream), \
                 mock.patch.object(tts.usage, "record_speech"), \
                 mock.patch.object(tts.pronunciation, "spoken", side_effect=lambda text, lang: [(lang, text)]):
             tts.speak("Good evening.", persona="milim")
             tts.speak("Good evening.", persona="diablo")
             personas.spoke("milim")
             tts.speak("Good evening.")
+        sent = [body["voice"] for body in voice.sent]
         self.assertEqual(sent, [GEMMA, ARCHIE, GEMMA])
 
     def test_the_desk_speaker_fetches_in_the_persona_voice(self):
