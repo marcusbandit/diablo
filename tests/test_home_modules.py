@@ -211,7 +211,7 @@ class TestNetwork(HomeCase):
             network._cache.clear()
             with mock.patch.object(network.subprocess, "run", **failure):
                 blocks = network.panel({})
-            self.assertEqual([b["kind"] for b in blocks], ["notice", "list", "actions"])
+            self.assertEqual([b["kind"] for b in blocks], ["notice"])
         network._cache.clear()
         with mock.patch.object(network.subprocess, "run", return_value=ran(code=1)):
             self.assertEqual(network.panel({})[0]["kind"], "notice")
@@ -360,7 +360,7 @@ class TestHomeFailures(HomeCase):
         with mock.patch.object(network.subprocess, "run", side_effect=OSError("no tailscale")):
             net = network.panel({})
         with mock.patch.object(machines.httpx, "get", side_effect=httpx.ConnectError("down")):
-            fleet_down = machines.panel({})
+            fleet_down = machines.machines_panel()
         lights._cache.clear()
         with mock.patch.object(lights.hue, "lamp_states", return_value=[]), \
                 mock.patch.object(lights.hue, "configured", return_value=True):

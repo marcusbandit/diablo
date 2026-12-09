@@ -17,6 +17,13 @@ TOOLS = [{
 }]
 
 
+def running(fix):
+    try:
+        return selftest.fix_running(fix)
+    except Exception:
+        return False
+
+
 def summary(found=None, now=None):
     found = found or selftest.view()
     now = time.time() if now is None else now
@@ -28,7 +35,7 @@ def summary(found=None, now=None):
     lines = [head]
     for item in found["open"]:
         fix = found["fixes"].get(item["key"]) or {}
-        lines.append(f"- {item['what']}" + (f" (fix thread {fix['thread']} on {fix['env']})" if fix.get("thread") else ""))
+        lines.append(f"- {item['what']}" + (f" (fix thread {fix['thread']} on {fix['env']})" if running(fix) else ""))
     return "\n".join(lines)
 
 
@@ -45,7 +52,7 @@ def block(found=None, now=None):
     items = []
     for item in found["open"]:
         fix = found["fixes"].get(item["key"]) or {}
-        items.append({"title": item["what"], "trailing": "Fixing" if fix.get("thread") else fleetview.fmt_age(now - float(item.get("first") or now))})
+        items.append({"title": item["what"], "trailing": "Fixing" if running(fix) else fleetview.fmt_age(now - float(item.get("first") or now))})
     return {"kind": "list", "title": "Self-test", "icon": "done" if not items else "alarm",
             "caption": f"Last run {fleetview.fmt_age(now - at)} ago" if at else "Not run yet",
             "empty": "Nothing wrong", "items": items, "module": ID}
