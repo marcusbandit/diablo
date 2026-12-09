@@ -9,11 +9,16 @@ import kotlin.math.sqrt
  * out, steady sound gets HOLD_MS instead, because he is still thinking, not done. A tap or maxMs
  * ends it too.
  *
- * Speech is a frame well above the room's own level, which is learned as it goes, and it takes
- * ONSET_MS of it before a line counts as started, so a click or a bump of the phone never starts
- * the clock. New words from the live recognizer count as speech heard WORDS_LAG_MS ago at most,
- * since the recognizer runs behind the audio, and only for wordsAloneMs after the last loud frame,
- * so a television talking in the room ends the line.
+ * Speech is a frame well above the room's own level, which is learned as it goes. A line starts
+ * only after ONSET_MS of it close together, so a click or a bump of the phone, or a few of them
+ * apart, never starts the clock.
+ *
+ * New words from the live recognizer count as speech too, but the recognizer runs behind the
+ * audio. A word that comes within LATE_WORD_MS of a loud frame belongs to that speech, so it
+ * counts as heard WORDS_LAG_MS ago at most and a late word adds little. A word with no loud frame
+ * before it for longer is a voice too quiet for the level to catch, so the quiet starts over. Words
+ * count only for wordsAloneMs after the last loud frame, so a television talking in the room ends
+ * the line.
  */
 class Endpoint(
   private val quietMs: Int = QUIET_MS,
@@ -36,12 +41,10 @@ class Endpoint(
   private var sinceLoud = 0
   private var floor = -1.0
 
-  // The loud stretch running now, a few short dips allowed, and how steady its level was.
+  // The loud stretch running now, a few short dips allowed, and the levels of its last DRAWN_MS.
   private var runMs = 0
   private var runGap = 0
-  private var runN = 0
-  private var runSum = 0.0
-  private var runSq = 0.0
+  private val tail = ArrayDeque<Double>()
   private var drawnOut = false
 
   /**
@@ -64,16 +67,18 @@ class Endpoint(
       else -> floor + (rms - floor) * FLOOR_RISE
     }
     val loud = !chiming && rms > maxOf(SPEECH_MIN, floor * SPEECH_OVER_FLOOR)
-    if (loud) voiced += ms
-    if (voiced >= ONSET_MS || anyWords) spoke = true
     sinceLoud = if (loud) 0 else sinceLoud + ms
+    if (loud) voiced += ms else if (!spoke && sinceLoud > ONSET_GAP_MS) voiced = 0
+    if (voiced >= ONSET_MS || anyWords) spoke = true
     track(loud, rms, ms)
 
     when {
       loud -> quiet = 0
       !chiming -> quiet += ms
     }
-    if (newWords && sinceLoud < wordsAloneMs) quiet = minOf(quiet, WORDS_LAG_MS)
+    if (newWords && sinceLoud < wordsAloneMs) {
+      quiet = if (sinceLoud < LATE_WORD_MS) minOf(quiet, WORDS_LAG_MS) else 0
+    }
 
     val needed = if (trailingFiller || drawnOut) holdMs else quietMs
     return when {
@@ -84,28 +89,29 @@ class Endpoint(
     }
   }
 
-  /** Follows the current loud stretch; once it ends, remembers whether it was one long, flat sound. */
+  /** Follows the current loud stretch; once it ends, remembers whether it ended on one long, flat sound. */
   private fun track(loud: Boolean, rms: Double, ms: Int) {
     if (loud) {
       if (runMs == 0) drawnOut = false
       runMs += runGap + ms
       runGap = 0
-      runN++
-      runSum += rms
-      runSq += rms * rms
+      tail.addLast(rms)
+      while (tail.size * ms > DRAWN_MS) tail.removeFirst()
       return
     }
     if (runMs == 0) return
     runGap += ms
     if (runGap <= RUN_GAP_MS) return
-    val mean = runSum / runN
-    val spread = sqrt(maxOf(0.0, runSq / runN - mean * mean)) / mean
-    drawnOut = runMs >= DRAWN_MS && spread < DRAWN_SPREAD
+    drawnOut = tail.size * ms >= DRAWN_MS && spread(tail) < DRAWN_SPREAD
     runMs = 0
     runGap = 0
-    runN = 0
-    runSum = 0.0
-    runSq = 0.0
+    tail.clear()
+  }
+
+  private fun spread(levels: Collection<Double>): Double {
+    val mean = levels.average()
+    val sq = levels.sumOf { it * it } / levels.size
+    return sqrt(maxOf(0.0, sq - mean * mean)) / mean
   }
 
   companion object {
@@ -119,22 +125,27 @@ class Endpoint(
     const val WORDS_ALONE_MS = 15_000
     /** How far the live recognizer's words run behind the sound they came from. */
     const val WORDS_LAG_MS = 600
-    /** Loud frames, all told, before a line has started: more than a click, less than "yes". */
+    /** A word this soon after a loud frame is the recognizer catching up, not new speech. */
+    const val LATE_WORD_MS = 1_000
+    /** Loud frames before a line has started: more than a click, less than "yes". */
     const val ONSET_MS = 120
+    /** Loud frames further apart than this are separate bumps and never add up to a start. */
+    const val ONSET_GAP_MS = 300
     const val SPEECH_MIN = 160.0
     const val SPEECH_OVER_FLOOR = 3.0
     const val FLOOR_RISE = 0.001
     /** Dips this short inside a loud stretch still belong to it. */
     const val RUN_GAP_MS = 60
-    /** A loud stretch at least this long with a level this steady is an "ummm", not words. */
+    /** A loud stretch whose last DRAWN_MS has a level this steady ends on an "ummm", not a word. */
     const val DRAWN_MS = 500
     const val DRAWN_SPREAD = 0.25
 
+    // Fillers, and words a finished sentence does not end on. Words that often close one ("so",
+    // "like", "for", "that") are left out, so a finished line never waits longer for them.
     private val FILLERS = setOf(
       "um", "umm", "ummm", "uh", "uhh", "uhm", "er", "erm", "eh", "hmm", "hm", "mm", "ah",
-      "and", "but", "so", "or", "because", "cause", "if", "then", "that", "which", "like",
-      "the", "a", "an", "to", "of", "with", "for", "my", "your", "is", "was", "i",
-      "øh", "øhm", "og", "men", "så", "eller", "fordi", "at",
+      "and", "but", "or", "because", "cause", "the", "a", "an", "to",
+      "øh", "øhm", "og", "men", "eller", "fordi",
     )
 
     /** Whether a line that stops on this text is likely to go on. */

@@ -100,6 +100,24 @@ class EndpointTest {
   }
 
   @Test
+  fun anUmmRightAfterAWordStillWaitsALittleLonger() {
+    val speech = talk(2_000) + syllable(300, 2_500.0) + umm(700)
+    val spoken = lastLoud(speech)
+    val (step, at) = run(Endpoint(), speech + silence(5_000))
+    assertEquals(Endpoint.Step.DONE, step)
+    val delay = at - spoken
+    assertTrue("ended $delay ms after the umm", delay in Endpoint.HOLD_MS..Endpoint.HOLD_MS + 300)
+  }
+
+  @Test
+  fun aPauseLongerThanTheWaitEndsTheLine() {
+    val first = talk(2_000)
+    val (step, at) = run(Endpoint(), first + silence(1_600) + talk(1_000))
+    assertEquals(Endpoint.Step.DONE, step)
+    assertTrue("ended at $at, before the words after the pause", at < first.size * 20 + 1_600)
+  }
+
+  @Test
   fun wordsAfterTheUmmGoBackToTheShortWait() {
     val speech = talk(2_000) + umm(700) + silence(1_500) + talk(2_000)
     val spoken = lastLoud(speech)
@@ -112,6 +130,14 @@ class EndpointTest {
   @Test
   fun aClickBeforeHeSpeaksDoesNotStartTheClock() {
     val frames = silence(400) + listOf(2_500.0, 1_800.0) + silence(3_000) + talk(2_000)
+    val (step, _) = run(Endpoint(), frames)
+    assertEquals(Endpoint.Step.GO, step)
+  }
+
+  @Test
+  fun bumpsFarApartNeverAddUpToALine() {
+    val bump = listOf(2_500.0, 2_500.0)
+    val frames = silence(400) + bump + silence(1_000) + bump + silence(1_000) + bump + silence(1_000) + bump + silence(3_000)
     val (step, _) = run(Endpoint(), frames)
     assertEquals(Endpoint.Step.GO, step)
   }
@@ -134,7 +160,7 @@ class EndpointTest {
   fun quietVoiceHeardByTheRecognizerKeepsGoing() {
     val e = Endpoint()
     (silence(500) + talk(2_000)).forEach { e.frame(it) }
-    repeat((Endpoint.WORDS_ALONE_MS - 1_000) / 20) { i -> assertEquals(Endpoint.Step.GO, e.frame(room, newWords = i % 20 == 0, anyWords = true)) }
+    repeat((Endpoint.WORDS_ALONE_MS - 1_000) / 20) { i -> assertEquals(Endpoint.Step.GO, e.frame(room, newWords = i % 50 == 0, anyWords = true)) }
   }
 
   @Test
@@ -167,6 +193,8 @@ class EndpointTest {
     assertTrue(Endpoint.endsOnFiller("what about, um,"))
     assertTrue(Endpoint.endsOnFiller("tænd lyset og"))
     assertFalse(Endpoint.endsOnFiller("turn on the lights"))
+    assertFalse(Endpoint.endsOnFiller("what does it look like"))
+    assertFalse(Endpoint.endsOnFiller("I think so"))
     assertFalse(Endpoint.endsOnFiller(""))
   }
 }

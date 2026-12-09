@@ -392,6 +392,7 @@ object Talk {
     val bytes = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
     val end = Endpoint(chimeMs = Chime.LISTEN_MS.toInt())
     var wordsBefore = 0
+    var why = "stopped"
     var peak = 0
     rec.startRecording()
     try {
@@ -421,7 +422,14 @@ object Talk {
         )
         wordsBefore = maxOf(wordsBefore, count)
         if (step == Endpoint.Step.UNHEARD) return if (peak == 0) Heard.Silenced else Heard.Unheard
-        if (step == Endpoint.Step.DONE || finishRecording) break
+        if (finishRecording) {
+          why = "tap"
+          break
+        }
+        if (step == Endpoint.Step.DONE) {
+          why = if (end.totalMs >= Endpoint.MAX_MS) "cap" else "quiet ${end.quiet} ms"
+          break
+        }
       }
     } finally {
       try {
@@ -432,7 +440,7 @@ object Talk {
       rec.release()
     }
     if (stopRecording || recording !== me) return Heard.Stopped
-    Log.i(TAG, "heard ${end.totalMs} ms, ${pcm.size()} bytes, ended ${end.quiet} ms after speech")
+    Log.i(TAG, "heard ${end.totalMs} ms, ${pcm.size()} bytes, ended by $why")
     if (!end.spoke) return if (peak == 0) Heard.Silenced else Heard.Unheard
     return Heard.Clip(wav(pcm.toByteArray()))
   }
