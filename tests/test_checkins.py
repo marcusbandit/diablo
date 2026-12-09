@@ -110,16 +110,24 @@ class TalkCase(unittest.TestCase):
         found = proactive.talk(NOON, 5400, ("meal",))
         self.assertEqual((found["last_turn_s"], found["topics"]), (1200.0, set()))
 
-    def test_food_words_or_a_meal_tool_mark_the_topic(self):
+    def test_a_meal_tool_marks_the_topic(self):
         said_at(NOON - 600, "assistant", "Thirteen hours, go have something now.",
                 {"persona": "milim", "steps": [{"step": "meal_status", "tool": "meal_status"}]})
         self.assertEqual(proactive.talk(NOON, 5400, ("meal",))["topics"], {"meal"})
-        self.tmp.cleanup()
-        self.tmp = tempfile.TemporaryDirectory()
-        db.init(str(Path(self.tmp.name) / "diablo.db"))
+
+    def test_his_food_words_mark_the_topic_within_the_window(self):
         said_at(NOON - 600, "user", "I should go eat my porridge", {"persona": "milim"})
         self.assertEqual(proactive.talk(NOON, 5400, ("meal",))["topics"], {"meal"})
         self.assertEqual(proactive.talk(NOON, 300, ("meal",))["topics"], set())
+
+    def test_diablos_coding_words_are_not_food_talk(self):
+        said_at(NOON - 600, "assistant", "The build ate all the memory before lunch.", {"persona": "diablo"})
+        self.assertEqual(proactive.talk(NOON, 5400, ("meal",))["topics"], set())
+
+    def test_scheduled_prompts_and_t3_events_are_not_turns(self):
+        said_at(NOON - 60, "user", "Check whether lunch was logged", {"section": "main"}, source="schedule")
+        said_at(NOON - 30, "assistant", "The parser thread finished.", {"chat": "c1", "t3_event": "thread-1"}, source="api")
+        self.assertEqual(proactive.talk(NOON, 5400, ("meal",)), {"last_turn_s": None, "topics": set()})
 
 
 class MealDueCase(unittest.TestCase):

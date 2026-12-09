@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS usage_calls (
     ok INTEGER
 );
 CREATE INDEX IF NOT EXISTS usage_calls_ts ON usage_calls (ts);
+CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts);
 CREATE TABLE IF NOT EXISTS threads (
     id TEXT PRIMARY KEY,
     title TEXT,

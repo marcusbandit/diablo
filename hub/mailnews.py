@@ -340,7 +340,7 @@ def desk(now=None):
         return "busy", "a turn is running"
     if proactive.waiting_on_him():
         return "busy", "a question waits on him"
-    after = proactive._number("proactive.after_turn_min")
+    after = proactive.config()["after_turn_min"]
     held = proactive.talk_blockers(proactive.talk(now, after * 60), after)
     if held:
         return "busy", held[0]

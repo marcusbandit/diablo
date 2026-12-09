@@ -142,19 +142,26 @@ def config():
 TOPICS = {
     "meal": {
         "tools": ("meal_status", "meal_log", "meal_remove", "health_status"),
-        "words": re.compile(r"\b(?:eat|eats|ate|eaten|eating|food|meal|meals|lunch|dinner|breakfast|brunch|supper|snack|"
-                            r"snacks|hungry|starving|cook|cooking|cooked|kcal|calories|spise|spist|aftensmad|frokost|"
-                            r"morgenmad)\b", re.IGNORECASE),
+        "words": re.compile(r"\b(?:eat|ate|eaten|eating|food|meal|meals|lunch|dinner|breakfast|brunch|supper|snack|"
+                            r"snacks|hungry|starving|kcal|calories|spise|spist|aftensmad|frokost|morgenmad)\b", re.IGNORECASE),
+        "speakers": ("user", "milim"),
     },
 }
 
 
+MACHINE_SOURCES = ("schedule",)
+
+
 def is_turn(message):
     """A line of real conversation: something he said, or a reply to it. Lines either persona said on
-    her own (check-ins, offers, mail news, T3 events) carry a kind and do not count."""
+    her own (check-ins, offers, mail news, T3 events) carry a kind or a t3_event and do not count, and
+    neither does a scheduled task's prompt."""
+    meta = message.get("meta") or {}
+    if message.get("source") in MACHINE_SOURCES or meta.get("t3_event"):
+        return False
     if message.get("role") == "user":
         return True
-    return message.get("role") == "assistant" and not (message.get("meta") or {}).get("kind")
+    return message.get("role") == "assistant" and not meta.get("kind")
 
 
 def step_tool(step):
@@ -162,9 +169,17 @@ def step_tool(step):
     return label.partition(":")[0].partition(" on ")[0].strip()
 
 
+def speaker(message):
+    if message.get("role") == "user":
+        return "user"
+    return str((message.get("meta") or {}).get("persona") or "diablo")
+
+
 def mentions(message, topic):
+    """Whether a turn touched the topic: its words, said by him or by the persona who owns the topic, or
+    one of its tools in a reply's steps. Diablo's coding replies are full of words like eat and lunch."""
     found = TOPICS[topic]
-    if found["words"].search(str(message.get("text") or "")):
+    if speaker(message) in found["speakers"] and found["words"].search(str(message.get("text") or "")):
         return True
     return any(step_tool(step) in found["tools"] for step in (message.get("meta") or {}).get("steps") or [])
 
