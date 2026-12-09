@@ -146,6 +146,11 @@ TOPICS = {
                             r"snacks|hungry|starving|kcal|calories|spise|spist|aftensmad|frokost|morgenmad)\b", re.IGNORECASE),
         "speakers": ("user", "milim"),
     },
+    "creatine": {
+        "tools": (),
+        "words": re.compile(r"\b(?:creatine|kreatin)\b", re.IGNORECASE),
+        "speakers": ("user", "diablo", "milim"),
+    },
 }
 
 

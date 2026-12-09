@@ -1,0 +1,186 @@
+import datetime as dt
+import json
+import random
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from hub import checkins, personas, proactive, questions, settings
+
+from tests.test_checkins import CFG, LoopBase, said_at
+
+CPH = ZoneInfo("Europe/Copenhagen")
+NOON = dt.datetime(2026, 12, 10, 12, 0, tzinfo=CPH).timestamp()
+MINUTE = 60
+
+
+def at(year, month, day, hour, minute=0):
+    return dt.datetime(year, month, day, hour, minute, tzinfo=CPH).timestamp()
+
+
+class DayCase(unittest.TestCase):
+    def test_the_day_starts_at_five_in_copenhagen(self):
+        self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 4, 59)), "2026-12-09")
+        self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 5, 0)), "2026-12-10")
+        self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 23, 59)), "2026-12-10")
+        self.assertEqual(checkins.creatine_day(at(2026, 12, 11, 1, 30)), "2026-12-10")
+
+    def test_the_boundary_holds_across_summer_time(self):
+        self.assertEqual(checkins.creatine_day(at(2026, 7, 1, 4, 59)), "2026-06-30")
+        self.assertEqual(checkins.creatine_day(at(2026, 7, 1, 5, 0)), "2026-07-01")
+
+
+class SeenCase(unittest.TestCase):
+    def test_the_first_sight_of_the_day_starts_the_record(self):
+        record = checkins.creatine_seen({}, True, NOON)
+        self.assertEqual(record, {"day": "2026-12-10", "up_at": NOON})
+        self.assertEqual(checkins.creatine_seen(record, True, NOON + 3600), record)
+
+    def test_nothing_starts_while_the_desktop_is_down(self):
+        old = {"day": "2026-12-09", "up_at": NOON - 86400, "asked_at": NOON - 86000}
+        self.assertEqual(checkins.creatine_seen(old, False, NOON), old)
+        self.assertEqual(checkins.creatine_seen({}, False, NOON), {})
+
+    def test_a_late_night_session_belongs_to_the_day_before(self):
+        asked = {"day": "2026-12-10", "up_at": NOON, "asked_at": NOON + 300}
+        late = at(2026, 12, 11, 2, 0)
+        self.assertEqual(checkins.creatine_seen(asked, True, late), asked)
+        self.assertEqual(checkins.creatine_due(asked, CFG, late), "asked today already")
+        morning = at(2026, 12, 11, 9, 0)
+        self.assertEqual(checkins.creatine_seen(asked, True, morning)["day"], "2026-12-11")
+
+
+class DueCase(unittest.TestCase):
+    def test_the_buffer_after_the_desktop_comes_up(self):
+        record = checkins.creatine_seen({}, True, NOON)
+        self.assertEqual(checkins.creatine_due(record, CFG, NOON + 3 * MINUTE), "the desktop came up 180 s ago")
+        self.assertIsNone(checkins.creatine_due(record, CFG, NOON + 4 * MINUTE))
+        self.assertIsNone(checkins.creatine_due(record, dict(CFG, creatine_buffer_min=0), NOON))
+
+    def test_once_a_day(self):
+        record = {"day": "2026-12-10", "up_at": NOON, "asked_at": NOON + 300}
+        self.assertEqual(checkins.creatine_due(record, CFG, NOON + 3600), "asked today already")
+        self.assertEqual(checkins.creatine_due(dict(record, question="q1"), CFG, NOON + 3600), "an ask is still open")
+        self.assertEqual(checkins.creatine_due(record, CFG, at(2026, 12, 11, 12, 0)), "the desktop has not come up today")
+
+    def test_a_reminder_comes_when_due(self):
+        record = {"day": "2026-12-10", "up_at": NOON, "asked_at": NOON + 300, "remind_at": NOON + 2100}
+        self.assertEqual(checkins.creatine_due(record, CFG, NOON + 2000), "the reminder is not due yet")
+        self.assertIsNone(checkins.creatine_due(record, CFG, NOON + 2100))
+
+
+class ChoiceCase(unittest.TestCase):
+    def test_short_answers(self):
+        for text in ("yes", "Yes I did", "I took it", "yeah, already took it this morning", "Diablo, I have"):
+            self.assertEqual(checkins.creatine_choice(text), 0, text)
+        for text in ("no", "not yet", "I forgot", "No, I haven't taken it yet", "nope, I didn't"):
+            self.assertEqual(checkins.creatine_choice(text), 1, text)
+        for text in ("", "I took it with my protein shake after the gym", "what creatine"):
+            self.assertIsNone(checkins.creatine_choice(text), text)
+
+    def test_the_card_reads_them(self):
+        card = {"action": {"checkin": "creatine"}}
+        self.assertEqual(checkins.reply_choice(card, "yes I did"), 0)
+        self.assertEqual(checkins.persona_of(card), personas.DIABLO)
+
+
+class CreatineLoopCase(LoopBase):
+    def setUp(self):
+        super().setUp()
+        settings.set_setting("checkins.meal", "off")
+        settings.set_setting("checkins.creatine", "on")
+        self.log = Path(self.tmp.name) / "creatine.jsonl"
+        patch = mock.patch.object(checkins, "CREATINE_LOG", self.log)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def loop(self):
+        return checkins.Loop(path=self.state, get=self.github, rng=random.Random(2))
+
+    def answers(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_asked_once_after_the_buffer_in_his_voice(self):
+        out, loop = self.ticks([NOON + i * MINUTE for i in range(12)], loop=self.loop())
+        self.assertEqual(out.count("creatine"), 1)
+        self.assertEqual(out[:4], [None] * 4)
+        self.assertEqual(loop.last.get("creatine"), "an ask is still open")
+        self.assertEqual(self.said, [("say", checkins.LINES["creatine"], personas.DIABLO)])
+        self.assertEqual(proactive.pending_offer()["action"]["checkin"], "creatine")
+
+    def test_a_restart_or_a_second_boot_does_not_ask_again(self):
+        self.ticks([NOON + i * MINUTE for i in range(6)], loop=self.loop())
+        card = proactive.pending_offer()
+        checkins.answer(questions.choose(card, [0], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
+        self.said.clear()
+        out, _ = self.ticks([NOON + 3 * 3600 + i * MINUTE for i in range(10)], loop=self.loop())
+        self.assertEqual(self.said, [])
+        out, _ = self.ticks([at(2026, 12, 11, 12, 0) + i * MINUTE for i in range(6)], loop=self.loop())
+        self.assertEqual(out.count("creatine"), 1)
+
+    def test_a_locked_screen_holds_it_until_unlock(self):
+        loop = self.loop()
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(10)], loop=loop, screen="locked")
+        self.assertEqual(out, [None] * 10)
+        self.assertIn("the screen is locked", loop.last["held"]["creatine"])
+        out, _ = self.ticks([NOON + 10 * MINUTE], loop=loop)
+        self.assertEqual(out, ["creatine"])
+
+    def test_no_ask_without_the_desktop(self):
+        loop = self.loop()
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk), \
+                mock.patch("hub.selfrestart.ears_view", return_value={"state": None, "age": None}):
+            self.fullscreen = False
+            for i in range(8):
+                self.assertIsNone(loop.tick(NOON + i * MINUTE))
+        self.assertEqual(loop.last["creatine"], "the desktop has not come up today")
+
+    def test_waits_after_a_turn_about_creatine(self):
+        said_at(NOON - 600, "user", "Remind me where my creatine is", {"persona": "diablo"})
+        out, loop = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
+        self.assertEqual(out, [None] * 8)
+        self.assertIn("creatines came up in the conversation lately", loop.last["held"]["creatine"])
+
+    def test_a_no_brings_one_reminder_and_every_answer_is_logged(self):
+        loop = self.loop()
+        self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
+        card = proactive.pending_offer()
+        line = checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
+        self.assertEqual(line, "Then I shall remind you in half an hour.")
+        self.said.clear()
+        out, _ = self.ticks([NOON + (7 + i) * MINUTE for i in range(28)], loop=loop)
+        self.assertEqual(self.said, [])
+        out, _ = self.ticks([NOON + (36 + i) * MINUTE for i in range(4)], loop=loop)
+        self.assertEqual(out.count("creatine"), 1)
+        self.assertEqual(self.said[0][1], checkins.LINES["creatine_again"])
+        card = proactive.pending_offer()
+        line = checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 40 * MINUTE, path=self.state)
+        self.assertEqual(line, checkins.LINES["creatine_no_again"])
+        out, _ = self.ticks([NOON + (41 + i * 10) * MINUTE for i in range(12)], loop=loop)
+        self.assertNotIn("creatine", out)
+        self.assertEqual([(a["day"], a["answer"], a["reminder"]) for a in self.answers()],
+                         [("2026-12-10", "no", False), ("2026-12-10", "no", True)])
+        self.assertEqual(len(checkins.creatine_log(now=NOON + 3600)), 2)
+
+    def test_an_unanswered_ask_is_logged_and_not_repeated(self):
+        loop = self.loop()
+        self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
+        questions.cancel(question_id=proactive.pending_offer()["id"])
+        out, _ = self.ticks([NOON + (10 + i * 10) * MINUTE for i in range(6)], loop=loop)
+        self.assertNotIn("creatine", out)
+        self.assertEqual([a["answer"] for a in self.answers()], ["unanswered"])
+
+    def test_a_yes_is_acknowledged_and_logged(self):
+        self.ticks([NOON + i * MINUTE for i in range(6)], loop=self.loop())
+        card = proactive.pending_offer()
+        line = checkins.answer(questions.choose(card, [0], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
+        self.assertEqual(line, checkins.LINES["creatine_yes"])
+        self.assertEqual([a["answer"] for a in self.answers()], ["yes"])
+
+
+if __name__ == "__main__":
+    unittest.main()

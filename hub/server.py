@@ -1483,6 +1483,12 @@ def meals_state(_: None = Depends(require_token)):
     return dict(modules.meals.card_state(), asked_at=checkins.meal_asked_at(), ate_at=checkins.meal_said_at())
 
 
+@app.get("/v1/creatine")
+def creatine_state(days: int = 30, _: None = Depends(require_token)):
+    """The answers to Diablo's daily creatine question over the last days, oldest first."""
+    return {"answers": checkins.creatine_log(min(max(days, 1), 400))}
+
+
 @app.post("/v1/meals")
 def meals_log(body: MealIn, _: None = Depends(require_token)):
     try:
