@@ -893,7 +893,10 @@ with `release` as `{tag, version, name, notes, published, apk: {name, size}}` or
 phone downloads the APK from the hub with `GET /v1/app/apk/<tag>` (device token): the hub fetches
 it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/app-releases/`,
 and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release
-check starts that fetch in the background, so the phone's download starts at once.
+check starts that fetch in the background. A phone that asks while the APK is still coming from
+GitHub shares that one fetch and is sent the bytes as they land, with the full `Content-Length`,
+instead of waiting for the whole file: the fetch takes about 20 s on the Pi and the phone's download
+gives up after 10 s without a byte (#349).
 
 ## Wake models
 
