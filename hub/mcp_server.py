@@ -24,7 +24,7 @@ SHARED = (
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
-    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
+    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [

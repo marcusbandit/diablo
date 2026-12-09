@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 import { Engine, type EngineState } from "./engine/engine";
 import { assist } from "../modules/diablo-assist";
 import { health } from "../modules/diablo-health";
+import { phone } from "../modules/diablo-phone";
 import { syncHealth } from "./healthSync";
 import { assistLink, platform } from "./platform";
 
@@ -29,7 +30,7 @@ export function useEngineLifecycle() {
     const hand = () => {
       const s = engine.getState();
       const key = `${s.hub}|${s.device?.id ?? ""}|${s.link}`;
-      if (!(assist.available || health.available) || key === handed || s.link === "starting") return;
+      if (!(assist.available || health.available || phone.available) || key === handed || s.link === "starting") return;
       handed = key;
       void assistLink(s.hub).then(({ hubs, token }) => {
         const paired = s.link === "unpaired" || s.link === "refused" ? null : token;
@@ -37,6 +38,8 @@ export function useEngineLifecycle() {
         assist.resumeWake();
         // Health reports go out on their own too: on open here, and every half hour in the background.
         health.configure(hubs, paired);
+        // Trips and phone commands run on the phone's own line to the hub, open while the app or Maps' listener runs.
+        phone.configure(hubs, paired);
         if (s.link === "online") void syncHealth();
       });
     };

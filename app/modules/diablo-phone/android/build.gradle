@@ -1,0 +1,26 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.marcusrosado.diablo.phone'
+version = '0.1.0'
+
+android {
+  namespace "com.marcusrosado.diablo.phone"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+    consumerProguardFiles "proguard-rules.pro"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // FileProvider: the audit goes to the share sheet as a file.
+  implementation 'androidx.core:core:1.13.1'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20240303'
+}
