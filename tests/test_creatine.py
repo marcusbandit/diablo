@@ -99,12 +99,33 @@ class TakenCase(unittest.TestCase):
     def test_lines_that_say_he_took_it(self):
         for text in ("I drank matcha with creatine when I woke up", "Yes I took my creatine",
                      "Milim, I already had my creatine this morning", "Took creatine with breakfast",
-                     "jeg tog kreatin i morges"):
+                     "jeg tog kreatin i morges", "I took my creatine, will eat later", "Have taken my creatine",
+                     "Did my creatine already", "My creatine is done for today"):
             self.assertTrue(checkins.creatine_taken(text), text)
         for text in ("I haven't taken my creatine yet", "Did I take my creatine?", "Remind me to take creatine later",
                      "I need to buy creatine", "I took the bus", "Where is my creatine", "I forgot my creatine",
-                     "I will take creatine after lunch", "I am out of creatine, I had the last of it yesterday"):
+                     "I will take creatine after lunch", "I am out of creatine, I had the last of it yesterday",
+                     "I already ordered creatine", "I already have creatine at home", "I did some reading on creatine",
+                     "I had a question about creatine dosage", "I am done with creatine", "Have I taken my creatine",
+                     "I put creatine in the cart"):
             self.assertFalse(checkins.creatine_taken(text), text)
+
+    def test_a_yes_to_a_creatine_question(self):
+        for text in ("yes", "Yes, with my matcha", "yeah I did, thanks Milim", "Yes I had it with breakfast"):
+            self.assertTrue(checkins.creatine_yes(text), text)
+        for text in ("no", "Yes, but I will take it later", "not yet", "what?"):
+            self.assertFalse(checkins.creatine_yes(text), text)
+
+    def test_only_a_question_about_taking_it_counts_as_asked(self):
+        self.assertTrue(checkins.creatine_asked("Morning! Did you take your creatine yet?"))
+        self.assertTrue(checkins.creatine_asked("Have you had your creatine today?"))
+        self.assertFalse(checkins.creatine_asked("Your creatine runs out Friday, shall I add it to the shopping list?"))
+        self.assertFalse(checkins.creatine_asked("I logged your creatine."))
+
+    def test_a_meal_without_creatine_does_not_count(self):
+        self.assertTrue(checkins.meal_has_creatine({"text": "matcha with creatine"}))
+        for text in ("protein shake, no creatine", "shake without creatine", "creatine-free shake", "oatmeal"):
+            self.assertFalse(checkins.meal_has_creatine({"text": text}), text)
 
     def test_the_day_starts_at_five(self):
         self.assertEqual(checkins.creatine_day_start(NOON), at(2026, 12, 10, 5, 0))
@@ -230,6 +251,34 @@ class CreatineLoopCase(LoopBase):
         out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
         self.assertEqual(out.count("creatine"), 1)
 
+    def test_a_yes_to_a_shopping_question_does_not_count(self):
+        said_at(at(2026, 12, 10, 8, 0), "assistant", "Your creatine runs out Friday, shall I add it to the list?",
+                {"persona": "milim"})
+        said_at(at(2026, 12, 10, 8, 1), "user", "yes", {"persona": "milim"})
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
+        self.assertEqual(out.count("creatine"), 1)
+
+    def test_a_scheduled_prompt_is_not_his_word(self):
+        said_at(at(2026, 12, 10, 8, 0), "user", "Check he took his creatine with breakfast", None, source="schedule")
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
+        self.assertEqual(out.count("creatine"), 1)
+
+    def test_a_long_yes_to_milim_counts_even_with_diablo_talking_between(self):
+        said_at(at(2026, 12, 10, 8, 0), "assistant", "Did you take your creatine?", {"persona": "milim"})
+        said_at(at(2026, 12, 10, 8, 0) + 20, "assistant", "The build finished.", {"persona": "diablo"})
+        said_at(at(2026, 12, 10, 8, 1), "user", "Yes, with my matcha", {"persona": "milim"})
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
+        self.assertNotIn("creatine", out)
+
+    def test_he_tells_milim_while_the_ask_is_held(self):
+        loop = self.loop()
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop, screen="locked")
+        self.assertNotIn("creatine", out)
+        said_at(NOON + 5 * MINUTE + 50, "user", "I took my creatine", {"persona": "milim"}, source="telegram")
+        out, _ = self.ticks([NOON + 100 * MINUTE + i * MINUTE for i in range(4)], loop=loop)
+        self.assertNotIn("creatine", out)
+        self.assertEqual([(a["answer"], a["source"]) for a in self.answers()], [("yes", "said")])
+
     def test_nothing_logged_or_said_still_asks(self):
         db.add_meal(at(2026, 12, 10, 8, 0), "oatmeal", 300, {}, "app")
         said_at(at(2026, 12, 10, 8, 1), "user", "I haven't taken my creatine yet", {"persona": "milim"})
@@ -245,8 +294,9 @@ class CreatineLoopCase(LoopBase):
         checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
         said_at(NOON + 10 * MINUTE, "user", "Milim, I took my creatine now", {"persona": "milim"})
         self.said.clear()
-        out, loop = self.ticks([NOON + (40 + i) * MINUTE for i in range(6)], loop=loop)
+        out, loop = self.ticks([NOON + (101 + i) * MINUTE for i in range(6)], loop=loop)
         self.assertNotIn("creatine", out)
+        self.assertEqual(loop.last["creatine"], checkins.TAKEN_WHY)
         self.assertEqual([(a["answer"], a.get("source")) for a in self.answers()], [("no", None), ("yes", "said")])
 
     def test_a_bad_log_line_is_skipped(self):
