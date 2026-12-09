@@ -324,9 +324,12 @@ export class Hub {
     return this.request("GET", "/v1/camera");
   }
 
-  /** The camera's next frame as an Image source; `n` only makes each one a new address. */
-  cameraFrame(n: number): { uri: string; headers: Record<string, string> } {
-    return { uri: `${this.base}/v1/camera/frame?n=${n}`, headers: this.headers(true) };
+  /**
+   * The live picture: a multipart stream of JPEGs, each with what the detector saw riding in its
+   * X-Vision header (docs/camera.md). Read with a fetch whose body streams.
+   */
+  cameraStream(): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/camera/stream`, headers: this.headers(true) };
   }
 
   /** The event stream as a URL with the token in it, for the browser's EventSource. */

@@ -2,9 +2,10 @@
 
 One process owns the webcam. It opens the device only while somebody reads frames and lets it
 go a few seconds after the last reader leaves, so the camera is dark when nobody watches. Every
-reader gets the same frames: the apps through the hub (`/frame.jpg`), a browser (`/stream.mjpg`),
-and later a detector. ffmpeg passes the camera's own JPEGs through untouched, or turns them when
-the camera hangs at an angle (DIABLO_CAMERA_ROTATE). Standard library only.
+reader gets the same frames: the apps through the hub (`/stream.mjpg`), a browser, and the
+detector (vision/service.py), which posts what it saw back here (`/vision`) so every stream
+carries it beside the frames. ffmpeg passes the camera's own JPEGs through untouched, or turns
+and shrinks them to the view size (DIABLO_CAMERA_ROTATE, DIABLO_CAMERA_VIEW). Standard library only.
 """
 
 import collections
@@ -25,6 +26,8 @@ PORT = 8759
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 TURNS = {0: None, 90: "transpose=1", 180: "hflip,vflip", 270: "transpose=2"}
 BOUNDARY = "diablo-frame"
+VISION_STALE_S = 5.0
+VISION_MAX_BYTES = 64 * 1024
 
 PAGE = b"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Camera</title><style>html,body{margin:0;height:100%;background:#000}img{width:100%;height:100%;object-fit:contain}</style>
@@ -39,6 +42,9 @@ class Settings:
         if self.rotate not in TURNS:
             raise ValueError(f"DIABLO_CAMERA_ROTATE must be 0, 90, 180 or 270, not {self.rotate}")
         self.size = env.get("DIABLO_CAMERA_SIZE") or "1280x720"
+        self.view = int(env.get("DIABLO_CAMERA_VIEW") or 960)
+        self.gamma = float(env.get("DIABLO_CAMERA_GAMMA") or 1.0)
+        self.controls = [c.strip() for c in (env.get("DIABLO_CAMERA_CONTROLS") or "").split(",") if c.strip()]
         self.fps = int(env.get("DIABLO_CAMERA_FPS") or 30)
         self.quality = int(env.get("DIABLO_CAMERA_QUALITY") or 5)
         self.idle_s = float(env.get("DIABLO_CAMERA_IDLE_S") or 10)
@@ -47,13 +53,41 @@ class Settings:
         self.port = int(env.get("DIABLO_CAMERA_PORT") or PORT)
 
 
+def turned_size(s):
+    w, h = (int(x) for x in s.size.split("x"))
+    return (h, w) if s.rotate in (90, 270) else (w, h)
+
+
+def view_size(s):
+    """The size of the pictures readers get: the capture size turned, its long side at most `view`."""
+    w, h = turned_size(s)
+    long = max(w, h)
+    if s.view <= 0 or s.view >= long:
+        return w, h
+    scale = s.view / long
+    return round(w * scale / 2) * 2, round(h * scale / 2) * 2
+
+
 def ffmpeg_args(s):
     """The capture command: MJPEG straight off the camera, as a multipart stream on stdout."""
     head = [s.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "v4l2", "-input_format", "mjpeg", "-video_size", s.size, "-framerate", str(s.fps), "-i", s.device]
-    turn = TURNS[s.rotate]
-    body = ["-c:v", "copy", "-bsf:v", "mjpeg2jpeg"] if turn is None else ["-vf", turn, "-c:v", "mjpeg", "-q:v", str(s.quality)]
-    return head + body + ["-f", "mpjpeg", "pipe:1"]
+    filters = [TURNS[s.rotate]] if TURNS[s.rotate] else []
+    w, h = view_size(s)
+    if (w, h) != turned_size(s):
+        filters.append(f"scale={w}:{h}")
+    if s.gamma != 1.0:
+        filters.append(f"eq=gamma={s.gamma:g}")
+    if not filters:
+        body = ["-c:v", "copy", "-bsf:v", "mjpeg2jpeg"]
+    else:
+        body = ["-vf", ",".join(filters), "-c:v", "mjpeg", "-q:v", str(s.quality)]
+    return head + body + ["-fps_mode", "passthrough", "-enc_time_base", "1:1000000", "-f", "mpjpeg", "pipe:1"]
+
+
+def controls_args(s):
+    """v4l2-ctl setting the camera's own controls (DIABLO_CAMERA_CONTROLS), or None when there are none."""
+    return ["v4l2-ctl", "-d", s.device, "-c", ",".join(s.controls)] if s.controls else None
 
 
 def read_parts(stream):
@@ -81,6 +115,17 @@ def read_parts(stream):
         if len(data) < length:
             return
         yield data
+
+
+def own(address, bind):
+    """This box itself: loopback or the address the server listens on."""
+    try:
+        ip = ipaddress.ip_address(address.split("%")[0])
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or address == bind
 
 
 def allowed(address):
@@ -119,6 +164,9 @@ class Camera:
         self.parking = False
         self.last_frame = 0.0
         self.errors = collections.deque(maxlen=5)
+        self.vision = None
+        self.vision_seq = 0
+        self.vision_at = 0.0
         threading.Thread(target=self._supervise, name="camera", daemon=True).start()
         threading.Thread(target=self._reap, name="camera-reaper", daemon=True).start()
 
@@ -144,11 +192,36 @@ class Camera:
                 "detail": self.detail,
                 "rotate": self.s.rotate,
                 "size": self.s.size,
+                "view": "x".join(str(x) for x in view_size(self.s)),
                 "fps": self.s.fps,
                 "readers": self.readers,
                 "seq": self.seq,
                 "age_s": age,
+                "vision_age_s": round(self.clock() - self.vision_at, 2) if self.vision is not None else None,
             }
+
+    def see(self, result):
+        """What the detector saw in a recent frame, stamped with its own number."""
+        with self.cond:
+            self.vision_seq += 1
+            self.vision = dict(result, seq=self.vision_seq)
+            self.vision_at = self.clock()
+            self.cond.notify_all()
+            return self.vision_seq
+
+    def seen(self, after=None, timeout=0.0):
+        """The newest detection newer than `after`, waiting up to `timeout`; None when there is none."""
+        end = self.clock() + timeout
+        with self.cond:
+            floor = 0 if after is None else after
+            while self.vision is None or self.vision_seq <= floor:
+                left = end - self.clock()
+                if left <= 0:
+                    return None
+                self.cond.wait(min(left, 0.5))
+            if self.clock() - self.vision_at > VISION_STALE_S:
+                return None
+            return self.vision
 
     def frame(self, after=None, timeout=6.0):
         """The first frame newer than `after` (the current one when None), or None in time."""
@@ -202,6 +275,7 @@ class Camera:
 
     def _capture(self):
         self._set("starting")
+        self._controls()
         try:
             proc = subprocess.Popen(ffmpeg_args(self.s), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except OSError as error:
@@ -233,6 +307,19 @@ class Camera:
         else:
             self._set("failed", (self.errors[-1] if self.errors else f"ffmpeg stopped ({code})")[-200:])
 
+    def _controls(self):
+        """The camera forgets its controls when it is plugged in again, so they are set on every start."""
+        args = controls_args(self.s)
+        if not args:
+            return
+        try:
+            done = subprocess.run(args, capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            log.warning("camera controls not set: %s", error)
+            return
+        if done.returncode:
+            log.warning("camera controls not set: %s", (done.stderr or done.stdout).strip()[:200])
+
     def _drain(self, proc):
         for line in proc.stderr:
             text = line.decode(errors="replace").strip()
@@ -260,7 +347,7 @@ class Camera:
                     proc.kill()
 
 
-def handler_for(camera):
+def handler_for(camera, bind=""):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = "diablo-camera"
@@ -288,7 +375,9 @@ def handler_for(camera):
             elif url.path == "/frame.jpg":
                 self._frame(query)
             elif url.path == "/stream.mjpg":
-                self._stream()
+                self._stream(query)
+            elif url.path == "/vision":
+                self._vision(query)
             elif url.path == "/":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -318,7 +407,44 @@ def handler_for(camera):
             self.end_headers()
             self.wfile.write(jpeg)
 
-        def _stream(self):
+        def do_POST(self):
+            if urlparse(self.path).path != "/vision":
+                self._json(404, {"detail": "not found"})
+                return
+            if not own(self.client_address[0], bind):
+                self._json(403, {"detail": "only this box may say what it saw"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= VISION_MAX_BYTES:
+                    raise ValueError("size")
+                result = json.loads(self.rfile.read(length))
+                if not isinstance(result, dict):
+                    raise ValueError("shape")
+            except ValueError:
+                self._json(400, {"detail": "a json object under 64 KB"})
+                return
+            self._json(200, {"seq": camera.see(result)})
+
+        def _vision(self, query):
+            try:
+                after = int(query["after"][0]) if "after" in query else None
+                wait = min(max(float(query.get("wait", ["0"])[0]), 0.0), 15.0)
+            except ValueError:
+                self._json(400, {"detail": "after and wait are numbers"})
+                return
+            seen = camera.seen(after, wait)
+            if seen is None:
+                self._json(200, {"state": "none"})
+                return
+            self._json(200, dict(seen, state="seen"))
+
+        def _stream(self, query):
+            try:
+                fps = float(query.get("fps", ["0"])[0])
+            except ValueError:
+                fps = 0.0
+            gap = 1.0 / fps if fps > 0 else 0.0
             camera.reading(+1)
             self.close_connection = True
             try:
@@ -328,15 +454,26 @@ def handler_for(camera):
                 self.send_header("Connection", "close")
                 self.end_headers()
                 seq = 0
+                told = 0
+                sent = 0.0
                 while True:
+                    if gap:
+                        pause = sent + gap - time.monotonic()
+                        if pause > 0:
+                            time.sleep(pause)
                     got = camera.frame(seq, 6.0)
                     if got is None:
                         if camera.status()["state"] in ("no_camera", "failed"):
                             return
                         continue
                     seq, jpeg = got
-                    head = f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n".encode()
-                    self.wfile.write(head + jpeg + b"\r\n")
+                    sent = time.monotonic()
+                    head = f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\nX-Camera-Frame: {seq}\r\n"
+                    seen = camera.seen(told)
+                    if seen is not None:
+                        told = seen["seq"]
+                        head += f"X-Vision: {json.dumps(seen, separators=(',', ':'))}\r\n"
+                    self.wfile.write(head.encode() + b"\r\n" + jpeg + b"\r\n")
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 pass
@@ -352,7 +489,7 @@ def main():
     bind = settings.bind or tailscale_ip()
     if not bind:
         raise SystemExit("no tailnet address yet: set DIABLO_CAMERA_BIND or bring tailscale up")
-    server = ThreadingHTTPServer((bind, settings.port), handler_for(Camera(settings)))
+    server = ThreadingHTTPServer((bind, settings.port), handler_for(Camera(settings), bind))
     server.daemon_threads = True
     log.info("camera %s on %s:%s, turned %s", settings.device, bind, settings.port, settings.rotate)
     server.serve_forever()

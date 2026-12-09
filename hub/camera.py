@@ -5,6 +5,7 @@ ever talk to the hub, so they keep one address, one token and the standby. Askin
 what keeps the camera on; when nobody asks it goes dark by itself.
 """
 
+import asyncio
 from urllib.parse import urlparse
 
 import httpx
@@ -14,6 +15,11 @@ from . import localenv
 PORT = 8759
 STATUS_TIMEOUT = 3.0
 FRAME_TIMEOUT = 9.0
+FIRST_FRAME_S = 8.0
+UNREAD_S = 15.0
+VISION_WAIT_MAX_S = 15.0
+BOUNDARY = "diablo-frame"
+MEDIA = f"multipart/x-mixed-replace; boundary={BOUNDARY}"
 
 _client = None
 
@@ -81,5 +87,143 @@ def answer(out, code):
     """The camera's status as it said it, or failed when what it said is not a status."""
     if not isinstance(out, dict) or not isinstance(out.get("state"), str):
         out = {"state": "failed", "detail": f"the camera answered {code}"}
+    out["host"] = host()
+    return out
+
+
+async def parts(chunks):
+    """(headers, jpeg) for each part of a multipart byte stream, read by its Content-Length."""
+    buf = bytearray()
+    async for chunk in chunks:
+        buf += chunk
+        while True:
+            start = buf.find(b"--")
+            if start < 0:
+                del buf[:-1]
+                break
+            end = buf.find(b"\r\n\r\n", start)
+            if end < 0:
+                break
+            headers = {}
+            for line in bytes(buf[start:end]).split(b"\r\n")[1:]:
+                name, _, value = line.decode("latin-1").partition(":")
+                headers[name.strip().lower()] = value.strip()
+            if "content-length" not in headers:
+                del buf[:end + 4]
+                continue
+            length = int(headers["content-length"])
+            if len(buf) < end + 4 + length:
+                break
+            yield headers, bytes(buf[end + 4:end + 4 + length])
+            del buf[:end + 4 + length]
+
+
+def part(jpeg, frame="", vision=None):
+    head = f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n"
+    if frame:
+        head += f"X-Camera-Frame: {frame}\r\n"
+    if vision:
+        head += f"X-Vision: {vision}\r\n"
+    return head.encode() + b"\r\n" + jpeg + b"\r\n"
+
+
+async def stream(fps=None):
+    """(frames, None) once the camera's first frame is in, or (None, status) when none comes.
+
+    One reader keeps only the newest frame, so a viewer on a slow link gets fewer frames, never
+    older ones; what the detector saw rides on the next frame the viewer gets, so none is lost.
+    """
+    if not base():
+        return None, away("no camera address")
+    params = {"fps": f"{fps:g}"} if fps else {}
+    loop = asyncio.get_running_loop()
+    state = {"jpeg": None, "frame": "", "n": 0, "vision": None, "seen": 0, "done": False, "took": loop.time() + FIRST_FRAME_S}
+    changed = asyncio.Event()
+    first = loop.create_future()
+
+    async def pump():
+        try:
+            timeout = httpx.Timeout(FRAME_TIMEOUT, connect=STATUS_TIMEOUT)
+            async with client().stream("GET", f"{base()}/stream.mjpg", params=params, timeout=timeout) as response:
+                if response.status_code != 200:
+                    await response.aread()
+                    try:
+                        out = response.json()
+                    except ValueError:
+                        out = None
+                    if not first.done():
+                        first.set_result(answer(out, response.status_code))
+                    return
+                async for headers, jpeg in parts(response.aiter_bytes()):
+                    state["jpeg"], state["frame"] = jpeg, headers.get("x-camera-frame", "")
+                    state["n"] += 1
+                    if headers.get("x-vision"):
+                        state["vision"] = headers["x-vision"]
+                        state["seen"] += 1
+                    changed.set()
+                    if not first.done():
+                        first.set_result(True)
+                    if loop.time() - state["took"] > UNREAD_S:
+                        return
+        except httpx.HTTPError as error:
+            if not first.done():
+                first.set_result(away(type(error).__name__))
+        except ValueError as error:
+            if not first.done():
+                first.set_result({"state": "failed", "detail": f"odd stream: {error}"[:200], "host": host()})
+        finally:
+            state["done"] = True
+            changed.set()
+            if not first.done():
+                first.set_result(None)
+
+    task = asyncio.create_task(pump())
+    try:
+        got = await asyncio.wait_for(asyncio.shield(first), FIRST_FRAME_S)
+    except asyncio.TimeoutError:
+        got = None
+    if got is not True:
+        task.cancel()
+        return None, got if isinstance(got, dict) else await status()
+
+    async def frames():
+        sent, told = 0, 0
+        try:
+            while True:
+                if state["n"] == sent:
+                    if state["done"]:
+                        return
+                    changed.clear()
+                    if state["n"] == sent and not state["done"]:
+                        await changed.wait()
+                    continue
+                sent = state["n"]
+                state["took"] = loop.time()
+                vision = None
+                if state["seen"] != told:
+                    told, vision = state["seen"], state["vision"]
+                yield part(state["jpeg"], state["frame"], vision)
+        finally:
+            task.cancel()
+
+    return frames(), None
+
+
+async def vision(after=None, wait=0.0):
+    """What the detector saw last: people with keypoints and gestures, and objects (docs/camera.md)."""
+    if not base():
+        return away("no camera address")
+    wait = min(max(wait, 0.0), VISION_WAIT_MAX_S)
+    params = {"wait": f"{wait:g}"}
+    if after is not None:
+        params["after"] = str(after)
+    try:
+        response = await client().get(f"{base()}/vision", params=params, timeout=wait + STATUS_TIMEOUT)
+        response.raise_for_status()
+        out = response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        return away(type(error).__name__)
+    if not isinstance(out, dict) or not isinstance(out.get("state"), str):
+        return answer(None, response.status_code)
     out["host"] = host()
     return out

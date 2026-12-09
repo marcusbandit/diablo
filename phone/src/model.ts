@@ -274,11 +274,11 @@ class Model {
     return new Hub(base, this.token).camera().catch(() => null);
   }
 
-  /** The camera's next frame as an Image source, or null unpaired. */
-  cameraFrame(n: number): { uri: string; headers: Record<string, string> } | null {
+  /** Where the camera's live stream is read, with the token header, or null unpaired. */
+  cameraStream(): { uri: string; headers: Record<string, string> } | null {
     const base = this.hub?.base ?? this.state.device?.hub;
     if (!base || !this.token) return null;
-    return new Hub(base, this.token).cameraFrame(n);
+    return new Hub(base, this.token).cameraStream();
   }
 
   /** Where a stored file lives, with the token header the hub wants, or null unpaired. */

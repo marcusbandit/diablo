@@ -589,6 +589,19 @@ async def camera_frame(after: Optional[int] = None, _: dict = Depends(require_to
     return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Camera-Frame": str(out)})
 
 
+@app.get("/v1/camera/stream")
+async def camera_stream(fps: Optional[float] = None, _: dict = Depends(require_token)):
+    frames, out = await camera.stream(fps)
+    if frames is None:
+        return JSONResponse(status_code=503, content=out, headers={"Cache-Control": "no-store"})
+    return StreamingResponse(frames, media_type=camera.MEDIA, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.get("/v1/camera/vision")
+async def camera_vision(after: Optional[int] = None, wait: float = 0.0, _: dict = Depends(require_token)):
+    return await camera.vision(after, wait)
+
+
 @app.get("/v1/standby/status")
 def standby_status():
     return standby.status()

@@ -176,6 +176,15 @@ export const S = {
     unplugged: "The camera isn't plugged in, sir.",
     failed: "The camera stopped, so I'm trying again.",
     hub: "I can't reach the hub, sir.",
+    overlayOn: "Show pose overlay",
+    overlayOff: "Hide pose overlay",
+    gestures: {
+      hand_up_left: "Left hand up",
+      hand_up_right: "Right hand up",
+      both_hands_up: "Both hands up",
+      wave_left: "Waving left hand",
+      wave_right: "Waving right hand",
+    } as Record<string, string>,
   },
 
   /** The reminders room. */

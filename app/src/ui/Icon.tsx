@@ -55,6 +55,20 @@ export function Camera({ ink }: { ink: string }) {
   );
 }
 
+/** A stick figure with an arm up, for the pose overlay on the camera. */
+export function Figure({ ink }: { ink: string }) {
+  return (
+    <View style={{ width: 22, height: 22 }}>
+      <View style={{ position: "absolute", top: 1, left: 8, width: 6, height: 6, borderRadius: 3, borderWidth: 2, borderColor: ink }} />
+      {bar(2.2, 8, ink, 0, { top: 7.5, left: 9.9 })}
+      {bar(2.2, 7, ink, -35, { top: 3, left: 14 })}
+      {bar(2.2, 6, ink, 40, { top: 7.5, left: 6.5 })}
+      {bar(2.2, 7, ink, 20, { top: 14.5, left: 8 })}
+      {bar(2.2, 7, ink, -20, { top: 14.5, left: 12 })}
+    </View>
+  );
+}
+
 /** A plus, for attaching. */
 export function Plus({ ink, size = 18 }: { ink: string; size?: number }) {
   return (
