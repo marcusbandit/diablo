@@ -184,6 +184,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   const plus = () => {
     if (Platform.OS === "web") return void pick("files");
     if (menu) return setMenu(null);
+    input.current?.blur();
     pill.current?.measureInWindow((x, y, w) => setMenu({ left: x, bottom: screen.height - y + space(2), width: Math.min(MENU_W, w) }));
   };
 
