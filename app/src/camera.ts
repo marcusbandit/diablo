@@ -3,15 +3,14 @@ import { AppState, type ImageURISource, Platform } from "react-native";
 
 import type { CameraStatus } from "./engine/wire";
 import { engine } from "./useEngine";
-import { aspect, STALL_MS, why, type Why } from "./cameraState";
+import { aspect, base64, Parts, readVision, STALL_MS, why, type Vision, type Why } from "./cameraState";
+import { streamFetch } from "./streamFetch";
 
-export { fit, type Why } from "./cameraState";
+export { fit, type Vision, type Why } from "./cameraState";
 
 const WEB = Platform.OS === "web";
 
-type Signal = { live: boolean };
-
-type Slot = { n: number; source: ImageURISource; loop: Signal } | null;
+type Slot = { n: number; source: ImageURISource } | null;
 
 export type Feed = {
   /** Two layers: the one on show and the one loading the next frame behind it. */
@@ -25,43 +24,35 @@ export type Feed = {
   ratio: number;
   /** Whether a frame has been drawn since the page opened. */
   drawn: boolean;
+  /** What the detector saw last, or null when it says nothing. */
+  vision: Vision | null;
 };
 
-const FRAME_TIMEOUT_MS = 12_000;
+/** How long the hub may take to send the first frame: it waits 8 s for a camera that is waking. */
+const CONNECT_MS = 15_000;
 
-function dataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
+/** A frame that has not drawn in this long is given up on, so the next one can go. */
+const DRAW_MS = 1500;
+
+/** What the detector saw goes from the picture when it has said nothing new for this long. */
+const VISION_KEEP_MS = 2000;
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
   });
+
+function sourceOf(bytes: Uint8Array): ImageURISource {
+  return { uri: WEB ? URL.createObjectURL(new Blob([bytes as BlobPart], { type: "image/jpeg" })) : `data:image/jpeg;base64,${base64(bytes)}` };
 }
 
 /**
- * The next frame, held in memory so a redraw at another size or in another place never asks the
- * hub again: an object URL in a browser, a data URL on a phone. Null while unpaired.
- */
-async function sourceFor(n: number, signal: Signal): Promise<ImageURISource | null> {
-  const src = engine.cameraFrame(n);
-  if (!src) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FRAME_TIMEOUT_MS);
-  try {
-    const r = await fetch(src.uri, { headers: src.headers, signal: controller.signal });
-    if (!r.ok) throw new Error(String(r.status));
-    const blob = await r.blob();
-    if (!signal.live) return null;
-    return { uri: WEB ? URL.createObjectURL(blob) : await dataUrl(blob) };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * The room camera, live: each frame is drawn behind the one on show and takes its place once drawn,
- * so the picture never blinks. Asking for frames is what keeps the camera on; leaving the page or
- * the app lets it go dark. A frame that does not come asks the hub why and tries again.
+ * The room camera, live, from one stream the hub holds open: each frame is drawn behind the one on
+ * show and takes its place once drawn, so the picture never blinks, and a frame that comes while
+ * one is still being drawn replaces the one waiting, so the picture is never behind. Reading the
+ * stream is what keeps the camera on; leaving the page or the app lets it go dark. When the stream
+ * ends or stalls the page asks the hub why and opens it again.
  */
 export function useCameraFeed(): Feed {
   const [slots, setSlots] = useState<[Slot, Slot]>([null, null]);
@@ -69,52 +60,35 @@ export function useCameraFeed(): Feed {
   const [trouble, setTrouble] = useState<Why | null>("waking");
   const [status, setStatus] = useState<CameraStatus | null>(null);
   const [drawn, setDrawn] = useState(false);
+  const [vision, setVision] = useState<Vision | null>(null);
   const [active, setActive] = useState(AppState.currentState !== "background");
-  const n = useRef(0);
-  const live = useRef<Signal>({ live: true });
-  const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastFrame = useRef(0);
-  const failRef = useRef<(slot: 0 | 1) => void>(() => undefined);
   const held = useRef<[Slot, Slot]>([null, null]);
   const front = useRef<0 | 1>(0);
+  const loading = useRef(0);
+  const waiting = useRef<Uint8Array | null>(null);
+  const n = useRef(0);
   const newest = useRef(0);
+  const forget = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const ask = useCallback((slot: 0 | 1) => {
-    const signal = live.current;
-    if (!signal.live) return;
-    const k = ++n.current;
-    sourceFor(k, signal)
-      .then((source) => {
-        if (!signal.live) return;
-        if (!source) {
-          setTrouble("hub");
-          retry.current = setTimeout(() => signal.live && ask(slot), 2000);
-          return;
-        }
-        const next: [Slot, Slot] = [held.current[0], held.current[1]];
-        const old = next[slot];
-        if (WEB && old?.source.uri) URL.revokeObjectURL(old.source.uri);
-        next[slot] = { n: k, source, loop: signal };
-        held.current = next;
-        setSlots(next);
-      })
-      .catch(() => signal.live && failRef.current(slot));
+  const saw = useCallback((v: Vision) => {
+    setVision(v);
+    if (forget.current) clearTimeout(forget.current);
+    forget.current = setTimeout(() => setVision(null), VISION_KEEP_MS);
   }, []);
 
-  const fail = useCallback(
-    (slot: 0 | 1) => {
-      const signal = live.current;
-      if (!signal.live) return;
-      void engine.camera().then((st) => {
-        if (!signal.live) return;
-        setStatus(st);
-        setTrouble(why(st));
-        retry.current = setTimeout(() => signal.live && ask(slot), st && st.state !== "away" ? 1000 : 3000);
-      });
-    },
-    [ask],
-  );
-  failRef.current = fail;
+  const draw = useCallback(() => {
+    if ((loading.current && Date.now() - loading.current < DRAW_MS) || !waiting.current) return;
+    const bytes = waiting.current;
+    waiting.current = null;
+    loading.current = Date.now();
+    const back = front.current === 0 ? 1 : 0;
+    const next: [Slot, Slot] = [held.current[0], held.current[1]];
+    const old = next[back];
+    if (WEB && old?.source.uri) URL.revokeObjectURL(old.source.uri);
+    next[back] = { n: ++n.current, source: sourceOf(bytes) };
+    held.current = next;
+    setSlots(next);
+  }, []);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => setActive(s !== "background"));
@@ -123,19 +97,66 @@ export function useCameraFeed(): Feed {
 
   useEffect(() => {
     if (!active) return;
-    const signal = { live: true };
-    live.current = signal;
-    void engine.camera().then((st) => signal.live && setStatus(st));
-    ask(front.current === 0 ? 1 : 0);
-    const watch = setInterval(() => {
-      if (lastFrame.current && Date.now() - lastFrame.current > STALL_MS) setTrouble((t) => t ?? "waking");
-    }, 1000);
-    return () => {
-      signal.live = false;
-      clearInterval(watch);
-      if (retry.current) clearTimeout(retry.current);
+    const stop = new AbortController();
+    void engine.camera().then((st) => !stop.signal.aborted && setStatus(st));
+    const run = async () => {
+      while (!stop.signal.aborted) {
+        const src = engine.cameraStream();
+        if (!src) {
+          setTrouble("hub");
+          await sleep(2000, stop.signal);
+          continue;
+        }
+        const one = new AbortController();
+        const quit = () => one.abort();
+        stop.signal.addEventListener("abort", quit, { once: true });
+        let stall: ReturnType<typeof setTimeout> | null = null;
+        const watch = (ms: number) => {
+          if (stall) clearTimeout(stall);
+          stall = setTimeout(() => one.abort(), ms);
+        };
+        try {
+          watch(CONNECT_MS);
+          const r = await streamFetch(src.uri, { headers: src.headers, signal: one.signal });
+          if (r.ok && r.body) {
+            watch(CONNECT_MS);
+            const reader = r.body.getReader();
+            const parts = new Parts();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done || !value) break;
+              watch(STALL_MS);
+              for (const p of parts.push(value)) {
+                const v = readVision(p.headers["x-vision"]);
+                if (v) saw(v);
+                waiting.current = p.body;
+              }
+              draw();
+            }
+          }
+        } catch {
+          // A broken or stalled stream is answered below, the same as one the hub ended.
+        } finally {
+          if (stall) clearTimeout(stall);
+          stop.signal.removeEventListener("abort", quit);
+        }
+        if (stop.signal.aborted) return;
+        const st = await engine.camera();
+        if (stop.signal.aborted) return;
+        setStatus(st);
+        setTrouble(why(st));
+        await sleep(st && st.state !== "away" ? 1000 : 3000, stop.signal);
+      }
     };
-  }, [active, ask]);
+    void run();
+    return () => {
+      stop.abort();
+      waiting.current = null;
+      loading.current = 0;
+      if (forget.current) clearTimeout(forget.current);
+      setVision(null);
+    };
+  }, [active, draw, saw]);
 
   useEffect(
     () => () => {
@@ -147,25 +168,26 @@ export function useCameraFeed(): Feed {
   const onLoad = useCallback(
     (slot: 0 | 1) => {
       const it = held.current[slot];
-      if (!it || it.loop !== live.current || it.n <= newest.current) return;
-      const k = it.n;
-      newest.current = k;
-      lastFrame.current = Date.now();
+      if (!it || slot === front.current || it.n <= newest.current) return;
+      newest.current = it.n;
       front.current = slot;
+      loading.current = 0;
       setShown(slot);
       setDrawn(true);
       setTrouble(null);
-      ask(slot === 0 ? 1 : 0);
+      draw();
     },
-    [ask],
+    [draw],
   );
 
   const onError = useCallback(
     (slot: 0 | 1) => {
-      if (held.current[slot]?.loop === live.current) fail(slot);
+      if (slot === front.current) return;
+      loading.current = 0;
+      draw();
     },
-    [fail],
+    [draw],
   );
 
-  return { slots, shown, onLoad, onError, trouble, host: status?.host ?? "", ratio: aspect(status?.size), drawn };
+  return { slots, shown, onLoad, onError, trouble, host: status?.host ?? "", ratio: aspect(status?.view ?? status?.size), drawn, vision };
 }

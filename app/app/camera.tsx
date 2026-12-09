@@ -10,7 +10,7 @@ import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, radius, space } from "../src/tokens";
-import { Frames } from "../src/ui/Camera";
+import { Frames, SightToggle, useSight } from "../src/ui/Camera";
 import { Cross } from "../src/ui/Icon";
 import { useEngine } from "../src/useEngine";
 import { cause } from "../src/engine/hubload";
@@ -24,6 +24,7 @@ export default function Camera() {
   const m = mood(doing(s, false), needsYou(s), s.link, cause(s.hubWatch, Date.now()));
   const feed = useCameraFeed();
   const [full, setFull] = useState(false);
+  const [sight, toggleSight] = useSight();
   const [area, setArea] = useState({ width: 0, height: 0 });
   const pad = space(3.5);
   const box = fit(area.width - pad * 2, area.height - pad * 2 - insets.bottom, feed.ratio);
@@ -40,13 +41,15 @@ export default function Camera() {
             accessibilityLabel={S.camera.full}
             style={{ width: box.width, height: box.height, marginBottom: insets.bottom, borderRadius: radius.card, overflow: "hidden", backgroundColor: "#000" }}
           >
-            {full ? null : <Frames feed={feed} />}
+            {full ? null : <Frames feed={feed} sight={sight} />}
+            {full ? null : <SightToggle on={sight} onPress={toggleSight} style={{ position: "absolute", top: space(2), right: space(2) }} />}
           </Pressable>
         ) : null}
       </View>
       <Modal visible={full} animationType="fade" statusBarTranslucent navigationBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={() => setFull(false)}>
         <Pressable onPress={() => setFull(false)} accessibilityLabel={S.camera.close} style={{ flex: 1, backgroundColor: "#000" }}>
-          <Frames feed={feed} fill />
+          <Frames feed={feed} fill sight={sight} />
+          <SightToggle on={sight} onPress={toggleSight} style={{ position: "absolute", top: insets.top + space(3), right: insets.right + space(3) + 44 + space(3) }} />
           <Pressable
             onPress={() => setFull(false)}
             accessibilityRole="button"

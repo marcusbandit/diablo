@@ -63,7 +63,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Diablo",
   slug: "diablo",
-  version: "0.8.0",
+  version: "0.9.0",
   scheme: "diablo",
   orientation: "default",
   userInterfaceStyle: "automatic",
@@ -71,7 +71,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: "./assets/images/icon.png",
   android: {
     package: "com.marcusrosado.diablo",
-    versionCode: 12,
+    versionCode: 13,
     allowBackup: false,
     predictiveBackGestureEnabled: true,
     softwareKeyboardLayoutMode: "resize",

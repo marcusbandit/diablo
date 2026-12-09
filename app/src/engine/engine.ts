@@ -523,9 +523,9 @@ export class Engine {
     return (await this.hub?.camera().catch(() => null)) ?? null;
   }
 
-  /** The camera's next frame as an Image source, or null unpaired. */
-  cameraFrame(n: number): { uri: string; headers: Record<string, string> } | null {
-    return this.hub && this.token ? this.hub.cameraFrame(n) : null;
+  /** Where the camera's live stream is read, with the token header, or null unpaired. */
+  cameraStream(): { uri: string; headers: Record<string, string> } | null {
+    return this.hub && this.token ? this.hub.cameraStream() : null;
   }
 
   /** Where a stored file lives, with the token header, or null unpaired. */
