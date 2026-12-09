@@ -39,14 +39,20 @@ function Shell() {
   const split = width >= WIDE;
   const path = usePathname();
   const room = ROOMS[path];
+  // Voice and the welcome take the whole screen, split or not.
+  const whole = path === "/voice" || path === "/welcome";
   return (
     <SplitContext.Provider value={split}>
       <View style={{ flex: 1, flexDirection: "row", backgroundColor: color.bg }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: "fade" }} />
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: split ? "fade" : "slide_from_right", animationDuration: motion.glide }}>
+            <Stack.Screen name="index" options={{ animation: "fade" }} />
+            <Stack.Screen name="voice" options={{ animation: "fade_from_bottom", contentStyle: { backgroundColor: color.voice } }} />
+            <Stack.Screen name="welcome" options={{ animation: "fade", gestureEnabled: false }} />
+          </Stack>
         </View>
-        {split ? (
-          <Animated.View entering={FadeIn.duration(motion.glide)} style={{ flex: 1, minWidth: 0, borderLeftWidth: 1, borderLeftColor: color.line }}>
+        {split && !whole ? (
+          <Animated.View entering={FadeIn.duration(motion.glide)} style={{ flex: 1, minWidth: 0, backgroundColor: color.bg }}>
             <TalkPane
               band={path !== "/" && path !== "/talk"}
               section={room?.section ?? MAIN}
@@ -63,9 +69,8 @@ export default function Root() {
   useEngineLifecycle();
   useUpdateChecks();
   const [loaded, failed] = useFonts({
-    [font.regular]: require("../assets/fonts/BricolageGrotesque-Regular.ttf"),
-    [font.medium]: require("../assets/fonts/BricolageGrotesque-Medium.ttf"),
-    [font.heavy]: require("../assets/fonts/BricolageGrotesque-ExtraBold.ttf"),
+    [font.display]: require("../assets/fonts/BricolageGrotesque-Medium.ttf"),
+    [font.displayHeavy]: require("../assets/fonts/BricolageGrotesque-ExtraBold.ttf"),
   });
 
   useEffect(() => {

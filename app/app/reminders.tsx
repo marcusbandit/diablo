@@ -64,7 +64,7 @@ export default function Reminders() {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6) + insets.bottom, gap: space(5) }}>
         {rows ? (
           <View>
-            <Text style={{ color: color.text, fontFamily: font.heavy, ...type.big, letterSpacing: -1 }}>{list.length}</Text>
+            <Text style={{ color: color.text, fontFamily: font.display, ...type.big, letterSpacing: -1 }}>{list.length}</Text>
             <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{S.reminders.count(list.length)}</Text>
           </View>
         ) : null}

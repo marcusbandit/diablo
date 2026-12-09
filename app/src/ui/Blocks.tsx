@@ -52,7 +52,7 @@ function Readout({ b }: { b: B }) {
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(5) }}>
         {arr(b.cells).map((c, i) => (
           <View key={i} style={{ minWidth: 0 }}>
-            <Text style={{ color: color.text, fontFamily: font.heavy, ...type.title }}>{str(c.v)}</Text>
+            <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{str(c.v)}</Text>
             <Text style={small}>{str(c.k)}</Text>
           </View>
         ))}

@@ -16,8 +16,43 @@ class DiabloAssistModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
+  private val onTalk: (Talk.Now) -> Unit = { sendEvent("onTalk", talkMap(it)) }
+
+  private fun talkMap(n: Talk.Now) = mapOf(
+    "phase" to n.phase.name.lowercase(),
+    "heard" to n.heard,
+    "reply" to n.reply,
+    "asks" to n.asks,
+  )
+
   override fun definition() = ModuleDefinition {
     Name("DiabloAssist")
+
+    Events("onTalk")
+
+    OnStartObserving { Talk.listen(onTalk) }
+
+    OnStopObserving { Talk.unlisten(onTalk) }
+
+    OnDestroy { Talk.unlisten(onTalk) }
+
+    // Voice in the app itself: the same conversation the assistant holds, shown full screen.
+    Function("talkNow") { talkMap(Talk.now) }
+
+    Function("talkHear") {
+      Talk.begin()
+      Talk.hear(context)
+    }
+
+    Function("talkFinish") { Talk.finishHearing() }
+
+    Function("talkStopSpeaking") { Talk.stopSpeaking() }
+
+    Function("talkQuiet") { Talk.quiet() }
+
+    Function("talkLevel") {
+      if (Talk.now.phase == Talk.Phase.LISTENING) Talk.micLevel else Talk.voiceLevel()
+    }
 
     Function("configure") { hubs: List<String>, token: String? ->
       HubLink.save(context, hubs, token)

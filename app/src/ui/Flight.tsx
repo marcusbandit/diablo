@@ -30,7 +30,7 @@ function Time({ time, tz, was, later, end, gone, moved, at }: { time: string; tz
     <View style={{ alignItems: end ? "flex-end" : "flex-start" }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(0.5) }}>
         <View>
-          <Text style={{ color: ink, fontFamily: font.heavy, ...type.title }}>{time}</Text>
+          <Text style={{ color: ink, fontFamily: font.display, ...type.title }}>{time}</Text>
           {gone ? <View style={{ position: "absolute", left: -2, right: -2, top: "50%", height: 2.5, marginTop: -1, borderRadius: 1.25, backgroundColor: tone.fail }} /> : null}
         </View>
         {later ? <Text style={{ ...small, color: ink }}>{later === 1 ? S.flight.nextDay : later > 0 ? `+${later}` : `${later}`}</Text> : null}
@@ -77,7 +77,7 @@ function LegView({ leg, first, chip }: { leg: Leg; first: boolean; chip: boolean
   ].filter(([, v]) => v);
   const landing = [leg.to.terminal && `${S.flight.terminal} ${leg.to.terminal}`, leg.to.gate && `${S.flight.gate} ${leg.to.gate}`].filter(Boolean).join("  ·  ");
   const route = S.flight.route(leg.from.city || leg.from.code, leg.to.city || leg.to.code);
-  const code = { color: gone ? color.dim : color.text, fontFamily: font.heavy, fontSize: 36, lineHeight: 40, letterSpacing: 1 } as const;
+  const code = { color: gone ? color.dim : color.text, fontFamily: font.display, fontSize: 36, lineHeight: 40, letterSpacing: 1 } as const;
   return (
     <View style={{ gap: space(2.5), paddingTop: first ? 0 : space(4), marginTop: first ? 0 : space(4), borderTopWidth: first ? 0 : 1, borderTopColor: color.line }}>
       {head || chip ? (

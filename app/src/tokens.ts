@@ -1,92 +1,109 @@
 /**
  * The one source for how Diablo's app looks: colours, type, spacing, corners and motion.
- * Phone and browser read it from here; the desktop overlay is meant to follow the same values.
- * Pictures of every screen: docs/app/design/. What each screen is for: docs/app-map.md.
+ * Calm and chat first: a near black canvas, his words without a bubble, yours in a soft grey
+ * one, and colour only where it means something. Pictures: docs/app/design/. Screens: docs/app-map.md.
  */
 
 /** Dark only until someone besides Marcus uses the app. */
 export const color = {
-  bg: "#202326",
-  raised: "#2c3035",
-  line: "#33373c",
-  text: "#eef0f2",
-  sub: "#b9bec4",
-  dim: "#8d939a",
+  bg: "#131416",
+  /** The drawer, sheets and the left half when split. */
+  surface: "#191a1d",
+  /** Cards, the composer and grouped rows. */
+  raised: "#222327",
+  /** A pressed or selected row on a raised surface. */
+  press: "#2c2e33",
+  line: "#2a2c30",
+  text: "#ececee",
+  sub: "#b4b8be",
+  dim: "#868b92",
 
-  /** Talk's bubbles: his in slate with hairlines that show on it, yours light with dark ink. */
-  his: "#3d454d",
-  hisLine: "#5a646e",
-  mine: "#d9dfe5",
-  mineInk: "#1b1f23",
+  /** His words sit on the canvas; a block he draws sits on this. */
+  his: "#222327",
+  hisLine: "#3a3d42",
+  /** Your bubble: soft grey with light ink. */
+  mine: "#2c2e33",
+  mineInk: "#ececee",
 
-  /** The mood block while nothing needs you. */
-  calm: "#2e3338",
-  calmInk: "#eef0f2",
-  /** The mood block while something needs you. The only loud colour in the app. */
-  attention: "#e0915a",
+  /** Voice mode's canvas. */
+  voice: "#0c0d0f",
+  scrim: "rgba(0,0,0,0.55)",
+
+  calm: "#191a1d",
+  calmInk: "#ececee",
+  /** Something needs you. The only loud colour in the app. */
+  attention: "#e8975f",
   attentionInk: "#22140a",
 } as const;
 
-/** What he is doing, in the orb's colours (presence/Style.qml). Shown as a thin line, never a fill. */
+/** What he is doing, in the orb's colours (presence/Style.qml): the voice dots and the working line. */
 export const state = {
   resting: "#545d67",
   listening: "#7fb3d4",
-  thinking: "#e0915a",
+  thinking: "#e8975f",
   speaking: "#6fc49a",
   trouble: "#f29ba8",
 } as const;
 
 export type State = keyof typeof state;
 
-/** Status chips, filled, with dark ink: a cancelled flight in red, a changed or late one in amber, on time in green. */
+/** Status chips, filled, with dark ink. */
 export const tone = {
   fail: "#ec6a6a",
   warn: color.attention,
   ok: state.speaking,
-  info: color.line,
+  info: color.press,
   ink: "#1b1f23",
 } as const;
 
+/** A browser has a document; the phone does not. Android names its Roboto weights as families. */
+const WEB = typeof document !== "undefined";
+const SANS = WEB ? "system-ui, -apple-system, Roboto, sans-serif" : "sans-serif";
+const SANS_MEDIUM = WEB ? SANS : "sans-serif-medium";
+
+/** The system sans for reading and controls, Bricolage only for display: titles and big numbers. */
 export const font = {
-  regular: "BricolageGrotesque-Regular",
-  medium: "BricolageGrotesque-Medium",
-  heavy: "BricolageGrotesque-ExtraBold",
+  regular: SANS,
+  body: SANS,
+  medium: SANS_MEDIUM,
+  heavy: SANS_MEDIUM,
+  display: "BricolageGrotesque-Medium",
+  displayHeavy: "BricolageGrotesque-ExtraBold",
 } as const;
 
-/** Sizes in dp, each with a line height that clears the ExtraBold glyphs on Android. */
+/** Sizes in dp with line heights that read in long runs. */
 export const type = {
   small: { fontSize: 12, lineHeight: 16 },
-  sub: { fontSize: 13, lineHeight: 17 },
-  body: { fontSize: 15, lineHeight: 19 },
-  chat: { fontSize: 16, lineHeight: 22 },
-  title: { fontSize: 22, lineHeight: 26 },
-  head: { fontSize: 30, lineHeight: 34 },
-  big: { fontSize: 56, lineHeight: 62 },
+  sub: { fontSize: 13.5, lineHeight: 19 },
+  body: { fontSize: 15, lineHeight: 21 },
+  chat: { fontSize: 16, lineHeight: 25 },
+  row: { fontSize: 16, lineHeight: 22 },
+  voice: { fontSize: 21, lineHeight: 30 },
+  title: { fontSize: 20, lineHeight: 26 },
+  head: { fontSize: 28, lineHeight: 34 },
+  big: { fontSize: 52, lineHeight: 58 },
 } as const;
 
 /** Spacing steps of 4 dp: space(3) is 12. */
 export const space = (n: number) => n * 4;
 
 export const radius = {
-  control: 6,
-  field: 10,
-  bubble: 18,
-  /** The corner of a bubble that points at whoever said it. */
-  tail: 5,
+  control: 18,
+  field: 14,
+  card: 20,
+  bubble: 22,
+  composer: 26,
+  tail: 22,
 } as const;
 
 /** Durations in ms. Every animation also honours the system's reduce-motion setting. */
 export const motion = {
-  /** The mood colour spreading out from his face. */
   ink: 1100,
-  /** Text and face colour following the block. */
-  fade: 1000,
-  /** One pass of the working line under the block. */
+  fade: 260,
   sweep: 1400,
-  /** One dot of the working bubble, rising and falling. */
   dot: 420,
-  /** Panes moving when the posture or the layout changes. */
   glide: 240,
+  drawer: 280,
 } as const;
 
 /** The faces he has, by state; each is a folder under assets/faces. */

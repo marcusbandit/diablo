@@ -6,6 +6,7 @@ import { fromTask } from "../asks";
 import type { Reminder, Task, Trip } from "../engine/wire";
 import { shortDate } from "../flight";
 import { focusLine } from "../focus";
+import { openTalk } from "../layout";
 import { countdown, nextLeg, shopping, ticksBySecond, upcoming, work } from "../glance";
 import type { Groceries } from "../groceries";
 import { S } from "../strings";
@@ -14,15 +15,13 @@ import { color, font, radius, space, type } from "../tokens";
 import { useNow } from "../useNow";
 import { openAsk } from "./Ask";
 import { Path, StatusChip } from "./Flight";
+import { Chevron as Arrow } from "./Icon";
 
 const NOTCH = 14;
 const DASH = 6;
 const PAD = space(3.5);
 const tabular = { fontVariant: ["tabular-nums"] } as const;
 
-function Chevron() {
-  return <View style={{ width: 7, height: 7, borderRightWidth: 1.5, borderTopWidth: 1.5, borderColor: color.dim, transform: [{ rotate: "45deg" }], marginRight: 2 }} />;
-}
 
 /** A panel on the den: a raised block with its room's name on top; the whole block opens the room. */
 function Panel({ title, onPress, right, children, fill }: { title: string; onPress: () => void; right?: ReactNode; children: ReactNode; fill?: boolean }) {
@@ -34,19 +33,18 @@ function Panel({ title, onPress, right, children, fill }: { title: string; onPre
       style={({ pressed }) => ({
         flex: fill ? 1 : undefined,
         minWidth: 0,
-        backgroundColor: color.raised,
-        borderRadius: radius.field + 4,
+        backgroundColor: pressed ? color.press : color.raised,
+        borderRadius: radius.card,
         padding: PAD,
         gap: space(3),
-        opacity: pressed ? 0.8 : 1,
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
-        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: color.dim, fontFamily: font.medium, ...type.small, textTransform: "uppercase", letterSpacing: 0.6 }}>
+        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.sub }}>
           {title}
         </Text>
         {right}
-        <Chevron />
+        <Arrow ink={color.dim} />
       </View>
       {children}
     </Pressable>
@@ -67,7 +65,7 @@ export const RemindersPanel = memo(function RemindersPanel({ rows }: { rows: Rem
       {!rows ? null : head ? (
         <View style={{ gap: space(3) }}>
           <View style={{ gap: space(1) }}>
-            <Text style={{ color: color.text, fontFamily: font.heavy, ...type.title, ...tabular }}>{countdown(head.due, now)}</Text>
+            <Text style={{ color: color.text, fontFamily: font.display, ...type.title, ...tabular }}>{countdown(head.due, now)}</Text>
             <Text numberOfLines={2} style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>
               {head.text}
             </Text>
@@ -96,7 +94,7 @@ export const GroceriesPanel = memo(function GroceriesPanel({ g }: { g: Groceries
       {!list ? null : list.count ? (
         <View style={{ gap: space(2.5) }}>
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(2) }}>
-            <Text style={{ color: color.text, fontFamily: font.heavy, fontSize: 44, lineHeight: 48, letterSpacing: -1, ...tabular }}>{list.count}</Text>
+            <Text style={{ color: color.text, fontFamily: font.display, fontSize: 44, lineHeight: 48, letterSpacing: -1, ...tabular }}>{list.count}</Text>
             <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{S.glance.toBuy}</Text>
           </View>
           <View style={{ gap: space(1) }}>
@@ -201,11 +199,11 @@ export const TripPanel = memo(function TripPanel({ trip, split }: { trip: Trip |
   const gone = leg.status === "cancelled";
   const status = flight.legs.length === 1 ? leg.status || flight.status : leg.status;
   const left = trip.departs <= now;
-  const code = { color: gone ? color.dim : color.text, fontFamily: font.heavy, ...type.head, letterSpacing: 1 } as const;
+  const code = { color: gone ? color.dim : color.text, fontFamily: font.display, ...type.head, letterSpacing: 1 } as const;
   const time = { color: gone ? color.dim : color.text, fontFamily: font.heavy, ...type.body, ...tabular } as const;
   const open = () => {
     focusLine(trip.section || "diablo", trip.message);
-    if (!split) router.push("/talk");
+    if (!split) openTalk();
   };
   return (
     <Panel title={S.glance.trip} onPress={open} right={<StatusChip status={status} />}>

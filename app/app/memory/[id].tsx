@@ -11,7 +11,7 @@ import { doing } from "../../src/engine/derive";
 import { MAIN } from "../../src/engine/engine";
 import type { FactDetail, FactSource, MemoryFact, Reason } from "../../src/engine/wire";
 import { focusLine } from "../../src/focus";
-import { useSplit } from "../../src/layout";
+import { openTalk, useSplit } from "../../src/layout";
 import { bandLine, day, opensInTalk } from "../../src/memory";
 import { mood } from "../../src/mood";
 import { MoodBlock } from "../../src/MoodBlock";
@@ -127,7 +127,7 @@ export default function OneMemory() {
 
   const openSource = (src: FactSource) => {
     focusLine(src.section ?? MAIN, src.id);
-    if (!split) router.push("/talk");
+    if (!split) openTalk();
   };
 
   const letGo = fact?.stage === "let_go";
@@ -152,7 +152,7 @@ export default function OneMemory() {
                 style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.medium, ...type.title, minHeight: 96, textAlignVertical: "top" }}
               />
             ) : (
-              <Text selectable style={{ color: letGo ? color.sub : color.text, fontFamily: font.heavy, ...type.title, letterSpacing: -0.3 }}>
+              <Text selectable style={{ color: letGo ? color.sub : color.text, fontFamily: font.display, ...type.title, letterSpacing: -0.3 }}>
                 {fact.text}
               </Text>
             )}

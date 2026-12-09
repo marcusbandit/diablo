@@ -273,6 +273,10 @@ export const S = {
 
   settings: {
     title: "Settings",
+    app: "App",
+    voice: "Voice",
+    hub: "Hub",
+    intro: "Show introduction",
     label: "App and version",
     version: "Version",
     build: (name: string, code: number) => `${name} (${code})`,
@@ -299,6 +303,43 @@ export const S = {
       blocked: "Open the app to start",
       off: "Off",
     } as Record<string, string>,
+  },
+
+  menu: { open: "Open menu", close: "Close menu" },
+
+  chat: {
+    greeting: "How may I help, sir?",
+    latest: "Scroll to latest",
+    needs: (n: number) => (n === 1 ? `${n} needs you` : `${n} need you`),
+  },
+
+  /** Voice mode: the four dots, full screen. */
+  voice: {
+    open: "Start voice",
+    listen: "Start listening",
+    send: "Send now",
+    end: "End voice",
+    mic: "Please allow the microphone, sir.",
+  },
+
+  drawer: {
+    today: "Today",
+    sets: (n: number) => (n === 1 ? `${n} set` : `${n} sets`),
+  },
+
+  /** The first launch: one idea a page, then pairing. */
+  welcome: {
+    chat: "Ask anything, hand off tasks",
+    voice: "Talk out loud anytime",
+    today: "Your day in one place",
+    pair: "Pair with your hub",
+    code: "ABCD-EFGH",
+    pairButton: "Pair",
+    paired: "Paired and ready, sir",
+    next: "Next",
+    start: "Get started",
+    later: "Not now",
+    close: "Close introduction",
   },
 
   pairing: {

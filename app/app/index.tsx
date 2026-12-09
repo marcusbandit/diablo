@@ -1,115 +1,177 @@
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { AppState, Pressable, ScrollView, Text, View } from "react-native";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../modules/diablo-assist";
 import { health } from "../modules/diablo-health";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
-import { MAIN, type Shown } from "../src/engine/engine";
+import { MAIN } from "../src/engine/engine";
 import { useSplit } from "../src/layout";
 import { liveLine } from "../src/live";
-import { plain } from "../src/markdown";
 import { mood } from "../src/mood";
-import { MoodBlock } from "../src/MoodBlock";
-import { assistIntro, healthIntro } from "../src/platform";
+import { BarButton, Face, WorkLine } from "../src/MoodBlock";
+import { assistIntro, healthIntro, welcome } from "../src/platform";
 import { S } from "../src/strings";
-import { stack } from "../src/tasks";
-import { color, font, space, type } from "../src/tokens";
-import { AskRow, Chip } from "../src/ui/Ask";
+import { color, font, radius, space, type } from "../src/tokens";
+import { Chip } from "../src/ui/Ask";
 import { claudeOut, ClaudeNotice } from "../src/ui/Claude";
-import { Composer } from "../src/ui/Composer";
-import { bubble } from "../src/ui/Bubble";
-import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "../src/ui/Glance";
+import { Drawer } from "../src/ui/Drawer";
+import { Menu } from "../src/ui/Icon";
+import { Overview, useAssistLeft } from "../src/ui/Overview";
+import { TalkPane } from "../src/ui/TalkPane";
 import { offered, UpdateOffer } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
 import { useDraft } from "../src/useDraft";
-import { useGlance } from "../src/useGlance";
 import { useNow } from "../src/useNow";
 import { useUpdate } from "../src/useUpdate";
+import { useReducedMotion } from "react-native-reanimated";
 
-const EMPTY: Shown[] = [];
-/** Whether the assistant's introduction was opened in this run of the app. */
+/** Whether the assistant's introduction or the welcome was opened in this run of the app. */
 let introOpened = false;
+let welcomeChecked = false;
 /** Whether the health introduction was opened in this run of the app. */
 let healthOpened = false;
 
-/** How many asks the den shows before the rest wait behind Needs you. */
-const ASKS_SHOWN = 3;
-
-/** Rooms without a panel of their own on the den. */
-const ROOMS = [{ label: S.rooms.workout, href: "/workout" }] as const;
-
-/** From this width in dp the den lays its panels out in two columns. */
-const TWO_COLUMNS = 640;
-
-function Hairline() {
-  return <View style={{ height: 1, backgroundColor: color.line }} />;
+/** The top of the conversation: the menu, his name with what he is doing, and his face. */
+function Top({ onMenu }: { onMenu: () => void }) {
+  const insets = useSafeAreaInsets();
+  const reduce = useReducedMotion();
+  const s = useEngine((x) => x);
+  const asks = useAsks();
+  const typed = useDraft(MAIN).text;
+  const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
+  const now = useNow(working);
+  const state = doing(s, typed.length > 0);
+  const m = mood(state, asks.length, s.link);
+  const live = liveLine(s.busy, s.turns, now);
+  const [width, setWidth] = useState(0);
+  const line = s.link === "online" ? (working ? live : null) : m.headline;
+  return (
+    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ paddingTop: insets.top, backgroundColor: color.bg }}>
+      <View style={{ height: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: space(1.5) }}>
+        <View>
+          <BarButton onPress={onMenu} label={S.menu.open}>
+            <Menu ink={color.text} />
+          </BarButton>
+          {asks.length ? <View pointerEvents="none" style={{ position: "absolute", right: 8, top: 9, width: 9, height: 9, borderRadius: 4.5, backgroundColor: color.attention, borderWidth: 1.5, borderColor: color.bg }} /> : null}
+        </View>
+        <View style={{ flex: 1, minWidth: 0, paddingHorizontal: space(2) }}>
+          <Text style={{ color: color.text, fontFamily: font.display, ...type.title, fontSize: 18, lineHeight: 22 }}>Diablo</Text>
+          {line ? (
+            <Text numberOfLines={1} style={{ color: s.link === "online" ? color.dim : color.attention, fontFamily: font.body, ...type.small }}>
+              {line}
+            </Text>
+          ) : null}
+        </View>
+        <View style={{ paddingHorizontal: space(2.5) }}>
+          <Face mood={m} onPress={() => router.push("/memory")} />
+        </View>
+      </View>
+      <WorkLine color={m.line} width={width} reduce={reduce} />
+    </View>
+  );
 }
 
-/**
- * Home. His mood on top, what needs him answered in place, then a panel per room at a glance:
- * reminders counting down, the grocery list, the work he runs and the next trip. His last word
- * waits above the input as the way into Talk. Split, the left half is this page and Talk sits
- * on the right.
- */
-export default function Den() {
-  const insets = useSafeAreaInsets();
-  const split = useSplit();
-  const typed = useDraft(MAIN).text;
-  const [width, setWidth] = useState(0);
+/** What waits above the field: an update, Claude's sign-in, a pairing to confirm, and how many asks need you. */
+function Notices() {
   const s = useEngine((x) => x);
   const asks = useAsks();
   const update = useUpdate();
-  const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
-  const now = useNow(working);
-  const glance = useGlance();
-  const state = doing(s, typed.length > 0);
-  const m = mood(state, asks.length, s.link);
-  const tasks = useMemo(() => stack(s.tasks, now), [s.tasks, now]);
-  const lines = s.conversations[MAIN] ?? EMPTY;
-  const last = useMemo(() => [...lines].reverse().find((l) => l.role === "assistant" && l.text.trim()), [lines]);
+  const assistLeft = useAssistLeft();
+  const card = { marginHorizontal: space(3), marginBottom: space(2), padding: space(4), borderRadius: radius.card, backgroundColor: color.raised, gap: space(3) } as const;
+  return (
+    <View>
+      {offered(update) ? (
+        <View style={card}>
+          <UpdateOffer u={update} later />
+        </View>
+      ) : null}
+      {claudeOut(s.claude) ? (
+        <View style={card}>
+          <ClaudeNotice />
+        </View>
+      ) : null}
+      {s.pairing.confirm ? (
+        <View style={card}>
+          <Text style={{ color: color.text, fontFamily: font.body, ...type.body }}>{S.pairing.ask(s.pairing.confirm.host)}</Text>
+          <View style={{ flexDirection: "row", gap: space(3) }}>
+            <Chip label={S.pairing.yes} strong onPress={() => void engine.confirmHost(true)} />
+            <Chip label={S.pairing.no} onPress={() => void engine.confirmHost(false)} />
+          </View>
+        </View>
+      ) : null}
+      {s.pairing.working || s.pairing.error ? (
+        <Text style={{ color: s.pairing.error ? color.attention : color.sub, fontFamily: font.body, ...type.body, marginHorizontal: space(5), marginBottom: space(2) }}>{s.pairing.error ?? S.pairing.working}</Text>
+      ) : null}
+      {asks.length || (assistLeft && s.link === "online") ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2), paddingHorizontal: space(3), paddingBottom: space(1) }}>
+          {asks.length ? (
+            <Pressable
+              onPress={() => router.push("/needs")}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3.5), height: 34, borderRadius: 17, backgroundColor: pressed ? color.press : color.raised, borderWidth: 1, borderColor: color.line })}
+            >
+              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color.attention }} />
+              <Text style={{ color: color.text, fontFamily: font.body, fontWeight: "500", ...type.sub }}>{S.chat.needs(asks.length)}</Text>
+            </Pressable>
+          ) : null}
+          {assistLeft && s.link === "online" ? (
+            <Pressable
+              onPress={() => router.push("/assistant")}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ justifyContent: "center", paddingHorizontal: space(3.5), height: 34, borderRadius: 17, backgroundColor: pressed ? color.press : "transparent", borderWidth: 1, borderColor: color.line })}
+            >
+              <Text style={{ color: color.sub, fontFamily: font.body, fontWeight: "500", ...type.sub }}>{S.assist}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
-  // The screen draws edge to edge, so Android does not resize it for the keyboard: the column
-  // gives up the keyboard's height frame by frame, on the UI thread, and the input rides on top.
-  // Numbers only inside the worklets: a plain JS function such as space() cannot run there.
-  const keyboard = useReanimatedKeyboardAnimation();
-  const pad = space(3.5);
-  const inset = insets.bottom;
-  const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
-  const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
+/**
+ * Home. On a phone it is the conversation, the way chat apps open: the menu opens the drawer with
+ * every section, a swipe to the right does too. Split, the left half is the overview with the
+ * asks answered in place and the sections as panels, and Talk sits on the right.
+ */
+export default function Home() {
+  const split = useSplit();
+  const link = useEngine((s) => s.link);
+  const assistLeft = useAssistLeft();
+  const [open, setOpen] = useState(false);
+  const onOpen = useCallback(() => setOpen(true), []);
+  const onClose = useCallback(() => setOpen(false), []);
 
-  // The assistant's introduction opens once, the first time the hub knows this phone. Steps left
-  // for later keep one quiet line here that opens it again.
-  const [assistLeft, setAssistLeft] = useState(false);
+  // The welcome opens once, on the first launch; the assistant's introduction once, the first
+  // time the hub knows this phone. Steps left for later keep a quiet chip above the field.
   useEffect(() => {
-    if (!assist.available) return;
-    const check = () => {
-      const st = assist.status();
-      setAssistLeft(!(st.mic && (st.wake || st.wakeChosen) && st.assistant && st.overlay));
-    };
-    check();
-    const sub = AppState.addEventListener("change", (x) => x === "active" && check());
-    return () => sub.remove();
+    if (welcomeChecked) return;
+    welcomeChecked = true;
+    void welcome.seen().then((seen) => {
+      if (!seen) {
+        introOpened = true;
+        router.push("/welcome");
+      }
+    });
   }, []);
   useEffect(() => {
-    if (s.link !== "online" || !assistLeft || introOpened || healthOpened) return;
+    if (link !== "online" || !assistLeft || introOpened || healthOpened) return;
     void assistIntro.seen().then((seen) => {
       // The link can come back online before the first push settles; the introduction opens once.
       if (seen || introOpened || healthOpened) return;
       introOpened = true;
       router.push("/assistant");
     });
-  }, [s.link, assistLeft]);
+  }, [link, assistLeft]);
 
   // Health Connect's introduction opens once by itself, on a later launch than the assistant's, so
   // the two never queue up. Skipped, Settings keeps the way back.
   useEffect(() => {
-    if (s.link !== "online" || !health.available || introOpened || healthOpened) return;
+    if (link !== "online" || !health.available || introOpened || healthOpened) return;
     void Promise.all([assistIntro.seen(), healthIntro.seen(), health.status()]).then(([assistSeen, seen, st]) => {
       // Read the assistant's steps here, not from state, which may not have caught up yet.
       const a = assist.status();
@@ -119,112 +181,20 @@ export default function Den() {
       healthOpened = true;
       router.push("/health");
     }).catch(() => undefined);
-  }, [s.link]);
+  }, [link]);
 
-  const shownAsks = asks.slice(0, ASKS_SHOWN);
-  const wide = width >= TWO_COLUMNS;
-  const more = asks.length - shownAsks.length;
+  const go = useCallback((href: string) => {
+    setOpen(false);
+    router.push(href as never);
+  }, []);
 
+  if (split) return <Overview variant="page" go={(href) => router.push(href as never)} />;
   return (
-    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, split ? null : lift]}>
-      <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
-      <MoodBlock
-        mood={m}
-        label={liveLine(s.busy, s.turns, now) ?? S.state[state]}
-        height={split ? 170 : 150}
-        inset={insets.top}
-        onHeadline={() => router.push("/needs")}
-      />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingTop: space(4), gap: space(4), flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-        {claudeOut(s.claude) ? (
-          <View style={{ gap: space(4) }}>
-            <ClaudeNotice />
-            <Hairline />
-          </View>
-        ) : null}
-        {s.pairing.confirm ? (
-          <View style={{ gap: space(2) }}>
-            <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{S.pairing.ask(s.pairing.confirm.host)}</Text>
-            <View style={{ flexDirection: "row", gap: space(3) }}>
-              <Chip label={S.pairing.yes} onPress={() => void engine.confirmHost(true)} />
-              <Chip label={S.pairing.no} onPress={() => void engine.confirmHost(false)} />
-            </View>
-          </View>
-        ) : null}
-        {s.pairing.working ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{S.pairing.working}</Text> : null}
-        {s.pairing.error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{s.pairing.error}</Text> : null}
-
-        {shownAsks.map((a, i) => (
-          <Fragment key={a.key}>
-            {i ? <Hairline /> : null}
-            <AskRow ask={a} />
-          </Fragment>
-        ))}
-        {more > 0 ? (
-          <Pressable onPress={() => router.push("/needs")} accessibilityRole="button" style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
-            <Text style={{ color: color.attention, fontFamily: font.medium, ...type.body }}>{S.needs.more(more)}</Text>
-          </Pressable>
-        ) : null}
-
-        <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "flex-start" : "stretch", gap: space(3), marginTop: shownAsks.length ? space(2) : 0 }}>
-          <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: space(3) }}>
-            <View style={{ flexDirection: "row", alignItems: "stretch", gap: space(3) }}>
-              <RemindersPanel rows={glance.reminders} />
-              <GroceriesPanel g={glance.groceries} />
-            </View>
-            <WorkPanel stack={tasks} />
-          </View>
-          {glance.trip ? (
-            <View style={{ flex: wide ? 1 : undefined, minWidth: 0 }}>
-              <TripPanel trip={glance.trip} split={split} />
-            </View>
-          ) : null}
-        </View>
-
-        <View style={{ gap: space(3), paddingTop: space(1) }}>
-          {offered(update) ? (
-            <View style={{ gap: space(3), paddingBottom: space(1) }}>
-              <Hairline />
-              <UpdateOffer u={update} later />
-            </View>
-          ) : null}
-          {assistLeft && s.link === "online" ? (
-            <Pressable onPress={() => router.push("/assistant")}>
-              <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{S.assist}</Text>
-            </Pressable>
-          ) : null}
-          <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", columnGap: space(4.5), rowGap: space(1) }}>
-            {ROOMS.map((r) => (
-              <Pressable key={r.href} onPress={() => router.push(r.href)} accessibilityRole="button" hitSlop={space(2)} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
-                <Text style={{ color: color.text, fontFamily: font.heavy, ...type.title }}>{r.label}</Text>
-              </Pressable>
-            ))}
-            <Pressable onPress={() => router.push("/settings")} accessibilityRole="button" hitSlop={space(2)} style={({ pressed }) => ({ marginLeft: "auto", opacity: pressed ? 0.6 : 1 })}>
-              <Text style={{ color: color.dim, fontFamily: font.medium, ...type.body }}>{S.settings.title}</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {!split && last ? (
-          <Pressable
-            onPress={() => router.push("/talk")}
-            accessibilityRole="button"
-            accessibilityLabel={S.talk}
-            style={({ pressed }) => [bubble(false, true), { marginTop: "auto", alignSelf: "flex-start", maxWidth: "88%", backgroundColor: color.his, opacity: pressed ? 0.8 : 1 }]}
-          >
-            <Text numberOfLines={3} style={{ color: color.text, fontFamily: font.regular, ...type.chat }}>
-              {plain(last.text)}
-            </Text>
-          </Pressable>
-        ) : null}
-      </ScrollView>
-      {split ? (
-        <View style={{ height: insets.bottom }} />
-      ) : (
-        <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
-          <Composer placeholder={S.talk} onSent={() => router.push("/talk")} />
-        </Animated.View>
-      )}
-    </Animated.View>
+    <View style={{ flex: 1, backgroundColor: color.bg }}>
+      <StatusBar style="light" />
+      <Drawer open={open} onOpen={onOpen} onClose={onClose} drawer={<Overview variant="drawer" go={go} />}>
+        <TalkPane band={false} header={<Top onMenu={onOpen} />} notices={<Notices />} />
+      </Drawer>
+    </View>
   );
 }

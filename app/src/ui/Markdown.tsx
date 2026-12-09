@@ -14,7 +14,7 @@ function Spans({ spans, base }: { spans: Span[]; base: TextStyle }) {
     <Text style={base} selectable>
       {spans.map((s, i) => {
         const style: TextStyle = {
-          ...(s.bold ? { fontFamily: font.heavy } : null),
+          ...(s.bold ? { fontFamily: font.medium, fontWeight: "600" } : null),
           ...(s.italic ? { fontStyle: "italic" } : null),
           ...(s.strike ? { textDecorationLine: "line-through" } : null),
           ...(s.code ? { fontFamily: MONO, fontSize: (base.fontSize ?? 15) - 1 } : null),
@@ -31,9 +31,9 @@ function Spans({ spans, base }: { spans: Span[]; base: TextStyle }) {
 }
 
 const HEAD: Record<number, TextStyle> = {
-  1: { fontFamily: font.heavy, ...type.title },
-  2: { fontFamily: font.heavy, fontSize: 18, lineHeight: 23 },
-  3: { fontFamily: font.heavy, ...type.chat },
+  1: { fontFamily: font.display, ...type.title },
+  2: { fontFamily: font.medium, fontSize: 18, lineHeight: 25 },
+  3: { fontFamily: font.medium, ...type.chat },
 };
 
 function Block({ b, ink }: { b: Md; ink: string }) {
@@ -76,7 +76,7 @@ function Block({ b, ink }: { b: Md; ink: string }) {
 /** Code on a darker panel that scrolls sideways. */
 export function Code({ text }: { text: string }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, backgroundColor: color.bg, borderRadius: radius.field }} contentContainerStyle={{ paddingHorizontal: space(3), paddingVertical: space(2.5) }}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, backgroundColor: color.raised, borderRadius: radius.field }} contentContainerStyle={{ paddingHorizontal: space(3), paddingVertical: space(2.5) }}>
       <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: color.text }}>
         {text}
       </Text>

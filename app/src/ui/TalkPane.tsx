@@ -1,7 +1,7 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import { Image, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAsks } from "../answers";
@@ -21,6 +21,7 @@ import { useNow } from "../useNow";
 import { Blocks, drawn } from "./Blocks";
 import { bubble, His, Working } from "./Bubble";
 import { Composer } from "./Composer";
+import { ArrowDown } from "./Icon";
 import { Sent } from "./Files";
 import { Markdown } from "./Markdown";
 import { BlockSection } from "./section";
@@ -32,13 +33,13 @@ const MARKED_MS = 4000;
 /** The conversation stays a column a person can read, however wide the browser is. */
 const COLUMN = 760;
 
-const small = { color: color.dim, fontFamily: font.medium, ...type.small } as const;
+const small = { color: color.dim, fontFamily: font.body, ...type.small } as const;
 
 /** A line, with a bar beside it while it is the one brought into view, and its place reported. */
 function Placed({ l, receipt, marked, joined, tail, onPlace }: { l: Shown; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void }) {
   const id = l.id;
   return (
-    <View style={{ marginTop: joined ? space(1) : space(3.5) }} onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
+    <View style={{ marginTop: joined ? space(1.5) : space(6) }} onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
       {marked ? <View style={{ position: "absolute", left: -space(2.5), top: 0, bottom: 0, width: 3, borderRadius: 2, backgroundColor: color.sub }} /> : null}
       <Line l={l} receipt={receipt} tail={tail} />
     </View>
@@ -69,13 +70,13 @@ const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boole
           <View
             style={[
               bubble(true, tail),
-              { flexShrink: 1, gap: space(1.5), backgroundColor: failed ? color.bg : color.mine, opacity: waiting ? 0.6 : 1 },
+              { flexShrink: 1, gap: space(1.5), backgroundColor: failed ? "transparent" : color.mine, opacity: waiting ? 0.6 : 1 },
               failed ? { borderWidth: 2, borderColor: color.attention } : null,
             ]}
           >
             {files.length ? <Sent files={files} ink={ink} /> : null}
             {said ? (
-              <Text selectable={!failed} style={{ color: ink, fontFamily: font.medium, ...type.chat }}>
+              <Text selectable={!failed} style={{ color: ink, fontFamily: font.body, ...type.chat }}>
                 {said}
               </Text>
             ) : null}
@@ -113,7 +114,7 @@ const Line = memo(function Line({ l, receipt, tail }: { l: Shown; receipt: boole
  * and the input at the bottom riding on the keyboard. On a phone it is the Talk page under a
  * band; unfolded it is the right half, beside whatever is open on the left.
  */
-export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }: { band: boolean; onBack?: () => void; section?: string; placeholder?: string }) {
+export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, header, notices }: { band: boolean; onBack?: () => void; section?: string; placeholder?: string; header?: ReactNode; notices?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
@@ -128,6 +129,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   const loading = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
+  const [away, setAway] = useState(false);
   const lastY = useRef(0);
   const lastSize = useRef(0);
   useLayoutEffect(() => {
@@ -205,7 +207,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
   // Numbers only inside the worklets: they run on the UI thread, where a plain JS function such
   // as space() cannot be called.
   const keyboard = useReanimatedKeyboardAnimation();
-  const pad = space(3.5);
+  const pad = space(2.5);
   const inset = insets.bottom;
   const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
   const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
@@ -223,6 +225,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
       lastSize.current = size;
       if (end) atEnd.current = true;
       else if (up) atEnd.current = false;
+      setAway(!atEnd.current && size - y > space(60));
       if (end || up || !still || y > lastY.current) lastY.current = y;
       if (contentOffset.y > space(50) || loading.current || contentSize.height <= layoutMeasurement.height) return;
       if (lines.length > limit) return setLimit((n) => n + PAGE);
@@ -237,15 +240,16 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
-      {band ? (
-        <MoodBlock band mood={m} label={since == null ? (live ?? S.state[state]) : S.state[state]} inset={insets.top} onBack={onBack} backLabel={S.backToDen} />
-      ) : (
-        <View style={{ height: insets.top }} />
-      )}
+      {header ??
+        (band ? (
+          <MoodBlock band mood={m} label={since == null ? (live ?? S.state[state]) : S.state[state]} inset={insets.top} onBack={onBack} backLabel={S.backToDen} />
+        ) : (
+          <View style={{ height: insets.top }} />
+        ))}
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
-        contentContainerStyle={{ padding: space(3.5), paddingTop: 0, flexGrow: 1, justifyContent: "flex-end", width: "100%", maxWidth: COLUMN, alignSelf: "center" }}
+        contentContainerStyle={{ paddingHorizontal: space(5), paddingTop: 0, paddingBottom: space(4), flexGrow: 1, justifyContent: "flex-end", width: "100%", maxWidth: COLUMN, alignSelf: "center" }}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
@@ -269,14 +273,34 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk }:
         ))}
         </BlockSection.Provider>
         {since != null && live ? (
-          <View style={{ marginTop: space(3.5) }}>
+          <View style={{ marginTop: space(6) }}>
             <Working words={live} />
           </View>
         ) : s.ready && !shown.length ? (
-          <Image source={face(m.face)} style={{ width: 148, height: 148, tintColor: color.hisLine, alignSelf: "center", marginVertical: "auto" }} accessibilityIgnoresInvertColors />
+          <View style={{ marginVertical: "auto", alignItems: "center", gap: space(5) }}>
+            <Image source={face(m.face)} style={{ width: 96, height: 96, tintColor: color.hisLine }} accessibilityIgnoresInvertColors />
+            <Text style={{ color: color.text, fontFamily: font.display, ...type.head, textAlign: "center" }}>{S.chat.greeting}</Text>
+          </View>
         ) : null}
       </ScrollView>
-      <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
+      {away ? (
+        <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={{ alignItems: "center", marginTop: -space(14), height: space(14), justifyContent: "center" }} pointerEvents="box-none">
+          <Pressable
+            onPress={() => {
+              atEnd.current = true;
+              setAway(false);
+              scroll.current?.scrollToEnd({ animated: true });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={S.chat.latest}
+            style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? color.press : color.raised, borderWidth: 1, borderColor: color.line })}
+          >
+            <ArrowDown ink={color.text} />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+      {notices}
+      <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
         <Composer section={section} placeholder={placeholder} onSent={() => (atEnd.current = true)} />
       </Animated.View>
     </Animated.View>

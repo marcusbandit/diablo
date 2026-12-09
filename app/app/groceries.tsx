@@ -37,7 +37,7 @@ const T = {
 } as const;
 
 function Heading({ children }: { children: string }) {
-  return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small, textTransform: "uppercase", letterSpacing: 0.6 }}>{children}</Text>;
+  return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small, letterSpacing: 0.2 }}>{children}</Text>;
 }
 
 function Chip({ label, onPress }: { label: string; onPress: () => void }) {
@@ -214,7 +214,7 @@ export default function GroceriesRoom() {
 
   const big = (
     <View>
-      <Text style={{ color: color.text, fontFamily: font.heavy, ...type.big, letterSpacing: -1 }}>{count}</Text>
+      <Text style={{ color: color.text, fontFamily: font.display, ...type.big, letterSpacing: -1 }}>{count}</Text>
       <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{T.toBuy(count)}</Text>
     </View>
   );

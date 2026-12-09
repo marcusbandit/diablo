@@ -1,28 +1,30 @@
-import { usePathname } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BackHandler, Platform, Pressable, Text, TextInput, type TextInputKeyPressEvent, View } from "react-native";
+import Animated, { FadeIn, FadeOut, ZoomIn, ZoomOut } from "react-native-reanimated";
 
+import { assist } from "../../modules/diablo-assist";
 import { PER_MESSAGE, sendable } from "../drafts";
 import { MAIN } from "../engine/engine";
 import { pickFiles, pickPhotos } from "../pick";
 import { S } from "../strings";
-import { color, font, space, type } from "../tokens";
+import { color, font, radius, space, type } from "../tokens";
 import { drafts, useDraft } from "../useDraft";
 import { engine } from "../useEngine";
 import { Chip } from "./Ask";
 import { Attaching } from "./Files";
-import { ArrowUp, Plus } from "./Icon";
+import { ArrowUp, Plus, Wave } from "./Icon";
 
-const TALL = 44;
-const TALLEST = 148;
+const ROUND = 38;
+const TALLEST = 160;
 
 /** In a browser on a computer, Enter sends and Shift+Enter makes a new line. On a phone's keyboard Enter is a new line. */
 const ENTER_SENDS = Platform.OS === "web" && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches;
 
 /**
- * Where he writes: a field that grows with his lines, the plus that attaches photos and files on
- * its left, and Send on its right. What he has not sent yet belongs to the conversation, not to
- * this field.
+ * Where he writes: one rounded field that grows with his lines, the plus that attaches photos
+ * and files at its lower left, and at its lower right voice while it is empty and Send once it
+ * holds something. What he has not sent yet belongs to the conversation, not to this field.
  */
 export function Composer({ section = MAIN, placeholder, onSent }: { section?: string; placeholder: string; onSent?: () => void }) {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
@@ -31,8 +33,9 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   const [width, setWidth] = useState(0);
   const [picking, setPicking] = useState(false);
   const ready = sendable(draft);
+  const voice = assist.available && !ready;
 
-  // The den stays mounted under the page opened over it, and must not take that page's back.
+  // The home stays mounted under the page opened over it, and must not take that page's back.
   const path = usePathname();
   useEffect(() => setPicking(false), [path]);
 
@@ -77,35 +80,36 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     if (picked.length) drafts.attach(section, picked);
   };
 
-  const round = (on: boolean) => ({ width: TALL, height: TALL, borderRadius: TALL / 2, alignItems: "center", justifyContent: "center", backgroundColor: on ? color.mine : color.his }) as const;
+  const round = { width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center" } as const;
 
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ gap: space(2) }}>
-      {draft.tiles.length ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1) }}>
-          {draft.tiles.map((t) => (
-            <Attaching key={t.key} t={t} onRemove={() => drafts.remove(section, t.key)} onAgain={() => drafts.again(section, t.key)} />
-          ))}
-        </View>
-      ) : null}
-      {draft.over ? <Text style={{ color: color.attention, fontFamily: font.medium, ...type.sub }}>{S.attach.tooMany}</Text> : null}
+      {draft.over ? <Text style={{ color: color.attention, fontFamily: font.body, ...type.sub, paddingHorizontal: space(2) }}>{S.attach.tooMany}</Text> : null}
       {picking ? (
-        <View style={{ flexDirection: "row", gap: space(2) }}>
+        <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={{ flexDirection: "row", gap: space(2), paddingHorizontal: space(1) }}>
           <Chip label={S.attach.photos} onPress={() => void pick("photos")} />
           <Chip label={S.attach.files} onPress={() => void pick("files")} />
-        </View>
+        </Animated.View>
       ) : null}
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space(2) }}>
-        <Pressable
-          onPress={() => (Platform.OS === "web" ? void pick("files") : setPicking((p) => !p))}
-          accessibilityRole="button"
-          accessibilityLabel={S.attach.attach}
-          accessibilityState={{ expanded: picking }}
-          hitSlop={space(1)}
-          style={({ pressed }) => ({ ...round(false), opacity: pressed ? 0.75 : 1, transform: [{ rotate: picking ? "45deg" : "0deg" }] })}
-        >
-          <Plus ink={color.text} />
-        </Pressable>
+      <View
+        style={{
+          backgroundColor: color.raised,
+          borderRadius: radius.composer,
+          borderWidth: 1,
+          borderColor: focused ? color.hisLine : color.line,
+          paddingTop: space(1.5),
+          paddingBottom: space(1.5),
+          paddingHorizontal: space(1.5),
+          gap: space(1),
+        }}
+      >
+        {draft.tiles.length ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1), paddingHorizontal: space(1.5), paddingTop: space(1) }}>
+            {draft.tiles.map((t) => (
+              <Attaching key={t.key} t={t} onRemove={() => drafts.remove(section, t.key)} onAgain={() => drafts.again(section, t.key)} />
+            ))}
+          </View>
+        ) : null}
         <TextInput
           ref={input}
           value={draft.text}
@@ -119,35 +123,57 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
           multiline
           rows={Platform.OS === "web" ? 1 : undefined}
           style={{
-            flex: 1,
-            minWidth: 0,
-            minHeight: TALL,
+            minHeight: 40,
             maxHeight: TALLEST,
-            backgroundColor: color.raised,
-            borderRadius: TALL / 2,
-            borderWidth: 1,
-            borderColor: focused ? color.dim : color.his,
             ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null),
-            paddingHorizontal: space(4),
-            paddingTop: space(2.5),
-            paddingBottom: space(2.5),
-            textAlignVertical: "center",
+            paddingHorizontal: space(2.5),
+            paddingTop: space(2),
+            paddingBottom: space(1),
+            textAlignVertical: "top",
             color: color.text,
-            fontFamily: font.regular,
+            fontFamily: font.body,
             ...type.chat,
           }}
         />
-        <Pressable
-          onPress={send}
-          disabled={!ready}
-          accessibilityRole="button"
-          accessibilityLabel={S.ask.send}
-          accessibilityState={{ disabled: !ready }}
-          hitSlop={space(1)}
-          style={({ pressed }) => ({ ...round(ready), opacity: pressed ? 0.75 : 1 })}
-        >
-          <ArrowUp ink={ready ? color.mineInk : color.sub} />
-        </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Pressable
+            onPress={() => (Platform.OS === "web" ? void pick("files") : setPicking((p) => !p))}
+            accessibilityRole="button"
+            accessibilityLabel={S.attach.attach}
+            accessibilityState={{ expanded: picking }}
+            hitSlop={space(1.5)}
+            style={({ pressed }) => ({ ...round, borderWidth: 1, borderColor: color.line, backgroundColor: pressed ? color.press : "transparent", transform: [{ rotate: picking ? "45deg" : "0deg" }] })}
+          >
+            <Plus ink={color.sub} size={16} />
+          </Pressable>
+          {voice ? (
+            <Animated.View key="voice" entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
+              <Pressable
+                onPress={() => router.push("/voice")}
+                accessibilityRole="button"
+                accessibilityLabel={S.voice.open}
+                hitSlop={space(1.5)}
+                style={({ pressed }) => ({ ...round, backgroundColor: color.text, opacity: pressed ? 0.8 : 1 })}
+              >
+                <Wave ink={color.bg} />
+              </Pressable>
+            </Animated.View>
+          ) : (
+            <Animated.View key="send" entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
+              <Pressable
+                onPress={send}
+                disabled={!ready}
+                accessibilityRole="button"
+                accessibilityLabel={S.ask.send}
+                accessibilityState={{ disabled: !ready }}
+                hitSlop={space(1.5)}
+                style={({ pressed }) => ({ ...round, backgroundColor: ready ? color.text : color.press, opacity: pressed ? 0.8 : 1 })}
+              >
+                <ArrowUp ink={ready ? color.bg : color.dim} />
+              </Pressable>
+            </Animated.View>
+          )}
+        </View>
       </View>
     </View>
   );
