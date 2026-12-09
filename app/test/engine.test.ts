@@ -339,6 +339,50 @@ describe("the link", () => {
     expect(e.state.pairing.error).toContain("does not know that code");
   });
 
+  test("a paired app opened again by the link it paired with leaves it alone, across a restart", async () => {
+    const hub = fakeHub();
+    const disk = memoryDisk();
+    const secrets = memorySecrets(null);
+    const url = `diablo-next://pair?host=${encodeURIComponent(hub.base)}&code=${CODE}`;
+    const first = engine([hub.base], { disk, secrets });
+    await first.start();
+    await first.pairFrom(url, true);
+    await until(() => first.state.link === "online");
+    await first.stop();
+    const again = engine([hub.base], { disk, secrets });
+    await again.start();
+    await again.pairFrom(url, true);
+    await until(() => again.state.link === "online");
+    expect(await secrets.get()).toBe("tok-1");
+    expect(again.state.device?.id).toBe(1);
+    expect(again.state.pairing).toEqual({ working: false, error: null, confirm: null });
+  });
+
+  test("a used link opened again while paired shows no error", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    const url = `diablo-next://pair?host=${encodeURIComponent(hub.base)}&code=WXYZ-WXYZ`;
+    await e.pairFrom(url, true);
+    e.kick();
+    await until(() => e.state.pairing.error === null);
+    await e.pairFrom(url, true);
+    expect(e.state.pairing.error).toBeNull();
+  });
+
+  test("a pairing error goes once the hub answers", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    await e.pairFrom("WXYZ-WXYZ");
+    expect(e.state.pairing.error).toContain("does not know that code");
+    e.kick();
+    await until(() => e.state.pairing.error === null);
+    expect(e.state.link).toBe("online");
+  });
+
   test("a section the hub cannot give does not take the link down", async () => {
     const hub = fakeHub();
     hub.sections.push(section("gone", "Gone", 2));

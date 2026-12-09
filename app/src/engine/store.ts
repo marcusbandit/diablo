@@ -20,7 +20,10 @@ export type Answered = { key: string; clientId: string };
 /** How many answered asks the store remembers. */
 const ANSWERED_KEPT = 50;
 
-type Meta = { device: Device | null; hubs: string[]; cursors: Record<string, number>; answered: Answered[] };
+/** How many pairing links the store remembers having tried. */
+const LINKS_KEPT = 20;
+
+type Meta = { device: Device | null; hubs: string[]; cursors: Record<string, number>; answered: Answered[]; links: string[] };
 type Den = { questions: Question[]; tasks: Task[] };
 
 const parse = <T,>(text: string | null, fallback: T): T => {
@@ -57,7 +60,7 @@ export class Store {
     private readonly disk: Disk,
     raw: { meta: string | null; sections: string | null; outbox: string | null; den: string | null },
   ) {
-    this.meta = { device: null, hubs: [], cursors: {}, answered: [], ...parse<Partial<Meta>>(raw.meta, {}) };
+    this.meta = { device: null, hubs: [], cursors: {}, answered: [], links: [], ...parse<Partial<Meta>>(raw.meta, {}) };
     this.sectionList = parse<Section[]>(raw.sections, []);
     this.lines = parse<Outgoing[]>(raw.outbox, []);
     this.den = { questions: [], tasks: [], ...parse<Partial<Den>>(raw.den, {}) };
@@ -94,6 +97,16 @@ export class Store {
 
   setExtraHubs(list: string[]): void {
     this.meta.hubs = list;
+    this.dirty.add("meta");
+  }
+
+  /** A pairing link the hub already answered once. Its code works once, so it never pairs again. */
+  triedLink(key: string): boolean {
+    return this.meta.links.includes(key);
+  }
+
+  addTriedLink(key: string): void {
+    this.meta.links = [...this.meta.links.filter((k) => k !== key), key].slice(-LINKS_KEPT);
     this.dirty.add("meta");
   }
 

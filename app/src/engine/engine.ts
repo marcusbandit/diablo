@@ -105,6 +105,9 @@ function failed(error: unknown): Failed {
   return error instanceof HubError ? { error: error.message, status: error.status } : { error: String(error), status: 0 };
 }
 
+/** What a pairing link is remembered by once the hub answered it. */
+const linkKey = (code: string, host: string | null) => `${host ?? ""} ${code}`;
+
 const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/, "")))];
 
 /** Questions he can answer here: still pending, and not one the old web chat has to answer. */
@@ -583,10 +586,18 @@ export class Engine {
 
   // ---- pairing --------------------------------------------------------------------------
 
-  /** A tapped pairing link, a scanned code or typed letters. */
-  async pairFrom(raw: string): Promise<void> {
+  /**
+   * A tapped pairing link, a scanned code or typed letters. `opened` says the app was opened by
+   * the link: Android hands the same link back when it brings the app up again, and a paired
+   * app leaves a link the hub already answered alone.
+   */
+  async pairFrom(raw: string, opened = false): Promise<void> {
     await this.opened;
     const link = readPairing(raw);
+    if (opened && link && this.token && this.store.triedLink(linkKey(link.code, link.host))) {
+      if (this.state.pairing.error) this.set({ pairing: { ...this.state.pairing, error: null } });
+      return;
+    }
     if (!link) {
       this.set({ pairing: { working: false, error: "That is not a pairing code. It looks like ABCD-EFGH.", confirm: null } });
       return;
@@ -621,6 +632,10 @@ export class Engine {
         const status = error instanceof HubError ? error.status : 0;
         if (status === 403) {
           why = "The hub does not know that code. A code lasts ten minutes and works once.";
+          if (host) {
+            this.store.addTriedLink(linkKey(code, host));
+            void this.store.save();
+          }
           break;
         }
         if (status === 429) {
@@ -640,6 +655,7 @@ export class Engine {
       this.token = paired.token;
       const device: Device = { id: paired.device.id, name: paired.device.name, hub: base };
       this.store.setDevice(device);
+      this.store.addTriedLink(linkKey(code, host));
       await this.store.save();
       // The old pairing goes, so the hub keeps one device per phone.
       if (before && oldToken && before.id !== device.id) void new Hub(before.hub, oldToken, this.o.fetch).revokeDevice(before.id).catch(() => undefined);
@@ -765,7 +781,7 @@ export class Engine {
       await this.syncDen(hub);
       void this.syncClaude(hub);
       if (this.token) void this.syncLoad(hub, back);
-      this.set({ link: "online", hub: hub.base });
+      this.set({ link: "online", hub: hub.base, pairing: this.state.pairing.error ? { ...this.state.pairing, error: null } : this.state.pairing });
       this.listen(hub);
     } catch (error) {
       const status = error instanceof HubError ? error.status : 0;
