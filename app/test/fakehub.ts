@@ -498,6 +498,14 @@ export async function until(check: () => boolean, ms = 3000): Promise<void> {
  * steps, Markdown and an ask inline, a single and a multi question and a mail approval waiting,
  * running and waiting work, and a turn in progress. Every value is invented.
  */
+export function seedMilim(hub: FakeHub) {
+  hub.say("Add oat milk to the list", "diablo", "user", { persona: "milim" });
+  hub.say("Done! Oat milk is on the list, right under the eggs.", "diablo", "assistant", { persona: "milim" });
+  hub.say("It is on the list too, and a second line follows it.", "diablo", "assistant", { persona: "milim" });
+  hub.say("And merge the example build when it is green", "diablo", "user");
+  hub.say("I will merge it the moment it is green, sir.", "diablo", "assistant", { persona: "diablo" });
+}
+
 export function seed(hub: FakeHub, now = Date.now() / 1000) {
   seedMemory(hub, now);
   hub.say("Turn the corner lamp blue", "diablo", "user");

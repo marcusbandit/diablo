@@ -13,9 +13,9 @@ import { clearFocus, useFocus } from "../focus";
 import { liveLine, receiptFor, stepsLine, turnSince } from "../live";
 import { mood } from "../mood";
 import { MoodBlock } from "../MoodBlock";
-import { choosePersona, labels, only, type Persona, useChosenPersona } from "../persona";
+import { choosePersona, labels, only, type Persona, speakers, useChosenPersona } from "../persona";
 import { S } from "../strings";
-import { color, font, space, type } from "../tokens";
+import { color, font, space, speaker, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
 import { useDraft } from "../useDraft";
 import { useNow } from "../useNow";
@@ -38,17 +38,17 @@ const COLUMN = 760;
 const small = { color: color.dim, fontFamily: font.body, ...type.small } as const;
 
 /** A line, with a bar beside it while it is the one brought into view, and its place reported. */
-function Placed({ l, name, receipt, marked, joined, tail, onPlace }: { l: Shown; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void }) {
+function Placed({ l, who, name, receipt, marked, joined, tail, onPlace }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void }) {
   const id = l.id;
   return (
     <View style={{ marginTop: joined ? space(1.5) : space(6) }} onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
       {marked ? <View style={{ position: "absolute", left: -space(2.5), top: 0, bottom: 0, width: 3, borderRadius: 2, backgroundColor: color.sub }} /> : null}
-      <Line l={l} name={name} receipt={receipt} tail={tail} />
+      <Line l={l} who={who} name={name} receipt={receipt} tail={tail} />
     </View>
   );
 }
 
-const Line = memo(function Line({ l, name, receipt, tail }: { l: Shown; name: Persona | null; receipt: boolean; tail: boolean }) {
+const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; tail: boolean }) {
   if (l.role === "user") {
     const failed = l.state === "failed";
     const waiting = l.state === "queued";
@@ -95,9 +95,10 @@ const Line = memo(function Line({ l, name, receipt, tail }: { l: Shown; name: Pe
   const rest = drawn(objects.filter((b) => b?.kind !== "question"));
   const said = l.text.trim().length > 0;
   const did = steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null;
+  const stripe = speaker[who ?? "diablo"];
   return (
-    <View style={{ gap: space(1.5) }}>
-      {name ? <Text style={{ ...small, color: color.sub, fontFamily: font.medium, letterSpacing: 0.2 }}>{S.persona.name[name]}</Text> : null}
+    <View style={{ gap: space(1.5), borderLeftWidth: 3, borderLeftColor: stripe, paddingLeft: space(3) }}>
+      {name ? <Text style={{ color: stripe, fontFamily: font.medium, ...type.sub, letterSpacing: 0.2 }}>{S.persona.name[name]}</Text> : null}
       {said || rest.length ? (
         <His tail={tail && !asked.length} wide={rest.length > 0}>
           {did}
@@ -149,6 +150,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const lines = useMemo(() => only(all, who), [all, who]);
   const shown = lines.length > limit ? lines.slice(-limit) : lines;
   const names = labels(shown);
+  const by = speakers(shown);
   const shownLimit = useRef(limit);
   shownLimit.current = limit;
 
@@ -288,6 +290,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
           <Placed
             key={l.key}
             l={l}
+            who={by[i]}
             name={names[i]}
             receipt={l.key === receipt}
             marked={l.id != null && l.id === marked}
