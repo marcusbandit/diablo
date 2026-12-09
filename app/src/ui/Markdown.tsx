@@ -1,5 +1,7 @@
 import { memo, useMemo } from "react";
-import { Linking, PixelRatio, Platform, ScrollView, Text, View, type TextStyle } from "react-native";
+import { Linking, PixelRatio, Platform, Text, View, type TextStyle } from "react-native";
+// Gesture handler's scroll view takes a sideways drag before the drawer's swipe can.
+import { ScrollView } from "react-native-gesture-handler";
 
 import { parse, type Md, type Span } from "../markdown";
 import { color, font, radius, space, type } from "../tokens";

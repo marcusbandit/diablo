@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { BackHandler, Image, Pressable, Text, TextInput, View } from "react-native";
@@ -130,13 +130,16 @@ export default function Welcome() {
     [at, pages.length, leave],
   );
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      step(-1);
-      return true;
-    });
-    return () => sub.remove();
-  }, [step]);
+  // Only while it is the page in front: a welcome left under another page must not take back.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        step(-1);
+        return true;
+      });
+      return () => sub.remove();
+    }, [step]),
+  );
 
   const title = paired ? S.welcome.paired : S.welcome[page];
   const last = at === pages.length - 1;

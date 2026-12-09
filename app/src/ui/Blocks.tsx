@@ -1,5 +1,7 @@
 import { memo, useContext, useState, type ReactNode } from "react";
-import { Image, Linking, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Linking, Platform, Pressable, Text, View } from "react-native";
+// Gesture handler's scroll view takes a sideways drag before the drawer's swipe can.
+import { ScrollView } from "react-native-gesture-handler";
 
 import { fromQuestion, settledLine } from "../asks";
 import type { Block, Question } from "../engine/wire";

@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, BackHandler, Image, PermissionsAndroid, Platform, Pressable, Text, View } from "react-native";
@@ -88,14 +88,16 @@ export default function Assistant() {
   const next = useCallback(() => (at + 1 < list.length ? setAt(at + 1) : leave()), [at, list.length, leave]);
 
   // Back goes back a step, and from the first step leaves the introduction.
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (at > 0) setAt(at - 1);
-      else leave();
-      return true;
-    });
-    return () => sub.remove();
-  }, [at, leave]);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (at > 0) setAt(at - 1);
+        else leave();
+        return true;
+      });
+      return () => sub.remove();
+    }, [at, leave]),
+  );
 
   const act = async () => {
     if (done) return next();

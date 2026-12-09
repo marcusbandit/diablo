@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, BackHandler, Pressable, ScrollView, Text, View } from "react-native";
@@ -103,13 +103,15 @@ export default function Health() {
     else router.replace("/");
   }, []);
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      leave();
-      return true;
-    });
-    return () => sub.remove();
-  }, [leave]);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        leave();
+        return true;
+      });
+      return () => sub.remove();
+    }, [leave]),
+  );
 
   const act = async () => {
     if (phase === "done") return leave();
