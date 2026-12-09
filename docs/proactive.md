@@ -79,8 +79,9 @@ in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3
 - Meals, as Milim. Once `checkins.meal_after_h` (4.5) hours passed since the last logged meal, she asks
   whether he has eaten, then at most every `checkins.meal_again_min` (120) minutes and
   `checkins.meal_daily_cap` (3) times a meal day, which rolls at 04:00 like the log. A bare yes or no
-  answers the card ("Good. What did you have?" or a nudge to eat); anything that names food goes to the
-  brain, which logs it with meal_log. `GET /v1/meals` carries `asked_at`, so the desktop's meal card
+  answers the card (she asks what he had, or nudges him to eat); anything that names food goes to the
+  brain, which logs it with meal_log. A bare yes with nothing logged after it counts as a meal at that
+  moment for both her and the meal card (`ate_at`). `GET /v1/meals` carries `asked_at`, so the desktop's meal card
   waits its usual 90 minutes after she asked.
 - GitHub, as Diablo. Every `checkins.github_poll_min` (5) minutes the hub reads GitHub with its own
   token (hub/releases.py): review requests from a person, issues a stranger opened on his own repos in
@@ -92,13 +93,18 @@ in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3
   the thread waits and asks whether he will look himself or have it read out. "Tell me" reads the
   first pending question and its numbered options, the recommended one marked, as a card too; "option
   one", "the second", "the recommended one" or a label answers it in T3 with `t3_pending_request`
-  respond, question by question when a request holds several. An approval cannot be given by voice, so
-  he hears that it waits in T3. A thread answered elsewhere is dropped before it is said.
+  respond, question by question when a request holds several, with each option's full label. An
+  approval, a question that takes several picks or one with more than six options cannot be answered by
+  voice, so he hears that it waits in T3. A thread answered elsewhere is dropped before it is said. A
+  spoken pick counts only from an unlocked desk, like any card that is not harmless. While this switch
+  is on, the [t3 event] turn tells the brain to say what the thread asks without a question card of its
+  own, so the two never compete.
 
 The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
 unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no
 dictation. Meal and GitHub lines also need a touch of the desk in the last `proactive.active_min`
 minutes and no fullscreen window, and never come during `proactive.night`. A T3 line may come over a
 fullscreen video, the ears ducking it while they speak, and at night only when he moved the pointer in
-the last two minutes. Two check-ins are at least two minutes apart. `GET /v1/proactive` shows what held
+the last two minutes. Two check-ins are at least two minutes apart, and a kind the ears refused waits
+two minutes before it tries again. `GET /v1/proactive` shows what held
 them back in `checkins_last`. The state lives in `~/.local/state/diablo/checkins.json` on the hub.

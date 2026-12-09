@@ -735,7 +735,10 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     if named:
         address(named)
     body = {"text": text, "section": "", "source": "voice", "client_id": f"ears-{uuid.uuid4()}",
-            "host": socket.gethostname(), "persona": ADDRESSED["persona"]}
+            "host": socket.gethostname()}
+    called = named or CALLED["persona"]
+    if called:
+        body["persona"] = called
     recent = commands.recent_lines()
     if recent:
         # What he just had Diablo do by voice: "down to 40" after three quieters is the volume.
@@ -798,6 +801,7 @@ PENDING = burst.Burst()
 # SPEAKER is the service's one Speaker, so its voice follows.
 ADDRESSED = {"persona": personas.DIABLO}
 SPEAKER = {"speaker": None}
+CALLED = {"persona": None}
 
 
 def address(persona):
@@ -1418,7 +1422,6 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     def heard_persona(persona):
         persona = personas.valid(persona)
         if persona:
-            # The hub picked who answers ("remind me" after "Diablo" is Milim's): her voice speaks it.
             tl.note(persona=address(persona))
 
     try:
@@ -1794,6 +1797,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     tl.mark("name")
     # A background answer spoken since may have left the speaker in the other voice.
     tl.note(persona=address(ADDRESSED["persona"]))
+    CALLED["persona"] = None if window else ADDRESSED["persona"]
     set_state("listening", holding=False)
     if window:
         tl.note(follow_up=True)

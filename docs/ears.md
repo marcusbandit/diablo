@@ -16,7 +16,8 @@ trained name runs on the same audio (`wake.Detector`), and the one that fired is
 goes to: the hub gets it as `persona`, and the answer, the beat before it and the goodbye are
 spoken in that persona's voice (docs/api.md, Two personas). The hub has the last word: its stream
 opens with the persona it picked, so "remind me to call" after the Diablo wake word is said in
-Milim's voice, and follow-ups without a name stay with whoever answered. Each name's takes are near misses for the other, so "Milim" is never a weak
+Milim's voice. A follow-up without a name sends no persona, so the hub routes it by its kind, else
+to whoever answered last. Each name's takes are near misses for the other, so "Milim" is never a weak
 "Diablo". The Voice page teaches both: Your voice for Diablo, Milim's name for her, and
 `diablo-ears train --word milim` does it from a terminal. The name alone, either one, only opens
 the ears: the chime plays again and the next line is the request.

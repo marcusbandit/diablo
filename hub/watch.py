@@ -65,6 +65,8 @@ ASKS = {
     "done": "Tell Marcus in one short line that it is done, with its pull request link if it made one.",
     "stopped": "Tell Marcus in one short line that it stopped before it finished, and why if the thread says.",
 }
+SPOKEN_WAITING = ("Tell Marcus in one short line what it asks, with no question card of your own: at his desk the hub "
+                  "offers to read it out and answers it from his spoken pick. If he answers you instead, respond to it.")
 TAIL = 8
 TAIL_PAGES = 3
 
@@ -74,8 +76,14 @@ def event_text(watch, what, state="done", ask=None):
     asked = f" It asks: {tasks.ask_line(ask)}" if state == "waiting" and ask else ""
     return (
         f"[t3 event] The thread \"{title}\" ({watch['thread_id']}) on {watch['env']}: {what}.{asked} "
-        f"Its task card already shows this to Marcus. {ASKS.get(state, ASKS['done'])}"
+        f"Its task card already shows this to Marcus. {instruction(state)}"
     )
+
+
+def instruction(state):
+    if state == "waiting" and checkins.config()["t3"]:
+        return SPOKEN_WAITING
+    return ASKS.get(state, ASKS["done"])
 
 
 def read_thread(watch):

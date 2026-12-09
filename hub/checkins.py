@@ -65,6 +65,7 @@ TITLE_CHARS = 90
 FAILED = ("failure", "timed_out", "startup_failure")
 GITHUB_API = "https://api.github.com"
 GITHUB_TIMEOUT_S = 15
+RETRY_S = 120
 
 LINES = {
     "meal": ("Hey, it has been {since} since you last ate, have you grabbed some food?",
@@ -82,6 +83,8 @@ LINES = {
     "t3_look": "Very well, I will leave it for you in T3.",
     "t3_gone": "That one is already settled.",
     "t3_approval": "It needs an approval, which only works in T3.",
+    "t3_multi": "It takes more than one pick, which only works in T3.",
+    "t3_many": "It has too many options to read out, so it is waiting in T3.",
     "t3_unread": "I could not read the question, so it is waiting in T3.",
     "t3_asks": "It asks: {question}",
     "t3_option": "Option {number}, {label}",
@@ -194,6 +197,8 @@ def meal_due(last_meal, record, cfg, now):
     record = record or {}
     if record.get("question"):
         return "an ask is still open"
+    said = float(record.get("ate_at") or 0) or None
+    last_meal = max(filter(None, (last_meal, said)), default=None)
     if last_meal is not None and now - last_meal < cfg["meal_after_h"] * 3600:
         return "he ate recently"
     asked = float(record.get("asked_at") or 0)
@@ -337,16 +342,17 @@ def pick_choice(text, labels, recommended=None):
     return 0 if "one" in words and labels else None
 
 
-MEAL_YES = {"yes", "yeah", "yep", "yup", "ja", "i", "have", "did", "already", "eaten", "ate", "just"}
+MEAL_YES = {"yes", "yeah", "yep", "yup", "ja", "i", "have", "did", "already", "eaten", "ate", "just", "had", "something"}
 MEAL_YES_KEYS = {"yes", "yeah", "yep", "yup", "ja", "have", "did", "already", "eaten", "ate"}
-MEAL_NO = {"no", "nope", "nah", "not", "yet", "i", "haven't", "havent", "nothing", "really", "nej", "ikke", "endnu", "thanks"}
+MEAL_NO = {"no", "nope", "nah", "not", "yet", "i", "haven't", "havent", "have", "nothing", "really", "nej", "ikke", "endnu",
+           "thanks", "eaten", "eat", "had", "anything", "today"}
 MEAL_NO_KEYS = {"no", "nope", "nah", "not", "haven't", "havent", "nothing", "nej", "ikke"}
 
 
 def meal_choice(text):
     """0 for a bare yes, 1 for a bare no, None for anything that names food, which the brain logs."""
     words = plain(text)
-    if not words or len(words) > 5:
+    if not words or len(words) > 6:
         return None
     if MEAL_NO_KEYS.intersection(words) and all(w in MEAL_NO for w in words):
         return 1
@@ -414,6 +420,11 @@ def meal_asked_at(path=None):
     return float((load(path).get("meal") or {}).get("asked_at") or 0) or None
 
 
+def meal_said_at(path=None):
+    """When he last told Milim he had eaten without saying what, which counts as a meal for both askers."""
+    return float((load(path).get("meal") or {}).get("ate_at") or 0) or None
+
+
 def t3_waiting(watch, now=None, path=None):
     """A watched thread waits on his answer: queue a line about it, once per wait."""
     now = time.time() if now is None else now
@@ -473,6 +484,7 @@ class Loop:
         self.snapshot = {}
         self.me = None
         self.last = {}
+        self.failed = {}
 
     def poll_github(self, cfg, now):
         """Reads GitHub when a look is due, outside the state lock, and queues what is new."""
@@ -575,6 +587,8 @@ class Loop:
             return None
         for kind, item in items:
             why = blockers(kind, ctx, cfg, now)
+            if not why and now - self.failed.get(kind, 0) < RETRY_S:
+                why = ["the ears refused it a moment ago"]
             if why:
                 self.last.setdefault("held", {})[kind] = why
                 continue
@@ -600,6 +614,7 @@ class Loop:
         line = meal_line(item.get("last"), now, self.rng)
         asked = offer("meal", line, "Have you eaten?", {"decisions": ["yes", "no"]}, now)
         if asked is None:
+            self.failed["meal"] = now
             return False
         day = meal_day(now)
 
@@ -622,6 +637,7 @@ class Loop:
             state["github"]["queue"] = [i for i in state["github"]["queue"] if i.get("key") != item["key"]]
 
         if not said.get("ok"):
+            self.failed["github"] = now
             logger.info("check-in github not said: %s", said.get("why"))
             if drop:
                 update(dropped, self.path)
@@ -642,6 +658,7 @@ class Loop:
                       {"env": item["env"], "thread_id": item["thread_id"], "title": item["title"],
                        "decisions": ["read", "look"]}, now)
         if asked is None:
+            self.failed["t3"] = now
             return False
         self.done(dropped, now)
         return True
@@ -663,12 +680,20 @@ def read_request(env, thread_id):
     for question in raw if isinstance(raw, list) else []:
         if not isinstance(question, dict):
             continue
-        clean = tasks.clean_ask(question)
-        if not clean or not clean["options"]:
-            continue
+        clean = tasks.clean_ask(dict(question, options=[]))
+        options = [o if isinstance(o, dict) else {"label": o} for o in question.get("options") or []]
+        raw = [str(o.get("label") or "") for o in options if str(o.get("label") or "").strip()]
+        if not clean or not raw:
+            return None, "unread"
+        if question.get("multiSelect") is True or question.get("multi") is True:
+            return None, "multi"
+        if len(raw) > len(NUMBERS):
+            return None, "many"
+        marked = [i for i, label in enumerate(raw) if tasks.RECOMMENDED.search(label)]
         out.append({"id": str(question.get("id") or question.get("question") or ""), "question": clean["question"],
-                    "header": clean["header"], "labels": [o["label"] for o in clean["options"]],
-                    "recommended": next((i for i, o in enumerate(clean["options"]) if o["recommended"]), None)})
+                    "header": clean["header"], "raw": raw,
+                    "labels": [short(tasks.RECOMMENDED.sub("", label), 60) for label in raw],
+                    "recommended": marked[0] if marked else None})
     return (ids[0], out) if out else (None, "unread")
 
 
@@ -720,6 +745,8 @@ def answer(question, now=None, path=None):
     if kind == "meal":
         def closed(state):
             state["meal"].pop("question", None)
+            if picked == 0:
+                state["meal"]["ate_at"] = now
 
         update(closed, path)
         return LINES["meal_yes"] if picked == 0 else LINES["meal_no"]
@@ -740,12 +767,14 @@ def answer(question, now=None, path=None):
         index = int(action.get("index") or 0)
         current = action["questions"][index]
         answers = dict(action.get("answers") or {})
-        answers[current["id"]] = current["labels"][picked]
+        answers[current["id"]] = (current.get("raw") or current["labels"])[picked]
         if index + 1 < len(action["questions"]):
             return pick_block(dict(action, answers=answers), index + 1)
         if not respond(action["env"], action["thread_id"], action["request_id"], answers):
             return LINES["t3_failed"]
-        return LINES["t3_done"].format(labels=", ".join(answers.values()))
+        spoken = [question["labels"][(question.get("raw") or question["labels"]).index(answers[question["id"]])]
+                  for question in action["questions"]]
+        return LINES["t3_done"].format(labels=", ".join(spoken))
     return "That did nothing."
 
 

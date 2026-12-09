@@ -214,7 +214,7 @@ def say(text, opener=urllib.request.urlopen, ask=True):
             found = json.loads(error.read() or b"{}")
         except ValueError:
             found = {}
-        return {"ok": False, "why": str(found.get("error") or f"the ears said {error.code}")}
+        return {"ok": False, "why": str(found.get("why") or found.get("error") or f"the ears said {error.code}")}
     except (OSError, ValueError) as error:
         return {"ok": False, "why": f"the ears did not answer: {error}"}
     return {"ok": bool(found.get("ok")), "why": str(found.get("why") or found.get("error") or "")}

@@ -88,11 +88,10 @@ the moment the request arrived.
 One butler session speaks with two names and two voices (hub/personas.py). Diablo takes code, T3,
 the fleet and serious work; Milim takes reminders, meals, the lights, small talk and errands at
 home. Who answers a turn: a name that opens the words ("Milim, ...", with Whisper's Melim, Mellim,
-Milym; "Diablo, ..." only when the client did not already say diablo, since a wake turn's words often
-start with the name that woke the ears), else Milim when the client sends `persona` "milim" on
-`POST /v1/chat` (the ears and the phone send the wake word they heard), else the kind of request, so
-"remind me" after the Diablo wake word is Milim's, else the `persona` sent, else whoever answered in
-the last three minutes, else Diablo. Her turns carry `[speaking as Milim]` (his carry nothing new) and the
+Milym), else Milim when the client sends `persona` "milim" on `POST /v1/chat` (the ears send the name
+that woke the turn and nothing on a follow-up; the phone sends the wake word), else the kind of
+request, so "remind me" after the Diablo wake word is Milim's, else the `persona` sent, else whoever
+answered in the last three minutes, else Diablo. Her turns carry `[speaking as Milim]` (his carry nothing new) and the
 charter's Milim section says how she speaks. The reply (`persona` on the chat answer and in the
 assistant message's `meta.persona`, on Telegram too) names who spoke, so an app can show the right
 name. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
@@ -503,8 +502,9 @@ as CET, or an offset like UTC+2; none reads as UTC, no time as the end of that d
 stored object and `message` the reply it came in. The den draws it as a small boarding pass.
 
 `GET /v1/meals` answers the last logged meal and today's total: `{"last": {id, ts, what, kcal} | null,
-"today_kcal", "now", "asked_at"}`, where `asked_at` is when Milim last asked aloud whether he has eaten
-(null when never), which the desktop's meal card counts as a card shown. The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
+"today_kcal", "now", "asked_at", "ate_at"}`, where `asked_at` is when Milim last asked aloud whether he
+has eaten, which the desktop's meal card counts as a card shown, and `ate_at` when he last told her yes
+without saying what, which it counts as a meal (both null when never). The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
 `POST /v1/meals` logs one: `{"text", "minutes_ago"?, "source"?}` (source defaults to `desktop`) and
 answers `{"meal": {id, ts, what, kcal, items, text, source}, "today_kcal", "now"}`. The hub asks Opus
 for the calories and a short `what`, and back-dates the meal when the text says when he ate. An empty

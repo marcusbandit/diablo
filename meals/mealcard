@@ -158,11 +158,15 @@ def last_card_ts(state):
 
 
 def last_meal_ts(state):
+    """The last meal logged, or the last time he told Milim he had eaten (the hub's ate_at), whichever is later."""
+    times = []
     last = (state or {}).get("last")
     try:
-        return float(last["ts"]) if last else None
+        times.append(float(last["ts"]) if last else 0.0)
+        times.append(float((state or {}).get("ate_at") or 0))
     except (KeyError, TypeError, ValueError):
-        return None
+        pass
+    return max(times, default=0.0) or None
 
 
 def since_text(seconds):

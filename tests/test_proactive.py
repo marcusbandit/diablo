@@ -467,6 +467,15 @@ class EarsSayCase(unittest.TestCase):
             quiet.say("Have you eaten?", opener=opener)
         self.assertEqual(sent, [{"text": "Have you eaten?", "ask": True, "persona": "milim"}])
 
+    def test_a_busy_refusal_keeps_its_why(self):
+        import io
+        import urllib.error
+
+        def opener(request, timeout):
+            raise urllib.error.HTTPError("http://127.0.0.1", 409, "Conflict", {}, io.BytesIO(b'{"ok": false, "why": "busy (listening)"}'))
+
+        self.assertEqual(quiet.say("Mail.", opener=opener, ask=False), {"ok": False, "why": "busy (listening)"})
+
     def test_busy_ears_refuse_with_why(self):
         status, body = self.controller(lambda text: (False, "busy (thinking)")).say({"text": "Music?"})
         self.assertEqual((status, body), (409, {"ok": False, "why": "busy (thinking)"}))

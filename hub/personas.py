@@ -112,16 +112,12 @@ def kind(text):
 
 
 def route(text, addressed=None, now=None):
-    """Who answers a turn: a name that opens the words (Diablo's only when the ears did not already
-    wake on it, since a wake turn's words often start with the name that woke them), then Milim when she was addressed (her wake
+    """Who answers a turn: a name that opens the words, then Milim when she was addressed (her wake
     word, or a client that says so), then the kind of request, so an everyday one goes to Milim even
     when the ears woke on Diablo, the house's own name, then the one addressed, then whoever
     answered in the last FOLLOW_S, then Diablo."""
     addressed = valid(addressed)
-    called = named(text)
-    if called and not (called == DIABLO and addressed == DIABLO):
-        return called
-    return (MILIM if addressed == MILIM else None) or kind(text) or addressed or recent(FOLLOW_S, now)
+    return named(text) or (MILIM if addressed == MILIM else None) or kind(text) or addressed or recent(FOLLOW_S, now)
 
 
 def voice(settings, persona):

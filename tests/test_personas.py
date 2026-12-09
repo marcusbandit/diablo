@@ -58,8 +58,13 @@ class TestRoute(unittest.TestCase):
         self.assertEqual(personas.route("Diablo, turn the lights off", addressed="milim"), personas.DIABLO)
         self.assertEqual(personas.route("Diablo, turn the lights off"), personas.DIABLO)
 
-    def test_the_wake_word_echoed_in_the_words_does_not_pin_diablo(self):
-        self.assertEqual(personas.route("Diablo, turn the lights off", addressed="diablo"), personas.MILIM)
+    def test_diablo_said_in_the_words_wins(self):
+        self.assertEqual(personas.route("Diablo, turn the lights off", addressed="diablo"), personas.DIABLO)
+
+    def test_a_follow_up_without_a_name_goes_by_kind_then_whoever_answered(self):
+        personas.spoke(personas.MILIM, at=1000)
+        self.assertEqual(personas.route("and check the CI on the hub", now=1010), personas.DIABLO)
+        self.assertEqual(personas.route("and tomorrow?", now=1010), personas.MILIM)
 
     def test_a_name_that_opens_the_line_answers(self):
         self.assertEqual(personas.route("Milim, what is on the fleet"), personas.MILIM)
@@ -185,7 +190,7 @@ class TestEars(unittest.TestCase):
                 pass
 
             def json(self):
-                return {"reply": "ok", "persona": bodies[-1]["persona"]}
+                return {"reply": "ok", "persona": bodies[-1].get("persona")}
 
         def stream(method, url, headers, json, timeout):
             bodies.append(json)
@@ -195,10 +200,12 @@ class TestEars(unittest.TestCase):
         with mock.patch.object(ears.httpx, "stream", side_effect=stream), \
                 mock.patch.object(ears.commands, "recent_lines", return_value=[]):
             ears.address("milim")
+            ears.CALLED["persona"] = "milim"
             ears.ask(cfg, "what is for dinner")
             ears.ask(cfg, "Diablo, open T3")
+            ears.CALLED["persona"] = None
             ears.ask(cfg, "and the fleet")
-        self.assertEqual([b["persona"] for b in bodies], ["milim", "diablo", "diablo"])
+        self.assertEqual([b.get("persona") for b in bodies], ["milim", "diablo", None])
         ears.address("diablo")
 
 

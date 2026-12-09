@@ -711,7 +711,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             db.delete_message(earlier["id"])
     conv = sections.conv_for(section["id"])
     if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
-        offered = await proactive_turn(text, body, source)
+        offered = await proactive_turn(text, body, source, caller)
         if offered is not None:
             return offered
         proactive.withdraw()
@@ -856,7 +856,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     return out
 
 
-async def proactive_turn(text, body, source):
+async def proactive_turn(text, body, source, caller=None):
     """A short yes or no to an offer Diablo made on his own (hub/proactive.py): answered here with no
     brain turn, the way a tap on its card is. None when no offer is open, a question Diablo asked
     himself waits (the yes is his), or the line is not one; the caller then withdraws the offer."""
@@ -865,6 +865,8 @@ async def proactive_turn(text, body, source):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
+        return None
+    if not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
         return None
     try:
         out = await delivery.answer_action(found, [choice], "", source, body.client_id)
@@ -879,7 +881,6 @@ class ProactiveIn(BaseModel):
     quiet_min: Optional[int] = None
     mail: Optional[bool] = None
     mail_spoken: Optional[bool] = None
-    # The spoken check-ins' switches (hub/checkins.py): {"meal", "github", "t3"}, each a bool.
     checkins: Optional[dict] = None
 
 
@@ -1292,7 +1293,7 @@ def next_flight(_: None = Depends(require_token)):
 
 @app.get("/v1/meals")
 def meals_state(_: None = Depends(require_token)):
-    return dict(modules.meals.card_state(), asked_at=checkins.meal_asked_at())
+    return dict(modules.meals.card_state(), asked_at=checkins.meal_asked_at(), ate_at=checkins.meal_said_at())
 
 
 @app.post("/v1/meals")
