@@ -237,9 +237,26 @@ class TestApkOnItsWay(ApiCase):
         chunks = out.stream()
         self.assertEqual(next(chunks), b"ap")
         self.go.set()
-        with self.assertRaises(httpx.ReadError):
+        with self.assertRaises(OSError) as raised:
             next(chunks)
+        self.assertIsInstance(raised.exception.__cause__, httpx.ReadError)
         self.assertFalse(releases.apk_dir().joinpath("diablo-next-1.0.0.apk").exists())
+
+    def test_an_older_fetch_finishing_last_leaves_the_newest_apk(self):
+        folder = releases.apk_dir()
+        folder.mkdir(parents=True)
+        (folder / "diablo-next-0.9.0.apk.part").write_bytes(b"old")
+        newest = folder / "diablo-next-1.0.0.apk"
+        newest.write_bytes(b"apk!")
+        old = {"name": "diablo-next-0.9.0.apk", "api": "https://api.example/old", "size": 3}
+
+        def finish_old(asset, target, progress=None):
+            target.with_name(target.name + ".part").replace(target)
+
+        fetch = releases._fetch(old, folder / old["name"], finish_old)
+        fetch.wait(5)
+        self.assertIsNone(fetch.error)
+        self.assertEqual(newest.read_bytes(), b"apk!")
 
     def test_a_cold_apk_through_the_endpoint(self):
         threading.Timer(0.3, self.go.set).start()

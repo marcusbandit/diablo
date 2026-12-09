@@ -166,6 +166,8 @@ def latest(include_pre=False, now=None, fetcher=None):
 def reset():
     DESKTOP.reset()
     APP.reset()
+    with _fetch_lock:
+        _fetches.clear()
 
 
 def _apk(release):
@@ -263,6 +265,10 @@ class Fetch:
             self.error = error
             self._cond.notify_all()
 
+    def failed(self):
+        """A fresh error for one waiter, so waiters never share a traceback."""
+        return OSError(f"{self.asset['name']}: the fetch from GitHub failed: {self.error}")
+
     def wait(self, timeout=None, started=False):
         """Until the APK is on disk, or with `started` until its first bytes are; False on timeout."""
         with self._cond:
@@ -274,7 +280,7 @@ class Fetch:
         except FileNotFoundError:
             self.wait()
             if self.error:
-                raise self.error
+                raise self.failed() from self.error
             return open(self.target, "rb")
 
     def stream(self, chunk=1 << 16):
@@ -282,16 +288,16 @@ class Fetch:
         if not self.wait(STALL_S, started=True):
             raise OSError(f"{self.asset['name']}: GitHub did not start sending it")
         if self.error:
-            raise self.error
+            raise self.failed() from self.error
         sent = 0
         with self._open() as f:
             while True:
                 with self._cond:
                     if not self._cond.wait_for(lambda: self.done or self.written > sent, STALL_S):
                         raise OSError(f"{self.asset['name']}: stalled at {sent} bytes")
-                    written, done, error = self.written, self.done, self.error
+                    done, error = self.done, self.error
                 if error:
-                    raise error
+                    raise self.failed() from error
                 data = f.read(chunk)
                 if data:
                     sent += len(data)
@@ -333,11 +339,13 @@ def _run(fetch, downloader):
         if not _cached(fetch.asset):
             fetch.target.parent.mkdir(parents=True, exist_ok=True)
             (downloader or download)(fetch.asset, fetch.target, fetch.grew)
-        with _fetch_lock:
-            busy = {f.part for f in _fetches.values() if not f.done and f is not fetch}
-        for old in fetch.target.parent.iterdir():
-            if old != fetch.target and old not in busy:
-                old.unlink(missing_ok=True)
+        newest = _apk(APP.latest()["release"])
+        if newest and newest.get("name") == fetch.asset["name"]:
+            with _fetch_lock:
+                busy = {f.part for f in _fetches.values() if f is not fetch}
+                for old in fetch.target.parent.iterdir():
+                    if old != fetch.target and old not in busy:
+                        old.unlink(missing_ok=True)
     except Exception as e:
         logger.warning("could not fetch the app release %s", fetch.asset["name"], exc_info=True)
         error = e
@@ -361,7 +369,7 @@ def apk(tag, downloader=None):
     fetch = _fetch(asset, target, downloader)
     fetch.wait()
     if fetch.error:
-        raise fetch.error
+        raise fetch.failed() from fetch.error
     return target
 
 
@@ -378,7 +386,7 @@ def serve(tag, downloader=None, wait_s=FIRST_BYTES_S):
     fetch.wait(wait_s, started=True)
     if fetch.done:
         if fetch.error:
-            raise fetch.error
+            raise fetch.failed() from fetch.error
         return target
     return fetch
 

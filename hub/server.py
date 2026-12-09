@@ -7,6 +7,7 @@ import re
 import secrets
 import time
 from typing import Optional, Union
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -574,7 +575,7 @@ async def app_apk(tag: str, _: dict = Depends(require_token)):
     if out is None:
         raise HTTPException(status_code=404, detail="not the newest release")
     if isinstance(out, releases.Fetch):
-        headers = {"Content-Disposition": f'attachment; filename="{out.target.name}"'}
+        headers = {"Content-Disposition": f"attachment; filename*=utf-8''{quote(out.target.name)}"}
         if out.size is not None:
             headers["Content-Length"] = str(out.size)
         return StreamingResponse(out.stream(), media_type=releases.APK_TYPE, headers=headers)
