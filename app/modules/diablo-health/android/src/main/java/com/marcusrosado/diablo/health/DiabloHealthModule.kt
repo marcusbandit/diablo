@@ -15,7 +15,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
-/** Health Connect for the app: where it stands, asking for access, and today's numbers. */
+/** Health Connect and the phone's own status for the app: where they stand, asking for access, and what is sent. */
 class DiabloHealthModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -26,12 +26,16 @@ class DiabloHealthModule : Module() {
     Name("DiabloHealth")
 
     Function("configure") { hubs: List<String>, token: String? ->
-      Health.save(context, hubs, token)
+      Hub.save(context, hubs, token)
       Health.schedule(context)
     }
 
     AsyncFunction("status") Coroutine { ->
-      Health.status(context)
+      Health.status(context) + mapOf("location" to Phone.locationState(context))
+    }
+
+    AsyncFunction("wanted") Coroutine { ->
+      Health.wanted(context).toList()
     }
 
     // Opens Health Connect's own page for the permissions and answers once it closes.
@@ -60,6 +64,17 @@ class DiabloHealthModule : Module() {
 
     AsyncFunction("sync") Coroutine { ->
       Health.sync(context)
+    }
+
+    AsyncFunction("reportPhone") Coroutine { ->
+      val kinds = Health.status(context)["kinds"] as? List<*>
+      Phone.send(context, kinds?.size ?: 0)?.toString()
+    }
+
+    Function("openAppSettings") {
+      open(
+        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
+      )
     }
 
     Function("openSettings") {

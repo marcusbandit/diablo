@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -1493,6 +1493,44 @@ async def activity_report(request: Request, caller: dict = Depends(require_token
     return {"ok": True, "day": report["day"], "eaten_kcal": kcal, "meals": count}
 
 
+async def _small_json(request: Request, limit: int, what: str):
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail=f"{what} is over {limit} bytes")
+    raw = await request.body()
+    if len(raw) > limit:
+        raise HTTPException(status_code=413, detail=f"{what} is over {limit} bytes")
+    try:
+        return json.loads(raw or b"null")
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{what} must be JSON")
+
+
+@app.post("/v1/health/records")
+async def health_records(request: Request, _: dict = Depends(require_token)):
+    body = await _small_json(request, modules.healthdata.MAX_BYTES, "the body")
+    try:
+        result = await asyncio.to_thread(modules.healthdata.ingest, body)
+    except modules.healthdata.RecordsError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return result
+
+
+PHONE_REPORT_BYTES = 20 * 1024
+
+
+@app.post("/v1/phone/report")
+async def phone_report_v1(request: Request, _: dict = Depends(require_token)):
+    body = await _small_json(request, PHONE_REPORT_BYTES, "the report")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="the report must be a json object")
+    if fleetview._epoch(body.get("ts")) is None:
+        body["ts"] = time.time()
+    app_settings.set_setting("phone.report", json.dumps(body))
+    app_settings.set_setting("phone.received", str(time.time()))
+    return {"ok": True}
+
+
 @app.get("/v1/usage")
 def usage_report(since: Optional[float] = None, _: None = Depends(require_token)):
     return usage.report(since, wait=True)
@@ -2443,6 +2481,7 @@ async def phone_request():
             stream.put_nowait({"cmd": "report", "seq": int(time.time())})
         except asyncio.QueueFull:
             pass
+    publish({"kind": "phone", "cmd": "report"})
     return {"ok": True, "listening": len(_phone_streams)}
 
 

@@ -558,12 +558,51 @@ same log through `meal_log`, `meal_status` and `meal_remove`.
 "since", "until", "day_end", "tz", "granted": ["total", "active", "steps", "exercise"], "total_kcal",
 "active_kcal", "steps", "exercise_min", "exercise": [{type, title, start, end, minutes}]}`, times in
 Unix seconds, the day from 04:00 on the phone like the meal log. Numbers it was not allowed to read
-are null. The hub keeps the latest report per day for 60 days (the `activity` table) and answers
+are null. An optional `kinds` list names every Health Connect kind the phone may read right now (the
+kinds of `POST /v1/health/records`); the hub keeps it in the report and as the newest shared kinds.
+The hub keeps the latest report per day for 60 days (the `activity` table) and answers
 `{"ok", "day", "eaten_kcal", "meals"}`; a number out of range or a day that is not a date is a 400.
 `GET /v1/activity` answers `{"report": {..., "received"} | null, "eaten_kcal", "meals"}`. The brain
 reads it through `health_status` (burned, steps, exercise, freshness, eaten minus burned), and
 `meal_status` adds a burned line while today's report is in. The standby refuses the write, so the
 phone sends it to the Pi.
+
+`POST /v1/health/records` (device token) takes every other Health Connect record the phone reads:
+`{"records": [{kind, id, start, end, off?, origin?, ...fields}], "deleted": [id, ...], "kinds": [...]}`.
+Every kind and its fields are in docs/health.md. Records are upserted by `id`, which is Health
+Connect's own and unique across kinds, so `deleted` removes by id whatever the kind. At most 1000
+records and 1000 deleted ids a request and 6 MB a body: more is a 400 or a 413, as is a body that is
+not an object or lists that are not lists. A single record that cannot be stored (an unknown kind,
+no id, `end` before `start`) is skipped and counted. The answer is `{"ok": true, "stored", "deleted",
+"skipped"}`. The `health_records` table keeps a record for `health.keep_days` (400) days after it
+ends. `kinds`, when sent, replaces the newest shared kinds, so a kind he takes away in Health
+Connect reads as not shared. The standby refuses the write like `/v1/activity`.
+
+The brain reads the records through `health_query` (`type`, `days`, `since`, `until`, `detail`):
+sessions with stages, per-day totals, latest readings with min, max, average and change, sample
+series summed up and never dumped, nutrition per day and cycle events, each with how fresh it is.
+`type` `list` (or none) says which kinds have data. `health_status` adds last night's sleep and one
+line naming the kinds `health_query` has.
+
+## The phone's own report
+
+`POST /v1/phone/report` (device token) is where the Diablo app reports the phone itself, the same
+object the fleet phone app posts to `/api/phone`: `{"device", "device_info": {"model", "android",
+"app"}, "ts", "battery": {"level", "charging", "plugged", "temp_c", "health", "status"}, "location":
+{"lat", "lon", "accuracy_m", "ts", "place", "altitude_m", "speed_mps"}, "time": {"local", "tz"},
+"network": {"type", "ssid"?, "signal", "rssi_dbm"?, "metered"}, "screen_on", "storage": {"free_mb",
+"total_mb"}, "memory": {"free_mb", "total_mb", "low"}, "dnd", "bluetooth": [{"name", "kind"}],
+"app": {"version", "last_health_sync", "health_kinds", "location"}}`. `location` is left out when
+the app may not read it. The body must be an object of at most 20 KB (else 400 or 413); `ts`
+defaults to the hub's clock. The newest report wins whole, in the settings `phone.report` and
+`phone.received`, and `{"ok": true}` answers. An active standby takes it too.
+
+`phone_status` reads it: device, report age, battery (with low or hot), location with place and
+age (said plainly when over 30 minutes old), network and screen. `detail` true adds a diagnostics
+paragraph: battery temperature and health, signal and metered, storage, memory, do not disturb,
+Bluetooth devices, app version and when health data last synced. `fresh` true calls
+`POST /api/phone/request`, which asks the fleet app over `/api/events` and also sends the event
+`{"kind": "phone", "cmd": "report"}` on `/v1/events`, so the Diablo app reports at once while open.
 
 Any block can carry two layout hints that older clients ignore: `bare` asks a client to draw it
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's
@@ -607,6 +646,8 @@ without a card around it, and `wide` keeps a `list` out of a two column layout. 
 - `learned`: Diablo learned something on his own, after a reply and off the hot path (docs/learning.md).
   `{"kind": "learned", "what": "skill" | "fact", "change": "created" | "updated" | "heard", "label"}`,
   with `id` for a fact. A client may show it quietly; it never pushes to Telegram.
+- `phone`: `{"kind": "phone", "cmd": "report"}` asks the phone app to post `POST /v1/phone/report`
+  now, because the brain wants a fresh look.
 - `memory`: a fact was changed through the API. `{"kind": "memory", "change": "edited" | "let_go" |
   "restored" | "confirmed", "id"}`. Read the memory page or the fact again.
 
