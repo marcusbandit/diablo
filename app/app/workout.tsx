@@ -12,8 +12,10 @@ import { useSplit } from "../src/layout";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { color, font, group as groupColor, motion, radius, space, state, type, type State } from "../src/tokens";
+import { poseOf } from "../src/poses";
 import { Working } from "../src/ui/Bubble";
 import { Composer } from "../src/ui/Composer";
+import { ExerciseIcon } from "../src/ui/ExerciseIcon";
 import { RoomTalk } from "../src/ui/RoomTalk";
 import { engine, useEngine } from "../src/useEngine";
 import { useWhere } from "../src/where";
@@ -130,6 +132,45 @@ function Chip({ label, onPress, strong, dot, selected, ghost }: { label: string;
       {dot ? <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: dot }} /> : null}
       <Text style={{ color: strong || selected ? color.bg : color.text, fontFamily: font.medium, ...type.sub }}>{label}</Text>
     </Pressable>
+  );
+}
+
+const TILE = 92;
+
+/** One exercise in the picker: its figure on a badge in its group's colour, the name under it. */
+function Tile({ e, onPress }: { e: Exercise; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={e.name}
+      style={({ pressed }) => ({ width: TILE, alignItems: "center", gap: space(2), opacity: pressed ? 0.6 : 1 })}
+    >
+      <ExerciseIcon pose={poseOf(e)} fill={tint(e.group)} />
+      <Text numberOfLines={2} style={{ color: color.text, fontFamily: font.medium, ...type.small, textAlign: "center" }}>
+        {e.name}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** A labelled row of tiles that scrolls sideways, edge to edge. */
+function TileRow({ label, list, onPick }: { label: string; list: Exercise[]; onPick: (e: Exercise) => void }) {
+  return (
+    <View style={{ gap: space(3) }}>
+      <Heading>{label}</Heading>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={{ marginHorizontal: -space(4) }}
+        contentContainerStyle={{ paddingHorizontal: space(4), gap: space(1) }}
+      >
+        {list.map((e) => (
+          <Tile key={e.id} e={e} onPress={() => onPick(e)} />
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -706,25 +747,9 @@ export default function Workout() {
             ) : null}
           </Animated.View>
         ) : (
-          <View style={{ gap: space(3) }}>
-            {logger.recent.length ? (
-              <View style={{ gap: space(2) }}>
-                <Heading>{T.recent}</Heading>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
-                  {logger.recent.map((e) => (
-                    <Chip key={e.id} label={e.name} dot={tint(e.group)} onPress={() => pick(e)} />
-                  ))}
-                </View>
-              </View>
-            ) : null}
-            <View style={{ gap: space(2) }}>
-              <Heading>{T.more}</Heading>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
-                {logger.defaults.map((e) => (
-                  <Chip key={e.id} label={e.name} dot={tint(e.group)} onPress={() => pick(e)} />
-                ))}
-              </View>
-            </View>
+          <View style={{ gap: space(5), paddingTop: space(2) }}>
+            {logger.recent.length ? <TileRow label={T.recent} list={logger.recent} onPick={pick} /> : null}
+            {logger.defaults.length ? <TileRow label={T.more} list={logger.defaults} onPick={pick} /> : null}
           </View>
         )}
       </View>
