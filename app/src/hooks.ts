@@ -1,12 +1,16 @@
-import type { AppHooks, Audit, Component, Filter, ShortcutIntent } from "../modules/diablo-phone";
+import type { AppHooks, Audit, Capability, Component, Filter, Shortcut, ShortcutIntent } from "../modules/diablo-phone";
 
 /** What kind of hook a row shows. */
 export type HookKind = "activity" | "service" | "receiver" | "provider" | "shortcut" | "action";
 
-/** One line of the audit list: an app's header, or one of its hooks under it. */
-export type HookRow =
-  | { key: string; kind: "app"; app: AppHooks; count: number; haystack: string }
-  | { key: string; kind: HookKind; app: AppHooks; title: string; lines: string[]; permission: string | null; haystack: string };
+/** One hook of an app. `id` is the app's own key for it, the one its plain name is saved under. */
+export type Hook = { id: string; kind: HookKind; title: string; lines: string[]; permission: string | null; haystack: string };
+
+/** One line of the audit's app list, with the app's hooks for its page and for search. */
+export type AppRow = { key: string; app: AppHooks; count: number; hooks: Hook[]; haystack: string };
+
+/** Plain names of hooks, saved on the hub: package to hook id to name. */
+export type Names = Record<string, Record<string, string>>;
 
 /** The last part of a class name, so a long package does not push the useful bit off the line. */
 export function shortName(name: string, pkg: string): string {
@@ -54,69 +58,69 @@ function intentLine(i: ShortcutIntent): string {
   return [i.action, i.data ?? i.url_template, i.class ?? i.package].filter(Boolean).join("  ");
 }
 
-function componentRow(app: AppHooks, kind: HookKind, c: Component): HookRow {
+function component(kind: HookKind, c: Component, pkg: string): Hook {
   const lines = filterLines(c.filters);
   if (kind === "provider" && c.authority) lines.unshift(`content://${c.authority}`);
   const permission = kind === "provider" ? (c.read_permission ?? c.write_permission ?? c.permission ?? null) : c.permission;
-  const title = shortName(c.name, app.package);
-  return { key: `${app.package}|${kind}|${c.name}`, kind, app, title, lines, permission, haystack: [title, c.name, ...lines, permission ?? ""].join("\n").toLowerCase() };
+  const title = shortName(c.name, pkg);
+  return { id: componentId(kind, c), kind, title, lines, permission, haystack: [title, c.name, ...lines, permission ?? ""].join("\n").toLowerCase() };
 }
 
-/** Every app's header and hooks in one flat list, apps by name, ready for a virtualized list. */
-export function rows(audit: Audit): HookRow[] {
-  const out: HookRow[] = [];
-  const apps = [...audit.apps].sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }) || a.package.localeCompare(b.package));
-  for (const app of apps) {
-    const hooks: HookRow[] = [
-      ...app.activities.map((c) => componentRow(app, "activity", c)),
-      ...app.services.map((c) => componentRow(app, "service", c)),
-      ...app.receivers.map((c) => componentRow(app, "receiver", c)),
-      ...app.providers.map((c) => componentRow(app, "provider", c)),
-      ...app.shortcuts.map((s, i): HookRow => {
-        const title = s.label ?? s.id ?? "?";
-        const lines = s.intents.map(intentLine).filter(Boolean);
-        return { key: `${app.package}|shortcut|${s.id ?? i}`, kind: "shortcut", app, title, lines, permission: null, haystack: [title, s.long_label ?? "", ...lines].join("\n").toLowerCase() };
-      }),
-      ...app.capabilities.map((c, i): HookRow => {
-        const title = c.name ?? "?";
-        const lines = [...c.intents.map(intentLine), ...c.intents.flatMap((x) => x.parameters ?? []).map((p) => `${p.name ?? "?"} = {${p.key ?? "?"}}`)].filter(Boolean);
-        return { key: `${app.package}|action|${c.name ?? i}`, kind: "action", app, title, lines, permission: null, haystack: [title, ...lines].join("\n").toLowerCase() };
-      }),
-    ];
-    out.push({ key: app.package, kind: "app", app, count: hooks.length, haystack: `${app.label}\n${app.package}`.toLowerCase() });
-    out.push(...hooks);
-  }
-  return out;
+/** The id a component's plain name is saved under. */
+export const componentId = (kind: HookKind, c: Component) => `${kind}|${c.name}`;
+
+/** The id a shortcut's plain name is saved under. */
+export const shortcutId = (s: Shortcut, i: number) => `shortcut|${s.id ?? s.label ?? s.intents[0]?.action ?? i}`;
+
+/** The id an App Action's plain name is saved under. */
+export const actionId = (c: Capability, i: number) => `action|${c.name ?? c.intents[0]?.url_template ?? c.intents[0]?.action ?? i}`;
+
+/** Every hook of one app, kind by kind in the order its page shows them. */
+export function hooksOf(app: AppHooks): Hook[] {
+  return [
+    ...app.activities.map((c) => component("activity", c, app.package)),
+    ...app.services.map((c) => component("service", c, app.package)),
+    ...app.receivers.map((c) => component("receiver", c, app.package)),
+    ...app.providers.map((c) => component("provider", c, app.package)),
+    ...app.shortcuts.map((s, i): Hook => {
+      const title = s.label ?? s.id ?? "?";
+      const lines = s.intents.map(intentLine).filter(Boolean);
+      return { id: shortcutId(s, i), kind: "shortcut", title, lines, permission: null, haystack: [title, s.long_label ?? "", ...lines].join("\n").toLowerCase() };
+    }),
+    ...app.capabilities.map((c, i): Hook => {
+      const title = c.name ?? "?";
+      const lines = [...c.intents.map(intentLine), ...c.intents.flatMap((x) => x.parameters ?? []).map((p) => `${p.name ?? "?"} = {${p.key ?? "?"}}`)].filter(Boolean);
+      return { id: actionId(c, i), kind: "action", title, lines, permission: null, haystack: [title, ...lines].join("\n").toLowerCase() };
+    }),
+  ];
 }
 
-/** The rows that match every word of a search; an app that matches by name keeps all its hooks. */
-export function search(all: HookRow[], query: string): HookRow[] {
+/** Every app once, by name, with its hooks kept for search and its page. */
+export function apps(audit: Audit): AppRow[] {
+  const sorted = [...audit.apps].sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }) || a.package.localeCompare(b.package));
+  return sorted.map((app) => {
+    const hooks = hooksOf(app);
+    return { key: app.package, app, count: hooks.length, hooks, haystack: `${app.label}\n${app.package}`.toLowerCase() };
+  });
+}
+
+/** The apps that match every word of a search, by their own name or by any of their hooks, plain names too. */
+export function search(all: AppRow[], query: string, names: Names = {}): AppRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return all;
-  const out: HookRow[] = [];
-  let header: HookRow | null = null;
-  let appHit = false;
-  let shown = false;
-  for (const row of all) {
-    if (row.kind === "app") {
-      header = row;
-      appHit = words.every((w) => row.haystack.includes(w));
-      shown = false;
-      if (appHit) {
-        out.push(row);
-        shown = true;
-      }
-      continue;
-    }
-    const hit = appHit || words.every((w) => row.haystack.includes(w) || row.app.label.toLowerCase().includes(w) || row.app.package.includes(w));
-    if (!hit) continue;
-    if (!shown && header) {
-      out.push(header);
-      shown = true;
-    }
-    out.push(row);
-  }
-  return out;
+  return all.filter((row) => {
+    if (words.every((w) => row.haystack.includes(w))) return true;
+    const named = names[row.app.package] ?? {};
+    return row.hooks.some((h) => {
+      const plain = (named[h.id] ?? "").toLowerCase();
+      return words.every((w) => h.haystack.includes(w) || plain.includes(w) || row.haystack.includes(w));
+    });
+  });
+}
+
+/** What the hub needs to name an app's hooks: each hook's id, kind, raw name and a few lines. */
+export function naming(app: AppHooks): { package: string; label: string; hooks: { id: string; kind: HookKind; name: string; lines: string[] }[] } {
+  return { package: app.package, label: app.label, hooks: hooksOf(app).map((h) => ({ id: h.id, kind: h.kind, name: h.title, lines: h.lines.slice(0, 6) })) };
 }
 
 /** How many of each kind an app has, for its header. */

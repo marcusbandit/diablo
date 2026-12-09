@@ -9,6 +9,8 @@
 // --wake <dir> serves the wake word models in <dir> (melspectrogram.onnx, embedding_model.onnx,
 // diablo.onnx with diablo.json, milim.onnx with milim.json) the way GET /v1/wake does.
 // --heard "words" is what the fake speech to text hears in every clip; speech is a short hum.
+// The hook audit's upload is taken and dropped. Hook names are invented, or with --haiku made by the
+// real hub/hooknames.py with Haiku through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
 import { FakeHub, seed, seedFlight, seedLong, seedMilim } from "./fakehub";
@@ -61,6 +63,32 @@ const arg = (flag: string) => {
   return at < 0 ? null : (process.argv[at + 1] ?? null);
 };
 const wakeDir = arg("--wake");
+const haiku = process.argv.includes("--haiku");
+const repo = new URL("../..", import.meta.url).pathname;
+const namesDir = haiku ? (await import("node:fs")).mkdtempSync(`${(await import("node:os")).tmpdir()}/fake-hook-names-`) : "";
+const python = process.env.DIABLO_PYTHON ?? `${repo}.venv-voice/bin/python`;
+const NAME_PY = [
+  "import asyncio, json, sys",
+  "from hub import hooknames",
+  "b = json.load(sys.stdin)",
+  "print(json.dumps(asyncio.run(hooknames.name_app(b['package'], b.get('label'), b['hooks']))) if b.get('hooks') is not None else json.dumps({'apps': hooknames.names()}))",
+].join("\n");
+/** Hook names made up on the spot: the raw name's last word, spaced out. */
+const invented: Record<string, Record<string, string>> = {};
+
+async function hookNames(body: { package?: string; hooks?: { id: string; name: string }[] } | null): Promise<unknown> {
+  if (haiku) {
+    const run = Bun.spawn([python, "-c", NAME_PY], { cwd: repo, env: { ...process.env, DIABLO_HUB_PHONE: namesDir }, stdin: new Blob([JSON.stringify(body ?? {})]), stdout: "pipe", stderr: "inherit" });
+    return JSON.parse(await new Response(run.stdout).text());
+  }
+  if (!body?.package || !body.hooks) return { apps: invented };
+  const mine = (invented[body.package] ??= {});
+  for (const h of body.hooks) {
+    const word = h.name.split(/[.|/]/).filter(Boolean).pop() ?? h.name;
+    mine[h.id] ??= `Opens ${word.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`;
+  }
+  return { package: body.package, names: mine, missing: 0 };
+}
 const heard = arg("--heard") ?? "What is on today";
 
 async function wakeManifest(): Promise<unknown> {
@@ -119,6 +147,14 @@ Bun.serve({
       return (await f.exists()) ? new Response(f) : Response.json({ detail: "no such wake file" }, { status: 404 });
     }
     if (url.pathname === "/v1/hearing") return Response.json({ words: [] });
+    if (url.pathname === "/v1/phone/hooks" && req.method === "POST") {
+      await req.arrayBuffer();
+      return Response.json({ ok: true, apps: 0 });
+    }
+    if (url.pathname === "/v1/phone/hooks/names") {
+      const body = req.method === "POST" ? ((await req.json()) as { package?: string; hooks?: { id: string; name: string }[] }) : null;
+      return Response.json(await hookNames(body));
+    }
     if (url.pathname === "/v1/stt" && req.method === "POST") {
       const clip = await req.arrayBuffer();
       if (process.env.DEBUG_HUB) console.log("stt clip", clip.byteLength, "bytes");
