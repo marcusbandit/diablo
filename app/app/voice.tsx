@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { AppState, PermissionsAndroid, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { AppState, PermissionsAndroid, Platform, Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,7 +9,9 @@ import { assist, type TalkNow } from "../modules/diablo-assist";
 import { useSplit } from "../src/layout";
 import { S } from "../src/strings";
 import { color, font, space, state as stateColor, type } from "../src/tokens";
+import { Faded } from "../src/ui/Faded";
 import { Cross, Mic } from "../src/ui/Icon";
+import { Markdown } from "../src/ui/Markdown";
 import { VoiceDots } from "../src/ui/VoiceDots";
 
 /** A beat after he stops speaking before he listens again, so his own last word is not heard. */
@@ -27,7 +29,8 @@ async function micReady(): Promise<boolean> {
 
 /**
  * Talking with him by voice, full screen: four dots that listen, think and speak, what he heard
- * under them, his reply after it. He listens again by himself after each reply, until the cross
+ * under them as it grows, rising into the dots and fading there, and his reply after it, drawn
+ * as in the chat and scrolling inside its area. He listens again by himself after each reply, until the cross
  * or back ends it.
  */
 export default function Voice() {
@@ -72,27 +75,40 @@ export default function Voice() {
   };
 
   const listening = now.phase === "listening";
-  const words = now.phase === "speaking" || now.phase === "resting" || now.phase === "trouble" ? now.reply : now.heard;
-  const tone = now.phase === "trouble" ? stateColor.trouble : now.phase === "speaking" || now.phase === "resting" ? color.sub : color.text;
+  const hearing = listening || now.phase === "thinking";
+  const words = hearing ? now.heard : now.reply;
 
   return (
     <View style={{ flex: 1, flexDirection: split ? "row" : "column", backgroundColor: color.voice, paddingTop: insets.top, paddingBottom: insets.bottom + space(6) }}>
       <StatusBar style="light" />
-      <Pressable onPress={tap} accessibilityRole="button" accessibilityLabel={S.state[now.phase]} style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+      <Pressable onPress={tap} accessibilityRole="button" accessibilityLabel={S.state[now.phase]} style={{ flex: split ? 1 : 0.7, alignItems: "center", justifyContent: split ? "center" : "flex-end" }}>
         <VoiceDots doing={now.phase} level={level} size={30} />
       </Pressable>
-      <View style={{ flex: split ? 1 : 0, justifyContent: "center", paddingHorizontal: space(8) }}>
-        <Pressable onPress={tap} style={{ height: space(44), width: "100%", maxWidth: 560, alignSelf: "center", marginBottom: space(6) }}>
+      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, justifyContent: split ? "center" : "flex-end", paddingHorizontal: space(8) }}>
+        <View style={{ flex: 1, maxHeight: split ? 520 : undefined, width: "100%", maxWidth: 560, alignSelf: "center", marginBottom: space(4) }}>
           {words ? (
-            <Animated.View key={`${now.phase === "listening" || now.phase === "thinking" ? "heard" : "reply"}`} entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)} style={{ flex: 1 }}>
-              <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-start" }} showsVerticalScrollIndicator={false}>
-                <Text style={{ color: tone, fontFamily: font.body, ...type.voice, textAlign: "center" }}>{words}</Text>
-              </ScrollView>
+            <Animated.View key={hearing ? "heard" : "reply"} entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)} style={{ flex: 1 }}>
+              <Faded bg={color.voice} follow={hearing} start={hearing ? "" : now.reply}>
+                {hearing ? (
+                  <Pressable onPress={tap}>
+                    <Text style={{ color: color.text, fontFamily: font.body, ...type.voice, textAlign: "center" }}>{words}</Text>
+                  </Pressable>
+                ) : now.phase === "trouble" ? (
+                  <Text style={{ color: stateColor.trouble, fontFamily: font.body, ...type.chat, textAlign: "center" }}>{words}</Text>
+                ) : (
+                  <Pressable onPress={tap}>
+                    <Markdown text={words} />
+                  </Pressable>
+                )}
+              </Faded>
             </Animated.View>
           ) : (
-            <Text style={{ color: color.dim, fontFamily: font.body, ...type.body, textAlign: "center" }}>{S.state[now.phase]}</Text>
+            <Pressable onPress={tap} style={{ flex: 1, justifyContent: "center" }}>
+              <Text style={{ color: color.dim, fontFamily: font.body, ...type.body, textAlign: "center" }}>{S.state[now.phase]}</Text>
+            </Pressable>
           )}
-        </Pressable>
+        </View>
         <View style={{ flexDirection: "row", justifyContent: "center", gap: space(10) }}>
           <Pressable
             onPress={tap}
@@ -112,6 +128,7 @@ export default function Voice() {
             <Cross ink={color.text} size={20} />
           </Pressable>
         </View>
+      </View>
       </View>
     </View>
   );

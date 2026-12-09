@@ -768,6 +768,28 @@ export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
 }
 
 /** A long reply with everything Markdown gives him, and a few short lines after it. Invented. */
+/**
+ * A conversation spread over days, so the day lines show: one from nine days back, the past week
+ * by weekday, yesterday evening and this morning, and nothing else. Every line invented.
+ */
+export function seedDays(hub: FakeHub, now = Date.now() / 1000) {
+  const day = 86400;
+  hub.messages = [];
+  const lines: [number, string, string][] = [
+    [9 * day + 3600, "user", "Is the example parcel on its way?"],
+    [9 * day + 3540, "assistant", "It left the depot this morning, sir. Thursday by noon."],
+    [5 * day + 7200, "user", "Remind me to water the plants at six"],
+    [5 * day + 7180, "assistant", "Done, sir. Six o'clock, every day."],
+    [2 * day, "user", "What did the example shop say about the chair?"],
+    [2 * day - 30, "assistant", "It ships Friday, sir. They apologise for the wait."],
+    [day, "user", "What's on tomorrow?"],
+    [day - 25, "assistant", "A quiet day, sir: one call at ten and the gym after."],
+    [1800, "user", "Turn the corner lamp blue"],
+    [1790, "assistant", "Done, sir. The corner lamp is blue, the others are off."],
+  ];
+  for (const [ago, role, text] of lines) hub.say(text, "diablo", role).ts = now - ago;
+}
+
 export function seedLong(hub: FakeHub) {
   hub.say("Plan the shelf for me, and what it costs", "diablo", "user");
   hub.say(
