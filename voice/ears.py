@@ -244,7 +244,7 @@ def _set_state(state, **extra):
         REPORT.poke()
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = STATE_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"state": state, "at": time.time(), **STICKY, **extra}))
+    tmp.write_text(json.dumps({"state": state, "at": time.time(), "pending": PENDING.size(), **STICKY, **extra}))
     tmp.replace(STATE_FILE)
 
 
@@ -2766,9 +2766,10 @@ RESTART_QUIET_S = 5.0
 def restart_cli(now=False):
     """Restarts diablo-ears only once they have been idle RESTART_QUIET_S in a row: not woken,
     listening, thinking or speaking, no answer on its way, no setup running. The quiet stretch
-    makes a wake just after the check rare. Every restart of the ears goes through here, never
-    a bare systemctl restart, which cut Marcus off mid call. now skips the wait, for a person
-    at the desk with a wedged service; agents never pass it."""
+    makes a wake just after the check rare. When the control panel does not answer, the state
+    file the ears write on every change says instead. Every restart of the ears goes through
+    here, never a bare systemctl restart, which cut Marcus off mid call. now skips the wait,
+    for a person at the desk with a wedged service; agents never pass it."""
     import subprocess
 
     unit = "diablo-ears.service"
@@ -2779,8 +2780,14 @@ def restart_cli(now=False):
         try:
             live = _api("/v1/ears/live")
             return live if "busy" in live else _api("/v1/ears")
-        except ValueError as error:
-            raise OSError(f"the control panel answered something else: {error}") from error
+        except (OSError, ValueError) as error:
+            try:
+                why = ears_api.busy_of_state(json.loads(STATE_FILE.read_text()))
+            except (OSError, ValueError, AttributeError, TypeError):
+                raise OSError(f"neither the control panel nor {STATE_FILE.name} answers: {error}") from error
+            if not why and subprocess.run(["pgrep", "-f", "voice.ears learn"], capture_output=True).returncode == 0:
+                why = "learning"
+            return {"busy": f"{why} (from {STATE_FILE.name}, the panel: {error})" if why else ""}
 
     if not now:
         ears_api.wait_idle(read, RESTART_QUIET_S, say=lambda line: print(line, flush=True))

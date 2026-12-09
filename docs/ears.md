@@ -12,7 +12,13 @@ Restart them into new code with `diablo-ears restart`, which `deploy/ears-instal
 never with a bare `systemctl --user restart`. It reads `busy` from `GET /v1/ears/live` and waits
 until that has been empty for 5 s: the state is asleep, untrained or off, no answer is on its way,
 speech control and dictation are off, no setup or learning runs and no recording plays back. A
-bare restart once landed a second after he said the name and cut him off mid call.
+bare restart once landed a second after he said the name and cut him off mid call. When the
+panel does not answer, it reads `~/.local/state/diablo/ears.json`, which the ears write on every
+change: the state (a setup holding the mic writes `training`), answers thinking or waiting to be
+said, speech control and dictation. A busy file older than five minutes counts as not answering,
+and only with neither answering for 60 s does it go ahead. A learning is not in the file, so it
+also waits while a `voice.ears learn` process runs: the learning reports to the ears through a
+pipe and dies with them.
 
 ## Two names
 
