@@ -28,6 +28,9 @@ export type Feed = {
   vision: Vision | null;
 };
 
+/** How long the hub may take to send the first frame: it waits 8 s for a camera that is waking. */
+const CONNECT_MS = 15_000;
+
 /** A frame that has not drawn in this long is given up on, so the next one can go. */
 const DRAW_MS = 1500;
 
@@ -64,6 +67,7 @@ export function useCameraFeed(): Feed {
   const loading = useRef(0);
   const waiting = useRef<Uint8Array | null>(null);
   const n = useRef(0);
+  const newest = useRef(0);
   const forget = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const saw = useCallback((v: Vision) => {
@@ -107,20 +111,21 @@ export function useCameraFeed(): Feed {
         const quit = () => one.abort();
         stop.signal.addEventListener("abort", quit, { once: true });
         let stall: ReturnType<typeof setTimeout> | null = null;
-        const watch = () => {
+        const watch = (ms: number) => {
           if (stall) clearTimeout(stall);
-          stall = setTimeout(() => one.abort(), STALL_MS);
+          stall = setTimeout(() => one.abort(), ms);
         };
         try {
-          watch();
+          watch(CONNECT_MS);
           const r = await streamFetch(src.uri, { headers: src.headers, signal: one.signal });
           if (r.ok && r.body) {
+            watch(CONNECT_MS);
             const reader = r.body.getReader();
             const parts = new Parts();
             for (;;) {
               const { done, value } = await reader.read();
               if (done || !value) break;
-              watch();
+              watch(STALL_MS);
               for (const p of parts.push(value)) {
                 const v = readVision(p.headers["x-vision"]);
                 if (v) saw(v);
@@ -162,7 +167,9 @@ export function useCameraFeed(): Feed {
 
   const onLoad = useCallback(
     (slot: 0 | 1) => {
-      if (!held.current[slot] || slot === front.current) return;
+      const it = held.current[slot];
+      if (!it || slot === front.current || it.n <= newest.current) return;
+      newest.current = it.n;
       front.current = slot;
       loading.current = 0;
       setShown(slot);

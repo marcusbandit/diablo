@@ -80,6 +80,15 @@ class TestDecode(unittest.TestCase):
         self.assertEqual(detector.decode_objects(np.zeros((1, 84, 5), dtype=np.float32), BOX, (W, H)), [])
 
 
+class TestSettings(unittest.TestCase):
+    def test_fps_stays_in_reason(self):
+        from vision import service
+
+        self.assertEqual(service.Settings({"DIABLO_VISION_FPS": "0"}).fps, 0.5)
+        self.assertEqual(service.Settings({"DIABLO_VISION_FPS": "500"}).fps, 30.0)
+        self.assertEqual(service.Settings({}).fps, 8.0)
+
+
 class TestGestures(unittest.TestCase):
     def person(self, kp, box=(0.4, 0.1, 0.6, 0.9)):
         return {"box": list(box), "score": 0.9, "keypoints": kp}

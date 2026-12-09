@@ -27,6 +27,7 @@ TAILNET = ipaddress.ip_network("100.64.0.0/10")
 TURNS = {0: None, 90: "transpose=1", 180: "hflip,vflip", 270: "transpose=2"}
 BOUNDARY = "diablo-frame"
 VISION_STALE_S = 5.0
+MIN_FPS = 1.0
 VISION_MAX_BYTES = 64 * 1024
 
 PAGE = b"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
@@ -444,7 +445,7 @@ def handler_for(camera, bind=""):
                 fps = float(query.get("fps", ["0"])[0])
             except ValueError:
                 fps = 0.0
-            gap = 1.0 / fps if fps > 0 else 0.0
+            gap = 1.0 / min(max(fps, MIN_FPS), 60.0) if fps > 0 else 0.0
             camera.reading(+1)
             self.close_connection = True
             try:

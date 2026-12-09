@@ -54,7 +54,7 @@ let sightShown = true;
 /** What the detector saw, drawn over the picture: each person's skeleton, a gesture, objects. */
 function Sight({ vision, ratio, accent }: { vision: Vision | null; ratio: number; accent: string }) {
   const [area, setArea] = useState({ width: 0, height: 0 });
-  const box = fit(area.width, area.height, ratio);
+  const box = fit(area.width, area.height, vision?.size ? vision.size[0] / vision.size[1] : ratio);
   const x = (v: number) => v * box.width;
   const y = (v: number) => v * box.height;
   return (

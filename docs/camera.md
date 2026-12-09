@@ -147,8 +147,8 @@ Camera, one tap from Home: the button beside the listening pill in `app/` (a row
 the overview too) and the camera button on the den in `phone/`. The page reads the hub's stream
 with a fetch whose body streams (expo/fetch on a phone). Each frame is drawn behind the one on show
 and takes its place once drawn; a frame that arrives while one is still being drawn replaces the
-one waiting, so the picture is never behind. Reading the stream is what keeps the camera on, and
-leaving the page or the app lets it go dark. The figure button turns the pose overlay on and off:
+one waiting, so the picture is never behind. Leaving the page or the app closes its stream; the
+camera itself stays on while the detector runs, and goes dark only when nothing reads it. The figure button turns the pose overlay on and off:
 each person's skeleton, a chip for a gesture, and objects as dashed boxes. When frames stop for
 five seconds, the page asks the hub why and says it: waiting, the camera's box away, unplugged,
 stopped, or the hub away.

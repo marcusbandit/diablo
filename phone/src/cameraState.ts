@@ -31,7 +31,7 @@ export function why(status: CameraStatus | null): Why {
 /** What the detector on the camera's box saw, as fractions of the picture (docs/camera.md). */
 export type VisionPerson = { id: number; box: number[]; score: number; keypoints: number[][]; gestures: string[] };
 export type VisionObject = { label: string; box: number[]; score: number };
-export type Vision = { seq: number; t: number; people: VisionPerson[]; objects: VisionObject[]; gestures: { person: number; name: string }[] };
+export type Vision = { seq: number; t: number; people: VisionPerson[]; objects: VisionObject[]; gestures: { person: number; name: string }[]; size?: [number, number] };
 
 /** A keypoint counts as seen at this confidence. */
 export const SEEN = 0.4;
@@ -53,7 +53,10 @@ export function readVision(text: string | undefined): Vision | null {
   try {
     const v = JSON.parse(text) as Vision;
     if (typeof v !== "object" || !v || !Array.isArray(v.people)) return null;
-    return { seq: Number(v.seq) || 0, t: Number(v.t) || 0, people: v.people, objects: Array.isArray(v.objects) ? v.objects : [], gestures: Array.isArray(v.gestures) ? v.gestures : [] };
+    const people = v.people.filter((p) => p && Array.isArray(p.box) && Array.isArray(p.keypoints) && p.keypoints.every((k) => Array.isArray(k)) && Array.isArray(p.gestures));
+    const objects = Array.isArray(v.objects) ? v.objects.filter((o) => o && Array.isArray(o.box) && typeof o.label === "string") : [];
+    const size = Array.isArray(v.size) && v.size.length === 2 && v.size[0] > 0 && v.size[1] > 0 ? (v.size as [number, number]) : undefined;
+    return { seq: Number(v.seq) || 0, t: Number(v.t) || 0, people, objects, gestures: Array.isArray(v.gestures) ? v.gestures : [], size };
   } catch {
     return null;
   }

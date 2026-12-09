@@ -135,7 +135,7 @@ async def stream(fps=None):
     """
     if not base():
         return None, away("no camera address")
-    params = {"fps": f"{fps:g}"} if fps else {}
+    params = {"fps": f"{min(max(fps, 1.0), 60.0):g}"} if fps and fps > 0 else {}
     loop = asyncio.get_running_loop()
     state = {"jpeg": None, "frame": "", "n": 0, "vision": None, "seen": 0, "done": False, "took": loop.time() + FIRST_FRAME_S}
     changed = asyncio.Event()

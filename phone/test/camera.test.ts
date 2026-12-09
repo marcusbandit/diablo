@@ -65,6 +65,10 @@ describe("camera stream", () => {
     expect(readVision(undefined)).toBeNull();
     expect(readVision("nonsense")).toBeNull();
     expect(readVision('{"seq":1}')).toBeNull();
+    const odd = readVision('{"seq":2,"size":[540,960],"people":[{"id":1,"box":[0,0,1,1]},null,{"id":2,"box":[0,0,1,1],"keypoints":[[0.5,0.5,0.9]],"gestures":[]}],"objects":[{"label":"cup"},{"label":"cup","box":[0,0,1,1]}]}');
+    expect(odd?.people.map((p) => p.id)).toEqual([2]);
+    expect(odd?.objects.length).toBe(1);
+    expect(odd?.size).toEqual([540, 960]);
   });
 
   test("one chip per person, a wave first", () => {

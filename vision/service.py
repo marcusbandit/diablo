@@ -30,7 +30,7 @@ class Settings:
     def __init__(self, env=None):
         env = os.environ if env is None else env
         self.camera = (env.get("DIABLO_VISION_CAMERA") or "").rstrip("/")
-        self.fps = float(env.get("DIABLO_VISION_FPS") or 8)
+        self.fps = min(max(float(env.get("DIABLO_VISION_FPS") or 8), 0.5), 30.0)
         self.objects_s = float(env.get("DIABLO_VISION_OBJECTS_S") or 1.0)
         self.threads = int(env.get("DIABLO_VISION_THREADS") or 2)
         default = Path.home() / ".local/share/diablo-vision/models"
@@ -85,7 +85,7 @@ def read_stream(url, fps, latest):
                 pause = 1.0
                 for jpeg in read_parts(response):
                     latest.put(latest.seq + 1, jpeg)
-        except OSError as error:
+        except Exception as error:
             log.warning("camera stream: %s", error)
         time.sleep(pause)
         pause = min(pause * 2, 30.0)

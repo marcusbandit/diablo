@@ -9,7 +9,7 @@ dest="$HOME/.local/share/diablo-vision"
 models="$dest/models"
 
 command -v uv >/dev/null || { echo "vision-install: needs uv" >&2; exit 1; }
-mkdir -p "$dest/vision" "$dest/camera" "$models" "$HOME/.config/systemd/user"
+mkdir -p "$dest/vision" "$dest/camera" "$models" "$HOME/.config/systemd/user" "$HOME/.cache"
 cp "$repo/vision/__init__.py" "$repo/vision/detector.py" "$repo/vision/service.py" "$dest/vision/"
 cp "$repo/camera/__init__.py" "$repo/camera/server.py" "$dest/camera/"
 

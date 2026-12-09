@@ -79,7 +79,7 @@ export function SightToggle({ on, onPress, style }: { on: boolean; onPress: () =
 /** What the detector saw, drawn over the picture: each person's skeleton, a gesture, objects. */
 export function Sight({ vision, ratio }: { vision: Vision | null; ratio: number }) {
   const [area, setArea] = useState({ width: 0, height: 0 });
-  const box = fit(area.width, area.height, ratio);
+  const box = fit(area.width, area.height, vision?.size ? vision.size[0] / vision.size[1] : ratio);
   const left = (area.width - box.width) / 2;
   const top = (area.height - box.height) / 2;
   const x = (v: number) => v * box.width;
