@@ -200,7 +200,7 @@ class CreatineLoopCase(LoopBase):
     def test_a_withdrawn_ask_is_logged_and_not_repeated(self):
         loop = self.loop()
         self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
-        questions.cancel(question_id=proactive.pending_offer()["id"])
+        self.assertIsNotNone(proactive.withdraw())
         out, _ = self.ticks([NOON + (10 + i * 10) * MINUTE for i in range(6)], loop=loop)
         self.assertNotIn("creatine", out)
         self.assertEqual([a["answer"] for a in self.answers()], ["withdrawn"])
