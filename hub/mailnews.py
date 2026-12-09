@@ -13,9 +13,10 @@ carries its code. An important mail already pinged through mailbox.ping, so it g
 When the spoken half is on, the mail also joins a queue the loop (run) says aloud at his desk in
 one short line, through the ears the way hub/proactive.py's offers are said but with no answer window
 after it: only while the screen is unlocked, the ears are asleep, no turn runs, no question waits on
-him, he is not in a call, dictating or in a fullscreen window, and no guests are over. While he talks the queue
-waits; mails that arrive close together are said as one line; when he is away from the desk the
-queue is dropped, since the push already told him. A mail said aloud is kept in the acknowledged
+him, he is not in a call, dictating or in a fullscreen window, no guests are over, and no turn of
+any conversation came in the last proactive.after_turn_min minutes. While he talks the queue waits;
+mails that arrive close together are said as one line; when he is away from the desk the queue is
+dropped, since the push already told him. A mail said aloud is kept in the acknowledged
 store as announced, by its row and Message-ID only, so the next turn does not name it again while a
 later mail with the same subject is still news; its "Still unread" reminder stays.
 
@@ -339,6 +340,10 @@ def desk(now=None):
         return "busy", "a turn is running"
     if proactive.waiting_on_him():
         return "busy", "a question waits on him"
+    after = proactive._number("proactive.after_turn_min")
+    held = proactive.talk_blockers(proactive.talk(now, after * 60), after)
+    if held:
+        return "busy", held[0]
     probe = proactive.desk_call(["probe"])
     if "call" not in probe:
         return "busy", f"the desk could not be read: {probe.get('why') or 'no answer'}"

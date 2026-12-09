@@ -19,9 +19,12 @@ Three kinds, each a switch under On his own (checkins.meal, checkins.github, che
 
 Every line passes one gate (blockers): the switch is on, he is at the desk with the screen unlocked
 and the ears asleep, no turn runs, no question waits on him, no guests, no call, not dictating. Meal
-and GitHub lines also need a recent touch of the desk and no fullscreen window, and never come at
-night (proactive.night). A T3 line may come over a fullscreen video, and at night only while he is
-plainly working. Two check-ins are never closer than GAP_S apart.
+and GitHub lines also need a recent touch of the desk and no fullscreen window, never come at night
+(proactive.night), and wait proactive.after_turn_min minutes after the last turn of any conversation
+with either persona. A meal line also waits while food came up in the last checkins.meal_talk_min
+minutes: the words, or a meal or health tool in a reply (proactive.talk), so Milim never asks
+whether he ate right after they talked about it. A T3 line may come over a fullscreen video, and at
+night only while he is plainly working. Two check-ins are never closer than GAP_S apart.
 
 The lines go through the ears like the music offer (voice/quiet.py say or tell), in the persona's own
 voice: meals as Milim, the rest as Diablo. The cards are questions in proactive.CONV with an action of
@@ -45,6 +48,7 @@ from . import personas, proactive, settings
 logger = logging.getLogger(__name__)
 
 KINDS = ("meal", "github", "t3")
+TALK_TOPIC = {"meal": "meal"}
 PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "t3": personas.DIABLO}
 STATE = Path(os.environ.get("DIABLO_CHECKINS_STATE") or Path.home() / ".local" / "state" / "diablo" / "checkins.json")
 
@@ -124,6 +128,8 @@ def config():
         "meal_again_min": _number("checkins.meal_again_min", 10.0),
         "meal_daily_cap": int(_number("checkins.meal_daily_cap", 1.0)),
         "github_poll_min": _number("checkins.github_poll_min", 1.0),
+        "meal_talk_min": _number("checkins.meal_talk_min"),
+        "after_turn_min": _number("proactive.after_turn_min"),
         "active_min": _number("proactive.active_min", 1.0),
         "night": str(settings.get("proactive.night") or ""),
     }
@@ -144,9 +150,10 @@ def change(values):
 def blockers(kind, ctx, cfg, now, moment=None):
     """Every reason this kind may not speak right now, in words; empty when the moment is clear.
 
-    ctx holds what the hub knows: guests, ears (state), ears_age, screen, busy, waiting, and desk, the
-    probe snapshot with idle_s (seconds since the pointer or focused window last moved, None until a
-    move is seen), call, dictating and fullscreen."""
+    ctx holds what the hub knows: guests, ears (state), ears_age, screen, busy, waiting, talk (what
+    proactive.talk found in the recent conversation), and desk, the probe snapshot with idle_s (seconds
+    since the pointer or focused window last moved, None until a move is seen), call, dictating and
+    fullscreen. A T3 wait is urgent, so only the meal and GitHub lines hold back after a turn."""
     out = []
     if not cfg.get(kind):
         out.append(f"{kind} check-ins are off")
@@ -182,6 +189,8 @@ def blockers(kind, ctx, cfg, now, moment=None):
     if proactive.at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
         if kind != "t3" or idle is None or idle > NIGHT_ACTIVE_S:
             out.append("it is night")
+    if kind != "t3":
+        out += proactive.talk_blockers(ctx.get("talk"), cfg.get("after_turn_min", 0), TALK_TOPIC.get(kind))
     return out
 
 
@@ -545,7 +554,7 @@ class Loop:
                 self.last["meal"] = reason
         return out
 
-    def context(self, now, need_probe):
+    def context(self, now, need_probe, cfg=None):
         from . import brains, character, lockguard, selfrestart
 
         ears = selfrestart.ears_view()
@@ -555,6 +564,8 @@ class Loop:
         if cheap:
             return dict(ctx, screen=None, desk={}), cheap
         ctx["screen"] = lockguard.screen()
+        cfg = cfg or config()
+        ctx["talk"] = proactive.talk(now, max(cfg["after_turn_min"], cfg["meal_talk_min"]) * 60, tuple(TALK_TOPIC.values()))
         if need_probe or now - self.probed_at >= PROBE_S:
             self.snapshot = self.desk.observe(proactive.desk_call(["probe"]), now, gap_s=3 * PROBE_S)
             self.probed_at = now
@@ -582,7 +593,7 @@ class Loop:
         if now - work["said_at"] < GAP_S:
             self.last["why"] = ["a check-in was said a moment ago"]
             return None
-        ctx, held = self.context(now, any(kind == "t3" for kind, _ in items))
+        ctx, held = self.context(now, any(kind == "t3" for kind, _ in items), cfg)
         if held:
             self.last["why"] = held
             return None

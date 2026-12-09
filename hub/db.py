@@ -402,6 +402,19 @@ def get_messages(limit, source=None):
     return messages
 
 
+def messages_since(since, limit=500):
+    """Every stored message from since on, oldest first, across every source and conversation."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT id, ts, source, role, text, meta FROM messages WHERE ts >= ? ORDER BY id DESC LIMIT ?",
+            (since, limit),
+        ).fetchall()
+    messages = [dict(row) for row in reversed(rows)]
+    for message in messages:
+        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
+    return messages
+
+
 STAGES = ("mentioned", "learned", "confirmed", "let_go")
 REASONS = ("replaced", "stale", "contradicted")
 SOURCES_KEPT = 8
