@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.marcusrosado.diablo.health'
+version = '0.1.0'
+
+android {
+  namespace "com.marcusrosado.diablo.health"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Reads what the watch and the phone wrote to Health Connect: calories, steps, exercise.
+  implementation 'androidx.health.connect:connect-client:1.1.0'
+  // Sends the day's totals to the hub every half hour while the app is closed.
+  implementation 'androidx.work:work-runtime-ktx:2.10.0'
+}

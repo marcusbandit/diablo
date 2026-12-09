@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Debug builds only: lets the emulator be seeded with a made-up day to test the numbers. -->
+  <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
+  <uses-permission android:name="android.permission.health.WRITE_ACTIVE_CALORIES_BURNED" />
+  <uses-permission android:name="android.permission.health.WRITE_STEPS" />
+  <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+
+  <application>
+    <receiver android:name="com.marcusrosado.diablo.health.SeedReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="com.marcusrosado.diablo.health.SEED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

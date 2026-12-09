@@ -5,6 +5,7 @@ import { AppState, PermissionsAndroid, Platform, ScrollView, Text, View } from "
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../modules/diablo-assist";
+import { health, type HealthStatus } from "../modules/diablo-health";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { mood } from "../src/mood";
@@ -15,6 +16,12 @@ import { Chip } from "../src/ui/Ask";
 import { UpdateOffer } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
 import { updates, useUpdate } from "../src/useUpdate";
+
+/** How long ago a report went out: 4 min, 2 h. */
+function since(ts: number): string {
+  const minutes = Math.max(0, Math.floor((Date.now() / 1000 - ts) / 60));
+  return minutes < 60 ? S.live.minutes(minutes) : S.live.hours(Math.floor(minutes / 60));
+}
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -56,6 +63,17 @@ export default function Settings() {
     void engine.refreshClaude();
   }, []);
 
+  const [body, setBody] = useState<HealthStatus | null>(null);
+  useEffect(() => {
+    if (!health.available) return;
+    const readBody = () => void health.status().then(setBody);
+    readBody();
+    const sub = AppState.addEventListener("change", (x) => x === "active" && readBody());
+    return () => sub.remove();
+  }, []);
+  const bodyOn = !!body && body.sdk === "available" && body.granted.length > 0;
+  const bodyLine = !body ? null : body.sdk !== "available" ? S.health.absent : bodyOn ? S.health.connected(body.lastSync ? since(body.lastSync) : null) : S.health.off;
+
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
@@ -86,6 +104,18 @@ export default function Settings() {
             </View>
             <View style={{ flexDirection: "row" }}>
               <Chip label={ears.wake ? S.settings.wakeStop : S.settings.wakeOn} strong={!ears.wake} onPress={() => void toggleEars()} />
+            </View>
+          </>
+        ) : null}
+        {health.available && bodyLine ? (
+          <>
+            <View style={{ height: 1, backgroundColor: color.line }} />
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
+              <Text style={{ flex: 1, color: color.text, fontFamily: font.medium, fontSize: 16, lineHeight: 21 }}>{S.health.settings}</Text>
+              <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{bodyLine}</Text>
+            </View>
+            <View style={{ flexDirection: "row" }}>
+              <Chip label={bodyOn ? S.health.manage : S.health.connect} strong={!bodyOn} onPress={() => (bodyOn ? health.openSettings() : router.push("/health"))} />
             </View>
           </>
         ) : null}

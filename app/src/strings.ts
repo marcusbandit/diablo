@@ -192,6 +192,40 @@ export const S = {
   months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   assist: "Hold power for Diablo",
 
+  /** Health Connect: what he burned today, beside what he ate. */
+  health: {
+    label: "Health",
+    ask: "Let me see what you burn, sir.",
+    done: "I can see what you burn, sir.",
+    denied: "Health Connect said no, sir.",
+    missing: "I need Health Connect first, sir.",
+    question: "How much have I burned today?",
+    eaten: "Eaten",
+    burned: "Burned",
+    net: "Net",
+    steps: "Steps",
+    unknown: "?",
+    kcal: (n: number) => `${n.toLocaleString("en-US")} kcal`,
+    count: (n: number) => n.toLocaleString("en-US"),
+    answer: (burned: number, eaten: number) =>
+      eaten > burned
+        ? `${burned.toLocaleString("en-US")} kcal burned, sir. You ate ${(eaten - burned).toLocaleString("en-US")} more.`
+        : `${burned.toLocaleString("en-US")} kcal burned, sir. ${(burned - eaten).toLocaleString("en-US")} more than you ate.`,
+    allow: "Allow Health Connect",
+    open: "Open Health Connect",
+    get: "Get Health Connect",
+    next: "Done",
+    later: "Later",
+    then: "then",
+    clicks: ["Allow all", "Allow"],
+    settings: "Health data",
+    connected: (ago: string | null) => (ago ? `Connected · ${ago} ago` : "Connected"),
+    off: "Not connected",
+    absent: "Health Connect missing",
+    connect: "Connect",
+    manage: "Manage",
+  },
+
   /** A newer build of the app, offered on the den and in Settings. */
   update: {
     available: (v: string) => `Version ${v} is ready, sir`,

@@ -288,6 +288,11 @@ def status_text(now=None):
     unknown = sum(1 for m in meals_today if m["kcal"] is None)
     line = f"Today since {DAY_ROLL_H:02d}:00: {today_total(now)} kcal over {len(meals_today)} meal{'s' * (len(meals_today) != 1)}"
     lines.append(line + (f", {unknown} without an estimate." if unknown else "."))
+    from . import health
+
+    burned = health.meals_line(now)
+    if burned:
+        lines.append(burned)
     rows = recent()
     if rows:
         lines.append("Recent: " + "; ".join(recent_line(m) for m in rows))

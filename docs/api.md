@@ -500,6 +500,18 @@ for the calories and a short `what`, and back-dates the meal when the text says 
 text is a 400. The desktop meal card (meals/) reads and writes through these two; the brain has the
 same log through `meal_log`, `meal_status` and `meal_remove`.
 
+`POST /v1/activity` takes the phone's health report for today, read from Health Connect by the app
+(app/modules/diablo-health) on open and every half hour in the background: `{"day": "YYYY-MM-DD",
+"since", "until", "day_end", "tz", "granted": ["total", "active", "steps", "exercise"], "total_kcal",
+"active_kcal", "steps", "exercise_min", "exercise": [{type, title, start, end, minutes}]}`, times in
+Unix seconds, the day from 04:00 on the phone like the meal log. Numbers it was not allowed to read
+are null. The hub keeps the latest report per day for 60 days (the `activity` table) and answers
+`{"ok", "day", "eaten_kcal", "meals"}`; a number out of range or a day that is not a date is a 400.
+`GET /v1/activity` answers `{"report": {..., "received"} | null, "eaten_kcal", "meals"}`. The brain
+reads it through `health_status` (burned, steps, exercise, freshness, eaten minus burned), and
+`meal_status` adds a burned line while today's report is in. The standby refuses the write, so the
+phone sends it to the Pi.
+
 Any block can carry two layout hints that older clients ignore: `bare` asks a client to draw it
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's
 `generated` is the hub's clock when it built the page; a client shows it as how old the data is.
