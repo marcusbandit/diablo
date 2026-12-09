@@ -855,7 +855,11 @@ def offer(text, ask=True):
         return False, f"busy ({_last_state or 'starting'})"
     if ask:
         asking(text)
-    PENDING.start(lambda say: text, timeline.Timeline("offer"), "")
+    tl = timeline.Timeline("offer")
+    if not ask:
+        # A line he only tells (quiet tell, /say with ask off) never opens the window.
+        tl.note(tell=True)
+    PENDING.start(lambda say: text, tl, "")
     log.info("offer: %s", text[:120])
     return True, ""
 
@@ -1726,7 +1730,10 @@ def asked_question():
 
 
 # A sentence that ends in a question mark, wherever it sits in the line.
-QUESTION_MARK = re.compile(r"\?[\"'”’)\]]*(?:\s|$)")
+QUESTION_MARK = re.compile(r"\?[!.…\"'”’)\]]*(?:\s|$)")
+# A question waits this long at most for the rest of an answer still on its way; older than
+# that, it was about something else and opens nothing.
+QUESTION_KEEP_S = 30.0
 
 
 def asks(text):
@@ -1737,12 +1744,15 @@ def asks(text):
 def asked_back():
     """Whether anything he said since the last window asked Marcus something, so an answer is due:
     an ask_user question, or any sentence of the reply that ends in a question mark."""
-    return asked_question() or any(asks(line) for line in REPLY_LINES)
+    now = time.monotonic()
+    return asked_question() or any(asks(line) for at, line in REPLY_LINES if now - at <= QUESTION_KEEP_S)
 
 
 def new_reply():
-    """Marcus spoke, or the window was decided: what was said before asks him nothing any more."""
+    """Marcus spoke, or the window was decided: what was said before asks him nothing any more.
+    A line still being fetched for a reply from before is not kept either (spoke's gen)."""
     REPLY_LINES.clear()
+    REPLY_GEN["n"] += 1
 
 
 def follow_up(cfg):
@@ -1950,7 +1960,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         if shows:
             presence.show_reply(words, voiced=True)
     else:
-        words = told(words, tl, first, shows)
+        words = told(words, tl, first, shows, REPLY_GEN["n"])
     after = "listening" if STICKY.get("loop") else "asleep"
 
     def heard():
@@ -1985,24 +1995,27 @@ LAST_LINE = {"text": ""}
 # Every line handed to his voice since Marcus last spoke or the last window was decided, so a
 # question with a sentence after it still opens the window.
 REPLY_LINES = []
+REPLY_GEN = {"n": 0}
 
 
-def spoke(tl, line):
+def spoke(tl, line, gen=None):
     """Keeps every line handed to his voice on the turn, in order, for diablo-ears said, and the
     last one, so the follow-up window opens only after a question."""
     if str(line or "").strip():
         LAST_LINE["text"] = str(line)
-        REPLY_LINES.append(str(line))
+        told_only = tl is not None and tl.info.get("tell")
+        if not told_only and (gen is None or gen == REPLY_GEN["n"]):
+            REPLY_LINES.append((time.monotonic(), str(line)))
     if tl is not None and str(line or "").strip():
         tl.info.setdefault("spoken", []).append(str(line)[:1000])
 
 
-def told(lines, tl, first, shows):
+def told(lines, tl, first, shows, gen=None):
     """Hands the lines on as they come, logging each and growing his reply card with them."""
     said, card = [], None
     for line in lines:
         said.append(line)
-        spoke(tl, line)
+        spoke(tl, line, gen)
         log.info("%s: %s", "first" if first else "reply", line[:200])
         if shows:
             card = presence.show_reply(" ".join(said), card_id=card, voiced=True)
@@ -2018,6 +2031,7 @@ def loop_turn(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
     cfg = dict(settings.get())
     cfg["ears.turn_max_s"] = cfg.get("ears.loop_turn_max_s") or cfg.get("ears.turn_max_s") or LOOP_TURN_MAX_S
     set_state("listening", holding=False, loop=True)
+    new_reply()
     tl = timeline.Timeline("loop")
     heard = record(mic, cfg, time.monotonic(), vad, probe=lambda clip: transcribe(clip, cfg),
                    no_speech_s=LOOP_LISTEN_S, tl=tl,

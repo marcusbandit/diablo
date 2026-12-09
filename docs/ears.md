@@ -63,7 +63,8 @@ the score of every 80 ms lands in logcat under DiabloWake.
    sends it back as `say`, he reads it with its numbered options, and the mic reopens even
    while other work is still running. "One", "option two" or an option's label then answers
    the open question in the hub (`questions.match_reply`). Saying the name, dictation or the
-   voice loop spends a question. `ears.follow_s` 0 turns both off.
+   voice loop spends a question, and one older than 30 s opens nothing. `quiet tell` lines
+   never open it. `ears.follow_s` is only the switch now: 0 turns both off.
 
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's

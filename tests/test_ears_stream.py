@@ -689,7 +689,8 @@ class FollowUp(unittest.TestCase):
             self.assertEqual(ears.follow_up({}), ears.QUESTION_FOLLOW_S)
 
     def test_question_marks_that_end_sentences(self):
-        for text in ("Shall I?", 'He said "ready?" and left.', "Ready? Fine.", "Lamps (all of them?) off."):
+        for text in ("Shall I?", 'He said "ready?" and left.', "Ready? Fine.", "Lamps (all of them?) off.",
+                     "Really?!", "Ready?.. Go."):
             self.assertTrue(ears.asks(text), text)
         for text in ("Done.", "Lights are on, sir.", "", "a?b"):
             self.assertFalse(ears.asks(text), text)
@@ -727,6 +728,29 @@ class FollowUp(unittest.TestCase):
         with mock.patch.object(ears.PENDING, "thinking", return_value=0), \
                 mock.patch.object(ears.PENDING, "has_speech", return_value=False):
             self.assertEqual(ears.follow_up({}), 0.0)
+
+    def test_a_held_question_goes_stale(self):
+        self.said("Shall I order it?")
+        ears.REPLY_LINES[:] = [(at - ears.QUESTION_KEEP_S - 1, line) for at, line in ears.REPLY_LINES]
+        self.said("The report is done.")
+        ears.REPLIED.set()
+        with mock.patch.object(ears.PENDING, "thinking", return_value=0), \
+                mock.patch.object(ears.PENDING, "has_speech", return_value=False):
+            self.assertEqual(ears.follow_up({}), 0.0)
+
+    def test_a_told_line_never_opens_the_window(self):
+        tl = timeline.Timeline("offer")
+        tl.note(tell=True)
+        ears.spoke(tl, "Your parcel came? No, it was the post.")
+        self.assertFalse(ears.asked_back())
+
+    def test_a_line_fetched_after_marcus_spoke_belongs_to_the_old_reply(self):
+        gen = ears.REPLY_GEN["n"]
+        ears.new_reply()
+        ears.spoke(None, "Shall I go on?", gen)
+        self.assertFalse(ears.asked_back())
+        ears.spoke(None, "Shall I go on?", ears.REPLY_GEN["n"])
+        self.assertTrue(ears.asked_back())
 
     def test_a_cut_reply_goes_on_without_a_window(self):
         self.assertEqual(ears.again(True, {}), (True, None))
