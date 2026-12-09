@@ -1,5 +1,5 @@
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { Image, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, type LayoutChangeEvent, Platform, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { FadeIn, FadeOut, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
@@ -44,35 +44,32 @@ const TIMES = 52;
 const small = { color: color.dim, fontFamily: font.body, ...type.small } as const;
 const tabular = { fontVariant: ["tabular-nums"] } as const;
 
-/** The line across the conversation above each day's first line. */
-function DayLine({ label }: { label: string }) {
+/** The line across the conversation above each day's first line. It holds still while the lines slide. */
+function DayLine({ label, reveal }: { label: string; reveal: SharedValue<number> }) {
+  const still = useAnimatedStyle(() => ({ transform: [{ translateX: reveal.value }] }));
   return (
-    <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: space(3), marginTop: space(7), marginBottom: -space(2) }}>
+    <Animated.View accessibilityRole="header" style={[{ flexDirection: "row", alignItems: "center", gap: space(3), marginTop: space(7), marginBottom: -space(2) }, still]}>
       <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
       <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{label}</Text>
       <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
-    </View>
+    </Animated.View>
   );
 }
 
 /**
  * A line, with a bar beside it while it is the one brought into view, and its place reported.
- * A drag to the left slides it over by `reveal` and its time comes in on the right.
+ * Its time waits just past the right edge, clipped, until a drag to the left slides it in.
  */
-function Placed({ l, who, name, receipt, marked, joined, tail, reveal, onPlace }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; reveal: SharedValue<number>; onPlace: (id: number, y: number) => void }) {
+function Placed({ l, who, name, receipt, marked, joined, tail, onPlace }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void }) {
   const id = l.id;
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: -reveal.value }] }));
-  const time = useAnimatedStyle(() => ({ opacity: Math.min(1, reveal.value / TIMES), transform: [{ translateX: TIMES - reveal.value }] }));
   return (
     <View style={{ marginTop: joined ? space(1.5) : space(6) }} onLayout={id == null ? undefined : (e: LayoutChangeEvent) => onPlace(id, e.nativeEvent.layout.y)}>
-      <Animated.View style={slide}>
-        {marked ? <View style={{ position: "absolute", left: -space(2.5), top: 0, bottom: 0, width: 3, borderRadius: 2, backgroundColor: color.sub }} /> : null}
-        <Line l={l} who={who} name={name} receipt={receipt} tail={tail} />
-      </Animated.View>
+      {marked ? <View style={{ position: "absolute", left: -space(2.5), top: 0, bottom: 0, width: 3, borderRadius: 2, backgroundColor: color.sub }} /> : null}
+      <Line l={l} who={who} name={name} receipt={receipt} tail={tail} />
       {l.ts ? (
-        <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[{ position: "absolute", right: 0, top: 0, bottom: 0, width: TIMES, alignItems: "flex-end", justifyContent: "center" }, time]}>
+        <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: "absolute", right: -TIMES, top: 0, bottom: 0, width: TIMES, alignItems: "flex-end", justifyContent: "center" }}>
           <Text style={{ ...small, ...tabular }}>{clock(l.ts)}</Text>
-        </Animated.View>
+        </View>
       ) : null}
     </View>
   );
@@ -237,7 +234,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const scrollTo = (y: number) => {
     seek.current = null;
     atEnd.current = false;
-    scroll.current?.scrollTo({ y: Math.max(0, y - space(16)), animated: true });
+    scroll.current?.scrollTo({ y: Math.max(0, slideTop.current + y - space(16)), animated: true });
   };
 
   const onPlace = useCallback((id: number, y: number) => {
@@ -269,6 +266,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const swipe = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(Platform.OS !== "web")
         .activeOffsetX(-12)
         .failOffsetY([-10, 10])
         .onUpdate((e) => {
@@ -280,6 +278,18 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
         }),
     [reveal, reduce],
   );
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: -reveal.value }] }));
+  // The lines sit inside the slide, so their reported places are counted from its top.
+  const slideTop = useRef(0);
+
+  // The day lines are worked out on each render; one at midnight keeps Today from going stale.
+  const [day, setDay] = useState(0);
+  useEffect(() => {
+    const d = new Date();
+    const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - d.getTime() + 1000;
+    const timer = setTimeout(() => setDay((n) => n + 1), next);
+    return () => clearTimeout(timer);
+  }, [day]);
 
   // Numbers only inside the worklets: they run on the UI thread, where a plain JS function such
   // as space() cannot be called.
@@ -328,7 +338,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: space(5), paddingTop: 0, paddingBottom: space(4), flexGrow: 1, justifyContent: "flex-end", width: "100%", maxWidth: COLUMN, alignSelf: "center" }}
+        contentContainerStyle={{ paddingHorizontal: space(5), paddingTop: 0, paddingBottom: space(4), flexGrow: 1, justifyContent: "flex-end", width: "100%", maxWidth: COLUMN, alignSelf: "center", overflow: "hidden" }}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
@@ -339,9 +349,10 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
         onLayout={toEnd}
       >
         <BlockSection.Provider value={section}>
+        <Animated.View style={slide} onLayout={(e: LayoutChangeEvent) => (slideTop.current = e.nativeEvent.layout.y)}>
         {shown.map((l, i) => (
           <Fragment key={l.key}>
-            {starts[i] ? <DayLine label={dayLabel(l.ts, now)} /> : null}
+            {starts[i] ? <DayLine label={dayLabel(l.ts, now)} reveal={reveal} /> : null}
             <Placed
               l={l}
               who={by[i]}
@@ -350,11 +361,11 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
               marked={l.id != null && l.id === marked}
               joined={i > 0 && !starts[i] && shown[i - 1].role === l.role}
               tail={shown[i + 1]?.role !== l.role || !!starts[i + 1]}
-              reveal={reveal}
               onPlace={onPlace}
             />
           </Fragment>
         ))}
+        </Animated.View>
         </BlockSection.Provider>
         {since != null && live ? (
           <View style={{ marginTop: space(6) }}>

@@ -767,7 +767,6 @@ export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
   ];
 }
 
-/** A long reply with everything Markdown gives him, and a few short lines after it. Invented. */
 /**
  * A conversation spread over days, so the day lines show: one from nine days back, the past week
  * by weekday, yesterday evening and this morning, and nothing else. Every line invented.
@@ -790,6 +789,7 @@ export function seedDays(hub: FakeHub, now = Date.now() / 1000) {
   for (const [ago, role, text] of lines) hub.say(text, "diablo", role).ts = now - ago;
 }
 
+/** A long reply with everything Markdown gives him, and a few short lines after it. Invented. */
 export function seedLong(hub: FakeHub) {
   hub.say("Plan the shelf for me, and what it costs", "diablo", "user");
   hub.say(

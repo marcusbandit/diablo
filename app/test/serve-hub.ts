@@ -1,6 +1,6 @@
 // A seeded fake hub on a fixed port, for the app on an emulator: adb reverse the port, then pair
 // with diablo-next://pair?host=http://127.0.0.1:<port>&code=ABCD-EFGH. Every value is invented.
-//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --milim | --empty]
+//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --milim | --empty | --days]
 // --days holds only a conversation from nine days back to now, so the day lines show; --long ends it on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
 // POST /fake/busy {"on": false} ends the running turn; POST /fake/quiet clears every ask;
 // POST /fake/fail makes the next line fail.

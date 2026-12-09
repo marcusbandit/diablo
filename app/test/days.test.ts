@@ -1,8 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
 import { clock, dayLabel, dayStarts } from "../src/days";
 
+const zone = process.env.TZ;
 process.env.TZ = "Europe/Copenhagen";
+afterAll(() => {
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+});
 
 /** Unix seconds for a local time. */
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime() / 1000;
@@ -21,6 +26,10 @@ describe("the day divider", () => {
     expect(dayLabel(at(2026, 12, 3), now)).toBe("Thursday");
     expect(dayLabel(at(2026, 12, 2), now)).toBe("2 December");
     expect(dayLabel(at(2026, 1, 15), now)).toBe("15 January");
+  });
+
+  test("a line stamped a moment ahead of this clock is still today", () => {
+    expect(dayLabel(at(2026, 12, 10, 0, 0), at(2026, 12, 9, 23, 59))).toBe("Today");
   });
 
   test("the year only when it is not this year", () => {

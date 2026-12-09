@@ -91,13 +91,13 @@ export default function Voice() {
             <Animated.View key={hearing ? "heard" : "reply"} entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)} style={{ flex: 1 }}>
               <Faded bg={color.voice} follow={hearing} start={hearing ? "" : now.reply}>
                 {hearing ? (
-                  <Pressable onPress={tap}>
+                  <Pressable onPress={tap} style={{ flexGrow: 1 }}>
                     <Text style={{ color: color.text, fontFamily: font.body, ...type.voice, textAlign: "center" }}>{words}</Text>
                   </Pressable>
                 ) : now.phase === "trouble" ? (
                   <Text style={{ color: stateColor.trouble, fontFamily: font.body, ...type.chat, textAlign: "center" }}>{words}</Text>
                 ) : (
-                  <Pressable onPress={tap}>
+                  <Pressable onPress={tap} style={{ flexGrow: 1 }}>
                     <Markdown text={words} />
                   </Pressable>
                 )}

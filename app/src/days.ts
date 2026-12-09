@@ -21,7 +21,8 @@ export function dayLabel(ts: number, now: number = Date.now() / 1000): string {
   // Rounded, so a day of 23 or 25 hours across a clock change still counts as one.
   const back = Math.round((midnight(now) - midnight(ts)) / DAY_MS);
   const d = new Date(ts * 1000);
-  if (back === 0) return S.days.today;
+  // A line stamped a moment ahead of this clock is still today.
+  if (back <= 0) return S.days.today;
   if (back === 1) return S.days.yesterday;
   if (back > 1 && back < 7) return S.days.weekday[d.getDay()];
   const year = d.getFullYear() === new Date(now * 1000).getFullYear() ? null : d.getFullYear();
