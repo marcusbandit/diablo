@@ -75,6 +75,29 @@ class TestDecode(unittest.TestCase):
         self.assertEqual([o["label"] for o in found], ["cup"])
         self.assertAlmostEqual(found[0]["score"], 0.8, places=5)
 
+    def test_yolo26_rows_are_read_as_they_come(self):
+        kp = standing(0.3)
+        scale, px, py = BOX
+        pose = np.zeros((1, 300, 57), dtype=np.float32)
+        pose[0, 0, :6] = [0.2 * W * scale + px, 0.1 * H * scale + py, 0.4 * W * scale + px, 0.9 * H * scale + py, 0.8, 0]
+        for k, (x, y, c) in enumerate(kp):
+            pose[0, 0, 6 + 3 * k:9 + 3 * k] = [x * W * scale + px, y * H * scale + py, c]
+        people = detector.decode_pose(pose, BOX, (W, H))
+        self.assertEqual([round(v, 3) for v in people[0]["box"]], [0.2, 0.1, 0.4, 0.9])
+        self.assertAlmostEqual(people[0]["keypoints"][detector.K["nose"]][0], 0.3, places=3)
+        objects = np.zeros((1, 300, 6), dtype=np.float32)
+        objects[0, 0] = [270, 142, 370, 242, 0.7, detector.LABELS.index("cup")]
+        objects[0, 1] = [10, 10, 50, 90, 0.9, detector.LABELS.index("person")]
+        found = detector.decode_objects(objects, BOX, (W, H))
+        self.assertEqual([o["label"] for o in found], ["cup"])
+
+    def test_a_box_with_no_body_in_it_is_no_person(self):
+        heap = [[0.8, 0.5, 0.2] for _ in range(17)]
+        out = raw_pose([((0.2, 0.1, 0.4, 0.9), 0.9, standing(0.3)), ((0.7, 0.4, 0.95, 0.9), 0.7, heap)])
+        people = detector.decode_pose(out, BOX, (W, H))
+        self.assertEqual(len(people), 1)
+        self.assertEqual(len(detector.decode_pose(out, BOX, (W, H), keypoints=0.0)), 2)
+
     def test_nothing_seen(self):
         self.assertEqual(detector.decode_pose(np.zeros((1, 56, 5), dtype=np.float32), BOX, (W, H)), [])
         self.assertEqual(detector.decode_objects(np.zeros((1, 84, 5), dtype=np.float32), BOX, (W, H)), [])
@@ -139,6 +162,31 @@ class TestGestures(unittest.TestCase):
         self.assertEqual(again[(0.62, 0.1, 0.82, 0.9)], ids[1])
         tracker.step([], 2.0)
         self.assertNotIn(ids[0], [p["id"] for p in tracker.step([a], 2.1)])
+
+    def test_an_unsure_newcomer_waits_for_a_second_look(self):
+        tracker = detector.Tracker()
+        faint = dict(self.person(standing()), score=0.5)
+        self.assertEqual(tracker.step([faint], 0.0), [])
+        self.assertEqual(len(tracker.step([faint], 0.125)), 1)
+        sure = detector.Tracker()
+        self.assertEqual(len(sure.step([self.person(standing())], 0.0)), 1)
+
+    def test_a_missed_frame_keeps_the_person(self):
+        tracker = detector.Tracker(coast_s=0.5)
+        first = tracker.step([self.person(standing())], 0.0)
+        held = tracker.step([], 0.3)
+        self.assertEqual([p["id"] for p in held], [first[0]["id"]])
+        self.assertEqual(tracker.step([], 0.7), [])
+
+    def test_still_keypoints_stop_shivering(self):
+        tracker = detector.Tracker()
+        rng = np.random.default_rng(1)
+        raw, out = [], []
+        for i in range(40):
+            kp = [[x + rng.normal(0, 0.004), y + rng.normal(0, 0.004), c] for x, y, c in standing()]
+            raw.append(kp[detector.K["nose"]][0])
+            out.append(tracker.step([self.person(kp)], i * 0.125)[0]["keypoints"][detector.K["nose"]][0])
+        self.assertLess(np.std(np.diff(out[10:])), 0.7 * np.std(np.diff(raw[10:])))
 
     def test_rounding_keeps_the_shape(self):
         self.assertEqual(detector.rounded({"a": [0.123456, {"b": 1.98765}], "c": 3}), {"a": [0.123, {"b": 1.988}], "c": 3})
