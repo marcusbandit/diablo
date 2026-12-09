@@ -12,8 +12,9 @@ The level, calm, busy or overloaded, is judged here so every client reads one ve
 thresholds come from the Pi 4 the hub runs on (4 cores, 3.7 GB, 1.9 GB swap), measured on
 2026-12-09: quiet with three claude processes it sat at load 1.2 to 1.6, cpu pressure 1 to 5 %,
 2.2 GB available and health answers in 5 to 20 ms; with every core spinning (load 4.7, cpu
-pressure 54 %) health still answered in 6 to 250 ms. CPU alone does not stop it, so the
-overloaded marks sit past that, and on memory, where each claude process takes about 170 MB.
+pressure 54 %) health still answered in 6 to 250 ms. What slowed it was the SD card: with io
+pressure at 38 to 60 % and load 6 to 9, health took 1.2 to 2.2 s. So the overloaded marks sit
+past the CPU, at io pressure 40 %, and on memory, where each claude process takes about 170 MB.
 """
 
 import asyncio
