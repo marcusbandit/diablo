@@ -957,10 +957,12 @@ of the change at once, and straight to the database only when the hub does not a
 `{version, made, persona, name, facts, skills, chars, prompt, local}`. `prompt` is the whole of him
 for a chat while the hub is away: the opening and his character from the charter, Marcus's words
 from the Character page, PERSONA.md, an offline note naming `host`, the facts the persona reads
-(confirmed first, then the newest), the rolling conversation and his skills by name, trimmed to
-`chars` by dropping the oldest facts. `local` is the same without the offline note, the
-conversation and the skills, for work that stays on one box. A fact that looks like a secret
-(a password, a code, a key, a token, a long random string) never goes in either.
+(confirmed first, then the newest), the rolling conversation and his skills by name, held to
+`chars` by dropping the oldest facts, then the skills, then the conversation. `facts` counts the
+facts that made it in. `local` is the same without the offline note, the
+conversation and the skills, for work that stays on one box. A fact or a conversation line that
+looks like a secret (a password, a pin code, a key, a token, a long random string) never goes in
+either.
 `diablo-core sync` fetches it and keeps it on the box (docs/local-brain.md).
 
 ## Block kinds

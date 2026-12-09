@@ -21,8 +21,9 @@ CONVERSATION_CHARS = 5000
 SKILLS = 30
 
 SECRET = re.compile(
-    r"pass(word|phrase|code)|\bpin\b|pin ?code|\btoken\b|api[ _-]?key|secret|private key|ssh-(rsa|ed25519)"
-    r"|\bsk-[A-Za-z0-9]|\b[A-Fa-f0-9]{32,}\b|\b[A-Za-z0-9+/_-]{40,}={0,2}",
+    r"pass(word|phrase|code)|pin ?code|\bpin is\b|\b(api|access|auth|bearer|hub|bot) ?token|api[ _-]?key|secret (key|code)"
+    r"|private key|ssh-(rsa|ed25519)|\bsk-[A-Za-z0-9]"
+    r"|\b(?=[A-Za-z0-9+_-]*\d)(?=[A-Za-z0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{32,}",
     re.IGNORECASE,
 )
 
@@ -64,9 +65,10 @@ def conversation(who=None, now=None):
         text = rolling.block(now=now, max_chars=CONVERSATION_CHARS, persona=personas.of(who))
     except Exception:
         return ""
-    if not text or secret(text):
+    if not text:
         return ""
-    return "# The conversation so far\n\n" + text
+    kept = "\n".join(line for line in text.split("\n") if not secret(line))
+    return "# The conversation so far\n\n" + kept
 
 
 def opening(who=None):
@@ -76,9 +78,14 @@ def opening(who=None):
 
 
 def fit(head, facts, tail, budget):
-    """head, the facts that fit and tail, joined; facts give way from the oldest."""
+    """(text, facts kept): head, the facts that fit and tail, joined within the budget. Facts give way
+    from the oldest; when head and tail alone are over it, the tail goes last part first, then the
+    whole is cut."""
     head = "\n\n".join(p for p in head if p)
-    end = "\n\n".join(p for p in tail if p)
+    tail = [p for p in tail if p]
+    while tail and len(head) + len("\n\n".join(tail)) + 2 > budget:
+        tail.pop()
+    end = "\n\n".join(tail)
     room = budget - len(head) - len(end) - len(FACTS_HEAD) - 8
     kept, used = [], 0
     for line in (f"- {clip(f, FACT_CHARS)}" for f in facts):
@@ -87,7 +94,7 @@ def fit(head, facts, tail, budget):
         kept.append(line)
         used += len(line) + 1
     middle = FACTS_HEAD + "\n" + "\n".join(kept) if kept else ""
-    return "\n\n".join(p for p in (head, middle, end) if p)
+    return "\n\n".join(p for p in (head, middle, end) if p)[:budget], len(kept)
 
 
 def snapshot(who=None, chars=PROMPT_CHARS, host="", now=None):
@@ -103,14 +110,14 @@ def snapshot(who=None, chars=PROMPT_CHARS, host="", now=None):
                 persona.persona_text() if personas.of(who) == personas.DIABLO else ""]
     away = OFFLINE.format(host=host or "this box", made=stamp(now))
     listing = SKILLS_HEAD + "\n" + "\n".join(f"- {s['name']}: {s['description']}" for s in listed) if listed else ""
-    text = fit(identity + [away], found, [conversation(who, now), listing], budget)
-    local = fit(identity, found, [], budget)
+    text, told = fit(identity + [away], found, [conversation(who, now), listing], budget)
+    local, _ = fit(identity, found, [], budget)
     return {
         "version": VERSION,
         "made": now,
         "persona": personas.of(who),
         "name": personas.name(who),
-        "facts": len(found),
+        "facts": told,
         "skills": len(listed),
         "chars": len(text),
         "prompt": text,

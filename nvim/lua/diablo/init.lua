@@ -67,7 +67,7 @@ function M.context(buf, line1, line2, ranged)
   return string.format("File: %s (lines %d-%d selected)\n```%s\n%s\n```\n", rel, line1, line2, ft, table.concat(lines, "\n"))
 end
 
-local state = { win = nil, buf = nil, running = 0, shown = false, ended = nil, ended_at = 0, frame = 1, timer = nil }
+local state = { win = nil, buf = nil, running = 0, shown = false, ended = nil, ended_at = 0, frame = 1, timer = nil, busy = {}, queue = {} }
 
 local SPINNER = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 local ENDED_FOR = 5000
@@ -148,6 +148,7 @@ local function place(buf, focus)
     })
   end
   vim.api.nvim_win_set_buf(state.win, buf)
+  vim.api.nvim_win_set_cursor(state.win, { vim.api.nvim_buf_line_count(buf), 0 })
   state.shown = true
   if focus then
     vim.api.nvim_set_current_win(state.win)
@@ -176,6 +177,9 @@ end
 function M.toggle()
   if M.shown() then
     M.hide()
+  elseif not (state.buf and vim.api.nvim_buf_is_valid(state.buf)) and state.shown then
+    state.shown = false
+    vim.notify("Diablo stays hidden")
   else
     M.show()
   end
@@ -206,7 +210,15 @@ end
 
 -- Run one task. The prompt goes through a file on stdin, so a long
 -- selection never hits the argument size limit.
+-- A project runs one task at a time, so two never write its conversation at
+-- once; the next waits and starts when the one before it ends.
 function M.run(task, cwd)
+  if state.busy[cwd] then
+    state.queue[cwd] = state.queue[cwd] or {}
+    table.insert(state.queue[cwd], task)
+    vim.notify("Diablo will do that once he is done here")
+    return
+  end
   local bin = core_bin()
   if not bin then
     vim.notify("diablo-core not found: build core/ or put it on PATH", vim.log.levels.ERROR)
@@ -234,6 +246,7 @@ function M.run(task, cwd)
       cwd = cwd,
       on_exit = function(_, code)
         ended(code)
+        state.busy[cwd] = nil
         vim.schedule(function()
           vim.fn.delete(prompt)
           if buf ~= state.buf then
@@ -242,6 +255,10 @@ function M.run(task, cwd)
           vim.cmd("checktime")
           if code ~= 0 then
             vim.notify("Diablo stopped with code " .. code, vim.log.levels.WARN)
+          end
+          local waiting = state.queue[cwd]
+          if waiting and #waiting > 0 then
+            M.run(table.remove(waiting, 1), cwd)
           end
         end)
       end,
@@ -252,6 +269,7 @@ function M.run(task, cwd)
     vim.notify("Diablo could not start", vim.log.levels.ERROR)
     return
   end
+  state.busy[cwd] = true
   started()
 end
 
@@ -287,14 +305,12 @@ function M.open()
   vim.fn.jobstart({ bin }, {
     term = true,
     cwd = cwd,
-    on_exit = function(_, code)
-      ended(code)
+    on_exit = function()
       vim.schedule(function()
         vim.cmd("checktime")
       end)
     end,
   })
-  started()
   vim.cmd("startinsert")
 end
 
@@ -305,8 +321,8 @@ function M.attach_status(tries)
   if attached or not M.config.status then
     return
   end
-  local ok, lualine = pcall(require, "lualine")
-  if ok and package.loaded["lualine"] and lualine.get_config then
+  local lualine = package.loaded["lualine"]
+  if lualine and lualine.get_config then
     local config = lualine.get_config()
     config.sections = config.sections or {}
     config.sections.lualine_x = config.sections.lualine_x or {}

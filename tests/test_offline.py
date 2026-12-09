@@ -55,11 +55,13 @@ class TestSnapshot(Case):
         db.state_fact("The door code is 4512 and the wifi password is hunter2", ["home"])
         db.state_fact("His api key for the weather is abcdef0123456789abcdef0123456789", ["keys"])
         db.state_fact("Alex Example runs on Sundays", ["sport"])
+        db.state_fact("Alex Example likes to pin the tab and keep his notes at https://example.com/a/very/long/path/to/notes", ["web"])
         got = offline.snapshot()
         self.assertNotIn("hunter2", got["prompt"])
         self.assertNotIn("abcdef0123456789", got["prompt"])
         self.assertIn("runs on Sundays", got["prompt"])
-        self.assertEqual(got["facts"], 1)
+        self.assertIn("pin the tab", got["prompt"])
+        self.assertEqual(got["facts"], 2)
 
     def test_facts_give_way_to_the_budget_newest_kept(self):
         for n in range(400):
@@ -68,7 +70,15 @@ class TestSnapshot(Case):
         self.assertLessEqual(got["chars"], 6000)
         self.assertLessEqual(len(got["local"]), 6000)
         self.assertIn("fact number 399", got["prompt"])
+        self.assertEqual(got["facts"], got["prompt"].count("Alex Example fact number"))
         self.assertNotIn("fact number 0 ", got["prompt"])
+
+    def test_the_budget_holds_even_when_the_conversation_is_long(self):
+        db.state_fact("Alex Example runs on Sundays", ["sport"])
+        with mock.patch.object(offline, "conversation", return_value="# The conversation so far\n\n" + "word " * 3000):
+            got = offline.snapshot(chars=offline.MIN_CHARS)
+        self.assertLessEqual(got["chars"], offline.MIN_CHARS)
+        self.assertNotIn("word word", got["prompt"])
 
     def test_her_own_facts_stay_hers(self):
         db.state_fact("Milim promised a song on Fridays", ["persona/milim"])

@@ -138,15 +138,20 @@ impl Runner {
         }
     }
 
+    /// Keeps the newest turns, the system message first, and starts the kept
+    /// part on a user line so no tool result loses the call it answers.
     pub fn trim(session: &mut Vec<Value>) {
-        if session.len() > HISTORY_KEEP {
-            let keep_from = session.len() - HISTORY_KEEP;
-            let head_is_system = session
-                .first()
-                .map(|message| message.get("role").and_then(|role| role.as_str()) == Some("system"))
-                .unwrap_or(false);
-            let cut = if head_is_system { keep_from.max(1) } else { keep_from };
-            session.drain(..cut);
+        if session.len() <= HISTORY_KEEP {
+            return;
+        }
+        let role = |message: &Value| message.get("role").and_then(|role| role.as_str()).unwrap_or("").to_string();
+        let start = usize::from(session.first().map(|message| role(message) == "system").unwrap_or(false));
+        let mut cut = session.len() - HISTORY_KEEP + start;
+        while cut < session.len() && role(&session[cut]) != "user" {
+            cut += 1;
+        }
+        if cut < session.len() {
+            session.drain(start..cut);
         }
     }
 }

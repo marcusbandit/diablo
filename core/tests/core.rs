@@ -242,3 +242,18 @@ fn the_terminal_prompt_opens_with_who_he_is() {
     assert!(known.contains("nothing of it goes to the hub"));
     assert!(!known.contains("serving Marcus as your lord"));
 }
+
+#[test]
+fn trim_keeps_the_system_message_and_starts_on_a_user_line() {
+    let mut session = vec![json!({"role": "system", "content": "who he is"})];
+    for n in 0..60 {
+        session.push(json!({"role": "user", "content": format!("task {n}")}));
+        session.push(json!({"role": "assistant", "content": "", "tool_calls": [{"id": format!("c{n}")}]}));
+        session.push(json!({"role": "tool", "tool_call_id": format!("c{n}"), "content": "ok"}));
+    }
+    diablo_core::turn::Runner::trim(&mut session);
+    assert!(session.len() <= diablo_core::turn::HISTORY_KEEP);
+    assert_eq!(session[0]["content"], "who he is");
+    assert_eq!(session[1]["role"], "user");
+    assert_eq!(session.last().unwrap()["role"], "tool");
+}

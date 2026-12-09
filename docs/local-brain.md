@@ -118,4 +118,5 @@ offline: while he works, a spinner and his name sit in the statusline (lualine w
 then a tick or a cross for a few seconds. `<leader>dh` shows his steps in a split on the right, `q`
 hides it again, and when he is done the buffers he changed reload. Each project keeps one
 conversation on this box (`--session-file`, under Neovim's state folder), so a later task there
-knows the earlier ones; nothing of it goes to the hub's chat, its history or the phone.
+knows the earlier ones; a second task in the same project waits for the first. Nothing of it goes
+to the hub's chat, its history or the phone.

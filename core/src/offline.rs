@@ -51,7 +51,7 @@ pub fn write(path: &Path, body: &str) -> Result<Snapshot> {
     }
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(".offline.json.tmp");
+    let tmp = dir.join(format!(".offline.json.{}.tmp", std::process::id()));
     {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
