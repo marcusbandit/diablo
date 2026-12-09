@@ -738,6 +738,62 @@ class FollowUp(unittest.TestCase):
                 mock.patch.object(ears.PENDING, "has_speech", return_value=False):
             self.assertEqual(ears.follow_up({}), 0.0)
 
+    def speaker(self, clock, long_s):
+        class Speaker:
+            def say(self, words, cfg, interruptible=False, on_heard=None, on_done=None):
+                on_heard()
+                clock[0] += long_s
+                on_done()
+
+        return Speaker()
+
+    def say_aloud(self, words, long_s):
+        clock = [1000.0]
+        with mock.patch.object(ears.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(ears, "set_state"), mock.patch.object(ears.presence, "show_reply"), \
+                mock.patch.object(ears.PENDING, "thinking", return_value=0), \
+                mock.patch.object(ears.PENDING, "has_speech", return_value=False):
+            self.assertFalse(ears.say_answer(None, self.speaker(clock, long_s), words, {}, None, None,
+                                             timeline.Timeline()))
+            return ears.again(False, {})
+
+    def test_a_question_that_takes_long_to_say_still_reopens_the_mic(self):
+        # 2026-12-09: a T3 read-out took 30 s to say, so its question had gone stale by the end.
+        words = ("It asks: the disk is 99% full. May I free space there? Option one, Clear the cache, "
+                 "recommended. Option two, Touch nothing. Which shall it be?")
+        self.assertEqual(self.say_aloud(words, ears.QUESTION_KEEP_S + 10), (True, ears.QUESTION_FOLLOW_S))
+
+    def test_a_long_plain_answer_still_opens_nothing(self):
+        self.assertEqual(self.say_aloud("The disk is clear now, sir.", ears.QUESTION_KEEP_S + 10), (False, 0.0))
+
+    def test_a_question_card_read_out_reopens_the_mic_whatever_its_words(self):
+        found = {"reply": "It asks: free space on the box. Option one, Clear the cache. Option two, Touch nothing.",
+                 "backend": "proactive", "objects": [{"kind": "question", "id": "q-1"}]}
+        with mock.patch.object(ears, "ask", return_value=found):
+            words = ears.answer_words({}, "read it out", None, None, None, tl=timeline.Timeline())
+        self.assertEqual(self.say_aloud(words, ears.QUESTION_KEEP_S + 10), (True, ears.QUESTION_FOLLOW_S))
+
+    def test_a_proactive_answer_without_a_card_opens_nothing(self):
+        found = {"reply": "All settled; I answered Clear the cache.", "backend": "proactive", "objects": []}
+        with mock.patch.object(ears, "ask", return_value=found):
+            words = ears.answer_words({}, "option one", None, None, None, tl=timeline.Timeline())
+        self.assertEqual(self.say_aloud(words, 3.0), (False, 0.0))
+
+    def test_an_offer_reopens_the_mic_once_said(self):
+        line = "Fix the parser in T3 waits on you, sir; will you look yourself, or shall I read it out?"
+        saved = ears._last_state
+        self.addCleanup(setattr, ears, "_last_state", saved)
+        self.addCleanup(ears.PENDING.drop_all)
+        ears._last_state = "asleep"
+        with mock.patch.object(ears, "listening", return_value=True):
+            self.assertEqual(ears.offer(line), (True, ""))
+        clock = [1000.0]
+        with mock.patch.object(ears.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(ears, "set_state"), mock.patch.object(ears, "thinking_changed"), \
+                mock.patch.object(ears.presence, "show_reply"), mock.patch.object(timeline.Timeline, "save"):
+            self.assertFalse(ears.say_ready(None, self.speaker(clock, ears.QUESTION_KEEP_S + 10), {}, None, None))
+            self.assertEqual(ears.again(False, {}), (True, ears.QUESTION_FOLLOW_S))
+
     def test_a_told_line_never_opens_the_window(self):
         tl = timeline.Timeline("offer")
         tl.note(tell=True)

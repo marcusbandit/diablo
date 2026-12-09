@@ -522,6 +522,25 @@ class ServerCase(LoopBase):
         tool.assert_not_called()
         ask.assert_called_once()
 
+    def test_a_spoken_read_out_carries_its_question_card(self):
+        # The ears reopen the mic after a reply that holds a question card (2026-12-09).
+        questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
+                      action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
+                              "title": "Fix", "decisions": ["read", "look"]})
+        request = {"questions": [{"id": "q", "question": "Free space?",
+                                  "options": [{"label": "Clear the cache (recommended)"}, {"label": "Touch nothing"}]}]}
+
+        def call_tool(env, name, args, timeout):
+            return {"requestIds": ["req-1"]} if args["action"] == "list" else request
+
+        with mock.patch.object(server.brains, "ask", mock.AsyncMock()) as ask, mock.patch.object(server, "publish"), \
+                mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=False)), \
+                mock.patch("hub.t3link.call_tool", side_effect=call_tool):
+            body = self.client.post("/v1/chat", headers=HEADERS, json={"text": "read it out", "source": "voice"}).json()
+        ask.assert_not_called()
+        self.assertTrue(body["reply"].endswith(checkins.LINES["t3_which"]))
+        self.assertEqual([o["kind"] for o in body["objects"]], ["question"])
+
     def test_switches_round_trip(self):
         view = self.client.get("/v1/proactive", headers=HEADERS).json()
         self.assertEqual(view["checkins"], {"meal": True, "github": False, "t3": True, "creatine": False})

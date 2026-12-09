@@ -1514,7 +1514,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         reply = sentences.unsaid(reply, heard + first)
     tl.note(outcome=f"answered by {found.get('backend') or 'the hub'}")
     left = SPOKEN_CHARS - sum(len(w) + 1 for w in first)
-    asking(found.get("say"))
+    asking(found.get("say"), card=not found.get("say") and carries_question(found))
     return said_aloud("" if capped else reply, found.get("say"), left)
 
 
@@ -1786,21 +1786,33 @@ def _plain(text):
     return " ".join(re.findall(r"[a-z0-9']+", str(text or "").lower()))
 
 
-def asking(say):
-    """Keeps the ask_user question the hub sent to be read aloud, so the window opens after it."""
+def asking(say, card=False):
+    """Keeps the ask_user question the hub sent to be read aloud, so the window opens after it.
+    card: the reply itself reads out a question card (a T3 request read out at the desk), so it
+    asks him something whatever its words."""
     ASKED["text"] = _plain(say)
+    ASKED["card"] = bool(card)
 
 
 def asked_question():
-    """Whether his last spoken line ended with an ask_user question and its options."""
+    """Whether his last spoken line ended with an ask_user question and its options, or was the
+    read-out of a question card."""
     asked = ASKED["text"]
-    return bool(asked) and _plain(LAST_LINE["text"]).endswith(asked)
+    return bool(ASKED.get("card")) or (bool(asked) and _plain(LAST_LINE["text"]).endswith(asked))
+
+
+def carries_question(found):
+    """Whether the hub's answer holds a question card for him to answer."""
+    objects = found.get("objects") if isinstance(found, dict) else None
+    return any(isinstance(o, dict) and o.get("kind") == "question" for o in objects or [])
 
 
 # A sentence that ends in a question mark, wherever it sits in the line.
 QUESTION_MARK = re.compile(r"\?[!.…\"'”’)\]]*(?:\s|$)")
 # A question waits this long at most for the rest of an answer still on its way; older than
-# that, it was about something else and opens nothing.
+# that, it was about something else and opens nothing. The clock starts when his voice has said
+# it to the end, not when it was handed over: a T3 read-out takes longer than this to say
+# (2026-12-09, "Which shall it be?" after 30 s of options, and the mic stayed shut).
 QUESTION_KEEP_S = 30.0
 
 
@@ -1830,7 +1842,7 @@ def follow_up(cfg):
         return 0.0
     REPLIED.clear()
     question = asked_question()
-    ASKED["text"] = ""
+    asking("")
     if SETUP_ASKED.is_set() or not (question or asked_back()):
         new_reply()
         return 0.0
@@ -2003,10 +2015,20 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     sentences as a list or as an iterator still being written: each is fetched while the one
     before plays. True when Marcus cut it off with the name. An answer said to the end opens the
     follow-up window (REPLIED)."""
+    gen, start = REPLY_GEN["n"], len(REPLY_LINES)
     cut = _say_answer(mic, speaker, words, cfg, detector, tap, tl, first)
     if cut is False and _spoke.get("any"):
+        if gen == REPLY_GEN["n"]:
+            said_now(start)
         REPLIED.set()
     return cut
+
+
+def said_now(start):
+    """The reply lines from start on have just been said to the end: their question age counts
+    from now, however long they took to say."""
+    now = time.monotonic()
+    REPLY_LINES[start:] = [(now, line) for _, line in REPLY_LINES[start:]]
 
 
 _spoke = {"any": False}
