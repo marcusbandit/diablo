@@ -4,9 +4,11 @@ import { memo, useState, type ReactNode } from "react";
 import { Alert, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
+import { openInGmail } from "../gmail";
 import { CodeBlock, openLink, TableView } from "../md/Markdown";
 import { inline } from "../md/parse";
 import { fonts, size, sp, tint, useTheme, validAccent, type Colors } from "../theme";
+import { GmailLogo } from "../ui/GmailLogo";
 import { Icon } from "../ui/Icon";
 import { Button, Card, CardHead, Field, Label, Mono, Reading, Title } from "../ui/parts";
 import { useBlockActions } from "./context";
@@ -312,7 +314,7 @@ function Mail({ b }: { b: B }) {
       {b.note ? <Label color={c.warn}>{str(b.note)}</Label> : null}
       {url ? (
         <View style={{ flexDirection: "row" }}>
-          <Button label="Open in Gmail" onPress={() => openLink(url)} />
+          <Button label="Open in Gmail" leading={<GmailLogo height={16} />} onPress={() => openInGmail(url)} />
         </View>
       ) : null}
     </Card>
