@@ -853,11 +853,30 @@ def busy():
     return ""
 
 
-def offer(text, ask=True):
+INTERVIEW = {"until": 0.0}
+INTERVIEW_S = 10 * 60
+
+
+def interviewing():
+    """Whether a question another agent asked through the hub (hub/interview.py) waits on his answer,
+    so "next", "skip", "later" or "stop" go to the hub as answers, never to Jev as desktop commands
+    and never as a dismissal. INTERVIEW_S matches the hub's interview.answer_s."""
+    return time.monotonic() < INTERVIEW["until"]
+
+
+def interview_from(found):
+    """Opens or closes the interview window from a hub reply."""
+    if not isinstance(found, dict):
+        return
+    open_ = found.get("backend") == "interview" and bool(found.get("say"))
+    INTERVIEW["until"] = time.monotonic() + INTERVIEW_S if open_ else 0.0
+
+
+def offer(text, ask=True, interview=False):
     """A line the hub says on its own (hub/proactive.py, hub/mailnews.py): queued like a finished answer,
     so the main loop says it at once and, when ask, the question window opens after it. (ok, why): only
     while he is not talking to Diablo, nothing waits to be said and the ears listen for the name."""
-    text = " ".join(str(text or "").split())[:300]
+    text = " ".join(str(text or "").split())[:800]
     if not text:
         return False, "nothing to say"
     if not listening():
@@ -866,6 +885,8 @@ def offer(text, ask=True):
         return False, f"busy ({_last_state or 'starting'})"
     if ask:
         asking(text)
+    if interview:
+        INTERVIEW["until"] = time.monotonic() + INTERVIEW_S
     PENDING.start(lambda say: text, timeline.Timeline("offer"), "")
     log.info("offer: %s", text[:120])
     return True, ""
@@ -987,7 +1008,7 @@ def early_read(cfg, words, desktop, loop=False):
     """Jev on the words so far, for record()'s early end. None on any failure. desktop may be a
     callable, so a mode word never pays for reading the windows."""
     local = early_local(words, loop)
-    if local is not None:
+    if local is not None or interviewing():
         return local
     if callable(desktop):
         desktop = desktop()
@@ -1426,6 +1447,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         tl.note(outcome="hub unreachable")
         return "I can't reach my hub right now."
     tl.mark("hub_back")
+    interview_from(found)
     tl.note(hub=found.get("timing"), backend=found.get("backend"))
     if found.get("reply"):
         tl.note(written=str(found["reply"])[:4000])
@@ -1868,14 +1890,15 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             chime.play("never")
         return False
     log.info("heard: %s", text)
-    if not window and not in_loop and "fired" in tl.points and misfired(text):
+    answering = interviewing()
+    if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.
         log.info("misfire, he says: %s", text)
         tl.note(outcome="misfire")
         chime.play("never")
         set_state("asleep")
         return False
-    if dismissed(text):
+    if not answering and dismissed(text):
         sent = dismiss(cfg, speaker, tl)
         return STOP if in_loop else sent
     toured = tour_line(mic, speaker, cfg, detector, tap, tl, text)

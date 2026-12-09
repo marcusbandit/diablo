@@ -474,6 +474,12 @@ class EarsSayCase(unittest.TestCase):
         self.assertEqual(quiet.say("Mail from Anna.", opener=opener, ask=False), {"ok": True, "why": ""})
         self.assertEqual(sent, [{"text": "Mail from Anna.", "ask": False}])
 
+    def test_an_interview_question_is_handed_on_with_its_flag(self):
+        got = []
+        status, _ = self.controller(lambda text, interview=False: (got.append((text, interview)), (True, ""))[1]).say(
+            {"text": "First: why?", "interview": True})
+        self.assertEqual((status, got), (200, [("First: why?", True)]))
+
     def test_busy_ears_refuse_with_why(self):
         status, body = self.controller(lambda text: (False, "busy (thinking)")).say({"text": "Music?"})
         self.assertEqual((status, body), (409, {"ok": False, "why": "busy (thinking)"}))

@@ -10,11 +10,11 @@ from typing import Optional, Union
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -708,6 +708,9 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             db.delete_message(earlier["id"])
     conv = sections.conv_for(section["id"])
     if picking is None and question is None and edited is None and not attached and conv == brains.MAIN:
+        interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
+        if interviewed is not None:
+            return interviewed
         offered = await proactive_turn(text, body, source)
         if offered is not None:
             return offered
@@ -851,6 +854,113 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     if answering is not None:
         out["answered"] = answering["id"]
     return out
+
+
+async def interview_turn(text, body, source, section, found=None):
+    """His answer to a question another agent asked through Diablo (hub/interview.py): kept with no
+    brain turn, and the reply says the next question. None when no interview waits on him."""
+    if found is None:
+        found = await asyncio.to_thread(interview.answer, text)
+    if found is None:
+        return None
+    item = found["interview"]
+    user_id = db.add_message(source, "user", text, {"section": section["id"], "client_id": body.client_id,
+                                                     "kind": interview.KIND, "interview": item["id"]})
+    shown = "\n\n".join(part for part in (found["reply"], found["say"]) if part)
+    reply_id = db.add_message(source, "assistant", shown or "Noted.", {
+        "section": section["id"], "client_id": body.client_id, "backend": interview.KIND, "kind": interview.KIND,
+        "interview": item["id"]})
+    publish({"kind": "turn", "section": section["id"], "source": source, "state": "done", "id": reply_id})
+    out = {"reply": found["reply"], "backend": interview.KIND, "id": reply_id, "section": section["id"],
+           "user_id": user_id, "objects": [], "threads": [], "persona": personas.DIABLO, "interview": item["id"]}
+    if found["say"]:
+        out["say"] = found["say"]
+    if found["done"]:
+        task = asyncio.create_task(interview.finish(item["id"]))
+        _scheduled.add(task)
+        task.add_done_callback(_scheduled.discard)
+    return out
+
+
+class InterviewSave(BaseModel):
+    path: str
+    heading: str = ""
+
+
+class InterviewNotify(BaseModel):
+    thread_id: str
+    environment: str
+
+
+class InterviewIn(BaseModel):
+    questions: list[str]
+    title: str = ""
+    context: str = ""
+    client_id: str = ""
+    save: Optional[InterviewSave] = None
+    notify: Optional[InterviewNotify] = None
+    model_config = {"populate_by_name": True}
+    sender: str = Field(default="", alias="from")
+
+
+class InterviewAnswerIn(BaseModel):
+    text: str = ""
+    skip: bool = False
+    source: str = "fleet"
+    client_id: Optional[str] = None
+
+
+@app.post("/v1/interviews")
+def interview_create(body: InterviewIn, _: dict = Depends(require_token)):
+    """Questions another agent wants Marcus to answer aloud; Diablo asks them at his desk."""
+    data = body.model_dump(by_alias=True, exclude_none=True)
+    try:
+        item = interview.create(data)
+    except interview.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    return interview.public(item)
+
+
+@app.get("/v1/interviews")
+def interview_list(_: dict = Depends(require_token)):
+    return {"interviews": interview.listed()}
+
+
+@app.get("/v1/interviews/{interview_id}")
+def interview_get(interview_id: str, _: dict = Depends(require_token)):
+    found = interview.get(interview_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such interview")
+    return found
+
+
+@app.post("/v1/interviews/{interview_id}/answer")
+async def interview_answer(interview_id: str, body: InterviewAnswerIn, _: dict = Depends(require_token)):
+    """An answer to the current question typed in an app instead of said aloud."""
+    if not body.skip and not body.text.strip():
+        raise HTTPException(status_code=400, detail="empty text")
+    if body.client_id is not None:
+        _, answered = db.by_client_id(body.client_id, sections.MAIN_ID)
+        if answered is not None and (answered["meta"] or {}).get("interview") == interview_id:
+            return {"reply": answered["text"], "backend": interview.KIND, "id": answered["id"],
+                    "section": sections.MAIN_ID, "objects": [], "threads": [], "interview": interview_id}
+    try:
+        found = await asyncio.to_thread(interview.answer_by_id, interview_id, body.text.strip(), body.skip)
+    except interview.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    section = sections.live(sections.MAIN_ID)
+    chat = ChatIn(text=body.text.strip() or "skip", source=body.source, client_id=body.client_id)
+    return await interview_turn(chat.text, chat, body.source, section, found=found)
+
+
+@app.post("/v1/interviews/{interview_id}/cancel")
+async def interview_cancel(interview_id: str, _: dict = Depends(require_token)):
+    try:
+        item = await asyncio.to_thread(interview.cancel, interview_id)
+    except interview.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    await interview.finish(item["id"])
+    return interview.get(item["id"])
 
 
 async def proactive_turn(text, body, source):
@@ -2355,6 +2465,7 @@ async def on_startup():
     asyncio.create_task(t3threads.run())
     asyncio.create_task(sweep_questions())
     asyncio.create_task(proactive.run())
+    asyncio.create_task(interview.run())
     if os.environ.get("DIABLO_MAIL", "1") != "0":
         from . import mailbox, mailnews
 
