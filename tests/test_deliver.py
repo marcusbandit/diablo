@@ -115,6 +115,18 @@ class TestDeliver(Case):
         self.assertTrue(shown.endswith("[Open in Gmail](https://mail.example.com/m?a=1&b=2), marcus@example.com"))
         self.assertEqual(deliver.plain("<b>a</b> [b](c)", markdown=False), "a [b](c)")
 
+    def test_a_mail_ping_is_a_mail_card_under_one_plain_line(self):
+        row = {"id": 7, "sender_name": "Alex *Example*", "sender": "alex@example.com", "subject": "Report",
+               "summary": "Wants the [report](https://evil.example) by Friday"}
+        mail = mailbox.mail_object(row, "you@example.com", "https://mail.example.com/m?a=1&b=2")
+        text = mailbox.ping_text(row, "you@example.com", "https://mail.example.com/m?a=1&b=2")
+        asyncio.run(mailbox.notify(text, mail=mail))
+        stored = self.last()
+        self.assertEqual(stored["text"], r"Alex \*Example\*: Wants the report(https://evil.example) by Friday")
+        self.assertEqual(stored["meta"]["objects"], [mail])
+        self.assertEqual(mail["id"], "mail7")
+        self.assertEqual(mail["url"], "https://mail.example.com/m?a=1&b=2")
+
     def test_a_client_id_is_delivered_once(self):
         first = asyncio.run(deliver.deliver("Drink water.", "reminder", client_id="remind-1"))
         again = asyncio.run(deliver.deliver("Drink water.", "reminder", client_id="remind-1"))

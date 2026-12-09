@@ -693,11 +693,19 @@ def card(text, choice, approval=None):
                            "decisions": [decision for _, decision in choice.options]}, approval=approval)
 
 
-async def notify(text, choice=None, approval=None):
+async def notify(text, choice=None, approval=None, mail=None):
     """A mail line for Marcus, in the app (hub/deliver.py). A choice becomes a question card there whose
-    answer takes the Mail panel's path to decide(), and the same buttons on Telegram when it gets the line."""
+    answer takes the Mail panel's path to decide(), and the same buttons on Telegram when it gets the line.
+    A mail (mail_object) goes to the app as a mail card under one plain line; Telegram keeps the HTML text."""
     from . import deliver
 
+    if mail is not None:
+        try:
+            return bool(await deliver.deliver(mail_line(mail), "mail", objects=[mail], telegram_text=text,
+                                              markup="html"))
+        except Exception:
+            log.exception("mail ping failed")
+            return False
     objects = None
     if choice is not None:
         try:
@@ -796,6 +804,35 @@ def close_cards(approval_id):
 
 def panel_changed():
     events.publish({"kind": "panel", "modules": ["mail", "jorbis"]})
+
+
+def mail_object(row, account_email, link, due=None, lead="", code="", now=None):
+    """A mail as the app's mail card: who sent it, what it wants, which inbox, its deadline, whether it is a
+    reminder that it is still unread, and the Gmail link. Every field is text from the mail made short."""
+    now = now or time.time()
+    unread = lead.startswith("Still unread")
+    out = {"kind": "mail", "id": f"mail{row.get('mail_id') or row['id']}", "from": plain(row["sender_name"] or row["sender"], 80),
+           "address": plain(row["sender"], 120), "subject": plain(row.get("subject"), 160),
+           "summary": plain(row["summary"], 300), "account": plain(account_email, 120), "url": link,
+           "unread": unread}
+    if due:
+        out["due"] = float(due)
+        out["due_words"] = due_words(due, now)
+        out["due_state"] = "past" if due <= now else "soon" if due - now < 3 * 3600 else "later"
+    if lead and not unread:
+        out["note"] = plain(lead, 80)
+    if code:
+        out["code"] = plain(code, 40)
+    return out
+
+
+def mail_line(mail):
+    """The mail card as one plain line, for the notification and the history the brain reads."""
+    head = "Still unread. " if mail.get("unread") else f"{mail['note']}. " if mail.get("note") else ""
+    due = f" Due {mail['due_words']}." if mail.get("due_words") else ""
+    code = f" Code {mail['code']}." if mail.get("code") else ""
+    summary = mail["summary"] if not (due or code) or mail["summary"][-1:] in ".!?" else f"{mail['summary']}."
+    return f"{head}{mail['from']}: {summary}{due}{code}".strip()
 
 
 def ping_text(row, account_email, link, due=None, lead=""):
@@ -1139,15 +1176,15 @@ def repeat_of_recent(row, headers, machine, hours=6):
 
 
 async def ping(row, account_email, link, due=None, lead=""):
-    if await notify(ping_text(row, account_email, link, due, lead)):
+    if await notify(ping_text(row, account_email, link, due, lead), mail=mail_object(row, account_email, link, due, lead)):
         write("UPDATE mails SET pinged = 1 WHERE id = ?", (row["id"],))
         try:
-            desk_card(row, due, lead)
+            desk_card(row, due, lead, link=link)
         except Exception:
             log.exception("mail #%s: no desktop card", row["id"])
 
 
-def desk_card(row, due=None, lead="", now=None):
+def desk_card(row, due=None, lead="", now=None, link=""):
     """An important mail beside the orb on Marcus's desktop, with the same words as the ping. Mail he already
     said he has seen never gets one."""
     if mailack.known(row):
@@ -1158,9 +1195,11 @@ def desk_card(row, due=None, lead="", now=None):
         lines.insert(0, f"Due {due_words(due, now)}")
     if lead:
         lines.append(plain(lead, 80))
-    events.publish({"kind": "screen", "size": "small",
-                    "card": {"id": f"mail{row['id']}", "kind": "mail", "title": "Important mail", "big": "",
-                             "lines": [line for line in lines if line], "ttl": 45.0}})
+    card = {"id": f"mail{row['id']}", "kind": "mail", "title": "Important mail", "big": "",
+            "lines": [line for line in lines if line], "ttl": 45.0}
+    if link:
+        card["open"] = {"label": "Open in Gmail", "url": link}
+    events.publish({"kind": "screen", "size": "small", "card": card})
     return True
 
 
@@ -1304,8 +1343,9 @@ async def check_nudges(now=None, every=300):
             continue
         if row["nudged"] is None and row["nudge_at"] <= now and (urgent(row, now) or out_of_quiet(now) == now):
             email = accounts().get(row["account"], "")
-            text = ping_text(row, email, gmail_link(email, row["message_id"]), row["due"], nudge_lead(row["due"], now))
-            if await notify(text):
+            link, lead = gmail_link(email, row["message_id"]), nudge_lead(row["due"], now)
+            text = ping_text(row, email, link, row["due"], lead)
+            if await notify(text, mail=mail_object(row, email, link, row["due"], lead, now=now)):
                 write("UPDATE nudges SET nudged = ? WHERE mail_id = ?", (now, row["mail_id"]))
                 mailack.mark([row], "nudged", now)
             else:

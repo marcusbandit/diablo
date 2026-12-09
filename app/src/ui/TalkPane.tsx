@@ -93,7 +93,8 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
   const objects = Array.isArray(l.meta?.objects) ? (l.meta.objects as Block[]) : [];
   const asked = objects.filter((b) => b?.kind === "question");
   const rest = drawn(objects.filter((b) => b?.kind !== "question"));
-  const said = l.text.trim().length > 0;
+  // A mail card carries the whole mail; its plain line is for the notification and the history.
+  const said = l.text.trim().length > 0 && !rest.some((b) => b.kind === "mail");
   const did = steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null;
   const stripe = speaker[who ?? "diablo"];
   return (

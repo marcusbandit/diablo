@@ -290,6 +290,35 @@ function Notice({ b }: { b: B }) {
   );
 }
 
+function Mail({ b }: { b: B }) {
+  const { c } = useTheme();
+  const url = /^https:\/\//.test(str(b.url)) ? str(b.url) : "";
+  const due = str(b.due_words);
+  const dueColor = b.due_state === "past" ? c.fail : c.warn;
+  const subject = str(b.subject) !== str(b.summary) ? str(b.subject) : "";
+  return (
+    <Card>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: sp(2) }}>
+        <Label style={{ flex: 1 }} numberOfLines={1}>{str(b.account)}</Label>
+        {b.unread === true ? <Label color={c.warn}>Still unread</Label> : null}
+      </View>
+      <View style={{ gap: sp(1) }}>
+        <Title>{str(b.from) || str(b.address)}</Title>
+        {subject ? <Label>{subject}</Label> : null}
+      </View>
+      {b.summary ? <Reading>{str(b.summary)}</Reading> : null}
+      {b.code ? <Mono selectable style={{ fontSize: 24, lineHeight: 30, letterSpacing: 4 }}>{str(b.code)}</Mono> : null}
+      {due ? <Label color={dueColor}>{b.due_state === "past" ? `Was due ${due}` : `Due ${due}`}</Label> : null}
+      {b.note ? <Label color={c.warn}>{str(b.note)}</Label> : null}
+      {url ? (
+        <View style={{ flexDirection: "row" }}>
+          <Button label="Open in Gmail" onPress={() => openLink(url)} />
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 function ImageBlock({ b }: { b: B }) {
   const { c } = useTheme();
   const { file } = useBlockActions();
@@ -518,6 +547,7 @@ export const registry: Record<string, (props: { b: B }) => ReactNode> = {
   list: List,
   actions: ActionsBlock,
   notice: Notice,
+  mail: Mail,
   image: ImageBlock,
   code: CodeObject,
   diff: Diff,

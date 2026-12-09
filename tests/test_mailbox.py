@@ -97,6 +97,7 @@ class MailCase(unittest.TestCase):
         self.inbox = Inbox()
         self.calls = []
         self.pings = []
+        self.cards = []
         self.approvals = []
         self.verdicts = {}
         self.second = {}
@@ -127,8 +128,9 @@ class MailCase(unittest.TestCase):
             return {"reply": self.replies.get(subject, ""), "why": ""}
         return {"ok": self.check[0], "why": self.check[1]}
 
-    async def fake_notify(self, text, choice=None, approval=None):
+    async def fake_notify(self, text, choice=None, approval=None, mail=None):
         self.pings.append((text, choice))
+        self.cards.append(mail)
         self.approvals.append(approval)
         return True
 
@@ -248,6 +250,7 @@ class TestTelling(MailCase):
         self.poll()
         self.assertEqual(self.calls, [("sort", "haiku", "high"), ("sort", "opus", "medium")])
         self.assertIn("Gmail put this in Spam", self.pings[0][0])
+        self.assertEqual(self.cards[0]["note"], "Gmail put this in Spam")
         self.assertEqual(len(self.pings), 1)
         self.assertEqual({row["uid"] for row in mailbox.recent()}, {"spam:2", "spam:3"})
 
@@ -258,6 +261,32 @@ class TestTelling(MailCase):
         self.poll()
         text = self.pings[0][0]
         self.assertTrue(text.startswith("<b>Due Fri 4 Jan 17:00</b>"), text)
+
+    def test_the_ping_carries_a_mail_card(self):
+        self.baseline()
+        self.important(2, "Intro lines")
+        self.verdicts["Intro lines"]["due"] = "2030-01-04 17:00"
+        self.poll()
+        card = self.cards[0]
+        self.assertEqual(card["kind"], "mail")
+        self.assertEqual(card["subject"], "Intro lines")
+        self.assertEqual(card["summary"], "Intro lines, needs you")
+        self.assertEqual(card["due_words"], "Fri 4 Jan 17:00")
+        self.assertEqual(card["due_state"], "later")
+        self.assertFalse(card["unread"])
+        self.assertIn("rfc822msgid", card["url"])
+        self.assertTrue(card["account"])
+        self.assertEqual(mailbox.mail_line(card), f"{card['from']}: Intro lines, needs you. Due Fri 4 Jan 17:00.")
+
+    def test_the_reminder_card_says_still_unread(self):
+        self.baseline()
+        self.important(2, "Still waiting")
+        self.poll()
+        self.later(4)
+        card = self.cards[-1]
+        self.assertTrue(card["unread"])
+        self.assertNotIn("note", card)
+        self.assertTrue(mailbox.mail_line(card).startswith("Still unread. "))
 
     def test_unread_important_mail_pings_once_more_and_read_mail_does_not(self):
         self.baseline()
@@ -336,7 +365,7 @@ class TestTelling(MailCase):
         self.poll()
         sent = []
 
-        async def down(text, choice=None):
+        async def down(text, choice=None, mail=None):
             sent.append(text)
             return False
 
