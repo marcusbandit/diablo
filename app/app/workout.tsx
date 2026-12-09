@@ -106,7 +106,7 @@ const dayName = (iso: string) => {
 };
 
 function Heading({ children }: { children: string }) {
-  return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small, letterSpacing: 0.2 }}>{children}</Text>;
+  return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{children}</Text>;
 }
 
 function Chip({ label, onPress, strong, dot, selected, ghost }: { label: string; onPress: () => void; strong?: boolean; dot?: string; selected?: boolean; ghost?: boolean }) {

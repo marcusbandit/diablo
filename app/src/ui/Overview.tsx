@@ -23,6 +23,7 @@ import { useUpdate } from "../useUpdate";
 import { AskRow, Chip } from "./Ask";
 import { claudeOut, ClaudeNotice } from "./Claude";
 import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "./Glance";
+import { EarsToggle } from "./Ears";
 import { Chevron } from "./Icon";
 import { PersonaSwitch } from "./PersonaSwitch";
 import { offered, UpdateOffer } from "./Update";
@@ -120,6 +121,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
             {s.link === "online" || s.link === "starting" ? (live ?? S.state[state]) : m.headline}
           </Text>
         </View>
+        {page ? <EarsToggle /> : null}
       </View>
       <PersonaSwitch />
     </View>
