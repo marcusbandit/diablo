@@ -1,7 +1,7 @@
 // A seeded fake hub on a fixed port, for the app on an emulator: adb reverse the port, then pair
 // with diablo-next://pair?host=http://127.0.0.1:<port>&code=ABCD-EFGH. Every value is invented.
-//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --milim | --empty]
-// --long ends the conversation on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
+//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --milim | --empty | --days]
+// --days holds only a conversation from nine days back to now, so the day lines show; --long ends it on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
 // POST /fake/busy {"on": false} ends the running turn; POST /fake/quiet clears every ask;
 // POST /fake/fail makes the next line fail.
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
@@ -13,7 +13,7 @@
 // real hub/hooknames.py with Haiku through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
-import { FakeHub, seed, seedFlight, seedLong, seedMilim } from "./fakehub";
+import { FakeHub, seed, seedDays, seedFlight, seedLong, seedMilim } from "./fakehub";
 
 const port = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 8799);
 const hub = new FakeHub(port + 1);
@@ -25,6 +25,7 @@ if (process.argv.includes("--flight")) seedFlight(hub);
 if (process.argv.includes("--claude-out")) hub.claude = { ...hub.claude, needed: true, since: Date.now() / 1000 - 3600 };
 hub.claudeLoginMs = 1500;
 hub.claudeCodeMs = 3000;
+if (process.argv.includes("--days")) seedDays(hub);
 if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];
