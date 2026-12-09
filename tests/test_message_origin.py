@@ -115,9 +115,13 @@ class TestReplyLine(unittest.TestCase):
     def test_each_client_names_where_the_answer_goes(self):
         self.assertEqual(origin.reply_line({"client": "launcher", "device": "lapbox", "input": "typed"}),
                          "(Came in typed through the launcher on lapbox. Your answer goes back to the launcher on lapbox, as text.)")
-        self.assertIn("spoken aloud by the ears on deskbox", origin.reply_line({"client": "ears", "device": "deskbox", "input": "voice"}))
-        self.assertIn("phone assistant on Test Fold, and shown in the app",
-                      origin.reply_line({"client": "assist", "device": "Test Fold", "input": "voice"}))
+        self.assertEqual(origin.reply_line({"client": "ears", "device": "deskbox", "input": "voice"}),
+                         "(Came in spoken through the ears on deskbox. Your answer is spoken aloud by the ears on deskbox.)")
+        self.assertEqual(origin.reply_line({"client": "assist", "device": "Test Fold", "input": "voice"}),
+                         "(Came in spoken through the phone assistant on Test Fold. Your answer is spoken aloud by the "
+                         "phone assistant on Test Fold and shown in the app.)")
+        self.assertEqual(origin.reply_line({"client": "telegram", "input": "voice note"}),
+                         "(Came in a voice note through Telegram. Your answer goes back to the Telegram chat.)")
         self.assertIn("the Telegram chat", origin.reply_line(origin.telegram(voice=True)))
         self.assertIsNone(origin.reply_line(None))
 
