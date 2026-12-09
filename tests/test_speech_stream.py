@@ -242,7 +242,8 @@ class TestSayLines(unittest.TestCase):
     def test_one_say_line_per_sentence_then_done(self):
         lines = self.run_turn(["On it.", "The lights are off.", "Anything else?"], "On it.",
                               "The lights are off. Anything else?")
-        self.assertEqual(lines[:3], [{"say": "On it."}, {"say": "The lights are off."}, {"say": "Anything else?"}])
+        self.assertEqual(lines[0], {"persona": lines[-1]["done"]["persona"]}, "the stream names who speaks before the first line")
+        self.assertEqual(lines[1:4], [{"say": "On it."}, {"say": "The lights are off."}, {"say": "Anything else?"}])
         done = lines[-1]["done"]
         self.assertEqual(done["reply"], "On it.\n\nThe lights are off. Anything else?")
         self.assertEqual(done["rest"], "")
@@ -270,8 +271,9 @@ class TestSayLines(unittest.TestCase):
             response = self.client.post("/v1/chat", headers=HEADERS,
                                         json={"text": "fix the rows", "source": "voice", "stream": True})
         lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
-        self.assertEqual(lines[0], {"say": "I will find where that fix belongs."})
-        self.assertEqual(lines[1], {"step": "Grep: body rows"})
+        self.assertEqual(lines[0], {"persona": lines[-1]["done"]["persona"]})
+        self.assertEqual(lines[1], {"say": "I will find where that fix belongs."})
+        self.assertEqual(lines[2], {"step": "Grep: body rows"})
         self.assertIn("done", lines[-1])
 
     def test_a_streamed_list_is_said_item_by_item(self):

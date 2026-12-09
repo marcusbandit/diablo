@@ -156,7 +156,7 @@ class CreatineLoopCase(LoopBase):
         said_at(NOON - 600, "user", "Remind me where my creatine is", {"persona": "diablo"})
         out, loop = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
         self.assertEqual(out, [None] * 8)
-        self.assertIn("creatines came up in the conversation lately", loop.last["held"]["creatine"])
+        self.assertIn("creatine came up in the conversation lately", loop.last["held"]["creatine"])
 
     def test_a_no_brings_one_reminder_and_every_answer_is_logged(self):
         loop = self.loop()
@@ -197,10 +197,18 @@ class CreatineLoopCase(LoopBase):
         out, _ = self.ticks([at(2026, 12, 11, 12, 0) + i * MINUTE for i in range(3)], loop=loop)
         self.assertEqual(self.said[0][1], checkins.LINES["creatine"])
 
-    def test_an_unanswered_ask_is_logged_and_not_repeated(self):
+    def test_a_withdrawn_ask_is_logged_and_not_repeated(self):
         loop = self.loop()
         self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
-        questions.cancel(question_id=proactive.pending_offer()["id"])
+        self.assertIsNotNone(proactive.withdraw())
+        out, _ = self.ticks([NOON + (10 + i * 10) * MINUTE for i in range(6)], loop=loop)
+        self.assertNotIn("creatine", out)
+        self.assertEqual([a["answer"] for a in self.answers()], ["withdrawn"])
+
+    def test_an_expired_ask_is_logged_as_unanswered(self):
+        loop = self.loop()
+        self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
+        questions.sweep(now=NOON + 86400)
         out, _ = self.ticks([NOON + (10 + i * 10) * MINUTE for i in range(6)], loop=loop)
         self.assertNotIn("creatine", out)
         self.assertEqual([a["answer"] for a in self.answers()], ["unanswered"])

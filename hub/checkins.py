@@ -673,10 +673,12 @@ class Loop:
         record = dict(state["creatine"])
         if record.get("question"):
             found = questions.get(record["question"])
-            if (found or {}).get("state") != "pending":
+            gone = (found or {}).get("state")
+            if gone != "pending":
                 record.pop("question", None)
-                if (found or {}).get("state") != "answered":
-                    creatine_note({"day": record.get("day"), "at": now, "answer": "unanswered",
+                if gone != "answered":
+                    creatine_note({"day": record.get("day"), "at": now,
+                                   "answer": "withdrawn" if gone == "cancelled" else "unanswered",
                                    "reminder": bool(record.get("reminded"))})
                     record.pop("remind_at", None)
         ears = selfrestart.ears_view()

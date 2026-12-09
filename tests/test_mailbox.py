@@ -64,6 +64,9 @@ class Inbox:
             page = int(args[args.index("--page") + 1]) if "--page" in args else 1
             size = int(args[args.index("--page-size") + 1])
             unread_only = args[-3:] == ("not", "flag", "seen")
+            if unread_only and page > 1:
+                # himalaya 1.2 ignores --page with a search query and fails on a page past the end
+                raise RuntimeError(f"cannot list imap envelopes: page {page} out of bounds")
             rows = [{"id": str(uid), "flags": ["Seen"] if (account, folder, uid) in self.seen else [],
                      "from": {"name": None, "addr": sender}, "subject": subject}
                     for uid, (sender, subject, _) in sorted(self.mails[(account, folder)].items(), reverse=True)
@@ -360,11 +363,38 @@ class TestTelling(MailCase):
         self.assertEqual(mailbox.unread_note(), "")
         self.assertEqual(mailbox.unread_note(now=time.time() + 7 * 3600), "")
 
+    def test_himalaya_errors_keep_the_error_line_not_the_warn_noise(self):
+        stderr = ("\x1b[2m2026-12-09T13:10:40.554563Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mimap_codec::response\x1b[0m"
+                  "\x1b[2m:\x1b[0m Rectified missing `text` to \"...\"\n" * 40
+                  + "Error:\n   0: \x1b[91mcannot list imap envelopes: page 4 out of bounds\x1b[0m\n\n"
+                  "\x1b[96mNote\x1b[0m: Run with --debug to enable logs with spantrace.\n"
+                  "\x1b[96mNote\x1b[0m: Run with --trace to enable verbose logs with backtrace.\n")
+        self.assertEqual(mailbox.failure(stderr), "cannot list imap envelopes: page 4 out of bounds")
+        self.assertEqual(mailbox.failure("ERROR something odd\n" * 40 + "Error:\n   0: the real one\n"), "the real one")
+        self.assertEqual(mailbox.failure("535: 5.7.8 Username and Password not accepted"),
+                         "535: 5.7.8 Username and Password not accepted")
+        self.assertEqual(mailbox.failure(""), "")
+
+    def test_more_unread_than_one_old_page_still_closes_read_mail(self):
+        self.baseline()
+        self.important(2, "Still waiting")
+        self.poll()
+        for uid in range(3, 8):
+            self.inbox.add("gmail", uid, "x@shop.example", "noise", extra=BULK)
+        self.inbox.seen.add(("gmail", "", 2))
+        calls = []
+        real = mailbox.himalaya
+        with mock.patch.object(mailbox, "himalaya", lambda *a, **k: calls.append(a) or real(*a, **k)):
+            self.later(0.2)
+        self.assertEqual(mailbox.open_nudges(), [])
+        searches = [a for a in calls if a[:2] == ("envelope", "list") and a[-3:] == ("not", "flag", "seen")]
+        self.assertEqual([a[a.index("--page") + 1] for a in searches], ["1"])
+
     def test_too_many_unread_to_list_closes_nothing(self):
         self.baseline()
         self.important(2, "Still waiting")
         self.poll()
-        with mock.patch.object(mailbox, "UNREAD_PAGE", 1), mock.patch.object(mailbox, "UNREAD_PAGES", 1):
+        with mock.patch.object(mailbox, "UNREAD_LIMIT", 2):
             self.inbox.add("gmail", 3, "x@shop.example", "noise", extra=BULK)
             self.later(0.2)
         self.assertEqual(len(mailbox.open_nudges()), 1)
