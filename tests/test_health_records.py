@@ -321,6 +321,15 @@ class RecordsApi(unittest.TestCase):
             self.assertEqual(self.client.post("/v1/health/records", json={}, headers=HEADERS).status_code, 503)
             self.assertEqual(self.client.post("/v1/phone/report", json={"device": "Example phone"}, headers=HEADERS).status_code, 200)
 
+    def test_a_report_without_a_fix_keeps_the_earlier_location(self):
+        fix = {"lat": 12.5, "lon": 34.5, "ts": time.time() - 60}
+        with mock.patch.object(server, "publish"):
+            self.client.post("/v1/phone/report", json={"device": "Example phone", "location": fix}, headers=HEADERS)
+            self.client.post("/v1/phone/report", json={"device": "Example phone", "battery": {"level": 40}}, headers=HEADERS)
+        stored = json.loads(settings.get("phone.report"))
+        self.assertEqual(stored["location"], fix)
+        self.assertEqual(stored["battery"], {"level": 40})
+
     def test_phone_report_is_stored_whole_and_capped(self):
         sent = []
         with mock.patch.object(server, "publish", side_effect=sent.append):

@@ -47,6 +47,7 @@ object Health {
   private const val PAGE = 500
   private const val BATCH_BYTES = 2_500_000
   private const val BATCH_RECORDS = 900
+  private const val BATCH_DELETED = 900
 
   const val BACKGROUND = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
   const val HISTORY = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
@@ -189,7 +190,7 @@ object Health {
     var records = JSONArray()
     var deleted = JSONArray()
     var bytes = 0
-    fun full() = records.length() >= BATCH_RECORDS || bytes >= BATCH_BYTES
+    fun full() = records.length() >= BATCH_RECORDS || bytes >= BATCH_BYTES || deleted.length() >= BATCH_DELETED
     fun empty() = records.length() == 0 && deleted.length() == 0
   }
 
@@ -250,7 +251,10 @@ object Health {
       for (change in response.changes) {
         when (change) {
           is UpsertionChange -> add(context, batch, change.record)
-          is DeletionChange -> batch.deleted.put(change.recordId)
+          is DeletionChange -> {
+            batch.deleted.put(change.recordId)
+            if (batch.full()) flush(context, batch)
+          }
         }
       }
       flush(context, batch)

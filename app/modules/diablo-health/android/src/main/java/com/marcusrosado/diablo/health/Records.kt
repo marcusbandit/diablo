@@ -142,7 +142,7 @@ object Records {
       o.named("notes", r.notes)
       o.put("stages", JSONArray().also { out ->
         for (s in r.stages.take(400)) {
-          out.put(JSONObject().put("stage", name(SleepSessionRecord.STAGE_TYPE_INT_TO_STRING_MAP, s.stage)).put("start", sec(s.startTime)).put("end", sec(s.endTime)))
+          out.put(JSONObject().put("stage", (SleepSessionRecord.STAGE_TYPE_INT_TO_STRING_MAP[s.stage] ?: "unknown")).put("start", sec(s.startTime)).put("end", sec(s.endTime)))
         }
       })
     },

@@ -1526,6 +1526,13 @@ async def phone_report_v1(request: Request, _: dict = Depends(require_token)):
         raise HTTPException(status_code=400, detail="the report must be a json object")
     if fleetview._epoch(body.get("ts")) is None:
         body["ts"] = time.time()
+    if not body.get("location"):
+        try:
+            earlier = json.loads(app_settings.get("phone.report") or "{}")
+        except ValueError:
+            earlier = {}
+        if isinstance(earlier, dict) and earlier.get("location"):
+            body["location"] = earlier["location"]
     app_settings.set_setting("phone.report", json.dumps(body))
     app_settings.set_setting("phone.received", str(time.time()))
     return {"ok": True}
@@ -2469,6 +2476,13 @@ async def phone_report(request: Request):
         body = None
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="body must be a json object")
+    if not body.get("location"):
+        try:
+            earlier = json.loads(app_settings.get("phone.report") or "{}")
+        except ValueError:
+            earlier = {}
+        if isinstance(earlier, dict) and earlier.get("location"):
+            body["location"] = earlier["location"]
     app_settings.set_setting("phone.report", json.dumps(body))
     app_settings.set_setting("phone.received", str(time.time()))
     return {"ok": True}
