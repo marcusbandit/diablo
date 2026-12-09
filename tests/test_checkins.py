@@ -452,7 +452,7 @@ class StreamPersonaCase(ServerCase):
         ask = mock.AsyncMock(return_value=brains.Turn(text="Lights off.", backend="claude"))
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
             response = self.client.post("/v1/chat", headers=HEADERS, json={
-                "text": "turn the lights off", "source": "voice", "persona": "diablo", "stream": True})
+                "text": "check the CI on the hub", "source": "voice", "persona": "milim", "stream": True})
         lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
         self.assertEqual(lines[0], {"persona": personas.MILIM})
         self.assertEqual(lines[-1]["done"]["persona"], personas.MILIM)

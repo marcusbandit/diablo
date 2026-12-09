@@ -145,6 +145,12 @@ class TestAnswers(Base):
         self.assertEqual(questions.answer_persona(None, "lights off", "diablo"), personas.MILIM)
         self.assertEqual(questions.answer_persona(None, "merge the PR", "milim", spoken=True), personas.MILIM)
 
+    def test_an_answer_goes_to_whoever_asked_whatever_the_subject(self):
+        _, reply = self.turn("open the repo", "Dim the lights while you work, sir?", None, ago=600)
+        question = {"id": "q3", "message": reply}
+        self.assertEqual(questions.answer_persona(question, "yes, dim the lights"), personas.DIABLO)
+        self.assertEqual(questions.answer_persona(question, "Milim, dim the lights"), personas.MILIM)
+
     def test_a_linked_question_remembers_who_asked(self):
         stored = {}
         with mock.patch.object(questions, "get", return_value={"id": "q2", "state": "pending"}), \
@@ -424,6 +430,10 @@ class TestHistoryApi(Base):
         self.assertEqual(self.chat({"text": line, "source": "phone"}), personas.MILIM)
         self.assertEqual(self.chat({"text": line, "source": "web", "persona": "diablo"}), personas.MILIM)
         self.assertEqual(self.chat({"text": "Diablo, " + line, "source": "phone"}), personas.DIABLO)
+
+    def test_the_phones_diablo_wake_word_keeps_an_everyday_question(self):
+        line = "when would I wake up if I cook dinner now and go to bed later"
+        self.assertEqual(self.chat({"text": line, "source": "phone", "persona": "diablo"}), personas.DIABLO)
 
 
 if __name__ == "__main__":

@@ -69,8 +69,18 @@ class TestRoute(unittest.TestCase):
         self.assertEqual(personas.route("Melim, what is on the fleet", addressed="diablo", spoken=True), personas.MILIM)
         self.assertEqual(personas.route("Diablo, turn the lights off", addressed="milim", spoken=True), personas.DIABLO)
 
-    def test_a_spoken_follow_up_without_a_wake_word_goes_by_kind(self):
+    def test_a_spoken_follow_up_stays_with_whoever_just_answered(self):
+        personas.spoke(personas.DIABLO, at=1000)
+        self.assertEqual(personas.route("and if I cook later?", spoken=True, now=1010), personas.DIABLO)
+        self.assertEqual(personas.route("Milim, and if I cook later?", spoken=True, now=1010), personas.MILIM)
+        personas.spoke(personas.MILIM, at=2000)
+        self.assertEqual(personas.route("check the CI on the hub", spoken=True, now=2010), personas.MILIM)
+
+    def test_a_spoken_follow_up_long_after_the_last_answer_goes_by_kind(self):
         self.assertEqual(personas.route("turn the lights off", spoken=True), personas.MILIM)
+        personas.spoke(personas.DIABLO, at=1000)
+        self.assertEqual(personas.route("turn the lights off", spoken=True, now=1000 + personas.FOLLOW_S + 1),
+                         personas.MILIM)
 
     def test_diablo_called_keeps_serious_and_plain_lines(self):
         self.assertEqual(personas.route("check the CI on the hub", addressed="diablo"), personas.DIABLO)

@@ -53,7 +53,7 @@ Conversations: Telegram, the fleet app and the web app's scratch chat share the 
 
 ## Two brains: Diablo and Milim (2026-12-09)
 
-Milim, his second persona, has a brain of her own. Routing (hub/personas.py): a spoken turn goes to the persona whose wake word woke the ears, whatever the subject, unless a name opens the line (2026-12-09); a typed turn goes by a name that opens the line, then a client's `persona: milim`, then the kind of request, then whoever answered in the last three minutes, except that an answer to a question goes to the persona who asked it unless he names the other (`questions.answer_persona`); what changed is what each one runs in and remembers.
+Milim, his second persona, has a brain of her own. Routing (hub/personas.py, 2026-12-09): a spoken turn (the desk ears, or the phone after its wake word) goes to the persona whose wake word woke it, whatever the subject, unless a name opens the line, and a spoken follow-up stays with whoever answered in the last three minutes; a typed turn goes by a name that opens the line, then a client's `persona: milim`, then the kind of request, then whoever answered in the last three minutes. An answer to a question goes to the persona who asked it, whatever the subject, unless he names the other (`questions.answer_persona`).
 
 Per persona:
 - Session: one claude session each in the main conversation, stored under `brain.session.claude.main` for Diablo and `brain.session.claude.main.milim` for her (`personas.brain_key`). Both stay warm; `milim.keep_warm` off lets hers go after the idle reaper's 15 minutes. Turns in one conversation still run one at a time; a spoken line that runs beside a busy turn forks the persona's own session.

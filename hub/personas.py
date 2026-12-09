@@ -127,17 +127,19 @@ def kind(text):
 def route(text, addressed=None, now=None, spoken=False):
     """Who answers a turn.
 
-    A spoken turn (spoken, the ears) with a wake word goes to the persona whose name woke the ears,
-    whatever the subject: "Diablo, when would I wake up if I cooked now" is Diablo's. Only a name
-    that opens the words beats it, so "Milim, ..." after a Diablo wake is still hers.
+    A spoken turn (spoken: the desk ears, or the phone after its wake word) with a wake word goes to
+    the persona whose name woke it, whatever the subject: "Diablo, when would I wake up if I cooked
+    now" is Diablo's. Only a name that opens the words beats it, so "Milim, ..." after a Diablo wake
+    is still hers. A spoken follow-up with no wake word stays with whoever answered in the last
+    FOLLOW_S, so "and if I cook later?" never jumps to the other one mid conversation; past that it
+    goes by kind.
 
-    A typed turn, and a spoken one with no wake word (a follow-up), goes by a name that opens the
-    words, then Milim when a client addressed her, then the kind of request, so an everyday line
-    typed in an app goes to Milim, then the one addressed, then whoever answered in the last
-    FOLLOW_S, then Diablo."""
+    A typed turn goes by a name that opens the words, then Milim when a client addressed her, then
+    the kind of request, so an everyday line typed in an app goes to Milim, then the one addressed,
+    then whoever answered in the last FOLLOW_S, then Diablo."""
     addressed = valid(addressed)
-    if spoken and addressed:
-        return named(text) or addressed
+    if spoken:
+        return named(text) or addressed or following(FOLLOW_S, now) or kind(text) or DIABLO
     return named(text) or (MILIM if addressed == MILIM else None) or kind(text) or addressed or recent(FOLLOW_S, now)
 
 
@@ -163,6 +165,13 @@ def spoke(persona, at=None):
     with _lock:
         _last.update(persona=persona, at=time.time() if at is None else at)
     return persona
+
+
+def following(within, now=None):
+    """Whoever answered in the last `within` seconds, or None when nobody did."""
+    now = time.time() if now is None else now
+    with _lock:
+        return _last["persona"] if _last["at"] and now - _last["at"] <= within else None
 
 
 def recent(within, now=None):
