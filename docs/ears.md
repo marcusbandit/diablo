@@ -438,8 +438,8 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   `dim` dims everything to the level, `pause` pauses players and dims the rest. Both keep
   an app he marked "nothing" in gvoice out of it. Set one with
   `PUT /v1/settings/speech_hold`; the ears read it within a minute.
-- The setup pauses the players, and throws out any take while the computer played sound,
-  asking for it to be paused.
+- The setup pauses the players. A take said while the computer still played sound is kept
+  and learned all the same, only marked `bled` in the session.
 
 ## Other sound goes quiet while he talks
 
@@ -520,13 +520,21 @@ over the same API.
 ## What the setup records
 
 One open recording of his name, said as many times as he likes with a short break each time.
-There is no tick and no verdict on a take, and nothing is said about one. The loudness curve
-does the splitting (`wake.name_spans`): every run of sound 12 dB over the room is one name, and
-the quiet between two is the break. A sound cut off by the start or end of the recording,
-shorter than 0.3 s, longer than 1.6 s, or more than 1.8 times his usual name (two run
-together) is left out, and so is a name said while the computer played sound. Each name is
-saved with up to 0.3 s of room on each side, never reaching the next one, and the breaks are
-saved as this room (`samples/room/*-names.wav`).
+There is no tick, and nothing is said about a take. The loudness curve does the splitting
+(`wake.name_takes`): every run of sound 12 dB over the room is a take, and the quiet between two
+is the break. A take is kept on the audio alone, never on what the model or the recogniser makes
+of it: if he says it his way every time, that way is learned. Only four things leave a sound out,
+and the card names the take and the reason: cut off by the start of the recording, cut off by
+its end, shorter than 0.2 s (a click), or longer than 2.5 s (not one word). Anything under 0.1 s
+is a tap and not a take at all. Two names run together count as one take. Each name is saved
+with up to 0.3 s of room on each side, never reaching the next one, the breaks are saved as this
+room (`samples/room/*-names.wav`), and the whole recording is kept in `samples/recordings`
+(newest 30), so takes can be cut again later.
+
+Training uses every saved take as it was said (`wake.take_word`), first sound to last, and only
+drops one with no sound in it. Before it trains, it asks the installed model which takes it
+sleeps through (`wake.missed_by_model`); those are the ways of saying the name it does not know
+yet, and each is learned twice as often as the rest.
 
 The step ends on Done, after 10 s of quiet once he has said it 10 times, after 45 s with no name
 at all, or at five minutes. Stopping keeps every name heard so far.

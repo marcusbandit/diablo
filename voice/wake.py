@@ -262,28 +262,66 @@ def judge(audio, typical=None):
     return out
 
 
-# A sound this long can be the name; shorter is a click, longer is two names run together or talk.
-NAME_MIN_S, NAME_MAX_S = 0.3, 1.6
+# A sound this long can be the name said once; shorter is a click, longer is not one word.
+NAME_MIN_S, NAME_MAX_S = 0.2, 2.5
+# A sound shorter than this is a tap or a click and is not counted as a take at all.
+SOUND_MIN_S = 0.1
 # Room kept on each side of a name cut out of a long recording, never more than half the break.
 NAME_CONTEXT_S = 0.3
+# Why a sound in the setup's recording was not kept as a take of the name.
+TAKE_SHORT, TAKE_LONG, TAKE_CUT_START, TAKE_CUT_END = "short", "long", "cut_start", "cut_end"
 
 
-def name_spans(db):
-    """Each separate sound in the loudness curve of the name said again and again.
+def name_takes(db, live=False):
+    """Every sound in the loudness curve of the name said again and again, as a take.
 
-    (start, end) in 20 ms frames. The quiet between two sounds is the break, so nothing has
-    to say when a take starts or ends. Sounds cut off by the recording's own start or end,
-    too short to be a word, or far longer than his usual name are left out.
+    A list of dicts in order: a and b in 20 ms frames, ok, and why when it is not kept. The
+    rule is the audio alone: a sound of plausible length for one word is kept, whatever the
+    model or anything else makes of it. Only a click, a sound far too long for one word, and
+    a sound cut off by the recording's own start or end are left out. With live, a sound
+    still going at the end is left out of the list, since he may still be saying it.
     """
     if len(db) == 0:
         return []
-    floor = float(np.percentile(db, 20))
-    spans = [(a, b) for a, b in segments(db, floor)
-             if a > 1 and b < len(db) - 1 and NAME_MIN_S <= (b - a) * HOP / RATE <= NAME_MAX_S]
-    if len(spans) >= 5:
-        usual = float(np.median([b - a for a, b in spans]))
-        spans = [(a, b) for a, b in spans if b - a <= usual * 1.8]
-    return spans
+    out = []
+    for a, b in sounds(db):
+        seconds = (b - a) * HOP / RATE
+        if seconds < SOUND_MIN_S:
+            continue
+        why = ""
+        if b >= len(db) - 1:
+            if live:
+                continue
+            why = TAKE_CUT_END
+        elif a <= 1:
+            why = TAKE_CUT_START
+        elif seconds < NAME_MIN_S:
+            why = TAKE_SHORT
+        elif seconds > NAME_MAX_S:
+            why = TAKE_LONG
+        out.append({"a": a, "b": b, "ok": not why, "why": why})
+    return out
+
+
+def name_spans(db):
+    """(start, end) in 20 ms frames of each take name_takes keeps."""
+    return [(t["a"], t["b"]) for t in name_takes(db) if t["ok"]]
+
+
+def take_word(audio):
+    """The spoken part of a saved take, for training, or an empty array when there is none.
+
+    Everything from the first sound to the last with 80 ms either side, so a take is used as
+    it was said: two sounds or a breath inside it stay in. The setup already decided it was
+    a take; training only drops one with no sound in it at all."""
+    db = envelope_db(audio)
+    segs = segments(db, float(np.percentile(db, 20))) if len(db) else []
+    if segs:
+        pad = int(0.08 * RATE)
+        word = audio[max(segs[0][0] * HOP - pad, 0): min(segs[-1][1] * HOP + pad, len(audio))]
+    else:
+        word = trim(audio)
+    return word if len(word) >= int(SOUND_MIN_S * RATE) else audio[:0]
 
 
 def quiet_s(db):
@@ -762,12 +800,14 @@ def _embed_live(clips, rng, noise):
     return np.concatenate(parts) if parts else np.zeros((0, FRAMES, 96), dtype=np.float32)
 
 
-def _build(pos_words, mine, confusable, rng, per_word=60):
+def _build(pos_words, mine, confusable, rng, per_word=60, weights=None):
     beds = mine["room"] + mine["noise"] + mine["ambient"]
     noise = np.concatenate(beds) if beds else None
     lead = np.concatenate(mine["speech"]) if mine["speech"] else None
+    weights = weights or [1] * len(pos_words)
     # Wakes he answered for real go in as they fired, the closest thing to how he calls.
-    pos = np.concatenate([embed([place(w, rng, noise, lead, tail=True) for w in pos_words for _ in range(per_word)]),
+    pos = np.concatenate([embed([place(w, rng, noise, lead, tail=True)
+                                 for w, n in zip(pos_words, weights) for _ in range(per_word * n)]),
                           _embed_live(mine.get("live-pos", []), rng, noise)])
     # Misfires go in the same way, as the most useful negatives there are. They come first in
     # hard, and the calibration leaves them out: a misfire is only ever a guess from what
@@ -801,6 +841,39 @@ def _build(pos_words, mine, confusable, rng, per_word=60):
     return pos, hard, live_neg
 
 
+# A take the installed model sleeps through is learned this many times as often as one it hears.
+MISSED_WEIGHT = 2
+
+
+def missed_by_model(words, word=None, progress=print):
+    """Per take, True when the installed model would not wake on it, heard quiet and alone.
+
+    These are the ways of saying the name the model does not know yet, so training weighs
+    them more. No model yet, or one that cannot be read, marks none."""
+    word = word_of(word)
+    if not words or not trained(word):
+        return [False] * len(words)
+    try:
+        import onnxruntime as ort
+
+        session = ort.InferenceSession(str(word.model), providers=["CPUExecutionProvider"])
+        name = session.get_inputs()[0].name
+        info = meta(word)
+        threshold, patience = float(info.get("threshold", 0.8)), int(info.get("patience", PATIENCE))
+        rng = np.random.default_rng(0)
+        out = []
+        for w in words:
+            clip = place(w, rng, end_gap=0.15, quiet=True)
+            padded = np.concatenate([np.zeros(RATE, dtype=np.float32), clip, np.zeros(RATE // 2, dtype=np.float32)])
+            emb = features().embed_clips(to_int16(padded)[None], batch_size=1)[0]
+            scores = session.run(None, {name: np.ascontiguousarray(stream_windows(emb), dtype=np.float32)})[0]
+            out.append(_peak_run(np.asarray(scores).reshape(-1), patience) < threshold)
+        return out
+    except Exception as error:
+        progress(f"could not ask the last model which takes it misses: {error}")
+        return [False] * len(words)
+
+
 def train(progress=print, steps=6000, seed=0, word=None):
     """Trains, calibrates and writes the word's model and meta. Returns the metrics dict."""
     word = word_of(word)
@@ -809,20 +882,25 @@ def train(progress=print, steps=6000, seed=0, word=None):
     random.seed(seed)
     samples_at = time.time()
     pos_raw, mine, confusable = load_samples(word)
-    # The name itself, found the same way the setup judged it; takes cut off at either
-    # end (the setup saved some before it could tell) are left out and counted.
+    # Every saved take is used as it was said. Only one with no sound in it at all is left
+    # out: the setup already kept it on the audio alone, and a take the last model would
+    # have slept through is the one it most needs.
     left_out = {}
     pos_words = []
     for r in pos_raw:
-        verdict = judge(r)
-        if verdict["ok"]:
-            pos_words.append(verdict["word"])
+        word_audio = take_word(r)
+        if len(word_audio):
+            pos_words.append(word_audio)
         else:
-            left_out[verdict["code"]] = left_out.get(verdict["code"], 0) + 1
+            left_out["nothing"] = left_out.get("nothing", 0) + 1
     if left_out:
         progress("left out: " + ", ".join(f"{n} {code}" for code, n in left_out.items()))
     if len(pos_words) < 10:
         raise RuntimeError(f"only {len(pos_words)} usable recordings of the name, 10 or more needed")
+    missed = missed_by_model(pos_words, word, progress)
+    weights = [MISSED_WEIGHT if m else 1 for m in missed]
+    if any(missed):
+        progress(f"{sum(missed)} takes the last model sleeps through, each learned {MISSED_WEIGHT} times over")
     download(progress)
     acav = acav_negatives()
     # His own dictations: most of them train as "not the name", every fifth is kept back
@@ -839,11 +917,12 @@ def train(progress=print, steps=6000, seed=0, word=None):
     progress(f"{len(talk_train)} dictations to learn from, {len(talk_held)} kept back to check on")
     order = rng.permutation(len(pos_words))
     held = [pos_words[i] for i in order[: max(len(pos_words) // 5, 2)]]
-    kept = [pos_words[i] for i in order[max(len(pos_words) // 5, 2):]]
+    kept_at = order[max(len(pos_words) // 5, 2):]
+    kept = [pos_words[i] for i in kept_at]
 
     progress(f"{len(pos_words)} takes of the name; from this mic: " + ", ".join(f"{len(v)} {k}" for k, v in mine.items()))
     progress("checking on recordings held out of training")
-    pos, hard, _ = _build(kept, mine, confusable, rng)
+    pos, hard, _ = _build(kept, mine, confusable, rng, weights=[weights[i] for i in kept_at])
     hard = np.concatenate([hard, talk_windows])
     net = _fit_mined(pos, hard, acav, steps=steps, seed=seed, progress=progress)
     beds = mine["room"] + mine["noise"] + mine["ambient"]
@@ -852,7 +931,7 @@ def train(progress=print, steps=6000, seed=0, word=None):
     held_noisy = _held_peaks(net, held, rng, noise)
 
     progress("training on every recording")
-    pos, hard, live_neg = _build(pos_words, mine, confusable, rng)
+    pos, hard, live_neg = _build(pos_words, mine, confusable, rng, weights=weights)
     hard = np.concatenate([hard, talk_windows])
     net = _fit_mined(pos, hard, acav, steps=steps, seed=seed + 1, progress=progress)
 
@@ -885,6 +964,7 @@ def train(progress=print, steps=6000, seed=0, word=None):
         "patience": patience,
         "recordings": len(pos_words),
         "left_out": left_out,
+        "missed_before": sum(missed),
         "held_out": len(held),
         "held_out_recall_clean": _recall(held_clean, threshold, patience),
         "held_out_recall_noisy": _recall(held_noisy, threshold, patience),
