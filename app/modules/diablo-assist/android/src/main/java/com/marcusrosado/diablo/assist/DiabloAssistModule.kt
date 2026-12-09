@@ -19,7 +19,7 @@ class DiabloAssistModule : Module() {
 
   private val onTalk: (Talk.Now) -> Unit = { sendEvent("onTalk", talkMap(it)) }
 
-  private val onDictated: (String) -> Unit = { sendEvent("onDictated", mapOf("text" to it)) }
+  private val onDictated: (String, String?) -> Unit = { text, why -> sendEvent("onDictated", mapOf("text" to text, "why" to why)) }
 
   private fun talkMap(n: Talk.Now) = mapOf(
     "phase" to n.phase.name.lowercase(),
@@ -65,6 +65,8 @@ class DiabloAssistModule : Module() {
 
     // The composer's mic: one line heard, its words back to the field, nothing sent.
     AsyncFunction("talkDictate") { Talk.dictate(context) }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("talkStopDictating") { Talk.stopDictating() }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("talkFinish") { Talk.finishHearing() }.runOnQueue(Queues.MAIN)
 

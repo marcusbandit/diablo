@@ -1,7 +1,7 @@
 import { router, usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Modal, PermissionsAndroid, Platform, Pressable, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
-import Animated, { cancelAnimation, Easing, FadeIn, FadeOut, Keyframe, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
+import { ActivityIndicator, BackHandler, Keyboard, Modal, PermissionsAndroid, Platform, Pressable, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
+import Animated, { cancelAnimation, Easing, FadeOut, Keyframe, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
 
 import { assist } from "../../modules/diablo-assist";
 import { PER_MESSAGE, sendable } from "../drafts";
@@ -128,19 +128,31 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
       setDictation(now.phase === "listening" ? "listening" : "thinking");
       setHeard(now.heard);
     });
-    const done = assist.talk.dictated((text) => {
+    const done = assist.talk.dictated((text, why) => {
       if (!mine.current) return;
       mine.current = false;
       begun.current = false;
       setDictation(null);
       setHeard("");
       if (text) drafts.write(section, joined(drafts.get(section).text, text));
+      else if (why) setSaid(why);
     });
     return () => {
       talk.remove();
       done.remove();
     };
   }, [mic, section]);
+
+  // Leaving the page while he dictates stops the mic: nothing is left listening for a field that is gone.
+  useEffect(
+    () => () => {
+      if (mine.current) assist.talk.stopDictating();
+    },
+    [],
+  );
+
+  // A fold or a turn moves the pill: the menu closes rather than float where it was.
+  useEffect(() => setMenu(null), [screen.width, screen.height]);
 
   useEffect(() => {
     if (!said) return;
@@ -185,7 +197,20 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     if (Platform.OS === "web") return void pick("files");
     if (menu) return setMenu(null);
     input.current?.blur();
-    pill.current?.measureInWindow((x, y, w) => setMenu({ left: x, bottom: screen.height - y + space(2), width: Math.min(MENU_W, w) }));
+    const place = () => pill.current?.measureInWindow((x, y, w) => setMenu({ left: x, bottom: screen.height - y + space(2), width: Math.min(MENU_W, w) }));
+    if (!Keyboard.isVisible()) return place();
+    // The pill rides the keyboard down first; the menu opens over where it lands.
+    let placed = false;
+    const once = () => {
+      if (placed) return;
+      placed = true;
+      hid.remove();
+      clearTimeout(late);
+      requestAnimationFrame(() => requestAnimationFrame(place));
+    };
+    const hid = Keyboard.addListener("keyboardDidHide", once);
+    const late = setTimeout(once, 600);
+    Keyboard.dismiss();
   };
 
   const dictate = async () => {
