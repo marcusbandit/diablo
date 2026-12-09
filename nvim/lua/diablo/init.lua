@@ -152,9 +152,12 @@ local function place(buf, focus)
     })
   end
   vim.api.nvim_win_set_buf(state.win, buf)
-  vim.wo[state.win].number = false
-  vim.wo[state.win].relativenumber = false
-  vim.wo[state.win].signcolumn = "no"
+  local wo = vim.wo[state.win][0]
+  wo.number = false
+  wo.relativenumber = false
+  wo.signcolumn = "no"
+  wo.foldcolumn = "0"
+  wo.statuscolumn = ""
   vim.api.nvim_win_set_cursor(state.win, { vim.api.nvim_buf_line_count(buf), 0 })
   state.shown = true
   if focus then
@@ -248,8 +251,9 @@ function M.run(task, cwd)
       height = math.max(vim.o.lines - 4, 1),
       hide = true,
       focusable = false,
+      style = "minimal",
     })
-  vim.api.nvim_win_call(sized or state.win, function()
+  local ok, err = pcall(vim.api.nvim_win_call, sized or state.win, function()
     job = vim.fn.jobstart({
       "sh",
       "-c",
@@ -281,12 +285,12 @@ function M.run(task, cwd)
       end,
     })
   end)
-  if sized then
+  if sized and vim.api.nvim_win_is_valid(sized) then
     vim.api.nvim_win_close(sized, true)
   end
-  if job <= 0 then
+  if not ok or not job or job <= 0 then
     vim.fn.delete(prompt)
-    vim.notify("Diablo could not start", vim.log.levels.ERROR)
+    vim.notify("Diablo could not start" .. (ok and "" or ": " .. tostring(err)), vim.log.levels.ERROR)
     return
   end
   state.busy[cwd] = true
