@@ -350,7 +350,7 @@ class TestChatSections(SectionCase):
         self.assertEqual([r["source"] for r in rows], ["phone", "phone"])
         self.assertEqual(rows[0]["id"], body["user_id"])
         self.assertEqual(rows[1]["id"], body["id"])
-        self.assertEqual(rows[0]["meta"], {"section": "workout", "client_id": "c9"})
+        self.assertEqual(rows[0]["meta"], {"section": "workout", "client_id": "c9", "persona": "diablo"})
         self.assertEqual(rows[1]["meta"], {"section": "workout", "client_id": "c9", "objects": [{"kind": "readout"}], "backend": "claude", "did": "",
                                            "persona": "diablo"})
 
@@ -448,7 +448,7 @@ class TestSectionMessages(SectionCase):
         db.add_message("phone", "user", "squats", {"section": "workout", "client_id": "a"})
         rows = self.fetch("workout")
         self.assertEqual(len(rows), 1)
-        self.assertEqual(set(rows[0]), {"id", "ts", "role", "text", "meta", "source", "threads"})
+        self.assertEqual(set(rows[0]), {"id", "ts", "role", "text", "meta", "source", "threads", "persona"})
         self.assertEqual(rows[0]["text"], "squats")
         self.assertEqual(rows[0]["source"], "phone")
         self.assertEqual(rows[0]["meta"]["client_id"], "a")

@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 import tempfile
 import time
@@ -39,7 +40,13 @@ class TestWaitsForSpeech(unittest.TestCase):
         self.assertFalse(self.m.ears_talking(now), "a stuck ears file never holds cards forever")
 
     def test_real_proc_age(self):
-        self.assertLess(self.m.proc_age(Path("/proc/self")), 60)
+        # A fresh child, not /proc/self: the test runner itself is as old as the suite run so far.
+        child = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        age = self.m.proc_age(Path(f"/proc/{child.pid}"))
+        self.assertGreaterEqual(age, 0)
+        self.assertLess(age, 10)
 
     def test_missing_ears_file(self):
         self.assertFalse(self.m.ears_talking())
