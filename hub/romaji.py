@@ -91,6 +91,54 @@ def to_kana(word):
     return "".join(out)
 
 
+_ROMAJI = {}
+for _spelled, _kana in sorted(SYLLABLES.items(), key=lambda item: (len(item[0]), item[0]), reverse=True):
+    _ROMAJI[_kana] = _spelled
+_ROMAJI.update({"ぢ": "ji", "づ": "zu", "を": "o", "ゔ": "vu"})
+_LONGEST_KANA = max(map(len, _ROMAJI))
+_PUNCT = str.maketrans({"。": ".", "、": ",", "！": "!", "？": "?", "　": " ", "・": " ", "「": '"',
+                        "」": '"', "『": '"', "』": '"', "（": "(", "）": ")", "：": ":", "；": ";", "〜": "-",
+                        "～": "-", **{chr(0xFF10 + d): str(d) for d in range(10)}})
+
+
+def _hiragana(text):
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in text)
+
+
+def from_kana(text):
+    """The text with its kana in Hepburn letters, everything else kept, or None when it holds a
+    character that has no Latin spelling here (kanji, a kana pair the table lacks)."""
+    text = _hiragana(str(text).translate(_PUNCT))
+    out, at, double = [], 0, False
+    while at < len(text):
+        char = text[at]
+        if char == "っ":
+            double, at = True, at + 1
+            continue
+        if char == "ー":
+            vowel = next((c for c in reversed("".join(out)) if c in "aiueo"), "")
+            out.append(vowel)
+            at += 1
+            continue
+        if char == "ん":
+            out.append("n")
+            at += 1
+            continue
+        for size in range(min(_LONGEST_KANA, len(text) - at), 0, -1):
+            spelled = _ROMAJI.get(text[at:at + size])
+            if spelled:
+                out.append(("t" if spelled.startswith("ch") else spelled[0]) * double + spelled)
+                at += size
+                break
+        else:
+            if _SCRIPT.match(char):
+                return None
+            out.append(char)
+            at += 1
+        double = False
+    return "".join(out)
+
+
 def _words(path):
     try:
         return frozenset(line.strip() for line in path.read_text(encoding="utf-8").splitlines()

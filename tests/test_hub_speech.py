@@ -40,22 +40,18 @@ class SpeechEndpointTest(unittest.TestCase):
         self.assertEqual(spoke.call_args.args, ("Lights on, sir.", False, "en", "phone", None))
 
     def test_the_cartesia_call_carries_the_chosen_voice(self):
+        from tests import fakevoice
+
         db.set_setting("tts_provider", "cartesia")
         db.set_setting("tts_api_key", "k")
         db.set_setting("tts_voice_id", "voice-one")
-        sent = {}
-
-        def post(url, headers=None, json=None, timeout=None):
-            import httpx
-
-            sent.update(json)
-            return httpx.Response(200, content=b"RIFFwav", request=httpx.Request("POST", url))
-
-        with mock.patch.object(self.server.tts.httpx, "post", post):
+        voice = fakevoice.Voice()
+        with mock.patch.object(self.server.tts.httpx, "stream", voice.stream):
             answer = self.client.post("/v1/speech", json={"text": "Done, sir."})
-        self.assertEqual(answer.content, b"RIFFwav")
-        self.assertEqual(sent["voice"], "voice-one")
-        self.assertEqual(sent["transcript"], "Done, sir.")
+        with wave.open(io.BytesIO(answer.content)) as w:
+            self.assertEqual(w.readframes(w.getnframes()), fakevoice.said("Done, sir.", "en")[0])
+        self.assertEqual(voice.sent[0]["voice"], "voice-one")
+        self.assertEqual(voice.sent[0]["transcript"], "Done, sir.")
 
     def test_no_voice_set_up_is_503(self):
         db.set_setting("tts_provider", "none")
