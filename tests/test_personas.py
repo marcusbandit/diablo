@@ -42,9 +42,24 @@ class TestRoute(unittest.TestCase):
     def setUp(self):
         personas.spoke(personas.DIABLO, at=0)
 
-    def test_the_name_he_called_answers(self):
-        self.assertEqual(personas.route("remind me to buy milk", addressed="diablo"), personas.DIABLO)
+    def test_milim_called_answers(self):
         self.assertEqual(personas.route("open the diablo repo", addressed="milim"), personas.MILIM)
+
+    def test_an_everyday_request_goes_to_milim_after_the_diablo_wake_word(self):
+        self.assertEqual(personas.route("remind me to buy milk", addressed="diablo"), personas.MILIM)
+        self.assertEqual(personas.route("have I eaten today", addressed="diablo"), personas.MILIM)
+
+    def test_diablo_called_keeps_serious_and_plain_lines(self):
+        self.assertEqual(personas.route("check the CI on the hub", addressed="diablo"), personas.DIABLO)
+        personas.spoke(personas.MILIM, at=1000)
+        self.assertEqual(personas.route("what do you think", addressed="diablo", now=1010), personas.DIABLO)
+
+    def test_a_name_in_the_words_beats_the_wake_word(self):
+        self.assertEqual(personas.route("Diablo, turn the lights off", addressed="milim"), personas.DIABLO)
+        self.assertEqual(personas.route("Diablo, turn the lights off"), personas.DIABLO)
+
+    def test_the_wake_word_echoed_in_the_words_does_not_pin_diablo(self):
+        self.assertEqual(personas.route("Diablo, turn the lights off", addressed="diablo"), personas.MILIM)
 
     def test_a_name_that_opens_the_line_answers(self):
         self.assertEqual(personas.route("Milim, what is on the fleet"), personas.MILIM)

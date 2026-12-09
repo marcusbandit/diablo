@@ -312,12 +312,14 @@ def update(change, path=None):
         return state
 
 
-def desk_call(args, timeout=DESK_TIMEOUT_S):
-    """voice/quiet.py on the desktop box: its JSON answer, or {"ok": False, "why"} when it failed."""
+def desk_call(args, timeout=DESK_TIMEOUT_S, persona=None):
+    """voice/quiet.py on the desktop box: its JSON answer, or {"ok": False, "why"} when it failed.
+    persona names the voice a said line is spoken in; left out, the ears keep whoever spoke last."""
     from . import desktop
 
+    voice = ["env", f"DIABLO_SAY_AS={persona}"] if persona else []
     try:
-        done = desktop.desktop_run(["python3", "-m", "voice.quiet", *args], timeout)
+        done = desktop.desktop_run([*voice, "python3", "-m", "voice.quiet", *args], timeout)
     except desktop.Unreachable as error:
         return {"ok": False, "why": str(error)}
     line = desktop.last_json(done.stdout)
@@ -411,7 +413,7 @@ class Loop:
             "options": [{"label": goal.yes}, {"label": goal.no}], "recommended": None,
         }, now=now, ttl_s=OFFER_TTL_S, action={"kind": KIND, "goal": goal.key, "decisions": ["yes", "no"]},
             origin="proactive")
-        said = desk_call(["say", line])
+        said = desk_call(["say", line], persona="diablo")
         if not said.get("ok"):
             questions.cancel(question_id=asked["id"])
             logger.info("proactive %s offer not said: %s", goal.key, said.get("why"))
@@ -426,6 +428,10 @@ def answer(question, now=None, path=None):
     """A yes or a no on an offer: a yes runs the goal's action. The line to say back."""
     now = time.time() if now is None else now
     action = question.get("action") or {}
+    if action.get("checkin"):
+        from . import checkins
+
+        return checkins.answer(question, now)
     goal = GOALS.get(action.get("goal"))
     picked = (question.get("answer") or {}).get("choices") or []
     if goal is None or not picked:
@@ -447,6 +453,15 @@ def answer(question, now=None, path=None):
     return goal.started if ok else goal.failed
 
 
+def reply_for(question, text):
+    """A short reply to an open offer or check-in, as its option index, or None."""
+    if (question.get("action") or {}).get("checkin"):
+        from . import checkins
+
+        return checkins.reply_choice(question, text)
+    return reply_choice(text)
+
+
 def pending_offer():
     from . import questions
 
@@ -465,16 +480,20 @@ def withdraw():
 
 def view():
     """The settings the central card shows, and why the last look did not offer. mail is the new mail
-    announcements' two switches (hub/mailnews.py), which sit in the same section."""
-    from . import mailnews
+    announcements' two switches (hub/mailnews.py) and checkins the spoken check-ins' (hub/checkins.py),
+    which sit in the same section."""
+    from . import checkins, mailnews
 
     cfg = config()
     return {"enabled": cfg["enabled"], "quiet_min": int(cfg["quiet_min"]), "choices": list(QUIET_CHOICES),
-            "last": _loop.last, "mail": mailnews.view()}
+            "last": _loop.last, "mail": mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status()}
 
 
-def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None):
-    from . import mailnews
+def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None):
+    from . import checkins as spoken, mailnews
+
+    if checkins:
+        spoken.change(checkins)
 
     if enabled is not None:
         settings.set_setting("proactive.enabled", "on" if enabled else "off")

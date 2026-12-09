@@ -78,6 +78,14 @@ DEFAULTS = {
     "proactive.poll_s": "60",
     "mail.announce": "on",
     "mail.announce_spoken": "on",
+    "checkins.meal": "on",
+    "checkins.github": "on",
+    "checkins.t3": "on",
+    "checkins.meal_after_h": "4.5",
+    "checkins.meal_again_min": "120",
+    "checkins.meal_daily_cap": "3",
+    "checkins.github_poll_min": "5",
+    "checkins.github_self": "",
 }
 
 

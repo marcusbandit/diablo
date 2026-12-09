@@ -33,7 +33,7 @@ CALLS = r"(?:(?:hey|hi|hello|ok|okay|hej|yo|oi)\W+)?"
 # Everyday requests go to Milim. Danish forms ride along, since he speaks both.
 EVERYDAY = re.compile(
     r"\b(?:remind(?:er|ers)?|påmind\w*|husk(?:e)? mig|timer|alarm|wake me|"
-    r"meals?|dinner|lunch|breakfast|supper|snack|eat|eating|hungry|food|recipe|cook\w*|bake|groceries|grocery|"
+    r"meals?|dinner|lunch|breakfast|supper|snack|eat|eaten|eating|hungry|food|recipe|cook\w*|bake|groceries|grocery|"
     r"shopping list|fridge|kitchen|aftensmad|frokost|morgenmad|sulten|indkøb\w*|opskrift|"
     r"lights?|lamps?|bright(?:er|ness)?|dim(?:mer)?|lys(?:et)?|lamper?n?e?|"
     r"weather|rain|umbrella|vejr(?:et)?|"
@@ -112,10 +112,16 @@ def kind(text):
 
 
 def route(text, addressed=None, now=None):
-    """Who answers a turn: the one he addressed (the wake word the ears heard, or a client that
-    says so), then a name that opens the words, then the kind of request, then whoever answered
-    in the last FOLLOW_S, then Diablo."""
-    return valid(addressed) or named(text) or kind(text) or recent(FOLLOW_S, now)
+    """Who answers a turn: a name that opens the words (Diablo's only when the ears did not already
+    wake on it, since a wake turn's words often start with the name that woke them), then Milim when she was addressed (her wake
+    word, or a client that says so), then the kind of request, so an everyday one goes to Milim even
+    when the ears woke on Diablo, the house's own name, then the one addressed, then whoever
+    answered in the last FOLLOW_S, then Diablo."""
+    addressed = valid(addressed)
+    called = named(text)
+    if called and not (called == DIABLO and addressed == DIABLO):
+        return called
+    return (MILIM if addressed == MILIM else None) or kind(text) or addressed or recent(FOLLOW_S, now)
 
 
 def voice(settings, persona):

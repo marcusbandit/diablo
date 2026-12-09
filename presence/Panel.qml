@@ -701,6 +701,27 @@ Rectangle {
                 onToggled: on => panel.hub("POST", "/v1/proactive", { mail_spoken: on })
             }
 
+            SwitchRow {
+                label: "Ask if you have eaten"
+                visible: panel.proactive !== null
+                on: panel.proactive?.checkins?.meal ?? false
+                onToggled: on => panel.hub("POST", "/v1/proactive", { checkins: { meal: on } })
+            }
+
+            SwitchRow {
+                label: "Announce GitHub updates"
+                visible: panel.proactive !== null
+                on: panel.proactive?.checkins?.github ?? false
+                onToggled: on => panel.hub("POST", "/v1/proactive", { checkins: { github: on } })
+            }
+
+            SwitchRow {
+                label: "Speak up when T3 needs you"
+                visible: panel.proactive !== null
+                on: panel.proactive?.checkins?.t3 ?? false
+                onToggled: on => panel.hub("POST", "/v1/proactive", { checkins: { t3: on } })
+            }
+
             SectionTitle { text: "His mouth" }
 
             Item {

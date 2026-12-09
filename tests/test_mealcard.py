@@ -39,6 +39,12 @@ class TestDue(unittest.TestCase):
         due = self.mc.next_due(self.cfg, at(10), at(15), at(9))
         self.assertEqual(due, at(16, 30))
 
+    def test_milim_asking_aloud_counts_as_a_card(self):
+        self.assertIsNone(self.mc.last_card_ts({"last": None}))
+        self.assertEqual(self.mc.last_card_ts({"asked_at": at(15)}), at(15))
+        due = self.mc.next_due(self.cfg, at(10), self.mc.last_card_ts({"asked_at": at(15)}), at(9))
+        self.assertEqual(due, at(16, 30))
+
     def test_nothing_logged_waits_for_an_hour_of_activity(self):
         self.assertEqual(self.mc.next_due(self.cfg, None, None, at(10)), at(11))
 

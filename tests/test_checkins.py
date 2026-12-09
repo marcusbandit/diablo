@@ -1,0 +1,379 @@
+import datetime as dt
+import json
+import random
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fastapi.testclient import TestClient
+
+from hub import brains, checkins, db, devices, events, personas, proactive, questions, server, settings, standby
+
+TOKEN = "test-token"
+HEADERS = {"X-Diablo-Token": TOKEN}
+NOON = dt.datetime(2026, 12, 7, 14, 0).timestamp()
+NIGHT = dt.datetime(2026, 12, 8, 2, 0).timestamp()
+T0 = time.time()
+CFG = {"meal": True, "github": True, "t3": True, "meal_after_h": 4.5, "meal_again_min": 120, "meal_daily_cap": 3,
+       "github_poll_min": 5, "active_min": 5, "night": "23:00-09:00"}
+
+
+def ctx(**extra):
+    desk = {"call": None, "dictating": False, "fullscreen": False, "idle_s": 30}
+    desk.update(extra.pop("desk", {}))
+    out = {"guests": False, "ears": "asleep", "ears_age": 3, "screen": "unlocked", "busy": False, "waiting": False,
+           "desk": desk}
+    out.update(extra)
+    return out
+
+
+class BlockerCase(unittest.TestCase):
+    def test_a_clear_moment(self):
+        for kind in checkins.KINDS:
+            self.assertEqual(checkins.blockers(kind, ctx(), CFG, NOON), [], kind)
+
+    def test_switched_off_per_kind(self):
+        cfg = dict(CFG, meal=False)
+        self.assertEqual(checkins.blockers("meal", ctx(), cfg, NOON), ["meal check-ins are off"])
+        self.assertEqual(checkins.blockers("github", ctx(), cfg, NOON), [])
+
+    def test_away_or_busy_holds_everything(self):
+        cases = {
+            "the screen is locked": ctx(screen="locked"),
+            "the ears are not reporting": ctx(ears_age=None),
+            "the ears are off": ctx(ears="off"),
+            "the ears are listening": ctx(ears="listening"),
+            "a turn is running": ctx(busy=True),
+            "a question already waits on him": ctx(waiting=True),
+            "guests are over": ctx(guests=True),
+            "he is in a call (vesktop)": ctx(desk={"call": "vesktop"}),
+            "he is dictating": ctx(desk={"dictating": True}),
+        }
+        for why, context in cases.items():
+            for kind in checkins.KINDS:
+                with self.subTest(why=why, kind=kind):
+                    self.assertIn(why, checkins.blockers(kind, context, CFG, NOON))
+
+    def test_t3_speaks_over_a_video_but_nudges_do_not(self):
+        video = ctx(desk={"fullscreen": True, "idle_s": 1800})
+        self.assertEqual(checkins.blockers("t3", video, CFG, NOON), [])
+        self.assertIn("a window is fullscreen", checkins.blockers("meal", video, CFG, NOON))
+        self.assertIn("he has not touched the desk lately", checkins.blockers("github", video, CFG, NOON))
+
+    def test_nights_are_quiet_unless_he_is_plainly_working_on_t3(self):
+        self.assertIn("it is night", checkins.blockers("meal", ctx(), CFG, NIGHT))
+        self.assertIn("it is night", checkins.blockers("github", ctx(), CFG, NIGHT))
+        self.assertEqual(checkins.blockers("t3", ctx(desk={"idle_s": 30}), CFG, NIGHT), [])
+        self.assertIn("it is night", checkins.blockers("t3", ctx(desk={"idle_s": 600}), CFG, NIGHT))
+
+
+class MealDueCase(unittest.TestCase):
+    def test_due_after_a_long_stretch(self):
+        self.assertIsNone(checkins.meal_due(NOON - 5 * 3600, {}, CFG, NOON))
+        self.assertIsNone(checkins.meal_due(None, {}, CFG, NOON))
+        self.assertEqual(checkins.meal_due(NOON - 3600, {}, CFG, NOON), "he ate recently")
+
+    def test_cooldown_cap_and_open_ask(self):
+        self.assertEqual(checkins.meal_due(None, {"asked_at": NOON - 600}, CFG, NOON), "asked a short while ago")
+        self.assertIsNone(checkins.meal_due(None, {"asked_at": NOON - 3 * 3600}, CFG, NOON))
+        capped = {"day": checkins.meal_day(NOON), "count": 3}
+        self.assertEqual(checkins.meal_due(None, capped, CFG, NOON), "today's asks are used up")
+        self.assertIsNone(checkins.meal_due(None, dict(capped, day="2026-12-06"), CFG, NOON))
+        self.assertEqual(checkins.meal_due(None, {"question": "q1"}, CFG, NOON), "an ask is still open")
+
+    def test_the_line_says_how_long(self):
+        rng = random.Random(1)
+        self.assertIn("about five hours", checkins.meal_line(NOON - 5 * 3600, NOON, rng))
+        self.assertIn(checkins.meal_line(None, NOON, rng), checkins.LINES["meal_first"])
+
+
+class ReplyCase(unittest.TestCase):
+    def test_t3_offer(self):
+        for text in ("tell me", "just tell me", "read it out", "take it here", "yes please", "Diablo, read it", "no, read it"):
+            with self.subTest(text=text):
+                self.assertEqual(checkins.t3_choice(text), 0)
+        for text in ("I'll look myself", "later", "no", "I will look at it myself", "leave it"):
+            with self.subTest(text=text):
+                self.assertEqual(checkins.t3_choice(text), 1)
+        for text in ("what's the weather like", ""):
+            with self.subTest(text=text):
+                self.assertIsNone(checkins.t3_choice(text))
+
+    def test_picks(self):
+        labels = ["Ship it now", "Wait for CI", "Cancel"]
+        for text, want in (("option one", 0), ("pick option one", 0), ("the second one", 1), ("two", 1),
+                           ("number 3", 2), ("the last one", 2), ("the recommended one", 1), ("wait for CI", 1)):
+            with self.subTest(text=text):
+                self.assertEqual(checkins.pick_choice(text, labels, recommended=1), want)
+        self.assertIsNone(checkins.pick_choice("option five", labels))
+        self.assertIsNone(checkins.pick_choice("hmm what does it mean", labels))
+
+    def test_meal_cards_take_a_plain_yes_or_no(self):
+        card = {"action": {"checkin": "meal"}}
+        for text in ("not yet", "no", "I haven't", "nope, nothing yet"):
+            self.assertEqual(checkins.reply_choice(card, text), 1, text)
+        for text in ("yes", "yeah I have", "I already ate"):
+            self.assertEqual(checkins.reply_choice(card, text), 0, text)
+        self.assertIsNone(checkins.reply_choice(card, "yes, a sandwich"))
+        self.assertIsNone(checkins.reply_choice(card, "I had a big bowl of rice pudding an hour ago"))
+
+
+ME = "someone-example"
+
+
+def fake_github(now, reviews=(), issues=(), runs=None):
+    def get(path, params=None):
+        if path == "/user":
+            return {"login": ME}
+        if path == "/search/issues":
+            items = reviews if "review-requested" in params["q"] else issues
+            return {"items": list(items)}
+        if path == "/user/repos":
+            pushed = dt.datetime.fromtimestamp(now - 600, dt.timezone.utc).isoformat()
+            return [{"full_name": f"{ME}/hub", "default_branch": "main", "pushed_at": pushed},
+                    {"full_name": f"{ME}/old-fork", "fork": True, "default_branch": "main", "pushed_at": pushed}]
+        if path.endswith("/actions/runs"):
+            return {"workflow_runs": list(runs or [])}
+        raise AssertionError(path)
+    return get
+
+
+def item(login, title, kind="issue", bot=False):
+    return {"user": {"login": login, "type": "Bot" if bot else "User"}, "title": title,
+            "html_url": f"https://github.com/{ME}/hub/{kind}s/{title.replace(' ', '-')}",
+            "repository_url": f"https://api.github.com/repos/{ME}/hub"}
+
+
+def run(run_id, conclusion, workflow=1, name="CI", age_s=600, now=NOON):
+    at = dt.datetime.fromtimestamp(now - age_s, dt.timezone.utc).isoformat()
+    return {"id": run_id, "status": "completed", "conclusion": conclusion, "workflow_id": workflow, "name": name,
+            "updated_at": at}
+
+
+class GitHubCase(unittest.TestCase):
+    def test_what_counts(self):
+        get = fake_github(NOON,
+                          reviews=[item("alex-example", "Fix the parser", "pull"), item("dependabot[bot]", "Bump x", "pull", bot=True),
+                                   item(ME, "My own", "pull")],
+                          issues=[item("sam-example", "Crash on start"), item("renovate", "Update", bot=True)],
+                          runs=[run(3, "failure"), run(2, "success"), run(5, "success", workflow=2), run(4, "failure", workflow=2)])
+        lines = [e["line"] for e in checkins.github_events(ME, get, NOON)]
+        self.assertEqual(lines, ["alex-example requested your review on hub, Fix the parser.",
+                                 "sam-example opened an issue on hub, Crash on start.",
+                                 "CI failed on main in hub."])
+
+    def test_an_old_or_fixed_failure_is_quiet(self):
+        get = fake_github(NOON, runs=[run(9, "success"), run(8, "failure"), run(7, "failure", workflow=2, age_s=8 * 3600)])
+        self.assertEqual(checkins.github_events(ME, get, NOON), [])
+
+
+class LoopBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+        self.state = Path(self.tmp.name) / "checkins.json"
+        for patch in (mock.patch.object(events, "publish"),
+                      mock.patch.object(proactive, "STATE", Path(self.tmp.name) / "proactive.json")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        settings.set_setting("checkins.github", "off")
+        settings.set_setting("proactive.night", "off")
+        self.said = []
+        self.moves = 0
+
+    def desk(self, args, timeout=0, persona=None):
+        if args[0] == "probe":
+            self.moves += 1
+            return {"cursor": f"{self.moves}, 0", "window": "w", "fullscreen": self.fullscreen, "call": None,
+                    "dictating": False, "sound": []}
+        self.said.append((args[0], args[1], persona))
+        return {"ok": True}
+
+    def ticks(self, times, loop=None, fullscreen=False, screen="unlocked"):
+        self.fullscreen = fullscreen
+        loop = loop or checkins.Loop(path=self.state, get=self.github, rng=random.Random(2))
+        out = []
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk), \
+                mock.patch("hub.lockguard.screen", return_value=screen), \
+                mock.patch("hub.selfrestart.ears_view", return_value={"state": "asleep", "age": 3}), \
+                mock.patch("hub.character.guests", return_value=False), \
+                mock.patch("hub.brains.any_busy", return_value=False):
+            for at in times:
+                out.append(loop.tick(at))
+        return out, loop
+
+    def github(self, path, params=None):
+        return fake_github(T0)(path, params)
+
+
+class MealLoopCase(LoopBase):
+    def test_milim_asks_aloud_once_then_waits(self):
+        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        out, loop = self.ticks([T0 + i * 60 for i in range(5)])
+        self.assertEqual(out.count("meal"), 1)
+        self.assertEqual(out.index("meal"), 1)
+        verb, line, persona = self.said[0]
+        self.assertEqual((verb, persona), ("say", personas.MILIM))
+        self.assertIn("six hours", line)
+        card = proactive.pending_offer()
+        self.assertEqual(card["action"]["checkin"], "meal")
+        self.assertEqual(checkins.meal_asked_at(self.state), T0 + 60)
+        stored = db.get_messages(5)[-1]
+        self.assertEqual((stored["text"], stored["meta"]["persona"]), (line, personas.MILIM))
+
+    def test_no_ask_when_he_ate_or_is_away(self):
+        db.add_meal(T0 - 3600, "lunch", 600, {}, "app")
+        out, _ = self.ticks([T0 + i * 60 for i in range(3)])
+        self.assertEqual(out, [None, None, None])
+        db.add_meal(T0 - 9 * 3600, "old", 600, {}, "app")
+        with self.subTest("locked"):
+            out, _ = self.ticks([T0 + 6 * 3600 + i * 60 for i in range(3)], screen="locked")
+            self.assertEqual(self.said, [])
+
+    def test_a_no_ends_the_card_and_a_yes_asks_what_he_had(self):
+        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([T0, T0 + 60])
+        card = proactive.pending_offer()
+        answered = questions.choose(card, [1], "", "voice")
+        with mock.patch.object(checkins, "STATE", self.state):
+            self.assertEqual(checkins.answer(answered, path=self.state), checkins.LINES["meal_no"])
+        self.assertNotIn("question", json.loads(self.state.read_text())["meal"])
+
+
+class T3LoopCase(LoopBase):
+    def test_t3_wait_is_said_over_a_video_and_dropped_once_answered(self):
+        settings.set_setting("checkins.meal", "off")
+        checkins.t3_waiting({"thread_id": "thread-1", "env": "box", "title": "Fix the parser"}, now=T0, path=self.state)
+        with mock.patch.object(checkins, "still_waiting", return_value=True):
+            out, _ = self.ticks([T0 + 15], fullscreen=True)
+        self.assertEqual(out, ["t3"])
+        verb, line, persona = self.said[0]
+        self.assertEqual((verb, persona), ("say", personas.DIABLO))
+        self.assertIn("Fix the parser", line)
+        self.assertEqual(json.loads(self.state.read_text())["t3"]["queue"], [])
+
+        checkins.t3_waiting({"thread_id": "thread-2", "env": "box", "title": "Other"}, now=T0, path=self.state)
+        questions.cancel(proactive.CONV)
+        with mock.patch.object(checkins, "still_waiting", return_value=False):
+            out, _ = self.ticks([T0 + 400])
+        self.assertEqual(out, [None])
+        self.assertEqual(json.loads(self.state.read_text())["t3"]["queue"], [])
+
+    def test_read_out_then_pick_answers_in_t3(self):
+        calls = []
+        request = {"requestId": "req-1", "questions": [
+            {"id": "Ship it?", "header": "Release", "question": "Ship it?",
+             "options": [{"label": "Ship now"}, {"label": "Wait for CI (recommended)"}]}]}
+
+        def call_tool(env, name, args, timeout):
+            calls.append((name, args))
+            if args["action"] == "list":
+                return {"requestIds": ["req-1"]}
+            if args["action"] == "read":
+                return request
+            return {"sequence": 1}
+
+        offer = questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
+                              action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
+                                      "title": "Fix", "decisions": ["read", "look"]})
+        with mock.patch("hub.t3link.call_tool", side_effect=call_tool):
+            line, block = checkins.answer(questions.choose(offer, [0], "", "voice"))
+            self.assertEqual(line, "It asks: Ship it? Option one, Ship now. Option two, Wait for CI, recommended. Which shall it be?")
+            pick = questions.get(block["id"])
+            self.assertEqual(checkins.reply_choice(pick, "option two"), 1)
+            self.assertEqual(checkins.reply_choice(pick, "the recommended one"), 1)
+            done = checkins.answer(questions.choose(pick, [1], "", "voice"))
+        self.assertEqual(done, "All settled; I answered Wait for CI.")
+        self.assertEqual(calls[-1], ("t3_pending_request", {"action": "respond", "threadId": "thread-1", "requestId": "req-1",
+                                                            "answers": {"Ship it?": "Wait for CI"}}))
+
+    def test_an_approval_cannot_be_given_by_voice(self):
+        offer = questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
+                              action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
+                                      "decisions": ["read", "look"]})
+        with mock.patch("hub.t3link.call_tool", return_value={"requestIds": []}), \
+                mock.patch.object(checkins, "still_waiting", return_value=True):
+            self.assertEqual(checkins.answer(questions.choose(offer, [0], "", "voice")), checkins.LINES["t3_approval"])
+
+
+class GitHubLoopCase(LoopBase):
+    def test_the_first_look_seeds_and_later_news_is_told(self):
+        settings.set_setting("checkins.github", "on")
+        settings.set_setting("checkins.meal", "off")
+        seen = [item("sam-example", "Old issue")]
+        state = {"issues": seen}
+
+        def get(path, params=None):
+            return fake_github(T0, issues=state["issues"])(path, params)
+
+        self.github = get
+        out, loop = self.ticks([T0, T0 + 60])
+        self.assertEqual(out, [None, None])
+        state["issues"] = seen + [item("alex-example", "New crash")]
+        out, _ = self.ticks([T0 + 400, T0 + 460], loop=loop)
+        self.assertEqual(out, [None, "github"])
+        self.assertEqual(self.said, [("tell", "alex-example opened an issue on hub, New crash.", personas.DIABLO)])
+
+
+class ServerCase(LoopBase):
+    def setUp(self):
+        super().setUp()
+        for target in (server, devices, standby):
+            config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
+            config.start()
+            self.addCleanup(config.stop)
+        patch = mock.patch.object(checkins, "STATE", self.state)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.client = TestClient(server.app)
+
+    def test_a_spoken_not_yet_is_answered_in_milims_voice(self):
+        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([T0, T0 + 60])
+        ask = mock.AsyncMock()
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+            body = self.client.post("/v1/chat", headers=HEADERS, json={"text": "not yet", "source": "voice"}).json()
+        ask.assert_not_called()
+        self.assertEqual((body["reply"], body["persona"]), (checkins.LINES["meal_no"], personas.MILIM))
+
+    def test_what_he_ate_goes_to_the_brain(self):
+        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([T0, T0 + 60])
+        ask = mock.AsyncMock(return_value=brains.Turn(text="Logged.", backend="claude"))
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+            self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes, I had a big bowl of noodles an hour ago",
+                                                                "source": "voice"})
+        ask.assert_called_once()
+
+    def test_switches_round_trip(self):
+        view = self.client.get("/v1/proactive", headers=HEADERS).json()
+        self.assertEqual(view["checkins"], {"meal": True, "github": False, "t3": True})
+        changed = self.client.post("/v1/proactive", headers=HEADERS, json={"checkins": {"t3": False, "github": True}}).json()
+        self.assertEqual(changed["checkins"], {"meal": True, "github": True, "t3": False})
+        self.assertEqual(settings.get("checkins.t3"), "off")
+
+    def test_the_meal_card_sees_the_spoken_ask(self):
+        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([T0, T0 + 60])
+        self.assertEqual(self.client.get("/v1/meals", headers=HEADERS).json()["asked_at"], T0 + 60)
+
+
+class StreamPersonaCase(ServerCase):
+    def test_the_stream_names_the_persona_before_the_first_line(self):
+        ask = mock.AsyncMock(return_value=brains.Turn(text="Lights off.", backend="claude"))
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+            response = self.client.post("/v1/chat", headers=HEADERS, json={
+                "text": "turn the lights off", "source": "voice", "persona": "diablo", "stream": True})
+        lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+        self.assertEqual(lines[0], {"persona": personas.MILIM})
+        self.assertEqual(lines[-1]["done"]["persona"], personas.MILIM)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -824,3 +824,44 @@ class TestHubReport(unittest.TestCase):
                 mock.patch.object(ears, "_last_state", None):
             ears.set_state("thinking")
         fake.poke.assert_called_once()
+
+
+class TestPersonaOfLines(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+
+        self.speaker = mock.Mock(persona="diablo")
+        self.saved = (dict(ears.ADDRESSED), dict(ears.SPEAKER), ears._last_state)
+        ears.SPEAKER["speaker"] = self.speaker
+        ears.ADDRESSED["persona"] = "diablo"
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        ears.ADDRESSED.update(self.saved[0])
+        ears.SPEAKER.update(self.saved[1])
+        ears._last_state = self.saved[2]
+        ears.PENDING.drop_all()
+
+    def test_an_offer_in_milims_voice_is_noted_on_its_timeline(self):
+        from unittest import mock
+
+        ears._last_state = "asleep"
+        with mock.patch.object(ears, "listening", return_value=True), mock.patch.object(ears, "asking"):
+            self.assertEqual(ears.offer("Have you eaten?", persona="milim"), (True, ""))
+        job = ears.PENDING.jobs[-1]
+        self.assertEqual(job["tl"].info.get("persona"), "milim")
+        self.assertEqual(ears.ADDRESSED["persona"], "milim")
+
+    def test_a_reply_takes_the_persona_the_hub_picked(self):
+        from unittest import mock
+
+        from voice import timeline
+
+        def ask(cfg, text, context, shot, desktop, on_say=None, on_persona=None, **_):
+            on_persona("milim")
+            return {"reply": "Lights off.", "backend": "claude", "persona": "milim"}
+
+        tl = timeline.Timeline()
+        with mock.patch.object(ears, "ask", side_effect=ask):
+            ears.answer_words({}, "turn the lights off", [], None, {}, tl, lambda w: None)
+        self.assertEqual((tl.info["persona"], self.speaker.persona, ears.ADDRESSED["persona"]), ("milim", "milim", "milim"))

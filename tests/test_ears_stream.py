@@ -13,7 +13,7 @@ from voice import burst, ears, phrases, timeline, tts, wake
 
 
 def asked(say_lines, done):
-    def ask(cfg, text, context, shot, desktop, on_say=None):
+    def ask(cfg, text, context, shot, desktop, on_say=None, **_):
         for line in say_lines:
             on_say(line)
         return done
@@ -423,7 +423,7 @@ class TestBeat(unittest.TestCase):
     def words(self, say_lines, done, beat="Very well."):
         heard, beats = [], []
 
-        def ask(cfg, text, context, shot, desktop, on_say=None, on_brain=None):
+        def ask(cfg, text, context, shot, desktop, on_say=None, on_brain=None, **_):
             on_brain()
             for line in say_lines:
                 on_say(line)

@@ -14,8 +14,9 @@ an older install, which hung off `default.target`, over to the session.
 its own takes: Diablo's under `~/.local/share/diablo/wake`, Milim's under `wake/milim`. Every
 trained name runs on the same audio (`wake.Detector`), and the one that fired is who the turn
 goes to: the hub gets it as `persona`, and the answer, the beat before it and the goodbye are
-spoken in that persona's voice (docs/api.md, Two personas). Follow-ups without a name stay with
-whoever was called. Each name's takes are near misses for the other, so "Milim" is never a weak
+spoken in that persona's voice (docs/api.md, Two personas). The hub has the last word: its stream
+opens with the persona it picked, so "remind me to call" after the Diablo wake word is said in
+Milim's voice, and follow-ups without a name stay with whoever answered. Each name's takes are near misses for the other, so "Milim" is never a weak
 "Diablo". The Voice page teaches both: Your voice for Diablo, Milim's name for her, and
 `diablo-ears train --word milim` does it from a terminal. The name alone, either one, only opens
 the ears: the chime plays again and the next line is the request.
@@ -483,8 +484,10 @@ neither is an app his gvoice rules mark "nothing".
 
 ## Offers from the hub
 
-`POST /v1/ears/say {"text"}` on 127.0.0.1:8758 takes a line the hub says on its own, an offer from
-hub/proactive.py (docs/proactive.md), which `voice/quiet.py say` sends over ssh. The ears queue it like a
+`POST /v1/ears/say {"text", "ask", "persona"}` on 127.0.0.1:8758 takes a line the hub says on its own, an
+offer from hub/proactive.py or a check-in from hub/checkins.py (docs/proactive.md), which `voice/quiet.py
+say` or `tell` sends over ssh; `DIABLO_SAY_AS` in their environment becomes `persona`, the voice it is
+said in (meals as Milim, the rest as Diablo). The ears queue it like a
 finished answer, so the main loop says it at once and the question window opens after it. They refuse
 with 409 and the reason while he talks to Diablo, dictates, or something else waits to be said.
 

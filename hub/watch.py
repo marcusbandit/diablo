@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from . import brains, db, settings, t3link, tasks
+from . import brains, checkins, db, settings, t3link, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +145,11 @@ async def _check_watches(deliver):
             continue
         card = "waiting" if state == "asking" else (task or {}).get("state") or "done"
         kind = (task or {}).get("kind") or "partner"
+        if card == "waiting":
+            try:
+                await asyncio.to_thread(checkins.t3_waiting, watch)
+            except Exception:
+                logger.exception("could not queue the spoken line for %s", watch["thread_id"])
         if not wakes(kind, card):
             logger.info("t3 %s for %s (%s): card only, no turn", card, watch["thread_id"], kind)
             continue

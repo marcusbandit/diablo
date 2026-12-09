@@ -340,7 +340,9 @@ class TestBrainLine(unittest.TestCase):
                 mock.patch.object(brains, "run_claude", side_effect=claude), mock.patch.object(server, "publish"):
             response = self.client.post("/v1/chat", headers=HEADERS, json={
                 "text": text, "source": source, "stream": True, "client_id": f"c-{text}-{source}"})
-        return [json.loads(line) for line in response.text.splitlines() if line.strip()]
+        found = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+        self.assertIn("persona", found[0])
+        return found[1:]
 
     def test_a_line_for_claude_says_so_before_his_first_sentence(self):
         lines = self.lines("Write me a poem about the lamp.")

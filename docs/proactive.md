@@ -68,3 +68,37 @@ Add a `Goal` to `GOALS` in hub/proactive.py: its tag, header, question, a few sp
 no labels and the lines said after, a `trigger(desk, cfg)` that returns None when the moment is right
 or the reason it is not, and an `act()` that returns `(ok, why)`. Desk work belongs in voice/quiet.py
 as another verb. The shared blockers and limits apply to every goal.
+
+## Spoken check-ins
+
+Marcus asked on 2026-12-09 to be talked to, not only shown cards: "have you eaten today, this thing
+on GitHub happened, something in T3 needs your input." hub/checkins.py runs beside the goals, started
+with the hub (not on the standby), and looks every 15 seconds. Each kind has a switch under On his own
+in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, all on).
+
+- Meals, as Milim. Once `checkins.meal_after_h` (4.5) hours passed since the last logged meal, she asks
+  whether he has eaten, then at most every `checkins.meal_again_min` (120) minutes and
+  `checkins.meal_daily_cap` (3) times a meal day, which rolls at 04:00 like the log. A bare yes or no
+  answers the card ("Good. What did you have?" or a nudge to eat); anything that names food goes to the
+  brain, which logs it with meal_log. `GET /v1/meals` carries `asked_at`, so the desktop's meal card
+  waits its usual 90 minutes after she asked.
+- GitHub, as Diablo. Every `checkins.github_poll_min` (5) minutes the hub reads GitHub with its own
+  token (hub/releases.py): review requests from a person, issues a stranger opened on his own repos in
+  the last two days, and the newest completed run of each workflow on the default branch of a repo
+  pushed in the last day, when it failed in the last six hours. Bots, his own doing (and the logins in
+  `checkins.github_self`) and every other pull request stay quiet. The first look after a fresh state
+  only marks what is there as seen. A line waits up to three hours for a moment and is kept in the app.
+- T3, as Diablo. When hub/watch.py sees a watched thread waiting on him, it queues a line. Diablo says
+  the thread waits and asks whether he will look himself or have it read out. "Tell me" reads the
+  first pending question and its numbered options, the recommended one marked, as a card too; "option
+  one", "the second", "the recommended one" or a label answers it in T3 with `t3_pending_request`
+  respond, question by question when a request holds several. An approval cannot be given by voice, so
+  he hears that it waits in T3. A thread answered elsewhere is dropped before it is said.
+
+The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
+unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no
+dictation. Meal and GitHub lines also need a touch of the desk in the last `proactive.active_min`
+minutes and no fullscreen window, and never come during `proactive.night`. A T3 line may come over a
+fullscreen video, the ears ducking it while they speak, and at night only when he moved the pointer in
+the last two minutes. Two check-ins are at least two minutes apart. `GET /v1/proactive` shows what held
+them back in `checkins_last`. The state lives in `~/.local/state/diablo/checkins.json` on the hub.

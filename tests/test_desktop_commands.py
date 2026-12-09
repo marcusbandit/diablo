@@ -451,7 +451,7 @@ class TestFirstLine(unittest.TestCase):
 
         heard = []
 
-        def ask(cfg, text, context, shot, desktop, on_say=None):
+        def ask(cfg, text, context, shot, desktop, on_say=None, **_):
             on_say("Checking the weather.")
             return {"reply": "Checking the weather.\n\nSunny, 12 degrees.", "spoken_first": "Checking the weather.",
                     "rest": "Sunny, 12 degrees.", "backend": "claude"}
@@ -464,7 +464,7 @@ class TestFirstLine(unittest.TestCase):
         self.assertIn("ack_back", tl.points)
 
     def test_a_plain_answer_first_is_not_said_again(self):
-        def ask(cfg, text, context, shot, desktop, on_say=None):
+        def ask(cfg, text, context, shot, desktop, on_say=None, **_):
             on_say("It is half past nine.")
             return {"reply": "It is half past nine.", "spoken_first": "It is half past nine.", "rest": "", "backend": "claude"}
 
