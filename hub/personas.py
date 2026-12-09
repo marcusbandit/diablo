@@ -1,11 +1,24 @@
-"""Who speaks: Diablo or Milim. One butler session underneath, two names and two voices.
+"""Who speaks: Diablo or Milim. Two names, two voices and two brains.
 
 Diablo takes code, T3, the fleet and serious work; Milim takes the everyday: reminders,
 meals, the lights, small talk and errands at home. This module is the one place that knows
-them: their names as Whisper spells them, the settings key that holds each one's voice, and
-how a turn is routed to one of them. The hub, the ears (voice/) and every client read the
-voice from here, so a voice is set once, in the hub's settings, and heard the same on the
-desk speakers, the phone, the web app and Telegram.
+them: their names as Whisper spells them, the settings key that holds each one's voice, how
+a turn is routed to one of them, and which of the two a stored message or fact belongs to.
+The hub, the ears (voice/) and every client read the voice from here, so a voice is set once,
+in the hub's settings, and heard the same on the desk speakers, the phone, the web app and
+Telegram.
+
+Each persona has a brain of her own (2026-12-09): her own claude session, her own charter,
+her own rolling history and summary, and her own facts beside a shared layer both read.
+
+    history     a message belongs to the persona in its meta, else Diablo. A reply stores
+                who gave it and the line it answers carries the same name, so a persona's
+                window is only her own turns; the other one's newest turns come as short
+                pointer lines (hub/rolling.py), never as turns of her own.
+    facts       a fact tagged persona/<name> is that persona's own; every other fact is the
+                shared layer about Marcus that both read. A save is shared unless it says
+                shared false, so a forgotten flag never hides a fact about him from the other
+                one. save_tags() and merged_tags() keep that rule in one place.
 
 It imports nothing from the hub, so the ears can use it without pulling in the database.
 """
@@ -155,11 +168,59 @@ def current(now=None):
     return recent(CURRENT_S, now)
 
 
-def note(persona):
-    """The per-turn line that tells the session Milim speaks this turn; Diablo's turns carry none."""
-    return f"[speaking as {name(persona)}]"
+def of(persona):
+    """The persona named, Diablo when it is missing or unknown: how a stored row is read."""
+    return valid(persona) or DIABLO
 
 
-def notes(persona):
-    """The notes for a turn: Milim's line, or None for Diablo, whose turns stay as they were."""
-    return [note(persona)] if valid(persona) == MILIM else None
+def other(persona):
+    return DIABLO if of(persona) == MILIM else MILIM
+
+
+def brain_key(conv, persona):
+    """The name of a persona's brain in a conversation: the conversation itself for Diablo, so his
+    stored session and settings keys stay as they were, and conv.milim for her."""
+    return str(conv) if of(persona) == DIABLO else f"{conv}.{of(persona)}"
+
+
+def of_message(message):
+    """Whose a stored message is: the persona in its meta, else Diablo."""
+    meta = (message or {}).get("meta") if isinstance(message, dict) else None
+    return of((meta or {}).get("persona") if isinstance(meta, dict) else None)
+
+
+OWN_PREFIX = "persona/"
+
+
+def own_tag(persona):
+    return OWN_PREFIX + of(persona)
+
+
+def owner(tags):
+    """The persona a fact belongs to, or None for a shared fact."""
+    for tag in tags or ():
+        if str(tag).startswith(OWN_PREFIX):
+            return valid(str(tag)[len(OWN_PREFIX):])
+    return None
+
+
+def sees(tags, persona):
+    """Whether a persona reads this fact: every shared one, and her own."""
+    found = owner(tags)
+    return found is None or found == of(persona)
+
+
+def save_tags(tags, persona, shared=None):
+    """The tags a fact a persona saves is stored with: shared, the way every fact about Marcus is,
+    unless she says shared false, and then in her own store."""
+    tags = [str(t) for t in tags or () if str(t).strip() and not str(t).startswith(OWN_PREFIX)]
+    return tags + [own_tag(persona)] if shared is False else tags
+
+
+def merged_tags(old, new):
+    """The tags of a fact saved again: every tag of both, and shared when either side was shared or
+    the two belong to different personas, so a save never hides a fact from someone who read it."""
+    tags = list(dict.fromkeys(list(old or []) + list(new or [])))
+    if owner(old) is not None and owner(old) == owner(new):
+        return tags
+    return [t for t in tags if not str(t).startswith(OWN_PREFIX)]

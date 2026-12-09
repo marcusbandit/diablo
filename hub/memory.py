@@ -12,7 +12,7 @@ The stage itself is worked out in db.stage from the fact's marks.
 
 import datetime
 
-from . import db, events
+from . import db, events, personas
 
 ORDER = ("mentioned", "learned", "confirmed", "let_go")
 LIMIT = 500
@@ -80,6 +80,7 @@ def public(fact):
         "reason_label": REASON.get(fact.get("reason") or ""),
         "replaced_by": fact.get("replaced_by"),
         "sources": fact["sources"],
+        "persona": personas.owner(fact["tags"]),
     }
 
 
@@ -195,16 +196,23 @@ class Refused(Exception):
     pass
 
 
-def tool(name, arguments, source=None, write=None):
+def recalled(fact, persona):
+    own = " (your own)" if personas.owner(fact["tags"]) == personas.of(persona) else ""
+    return f"[{fact['id']}] {fact['text']} ({STAGE[fact['stage']].lower()}){own}"
+
+
+def tool(name, arguments, source=None, write=None, persona=None):
     """The brain's memory tools. `write` makes the change, through the hub when the caller runs
-    beside it; by default straight to the database."""
+    beside it; by default straight to the database. persona is whose brain calls: recall_facts
+    reads the shared layer and her own facts, and save_fact lands in her own store unless the
+    fact is shared (hub/personas.py)."""
     write = write or apply
     arguments = arguments if isinstance(arguments, dict) else {}
     if name == "recall_facts":
-        facts = db.get_facts(q=arguments.get("query") or None)
+        facts = db.get_facts(q=arguments.get("query") or None, persona=personas.of(persona))
         if not facts:
             return "no matching facts"
-        return "\n".join(f"[{fact['id']}] {fact['text']} ({STAGE[fact['stage']].lower()})" for fact in facts)
+        return "\n".join(recalled(fact, persona) for fact in facts)
     try:
         if name == "save_fact":
             text = " ".join(str(arguments.get("text") or "").split())
@@ -212,8 +220,12 @@ def tool(name, arguments, source=None, write=None):
                 return "nothing to save"
             tags = arguments.get("tags")
             tags = [str(t) for t in tags if str(t).strip()] if isinstance(tags, list) else []
-            write("save", text=text, tags=tags, source=source)
-            return "fact saved"
+            shared = arguments.get("shared")
+            tags = personas.save_tags(tags, persona, shared if isinstance(shared, bool) else None)
+            stored = write("save", text=text, tags=tags, source=source)
+            kept = db.get_fact(stored["id"]) if isinstance(stored, dict) and stored.get("id") else None
+            kept_tags = kept["tags"] if kept is not None else tags
+            return "fact saved" if personas.owner(kept_tags) is None else "fact saved in your own memory"
         try:
             fact_id = int(arguments.get("id"))
         except (TypeError, ValueError):

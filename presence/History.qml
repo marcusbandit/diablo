@@ -14,6 +14,8 @@ Item {
     property string query: ""
     property string channel: ""
     property var channels: ({})
+    property string persona: ""
+    property var personas: ({})
     property bool more: true
     property bool loading: false
     property string error: ""
@@ -27,6 +29,8 @@ Item {
     readonly property var names: ({ voice: "Voice", telegram: "Telegram", desktop: "Desktop", phone: "Phone", fleet: "Fleet",
         api: "Web", schedule: "Reminders", system: "System" })
     readonly property var order: ["voice", "telegram", "desktop", "phone", "fleet", "api", "schedule", "system"]
+    readonly property var people: ({ diablo: "Diablo", milim: "Milim" })
+    readonly property var personaList: Object.keys(history.personas).length ? ["", "diablo", "milim"] : []
     readonly property var channelList: Object.keys(history.channels).filter(c => c !== "" && history.channels[c] > 0)
         .sort((a, b) => history.rank(a) - history.rank(b) || a.localeCompare(b))
 
@@ -37,6 +41,14 @@ Item {
 
     function nameOf(channel: string): string {
         return history.names[channel] ?? (channel ? channel.charAt(0).toUpperCase() + channel.slice(1) : "Unknown");
+    }
+
+    function speaker(persona: string): string {
+        return history.people[persona] ?? "Diablo";
+    }
+
+    function accentOf(persona: string): color {
+        return persona === "milim" ? history.style.control : history.style.speaking;
     }
 
     function dayOf(ts: real): string {
@@ -107,7 +119,7 @@ Item {
 
     function row(m: var): var {
         return { mid: m.id, ts: m.ts, role: m.role ?? "", body: m.text ?? "", channel: m.channel ?? "", spoken: !!m.spoken,
-            day: history.dayOf(m.ts) };
+            persona: m.persona ?? "", day: history.dayOf(m.ts) };
     }
 
     // From the newest again: the search or the channel changed, or the page was opened.
@@ -129,7 +141,7 @@ Item {
             return;
         history.loading = true;
         history.behind = false;
-        history.fetch({ before: history.oldest, q: history.query, channel: history.channel }, reply => {
+        history.fetch({ before: history.oldest, q: history.query, channel: history.channel, persona: history.persona }, reply => {
             const got = reply.messages ?? [];
             for (let i = got.length - 1; i >= 0; i--)
                 rows.append(history.row(got[i]));
@@ -139,6 +151,7 @@ Item {
             }
             history.more = !!reply.more;
             history.channels = reply.channels ?? {};
+            history.personas = reply.personas ?? {};
             history.loading = false;
             history.loaded = true;
         });
@@ -149,18 +162,22 @@ Item {
         if (history.loading || history.polling || !history.loaded)
             return;
         history.polling = true;
-        history.fetch({ after: history.newest, q: history.query, channel: history.channel }, reply => {
+        history.fetch({ after: history.newest, q: history.query, channel: history.channel, persona: history.persona }, reply => {
             history.polling = false;
             const got = (reply.messages ?? []).filter(m => m.id > history.newest);
             if (!got.length)
                 return;
             const atBottom = list.atYEnd;
             const counts = Object.assign({}, history.channels);
+            const people = Object.assign({}, history.personas);
             for (const m of got) {
                 rows.insert(0, history.row(m));
                 counts[m.channel] = (counts[m.channel] ?? 0) + 1;
+                if (m.persona && Object.keys(people).length)
+                    people[m.persona] = (people[m.persona] ?? 0) + 1;
             }
             history.channels = counts;
+            history.personas = people;
             history.newest = got[got.length - 1].id;
             if (history.oldest === 0)
                 history.oldest = got[0].id;
@@ -201,6 +218,7 @@ Item {
     onHubUrlChanged: history.reloadSoon()
     onHubTokenChanged: history.reloadSoon()
     onChannelChanged: history.reloadSoon()
+    onPersonaChanged: history.reloadSoon()
 
     Timer {
         id: typing
@@ -233,7 +251,7 @@ Item {
         id: rows
     }
 
-    // The search field and one chip per channel.
+    // The search field, a chip per persona, and one chip per channel.
     Item {
         id: bar
 
@@ -320,6 +338,60 @@ Item {
             spacing: 6
 
             Repeater {
+                model: history.personaList
+
+                Rectangle {
+                    id: who
+
+                    required property string modelData
+                    readonly property bool chosen: history.persona === modelData
+                    readonly property int count: modelData ? (history.personas[modelData] ?? 0)
+                        : Object.values(history.personas).reduce((a, b) => a + b, 0)
+
+                    implicitWidth: whoText.implicitWidth + 28
+                    height: 40
+                    radius: 20
+                    color: who.chosen ? history.style.line : (whoMouse.containsMouse ? history.style.raised : "transparent")
+                    border.width: 1
+                    border.color: history.style.line
+
+                    Text {
+                        id: whoText
+
+                        anchors.centerIn: parent
+                        textFormat: Text.StyledText
+                        text: (who.modelData ? history.speaker(who.modelData) : "Everyone")
+                            + (whoMouse.containsMouse || who.chosen ? `&nbsp;&nbsp;<font color="${history.style.quiet}">${who.count}</font>` : "")
+                        color: who.modelData && who.chosen ? history.accentOf(who.modelData) : who.chosen ? history.style.strong : history.style.text
+                        font.family: history.style.family
+                        font.pixelSize: history.style.body
+                    }
+
+                    MouseArea {
+                        id: whoMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: history.persona = who.modelData
+                    }
+                }
+            }
+
+            Item {
+                visible: history.personaList.length > 0
+                width: 13
+                height: 40
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 1
+                    height: 24
+                    color: history.style.line
+                }
+            }
+
+            Repeater {
                 model: [""].concat(history.channelList)
 
                 Rectangle {
@@ -391,6 +463,7 @@ Item {
             required property string body
             required property string channel
             required property bool spoken
+            required property string persona
             required property string day
             readonly property bool mine: line.role === "user"
             readonly property bool firstOfDay: line.index === rows.count - 1 || rows.get(line.index + 1).day !== line.day
@@ -461,7 +534,7 @@ Item {
                         width: 3
                         height: parent.height - 20
                         radius: 1.5
-                        color: !line.mine ? history.style.speaking : line.spoken ? history.style.listening : history.style.faint
+                        color: !line.mine ? history.accentOf(line.persona) : line.spoken ? history.style.listening : history.style.faint
                     }
 
                     Column {
@@ -481,8 +554,8 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
 
                                 Text {
-                                    text: line.mine ? "You" : "Diablo"
-                                    color: line.mine ? history.style.strong : history.style.speaking
+                                    text: line.mine ? "You" : history.speaker(line.persona)
+                                    color: line.mine ? history.style.strong : history.accentOf(line.persona)
                                     font.family: history.style.family
                                     font.pixelSize: history.style.body
                                     font.weight: Font.DemiBold
@@ -602,7 +675,7 @@ Item {
     Text {
         anchors.centerIn: list
         visible: rows.count === 0 && (history.loaded || history.error !== "")
-        text: history.error || (history.query || history.channel ? "Nothing matches." : "Nothing said yet.")
+        text: history.error || (history.query || history.channel || history.persona ? "Nothing matches." : "Nothing said yet.")
         color: history.error ? history.style.trouble : history.style.quiet
         font.family: history.style.family
         font.pixelSize: 20

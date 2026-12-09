@@ -11,6 +11,7 @@ import { focusLine } from "../focus";
 import { countdown, nextLeg, shopping, upcoming } from "../glance";
 import { liveLine } from "../live";
 import { mood } from "../mood";
+import { useChosenPersona } from "../persona";
 import { Face } from "../MoodBlock";
 import { S } from "../strings";
 import { stack, stackLine } from "../tasks";
@@ -23,6 +24,7 @@ import { AskRow, Chip } from "./Ask";
 import { claudeOut, ClaudeNotice } from "./Claude";
 import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "./Glance";
 import { Chevron } from "./Icon";
+import { PersonaSwitch } from "./PersonaSwitch";
 import { offered, UpdateOffer } from "./Update";
 
 const tabular = { fontVariant: ["tabular-nums"] } as const;
@@ -84,6 +86,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   const glance = useGlance();
   const update = useUpdate();
   const assistLeft = useAssistLeft();
+  const who = useChosenPersona();
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   // The drawer stays mounted while shut: its clock runs only while it shows.
   const now = useNow(variant === "page" || working || open, 30_000);
@@ -108,14 +111,17 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   };
 
   const header = (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space(3), paddingHorizontal: space(4), paddingTop: space(3), paddingBottom: space(2) }}>
-      <Face mood={m} onPress={() => go("/memory")} size={36} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>Diablo</Text>
-        <Text numberOfLines={1} style={{ color: s.link === "online" || s.link === "starting" ? color.dim : color.attention, fontFamily: font.body, ...type.sub }}>
-          {s.link === "online" || s.link === "starting" ? (live ?? S.state[state]) : m.headline}
-        </Text>
+    <View style={{ gap: space(3), paddingHorizontal: space(4), paddingTop: space(3), paddingBottom: space(2) }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
+        <Face mood={m} onPress={() => go("/memory")} size={36} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{S.persona.name[who ?? "diablo"]}</Text>
+          <Text numberOfLines={1} style={{ color: s.link === "online" || s.link === "starting" ? color.dim : color.attention, fontFamily: font.body, ...type.sub }}>
+            {s.link === "online" || s.link === "starting" ? (live ?? S.state[state]) : m.headline}
+          </Text>
+        </View>
       </View>
+      <PersonaSwitch />
     </View>
   );
 

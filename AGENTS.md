@@ -51,6 +51,26 @@ Locked mode (hub/lockguard.py): turns from banditbox, voice at his desk or the d
 
 Conversations: Telegram, the fleet app and the web app's scratch chat share the main conversation; other web chats get web-<chat id>. One rolling conversation (hub/rolling.py, 2026-12-01): every brain turn carries the recent turns in full and in order, across every subject, client and section (the last 30 within 45 minutes, at least the last 2, settings memory.window_*), with older turns folded by a background Haiku pass into a short summary (memory.summary). The main conversation keeps one claude session whatever the subject; turns it ran itself are short "held" lines, and past memory.session_tokens it starts a fresh session that gets the window in full. Threads stay as the search index behind it (hub/threads.py): each message carries thread ids in meta.threads, a Haiku call through the claude CLI picks the threads of each new line, and those threads' turns older than the window are retrieved under it; thread_history reads them on demand. memory.rolling off brings back the old split, one claude session lane per thread seeded with only that thread's context; threads.enabled off leaves only the window. Telegram answers only the owner chat (telegram_owner, else telegram_chat_id).
 
+## Two brains: Diablo and Milim (2026-12-09)
+
+Milim, his second persona, has a brain of her own. Routing is unchanged (hub/personas.py: the wake word or a client's `persona`, then a name that opens the line, then the kind of request, then whoever answered in the last three minutes), except that an answer to a question goes to the persona who asked it unless he names the other (`questions.answer_persona`); what changed is what each one runs in and remembers.
+
+Per persona:
+- Session: one claude session each in the main conversation, stored under `brain.session.claude.main` for Diablo and `brain.session.claude.main.milim` for her (`personas.brain_key`). Both stay warm; `milim.keep_warm` off lets hers go after the idle reaper's 15 minutes. Turns in one conversation still run one at a time; a spoken line that runs beside a busy turn forks the persona's own session.
+- Charter: `charter.charter(persona)`. Diablo's opening, character and a Milim section; her own opening, character and a Diablo section; the rest, from "# What you are" on, is the same for both. Each is byte-stable on its own, so each prompt cache holds. The old `[speaking as Milim]` note is gone.
+- History: a message is the persona's in its `meta.persona`, else Diablo's. The hub stamps the line he said as soon as it routes it, and the reply carries the same name. The rolling window, its earlier turns, the retrieved thread turns and the summary (`memory.summary`, `memory.summary.milim`) hold only her own turns.
+- Own facts: a fact tagged `persona/<name>` is that persona's alone.
+
+Shared by both:
+- The shared layer of facts: every fact without a persona tag. That is every fact from before the split, everything the background memory pass learns from both conversations, everything Marcus writes on his Memory page, and every save_fact that does not say `shared: false`. Facts about Marcus (his home town, preferences, manner orders, people, goals, mail to ignore) belong here, so a forgotten flag never hides one from the other. A persona saves with `shared: false` only what is about her alone: her own promises, her running jokes, how he wants her voice in particular. A fact saved again by the other persona, or saved again shared, becomes shared (`personas.merged_tags`).
+- Every tool and its data: meals, health, reminders, groceries, lights, workouts, mail, T3, task cards, questions and approvals, and the conversation's sections. Both write to the same `main` conversation; the split is in who reads what.
+
+Pointers instead of merged histories: under each one's own turns, the other's newest turns (up to `memory.pointer_turns`, 3, within `memory.pointer_s`, 20 minutes) come as short lines headed as the other's, so Milim knows Diablo just launched a thread without holding his turn as hers. thread_history searches both and names the other's lines.
+
+Clients: History lines and section messages carry `persona`; `GET /v1/history?persona=` filters and `personas` counts each (docs/api.md). The central card's History tab and the app's chat label who answered and filter per persona.
+
+Migration (once, `personas.stamped`): at startup the hub stamps `persona: milim` into the meta of lines he said whose reply was already hers, adding a key and removing nothing, then lets the old shared session and the summary folded from both go (`brain.personas_split`) so Diablo's next turn starts fresh with only his own window. The standby never runs it; it mirrors the Pi.
+
 ## Sessions that speak as Diablo
 
 The services that speak as him carry the persona in their system prompts, following PERSONA.md:
