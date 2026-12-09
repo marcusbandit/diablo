@@ -8,6 +8,10 @@ DEFAULT_URL = "http://127.0.0.1:8790"
 ACTIONS = ("wake", "shutdown", "reboot")
 NO_REPORT = "no phone report yet, the phone has not checked in with the fleet viewer"
 DESKTOP = "banditbox"
+LOW_BATTERY = 15
+HOT_BATTERY_C = 42
+STALE_LOCATION_S = 30 * 60
+DND = {"off": "off", "priority": "priority only", "alarms": "alarms only", "none": "total silence"}
 
 
 def fleet_url():
@@ -49,7 +53,92 @@ def _gb(mb):
         return None
 
 
-def phone_summary(payload, now=None):
+def _num(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def battery_part(battery):
+    level = _num(battery.get("level"))
+    if level is None:
+        return None
+    text = f"battery {battery['level']}%"
+    if battery.get("charging"):
+        text += ", charging"
+    elif battery.get("charging") is False and level <= LOW_BATTERY:
+        text += ", low"
+    temp = _num(battery.get("temp_c"))
+    if temp is not None and temp >= HOT_BATTERY_C:
+        text += f", hot at {temp:.0f} °C"
+    return text
+
+
+def diagnostics(report, now):
+    parts = []
+    battery = report.get("battery") or {}
+    bits = []
+    if _num(battery.get("temp_c")) is not None:
+        bits.append(f"{_num(battery['temp_c']):.1f} °C")
+    for key in ("health", "status"):
+        if battery.get(key):
+            bits.append(f"{key} {battery[key]}")
+    if battery.get("plugged"):
+        bits.append(f"plugged in by {battery['plugged']}")
+    if bits:
+        parts.append("battery " + ", ".join(str(b) for b in bits))
+    net = report.get("network") or {}
+    bits = []
+    if _num(net.get("signal")) is not None:
+        bits.append(f"signal {int(_num(net['signal']))} of 4")
+    if _num(net.get("rssi_dbm")) is not None:
+        bits.append(f"{_num(net['rssi_dbm']):.0f} dBm")
+    if net.get("metered") is not None:
+        bits.append("metered" if net.get("metered") else "not metered")
+    if bits:
+        parts.append(f"{net.get('type') or 'network'} " + ", ".join(bits))
+    storage = report.get("storage") or {}
+    free = _gb(storage.get("free_mb"))
+    if free:
+        total = _gb(storage.get("total_mb"))
+        parts.append(f"storage {free} free" + (f" of {total}" if total else ""))
+    memory = report.get("memory") or {}
+    free = _gb(memory.get("free_mb"))
+    if free:
+        total = _gb(memory.get("total_mb"))
+        parts.append(f"memory {free} free" + (f" of {total}" if total else "") + (", running low" if memory.get("low") else ""))
+    if report.get("dnd"):
+        parts.append("do not disturb " + DND.get(str(report["dnd"]), str(report["dnd"])))
+    devices = [d for d in report.get("bluetooth") or [] if isinstance(d, dict) and d.get("name")]
+    if devices:
+        parts.append("Bluetooth " + ", ".join(f"{d['name']} ({d.get('kind') or 'other'})" for d in devices[:6]))
+    elif isinstance(report.get("bluetooth"), list):
+        parts.append("no Bluetooth devices connected")
+    info = report.get("device_info") or {}
+    app = report.get("app") or {}
+    bits = []
+    if info.get("android"):
+        bits.append(f"Android {info['android']}")
+    version = app.get("version") or info.get("app") or info.get("app_version")
+    if version:
+        bits.append(f"Diablo app {version}")
+    if bits:
+        parts.append(", ".join(bits))
+    if "last_health_sync" in app:
+        synced = _epoch(app.get("last_health_sync"))
+        line = f"health data last synced {fmt_age(now - synced)} ago" if synced else "health data never synced"
+        if _num(app.get("health_kinds")) is not None:
+            line += f", {int(_num(app['health_kinds']))} kinds shared"
+        parts.append(line)
+    if app.get("location"):
+        parts.append({"none": "location not allowed", "while_using": "location allowed while the app is open",
+                      "always": "location allowed all the time"}.get(str(app["location"]), f"location {app['location']}"))
+    return ("Diagnostics: " + "; ".join(parts) + ".") if parts else "Diagnostics: the phone sent none."
+
+
+def phone_summary(payload, now=None, detail=False):
     if not isinstance(payload, dict) or not isinstance(payload.get("report"), dict):
         return NO_REPORT
     report = payload["report"]
@@ -64,8 +153,7 @@ def phone_summary(payload, now=None):
     parts.append(f"{device}, report {fmt_age(age)} old")
     battery = report.get("battery") or {}
     if battery.get("level") is not None:
-        charging = ", charging" if battery.get("charging") else ""
-        parts.append(f"battery {battery['level']}%{charging}")
+        parts.append(battery_part(battery) or f"battery {battery['level']}%")
     location = report.get("location") or {}
     if location.get("lat") is not None and location.get("lon") is not None:
         place = location.get("place") or "unknown place"
@@ -74,9 +162,12 @@ def phone_summary(payload, now=None):
             where += f", ±{float(location['accuracy_m']):.0f} m"
         where += ")"
         stamp = _epoch(location.get("ts"))
-        if stamp is not None:
-            where += f", {fmt_age(now - stamp)} old"
-        parts.append("location " + where)
+        if stamp is not None and now - stamp > STALE_LOCATION_S:
+            parts.append(f"last known location {where}, from {fmt_age(now - stamp)} ago, so he may have moved since")
+        else:
+            if stamp is not None:
+                where += f", {fmt_age(now - stamp)} old"
+            parts.append("location " + where)
     else:
         parts.append("no location shared")
     clock = report.get("time") or {}
@@ -94,7 +185,8 @@ def phone_summary(payload, now=None):
     if free:
         total = _gb(storage.get("total_mb"))
         parts.append(f"storage {free} free" + (f" of {total}" if total else ""))
-    return "; ".join(parts)
+    text = "; ".join(parts)
+    return text + "\n" + diagnostics(report, now) if detail else text
 
 
 def where_summary(seat, state):
@@ -171,7 +263,7 @@ def _stored_phone():
     return json.loads(raw), received
 
 
-def phone_status(fresh=False):
+def phone_status(fresh=False, detail=False):
     """The phone posts its reports to the hub; fresh asks it over /api/events and waits a few seconds.
     A phone that has never reported gets a short wait, so a quick turn is not held for 8 s."""
     report, received = _stored_phone()
@@ -190,7 +282,7 @@ def phone_status(fresh=False):
     if report is None:
         text = "the phone has not reported to the hub yet"
     else:
-        text = phone_summary({"report": report, "received": received, "age": round(time.time() - received, 1)})
+        text = phone_summary({"report": report, "received": received, "age": round(time.time() - received, 1)}, detail=detail)
     trip = _trip_line()
     return f"{text}\n{trip}" if trip else text
 

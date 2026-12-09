@@ -5,7 +5,7 @@ import { Engine, type EngineState } from "./engine/engine";
 import { assist } from "../modules/diablo-assist";
 import { health } from "../modules/diablo-health";
 import { phone } from "../modules/diablo-phone";
-import { syncHealth } from "./healthSync";
+import { reportPhone, syncHealth } from "./healthSync";
 import { assistLink, platform } from "./platform";
 
 /** The one engine the whole app shares. */
@@ -22,9 +22,13 @@ export function useEngineLifecycle() {
       engine.setForeground(s === "active");
       if (s === "active") {
         assist.resumeWake();
-        if (engine.getState().link === "online") void syncHealth();
+        if (engine.getState().link === "online") {
+          void syncHealth();
+          void reportPhone();
+        }
       }
     });
+    engine.onPhoneRequest = () => void reportPhone(true);
     // The assistant talks to the hub on its own: hand it the hub and the token whenever they change.
     let handed = "";
     const hand = () => {
@@ -40,13 +44,17 @@ export function useEngineLifecycle() {
         health.configure(hubs, paired);
         // Trips and phone commands run on the phone's own line to the hub, open while the app or Maps' listener runs.
         phone.configure(hubs, paired);
-        if (s.link === "online") void syncHealth();
+        if (s.link === "online") {
+          void syncHealth();
+          void reportPhone();
+        }
       });
     };
     hand();
     const unsubscribe = engine.subscribe(hand);
     return () => {
       sub.remove();
+      engine.onPhoneRequest = null;
       unsubscribe();
     };
   }, []);

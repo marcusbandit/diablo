@@ -25,6 +25,21 @@ text backend that takes the next voice note (`local`, `cloud`, or empty when non
 `{"order", "active", "backends": [{"name", "model", "healthy", "checked"}], "last": {"backend", "at"}}`.
 Both read cached health; `wait=true` checks first. docs/stt.md.
 
+`GET /v1/load` (token) is how busy the hub's box is, for the Hub status in both clients' Settings
+and for the line they show when the hub can't be reached. It runs no turn and no model call: a
+thread in hub/load.py samples /proc every 10 s and the request copies that sample. It answers
+`{"at", "level", "why", "role", "up_s", "sampled", "lag_ms", "threads", "hub", "box"}`. `level` is
+`calm`, `busy` or `overloaded` and `why` names what tipped it (`cpu_pressure`, `load_per_core`,
+`memory`, `memory_pressure`, `io_pressure`, `swap_rate`, `lag_ms`, `turns`); the marks are
+`load.BUSY` and `load.OVERLOADED`, measured on the Pi. `hub` holds `turns`, `sessions` (warm
+claude sessions), `subagents` (turns in a Task or Agent step), `watched_threads`, what the hub
+started (`processes`, `memory_mb`, `claude`, `mcp`), `box_processes` and `restarts` (`day`,
+`last_at`, `last_reason`). `box` holds `cores`, `load`, the pressure figures, memory and swap in MB
+and `swap_rate` in pages a second. `lag_ms` is the event loop's worst lag in the last minute; a stall
+of 2 s or more logs the loop's stack once, which names what blocked it. The phone polls it with each
+minute's round and at once after the hub was away; the desktop's busy.py does the same and keeps it
+in hub-load.json (docs/presence.md).
+
 The web build is served at `/app` with no token, and his face drawings with it: `/app/icon.svg` is
 the logo and `/app/faces/<mood>.svg` each drawn mood in design/brand/faces (thinking, working,
 delighted, sorry and the rest). Other apps, such as banditshell's launcher, show his mood from these.
@@ -164,6 +179,12 @@ threads change, with `tags: {"<message id>": [...]}` when messages were re-filed
 the tool steps that made it, `[{step, tool}]` as in the `turn` event, when there were any. `client_id` makes a retry safe: the
 same id never runs twice. `objects` are blocks, the same kinds a panel uses.
 
+An app turn may add `"where": ["Workout", "Logging Pull-ups", "3 × 6 at +5 kg", "In the Weight field"]`,
+the page he is on and what is open on it, at most 6 parts of 80 characters. The brain gets it as one
+note, read as data, so "this one" and "here" mean what is in front of him. The app sends it from
+every section page with its own field, and the phone's voice sends it while the app is in front, with
+that page's section, so the answer lands in the page (`HubLink.where`).
+
 A voice turn from the ears may add `"desktop": {"windows": [{address, class, title, workspace,
 focused}], "players": [...]}`. Jev then also decides whether the line is one plain desktop command
 (close or switch to a window, a workspace, play, pause, next, previous, volume, mute) in the call it
@@ -226,6 +247,17 @@ replies into the new one as versions and greys out a withdrawn branch.
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
 default 15); a client that wants to notice a silent hub quickly asks for a short one.
+
+## Plain words
+
+`POST /v1/resolve {"kind": "exercise", "text": "that one where I bounce on my toes"}` answers what he
+most likely meant: `{"kind", "text", "match", "also", "sure", "by"}`. `match` is
+`{id, name, group, timed, known, point?}` or null, `also` up to three other readings, `sure` 0 to 1,
+`by` is `name` (the library knows the words), `diablo` (one Haiku call through the claude CLI with the
+whole list in its fixed prompt, hub/plainwords.py) or `search` (the name search, when the call fails
+or takes over 12 s). An exercise the library lacks comes back under its usual name with `known` false
+and its group, never as his words; logging it with that `group` and `timed` adds it. Answers are kept
+ten minutes per text. A standby serving the phone answers it too.
 
 ## Questions
 
@@ -450,6 +482,9 @@ ones do not block, the brain asks them. With `dry_run` nothing is scheduled. Oth
 has `restarting: true`: the hub waits for the reply to finish and for the same checks to pass again
 (quiet for 5 s in a row, so the reply has reached him; up to 3 minutes, else it cancels and leaves the brain a note), then ends its process and systemd
 brings it back. The next turn tells Marcus in one line. The brain calls it as the `restart_self` tool.
+Right before it ends, a `restarting` event (`{"kind": "restarting", "reason", "at", "back_s"}`) goes to
+every event stream and the streams are closed, so the restart does not wait out uvicorn's graceful
+timeout on them and the clients can say he is restarting rather than unreachable.
 
 ## Updating himself after a merge
 
@@ -558,12 +593,51 @@ same log through `meal_log`, `meal_status` and `meal_remove`.
 "since", "until", "day_end", "tz", "granted": ["total", "active", "steps", "exercise"], "total_kcal",
 "active_kcal", "steps", "exercise_min", "exercise": [{type, title, start, end, minutes}]}`, times in
 Unix seconds, the day from 04:00 on the phone like the meal log. Numbers it was not allowed to read
-are null. The hub keeps the latest report per day for 60 days (the `activity` table) and answers
+are null. An optional `kinds` list names every Health Connect kind the phone may read right now (the
+kinds of `POST /v1/health/records`); the hub keeps it in the report and as the newest shared kinds.
+The hub keeps the latest report per day for 60 days (the `activity` table) and answers
 `{"ok", "day", "eaten_kcal", "meals"}`; a number out of range or a day that is not a date is a 400.
 `GET /v1/activity` answers `{"report": {..., "received"} | null, "eaten_kcal", "meals"}`. The brain
 reads it through `health_status` (burned, steps, exercise, freshness, eaten minus burned), and
 `meal_status` adds a burned line while today's report is in. The standby refuses the write, so the
 phone sends it to the Pi.
+
+`POST /v1/health/records` (device token) takes every other Health Connect record the phone reads:
+`{"records": [{kind, id, start, end, off?, origin?, ...fields}], "deleted": [id, ...], "kinds": [...]}`.
+Every kind and its fields are in docs/health.md. Records are upserted by `id`, which is Health
+Connect's own and unique across kinds, so `deleted` removes by id whatever the kind. At most 1000
+records and 1000 deleted ids a request and 6 MB a body: more is a 400 or a 413, as is a body that is
+not an object or lists that are not lists. A single record that cannot be stored (an unknown kind,
+no id, `end` before `start`) is skipped and counted. The answer is `{"ok": true, "stored", "deleted",
+"skipped"}`. The `health_records` table keeps a record for `health.keep_days` (400) days after it
+ends. `kinds`, when sent, replaces the newest shared kinds, so a kind he takes away in Health
+Connect reads as not shared. The standby refuses the write like `/v1/activity`.
+
+The brain reads the records through `health_query` (`type`, `days`, `since`, `until`, `detail`):
+sessions with stages, per-day totals, latest readings with min, max, average and change, sample
+series summed up and never dumped, nutrition per day and cycle events, each with how fresh it is.
+`type` `list` (or none) says which kinds have data. `health_status` adds last night's sleep and one
+line naming the kinds `health_query` has.
+
+## The phone's own report
+
+`POST /v1/phone/report` (device token) is where the Diablo app reports the phone itself, the same
+object the fleet phone app posts to `/api/phone`: `{"device", "device_info": {"model", "android",
+"app"}, "ts", "battery": {"level", "charging", "plugged", "temp_c", "health", "status"}, "location":
+{"lat", "lon", "accuracy_m", "ts", "place", "altitude_m", "speed_mps"}, "time": {"local", "tz"},
+"network": {"type", "ssid"?, "signal", "rssi_dbm"?, "metered"}, "screen_on", "storage": {"free_mb",
+"total_mb"}, "memory": {"free_mb", "total_mb", "low"}, "dnd", "bluetooth": [{"name", "kind"}],
+"app": {"version", "last_health_sync", "health_kinds", "location"}}`. `location` is left out when
+the app may not read it. The body must be an object of at most 20 KB (else 400 or 413); `ts`
+defaults to the hub's clock. The newest report wins whole, in the settings `phone.report` and
+`phone.received`, and `{"ok": true}` answers. An active standby takes it too.
+
+`phone_status` reads it: device, report age, battery (with low or hot), location with place and
+age (said plainly when over 30 minutes old), network and screen. `detail` true adds a diagnostics
+paragraph: battery temperature and health, signal and metered, storage, memory, do not disturb,
+Bluetooth devices, app version and when health data last synced. `fresh` true calls
+`POST /api/phone/request`, which asks the fleet app over `/api/events` and also sends the event
+`{"kind": "phone", "cmd": "report"}` on `/v1/events`, so the Diablo app reports at once while open.
 
 Any block can carry two layout hints that older clients ignore: `bare` asks a client to draw it
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's
@@ -658,6 +732,8 @@ components, shortcuts and capabilities, and `full=true` the whole audit. A 404 m
 - `learned`: Diablo learned something on his own, after a reply and off the hot path (docs/learning.md).
   `{"kind": "learned", "what": "skill" | "fact", "change": "created" | "updated" | "heard", "label"}`,
   with `id` for a fact. A client may show it quietly; it never pushes to Telegram.
+- `phone`: `{"kind": "phone", "cmd": "report"}` asks the phone app to post `POST /v1/phone/report`
+  now, because the brain wants a fresh look.
 - `phone_command`: a command for the phone. `{"kind": "phone_command", "id", "spec", "expires"}`. A
   phone claims it with `POST /v1/phone/commands/{id}/claim` before it runs the spec, and posts how it
   went to `.../result`.

@@ -74,7 +74,7 @@ class TestPhoneNeverReported(unittest.TestCase):
         with mock.patch.object(fleetview.urllib.request, "urlopen"), \
                 mock.patch.object(fleetview, "_stored_phone", side_effect=lambda: next(calls)), \
                 mock.patch.object(fleetview.time, "sleep"), \
-                mock.patch.object(fleetview, "phone_summary", side_effect=lambda row: row["received"]):
+                mock.patch.object(fleetview, "phone_summary", side_effect=lambda row, **_: row["received"]):
             self.assertEqual(fleetview.phone_status(fresh=True), 20.0)
 
 

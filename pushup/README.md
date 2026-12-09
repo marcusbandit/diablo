@@ -14,7 +14,9 @@ overlay layer, so it lands on top of fullscreen video and games.
 - Every third card is a stretch, for the front split, the side split, pike and open hips: thirteen
   holds in the split order David Thurin (Movement by David, Stay Flexy) teaches, hamstrings, then
   hip flexors, then both, then the split. His own routines are in his paid programs, so these are
-  the standard stretches for each step. S starts a timer that counts each side and logs the hold.
+  the standard stretches for each step. S starts a 10 second get-ready countdown (`get_ready` in the
+  config, 0 for none) that ticks out its last three seconds and rings for go, then the timer counts
+  each side and logs the hold. Enter during the countdown starts the hold at once.
   A hold grows five seconds for every four you've done, up to double. `pushup stretches off` takes
   stretch cards out of both modes, and a rest day then sends no cards at all.
 - Picks lean toward the muscles you've worked least this week, and the receipts lead with the week
@@ -76,7 +78,7 @@ overlay layer, so it lands on top of fullscreen video and games.
 - The card talks like a coach, and sends you to the right spot: the floor for push-ups, your feet
   for squats, the wall for a wall sit, under the table for rows, and a hold reads as seconds
   ("Wall. 40 seconds of wall sit."). While you show up it's short and straight, and a run of three or
-  more done cards gets said out loud in green ("4 IN A ROW"). There is no snooze. Skipping means
+  more done cards gets said out loud in green ("4 IN A ROW"). There is no snooze button. Skipping means
   holding Esc (or the skip link), longer with every skip in a row, and each skip makes the card
   rougher and redder: blue, then yellow at two, orange at three, red with scanlines and a shake
   from four. Logging a set with reps in it resets it, and the next card says so. Rest day cards
@@ -169,6 +171,20 @@ overview, the muscle groups over time, and a search for plan, week or schedule o
 The receipts' Week tab (`pushup graph --tab week`) shows Monday to Sunday, each day's focus and what got done.
 A rest day sends calm stretch cards while stretches are on, and nothing while they are off.
 `pushup status --json` is what it reads.
+
+## Hands free
+
+On the floor, away from the keyboard, say it to Diablo at the desk while a card or a rest is up:
+"start the timer" (the hold now), "start the countdown", "pause", "resume", "stop" (ends the hold
+and logs it) and "snooze this for five minutes". A snooze puts the card away as the corner bubble,
+the paused videos play on, and the same card comes back when it runs out; letting the bubble go is
+a pass, never a skip. On a rest, start brings the next set, stop ends the session and a snooze
+rests longer. The ears answer these at once, with no model turn; the phone and typed lines reach
+the card through the hub. `pushup card` is the same remote from a terminal, and `cardctl.py` holds
+the files behind it: `card.json` (what the card is doing) and `control` (one command).
+
+    pushup card                  what the card on screen is doing
+    pushup card start            countdown, pause, resume, stop, snooze 10; --json for the answer
 
 ## Install
 

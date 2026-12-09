@@ -20,6 +20,15 @@ def _deliver(event):
             pass
 
 
+def close_streams():
+    """End every open event stream, so a restart does not wait on them."""
+    for queue in list(subscribers):
+        try:
+            queue.put_nowait(None)
+        except asyncio.QueueFull:
+            pass
+
+
 def publish(event):
     if isinstance(event, dict) and event.get("kind") == "screen":
         from . import onscreen
@@ -55,7 +64,7 @@ PLAIN = {
     "workout_stats": "the workout log", "workout_exercises": "the workout log", "workout_plan": "the workout log", "emit_object": "a card", "watch_t3_thread": "T3", "update_task": "a task card",
     "grocery_add": "the shopping list", "grocery_list": "the shopping list", "grocery_mark": "the shopping list",
     "meal_log": "the meal log", "meal_status": "the meal log", "meal_remove": "the meal log",
-    "health_status": "his health data",
+    "health_status": "his health data", "health_query": "his health data",
     "phone_trip": "your phone", "phone_command": "your phone", "phone_hooks": "your phone",
     "phone_recipes": "your phone", "phone_recipe_save": "your phone", "phone_recipe_forget": "your phone",
     "WebSearch": "the web", "WebFetch": "the web", "Read": "files", "Write": "files", "Edit": "files",

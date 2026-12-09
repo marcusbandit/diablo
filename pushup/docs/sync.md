@@ -96,6 +96,9 @@ few sets of one exercise:
   where pushup knows the move, so there are no near duplicates. Moves that never come up on a card
   (bench press, chin-ups, deadlifts and the rest) are in `catalog.LOGGED`, so a logged set lands on
   the muscles it worked instead of counting as push.
+- `effort` (`easy`, `normal` or `hard`) on a `manual` line is how the set felt, from the app's
+  Workout page. pushup keeps it as it keeps any other plain field; the hub's history and next
+  suggestion read it.
 - A session stays open until a `close` line names it or `workout.session_gap_min` (20) minutes
   pass without a set. pushup ignores `close` lines, since only `session` and `manual` count.
 - Older lines without `session_id` still count and still show, each as a session of one set.

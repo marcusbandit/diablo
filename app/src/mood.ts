@@ -1,4 +1,6 @@
 import type { LinkState } from "./engine/engine";
+import type { Cause } from "./engine/hubload";
+import { S } from "./strings";
 import { color, faceFor, state as stateColor, type State } from "./tokens";
 
 export type Mood = {
@@ -20,7 +22,6 @@ const COUNT = ["Nothing", "One thing", "Two things", "Three things", "Four thing
 const LINK: Partial<Record<LinkState, string>> = {
   unpaired: "We haven't met on this phone, sir.",
   refused: "The hub stopped knowing this phone, sir.",
-  offline: "I can't reach the hub, sir.",
 };
 
 /**
@@ -28,13 +29,14 @@ const LINK: Partial<Record<LinkState, string>> = {
  * you. What he is doing shows in his face and the thin line, never in the fill.
  *
  * Offline, what still needs you outranks the lost link: the asks were already there and stay
- * true. Unpaired or refused, nothing he holds can be trusted, so the link speaks first.
+ * true. Unpaired or refused, nothing he holds can be trusted, so the link speaks first. Offline,
+ * the headline says why the hub is most likely away, from what the app saw of it last.
  */
-export function mood(doing: State, needsYou: number, link: LinkState = "online"): Mood {
+export function mood(doing: State, needsYou: number, link: LinkState = "online", away: Cause | null = null): Mood {
   const lost = link === "unpaired" || link === "refused";
   const asks = needsYou > 0 && !lost;
   const n = COUNT[needsYou] ?? `${needsYou} things`;
-  const said = lost || (link === "offline" && !asks) ? LINK[link] : undefined;
+  const said = lost ? LINK[link] : link === "offline" && !asks ? S.hubStatus.headline[away ?? "unknown"] : undefined;
   return {
     fill: asks ? color.attention : color.calm,
     ink: asks ? color.attentionInk : color.calmInk,

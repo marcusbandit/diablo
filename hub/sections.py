@@ -68,7 +68,7 @@ SEEDS = [
         "brief": (
             "What he ate and when, with calorie estimates: log with meal_log whenever he says he ate,"
             " read with meal_status, take a wrong one out with meal_remove. What he burned today comes from"
-            " health_status."
+            " health_status; sleep, weight, heart rate and the rest of his health history from health_query."
         ),
         "position": 8, "panels": ["meals", "health"],
     },

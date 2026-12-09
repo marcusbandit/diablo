@@ -11,6 +11,7 @@ import { focusLine } from "../focus";
 import { countdown, nextLeg, shopping, upcoming } from "../glance";
 import { liveLine } from "../live";
 import { mood } from "../mood";
+import { cause } from "../engine/hubload";
 import { useChosenPersona } from "../persona";
 import { Face } from "../MoodBlock";
 import { S } from "../strings";
@@ -23,6 +24,7 @@ import { useUpdate } from "../useUpdate";
 import { AskRow, Chip } from "./Ask";
 import { claudeOut, ClaudeNotice } from "./Claude";
 import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "./Glance";
+import { EarsToggle } from "./Ears";
 import { Chevron } from "./Icon";
 import { PersonaSwitch } from "./PersonaSwitch";
 import { offered, UpdateOffer } from "./Update";
@@ -91,7 +93,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   // The drawer stays mounted while shut: its clock runs only while it shows.
   const now = useNow(variant === "page" || working || open, 30_000);
   const state = doing(s, false);
-  const m = mood(state, asks.length, s.link);
+  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const tasks = useMemo(() => stack(s.tasks, now), [s.tasks, now]);
   const live = working ? liveLine(s.busy, s.turns, now) : null;
   const [width, setWidth] = useState(0);
@@ -120,6 +122,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
             {s.link === "online" || s.link === "starting" ? (live ?? S.state[state]) : m.headline}
           </Text>
         </View>
+        {page ? <EarsToggle /> : null}
       </View>
       <PersonaSwitch />
     </View>

@@ -45,6 +45,7 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -353,6 +354,141 @@ def read_json(path, fallback):
     return body if isinstance(body, dict) else fallback
 
 
+# How busy the hub is and when it last answered, kept in hub-load.json for the central card's
+# Hub status and for the ears' line when the hub can't be reached (voice/hubaway.py). Seconds.
+HUB_LOAD = "hub-load.json"
+LOAD_EVERY_S = 50
+KEPT_OUTAGES = 10
+SNAPSHOT_FRESH_S = 10 * 60
+RESTART_S = 2 * 60
+LOOK_GAP_S = 5 * 60
+WATCH_LOCK = threading.Lock()
+WATCH = [None]
+WATCH_SHOWN = [""]
+AWAY_LINES = {
+    "restarting": "Couldn't reach Diablo for {d}. He is restarting and should be back in a moment.",
+    "overloaded": "Couldn't reach Diablo for {d}. Last check showed him very busy, so he is likely overloaded and should be back soon.",
+    "busy": "Couldn't reach Diablo for {d}. Last check showed him busy, so he is likely slow to answer.",
+    "calm": "Couldn't reach Diablo for {d}. Last check looked calm, so the hub may be down or restarting, or the network is out.",
+    "unknown": "Couldn't reach Diablo for {d}. No earlier check to go by, so the hub may be down or the network is out.",
+}
+LEVEL_WORDS = {"calm": "calm", "busy": "busy", "overloaded": "overloaded"}
+
+
+def span(seconds):
+    seconds = max(0, round(seconds))
+    if seconds < 60:
+        return f"{seconds} s"
+    minutes = round(seconds / 60)
+    return f"{minutes} min" if minutes < 60 else f"{round(minutes / 60)} h"
+
+
+def away_cause(watch, now):
+    if watch.get("down_since") is None:
+        return None
+    note = watch.get("restarting") or {}
+    at = note.get("at")
+    if isinstance(at, (int, float)) and watch["down_since"] - at <= RESTART_S and now - at <= RESTART_S:
+        return "restarting"
+    snapshot, checked = watch.get("snapshot"), watch.get("checked_at")
+    if not isinstance(snapshot, dict) or not isinstance(checked, (int, float)) or watch["down_since"] - checked > SNAPSHOT_FRESH_S:
+        return "unknown"
+    return snapshot.get("level") if snapshot.get("level") in ("overloaded", "busy") else "calm"
+
+
+def status_line(watch, now):
+    cause = away_cause(watch, now)
+    if cause:
+        return AWAY_LINES[cause].format(d=span(now - watch["down_since"]))
+    level = (watch.get("snapshot") or {}).get("level")
+    return f"Reachable and {LEVEL_WORDS[level]}." if level in LEVEL_WORDS else None
+
+
+def watch_now():
+    with WATCH_LOCK:
+        if WATCH[0] is None:
+            found = read_json(STATE / HUB_LOAD, {})
+            WATCH[0] = {"snapshot": found.get("snapshot"), "checked_at": found.get("checked_at"), "ok_at": found.get("ok_at"),
+                        "down_since": found.get("down_since"), "restarting": found.get("restarting"), "last_look": found.get("last_look"),
+                        "outages": [o for o in found.get("outages") or [] if isinstance(o, dict)][-KEPT_OUTAGES:]}
+        return WATCH[0]
+
+
+def change_watch(change, now=None):
+    """Apply `change` to the watch; when what shows changed, keep it on disk and print it."""
+    now = time.time() if now is None else now
+    watch = watch_now()
+    with WATCH_LOCK:
+        change(watch, now)
+        shown = {**watch, "line": status_line(watch, now), "cause": away_cause(watch, now), "at": now}
+        after = json.dumps({**watch, "line": shown["line"]}, sort_keys=True)
+        fresh = after != WATCH_SHOWN[0]
+        WATCH_SHOWN[0] = after
+    if fresh:
+        try:
+            write_json(STATE / HUB_LOAD, shown)
+        except OSError as error:
+            sys.stderr.write(f"hub load: {error}\n")
+        say({"hubload": shown})
+    return watch
+
+
+def unwatched(watch, now):
+    look = watch.get("last_look")
+    return isinstance(look, (int, float)) and now - look > LOOK_GAP_S
+
+
+def close_outage(watch, now):
+    """The open outage ends now, or at the last look when nobody looked for a while."""
+    end = watch["last_look"] if unwatched(watch, now) else now
+    for outage in watch["outages"]:
+        if outage.get("to") is None:
+            outage["to"] = max(outage.get("from") or end, end)
+
+
+def reached(watch, now):
+    watch["ok_at"] = now
+    if watch.get("down_since") is not None:
+        close_outage(watch, now)
+        watch["down_since"] = None
+        watch["last_look"] = None
+
+
+def missed(watch, now):
+    if watch.get("down_since") is not None and unwatched(watch, now):
+        close_outage(watch, now)
+        watch["down_since"] = None
+    if watch.get("down_since") is None:
+        watch["down_since"] = now
+        watch["outages"] = (watch["outages"] + [{"from": now, "to": None}])[-KEPT_OUTAGES:]
+    watch["last_look"] = now
+
+
+def took_load(snapshot):
+    def change(watch, now):
+        reached(watch, now)
+        watch["snapshot"] = snapshot
+        watch["checked_at"] = now
+    return change
+
+
+def restarting(reason):
+    def change(watch, now):
+        watch["restarting"] = {"at": now, "reason": str(reason or "")[:200]}
+    return change
+
+
+def ask_load(base, headers, fresh=False):
+    """GET /v1/load at most every LOAD_EVERY_S, at once after the hub was away."""
+    checked = watch_now().get("checked_at")
+    if not fresh and isinstance(checked, (int, float)) and time.time() - checked < LOAD_EVERY_S:
+        return
+    with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/load", headers=headers), timeout=10) as reply:
+        snapshot = json.loads(reply.read())
+    if isinstance(snapshot, dict) and snapshot.get("level") in LEVEL_WORDS:
+        change_watch(took_load(snapshot))
+
+
 def save_page(card_id, html):
     """The page as a file the web view loads; only the newest KEEP_PAGES stay. The name is the
     card id kept to letters and digits, so nothing from the stream picks the path."""
@@ -384,7 +520,7 @@ def locked():
     return handle
 
 
-PAGES = ("settings", "voice", "history", "tasks")
+PAGES = ("settings", "voice", "history", "tasks", "hub")
 MARKS_CPS = 15.0
 
 
@@ -505,6 +641,13 @@ def duck(event, opener=urllib.request.urlopen):
         return reply.status == 200
 
 
+def check_load(base, headers, fresh=False):
+    try:
+        ask_load(base, headers, fresh)
+    except Exception as error:
+        sys.stderr.write(f"load feed: {error}\n")
+
+
 def ask(base, headers):
     with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/busy", headers=headers), timeout=10) as reply:
         snapshot = json.loads(reply.read())
@@ -547,6 +690,7 @@ def recheck(base, headers, done):
             ask(base, headers)
         except Exception as error:
             sys.stderr.write(f"busy feed: {error}\n")
+        check_load(base, headers)
 
 
 def follow(cfg):
@@ -556,7 +700,10 @@ def follow(cfg):
     done = threading.Event()
     try:
         with urllib.request.urlopen(request, timeout=PING_S * 3) as stream:
+            back = watch_now().get("down_since") is not None
+            change_watch(reached)
             ask(base, headers)
+            check_load(base, headers, fresh=back)
             threading.Thread(target=recheck, args=(base, headers, done), daemon=True).start()
             for raw in stream:
                 line = raw.decode("utf-8", "replace").strip()
@@ -592,6 +739,8 @@ def follow(cfg):
                             keep_onscreen(event)
                         except Exception as error:
                             sys.stderr.write(f"onscreen: {error}\n")
+                    elif isinstance(event, dict) and event.get("kind") == "restarting":
+                        change_watch(restarting(event.get("reason")))
                     elif isinstance(event, dict) and event.get("kind") == "duck":
                         try:
                             duck(event)
@@ -602,13 +751,20 @@ def follow(cfg):
 
 
 def main():
+    if (STATE / HUB_LOAD).exists():
+        watch = watch_now()
+        now = time.time()
+        say({"hubload": {**watch, "line": status_line(watch, now), "cause": away_cause(watch, now), "at": now}})
     while True:
         cfg = config()
         say({"hub": {"url": cfg["hub_url"], "token": cfg["hub_token"]}})
         try:
             follow(cfg)
+        except urllib.error.HTTPError as error:
+            sys.stderr.write(f"busy feed: {error}\n")
         except Exception as error:
             sys.stderr.write(f"busy feed: {error}\n")
+            change_watch(missed)
         with TASKS_LOCK:
             TASKS.clear()
             QUESTIONS.clear()

@@ -4,6 +4,7 @@ _pushup() {
     local -a cmds exercises activities
     cmds=(
         'now:show a set right now'
+        'card:the card on screen: start, countdown, pause, resume, stop, snooze'
         'status:next set, recovery, and today'\''s count'
         'challenge:the push-up challenge: start, off, feet-up on|off, rows on|off'
         'stretches:stretch cards on or off, in both modes'
@@ -40,6 +41,13 @@ _pushup() {
                 _values 'where' left right arms back legs core ${(f)"$(pushup names muscles 2>/dev/null)"}
             fi ;;
         status) _values 'option' '--json[everything as JSON, for the launcher plugin]' ;;
+        card)
+            case $CURRENT in
+                3) _values 'action' 'start[the hold now]' 'countdown[the get-ready countdown, then the hold]' \
+                       'pause[pause the hold or the countdown]' 'resume[go on]' 'stop[end the hold and log it]' \
+                       'snooze[put the card away for a few minutes]' '--json[the answer as JSON]' ;;
+                4) [[ $words[3] == snooze ]] && _values 'minutes' 5 10 15 30 ;;
+            esac ;;
         challenge)
             case $CURRENT in
                 3) _values 'action' 'start[day 1 today, or carry on where it was]' 'off[back to the mixed cards]' \

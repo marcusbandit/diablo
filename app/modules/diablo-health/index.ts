@@ -17,18 +17,27 @@ export type HealthDay = {
   sent?: boolean;
 };
 
-/** Where the phone stands with Health Connect. */
+/** Where the phone stands with Health Connect and with location. */
 export type HealthStatus = {
   /** available, update (Health Connect needs an update) or missing. */
   sdk: "available" | "update" | "missing";
-  /** The reads granted: total, active, steps, exercise. */
+  /** Of the four reads the day card needs: total, active, steps, exercise, the ones granted. */
   granted: string[];
-  /** All four reads granted. */
+  /** Every record kind that is granted, by the hub's names. */
+  kinds: string[];
+  /** How many record kinds this phone's Health Connect offers. */
+  total: number;
+  /** Every offered kind granted. */
   all: boolean;
   /** May read while the app is closed. */
   background: boolean;
   /** This phone's Health Connect offers reading while closed at all. */
   backgroundAvailable: boolean;
+  /** May read data from before the first yes. */
+  history: boolean;
+  historyAvailable: boolean;
+  /** Where location stands: no, only while the app is open, or all the time. */
+  location: "none" | "while_using" | "always";
   /** When the hub last took a report, in seconds. */
   lastSync: number | null;
   lastError: string | null;
@@ -40,32 +49,52 @@ type Native = {
   configure(hubs: string[], token: string | null): void;
   status(): Promise<HealthStatus>;
   request(): Promise<HealthStatus>;
+  wanted(): Promise<string[]>;
   sync(): Promise<HealthDay | null>;
+  reportPhone(): Promise<string | null>;
   openSettings(): boolean;
+  openAppSettings(): boolean;
   openStore(): boolean;
 };
 
 const native = Platform.OS === "android" ? requireOptionalNativeModule<Native>("DiabloHealth") : null;
 
-/** The reads the app asks for. From Android 14 Health Connect's permissions are the system's own. */
-const READS = [
-  "android.permission.health.READ_TOTAL_CALORIES_BURNED",
-  "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
-  "android.permission.health.READ_STEPS",
-  "android.permission.health.READ_EXERCISE",
-];
-const BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND";
-
+/** From Android 14 Health Connect's permissions are the system's own, so they are asked like any other. */
 async function request(n: Native): Promise<HealthStatus> {
   if (Number(Platform.Version) < 34) return n.request();
   const now = await n.status();
   if (now.sdk !== "available") return now;
-  const wanted = now.backgroundAvailable ? [...READS, BACKGROUND] : READS;
-  await PermissionsAndroid.requestMultiple(wanted as Permission[]);
+  await PermissionsAndroid.requestMultiple((await n.wanted()) as Permission[]);
   return n.status();
 }
 
-const NONE: HealthStatus = { sdk: "missing", granted: [], all: false, background: false, backgroundAvailable: false, lastSync: null, lastError: null, last: null };
+/** Location is asked in two steps, as Android wants it: first while the app is open, then all the time. */
+async function requestLocation(n: Native, always: boolean): Promise<HealthStatus> {
+  const P = PermissionsAndroid.PERMISSIONS;
+  const now = await n.status();
+  if (now.location === "none") {
+    await PermissionsAndroid.requestMultiple([P.ACCESS_FINE_LOCATION, P.ACCESS_COARSE_LOCATION]);
+  } else if (always && now.location === "while_using") {
+    await PermissionsAndroid.request(P.ACCESS_BACKGROUND_LOCATION);
+  }
+  return n.status();
+}
+
+const NONE: HealthStatus = {
+  sdk: "missing",
+  granted: [],
+  kinds: [],
+  total: 0,
+  all: false,
+  background: false,
+  backgroundAvailable: false,
+  history: false,
+  historyAvailable: false,
+  location: "none",
+  lastSync: null,
+  lastError: null,
+  last: null,
+};
 
 /** The last report the phone kept, so a screen has numbers before the next read. */
 export function lastDay(status: HealthStatus): HealthDay | null {
@@ -77,14 +106,20 @@ export function lastDay(status: HealthStatus): HealthDay | null {
   }
 }
 
-/** Health Connect on the phone (modules/diablo-health), read only. Everything is a no-op off Android. */
+/** Health Connect and the phone's own status (modules/diablo-health), read only. Everything is a no-op off Android. */
 export const health = {
   available: native != null,
   /** Hands the hubs and this device's token over, so reports go out while the app is closed. */
   configure: (hubs: string[], token: string | null) => native?.configure(hubs, token),
   status: async (): Promise<HealthStatus> => (native ? native.status() : NONE),
   request: async (): Promise<HealthStatus> => (native ? request(native) : NONE),
+  requestLocation: async (always = false): Promise<HealthStatus> => (native ? requestLocation(native, always) : NONE),
   sync: async (): Promise<HealthDay | null> => (native ? native.sync() : null),
+  /** Reads the phone's status and location now and sends them to the hub. */
+  reportPhone: async (): Promise<void> => {
+    await native?.reportPhone();
+  },
   openSettings: () => native?.openSettings() ?? false,
+  openAppSettings: () => native?.openAppSettings() ?? false,
   openStore: () => native?.openStore() ?? false,
 };

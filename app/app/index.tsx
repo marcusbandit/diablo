@@ -10,6 +10,7 @@ import { phone } from "../modules/diablo-phone";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { MAIN } from "../src/engine/engine";
+import { cause } from "../src/engine/hubload";
 import { useSplit } from "../src/layout";
 import { liveLine } from "../src/live";
 import { mood } from "../src/mood";
@@ -21,6 +22,7 @@ import { color, font, radius, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { claudeOut, ClaudeNotice } from "../src/ui/Claude";
 import { Drawer } from "../src/ui/Drawer";
+import { EarsToggle } from "../src/ui/Ears";
 import { Menu } from "../src/ui/Icon";
 import { Overview, useAssistLeft } from "../src/ui/Overview";
 import { TalkPane } from "../src/ui/TalkPane";
@@ -50,7 +52,7 @@ function Top({ onMenu }: { onMenu: () => void }) {
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
   const state = doing(s, typed.length > 0);
-  const m = mood(state, asks.length, s.link);
+  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const live = liveLine(s.busy, s.turns, now);
   const [width, setWidth] = useState(0);
   // Starting, nothing is known yet: no line rather than a guess in the attention colour.
@@ -72,6 +74,7 @@ function Top({ onMenu }: { onMenu: () => void }) {
             </Text>
           ) : null}
         </View>
+        <EarsToggle />
         <View style={{ paddingHorizontal: space(2.5) }}>
           <Face mood={m} onPress={() => router.push("/memory")} />
         </View>
@@ -187,7 +190,7 @@ export default function Home() {
       const a = assist.status();
       const assistPending = assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay);
       if (healthOpened || introOpened || seen || (assistPending && !assistSeen)) return;
-      if (st.sdk === "missing" || st.granted.length > 0) return;
+      if (st.sdk === "missing" || st.kinds.length > 0 || st.location !== "none") return;
       healthOpened = true;
       router.push("/health");
     }).catch(() => undefined);

@@ -2,7 +2,7 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
+import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
@@ -37,6 +37,19 @@ function restage(f: MemoryFact): MemoryFact {
   return { ...f, stage, stage_label: STAGE_LABEL[stage], about, reason_label: f.reason ? (REASON_LABEL[f.reason] ?? null) : null };
 }
 
+/** A load snapshot at one level, with invented numbers for a small four core box. */
+export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
+  return {
+    at: Date.now() / 1000,
+    level,
+    why: level === "calm" ? [] : ["memory"],
+    role: "primary",
+    lag_ms: 12,
+    hub: { turns: 2, sessions: 3, subagents: 1, watched_threads: 4, processes: 14, memory_mb: 820, claude: 3, mcp: 6, box_processes: 212, restarts: { day: 2, last_at: null, last_reason: "" } },
+    box: { cores: 4, load: [1.4, 1.3, 1.6], cpu_pressure: 3, memory_total_mb: 3778, memory_available_mb: level === "overloaded" ? 180 : 2200, swap_total_mb: 1889, swap_used_mb: 70 },
+  };
+}
+
 export class FakeHub {
   server: Server<undefined>;
   role: "primary" | "standby" = "primary";
@@ -52,6 +65,10 @@ export class FakeHub {
   rules: ApprovalRule[] = [];
   tasks: Task[] = [];
   busy: BusyTurn[] = [];
+  /** What GET /v1/load answers; invented numbers for a Pi. */
+  load: LoadSnapshot = loadSnapshot("calm");
+  /** How many times the load was asked. */
+  loadAsked = 0;
   /** The client id of every chat call, the refused ones too, in order. */
   attempts: string[] = [];
   /** Every line chat received, in order, with its client id. */
@@ -64,10 +81,27 @@ export class FakeHub {
   /** Sections whose messages answer 404, like one deleted between two calls. */
   broken = new Set<string>();
   /** The workout room's sessions, newest last: invented sets and reps. */
-  workout: { id: string; exercise: string; sets: number[]; at: string; open: boolean }[] = [
-    { id: "s-1", exercise: "squats", sets: [15, 15, 12], at: "10:40", open: false },
-    { id: "s-2", exercise: "inverted rows", sets: [8, 8, 7], at: "13:05", open: false },
+  workout: FakeSession[] = [
+    { id: "s-1", exercise: "squats", sets: [15, 15, 12], at: "10:40", open: false, effort: "normal" },
+    { id: "s-2", exercise: "inverted rows", sets: [8, 8, 7], at: "13:05", open: false, effort: "hard" },
   ];
+  /** Earlier days' sessions, newest first, for each exercise's history. */
+  workoutPast: FakeSession[] = [
+    { id: "p-1", exercise: "push-ups", sets: [14, 12, 12], at: "18:10", open: false, effort: "easy", day: daysAgo(1) },
+    { id: "p-2", exercise: "pull-ups", sets: [6, 6, 5], at: "17:30", open: false, effort: "hard", day: daysAgo(1), weight: 5, kind: "added" },
+    { id: "p-3", exercise: "plank", sets: [45, 40], at: "12:00", open: false, effort: "normal", day: daysAgo(2) },
+    { id: "p-4", exercise: "squats", sets: [15, 15, 15], at: "09:40", open: false, effort: "normal", day: daysAgo(3) },
+    { id: "p-5", exercise: "inverted rows", sets: [8, 8, 8], at: "11:20", open: false, effort: "normal", day: daysAgo(3) },
+  ];
+  /** Sets a day for two weeks by group, oldest first: invented. */
+  workoutDays: Record<string, number[]> = {
+    push: [3, 0, 4, 2, 0, 5, 3, 0, 4, 3, 2, 0, 3, 0],
+    pull: [2, 3, 0, 2, 0, 3, 2, 0, 3, 0, 3, 0, 3, 3],
+    legs: [0, 4, 2, 0, 0, 3, 0, 0, 4, 0, 3, 3, 0, 3],
+    core: [2, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0, 2, 0, 0],
+  };
+  /** The words each chat line carried for where he was in the app. */
+  places: string[][] = [];
   workoutRecent = ["push-ups", "squats", "inverted rows", "plank"];
   /** The groceries room's rows: invented items. */
   groceries: { id: number; name: string; state: "need" | "got" | "home" | "used" | "tossed" | "dropped" }[] = [
@@ -122,8 +156,10 @@ export class FakeHub {
     this.server.stop(true);
   }
 
+  resolveMs = 1200;
+
   workoutPanel(): Block[] {
-    return [workoutLogger(this.workout, this.workoutRecent)];
+    return [workoutLogger(this.workout, this.workoutRecent, this.workoutPast), workoutBars(this.workoutDays, this.workout)];
   }
 
   /** Stores a message as the hub would, and tells the stream. */
@@ -212,7 +248,7 @@ export class FakeHub {
       return f ? new Response(f.bytes, { headers: { "Content-Type": f.media_type } }) : this.json({ detail: "no such file" }, 404);
     }
     if (path === "/v1/chat" && req.method === "POST") {
-      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string };
+      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; where?: string[] };
       this.attempts.push(body.client_id);
       const fail = this.chatFails.shift();
       if (fail) return this.json({ detail: `failed with ${fail}` }, fail);
@@ -221,6 +257,7 @@ export class FakeHub {
       const files = (body.attachments ?? []).map((id) => this.files.get(id));
       if (files.some((f) => !f)) return this.json({ detail: "no such file" }, 404);
       this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}) });
+      this.places.push(body.where ?? []);
       const attachments = files.map((f) => ({ id: f!.id, name: f!.name, size: f!.size, media_type: f!.media_type }));
       const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, ...(files.length ? { attachments } : {}) });
       if (this.chatDelayMs) await this.slowTurn(body.section);
@@ -257,6 +294,11 @@ export class FakeHub {
       return this.json({ rule: r });
     }
     if (path === "/v1/tasks") return this.json({ tasks: this.tasks });
+    if (path === "/v1/resolve" && req.method === "POST") {
+      const body = (await req.json()) as { kind: string; text: string };
+      await Bun.sleep(this.resolveMs);
+      return this.json(fakeResolve(String(body.text ?? ""), this.workoutRecent));
+    }
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
     if (path === "/v1/reminders") return this.json({ reminders: this.reminders, now: Date.now() / 1000 });
     if (path === "/v1/flights/next") return this.json({ trip: this.trip, now: Date.now() / 1000 });
@@ -277,10 +319,19 @@ export class FakeHub {
       } else {
         const exercise = String(body.args.exercise ?? open?.exercise ?? "push-ups");
         const reps = body.action === "sets" ? (body.args.reps as number[]) : [Number(body.args.did)];
-        if (open && open.exercise === exercise) open.sets.push(...reps);
-        else {
+        const effort = typeof body.args.effort === "string" ? (body.args.effort as FakeSession["effort"]) : undefined;
+        const weight = typeof body.args.weight_kg === "number" ? body.args.weight_kg : undefined;
+        const kind = body.args.weight_kind as FakeSession["kind"];
+        if (!library.some((e) => e.id === exercise)) {
+          const name = exercise.charAt(0).toUpperCase() + exercise.slice(1);
+          (library as Entry[]).push({ id: exercise, name, group: String(body.args.group ?? "legs"), timed: body.args.timed === true });
+        }
+        if (open && open.exercise === exercise) {
+          open.sets.push(...reps);
+          if (effort) open.effort = effort;
+        } else {
           if (open) open.open = false;
-          this.workout.push({ id: `s-${this.workout.length + 1}`, exercise, sets: reps, at: "15:20", open: true });
+          this.workout.push({ id: `s-${this.workout.length + 1}`, exercise, sets: reps, at: "15:20", open: true, effort, weight, kind });
         }
         this.workoutRecent = [exercise, ...this.workoutRecent.filter((x) => x !== exercise)];
       }
@@ -308,6 +359,10 @@ export class FakeHub {
       return this.json(this.claude);
     }
     if (path === "/v1/busy") return this.json({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
+    if (path === "/v1/load") {
+      this.loadAsked += 1;
+      return this.json(this.load);
+    }
     if (path === "/v1/facts") return this.json({ facts: this.facts.filter((f) => f.stage !== "let_go") });
     if (path === "/v1/memory") return this.json(this.memoryPage(url.searchParams.get("q") ?? ""));
     if (path === "/v1/memory/export") {
@@ -419,12 +474,54 @@ export class FakeHub {
 
 type Entry = { id: string; name: string; group: string; timed: boolean };
 
-export function workoutLogger(sessions: FakeHub["workout"], recentIds: string[]): Block {
+export type FakeSession = { id: string; exercise: string; sets: number[]; at: string; open: boolean; effort?: "easy" | "normal" | "hard"; day?: string; weight?: number; kind?: "total" | "added" | "assisted" };
+
+function daysAgo(n: number): string {
+  const d = new Date(Date.now() - n * 86400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** A stand-in for the hub's plain words: bouncing on toes is pogo hops, a vague "thing" is the newest exercise. */
+export function fakeResolve(text: string, recent: string[]) {
   const byId = new Map((library as Entry[]).map((e) => [e.id, e]));
-  const view = (w: FakeHub["workout"][number]) => {
-    const e = byId.get(w.exercise)!;
-    return { id: w.id, exercise: w.exercise, name: e.name, timed: e.timed, sets: w.sets, at: w.at, open: w.open };
+  const card = (id: string) => {
+    const e = byId.get(id);
+    return e ? { id: e.id, name: e.name, group: e.group, timed: e.timed, known: true } : null;
   };
+  const low = text.toLowerCase();
+  const out = (match: ReturnType<typeof card> | { id: string; name: string; group: string; timed: boolean; known: boolean }, also: string[], sure: number) =>
+    ({ kind: "exercise", text, match, also: also.map(card).filter(Boolean), sure, by: "diablo" });
+  if (/bounc|toes|hop/.test(low)) return out({ id: "pogo hops", name: "Pogo hops", group: "legs", timed: false, known: false }, ["calf raises", "jump rope"], 0.8);
+  if (/hang|bar/.test(low)) return out(card("hanging knee raises") ?? card("pull-ups"), ["pull-ups", "dead hang"], 0.6);
+  if (/thing/.test(low)) return out(card(recent[0] ?? "push-ups"), recent.slice(1, 3), 0.4);
+  const hit = (library as Entry[]).find((e) => low.split(/\s+/).some((w) => w.length > 3 && e.name.toLowerCase().includes(w)));
+  return hit ? out(card(hit.id), [], 0.5) : { kind: "exercise", text, match: null, also: [], sure: 0, by: "search" };
+}
+
+export function workoutBars(days: Record<string, number[]>, today: FakeSession[]): Block {
+  const n = days.push.length;
+  const dates = Array.from({ length: n }, (_, i) => daysAgo(n - 1 - i));
+  const byId = new Map((library as Entry[]).map((e) => [e.id, e]));
+  const series = ["push", "pull", "legs", "core"].map((g) => {
+    const values = [...days[g]];
+    values[n - 1] = today.filter((w) => byId.get(w.exercise)?.group === g).reduce((k, w) => k + w.sets.length, 0);
+    return { name: g, values };
+  });
+  return { kind: "bars", title: "Sets a day", labels: dates.map((d) => d.slice(8)), dates, unit: "set", series, stacked: true };
+}
+
+export function workoutLogger(sessions: FakeHub["workout"], recentIds: string[], past: FakeSession[] = []): Block {
+  const byId = new Map((library as Entry[]).map((e) => [e.id, e]));
+  const view = (w: FakeSession) => {
+    const e = byId.get(w.exercise) ?? { name: w.exercise, timed: false };
+    return {
+      id: w.id, exercise: w.exercise, name: e.name, timed: e.timed, sets: w.sets, at: w.at, open: w.open,
+      ...(w.effort ? { effort: w.effort } : {}), ...(w.day ? { day: w.day } : { day: daysAgo(0) }),
+      ...(w.weight ? { weight_kg: w.weight, weight_kind: w.kind ?? "total" } : {}),
+    };
+  };
+  const history: Record<string, unknown[]> = {};
+  for (const w of [...[...sessions].reverse(), ...past]) (history[w.exercise] ??= []).push(view(w));
   const open = sessions.find((w) => w.open);
   const recent = recentIds.map((id) => byId.get(id)!).filter(Boolean);
   const defaults = ["push-ups", "squats", "inverted rows", "plank", "lunges", "sit-ups", "glute bridges", "burpees"]
@@ -441,6 +538,13 @@ export function workoutLogger(sessions: FakeHub["workout"], recentIds: string[])
     recent,
     defaults,
     library,
+    history,
+    plan: { day: daysAgo(0), weekday: "", focus: "pull", label: "Pull day", reason: "", rest: false, gentle: false, sore_parts: [], sore_tendons: [], hurting_tendons: [], hurting_muscles: [], goals: [] },
+    next: [
+      { at: "16:30", exercise: "pull-ups", name: "Pull-ups", group: "pull", sets: 3, reps: 6, timed: false },
+      { at: "18:15", exercise: "plank", name: "Plank", group: "core", sets: 3, reps: 45, timed: true },
+      { at: "19:45", exercise: "calf raises", name: "Calf raises", group: "legs", sets: 3, reps: 15, timed: false },
+    ],
   };
 }
 
@@ -508,6 +612,8 @@ export function seedMilim(hub: FakeHub) {
  */
 export function seed(hub: FakeHub, now = Date.now() / 1000) {
   seedMemory(hub, now);
+  hub.say("What should I do after the rows?", "workout", "user");
+  hub.say("Pull-ups next, sir: three sets of six. Yesterday's felt hard, so hold the count and keep the five kilos.", "workout", "assistant");
   hub.say("Turn the corner lamp blue", "diablo", "user");
   hub.say("Done, sir. The corner lamp is blue, the others are off.", "diablo", "assistant", { steps: [{ step: "hue_light: corner lamp", tool: "lights" }] });
   hub.say("How is the example build?", "diablo", "user");

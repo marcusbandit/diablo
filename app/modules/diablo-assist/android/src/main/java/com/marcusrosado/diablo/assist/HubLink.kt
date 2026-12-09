@@ -39,6 +39,15 @@ object HubLink {
 
   fun paired(context: Context) = token(context) != null && hubs(context).isNotEmpty()
 
+  @Volatile private var placeSection: String? = null
+  @Volatile private var placeParts: List<String> = emptyList()
+
+  /** The section and the place in the app he speaks from, while the app is in front; null clears it. */
+  fun where(section: String?, parts: List<String>) {
+    placeSection = section?.ifBlank { null }
+    placeParts = if (placeSection == null) emptyList() else parts.filter { it.isNotBlank() }.take(6)
+  }
+
   /**
    * His answer, whether it waits on Marcus (a question card he asked, or a line ending in a
    * question), and who gave it: "diablo" or "milim".
@@ -53,9 +62,10 @@ object HubLink {
     val body = JSONObject()
       .put("text", text)
       .put("source", "phone")
-      .put("section", SECTION)
+      .put("section", placeSection ?: SECTION)
       .put("client_id", "assist-" + UUID.randomUUID())
     persona?.let { body.put("persona", it) }
+    if (placeParts.isNotEmpty()) body.put("where", JSONArray(placeParts))
     screen?.let {
       if (it.lines.isNotEmpty()) body.put("context", JSONArray(it.lines))
       it.jpeg?.let { shot ->

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { Engine } from "../src/engine/engine";
 import { memoryDisk, memorySecrets } from "../src/engine/disk";
-import { amount, type Exercise, logAct, readLogger, searchExercises } from "../src/workout";
+import { amount, type Exercise, logAct, readBars, readLogger, searchExercises, type Session, suggestNext, vague } from "../src/workout";
 import { FakeHub, until } from "./fakehub";
 import library from "./exercises.json";
 
@@ -101,5 +101,57 @@ describe("the room against a hub", () => {
     const done = await engine.act({ module: "workout", action: "close", args: {} }, "workout");
     if ("error" in done) throw new Error(done.error);
     expect(readLogger(done.panel)!.current).toBeNull();
+  });
+});
+
+describe("plain words", () => {
+  const hits = (q: string) => searchExercises(all, q, 8);
+
+  test("a name being typed stays a search, a description goes to Diablo", () => {
+    expect(vague("pul", hits("pul"))).toBe(false);
+    expect(vague("push ups", hits("push ups"))).toBe(false);
+    expect(vague("that one where I bounce on my toes", hits("that one where I bounce on my toes"))).toBe(true);
+    expect(vague("the thing with the thing", hits("the thing with the thing"))).toBe(true);
+    expect(vague("zzqx", hits("zzqx"))).toBe(true);
+    expect(vague("", [])).toBe(false);
+  });
+
+  test("an exercise Diablo named that the list lacks logs with its group", () => {
+    expect(logAct("pogo hops", 3, 20, undefined, undefined, { effort: "hard", group: "legs", timed: false }).args).toEqual({
+      exercise: "pogo hops", reps: [20, 20, 20], effort: "hard", group: "legs", timed: false,
+    });
+  });
+});
+
+describe("the next session", () => {
+  const past = (sets: number[], effort?: Session["effort"], extra: Partial<Session> = {}): Session =>
+    ({ id: "x", exercise: "pull-ups", name: "Pull-ups", timed: false, sets, at: "", open: false, effort, ...extra });
+
+  test("easy goes one up, hard holds the last set, nothing known starts at three of ten", () => {
+    expect(suggestNext([past([8, 8, 7], "easy")], false)).toEqual({ sets: 3, reps: 9, weight: "" });
+    expect(suggestNext([past([8, 8, 7], "hard")], false).reps).toBe(7);
+    expect(suggestNext([past([8, 8, 7])], false).reps).toBe(8);
+    expect(suggestNext(undefined, false)).toEqual({ sets: 3, reps: 10, weight: "" });
+    expect(suggestNext([past([40, 40], "easy", { timed: true })], true).reps).toBe(45);
+  });
+
+  test("last time's weight comes along, signed the way it was logged", () => {
+    expect(suggestNext([past([6], "normal", { weights: [5], weightKg: 5, weightKind: "added" })], false).weight).toBe("+5");
+    expect(suggestNext([past([6], "normal", { weightKg: 60, weightKind: "total" })], false).weight).toBe("60");
+  });
+
+  test("the hub's history, next sessions and chart are read", () => {
+    const hub = new FakeHub();
+    try {
+      const logger = readLogger(hub.workoutPanel())!;
+      expect(logger.next[0]).toMatchObject({ exercise: "pull-ups", sets: 3, reps: 6 });
+      expect(logger.history["pull-ups"][0]).toMatchObject({ sets: [6, 6, 5], effort: "hard", weightKind: "added" });
+      const bars = readBars(hub.workoutPanel())!;
+      expect(bars.series.map((x) => x.name)).toEqual(["push", "pull", "legs", "core"]);
+      expect(bars.labels.length).toBe(14);
+      expect(readBars([{ kind: "bars", labels: ["01"], series: [{ name: "push", values: [0] }] }])).toBeNull();
+    } finally {
+      hub.stop();
+    }
   });
 });

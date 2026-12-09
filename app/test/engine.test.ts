@@ -59,6 +59,30 @@ describe("the outbox", () => {
     expect(hub.received.map((r) => r.text)).toEqual(["Dim the lights"]);
   });
 
+  test("a line carries where he was in the app when he wrote it, even sent later", async () => {
+    const hub = fakeHub();
+    hub.down = true;
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "offline");
+    await e.send("Is this one fine for my shins?", "workout", undefined, [], ["Workout", "Logging Pogo hops", "3 × 20"]);
+    await e.send("And after that?", "workout");
+    hub.down = false;
+    await until(() => hub.received.length === 2);
+    expect(hub.places).toEqual([["Workout", "Logging Pogo hops", "3 × 20"], []]);
+  });
+
+  test("what plain words meant comes back from the hub", async () => {
+    const hub = fakeHub();
+    hub.resolveMs = 0;
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    const out = await e.resolve("exercise", "that one where I bounce on my toes");
+    expect(out?.match).toMatchObject({ name: "Pogo hops", known: false, group: "legs" });
+    expect(out?.also.map((a) => a.id)).toEqual(["calf raises", "jump rope"]);
+  });
+
   test("a file reaches the hub byte for byte, behind the token, and stays with his line", async () => {
     const hub = fakeHub();
     const e = engine([hub.base]);

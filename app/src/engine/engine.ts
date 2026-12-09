@@ -1,9 +1,13 @@
 import type { Disk, Secrets } from "./disk";
 import { Hub, HubError, type Fetch } from "./hub";
+import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device } from "./store";
-import type { AppRelease, ApprovalRule, Attached, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+
+/** Where the hub watch is kept on disk. */
+const WATCH_KEY = "hubwatch";
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -68,6 +72,8 @@ export type EngineState = {
   /** Claude's sign-in on the hub, or null until a hub that has one answered. */
   claude: ClaudeAuth | null;
   pairing: Pairing;
+  /** The hub's last load snapshot, when it last answered, and the stretches it did not. */
+  hubWatch: HubWatch;
 };
 
 /** A call that did not go through: the hub's own words, and its status, 0 when it never answered. */
@@ -116,6 +122,8 @@ const visible = (s: Section) => !s.deleted && (!s.hidden || s.id === MAIN);
  * fake hub.
  */
 export class Engine {
+  /** Called when the hub asks the phone to report its status and location now. */
+  onPhoneRequest: (() => void) | null = null;
   private store!: Store;
   private token: string | null = null;
   private listeners = new Set<() => void>();
@@ -154,6 +162,7 @@ export class Engine {
     memoryTick: 0,
     claude: null,
     pairing: { working: false, error: null, confirm: null },
+    hubWatch: emptyWatch(),
   };
 
   constructor(options: EngineOptions) {
@@ -177,7 +186,11 @@ export class Engine {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    const [store, token] = await Promise.all([Store.open(this.o.disk), this.o.secrets.get().catch(() => null)]);
+    const [store, token, watch] = await Promise.all([
+      Store.open(this.o.disk),
+      this.o.secrets.get().catch(() => null),
+      this.o.disk.read(WATCH_KEY).catch(() => null),
+    ]);
     this.store = store;
     this.token = token;
     this.markOpen();
@@ -188,6 +201,7 @@ export class Engine {
       sections: store.sections,
       questions: store.questions.filter(answerable),
       tasks: store.tasks,
+      hubWatch: readWatch(watch),
     });
     this.showAll();
     this.kick();
@@ -233,7 +247,7 @@ export class Engine {
    * Queues a line and sends it once a hub takes it. A line that answers an ask names it with
    * `answers`, so the ask stays answered across a restart until that line is thrown away.
    */
-  async send(text: string, section = MAIN, answers?: string, files: Attached[] = []): Promise<void> {
+  async send(text: string, section = MAIN, answers?: string, files: Attached[] = [], where: string[] = []): Promise<void> {
     const line = text.trim();
     if (!line && !files.length) return;
     await this.opened;
@@ -242,7 +256,7 @@ export class Engine {
       this.store.addAnswered(answers, clientId);
       this.set({ answered: this.store.answered.map((a) => a.key) });
     }
-    await this.store.enqueue(section, line, clientId, files);
+    await this.store.enqueue(section, line, clientId, files, undefined, where);
     this.show(section);
     void this.flushOutbox();
   }
@@ -324,6 +338,11 @@ export class Engine {
     } catch (error) {
       return error instanceof HubError && error.status === 404 ? null : undefined;
     }
+  }
+
+  /** What his plain words meant, or null when no hub answered in time. */
+  async resolve(kind: string, text: string, signal?: AbortSignal): Promise<Resolved | null> {
+    return (await this.hub?.resolve(kind, text, signal).catch(() => null)) ?? null;
   }
 
   async panel(section: string): Promise<Block[] | null> {
@@ -631,14 +650,36 @@ export class Engine {
     return null;
   }
 
+  private watch(change: (w: HubWatch) => HubWatch) {
+    const next = change(this.state.hubWatch);
+    if (next === this.state.hubWatch) return;
+    this.set({ hubWatch: next });
+    void this.o.disk.write(WATCH_KEY, JSON.stringify(next)).catch(() => undefined);
+  }
+
+  /** The hub's load at most every LOAD_EVERY_MS, and at once after it was away. */
+  private async syncLoad(hub: Hub, fresh: boolean) {
+    const last = this.state.hubWatch.checkedAt;
+    if (!fresh && last != null && Date.now() - last < LOAD_EVERY_MS) return;
+    try {
+      const snapshot = await hub.load();
+      if (this.hub === hub) this.watch((w) => loaded(w, snapshot, Date.now()));
+    } catch {
+      // an older hub has no load; the next round asks again
+    }
+  }
+
   private async sync() {
     const hub = await this.pick();
     if (!hub) {
       this.hub = null;
       this.stopStream();
+      this.watch((w) => missed(w, Date.now()));
       this.set({ link: "offline", hub: null });
       return;
     }
+    const back = this.state.hubWatch.downSince != null;
+    this.watch((w) => reached(w, Date.now()));
     if (!this.token) {
       this.hub = null;
       this.set({ link: "unpaired", hub: hub.base });
@@ -661,6 +702,7 @@ export class Engine {
       }
       await this.syncDen(hub);
       void this.syncClaude(hub);
+      if (this.token) void this.syncLoad(hub, back);
       this.set({ link: "online", hub: hub.base });
       this.listen(hub);
     } catch (error) {
@@ -722,7 +764,7 @@ export class Engine {
     if (this.flushing || !hub || !this.token) return;
     this.flushing = true;
     try {
-      const out = await flush(this.store, (line) => hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id)), {
+      const out = await flush(this.store, (line) => hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where), {
         hold: (line) => hub.standby && Boolean(line.files?.length),
         started: (line) => {
           this.set({ sending: line.clientId });
@@ -806,6 +848,11 @@ export class Engine {
       case "message":
         if (section) void this.pull(hub, section).catch(() => undefined);
         break;
+      case "restarting": {
+        const reason = (event as { reason?: unknown }).reason;
+        this.watch((w) => restarting(w, typeof reason === "string" ? reason : "", Date.now()));
+        break;
+      }
       case "sections":
         void this.syncSections(hub)
           .then(() => this.showAll())
@@ -866,6 +913,9 @@ export class Engine {
         void this.syncClaude(hub);
         break;
       }
+      case "phone":
+        if ((event as { cmd?: unknown }).cmd === "report") this.onPhoneRequest?.();
+        break;
       case "memory":
       case "learned":
         if (event.kind === "memory" || (event as { what?: unknown }).what === "fact") this.set({ memoryTick: this.state.memoryTick + 1 });

@@ -81,6 +81,34 @@ class TestPhoneSummary(unittest.TestCase):
         text = fleetview.phone_summary({"report": thin, "age": 3}, now=NOW)
         self.assertEqual(text, "Fairphone, report 3 s old; battery 5%; no location shared")
 
+    def test_low_hot_battery_and_an_old_location_are_said(self):
+        battery = {"level": 9, "charging": False, "temp_c": 44.5}
+        location = dict(report()["location"], ts=NOW - 7200)
+        text = fleetview.phone_summary({"report": report(battery=battery, location=location), "age": 60}, now=NOW)
+        self.assertIn("; battery 9%, low, hot at 44 °C; ", text)
+        self.assertIn("last known location Testby (55.00012, 12.00346, ±12 m), from 2 h ago, so he may have moved since", text)
+        self.assertNotIn("Diagnostics", text)
+
+    def test_detail_adds_diagnostics(self):
+        extra = {
+            "battery": {"level": 80, "charging": True, "plugged": "usb", "temp_c": 31.5, "health": "good", "status": "charging"},
+            "network": {"type": "wifi", "ssid": "TestNet", "signal": 3, "rssi_dbm": -61, "metered": False},
+            "memory": {"free_mb": 2048, "total_mb": 8192, "low": True},
+            "dnd": "priority",
+            "bluetooth": [{"name": "Example Buds", "kind": "headphones"}],
+            "app": {"version": "9.9.9", "last_health_sync": NOW - 720, "health_kinds": 18, "location": "while_using"},
+        }
+        text = fleetview.phone_summary({"report": report(**extra), "age": 60}, now=NOW, detail=True)
+        first, second = text.split("\n")
+        self.assertIn("battery 80%, charging", first)
+        self.assertEqual(
+            second,
+            "Diagnostics: battery 31.5 °C, health good, status charging, plugged in by usb; wifi signal 3 of 4, -61 dBm, "
+            "not metered; storage 50.0 GB free of 128.0 GB; memory 2.0 GB free of 8.0 GB, running low; "
+            "do not disturb priority only; Bluetooth Example Buds (headphones); Android 16, Diablo app 9.9.9; "
+            "health data last synced 12 min ago, 18 kinds shared; location allowed while the app is open.",
+        )
+
 
 class TestWhereSummary(unittest.TestCase):
     def state(self, desktop_online=True):

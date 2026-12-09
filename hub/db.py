@@ -168,6 +168,17 @@ CREATE TABLE IF NOT EXISTS activity (
     report TEXT NOT NULL,
     received REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS health_records (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    start REAL NOT NULL,
+    "end" REAL NOT NULL,
+    off INTEGER,
+    origin TEXT,
+    data TEXT NOT NULL DEFAULT '{}',
+    received REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS health_records_kind ON health_records (kind, start);
 CREATE TABLE IF NOT EXISTS approval_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -1018,6 +1029,73 @@ def activity(day=None):
     except ValueError:
         report = {}
     return {"day": row[0], "report": report if isinstance(report, dict) else {}, "received": row[2]}
+
+
+HEALTH_COLUMNS = 'id, kind, start, "end", off, origin, data, received'
+
+
+def _health(row):
+    record = dict(row)
+    try:
+        data = json.loads(record["data"]) if record["data"] else {}
+    except ValueError:
+        data = {}
+    record["data"] = data if isinstance(data, dict) else {}
+    return record
+
+
+def put_health_records(records, deleted=(), received=None, keep_days=400):
+    """Upserts records by id and deletes ids across every kind; prunes what ended over keep_days ago."""
+    received = time.time() if received is None else received
+    removed = 0
+    with _lock:
+        for record_id in deleted:
+            removed += _conn.execute("DELETE FROM health_records WHERE id = ?", (record_id,)).rowcount
+        for r in records:
+            _conn.execute(
+                'INSERT INTO health_records (id, kind, start, "end", off, origin, data, received) VALUES (?, ?, ?, ?, ?, ?, ?, ?) '
+                'ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, start = excluded.start, "end" = excluded."end", '
+                "off = excluded.off, origin = excluded.origin, data = excluded.data, received = excluded.received",
+                (r["id"], r["kind"], r["start"], r["end"], r.get("off"), r.get("origin"), json.dumps(r.get("data") or {}), received),
+            )
+        _conn.execute('DELETE FROM health_records WHERE "end" < ?', (received - keep_days * 86400,))
+        _conn.commit()
+    return len(records), removed
+
+
+def health_records(kinds=None, since=None, until=None, limit=None):
+    """Records that overlap since..until, newest start first."""
+    sql = f"SELECT {HEALTH_COLUMNS} FROM health_records"
+    where, args = [], []
+    if kinds:
+        kinds = list(kinds)
+        where.append(f"kind IN ({', '.join('?' * len(kinds))})")
+        args.extend(kinds)
+    if since is not None:
+        where.append('"end" >= ?')
+        args.append(since)
+    if until is not None:
+        where.append("start <= ?")
+        args.append(until)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY start DESC, id"
+    if limit is not None:
+        sql += " LIMIT ?"
+        args.append(int(limit))
+    with _lock:
+        rows = _conn.execute(sql, args).fetchall()
+    return [_health(row) for row in rows]
+
+
+def health_kinds():
+    """Per kind with data: how many records, the newest end, and when the phone last sent one."""
+    with _lock:
+        rows = _conn.execute(
+            'SELECT kind, COUNT(*) AS count, MAX("end") AS newest, MAX(received) AS received '
+            "FROM health_records GROUP BY kind"
+        ).fetchall()
+    return {row["kind"]: {"count": row["count"], "newest": row["newest"], "received": row["received"]} for row in rows}
 
 
 def add_watch(thread_id, env, title, conv):

@@ -90,6 +90,7 @@ DEFAULTS = {
     "checkins.meal_talk_min": "90",
     "checkins.github_poll_min": "5",
     "checkins.github_self": "",
+    "health.keep_days": "400",
 }
 
 

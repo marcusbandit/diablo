@@ -82,6 +82,11 @@ class DiabloAssistModule : Module() {
       if (on) WakeService.start(context) else WakeService.stop(context)
     }
 
+    // The page he is on in the app, so a line he speaks there is answered there. Null when he leaves it.
+    Function("setWhere") { section: String?, parts: List<String> ->
+      HubLink.where(section, parts)
+    }
+
     // Called as the app opens: ears that Android would not start in the background start here.
     Function("resumeWake") {
       WakeService.start(context)
