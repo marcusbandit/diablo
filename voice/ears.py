@@ -720,7 +720,7 @@ def transcribe(audio, cfg, tl=None, fallback=False):
         Path(path).unlink(missing_ok=True)
 
 
-def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None):
+def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -728,14 +728,18 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     What was on screen at the wake goes along. A picture goes only when the words point
     at the screen, so a plain question stays fast. desktop (the open windows and media
     players) lets Jev pick a plain desktop command, which comes back as "act". on_brain runs
-    the moment the hub says the full brain has the turn, on_work each time a tool starts."""
+    the moment the hub says the full brain has the turn, on_work each time a tool starts, on_persona
+    with the persona the hub gave the turn, before its first line."""
     import base64
 
     named = personas.named(text)
     if named:
         address(named)
     body = {"text": text, "section": "", "source": "voice", "client_id": f"ears-{uuid.uuid4()}",
-            "host": socket.gethostname(), "persona": ADDRESSED["persona"]}
+            "host": socket.gethostname()}
+    called = named or CALLED["persona"]
+    if called:
+        body["persona"] = called
     recent = commands.recent_lines()
     if recent:
         # What he just had Diablo do by voice: "down to 40" after three quieters is the volume.
@@ -760,12 +764,12 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
             response.read()
             found = response.json()
             return found if isinstance(found, dict) else {}
-        return read_lines(response.iter_lines(), on_say, on_brain, on_work)
+        return read_lines(response.iter_lines(), on_say, on_brain, on_work, on_persona)
 
 
-def read_lines(lines, on_say, on_brain=None, on_work=None):
+def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None):
     """The streamed answer: each {"say"} line goes to on_say, {"brain"} to on_brain, {"step"} to
-    on_work, and {"done"} is the answer."""
+    on_work, {"persona"} to on_persona, and {"done"} is the answer."""
     for line in lines:
         if not line.strip():
             continue
@@ -781,6 +785,9 @@ def read_lines(lines, on_say, on_brain=None, on_work=None):
         elif "step" in item:
             if on_work is not None:
                 on_work()
+        elif "persona" in item:
+            if on_persona is not None:
+                on_persona(item["persona"])
         elif "done" in item:
             found = item["done"]
             return found if isinstance(found, dict) else {}
@@ -795,6 +802,7 @@ PENDING = burst.Burst()
 # SPEAKER is the service's one Speaker, so its voice follows.
 ADDRESSED = {"persona": personas.DIABLO}
 SPEAKER = {"speaker": None}
+CALLED = {"persona": None}
 
 
 def address(persona):
@@ -873,10 +881,11 @@ def interview_from(found):
     INTERVIEW["until"] = time.monotonic() + INTERVIEW_S if open_ else 0.0
 
 
-def offer(text, ask=True, interview=False):
-    """A line the hub says on its own (hub/proactive.py, hub/mailnews.py): queued like a finished answer,
-    so the main loop says it at once and, when ask, the question window opens after it. (ok, why): only
-    while he is not talking to Diablo, nothing waits to be said and the ears listen for the name."""
+def offer(text, ask=True, interview=False, persona=None):
+    """A line the hub says on its own (hub/proactive.py, hub/mailnews.py, hub/checkins.py,
+    hub/interview.py): queued like a finished answer, so the main loop says it at once and, when ask,
+    the question window opens after it, in persona's voice when one is named. (ok, why): only while he
+    is not talking to Diablo, nothing waits to be said and the ears listen for the name."""
     text = " ".join(str(text or "").split())[:800]
     if not text:
         return False, "nothing to say"
@@ -889,6 +898,11 @@ def offer(text, ask=True, interview=False):
     if interview:
         INTERVIEW["until"] = time.monotonic() + INTERVIEW_S
     tl = timeline.Timeline("offer")
+    voice = personas.valid(persona)
+    if voice:
+        tl.note(persona=voice)
+        if ask:
+            address(voice)
     if not ask:
         # A line he only tells (quiet tell, /say with ask off) never opens the window.
         tl.note(tell=True)
@@ -1442,16 +1456,23 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         first.append(words)
         on_say(words)
 
+    def heard_persona(persona):
+        persona = personas.valid(persona)
+        if persona:
+            tl.note(persona=address(persona))
+
     try:
         found = ask(cfg, text, context, shot, desktop, on_say=heard_first if on_say is not None else None,
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
-                    **({"on_work": on_work} if on_say is not None and on_work is not None else {}))
+                    **({"on_work": on_work} if on_say is not None and on_work is not None else {}),
+                    **({"on_persona": heard_persona} if on_say is not None else {}))
     except (httpx.HTTPError, ValueError) as error:
         log.warning("hub chat failed: %s", error)
         tl.mark("hub_back")
         tl.note(outcome="hub unreachable")
         return "I can't reach my hub right now."
     tl.mark("hub_back")
+    heard_persona(found.get("persona"))
     interview_from(found)
     tl.note(hub=found.get("timing"), backend=found.get("backend"))
     if found.get("reply"):
@@ -1836,6 +1857,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     tl.mark("name")
     # A background answer spoken since may have left the speaker in the other voice.
     tl.note(persona=address(ADDRESSED["persona"]))
+    CALLED["persona"] = None if window else ADDRESSED["persona"]
     set_state("listening", holding=False)
     if window:
         tl.note(follow_up=True)

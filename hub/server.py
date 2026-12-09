@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, choices, claudeauth, db, devices, events, files, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -612,9 +612,13 @@ async def chat_lines(body, caller):
     async def on_work(label):
         lines.put_nowait({"step": label})
 
+    def on_persona(persona):
+        lines.put_nowait({"persona": persona})
+
     async def run():
         try:
-            lines.put_nowait({"done": await run_chat(body, caller, on_say=on_say, on_brain=on_brain, on_work=on_work)})
+            lines.put_nowait({"done": await run_chat(body, caller, on_say=on_say, on_brain=on_brain, on_work=on_work,
+                                                     on_persona=on_persona)})
         except HTTPException as problem:
             lines.put_nowait({"error": {"status": problem.status_code, "detail": problem.detail}})
         except Exception:
@@ -652,7 +656,7 @@ async def may_answer(question, origin):
     return not guard.restricted
 
 
-async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None):
+async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None):
     """One chat turn. picking is (question, choices, words) for a tap on a question card: the answer is
     recorded only once the request is known to be good, and the turn carries it."""
     answering = None
@@ -711,7 +715,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
         if interviewed is not None:
             return interviewed
-        offered = await proactive_turn(text, body, source)
+        offered = await proactive_turn(text, body, source, caller)
         if offered is not None:
             return offered
         proactive.withdraw()
@@ -761,6 +765,8 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     if again is not None:
         notes = list(notes or []) + [again_note(again["text"])]
     persona = personas.spoke(persona)
+    if on_persona is not None:
+        on_persona(persona)
     seen, images = client_context(body)
     if seen:
         notes = list(notes or []) + seen
@@ -963,21 +969,24 @@ async def interview_cancel(interview_id: str, _: dict = Depends(require_token)):
     return interview.get(item["id"])
 
 
-async def proactive_turn(text, body, source):
+async def proactive_turn(text, body, source, caller=None):
     """A short yes or no to an offer Diablo made on his own (hub/proactive.py): answered here with no
     brain turn, the way a tap on its card is. None when no offer is open, a question Diablo asked
     himself waits (the yes is his), or the line is not one; the caller then withdraws the offer."""
     found = proactive.pending_offer()
     if found is None or questions.pending(brains.MAIN):
         return None
-    choice = proactive.reply_choice(text)
+    choice = proactive.reply_for(found, text)
     if choice is None:
+        return None
+    if not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
         return None
     try:
         out = await delivery.answer_action(found, [choice], "", source, body.client_id)
     except questions.Problem:
         return None
-    return dict(out, backend="proactive", threads=[])
+    persona = personas.spoke(checkins.persona_of(found))
+    return dict(out, backend="proactive", threads=[], persona=persona)
 
 
 class ProactiveIn(BaseModel):
@@ -985,6 +994,7 @@ class ProactiveIn(BaseModel):
     quiet_min: Optional[int] = None
     mail: Optional[bool] = None
     mail_spoken: Optional[bool] = None
+    checkins: Optional[dict] = None
 
 
 @app.get("/v1/proactive")
@@ -997,7 +1007,7 @@ def proactive_view(_: dict = Depends(require_token)):
 def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
     """Turns the proactive offers on or off, sets how long the desk stays quiet before one, or turns the new
     mail announcements, all of them or only the spoken ones, on or off."""
-    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken)
+    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins)
 
 
 async def new_thread_turn(conv, text, body, caller, source, section):
@@ -1400,7 +1410,7 @@ def next_flight(_: None = Depends(require_token)):
 
 @app.get("/v1/meals")
 def meals_state(_: None = Depends(require_token)):
-    return modules.meals.card_state()
+    return dict(modules.meals.card_state(), asked_at=checkins.meal_asked_at(), ate_at=checkins.meal_said_at())
 
 
 @app.post("/v1/meals")
@@ -2465,6 +2475,7 @@ async def on_startup():
     asyncio.create_task(t3threads.run())
     asyncio.create_task(sweep_questions())
     asyncio.create_task(proactive.run())
+    asyncio.create_task(checkins.run())
     asyncio.create_task(interview.run())
     if os.environ.get("DIABLO_MAIL", "1") != "0":
         from . import mailbox, mailnews

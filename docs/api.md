@@ -87,10 +87,11 @@ the moment the request arrived.
 
 Two names, two voices and two brains (hub/personas.py). Diablo takes code, T3,
 the fleet and serious work; Milim takes reminders, meals, the lights, small talk and errands at
-home. Who answers a turn: the `persona` the client sends on `POST /v1/chat` (the ears send the
-wake word they heard, "diablo" or "milim"), else a name that opens the words ("Milim, ...", with
-Whisper's Melim, Mellim, Milym), else the kind of request, else whoever answered in the last three
-minutes, else Diablo. Each has a claude session of her own with her own charter, her own rolling
+home. Who answers a turn: a name that opens the words ("Milim, ...", with Whisper's Melim, Mellim,
+Milym), else Milim when the client sends `persona` "milim" on `POST /v1/chat` (the ears send the name
+that woke the turn and nothing on a follow-up; the phone sends the wake word), else the kind of
+request, so "remind me" after the Diablo wake word is Milim's, else the `persona` sent, else whoever
+answered in the last three minutes, else Diablo. Each has a claude session of her own with her own charter, her own rolling
 history and summary, and her own facts beside the shared ones (AGENTS.md, Two brains). The line he
 said carries the persona in `meta.persona` as soon as it is stored, and so does the reply (`persona`
 on the chat answer too, on Telegram as well), so an app can show the right name; a message without
@@ -195,7 +196,8 @@ A list item goes out as its own say line without its bullet or number, with a fu
 none. Code fences, table rows and headings are never sent as say lines. Before any say
 line, `{"brain": "claude"}` comes the moment the hub knows the turn goes to the full brain, after
 Jev found no plain command and no direct answer, so the ears can play a beat. The last line is
-`{"done": <the usual reply>}` or `{"error": {"status", "detail"}}`. The done reply keeps the whole
+`{"done": <the usual reply>}` or `{"error": {"status", "detail"}}`. The first line is
+`{"persona": "diablo" | "milim"}`, who answers, so the ears speak every line in that voice. The done reply keeps the whole
 answer for the chat in `reply`, the first text block in `spoken_first`, and in `rest` only the
 sentences of the final answer that no say line carried, so nothing is said twice. A sentence
 counts as carried only when a say line was that same sentence, so a closing "Done." after
@@ -426,10 +428,13 @@ hub/proactive.py offers things tied to the goals he saved, such as music when th
 answers it through `POST /v1/questions/<id>/answer`; a short yes or no sent to `POST /v1/chat` in the
 main conversation answers it with no brain turn and `backend: "proactive"`.
 
-`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail"}`, where `last` says why the
-last look did not offer and `mail` is `{"enabled", "spoken"}`, the new mail announcements (docs/mail.md).
-`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken"}` changes any of them and answers the
-same.
+`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last"}`,
+where `last` says why the last look did not offer, `mail` is `{"enabled", "spoken"}`, the new mail
+announcements (docs/mail.md), `checkins` is `{"meal", "github", "t3"}`, the spoken check-ins' switches
+(docs/proactive.md, Spoken check-ins), and `checkins_last` what held them back at the last look.
+`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins"}` changes any of them and
+answers the same; `checkins` takes any of its three keys. A check-in card is answered the same way as an
+offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
 
 ## Restarting himself
 
@@ -539,7 +544,9 @@ as CET, or an offset like UTC+2; none reads as UTC, no time as the end of that d
 stored object and `message` the reply it came in. The den draws it as a small boarding pass.
 
 `GET /v1/meals` answers the last logged meal and today's total: `{"last": {id, ts, what, kcal} | null,
-"today_kcal", "now"}`. The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
+"today_kcal", "now", "asked_at", "ate_at"}`, where `asked_at` is when Milim last asked aloud whether he
+has eaten, which the desktop's meal card counts as a card shown, and `ate_at` when he last told her yes
+without saying what, which it counts as a meal (both null when never). The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
 `POST /v1/meals` logs one: `{"text", "minutes_ago"?, "source"?}` (source defaults to `desktop`) and
 answers `{"meal": {id, ts, what, kcal, items, text, source}, "today_kcal", "now"}`. The hub asks Opus
 for the calories and a short `what`, and back-dates the meal when the text says when he ate. An empty

@@ -10,6 +10,8 @@ the last JSON line it prints. Standard library only, so it runs on the system py
     python3 -m voice.quiet play         resume Spotify, starting it only when no Spotify is up
     python3 -m voice.quiet save B64     write interview answers into a Markdown file under the home folder
 
+DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
+
 probe prints {"cursor", "window", "fullscreen", "sound", "call", "dictating", "ears"}: the pointer
 and the focused window, which the hub compares between polls to tell he is at the desk; the apps
 playing sound right now; the app holding a microphone for a call; whether gvoice is recording;
@@ -215,7 +217,13 @@ def probe():
 def say(text, opener=urllib.request.urlopen, ask=True, interview=False):
     """Hands the offer to the ears, which say it once he is quiet and then listen for his answer. With ask
     false the line is only said, and the ears wait for his name again after it."""
-    body = json.dumps({"text": text, "ask": bool(ask), **({"interview": True} if interview else {})}).encode()
+    body = {"text": text, "ask": bool(ask)}
+    if interview:
+        body["interview"] = True
+    persona = os.environ.get("DIABLO_SAY_AS", "").strip().lower()
+    if persona:
+        body["persona"] = persona
+    body = json.dumps(body).encode()
     request = urllib.request.Request(f"{EARS_URL}/v1/ears/say", data=body, method="POST",
                                      headers={"Content-Type": "application/json", "X-Diablo-Ears": "1"})
     try:
@@ -226,7 +234,7 @@ def say(text, opener=urllib.request.urlopen, ask=True, interview=False):
             found = json.loads(error.read() or b"{}")
         except ValueError:
             found = {}
-        return {"ok": False, "why": str(found.get("error") or f"the ears said {error.code}")}
+        return {"ok": False, "why": str(found.get("why") or found.get("error") or f"the ears said {error.code}")}
     except (OSError, ValueError) as error:
         return {"ok": False, "why": f"the ears did not answer: {error}"}
     return {"ok": bool(found.get("ok")), "why": str(found.get("why") or found.get("error") or "")}

@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import os
 import sys
 import tempfile
 import time
@@ -186,7 +187,7 @@ class LoopBase(unittest.TestCase):
         self.said = []
         self.probes = []
 
-    def desk(self, args, timeout=proactive.DESK_TIMEOUT_S):
+    def desk(self, args, timeout=proactive.DESK_TIMEOUT_S, persona=None):
         if args[0] == "probe":
             return self.probes.pop(0)
         if args[0] == "say":
@@ -201,7 +202,7 @@ class LoopBase(unittest.TestCase):
         self.probes = list(probes)
         loop = proactive.Loop(rng=__import__("random").Random(1))
         out = []
-        desk = self.desk if ears_ok else (lambda args, timeout=0: self.probes.pop(0) if args[0] == "probe" else {"ok": False, "why": "busy (thinking)"})
+        desk = self.desk if ears_ok else (lambda args, timeout=0, persona=None: self.probes.pop(0) if args[0] == "probe" else {"ok": False, "why": "busy (thinking)"})
         with mock.patch.object(proactive, "desk_call", side_effect=desk), \
                 mock.patch("hub.lockguard.screen", return_value="unlocked"), \
                 mock.patch("hub.selfrestart.ears_view", return_value={"state": "asleep", "age": 3}), \
@@ -474,6 +475,41 @@ class EarsSayCase(unittest.TestCase):
         self.assertEqual(quiet.say("Mail from Anna.", opener=opener, ask=False), {"ok": True, "why": ""})
         self.assertEqual(sent, [{"text": "Mail from Anna.", "ask": False}])
 
+    def test_a_line_in_milims_voice_names_her(self):
+        got = []
+        status, _ = self.controller(lambda text, ask=True, persona=None: (got.append((text, ask, persona)), (True, ""))[1]).say(
+            {"text": "Have you eaten?", "persona": "Milim"})
+        self.assertEqual((status, got), (200, [("Have you eaten?", True, "milim")]))
+
+    def test_say_as_sends_the_persona(self):
+        sent = []
+
+        class Reply:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        def opener(request, timeout):
+            sent.append(json.loads(request.data))
+            return Reply()
+
+        with mock.patch.dict(os.environ, {"DIABLO_SAY_AS": "milim"}):
+            quiet.say("Have you eaten?", opener=opener)
+        self.assertEqual(sent, [{"text": "Have you eaten?", "ask": True, "persona": "milim"}])
+
+    def test_a_busy_refusal_keeps_its_why(self):
+        import io
+        import urllib.error
+
+        def opener(request, timeout):
+            raise urllib.error.HTTPError("http://127.0.0.1", 409, "Conflict", {}, io.BytesIO(b'{"ok": false, "why": "busy (listening)"}'))
+
+        self.assertEqual(quiet.say("Mail.", opener=opener, ask=False), {"ok": False, "why": "busy (listening)"})
     def test_an_interview_question_is_handed_on_with_its_flag(self):
         got = []
         status, _ = self.controller(lambda text, interview=False: (got.append((text, interview)), (True, ""))[1]).say(

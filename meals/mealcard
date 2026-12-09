@@ -147,12 +147,26 @@ def next_due(cfg, last_meal, last_card, active_since):
     return window_opens(max(times), cfg["window"])
 
 
+def last_card_ts(state):
+    """The last time he was asked: this card, or Milim asking aloud (the hub's asked_at), whichever is later."""
+    times = [read_float(LAST_CARD) or 0.0]
+    try:
+        times.append(float((state or {}).get("asked_at") or 0))
+    except (TypeError, ValueError):
+        pass
+    return max(times) or None
+
+
 def last_meal_ts(state):
+    """The last meal logged, or the last time he told Milim he had eaten (the hub's ate_at), whichever is later."""
+    times = []
     last = (state or {}).get("last")
     try:
-        return float(last["ts"]) if last else None
+        times.append(float(last["ts"]) if last else 0.0)
+        times.append(float((state or {}).get("ate_at") or 0))
     except (KeyError, TypeError, ValueError):
-        return None
+        pass
+    return max(times, default=0.0) or None
 
 
 def since_text(seconds):
@@ -332,7 +346,7 @@ def cmd_daemon(_):
                     print(f"mealcard: the hub did not answer: {error}", flush=True)
                     complained = now
                 retry_at = now + 60
-        due = next_due(cfg, last_meal_ts(state), read_float(LAST_CARD), active_since) if state is not None else None
+        due = next_due(cfg, last_meal_ts(state), last_card_ts(state), active_since) if state is not None else None
         write_daemon_state(at=now, active_since=active_since, due=due, waiting=waiting, locked=locked)
         if due is None or now < due or locked or not in_window(now, cfg["window"]):
             time.sleep(TICK)
@@ -349,7 +363,7 @@ def cmd_daemon(_):
             state, fetched = hub_state(hub), time.time()
         except (OSError, ValueError, urllib.error.URLError):
             pass
-        fresh = next_due(cfg, last_meal_ts(state), read_float(LAST_CARD), active_since)
+        fresh = next_due(cfg, last_meal_ts(state), last_card_ts(state), active_since)
         if fresh is None or time.time() < fresh or not in_window(time.time(), cfg["window"]):
             continue
         result, paused = show_once(state, stop=p.session_locked)

@@ -363,4 +363,4 @@ class TestDesk:
     def test_the_line_is_told_with_no_answer_window(self):
         with mock.patch.object(proactive, "desk_call", return_value={"ok": True}) as call:
             assert mailnews.say("Mail from Anna.") == {"ok": True}
-        call.assert_called_once_with(["tell", "Mail from Anna."])
+        call.assert_called_once_with(["tell", "Mail from Anna."], persona="diablo")

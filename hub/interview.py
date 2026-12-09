@@ -443,7 +443,7 @@ def tick(now=None, path=None, desk=None, say=None):
     if where != "free":
         return None, finished
     line = opening(item)
-    said = (say or (lambda text: proactive.desk_call(["ask", text])))(line)
+    said = (say or (lambda text: proactive.desk_call(["ask", text], persona="diablo")))(line)
     if not said.get("ok"):
         log.info("interview %s: not asked: %s", item["id"], said.get("why"))
         return None, finished

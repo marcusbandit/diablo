@@ -361,7 +361,7 @@ def still_news(item):
 def say(line):
     from . import proactive
 
-    return proactive.desk_call(["tell", line])
+    return proactive.desk_call(["tell", line], persona="diablo")
 
 
 def tick(now=None, rng=random):
