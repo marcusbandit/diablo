@@ -18,6 +18,7 @@ import { S } from "../../src/strings";
 import { color, font, radius, space, type } from "../../src/tokens";
 import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
+import { cause } from "../../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 const SEARCH_WAIT_MS = 250;
@@ -66,7 +67,7 @@ export default function Memory() {
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
   const state = doing(s, false);
-  const m = mood(state, asks.length, s.link);
+  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const [q, setQ] = useState("");
   const [page, setPage] = useState<MemoryPage | null>(engine.memoryShown);
   const [missing, setMissing] = useState(false);

@@ -33,6 +33,7 @@ import {
   type Slot,
   suggestNext,
 } from "../src/workout";
+import { cause } from "../src/engine/hubload";
 
 const SECTION = "workout";
 /** A group's colour in dots and the chart; cardio and anything else stays neutral. */
@@ -279,7 +280,7 @@ export default function Workout() {
   const split = useSplit();
   const s = useEngine((x) => x);
   const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link);
+  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
   const tick = s.panelTick[SECTION] ?? 0;
 
   const [blocks, setBlocks] = useState<Block[] | null>(null);
