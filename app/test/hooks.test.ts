@@ -137,7 +137,11 @@ describe("the intent that fires a hook", () => {
       intent: { op: "activity", component: "com.example.notes/com.example.notes.ShareActivity", action: "android.intent.action.SEND", flags: ["NEW_TASK"] },
       params: [],
     });
-    expect(componentIntent("activity", link, notes.package)?.intent.data).toBeUndefined();
+  });
+
+  test("an activity that needs a link with a wildcard, or a component behind a permission, has none", () => {
+    expect(componentIntent("activity", link, notes.package)).toBeNull();
+    expect(componentIntent("receiver", { ...share, permission: "com.example.notes.PRIVATE" }, notes.package)).toBeNull();
   });
 
   test("a link with no wildcard goes in as data", () => {
@@ -156,6 +160,9 @@ describe("the intent that fires a hook", () => {
     expect(shortcutIntent(notes.shortcuts[0], notes.package)?.intent).toEqual({ op: "activity", action: "com.example.notes.NEW", component: "com.example.notes/com.example.notes.Main", flags: ["NEW_TASK"] });
     expect(shortcutIntent({ ...notes.shortcuts[0], intents: [] }, notes.package)).toBeNull();
     expect(shortcutIntent({ ...notes.shortcuts[0], intents: [{ package: "com.example.notes" }] }, notes.package)).toBeNull();
+    const step = notes.shortcuts[0].intents[0];
+    expect(shortcutIntent({ ...notes.shortcuts[0], intents: [{ ...step, extras: { id: true as unknown as string } }] }, notes.package)).toBeNull();
+    expect(shortcutIntent({ ...notes.shortcuts[0], intents: [{ ...step, data: "example://note/{id}" }] }, notes.package)).toBeNull();
   });
 
   test("an app action keeps plain slots as params and gives up on other template syntax", () => {

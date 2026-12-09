@@ -28,7 +28,12 @@ function Expand({ open, children }: { open: boolean; children: ReactNode }) {
 
   if (!mounted) return null;
   return (
-    <Animated.View style={[{ overflow: "hidden" }, style]} pointerEvents={open ? "auto" : "none"}>
+    <Animated.View
+      style={[{ overflow: "hidden" }, style]}
+      pointerEvents={open ? "auto" : "none"}
+      importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+      accessibilityElementsHidden={!open}
+    >
       <View style={{ position: "absolute", left: 0, right: 0, top: 0 }} onLayout={(e) => (full.value = e.nativeEvent.layout.height)}>
         {children}
       </View>

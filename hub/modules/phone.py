@@ -783,17 +783,25 @@ def clean_recipe(body):
     return recipe
 
 
+def _write_recipe(recipe, now):
+    """Store one cleaned recipe. The caller holds _recipe_lock. A replaced recipe keeps the hook tag it had."""
+    recipe["saved"] = time.time() if now is None else now
+    recipes = load_recipes()
+    if recipe["name"] not in recipes and len(recipes) >= MAX_RECIPES:
+        raise CommandError(f"there are already {MAX_RECIPES} recipes; forget one first")
+    old = recipes.get(recipe["name"])
+    replaced = old is not None
+    if replaced and old.get("hook") and "hook" not in recipe:
+        recipe["hook"] = old["hook"]
+    recipes[recipe["name"]] = recipe
+    _store_recipes(recipes)
+    return recipe, replaced
+
+
 def save_recipe(body, now=None):
     recipe = clean_recipe(body)
-    recipe["saved"] = time.time() if now is None else now
     with _recipe_lock:
-        recipes = load_recipes()
-        if recipe["name"] not in recipes and len(recipes) >= MAX_RECIPES:
-            raise CommandError(f"there are already {MAX_RECIPES} recipes; forget one first")
-        replaced = recipe["name"] in recipes
-        recipes[recipe["name"]] = recipe
-        _store_recipes(recipes)
-    return recipe, replaced
+        return _write_recipe(recipe, now)
 
 
 def forget_recipe(name):
@@ -829,14 +837,17 @@ def save_hook_recipe(body, now=None):
     if not isinstance(body, dict):
         raise CommandError("the body must be an object")
     title = _text(body.get("title"), 120)
-    hook = _text(body.get("hook"), 300)
+    hook = str(body.get("hook") or "").strip()
     if not title or not hook:
         raise CommandError("a hook recipe needs the hook's id and its title")
+    if len(hook) > 300:
+        raise CommandError("the hook's id is too long to save")
     app = str(body.get("app") or "").strip()
     with _recipe_lock:
         name = hook_recipe_name(title, app, hook, load_recipes())
-    return save_recipe({"name": name, "app": app, "description": title, "params": body.get("params") or [],
-                        "intent": body.get("intent"), "hook": hook}, now)
+        recipe = clean_recipe({"name": name, "app": app, "description": title, "params": body.get("params") or [],
+                               "intent": body.get("intent"), "hook": hook})
+        return _write_recipe(recipe, now)
 
 
 def hook_recipes(app=None):

@@ -317,6 +317,26 @@ class TestHookRecipes(ClientCase):
             self.assertEqual(self.add(**over).status_code, 400, over)
         self.assertEqual(self.client.post("/v1/phone/recipes", json=[1], headers=HEADERS).status_code, 400)
 
+    def test_a_hook_id_that_is_too_long_is_refused_not_cut(self):
+        self.assertEqual(self.add(hook="activity|" + "x" * 300).status_code, 400)
+
+    def test_diablo_replacing_a_hook_recipe_keeps_its_hook(self):
+        name = self.add().json()["name"]
+        modules.call("phone_recipe_save", {"name": name, "app": "com.example.music", "description": "Play",
+                                           "intent": {"op": "activity", "action": "android.intent.action.VIEW"}})
+        listed = self.client.get("/v1/phone/recipes", headers=HEADERS).json()["recipes"]
+        self.assertEqual([r["name"] for r in listed], [name])
+
+    def test_two_adds_at_once_with_the_same_title_never_share_a_name(self):
+        from concurrent.futures import ThreadPoolExecutor
+        def add(n):
+            return self.add(app=f"com.example.app{n}", hook=f"activity|com.example.app{n}.Main",
+                            intent={"op": "activity", "component": f"com.example.app{n}/.Main"}).json()["name"]
+        with ThreadPoolExecutor(8) as pool:
+            names = list(pool.map(add, range(8)))
+        self.assertEqual(len(set(names)), 8)
+        self.assertEqual(len(phone.load_recipes()), 8)
+
     def test_recipes_diablo_saved_himself_are_not_hook_rows(self):
         modules.call("phone_recipe_save", {"name": "music_search", "app": "com.example.music", "description": "Search",
                                            "intent": {"op": "activity", "action": "android.intent.action.VIEW"}})

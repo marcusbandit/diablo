@@ -150,6 +150,7 @@ export type HookIntent = { intent: Record<string, unknown>; params: string[] };
 
 const PARAM = /^[a-z][a-z0-9_]{0,31}$/;
 const SLOT = /\{([^{}]*)\}/g;
+const hasSlot = (text: string) => /\{[^{}]*\}/.test(text);
 
 function firstData(filters: Filter[]): string | null {
   for (const f of filters) for (const u of uris(f)) if (u.includes("://") && !u.includes("*")) return u;
@@ -163,15 +164,19 @@ function without<T extends Record<string, unknown>>(spec: T): Record<string, unk
 /** The intent that fires an activity, service or receiver by its own class; providers have none. */
 export function componentIntent(kind: HookKind, c: Component, pkg: string): HookIntent | null {
   if (kind !== "activity" && kind !== "service" && kind !== "receiver") return null;
+  if (c.permission) return null;
   const filter = c.filters.find((f) => f.actions.length) ?? c.filters[0];
   const action = filter?.actions[0];
   const categories = (filter?.categories ?? []).filter((x) => x && x !== "android.intent.category.DEFAULT");
+  const data = kind === "activity" ? firstData(filter ? [filter] : []) : null;
+  if (kind === "activity" && filter?.data.some((d) => d.scheme || d.host) && !data) return null;
+  if (data && hasSlot(data)) return null;
   const intent = without({
     op: kind === "receiver" ? "broadcast" : kind,
     component: `${pkg}/${c.name}`,
     action,
     categories: kind === "activity" ? categories : [],
-    data: kind === "activity" ? firstData(filter ? [filter] : []) : null,
+    data,
     flags: kind === "activity" ? ["NEW_TASK"] : [],
   });
   return { intent, params: [] };
@@ -181,7 +186,10 @@ export function componentIntent(kind: HookKind, c: Component, pkg: string): Hook
 export function shortcutIntent(s: Shortcut, pkg: string): HookIntent | null {
   const it = s.intents[0];
   if (!it) return null;
-  const extras = Object.fromEntries(Object.entries(it.extras ?? {}).filter((e): e is [string, string] => typeof e[1] === "string"));
+  const all = Object.entries(it.extras ?? {});
+  const extras = Object.fromEntries(all.filter((e): e is [string, string] => typeof e[1] === "string"));
+  if (Object.keys(extras).length !== all.length) return null;
+  if (hasSlot(it.data ?? "") || Object.values(extras).some(hasSlot)) return null;
   const intent = without({
     op: "activity",
     action: it.action ?? (it.data ? "android.intent.action.VIEW" : null),

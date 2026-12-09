@@ -7,9 +7,11 @@ import { engine } from "./useEngine";
 export type Added = Record<string, Record<string, string>>;
 
 let added: Added = {};
+let writes = 0;
 const listeners = new Set<() => void>();
 
-function set(next: Added) {
+function set(next: Added, write = false) {
+  if (write) writes += 1;
   added = next;
   listeners.forEach((l) => l());
 }
@@ -23,8 +25,9 @@ export const recipes = {
   },
   /** Reads the hub's list again; an offline hub leaves what is known. */
   load: async () => {
+    const started = writes;
     const got = await engine.hookRecipes();
-    if (!got) return;
+    if (!got || started !== writes) return;
     const next: Added = {};
     for (const r of got) (next[r.app] ??= {})[r.hook] = r.name;
     set(next);
@@ -33,7 +36,7 @@ export const recipes = {
   add: async (pkg: string, id: string, title: string, hook: HookIntent): Promise<boolean> => {
     const name = await engine.addHookRecipe(recipeBody(pkg, id, title, hook));
     if (!name) return false;
-    set({ ...added, [pkg]: { ...added[pkg], [id]: name } });
+    set({ ...added, [pkg]: { ...added[pkg], [id]: name } }, true);
     return true;
   },
   /** Takes a hook back out; false when the hub could not. */
@@ -42,7 +45,7 @@ export const recipes = {
     if (!name) return true;
     if (!(await engine.removeHookRecipe(name))) return false;
     const { [id]: _gone, ...rest } = added[pkg];
-    set({ ...added, [pkg]: rest });
+    set({ ...added, [pkg]: rest }, true);
     return true;
   },
 };
