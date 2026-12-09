@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, context, db, devices, personas, route, sentences, server, standby
+from hub import brains, context, db, devices, route, sentences, server, standby
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -242,7 +242,7 @@ class TestSayLines(unittest.TestCase):
     def test_one_say_line_per_sentence_then_done(self):
         lines = self.run_turn(["On it.", "The lights are off.", "Anything else?"], "On it.",
                               "The lights are off. Anything else?")
-        self.assertIn(lines[0]["persona"], personas.PERSONAS, "the stream names who speaks before the first line")
+        self.assertEqual(lines[0], {"persona": lines[-1]["done"]["persona"]}, "the stream names who speaks before the first line")
         self.assertEqual(lines[1:4], [{"say": "On it."}, {"say": "The lights are off."}, {"say": "Anything else?"}])
         done = lines[-1]["done"]
         self.assertEqual(done["reply"], "On it.\n\nThe lights are off. Anything else?")
@@ -271,7 +271,7 @@ class TestSayLines(unittest.TestCase):
             response = self.client.post("/v1/chat", headers=HEADERS,
                                         json={"text": "fix the rows", "source": "voice", "stream": True})
         lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
-        self.assertIn(lines[0]["persona"], personas.PERSONAS)
+        self.assertEqual(lines[0], {"persona": lines[-1]["done"]["persona"]})
         self.assertEqual(lines[1], {"say": "I will find where that fix belongs."})
         self.assertEqual(lines[2], {"step": "Grep: body rows"})
         self.assertIn("done", lines[-1])

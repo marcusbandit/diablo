@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, db, devices, personas, server
+from hub import brains, charter, db, devices, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -44,7 +44,7 @@ class StreamCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("ndjson", response.headers["content-type"])
         lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
-        self.assertIn(lines[0]["persona"], personas.PERSONAS, "the stream names who speaks before the first line")
+        self.assertEqual(lines[0], {"persona": lines[-1]["done"]["persona"]}, "the stream names who speaks before the first line")
         self.assertEqual(lines[1], {"say": "On it, launching that."})
         done = lines[-1]["done"]
         self.assertEqual(done["spoken_first"], "On it, launching that.")
