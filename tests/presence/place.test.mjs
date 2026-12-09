@@ -79,11 +79,18 @@ test("an orb flipped left of the cursor lines the card up with his right side", 
     assert.equal(place.cardRect(orb, card, screen).x, orb.x, "unflipped it reaches right, over the cursor");
 });
 
+test("a flipped stack too tall for above clamps to the top, never below him over the cursor", () => {
+    const orb = { x: 800, y: 488, w: 160, h: 100 };
+    const tall = { w: 300, h: 800 };
+    const r = place.cardRect(orb, tall, screen, 12, 10, { y: true });
+    assert.equal(r.below, false);
+    assert.equal(r.y, 12);
+});
+
 test("a flipped card with no room on the far side still stays on screen", () => {
     const orb = { x: 20, y: 40, w: 160, h: 100 };
     const r = place.cardRect(orb, card, screen, 12, 10, { x: true, y: true });
-    assert.equal(r.below, true);
-    assert.ok(r.x >= 12);
+    assert.ok(r.x >= 12 && r.y >= 12);
 });
 
 test("a cursor written as x,y reads only when both halves are numbers", () => {

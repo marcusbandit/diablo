@@ -119,20 +119,38 @@ ShellRoot {
 
     // Control held on any keyboard: the orb and its cards stay put. keys.py reads the keyboards
     // without grabbing them or taking focus. A test sets DIABLO_PRESENCE_CTRL to a file holding
-    // 1 or 0 instead.
+    // 1 or 0 instead. ctrlKnown false means no keyboard could be read: the cards then take the
+    // pointer all the time, so they can still be clicked.
     property bool ctrlHeld: false
+    property bool ctrlKnown: true
     readonly property bool frozen: root.ctrlHeld && root.followCursor && !root.panelOpen
+    // Whether the cards and the Needs you count take the pointer: held with Control, sitting in
+    // the corner with following off, or Control unreadable.
+    readonly property bool reachable: !root.panelOpen && (root.frozen || !root.followCursor || !root.ctrlKnown)
     readonly property string fixedCtrl: Quickshell.env("DIABLO_PRESENCE_CTRL") ?? ""
 
     Process {
         id: ctrlFeed
 
         command: ["python3", "-I", Quickshell.shellPath("keys.py")]
-        running: root.up && root.followCursor && root.fixedCtrl === ""
+        readonly property bool wanted: root.up && root.followCursor && root.fixedCtrl === ""
+        running: ctrlFeed.wanted
         stdout: SplitParser {
-            onRead: line => root.ctrlHeld = !!root.parse(line, {}).ctrl
+            onRead: line => {
+                const got = root.parse(line, {}).ctrl;
+                root.ctrlKnown = got === true || got === false;
+                root.ctrlHeld = got === true;
+            }
         }
         onRunningChanged: if (!ctrlFeed.running) root.ctrlHeld = false
+        onExited: if (ctrlFeed.wanted) ctrlAgain.restart()
+    }
+
+    Timer {
+        id: ctrlAgain
+
+        interval: 1000
+        onTriggered: if (ctrlFeed.wanted) ctrlFeed.running = true
     }
 
     FileView {
@@ -739,14 +757,15 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: root.panelOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         WlrLayershell.namespace: "diablo-orb"
-        // Everything passes the pointer through, except while Control holds him still: then the
-        // cards and the Needs you count take it, so they can be clicked. With the central card
+        // Everything passes the pointer through, except while Control holds him still (or he
+        // sits in the corner): then the cards and the Needs you count take it, so they can be
+        // clicked. With the central card
         // open the whole screen takes it, so a click outside closes it.
         mask: Region {
-            item: root.panelOpen ? outside : root.frozen ? cards : null
+            item: root.panelOpen ? outside : root.reachable ? cards : null
 
             Region {
-                item: root.frozen ? needsHit : null
+                item: root.reachable ? needsHit : null
             }
         }
 
@@ -789,10 +808,12 @@ ShellRoot {
         Connections {
             target: root
 
-            // The central card closed: back beside the cursor.
+            // The central card closed: back beside the cursor, even with Control held.
             function onPanelOpenChanged() {
-                if (!root.panelOpen && root.up)
-                    follow.chase();
+                if (!root.panelOpen && root.up) {
+                    follow.anchor = root.cursor;
+                    follow.pin();
+                }
             }
 
             // Control let go: straight back beside the cursor.

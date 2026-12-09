@@ -5,8 +5,9 @@
 
 // The card stack beside the orb: below it when there is room, above it when there is not,
 // lined up with the orb's left edge, or its right edge when that side runs out of screen.
-// `flip` says the orb sits above (y) or left (x) of the cursor: then the stack goes above him
-// and lines up with his right edge, on his far side from the cursor, so it never covers it.
+// `flip` says the orb sits above (y) or left (x) of the cursor: then the stack goes above him,
+// clamped to the top when it is too tall, and lines up with his right edge, on his far side from
+// the cursor, so it never goes below him over the pointer.
 // originX/originY is the point of the stack nearest the orb's middle, so a card scaled up
 // from there grows out of him.
 function cardRect(orb, card, screen, edge, gap, flip) {
@@ -15,7 +16,7 @@ function cardRect(orb, card, screen, edge, gap, flip) {
     flip = flip || {};
     const fitsBelow = orb.y + orb.h + gap + card.h <= screen.h - edge;
     const fitsAbove = orb.y - gap - card.h >= edge;
-    const below = flip.y ? !fitsAbove && fitsBelow : fitsBelow || !fitsAbove;
+    const below = flip.y ? false : fitsBelow || !fitsAbove;
     let y = below ? orb.y + orb.h + gap : orb.y - gap - card.h;
     y = clamp(y, edge, screen.h - card.h - edge);
     const leftAligned = flip.x ? orb.x + orb.w - card.w < edge : orb.x + card.w <= screen.w - edge;
