@@ -1,8 +1,9 @@
 // Diablo on the screen: an orb that shows what he is doing, and cards for what he answers.
-// A card grows out of the orb and trails it (presence/place.js works out where): the orb is up
-// whenever a card is and follows the cursor as it does alone, the card a step behind. The two
-// hold still only while the pointer is on the card or heading into it, so it can be read and
-// clicked.
+// A card grows out of the orb (presence/place.js works out where): the orb is up whenever a card
+// is, and the two are locked to the cursor, moved with it every tick at a fixed offset, with no
+// glide. Holding Control (keys.py) keeps them where they are while the pointer moves on, so a
+// card can be read up close and clicked; letting go puts them back beside it. Only then does a
+// card take the pointer: otherwise every click and hover passes through to what is under it.
 // Asleep he is gone: no orb, nothing polls the cursor. Waking brings him up beside the cursor, and
 // he follows it from monitor to monitor while Marcus is talking to him (listening, thinking,
 // speaking, a voice loop, dictation) or a turn of his runs, then lingers there, sleepy, for
@@ -115,6 +116,34 @@ ShellRoot {
         }
     }
     readonly property bool testRun: (Quickshell.env("DIABLO_PRESENCE_TEST") ?? "") !== ""
+
+    // Control held on any keyboard: the orb and its cards stay put. keys.py reads the keyboards
+    // without grabbing them or taking focus. A test sets DIABLO_PRESENCE_CTRL to a file holding
+    // 1 or 0 instead.
+    property bool ctrlHeld: false
+    readonly property bool frozen: root.ctrlHeld && root.followCursor && !root.panelOpen
+    readonly property string fixedCtrl: Quickshell.env("DIABLO_PRESENCE_CTRL") ?? ""
+
+    Process {
+        id: ctrlFeed
+
+        command: ["python3", "-I", Quickshell.shellPath("keys.py")]
+        running: root.up && root.followCursor && root.fixedCtrl === ""
+        stdout: SplitParser {
+            onRead: line => root.ctrlHeld = !!root.parse(line, {}).ctrl
+        }
+        onRunningChanged: if (!ctrlFeed.running) root.ctrlHeld = false
+    }
+
+    FileView {
+        id: ctrlFile
+
+        path: root.fixedCtrl
+        watchChanges: true
+        printErrors: false
+        onFileChanged: ctrlFile.reload()
+        onLoaded: root.ctrlHeld = ctrlFile.text().trim() === "1"
+    }
 
     // Awake is only what Marcus started by talking to him: a turn he is listening to, thinking
     // on or answering, a voice loop, dictation. It picks the big orb and the words beside it;
@@ -658,10 +687,11 @@ ShellRoot {
         onTriggered: hypr.connected = false
     }
 
-    // Following asks 30 times a second; the corner only needs the monitor and asks twice. Stepped
-    // aside, ten times a second is enough to notice the pointer moving again.
+    // Following asks as fast as Hyprland answers, one request at a time, so the orb keeps up with
+    // the pointer; held still with Control, 30 times a second. The corner only needs the monitor
+    // and asks twice a second. Stepped aside, ten times a second notices the pointer moving again.
     Timer {
-        interval: !root.up || root.tucked ? 100 : !root.followCursor ? (pointing.wantsCursor ? 100 : 500) : root.rest !== "follow" ? 100 : 33
+        interval: !root.up || root.tucked ? 100 : !root.followCursor ? (pointing.wantsCursor ? 100 : 500) : root.rest !== "follow" ? 100 : root.frozen ? 33 : 8
         repeat: true
         triggeredOnStart: true
         running: root.up || pointing.wantsCursor
@@ -699,12 +729,8 @@ ShellRoot {
     PanelWindow {
         id: follow
 
-        // The point the orb sits beside: the cursor, except while the pointer reaches for a card.
+        // The point the orb sits beside: the cursor, except while Control holds him still.
         property point anchor: Qt.point(-1, -1)
-        // The pointer is on a card or heading into it: the orb and the card hold still.
-        property bool held: false
-        // The cursor's last 120 ms, for which way and how fast it is heading.
-        property var trail: []
 
         screen: root.screenAt(follow.anchor)
         visible: group.shown || group.opacity > 0.01
@@ -713,14 +739,14 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: root.panelOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         WlrLayershell.namespace: "diablo-orb"
-        // Only the cards and the Needs you count take the pointer; the orb and the rest of the
-        // screen pass it through. With the central card open the whole screen takes it, so a
-        // click outside closes it.
+        // Everything passes the pointer through, except while Control holds him still: then the
+        // cards and the Needs you count take it, so they can be clicked. With the central card
+        // open the whole screen takes it, so a click outside closes it.
         mask: Region {
-            item: root.panelOpen ? outside : cards
+            item: root.panelOpen ? outside : root.frozen ? cards : null
 
             Region {
-                item: root.panelOpen ? null : needsHit
+                item: root.frozen ? needsHit : null
             }
         }
 
@@ -732,13 +758,16 @@ ShellRoot {
         }
 
         // Beside the cursor, below and to the right so it never covers what he points at; near
-        // a right or bottom edge it swaps to the other side, and it always stays on the screen.
+        // a right or bottom edge, where he and his cards would not fit, it swaps to the other
+        // side, and it always stays on the screen.
         readonly property real gap: root.orbGap
         readonly property real edge: root.orbEdge
         readonly property real localX: follow.anchor.x - (follow.screen?.x ?? 0)
         readonly property real localY: follow.anchor.y - (follow.screen?.y ?? 0)
-        readonly property bool flipX: root.followCursor && follow.localX + follow.gap + group.width > follow.width - follow.edge
-        readonly property bool flipY: root.followCursor && follow.localY + follow.gap + group.height > follow.height - follow.edge
+        readonly property real reachW: Math.max(group.width, cards.showing ? cards.width : 0)
+        readonly property real reachH: group.height + (cards.showing ? 10 + cards.height : 0)
+        readonly property bool flipX: root.followCursor && follow.localX + follow.gap + follow.reachW > follow.width - follow.edge
+        readonly property bool flipY: root.followCursor && follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
         readonly property var panelSpot: Place.panelRect({ w: follow.width, h: follow.height }, follow.edge, panel.want)
         readonly property real targetX: root.panelOpen ? follow.panelSpot.x + 18 : Math.max(follow.edge, Math.min(follow.width - group.width - follow.edge,
             root.cornered ? follow.width - group.width - 22
@@ -751,7 +780,6 @@ ShellRoot {
         // orb last was.
         function snap() {
             follow.anchor = root.cursor;
-            follow.held = false;
             group.x = follow.targetX;
             group.y = follow.targetY;
             cards.x = cards.spot.x;
@@ -761,18 +789,16 @@ ShellRoot {
         Connections {
             target: root
 
-            // The last card gone: back beside the cursor, even if it has not moved since.
-            // Not while he fades out: he goes where the card was.
-            function onCardsUpChanged() {
-                follow.held = false;
-                if (!root.cardsUp && root.up)
-                    follow.anchor = root.cursor;
-            }
-
-            // The central card closed: back beside the cursor as well.
+            // The central card closed: back beside the cursor.
             function onPanelOpenChanged() {
                 if (!root.panelOpen && root.up)
-                    follow.anchor = root.cursor;
+                    follow.chase();
+            }
+
+            // Control let go: straight back beside the cursor.
+            function onFrozenChanged() {
+                if (!root.frozen)
+                    follow.chase();
             }
 
             function onCursorChanged() {
@@ -780,35 +806,30 @@ ShellRoot {
             }
         }
 
-        // Catch up with the cursor, unless the central card is open or the pointer is reaching
-        // for a card he holds.
+        // Locked to the cursor, unless the central card is open or Control holds him still: the
+        // anchor moves with it and he and his cards are put there in the same tick, not a frame
+        // later.
         function chase() {
-            const t = Date.now();
-            const trail = follow.trail.filter(p => t - p.t <= 120);
-            trail.push({ t: t, x: root.cursor.x, y: root.cursor.y });
-            follow.trail = trail;
-            if (root.panelOpen)
+            if (root.panelOpen || root.frozen)
                 return;
-            // The Needs you count holds him still only once the pointer is on it or its list: it
-            // sits beside the cursor, so heading towards it is every ordinary move down and away.
-            const px = root.cursor.x - (follow.screen?.x ?? 0), py = root.cursor.y - (follow.screen?.y ?? 0);
-            const onNeeds = needsHit.width > 0 && px >= needsHit.x - 6 && px <= needsHit.x + needsHit.width + 6
-                && py >= needsHit.y - 6 && py <= needsHit.y + needsHit.height + 6;
-            if (!cards.showing) {
-                follow.held = onNeeds;
-                if (!follow.held)
-                    follow.anchor = root.cursor;
+            follow.anchor = root.cursor;
+            follow.pin();
+        }
+
+        // Beside the cursor there is no glide: the orb and the cards go straight to their spots.
+        readonly property bool locked: !root.panelOpen && !root.cornered
+
+        function pin() {
+            if (!follow.locked || !follow.visible)
                 return;
+            group.x = follow.targetX;
+            group.y = follow.targetY;
+            if (cards.showing) {
+                cards.x = cards.spot.x;
+                cards.y = cards.spot.y;
             }
-            const sx = follow.screen?.x ?? 0, sy = follow.screen?.y ?? 0;
-            const here = { x: root.cursor.x - sx, y: root.cursor.y - sy };
-            const from = { x: trail[0].x - sx, y: trail[0].y - sy };
-            const toCards = Place.reaching(here, from, t - trail[0].t, { x: cards.x, y: cards.y, w: cards.width, h: cards.height });
-            const reach = onNeeds ? true : toCards;
-            if (reach !== null)
-                follow.held = reach;
-            if (!follow.held)
-                follow.anchor = root.cursor;
+            if (root.webSent !== "")
+                root.sendWeb();
         }
 
         onScreenChanged: follow.snap()
@@ -835,28 +856,25 @@ ShellRoot {
             }
         }
 
-        // The glide: each frame closes a share of the distance, so the orb trails the cursor
-        // smoothly and settles in about a fifth of a second, and the cards trail the orb a little
-        // softer, so they swing after him. It stops once there. A card on its way out stays put.
+        // Anything that moves a spot without the cursor moving (a card added, the pill growing,
+        // the monitor's size) is caught up on the next frame. The only glides are stepping aside
+        // to the corner, an unhurried drift, and moving into and out of the central card. A card
+        // on its way out stays put.
         readonly property bool cardsAway: cards.showing && (Math.abs(cards.x - cards.spot.x) > 0.5 || Math.abs(cards.y - cards.spot.y) > 0.5)
 
         FrameAnimation {
             running: follow.visible && (Math.abs(group.x - follow.targetX) > 0.5 || Math.abs(group.y - follow.targetY) > 0.5 || follow.cardsAway)
             onTriggered: {
-                // Stepping aside to the corner is an unhurried drift; following is quick.
+                if (follow.locked) {
+                    follow.pin();
+                    return;
+                }
                 const k = 1 - Math.exp(-frameTime * (root.rest === "corner" && root.followCursor ? 5 : 16));
                 group.x += (follow.targetX - group.x) * k;
                 group.y += (follow.targetY - group.y) * k;
                 if (cards.showing) {
-                    const kc = 1 - Math.exp(-frameTime * 10);
-                    cards.x += (cards.spot.x - cards.x) * kc;
-                    cards.y += (cards.spot.y - cards.y) * kc;
-                    // Moving towards the cards, he pushes them ahead instead of sliding under them.
-                    const below = cards.y + cards.height / 2 > group.y + group.height / 2;
-                    if (cards.spot.below && below)
-                        cards.y = Math.max(cards.y, Math.min(group.y + group.height + 10, cards.spot.y));
-                    else if (!cards.spot.below && !below)
-                        cards.y = Math.min(cards.y, Math.max(group.y - 10 - cards.height, cards.spot.y));
+                    cards.x = cards.spot.x;
+                    cards.y = cards.spot.y;
                 }
                 if (root.webSent !== "")
                     root.sendWeb();
@@ -1123,8 +1141,8 @@ ShellRoot {
         }
 
         // The cards, grown out of the orb: their spot is worked out by Place.cardRect from where
-        // the orb is now, they scale up from the point nearest him, and the glide above carries
-        // them after him.
+        // the orb is now, on his far side from the cursor, and they scale up from the point
+        // nearest him.
         Item {
             id: cards
 
@@ -1133,7 +1151,7 @@ ShellRoot {
 
             readonly property var spot: Place.cardRect({ x: group.x, y: group.y, w: group.width, h: group.height },
                 { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, { w: follow.width, h: follow.height },
-                follow.edge, 10)
+                follow.edge, 10, { x: follow.flipX, y: follow.flipY })
 
             width: theme.cardWidth
             height: cardColumn.implicitHeight

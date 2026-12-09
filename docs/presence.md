@@ -27,11 +27,22 @@ slowed to ten a second while he is aside (`Place.restSpot`).
 A card is never placed at the cursor. It opens next to the orb, below it or above it when the
 screen runs out, lined up with his side, and scales up from the point nearest him
 (`presence/place.js`, `cardRect`). While a card is up the orb is up too, holding it out with his
-proud face, and he follows the cursor exactly as he does alone, the card swinging after him on a
-softer glide. The two hold still only while the pointer is on the card or closing in on it
-(`reaching`: its last 120 ms of travel points at the card, give or take 12 degrees, from within
-360 px, slower than 900 px/s), so a card can be read and clicked. A quicker stroke, or one
-heading anywhere else, lets them follow. A page in a card is moved with it every frame while it glides.
+proud face.
+
+## Locked to the cursor, held with Control
+
+The orb and his cards are locked to the cursor: every time Hyprland reports it (as fast as it
+answers, one request at a time) they are put beside it at a fixed offset, below and to the right,
+with no glide and no pause when the pointer heads for the card. Near a right or bottom edge, where
+he and his cards would not fit, he swaps to the cursor's other side and the cards go on his far
+side (`cardRect`'s `flip`), so neither covers the pointer. A page in a card moves with it.
+
+Holding Control keeps them where they are while the pointer moves on; letting go puts them straight
+back beside it. Only while Control is held do the cards and the Needs you count take the pointer,
+so that is how a card is scrolled or its buttons clicked; the rest of the time every click and
+hover passes through to what is under them. `presence/keys.py` reads Control from the keyboards'
+evdev nodes without grabbing them, so keys still reach the focused window and the presence window
+never needs focus (the user is in the `input` group). It prints only `{"ctrl": true|false}`.
 
 `node --test tests/presence/place.test.mjs` checks the placement; CI runs it.
 `scripts/presence-shots.sh` draws every scene into `captures/presence/`: by default offscreen
@@ -39,7 +50,8 @@ heading anywhere else, lets them follow. A page in a card is moved with it every
 works with the screen locked; CI runs it too and keeps the PNGs as an artifact). `--live` shoots
 on the real compositor instead: a throwaway Quickshell instance with its own state dir, a fixed
 cursor (`DIABLO_PRESENCE_CURSOR`, "x,y") and no hub feed (`DIABLO_PRESENCE_TEST`), so it never
-moves the pointer or reads anything real. `DIABLO_PRESENCE_CURSOR` may also be the path of a file
+moves the pointer or reads anything real. `DIABLO_PRESENCE_CTRL` is the path of a file holding 1
+or 0 in place of the real Control key. `DIABLO_PRESENCE_CURSOR` may also be the path of a file
 holding "x,y", read on every tick while he is up, so a script can move a pretend cursor to record the
 orb following it. The components stay free of Quickshell imports so the offscreen
 preview can load them; what needs Quickshell lives in `shell.qml` or a file loaded on demand
