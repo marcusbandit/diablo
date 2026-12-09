@@ -17,7 +17,17 @@ export type AssistStatus = {
   hearing: string;
 };
 
+/** The voice conversation the phone holds with him, as the native side reports it. */
+export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking" | "trouble"; heard: string; reply: string; asks: boolean };
+
 type Native = {
+  talkNow(): TalkNow;
+  talkHear(): Promise<void>;
+  talkFinish(): Promise<void>;
+  talkStopSpeaking(): Promise<void>;
+  talkQuiet(): Promise<void>;
+  talkLevel(): number;
+  addListener(event: "onTalk", fn: (now: TalkNow) => void): { remove(): void };
   configure(hubs: string[], token: string | null): void;
   status(): AssistStatus;
   openAssistantSettings(): void;
@@ -27,6 +37,8 @@ type Native = {
 };
 
 const native = Platform.OS === "android" ? requireOptionalNativeModule<Native>("DiabloAssist") : null;
+
+const RESTING: TalkNow = { phase: "resting", heard: "", reply: "", asks: false };
 
 const NONE: AssistStatus = { assistant: false, overlay: false, mic: false, wake: false, wakeChosen: false, hearing: "off" };
 
@@ -40,4 +52,14 @@ export const assist = {
   openOverlaySettings: () => native?.openOverlaySettings(),
   setWake: (on: boolean) => native?.setWake(on),
   resumeWake: () => native?.resumeWake(),
+  /** Voice in the app: listen for one line, which goes to the hub and comes back spoken in his voice. */
+  talk: {
+    now: (): TalkNow => native?.talkNow() ?? RESTING,
+    hear: () => void native?.talkHear().catch(() => undefined),
+    finish: () => void native?.talkFinish().catch(() => undefined),
+    stopSpeaking: () => void native?.talkStopSpeaking().catch(() => undefined),
+    quiet: () => void native?.talkQuiet().catch(() => undefined),
+    level: (): number => native?.talkLevel() ?? 0,
+    watch: (fn: (now: TalkNow) => void) => native?.addListener("onTalk", fn) ?? { remove() {} },
+  },
 };

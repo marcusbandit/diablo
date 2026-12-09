@@ -36,7 +36,7 @@ import re
 import secrets
 import time
 
-from . import db, events, settings, standing
+from . import db, events, personas, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -448,7 +448,27 @@ def link(message_id, source, meta):
         question["source"] = source
         question["section"] = meta.get("section") or "diablo"
         question["threads"] = [t for t in meta.get("threads") or [] if isinstance(t, str)]
+        question["persona"] = personas.of(meta.get("persona"))
         _put(question, expect=question["state"])
+
+
+def asked_by(question):
+    """The persona whose turn asked a question, from the question or the reply it hangs under; None
+    when neither says, so the line is routed as usual."""
+    if not question:
+        return None
+    found = personas.valid(question.get("persona"))
+    if found is None and question.get("message"):
+        stored = db.get_message(question["message"])
+        found = personas.of_message(stored) if stored is not None else None
+    return found
+
+
+def answer_persona(question, text, addressed=None):
+    """Who answers a line that answers a question: the one he addressed or named, else the persona
+    who asked, so a "yes" minutes later still reaches her; then the usual routing."""
+    asked = None if addressed or personas.named(text) else asked_by(question)
+    return personas.route(text, addressed or asked)
 
 
 def _change(question, state, now=None, expect=None, **fields):

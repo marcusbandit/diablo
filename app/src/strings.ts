@@ -1,3 +1,4 @@
+import type { Persona } from "./persona";
 import type { State } from "./tokens";
 
 /**
@@ -192,6 +193,41 @@ export const S = {
   months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   assist: "Hold power for Diablo",
 
+  /** Health Connect: what he burned today, beside what he ate. */
+  health: {
+    label: "Health",
+    ask: "Let me see what you burn, sir.",
+    done: "I can see what you burn, sir.",
+    denied: "Health Connect said no, sir.",
+    missing: "I need Health Connect first, sir.",
+    question: "How much have I burned today?",
+    eaten: "Eaten",
+    burned: "Burned",
+    net: "Net",
+    steps: "Steps",
+    unknown: "?",
+    kcal: (n: number) => `${n.toLocaleString("en-US")} kcal`,
+    count: (n: number) => n.toLocaleString("en-US"),
+    answer: (burned: number, eaten: number) =>
+      eaten > burned
+        ? `${burned.toLocaleString("en-US")} kcal burned, sir. You ate ${(eaten - burned).toLocaleString("en-US")} more.`
+        : `${burned.toLocaleString("en-US")} kcal burned, sir. ${(burned - eaten).toLocaleString("en-US")} more than you ate.`,
+    allow: "Allow Health Connect",
+    open: "Open Health Connect",
+    get: "Get Health Connect",
+    next: "Done",
+    later: "Later",
+    then: "then",
+    clicks: ["Allow all", "Allow"],
+    clicksBackground: ["Allow all", "Allow", "Allow"],
+    settings: "Health data",
+    connected: (ago: string | null) => (ago ? `Connected · ${ago} ago` : "Connected"),
+    off: "Not connected",
+    absent: "Health Connect missing",
+    connect: "Connect",
+    manage: "Manage",
+  },
+
   /** A newer build of the app, offered on the den and in Settings. */
   update: {
     available: (v: string) => `Version ${v} is ready, sir`,
@@ -238,6 +274,10 @@ export const S = {
 
   settings: {
     title: "Settings",
+    app: "App",
+    voice: "Voice",
+    hub: "Hub",
+    intro: "Show introduction",
     label: "App and version",
     version: "Version",
     build: (name: string, code: number) => `${name} (${code})`,
@@ -253,7 +293,6 @@ export const S = {
     wake: "Wake by name",
     wakeOn: "Turn on",
     wakeStop: "Turn off",
-    wakeOff: "Off",
     hearing: {
       listening: "Listening",
       paused: "Talking",
@@ -264,6 +303,49 @@ export const S = {
       blocked: "Open the app to start",
       off: "Off",
     } as Record<string, string>,
+  },
+
+  menu: { open: "Open menu", close: "Close menu" },
+
+  persona: {
+    everyone: "Everyone",
+    name: { diablo: "Diablo", milim: "Milim" } as Record<Persona, string>,
+    filter: "Show the conversation with",
+  },
+
+  chat: {
+    greeting: "How may I help, sir?",
+    latest: "Scroll to latest",
+    needs: (n: number) => (n === 1 ? `${n} needs you` : `${n} need you`),
+  },
+
+  /** Voice mode: the four dots, full screen. */
+  voice: {
+    open: "Start voice",
+    listen: "Start listening",
+    send: "Send now",
+    end: "End voice",
+    mic: "Please allow the microphone, sir.",
+  },
+
+  drawer: {
+    today: "Today",
+    sets: (n: number) => (n === 1 ? `${n} set` : `${n} sets`),
+  },
+
+  /** The first launch: one idea a page, then pairing. */
+  welcome: {
+    chat: "Ask anything, hand off tasks",
+    voice: "Talk out loud anytime",
+    today: "Your day in one place",
+    pair: "Pair with your hub",
+    code: "ABCD-EFGH",
+    pairButton: "Pair",
+    paired: "Paired and ready, sir",
+    next: "Next",
+    start: "Get started",
+    later: "Not now",
+    close: "Close introduction",
   },
 
   pairing: {

@@ -3,6 +3,8 @@ import { AppState } from "react-native";
 
 import { Engine, type EngineState } from "./engine/engine";
 import { assist } from "../modules/diablo-assist";
+import { health } from "../modules/diablo-health";
+import { syncHealth } from "./healthSync";
 import { assistLink, platform } from "./platform";
 
 /** The one engine the whole app shares. */
@@ -17,18 +19,25 @@ export function useEngineLifecycle() {
     assist.resumeWake();
     const sub = AppState.addEventListener("change", (s) => {
       engine.setForeground(s === "active");
-      if (s === "active") assist.resumeWake();
+      if (s === "active") {
+        assist.resumeWake();
+        if (engine.getState().link === "online") void syncHealth();
+      }
     });
     // The assistant talks to the hub on its own: hand it the hub and the token whenever they change.
     let handed = "";
     const hand = () => {
       const s = engine.getState();
       const key = `${s.hub}|${s.device?.id ?? ""}|${s.link}`;
-      if (!assist.available || key === handed || s.link === "starting") return;
+      if (!(assist.available || health.available) || key === handed || s.link === "starting") return;
       handed = key;
       void assistLink(s.hub).then(({ hubs, token }) => {
-        assist.configure(hubs, s.link === "unpaired" || s.link === "refused" ? null : token);
+        const paired = s.link === "unpaired" || s.link === "refused" ? null : token;
+        assist.configure(hubs, paired);
         assist.resumeWake();
+        // Health reports go out on their own too: on open here, and every half hour in the background.
+        health.configure(hubs, paired);
+        if (s.link === "online") void syncHealth();
       });
     };
     hand();

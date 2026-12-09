@@ -4,6 +4,8 @@ import sqlite3
 import threading
 import time
 
+from . import personas
+
 _lock = threading.Lock()
 _conn = None
 
@@ -160,6 +162,11 @@ CREATE TABLE IF NOT EXISTS meals (
     created REAL
 );
 CREATE INDEX IF NOT EXISTS meals_ts ON meals (ts);
+CREATE TABLE IF NOT EXISTS activity (
+    day TEXT PRIMARY KEY,
+    report TEXT NOT NULL,
+    received REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS approval_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -523,7 +530,7 @@ def state_fact(text, tags, source=None):
             fact_id = _insert_fact(text, tags, stated=True, source=source)
         else:
             fact_id = found["id"]
-            merged = list(dict.fromkeys(found["tags"] + tags))
+            merged = personas.merged_tags(found["tags"], tags)
             if merged != found["tags"]:
                 _conn.execute("UPDATE facts SET tags = ? WHERE id = ?", (json.dumps(merged), fact_id))
             _mark(fact_id, stated=1, heard=found["heard"] + 1, let_go=None, reason=None, replaced_by=None,
@@ -609,10 +616,19 @@ def facts_replaced_by(fact_id):
     return [_fact(row) for row in rows]
 
 
-def get_facts(q=None, limit=20, scope="kept"):
-    """Newest first. A limit of None reads every match."""
+_SEES = ("NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(f.tags) THEN f.tags ELSE '[]' END)"
+         " WHERE lower(json_each.value) LIKE 'persona/%' AND lower(json_each.value) IN ('persona/diablo', 'persona/milim')"
+         " AND lower(json_each.value) != ?)")
+
+
+def get_facts(q=None, limit=20, scope="kept", persona=None):
+    """Newest first. A limit of None reads every match. With a persona, only the facts she reads:
+    the shared layer and her own (hub/personas.py)."""
     where = [_SCOPES.get(scope, _SCOPES["kept"])]
     args = []
+    if persona:
+        where.append(_SEES)
+        args.append(personas.own_tag(persona))
     if q:
         where.append("(f.text LIKE ? ESCAPE '\\' OR f.tags LIKE ? ESCAPE '\\')")
         args += [_like(q), _like(q)]
@@ -958,6 +974,36 @@ def remove_meal(meal_id):
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
         _conn.commit()
         return cur.rowcount > 0
+
+
+def put_activity(day, report, received=None, keep_days=60):
+    received = time.time() if received is None else received
+    with _lock:
+        _conn.execute(
+            "INSERT INTO activity (day, report, received) VALUES (?, ?, ?) "
+            "ON CONFLICT(day) DO UPDATE SET report = excluded.report, received = excluded.received",
+            (day, json.dumps(report), received),
+        )
+        _conn.execute("DELETE FROM activity WHERE received < ?", (received - keep_days * 86400,))
+        _conn.commit()
+
+
+def activity(day=None):
+    sql = "SELECT day, report, received FROM activity"
+    args = ()
+    if day is not None:
+        sql += " WHERE day = ?"
+        args = (day,)
+    sql += " ORDER BY day DESC, received DESC LIMIT 1"
+    with _lock:
+        row = _conn.execute(sql, args).fetchone()
+    if row is None:
+        return None
+    try:
+        report = json.loads(row[1])
+    except ValueError:
+        report = {}
+    return {"day": row[0], "report": report if isinstance(report, dict) else {}, "received": row[2]}
 
 
 def add_watch(thread_id, env, title, conv):
@@ -1377,10 +1423,14 @@ def flight_replies(since, hidden_sections=(), limit=200):
     return out
 
 
-def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=()):
+PERSONA_OF = ("(CASE WHEN meta IS NOT NULL AND json_valid(meta)"
+              " AND lower(trim(COALESCE(json_extract(meta, '$.persona'), ''))) = 'milim' THEN 'milim' ELSE 'diablo' END)")
+
+
+def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(), persona=None):
     """Every message on every channel, newest first, below id `before` (0 means the newest); with
     `after`, only the ones above it, oldest first. `words` must all appear, any case; `sources`
-    keeps those channels."""
+    keeps those channels; `persona` keeps one persona's turns (hub/personas.py)."""
     words = [w.casefold() for w in words if w.strip()]
     where, args = _shown(hidden_sections)
     where += " AND (? <= 0 OR id < ?) AND id > ?" + "".join(" AND instr(hub_fold(text), ?) > 0" for _ in words)
@@ -1388,6 +1438,9 @@ def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(
     if sources:
         where += f" AND source IN ({','.join('?' for _ in sources)})"
         args.extend(sources)
+    if persona:
+        where += f" AND {PERSONA_OF} = ?"
+        args.append(personas.of(persona))
     order = "ASC" if after > 0 else "DESC"
     with _lock:
         _folded()
@@ -1407,6 +1460,39 @@ def history_channels(hidden_sections=()):
     with _lock:
         rows = _conn.execute(f"SELECT source, COUNT(*) FROM messages WHERE {where} GROUP BY source", args).fetchall()
     return {row[0] or "": row[1] for row in rows}
+
+
+def history_personas(hidden_sections=()):
+    """How many messages each persona's history holds, counted the way history() shows them."""
+    where, args = _shown(hidden_sections)
+    with _lock:
+        rows = _conn.execute(f"SELECT {PERSONA_OF}, COUNT(*) FROM messages WHERE {where} GROUP BY 1", args).fetchall()
+    counts = dict.fromkeys(personas.PERSONAS, 0)
+    for persona, count in rows:
+        counts[personas.of(persona)] += count
+    return counts
+
+
+def stamp_personas(pairs):
+    """Writes persona into the meta of the given messages, {id: persona}, leaving every other key and
+    any persona already there as they are. Answers how many it stamped."""
+    done = 0
+    with _lock:
+        for message_id, persona in pairs.items():
+            row = _conn.execute("SELECT meta FROM messages WHERE id = ?", (message_id,)).fetchone()
+            if row is None:
+                continue
+            try:
+                meta = json.loads(row[0]) if row[0] else {}
+            except ValueError:
+                continue
+            if not isinstance(meta, dict) or meta.get("persona"):
+                continue
+            meta["persona"] = personas.of(persona)
+            _conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (json.dumps(meta), message_id))
+            done += 1
+        _conn.commit()
+    return done
 
 
 def main_messages(after=0, limit=40, main_sources=(), untagged=False, before=0):

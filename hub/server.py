@@ -16,6 +16,7 @@ from starlette.background import BackgroundTask
 from . import deliver as delivery
 from . import agent, autoship, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, flights, hearing, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
+from . import context as history_context
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -733,9 +734,13 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             except questions.Problem:
                 answering = None
     if question is not None:
+        persona = personas.of_message(question)
+    else:
+        persona = questions.answer_persona(answering, text, body.persona)
+    if question is not None:
         user_id = question["id"]
     else:
-        meta_in = {"section": section["id"], "client_id": body.client_id}
+        meta_in = {"section": section["id"], "client_id": body.client_id, "persona": persona}
         if answering is not None:
             meta_in["answers"] = answering["id"]
         if edited is not None:
@@ -756,11 +761,9 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         notes = list(notes or []) + [edit_note(edited["text"])]
     if again is not None:
         notes = list(notes or []) + [again_note(again["text"])]
-    persona = personas.spoke(personas.route(text, body.persona))
+    persona = personas.spoke(persona)
     if on_persona is not None:
         on_persona(persona)
-    if persona != personas.DIABLO:
-        notes = [personas.note(persona)] + list(notes or [])
     seen, images = client_context(body)
     if seen:
         notes = list(notes or []) + seen
@@ -781,7 +784,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
     try:
-        turn = await brains.ask(conv, said, origin=origin, notes=notes,
+        turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"on_say": early} if early else {}),
@@ -1112,7 +1115,7 @@ def thread_refs(ids):
 
 def message_out(m):
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "meta": m["meta"], "source": m["source"],
-            "threads": list((m["meta"] or {}).get("threads") or [])}
+            "threads": list((m["meta"] or {}).get("threads") or []), "persona": personas.of_message(m)}
 
 
 @app.get("/v1/sections")
@@ -1195,24 +1198,28 @@ HISTORY_PAGE = 60
 def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
-            "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or ""}
+            "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
+            "persona": personas.of(meta.get("persona"))}
 
 
 @app.get("/v1/history")
 def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str = "", channel: str = "",
-            _: None = Depends(require_token)):
+            persona: str = "", _: None = Depends(require_token)):
     """Everything he said on every channel and every reply, one page at a time, oldest first
     within the page. `before` is the oldest id already shown, `more` says older ones remain.
-    `after` is the newest id shown: only newer lines come back, and no channel counts."""
+    `after` is the newest id shown: only newer lines come back, and no channel counts. `persona`
+    keeps one persona's turns; every line says whose it is."""
     limit = max(1, min(limit, 200))
     sources = tuple(dict.fromkeys(x.strip() for x in channel.split(",") if x.strip()))[:12]
     hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
-    rows = db.history(max(0, before), limit + 1, q.split()[:12], sources, after=max(0, after), hidden_sections=hidden)
+    rows = db.history(max(0, before), limit + 1, q.split()[:12], sources, after=max(0, after), hidden_sections=hidden,
+                      persona=personas.valid(persona))
     more = len(rows) > limit
     rows = rows[1:] if more and after > 0 else rows[:limit]
     body = {"messages": [history_out(m) for m in reversed(rows)], "more": more, "now": time.time()}
     if after <= 0:
         body["channels"] = db.history_channels(hidden)
+        body["personas"] = db.history_personas(hidden)
     return body
 
 
@@ -1306,6 +1313,28 @@ def meals_log(body: MealIn, _: None = Depends(require_token)):
     publish({"kind": "panel", "modules": [modules.meals.ID, "today"]})
     state = modules.meals.card_state()
     return {"meal": meal, "today_kcal": state["today_kcal"], "now": state["now"]}
+
+
+@app.get("/v1/activity")
+def activity_state(_: None = Depends(require_token)):
+    report = modules.health.current()
+    kcal, count = modules.health.eaten(report)
+    return {"report": modules.health.latest(), "eaten_kcal": kcal, "meals": count}
+
+
+@app.post("/v1/activity")
+async def activity_report(request: Request, caller: dict = Depends(require_token)):
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="the report must be JSON")
+    device = (caller.get("device") or {}).get("name")
+    try:
+        report = modules.health.record(body, device=device)
+    except modules.health.ReportError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    kcal, count = modules.health.eaten(report)
+    return {"ok": True, "day": report["day"], "eaten_kcal": kcal, "meals": count}
 
 
 @app.get("/v1/usage")
@@ -2283,9 +2312,27 @@ async def on_shutdown():
     await brains.close_all()
 
 
+def split_personas():
+    """Once, when the hub first runs with a brain per persona: the lines he said to Milim before
+    she had her own history are stamped hers, from the reply that answered them, and the shared
+    session is let go (brains.split_brains). It only adds a persona to meta; nothing is removed."""
+    if app_settings.get(history_context.STAMPED_KEY):
+        return
+    try:
+        rows = db.messages_between(0, 2 ** 62)
+        stamped = db.stamp_personas(history_context.persona_stamps(rows))
+        logger.info("a brain per persona: %d earlier lines to Milim moved to her history", stamped)
+        app_settings.set_setting(history_context.STAMPED_KEY, str(int(time.time())))
+        brains.split_brains()
+    except Exception:
+        logger.exception("could not split the history between Diablo and Milim")
+
+
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
+    if not standby.is_standby():
+        await asyncio.to_thread(split_personas)
     await asyncio.to_thread(brains.ensure_skills)
     events.bind(asyncio.get_running_loop())
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))

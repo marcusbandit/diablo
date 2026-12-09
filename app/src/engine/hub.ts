@@ -123,6 +123,12 @@ export class Hub {
     return (await this.call<{ reminders?: Reminder[] }>("GET", "/v1/reminders")).reminders ?? [];
   }
 
+  /** What he ate today on the hub, and the last health report his phone sent. */
+  async activity(): Promise<{ eaten_kcal: number; meals: number }> {
+    const out = await this.call<{ eaten_kcal?: number; meals?: number }>("GET", "/v1/activity");
+    return { eaten_kcal: out.eaten_kcal ?? 0, meals: out.meals ?? 0 };
+  }
+
   async nextTrip(): Promise<Trip | null> {
     return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
   }

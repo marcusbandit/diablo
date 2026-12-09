@@ -68,10 +68,22 @@ export async function assistLink(current: string | null): Promise<{ hubs: string
 }
 
 /** Whether the assistant introduction has been through once. */
+/** Whether the first launch's welcome ran. */
+export const welcome = {
+  seen: async () => (await SecureStore.getItemAsync("welcome-seen-1")) === "1",
+  mark: () => SecureStore.setItemAsync("welcome-seen-1", "1"),
+};
+
 export const assistIntro = {
   // The key moved when his ears joined the introduction, so a phone that saw it before sees that step once.
   seen: async () => (await SecureStore.getItemAsync("assist-intro-seen-2")) === "1",
   mark: () => SecureStore.setItemAsync("assist-intro-seen-2", "1"),
+};
+
+/** Whether the health introduction opened once by itself. */
+export const healthIntro = {
+  seen: async () => (await SecureStore.getItemAsync("health-intro-seen")) === "1",
+  mark: () => SecureStore.setItemAsync("health-intro-seen", "1"),
 };
 
 /** Hands a text file to the share sheet: Markdown he can keep, send or save. */

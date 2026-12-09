@@ -85,16 +85,19 @@ the moment the request arrived.
 
 ## Two personas
 
-One butler session speaks with two names and two voices (hub/personas.py). Diablo takes code, T3,
+Two names, two voices and two brains (hub/personas.py). Diablo takes code, T3,
 the fleet and serious work; Milim takes reminders, meals, the lights, small talk and errands at
 home. Who answers a turn: a name that opens the words ("Milim, ...", with Whisper's Melim, Mellim,
 Milym), else Milim when the client sends `persona` "milim" on `POST /v1/chat` (the ears send the name
 that woke the turn and nothing on a follow-up; the phone sends the wake word), else the kind of
 request, so "remind me" after the Diablo wake word is Milim's, else the `persona` sent, else whoever
-answered in the last three minutes, else Diablo. Her turns carry `[speaking as Milim]` (his carry nothing new) and the
-charter's Milim section says how she speaks. The reply (`persona` on the chat answer and in the
-assistant message's `meta.persona`, on Telegram too) names who spoke, so an app can show the right
-name. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
+answered in the last three minutes, else Diablo. Each has a claude session of her own with her own charter, her own rolling
+history and summary, and her own facts beside the shared ones (AGENTS.md, Two brains). The line he
+said carries the persona in `meta.persona` as soon as it is stored, and so does the reply (`persona`
+on the chat answer too, on Telegram as well), so an app can show the right name; a message without
+one is Diablo's. Section messages (`GET /v1/sections/<id>/messages`) and History lines carry a
+top-level `persona` worked out that way. A fact from `GET /v1/memory` carries `persona`: null for
+the shared layer, or the persona whose own fact it is. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
 the desk's ears, `POST /v1/speech`, Telegram voice notes and `send_voice`. Two voices need
 Cartesia: with `tts_provider` openai both speak with the same voice.
 
@@ -139,9 +142,10 @@ mark each message with its threads, filter to one thread and correct the filing.
 - `GET /v1/search?q=<words>&limit=200&thread=<id>`: main conversation messages that hold every
   word of `q`, in any case, newest first, as `{"messages": [...], "now"}` with `threads` on each.
   `thread` keeps one thread's. Clients rank and mark the hits themselves.
-- `GET /v1/history?before=<id>&after=<id>&limit=60&q=<words>&channel=<sources>`: everything on every channel,
+- `GET /v1/history?before=<id>&after=<id>&limit=60&q=<words>&channel=<sources>&persona=<name>`: everything on every channel,
   every section, Marcus's lines and every reply, for History in the central card. One page oldest
-  first, as `{"messages", "more", "channels", "now"}`; pass the first message's id as `before` for
+  first, as `{"messages", "more", "channels", "personas", "now"}`; `persona` (`diablo` or `milim`)
+  keeps one persona's turns, every message says whose it is in `persona`, and `personas` counts each; pass the first message's id as `before` for
   the page above it. Each message has `id`, `ts`, `role`, `text`, `channel` (its source: `voice`,
   `telegram`, `desktop`, `phone`, `fleet`, `api`...), `spoken` (said aloud: the voice loop or a
   Telegram voice note) and `section`. `q` keeps lines holding every word in any case, `channel` a
@@ -510,6 +514,18 @@ answers `{"meal": {id, ts, what, kcal, items, text, source}, "today_kcal", "now"
 for the calories and a short `what`, and back-dates the meal when the text says when he ate. An empty
 text is a 400. The desktop meal card (meals/) reads and writes through these two; the brain has the
 same log through `meal_log`, `meal_status` and `meal_remove`.
+
+`POST /v1/activity` takes the phone's health report for today, read from Health Connect by the app
+(app/modules/diablo-health) on open and every half hour in the background: `{"day": "YYYY-MM-DD",
+"since", "until", "day_end", "tz", "granted": ["total", "active", "steps", "exercise"], "total_kcal",
+"active_kcal", "steps", "exercise_min", "exercise": [{type, title, start, end, minutes}]}`, times in
+Unix seconds, the day from 04:00 on the phone like the meal log. Numbers it was not allowed to read
+are null. The hub keeps the latest report per day for 60 days (the `activity` table) and answers
+`{"ok", "day", "eaten_kcal", "meals"}`; a number out of range or a day that is not a date is a 400.
+`GET /v1/activity` answers `{"report": {..., "received"} | null, "eaten_kcal", "meals"}`. The brain
+reads it through `health_status` (burned, steps, exercise, freshness, eaten minus burned), and
+`meal_status` adds a burned line while today's report is in. The standby refuses the write, so the
+phone sends it to the Pi.
 
 Any block can carry two layout hints that older clients ignore: `bare` asks a client to draw it
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's

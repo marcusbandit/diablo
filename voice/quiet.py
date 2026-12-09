@@ -6,7 +6,7 @@ the last JSON line it prints. Standard library only, so it runs on the system py
     python3 -m voice.quiet probe        what the desk is doing right now
     python3 -m voice.quiet say TEXT     hand an offer to the ears, said aloud with the question window after it
     python3 -m voice.quiet tell TEXT    hand a line to the ears, said aloud with no window after it (new mail)
-    python3 -m voice.quiet play         resume Spotify, starting it first when it is not running
+    python3 -m voice.quiet play         resume Spotify, starting it only when no Spotify is up
 
 DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
 
@@ -120,6 +120,21 @@ def hypr(*args):
     return out.strip() if out else None
 
 
+def spotify_running():
+    """Whether Spotify is already up: a spotify process, or a window Hyprland names Spotify. The
+    process covers a blind Hyprland and a window still mapping with an empty class."""
+    if run(["pgrep", "-x", SPOTIFY]):
+        return True
+    out = hypr("-j", "clients")
+    try:
+        clients = json.loads(out) if out else []
+    except ValueError:
+        clients = []
+    return isinstance(clients, list) and any(
+        isinstance(c, dict) and SPOTIFY in (str(c.get("class") or "").lower(), str(c.get("initialClass") or "").lower())
+        for c in clients)
+
+
 def window():
     """(focused window key, fullscreen) from Hyprland, (None, None) when it did not answer. The key is
     the window's address and class, never its title, which many apps change on their own."""
@@ -221,16 +236,19 @@ def say(text, opener=urllib.request.urlopen, ask=True):
 
 
 def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
-    """Resumes Spotify where he left it. Not running: start it, wait for its player, then play."""
+    """Resumes Spotify where he left it. Not running at all: start it. Either way, wait for its
+    player before pressing play. A Spotify that is already up is never launched again: the second
+    launch raises its window, and Hyprland's focus_on_activate pulls special:music over his work."""
     found = players() or {}
     how = "resumed"
     if SPOTIFY not in found:
-        if hypr("dispatch", "exec", SPOTIFY) is None:
-            try:
-                subprocess.Popen([SPOTIFY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            except OSError as error:
-                return {"ok": False, "why": f"could not start Spotify: {error}"}
-        how = "started"
+        if not spotify_running():
+            if run(["hyprctl", "-i", "0", "dispatch", "exec", SPOTIFY]) is None:
+                try:
+                    subprocess.Popen([SPOTIFY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                except OSError as error:
+                    return {"ok": False, "why": f"could not start Spotify: {error}"}
+            how = "started"
         until = clock() + wait_s
         while SPOTIFY not in (players() or {}):
             if clock() >= until:

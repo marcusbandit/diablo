@@ -71,7 +71,17 @@ export async function assistLink(_current: string | null): Promise<{ hubs: strin
   return { hubs: [], token: null };
 }
 
+export const welcome = {
+  seen: async () => true,
+  mark: async () => undefined,
+};
+
 export const assistIntro = {
+  seen: async () => true,
+  mark: async () => undefined,
+};
+
+export const healthIntro = {
   seen: async () => true,
   mark: async () => undefined,
 };

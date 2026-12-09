@@ -22,14 +22,14 @@ export function Chip({ label, strong, onPress, disabled, onBubble }: { label: st
       accessibilityRole="button"
       hitSlop={{ top: space(1.5), bottom: space(1.5) }}
       style={({ pressed }) => ({
-        backgroundColor: strong ? color.attention : onBubble ? color.bg : color.line,
+        backgroundColor: strong ? color.attention : color.press,
         borderRadius: radius.control,
-        paddingHorizontal: space(3.5),
-        paddingVertical: space(2),
+        paddingHorizontal: space(4),
+        paddingVertical: space(2.25),
         opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
       })}
     >
-      <Text style={{ color: strong ? color.attentionInk : color.text, fontFamily: font.heavy, ...type.sub }}>{label}</Text>
+      <Text style={{ color: strong ? color.attentionInk : color.text, fontFamily: font.medium, ...type.sub }}>{label}</Text>
     </Pressable>
   );
 }

@@ -130,7 +130,7 @@ export default function OneAsk() {
       >
         {ask ? (
           <>
-            <Text style={{ color: color.text, fontFamily: font.heavy, ...type.title, letterSpacing: -0.3, marginBottom: space(2) }}>{ask.question}</Text>
+            <Text style={{ color: color.text, fontFamily: font.display, ...type.title, letterSpacing: -0.3, marginBottom: space(2) }}>{ask.question}</Text>
             {ask.approval ? (
               <View style={{ marginBottom: space(2) }}>
                 <ApprovalFields approval={ask.approval} />

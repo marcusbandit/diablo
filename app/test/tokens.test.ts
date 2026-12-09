@@ -23,10 +23,16 @@ describe("colours read", () => {
     expect(contrast(color.dim, color.bg)).toBeGreaterThanOrEqual(3);
   });
 
-  test("both bubbles stand out from the background and from each other", () => {
-    expect(contrast(color.his, color.bg)).toBeGreaterThanOrEqual(1.5);
-    expect(contrast(color.mine, color.bg)).toBeGreaterThanOrEqual(7);
-    expect(contrast(color.mine, color.his)).toBeGreaterThanOrEqual(4.5);
+  test("your bubble and his drawn blocks stand off the canvas without shouting", () => {
+    expect(contrast(color.mine, color.bg)).toBeGreaterThanOrEqual(1.3);
+    expect(contrast(color.his, color.bg)).toBeGreaterThanOrEqual(1.15);
+    expect(contrast(color.mine, color.bg)).toBeLessThan(2);
+  });
+
+  test("text in voice mode and on the drawer passes AA", () => {
+    expect(contrast(color.text, color.voice)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(color.sub, color.surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(color.dim, color.surface)).toBeGreaterThanOrEqual(3);
   });
 
   test("text on a bubble passes AA", () => {

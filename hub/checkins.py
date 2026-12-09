@@ -462,6 +462,7 @@ def offer(kind, line, question, action, now):
         logger.info("check-in %s not said: %s", kind, said.get("why"))
         return None
     deliver.store(line, proactive.KIND, [questions.public(asked)], meta={"pushed": False, "persona": PERSONA[kind]})
+    personas.spoke(PERSONA[kind])
     logger.info("check-in %s said", kind)
     return asked
 
@@ -643,6 +644,7 @@ class Loop:
                 update(dropped, self.path)
             return False
         deliver.store(item["line"], "github", meta={"pushed": False, "persona": personas.DIABLO})
+        personas.spoke(personas.DIABLO)
         self.done(dropped, now)
         return True
 

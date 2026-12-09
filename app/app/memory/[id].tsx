@@ -127,6 +127,7 @@ export default function OneMemory() {
 
   const openSource = (src: FactSource) => {
     focusLine(src.section ?? MAIN, src.id);
+    // On a phone the line opens in Talk on top, so back returns here.
     if (!split) router.push("/talk");
   };
 
@@ -152,7 +153,7 @@ export default function OneMemory() {
                 style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.medium, ...type.title, minHeight: 96, textAlignVertical: "top" }}
               />
             ) : (
-              <Text selectable style={{ color: letGo ? color.sub : color.text, fontFamily: font.heavy, ...type.title, letterSpacing: -0.3 }}>
+              <Text selectable style={{ color: letGo ? color.sub : color.text, fontFamily: font.display, ...type.title, letterSpacing: -0.3 }}>
                 {fact.text}
               </Text>
             )}

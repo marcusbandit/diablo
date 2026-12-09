@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -16,8 +17,48 @@ class DiabloAssistModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
+  private val onTalk: (Talk.Now) -> Unit = { sendEvent("onTalk", talkMap(it)) }
+
+  private fun talkMap(n: Talk.Now) = mapOf(
+    "phase" to n.phase.name.lowercase(),
+    "heard" to n.heard,
+    "reply" to n.reply,
+    "asks" to n.asks,
+  )
+
   override fun definition() = ModuleDefinition {
     Name("DiabloAssist")
+
+    Events("onTalk")
+
+    OnStartObserving { Talk.listen(onTalk) }
+
+    OnStopObserving { Talk.unlisten(onTalk) }
+
+    OnDestroy { Talk.unlisten(onTalk) }
+
+    // Voice in the app itself: the same conversation the assistant holds, shown full screen.
+    Function("talkNow") { talkMap(Talk.now) }
+
+    // Talk is main thread code (the recognizer, the player, its turn): every call that changes it
+    // runs there, never on the JS thread.
+    AsyncFunction("talkHear") {
+      // A reply that asks is heard again by the voice page itself, not by a session or the ears
+      // that held the line before.
+      Talk.again = null
+      Talk.begin()
+      Talk.hear(context)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("talkFinish") { Talk.finishHearing() }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("talkStopSpeaking") { Talk.stopSpeaking() }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("talkQuiet") { Talk.quiet() }.runOnQueue(Queues.MAIN)
+
+    Function("talkLevel") {
+      if (Talk.now.phase == Talk.Phase.LISTENING) Talk.micLevel else Talk.voiceLevel()
+    }
 
     Function("configure") { hubs: List<String>, token: String? ->
       HubLink.save(context, hubs, token)

@@ -28,5 +28,5 @@ systemctl --user daemon-reload
 # before the compositor, with no Wayland to paste into.
 systemctl --user disable --now diablo-voice.service 2>/dev/null || true
 systemctl --user reenable diablo-ears.service
-systemctl --user restart diablo-ears.service
+"$repo/deploy/diablo-ears" restart
 echo "ears installed. First time: diablo-ears train"

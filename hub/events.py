@@ -55,6 +55,7 @@ PLAIN = {
     "workout_stats": "the workout log", "workout_exercises": "the workout log", "workout_plan": "the workout log", "emit_object": "a card", "watch_t3_thread": "T3", "update_task": "a task card",
     "grocery_add": "the shopping list", "grocery_list": "the shopping list", "grocery_mark": "the shopping list",
     "meal_log": "the meal log", "meal_status": "the meal log", "meal_remove": "the meal log",
+    "health_status": "his health data",
     "WebSearch": "the web", "WebFetch": "the web", "Read": "files", "Write": "files", "Edit": "files",
     "Glob": "files", "Grep": "files", "Task": "a helper", "Agent": "a helper", "ToolSearch": "his tools",
     "run_shell": "the shell", "Bash": "the shell", "send_voice": "his voice", "now": "the clock",

@@ -34,7 +34,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, settings, standby
+from . import brain, claudeauth, context, db, events, personas, settings, standby
 
 logger = logging.getLogger(__name__)
 
@@ -507,13 +507,14 @@ def publish(changes=None):
     events.publish(event)
 
 
-def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=None, recent_ids=None):
+def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=None, recent_ids=None, persona=None):
     """The retrieved context for one turn, or None when there is nothing to say.
 
     held is the thread whose recent turns the warm claude session already carries;
     its turns are not repeated, only its descriptor. recent_ids are the message ids of the
     rolling window (hub/rolling.py), which the bracket carries already: a thread's turns
-    among them are left out, so what comes here is older than the window.
+    among them are left out, so what comes here is older than the window. With a persona, only
+    her own turns and the facts she reads.
     """
     now = time.time() if now is None else now
     max_chars = int(max_chars or _num("threads.context_chars", CONTEXT_CHARS))
@@ -539,7 +540,9 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
             rows = db.thread_messages(thread_id, limit=THREAD_TURNS * 3 + 2 + len(recent_ids or ()))
             if recent_ids is not None:
                 rows = [m for m in rows if m["id"] not in recent_ids]
-            found = context.turns(now=now, skip=said, limit=THREAD_TURNS, rows=rows, horizon=float("inf"))
+            found = context.turns(now=now, skip=said, limit=THREAD_TURNS * (2 if persona else 1), rows=rows, horizon=float("inf"))
+            if persona is not None:
+                found = [t for t in found if t.get("persona") == personas.of(persona)][:THREAD_TURNS]
             if thread_id == held:
                 lines.append("  (its latest turns are already in this session, except any listed here)")
                 found = [t for t in found if not seen_by_claude(t)]
@@ -547,11 +550,13 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
                 shown_turns.add(tuple(turn["ids"]))
                 lines.append("  " + context._turn_line(turn, i < 2))
             blocks.append([head] + lines)
-    recent = last_turns(1, skip=said, now=now) if recent_ids is None else []
+    recent = last_turns(1 if persona is None else 6, skip=said, now=now) if recent_ids is None else []
+    if persona is not None:
+        recent = [t for t in recent if t.get("persona") == personas.of(persona)][:1]
     just = [t for t in recent if t["age"] <= FOLLOW_S and tuple(t["ids"]) not in shown_turns and not result.minimal
             and not (held in (t.get("threads") or []) and seen_by_claude(t))]
     tail = [line for t in just for line in ("Just before:", context._turn_line(t, False))]
-    memory = recall(said or "") if result.memory else []
+    memory = recall(said or "", persona=persona) if result.memory else []
 
     def build():
         parts = [HEAD if recent_ids is None else BEYOND_HEAD] + (["Now: " + " ".join(state)] if state else []) + tail
@@ -580,12 +585,12 @@ def seen_by_claude(turn):
     return turn.get("backend") == "claude"
 
 
-def recall(text, limit=4):
+def recall(text, limit=4, persona=None):
     lines = []
     keys = sorted(set(words(text)), key=len, reverse=True)[:3]
     seen = set()
     for key in keys:
-        for fact in db.get_facts(q=key, limit=3):
+        for fact in db.get_facts(q=key, limit=3, persona=persona):
             if fact["id"] not in seen:
                 seen.add(fact["id"])
                 lines.append(f"- fact: {clip(fact['text'], 160)}")
@@ -850,8 +855,9 @@ async def migrate(pause=2.0):
         await asyncio.sleep(pause)
 
 
-def history(query, limit=8):
-    """thread_history for the brain: matching turns from the whole main history, newest first."""
+def history(query, limit=8, persona=None):
+    """thread_history for the brain: matching turns from the whole main history, newest first. It
+    searches both personas' turns; with persona, the other one's lines name her instead of "you"."""
     query = str(query or "").strip()
     if not query:
         return "Give a few words to search for."
@@ -860,11 +866,12 @@ def history(query, limit=8):
     if thread is not None:
         lines.append(f"Thread \"{thread['title']}\" ({thread['id']}): {thread['descriptor'] or 'no descriptor yet'}")
         for turn in context.turns(limit=6, rows=db.thread_messages(thread["id"], limit=20), horizon=float("inf")):
-            lines.append(context._turn_line(turn, True))
+            lines.append(context._turn_line(turn, True, me=persona))
     hits = db.find_messages(words(query)[:4] or [query.lower()], limit=limit, main_sources=db.MAIN_SOURCES)
     if hits:
         lines.append("Messages that match:")
         for message in hits:
-            who = "he said" if message["role"] == "user" else "you said"
+            theirs = persona is not None and personas.of_message(message) != personas.of(persona)
+            who = "he said" if message["role"] == "user" else (f"{personas.name(personas.of_message(message))} said" if theirs else "you said")
             lines.append(f"- {age_words(message['ts'])}: {who} \"{clip(message['text'], 220)}\"")
     return "\n".join(lines) if lines else "Nothing in the history matches."

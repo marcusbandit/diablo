@@ -45,7 +45,7 @@ class TestSeeds(SectionCase):
         rows = sections.all_sections()
         self.assertEqual(self.ids(rows), ["diablo", "workout", "projects", "home", "mail", "jorbis", "usage", "groceries", "meals"])
         diablo, workout, projects, home, mail, jorbis, usage, groceries, meals = rows
-        self.assertEqual([r["panels"] for r in rows], [["today"], ["workout"], [], ["network", "lights", "machines", "reminders"], ["mail"], ["jorbis"], ["usage"], ["groceries"], ["meals"]])
+        self.assertEqual([r["panels"] for r in rows], [["today"], ["workout"], [], ["network", "lights", "machines", "reminders"], ["mail"], ["jorbis"], ["usage"], ["groceries"], ["meals", "health"]])
         self.assertEqual((mail["icon"], mail["position"]), ("mail", 4))
         self.assertEqual((jorbis["icon"], jorbis["position"]), ("handshake", 5))
         self.assertEqual((usage["icon"], usage["position"]), ("insights", 6))
