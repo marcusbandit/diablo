@@ -130,12 +130,16 @@ local function ended(code)
 end
 
 -- the panel: a split on the right holding the newest task's buffer
+local function panel_width()
+  return math.floor(vim.o.columns * M.config.width)
+end
+
 local function place(buf, focus)
   local from = vim.api.nvim_get_current_win()
   if not M.shown() then
     vim.cmd("botright vsplit")
     state.win = vim.api.nvim_get_current_win()
-    vim.api.nvim_win_set_width(state.win, math.floor(vim.o.columns * M.config.width))
+    vim.api.nvim_win_set_width(state.win, panel_width())
     local win = state.win
     vim.api.nvim_create_autocmd("WinClosed", {
       pattern = tostring(win),
@@ -148,6 +152,9 @@ local function place(buf, focus)
     })
   end
   vim.api.nvim_win_set_buf(state.win, buf)
+  vim.wo[state.win].number = false
+  vim.wo[state.win].relativenumber = false
+  vim.wo[state.win].signcolumn = "no"
   vim.api.nvim_win_set_cursor(state.win, { vim.api.nvim_buf_line_count(buf), 0 })
   state.shown = true
   if focus then
@@ -232,7 +239,17 @@ function M.run(task, cwd)
     place(buf, false)
   end
   local job
-  vim.api.nvim_buf_call(buf, function()
+  local sized = not state.shown
+    and vim.api.nvim_open_win(buf, false, {
+      relative = "editor",
+      row = 0,
+      col = 0,
+      width = panel_width(),
+      height = math.max(vim.o.lines - 4, 1),
+      hide = true,
+      focusable = false,
+    })
+  vim.api.nvim_win_call(sized or state.win, function()
     job = vim.fn.jobstart({
       "sh",
       "-c",
@@ -264,6 +281,9 @@ function M.run(task, cwd)
       end,
     })
   end)
+  if sized then
+    vim.api.nvim_win_close(sized, true)
+  end
   if job <= 0 then
     vim.fn.delete(prompt)
     vim.notify("Diablo could not start", vim.log.levels.ERROR)
