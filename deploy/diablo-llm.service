@@ -1,0 +1,17 @@
+[Unit]
+Description=Diablo local brain: llama-server on 127.0.0.1 for offline agent work (docs/local-brain.md)
+
+[Service]
+# LLM_SERVER, LLM_MODEL and LLM_ARGS live on the box, never in the repo.
+EnvironmentFile=%h/.config/diablo/llm.env
+# The model leaves memory after LLM_IDLE seconds without a request and comes
+# back on the next one, so the unit can stay on without holding the RAM.
+ExecStart=/bin/sh -c 'exec "$LLM_SERVER" --host 127.0.0.1 --port "$${LLM_PORT:-8090}" --model "$LLM_MODEL" --alias diablo-local --sleep-idle-seconds "$${LLM_IDLE:-600}" $LLM_ARGS'
+Restart=on-failure
+RestartSec=5
+MemoryMax=17G
+MemorySwapMax=0
+CPUQuota=1200%
+
+[Install]
+WantedBy=default.target

@@ -22,6 +22,8 @@ ln -sf "$repo/voice/completions/diablo-act.bash" "$HOME/.local/share/bash-comple
 ln -sf "$repo/deploy/diablo-hands" "$HOME/.local/bin/diablo-hands"
 ln -sf "$repo/voice/completions/_diablo-hands" "$HOME/.local/share/zsh/site-functions/_diablo-hands"
 ln -sf "$repo/voice/completions/diablo-hands.bash" "$HOME/.local/share/bash-completion/completions/diablo-hands"
+ln -sf "$repo/voice/completions/_diablo-core" "$HOME/.local/share/zsh/site-functions/_diablo-core"
+ln -sf "$repo/voice/completions/diablo-core.bash" "$HOME/.local/share/bash-completion/completions/diablo-core"
 cp "$repo/deploy/diablo-ears.service" "$HOME/.config/systemd/user/diablo-ears.service"
 systemctl --user daemon-reload
 # reenable, not enable: an older install hangs off default.target and would still start at boot,

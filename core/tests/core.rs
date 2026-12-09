@@ -84,19 +84,19 @@ fn brain_resolution_mirrors_the_python_rules() {
 
     assert_eq!(
         resolve(&settings, "baron").unwrap(),
-        Brain { base: "http://fireworks.test/v1".into(), key: "fw-key".into(), model: "fw-model".into() }
+        Brain { base: "http://fireworks.test/v1".into(), key: "fw-key".into(), model: "fw-model".into(), local: false, reasoning: "low".into() }
     );
     assert_eq!(
         resolve(&settings, "fireworks|any-model").unwrap(),
-        Brain { base: "http://fireworks.test/v1".into(), key: "fw-key".into(), model: "any-model".into() }
+        Brain { base: "http://fireworks.test/v1".into(), key: "fw-key".into(), model: "any-model".into(), local: false, reasoning: "low".into() }
     );
     assert_eq!(
         resolve(&settings, "plain-model").unwrap(),
-        Brain { base: "http://default.test/v1".into(), key: "default-key".into(), model: "plain-model".into() }
+        Brain { base: "http://default.test/v1".into(), key: "default-key".into(), model: "plain-model".into(), local: false, reasoning: "low".into() }
     );
     assert_eq!(
         resolve(&settings, "").unwrap(),
-        Brain { base: "http://default.test/v1".into(), key: "default-key".into(), model: "default-model".into() }
+        Brain { base: "http://default.test/v1".into(), key: "default-key".into(), model: "default-model".into(), local: false, reasoning: "low".into() }
     );
     assert!(resolve(&settings, "ghost|any-model").is_err());
     assert!(resolve(&HashMap::new(), "plain-model").is_err());
@@ -149,4 +149,69 @@ fn relative_paths_resolve_against_the_session_cwd() {
     ));
     assert!(out.starts_with("wrote "));
     assert!(dir.path().join("nested/thing.txt").exists());
+}
+
+#[test]
+fn local_brain_is_read_from_config_toml() {
+    use diablo_core::config;
+
+    let none = config::parse("hub_url = \"http://hub.test:8755\"\nhub_token = \"t\"\n").unwrap();
+    assert!(none.local.is_none());
+
+    let local = config::parse("[local]\nmodel = \"diablo-local\"\n").unwrap();
+    let brain = local.local.expect("a [local] table");
+    assert_eq!(brain.base_url, "http://127.0.0.1:11434/v1");
+    assert_eq!(brain.mode, "always");
+    assert_eq!(local.hub_url, "");
+
+    let offline = config::parse(
+        "hub_url = \"http://hub.test:8755\"\nhub_token = \"t\"\n[local]\nmodel = \"m\"\nmode = \"offline\"\nbase_url = \"http://127.0.0.1:8080/v1\"\nreasoning = \"medium\"\n",
+    )
+    .unwrap();
+    let brain = offline.local.unwrap();
+    assert_eq!(brain.mode, "offline");
+    assert_eq!(brain.base_url, "http://127.0.0.1:8080/v1");
+}
+
+#[test]
+fn local_brain_resolves_without_the_hub() {
+    use diablo_core::brains::resolve;
+    use diablo_core::config;
+
+    let local = config::parse("[local]\nmodel = \"diablo-local\"\nreasoning = \"medium\"\n").unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    // mode "always" never asks the hub, so this needs no network at all
+    let settings = runtime.block_on(config::settings(&local)).unwrap();
+    let brain = resolve(&settings, "").unwrap();
+    assert!(brain.local);
+    assert_eq!(brain.model, "diablo-local");
+    assert_eq!(brain.base, "http://127.0.0.1:11434/v1");
+    assert_eq!(brain.reasoning, "medium");
+    // ranks fall through to the one local model
+    assert_eq!(resolve(&settings, "baron").unwrap().model, "diablo-local");
+}
+
+#[test]
+fn offline_mode_falls_back_when_the_hub_is_gone() {
+    use diablo_core::config;
+
+    // a port that was free a moment ago: nothing listens, so the hub "is down"
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cfg = config::parse(&format!(
+        "hub_url = \"http://127.0.0.1:{port}\"\nhub_token = \"t\"\n[local]\nmodel = \"m\"\nmode = \"offline\"\n"
+    ))
+    .unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let settings = runtime.block_on(config::settings(&cfg)).unwrap();
+    assert_eq!(settings.get("brain.local").map(String::as_str), Some("1"));
+    assert_eq!(settings.get("llm_model").map(String::as_str), Some("m"));
+}
+
+#[test]
+fn unknown_local_mode_is_refused() {
+    use diablo_core::config;
+
+    let cfg = config::parse("[local]\nmodel = \"m\"\nmode = \"ofline\"\n").unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    assert!(runtime.block_on(config::settings(&cfg)).is_err());
 }

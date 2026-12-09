@@ -1,0 +1,32 @@
+#compdef diablo-core
+
+_diablo-core() {
+  local -a commands
+  commands=(
+    'serve:the local api on 127.0.0.1'
+    'run:one headless turn in a fresh session'
+    'sessions:stored sessions'
+  )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 'diablo-core command' commands
+    return
+  fi
+  local sub=$words[2]
+  shift words
+  (( CURRENT-- ))
+  case "$sub" in
+    serve)
+      _arguments '--port[port to listen on]:port:' '--cwd[working directory]:directory:_directories'
+      ;;
+    run)
+      _arguments '--cwd[working directory]:directory:_directories' \
+        '--brain[rank or model]:brain:(imp fiend baron viscount marquis duke lord)' \
+        '1:task (- reads it from stdin):'
+      ;;
+    sessions)
+      _values '' 'list'
+      ;;
+  esac
+}
+
+_diablo-core "$@"
