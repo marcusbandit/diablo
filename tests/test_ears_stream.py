@@ -773,6 +773,28 @@ class FollowUp(unittest.TestCase):
             words = ears.answer_words({}, "read it out", None, None, None, tl=timeline.Timeline())
         self.assertEqual(self.say_aloud(words, ears.QUESTION_KEEP_S + 10), (True, ears.QUESTION_FOLLOW_S))
 
+    def test_a_long_question_card_read_out_is_said_in_full(self):
+        options = " ".join(f"Option {n}, keep the {n} build caches and clear the rest of the disk." for n in range(1, 12))
+        reply = f"It asks: what goes? {options} Which shall it be?"
+        found = {"reply": reply, "backend": "proactive", "objects": [{"kind": "question", "id": "q-1"}]}
+        with mock.patch.object(ears, "ask", return_value=found):
+            words = ears.answer_words({}, "read it out", None, None, None, tl=timeline.Timeline())
+        self.assertGreater(len(reply), ears.SPOKEN_CHARS)
+        self.assertEqual(words, reply)
+
+    def test_a_card_read_out_cut_off_leaves_nothing_for_the_next_reply(self):
+        found = {"reply": "It asks: free space? Option one, Clear. Which shall it be?", "backend": "proactive",
+                 "objects": [{"kind": "question", "id": "q-1"}]}
+        with mock.patch.object(ears, "ask", return_value=found):
+            ears.answer_words({}, "read it out", None, None, None, tl=timeline.Timeline())
+        ears.new_reply()
+        self.assertEqual(self.say_aloud("Lights off.", 1.0), (False, 0.0))
+
+    def test_a_held_question_keeps_while_the_rest_takes_long_to_say(self):
+        self.said("Shall I order it?")
+        self.assertEqual(self.say_aloud("The shop opens at nine and the parcel comes on Friday.",
+                                        ears.QUESTION_KEEP_S + 10), (True, ears.QUESTION_FOLLOW_S))
+
     def test_a_proactive_answer_without_a_card_opens_nothing(self):
         found = {"reply": "All settled; I answered Clear the cache.", "backend": "proactive", "objects": []}
         with mock.patch.object(ears, "ask", return_value=found):
@@ -787,6 +809,7 @@ class FollowUp(unittest.TestCase):
         ears._last_state = "asleep"
         with mock.patch.object(ears, "listening", return_value=True):
             self.assertEqual(ears.offer(line), (True, ""))
+        self.assertTrue(ears.PENDING.jobs[-1]["done"].wait(2))
         clock = [1000.0]
         with mock.patch.object(ears.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(ears, "set_state"), mock.patch.object(ears, "thinking_changed"), \
