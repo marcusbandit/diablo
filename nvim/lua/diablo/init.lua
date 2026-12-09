@@ -63,7 +63,12 @@ function M.context(buf, line1, line2, ranged)
   return string.format("File: %s (lines %d-%d selected)\n```%s\n%s\n```\n", rel, line1, line2, ft, table.concat(lines, "\n"))
 end
 
-local state = { win = nil, buf = nil }
+local state = { win = nil, buf = nil, running = 0 }
+
+-- true while a task runs, for a statusline or a test
+function M.busy()
+  return state.running > 0
+end
 
 local function open_split()
   if state.win and vim.api.nvim_win_is_valid(state.win) then
@@ -95,10 +100,12 @@ function M.run(task, cwd)
   vim.cmd("silent! wall")
   local from = vim.api.nvim_get_current_win()
   open_split()
+  state.running = state.running + 1
   vim.fn.jobstart({ bin, "run", task, "--cwd", cwd }, {
     term = true,
     cwd = cwd,
     on_exit = function(_, code)
+      state.running = state.running - 1
       vim.schedule(function()
         vim.cmd("checktime")
         if code == 0 then
