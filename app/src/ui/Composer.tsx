@@ -53,7 +53,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     const started = replying != null && replying !== wasReplying.current;
     wasReplying.current = replying;
     if (!started || !here) return;
-    const timer = setTimeout(() => input.current?.focus(), 80);
+    const timer = setTimeout(() => input.current?.focus(), 300);
     return () => clearTimeout(timer);
   }, [replying]);
 
