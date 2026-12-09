@@ -123,7 +123,7 @@ function Notices() {
           </View>
         </View>
       ) : null}
-      {s.pairing.working || s.pairing.error ? (
+      {s.pairing.working || (s.pairing.error && s.link !== "online") ? (
         <Text style={{ color: s.pairing.error ? color.attention : color.sub, fontFamily: font.body, ...type.body, marginHorizontal: space(5), marginBottom: space(2) }}>{s.pairing.error ?? S.pairing.working}</Text>
       ) : null}
       {asks.length || (assistLeft && s.link === "online") ? (

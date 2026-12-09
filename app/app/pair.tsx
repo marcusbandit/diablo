@@ -15,7 +15,7 @@ export default function Pair() {
     if (!code) return;
     const q = new URLSearchParams({ code });
     if (host) q.set("host", host);
-    void engine.pairFrom(`diablo-next://pair?${q}`);
+    void engine.pairFrom(`diablo-next://pair?${q}`, true);
   }, [code, host]);
 
   return <Redirect href="/" />;
