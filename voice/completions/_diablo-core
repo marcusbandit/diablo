@@ -11,7 +11,10 @@ _diablo-core() {
     _describe -t commands 'diablo-core command' commands
     return
   fi
-  case "$words[2]" in
+  local sub=$words[2]
+  shift words
+  (( CURRENT-- ))
+  case "$sub" in
     serve)
       _arguments '--port[port to listen on]:port:' '--cwd[working directory]:directory:_directories'
       ;;

@@ -1,6 +1,5 @@
 [Unit]
 Description=Diablo local brain: llama-server on 127.0.0.1 for offline agent work (docs/local-brain.md)
-After=default.target
 
 [Service]
 # LLM_SERVER, LLM_MODEL and LLM_ARGS live on the box, never in the repo.

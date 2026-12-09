@@ -64,6 +64,9 @@ async fn run_main(args: &[String]) -> anyhow::Result<()> {
     // The reply streams as it is written; each tool step is one line, and a
     // stretch of thinking shows as one dim line instead of the whole thought.
     let mut tail = String::new();
+    // the reply text streamed since the last tool step, to know at the end
+    // whether the final answer is already on screen
+    let mut streamed = String::new();
     let mut last_kind = String::new();
     let reply = {
         let mut sink = |event: turn::StepEvent| {
@@ -72,6 +75,7 @@ async fn run_main(args: &[String]) -> anyhow::Result<()> {
             match event.kind.as_str() {
                 "reply_delta" => {
                     tail.push_str(&event.detail);
+                    streamed.push_str(&event.detail);
                     let _ = write!(out, "{}", event.detail);
                 }
                 "thinking" => {
@@ -88,6 +92,7 @@ async fn run_main(args: &[String]) -> anyhow::Result<()> {
                         let _ = writeln!(out);
                     }
                     tail.clear();
+                    streamed.clear();
                     let _ = writeln!(out, "\x1b[36m› {}\x1b[0m", event.detail);
                     for line in event.output.lines().filter(|l| !l.trim().is_empty()).take(4) {
                         let _ = writeln!(out, "\x1b[2m  {}\x1b[0m", line);
@@ -113,10 +118,10 @@ async fn run_main(args: &[String]) -> anyhow::Result<()> {
     sessions::settle_title(&mut record);
     record.updated = chrono::Local::now().to_rfc3339();
     sessions::Store::new().save(&record)?;
-    if tail.trim().is_empty() {
-        println!("{reply}");
-    } else {
+    if streamed.trim() == reply.trim() {
         println!();
+    } else {
+        println!("\n{reply}");
     }
     Ok(())
 }

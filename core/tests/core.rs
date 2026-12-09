@@ -195,13 +195,23 @@ fn local_brain_resolves_without_the_hub() {
 fn offline_mode_falls_back_when_the_hub_is_gone() {
     use diablo_core::config;
 
-    // nothing listens on port 9 of the loopback, so the hub "is down"
-    let cfg = config::parse(
-        "hub_url = \"http://127.0.0.1:9\"\nhub_token = \"t\"\n[local]\nmodel = \"m\"\nmode = \"offline\"\n",
-    )
+    // a port that was free a moment ago: nothing listens, so the hub "is down"
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cfg = config::parse(&format!(
+        "hub_url = \"http://127.0.0.1:{port}\"\nhub_token = \"t\"\n[local]\nmodel = \"m\"\nmode = \"offline\"\n"
+    ))
     .unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let settings = runtime.block_on(config::settings(&cfg)).unwrap();
     assert_eq!(settings.get("brain.local").map(String::as_str), Some("1"));
     assert_eq!(settings.get("llm_model").map(String::as_str), Some("m"));
+}
+
+#[test]
+fn unknown_local_mode_is_refused() {
+    use diablo_core::config;
+
+    let cfg = config::parse("[local]\nmodel = \"m\"\nmode = \"ofline\"\n").unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    assert!(runtime.block_on(config::settings(&cfg)).is_err());
 }

@@ -101,6 +101,21 @@ pub async fn chat_stream_full(
     on_delta: OnDelta<'_>,
     on_reasoning: OnDelta<'_>,
 ) -> Result<Value> {
+    // reasoning kept from a local turn is for the local template only
+    let messages: Vec<Value> = if brain.local {
+        messages.to_vec()
+    } else {
+        messages
+            .iter()
+            .map(|message| {
+                let mut message = message.clone();
+                if let Some(map) = message.as_object_mut() {
+                    map.remove("reasoning");
+                }
+                message
+            })
+            .collect()
+    };
     let body = serde_json::json!({
         "model": brain.model,
         "messages": messages,

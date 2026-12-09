@@ -75,15 +75,26 @@ pub fn local_settings(brain: &LocalBrain) -> HashMap<String, String> {
 /// first and the local model takes over when it cannot be reached.
 pub async fn settings(config: &LocalConfig) -> Result<HashMap<String, String>> {
     if let Some(local) = &config.local {
-        if local.mode != "offline" {
-            return Ok(local_settings(local));
-        }
-        return match hub_settings(config, std::time::Duration::from_secs(3)).await {
-            Ok(map) => Ok(map),
-            Err(_) => Ok(local_settings(local)),
+        return match local.mode.as_str() {
+            "always" => Ok(local_settings(local)),
+            "offline" => match hub_settings(config, std::time::Duration::from_secs(3)).await {
+                Ok(map) => Ok(map),
+                // only an unreachable hub hands the turn to the local model;
+                // a hub that answers with an error is reported as one
+                Err(error) if hub_unreachable(&error) => Ok(local_settings(local)),
+                Err(error) => Err(error),
+            },
+            other => anyhow::bail!("[local] mode must be \"always\" or \"offline\", not {other:?}"),
         };
     }
     hub_settings(config, std::time::Duration::from_secs(15)).await
+}
+
+fn hub_unreachable(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .map(|e| e.is_connect() || e.is_timeout())
+        .unwrap_or(false)
 }
 
 async fn hub_settings(

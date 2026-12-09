@@ -80,7 +80,9 @@ local function open_split()
   end
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_win_set_buf(state.win, buf)
-  vim.bo[buf].bufhidden = "wipe"
+  -- hidden, not wiped: closing the split or starting the next task must not
+  -- kill a task that is still running; the buffer goes once its job is done
+  vim.bo[buf].bufhidden = "hide"
   vim.keymap.set("n", "q", function()
     if vim.api.nvim_win_is_valid(state.win) then
       vim.api.nvim_win_close(state.win, true)
@@ -90,7 +92,15 @@ local function open_split()
   return buf
 end
 
--- Run one task. The prompt goes as one argument, no shell in between.
+-- drop a finished task's buffer unless it is still on screen
+local function forget(buf)
+  if vim.api.nvim_buf_is_valid(buf) and #vim.fn.win_findbuf(buf) == 0 then
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end
+end
+
+-- Run one task. The prompt goes through a file on stdin, so a long
+-- selection never hits the argument size limit.
 function M.run(task, cwd)
   local bin = core_bin()
   if not bin then
@@ -98,15 +108,20 @@ function M.run(task, cwd)
     return
   end
   vim.cmd("silent! wall")
+  local prompt = vim.fn.tempname()
+  vim.fn.writefile(vim.split(task, "\n", { plain = true }), prompt)
   local from = vim.api.nvim_get_current_win()
-  open_split()
-  state.running = state.running + 1
-  vim.fn.jobstart({ bin, "run", task, "--cwd", cwd }, {
+  local buf = open_split()
+  local job = vim.fn.jobstart({ "sh", "-c", 'exec "$0" run - --cwd "$1" < "$2"', bin, cwd, prompt }, {
     term = true,
     cwd = cwd,
     on_exit = function(_, code)
       state.running = state.running - 1
       vim.schedule(function()
+        vim.fn.delete(prompt)
+        if buf ~= state.buf then
+          forget(buf)
+        end
         vim.cmd("checktime")
         if code == 0 then
           vim.notify("Diablo is done")
@@ -116,6 +131,12 @@ function M.run(task, cwd)
       end)
     end,
   })
+  if job <= 0 then
+    vim.fn.delete(prompt)
+    vim.notify("Diablo could not start", vim.log.levels.ERROR)
+    return
+  end
+  state.running = state.running + 1
   vim.cmd("normal! G")
   if vim.api.nvim_win_is_valid(from) then
     vim.api.nvim_set_current_win(from)
