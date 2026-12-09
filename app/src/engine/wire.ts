@@ -192,6 +192,12 @@ export type FactDetail = Omit<MemoryFact, "sources"> & {
 
 export type MemoryExport = { markdown: string; filename: string; count: number };
 
+/** One exercise as the resolver shows it; `known` is false for one the library does not hold yet. */
+export type ResolvedItem = { id: string; name: string; group: string; timed: boolean; known: boolean; point?: string };
+
+/** What plain words meant (POST /v1/resolve): the likeliest match, others he may have meant, how sure. */
+export type Resolved = { kind: string; text: string; match: ResolvedItem | null; also: ResolvedItem[]; sure: number; by: "name" | "diablo" | "search" };
+
 export type ChatReply = {
   reply: string;
   id: number;

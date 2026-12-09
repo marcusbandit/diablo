@@ -114,7 +114,7 @@ TOOLS = [
                 "point": {"type": "string", "description": "optional short explanation of what muscles the custom exercise hits and why"},
                 "activity": {"type": "string", "description": "for a session: one of " + ", ".join(ACTIVITIES) + ", or its own name"},
                 "minutes": {"type": "integer", "description": "for a session: how long, 1 to 1440"},
-                "effort": {"type": "string", "enum": list(EFFORTS)},
+                "effort": {"type": "string", "enum": list(EFFORTS), "description": "for a session, or for set and sets how they felt"},
                 "where": {"type": "string", "description": "for hurt/healed: e.g. 'left finger pulley', 'right medial elbow', 'both wrist tendons', 'left front delts', or 'arms'"},
                 "spots": {"type": "array", "items": {"type": "array"}, "description": "for hurt/healed: list of [name, side, kind] like [['finger pulleys', 'left', 'tendon']]"},
                 "minutes_ago": {"type": "integer", "description": "when it ended, in minutes before now; 0 or left out for just now"},
@@ -373,6 +373,8 @@ def sessions(lines, tail=None):
             session["weight_kg"] = w_val
             session["weight_kind"] = entry.get("weight_kind") or "total"
         session["end"] = max(session["end"], entry["ts"])
+        if entry.get("effort") in EFFORTS:
+            session["effort"] = entry["effort"]
     for entry in lines:
         # A rest still counting keeps its session open past the gap, so a long named rest stays one session.
         if entry.get("result") == "rest_timer" and entry.get("session_id") in by_id and not entry.get("stop"):
@@ -621,6 +623,8 @@ def entries_for(arguments, now, lines=None, data=None, source="diablo"):
     else:
         raise ValueError("kind must be set, sets, close, session, hurt, healed, rest, or resume_day")
     weight_kg, weight_kind = _weight(arguments)
+    felt = str(arguments.get("effort") or "").lower()
+    felt = felt if felt in EFFORTS else None
     ident, created = pick_exercise(arguments.get("exercise"), lines, data, now, arguments)
     open_now = current(lines, now)
     first_ts = ts - SET_SPACING_S * (len(reps) - 1)
@@ -638,6 +642,8 @@ def entries_for(arguments, now, lines=None, data=None, source="diablo"):
     for index, did in enumerate(reps):
         entry = _base(now, first_ts + step * index, source)
         entry.update(result="manual", exercise=exercises.stored(ident), did=did, session_id=sid, set_no=start_no + index)
+        if felt:
+            entry["effort"] = felt
         if weight_kg is not None:
             entry["weight_kg"] = weight_kg
             entry["weight_kind"] = weight_kind
@@ -1305,7 +1311,37 @@ def session_block(session, now):
         out["weight_kind"] = session.get("weight_kind") or "total"
     if any(session.get("weights") or ()):
         out["weights"] = list(session["weights"])
+    if session.get("effort"):
+        out["effort"] = session["effort"]
     return out
+
+
+HISTORY_SESSIONS = 6
+NEXT_SLOTS = 3
+
+
+def history(lines, now, idents, tail=None):
+    """The last few sessions of each exercise named, newest first: what he did, the day, how it felt."""
+    wanted = {i for i in idents if i}
+    found = {}
+    for session in reversed(sessions(lines, tail)):
+        ident = session["exercise"]
+        if ident not in wanted or len(found.setdefault(ident, [])) >= HISTORY_SESSIONS:
+            continue
+        row = session_block(session, now)
+        row["day"] = day_of(session["end"])
+        found[ident].append(row)
+    return found
+
+
+def upcoming(lines, now, tail=None):
+    """Today's next sessions from the plan, soonest first; nothing once today's are past, on a
+    rest day, or when the plan cannot be read. The app labels them with today's plan."""
+    today = dt.datetime.fromtimestamp(time.time() if now is None else now).date().isoformat()
+    try:
+        return [s for s in plan_slots(now, days=1, lines=lines, tail=tail) if s["at"].startswith(today)][:NEXT_SLOTS]
+    except Exception:
+        return []
 
 
 def sets_block(lines, data, now, tail=None):
@@ -1326,7 +1362,9 @@ def sets_block(lines, data, now, tail=None):
         "defaults": [exercises.entry(i) for i in exercises.DEFAULTS if i not in seen],
         "library": exercises.library(),
         "plan": (data or {}).get("plan") or None,
+        "next": upcoming(lines, now, tail),
     }
+    block["history"] = history(lines, now, [e["id"] for e in have] + ([open_now["exercise"]] if open_now else []), tail)
     if block["current"]:
         block["current"]["suggest"] = usual_reps(open_now["exercise"], lines, tail) if open_now["exercise"] in exercises.BY_ID else open_now["sets"][-1]
     return block

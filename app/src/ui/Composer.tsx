@@ -11,6 +11,7 @@ import { S } from "../strings";
 import { color, font, radius, space, type } from "../tokens";
 import { drafts, useDraft } from "../useDraft";
 import { engine } from "../useEngine";
+import { where } from "../where";
 import { Chip } from "./Ask";
 import { Attaching } from "./Files";
 import { ArrowUp, Plus, Wave } from "./Icon";
@@ -62,7 +63,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     const out = drafts.take(section);
     if (!out) return;
     setPicking(false);
-    void engine.send(out.text, section, undefined, out.files);
+    void engine.send(out.text, section, undefined, out.files, where.get(section));
     onSent?.();
     if (ENTER_SENDS) input.current?.focus();
   };

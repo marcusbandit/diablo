@@ -21,6 +21,7 @@ import { color, font, radius, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { claudeOut, ClaudeNotice } from "../src/ui/Claude";
 import { Drawer } from "../src/ui/Drawer";
+import { EarsToggle } from "../src/ui/Ears";
 import { Menu } from "../src/ui/Icon";
 import { Overview, useAssistLeft } from "../src/ui/Overview";
 import { TalkPane } from "../src/ui/TalkPane";
@@ -70,6 +71,7 @@ function Top({ onMenu }: { onMenu: () => void }) {
             </Text>
           ) : null}
         </View>
+        <EarsToggle />
         <View style={{ paddingHorizontal: space(2.5) }}>
           <Face mood={m} onPress={() => router.push("/memory")} />
         </View>
