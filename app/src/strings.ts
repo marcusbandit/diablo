@@ -158,7 +158,6 @@ export const S = {
     empty: "Nothing running, sir.",
   },
 
-  /** The reminders room. */
   /** The room camera, live. */
   camera: {
     title: "Camera",
@@ -173,6 +172,7 @@ export const S = {
     hub: "I can't reach the hub, sir.",
   },
 
+  /** The reminders room. */
   reminders: {
     title: "Reminders",
     count: (n: number) => (n === 1 ? "reminder set" : "reminders set"),

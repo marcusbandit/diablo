@@ -4,6 +4,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -116,6 +117,22 @@ class TestService(unittest.TestCase):
             self.get("/frame.jpg?wait=4")
         self.assertEqual(caught.exception.code, 503)
         self.assertEqual(json.loads(caught.exception.read())["state"], "no_camera")
+
+    def test_a_broken_capture_is_tried_again(self):
+        real = server.read_parts
+        calls = []
+
+        def breaks_once(stream):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ValueError("odd part")
+            return real(stream)
+
+        with mock.patch.object(server, "read_parts", breaks_once):
+            status, _, body = self.get("/frame.jpg?wait=8")
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"\xff\xd8"))
+        self.assertGreaterEqual(len(calls), 2)
 
 
 if __name__ == "__main__":

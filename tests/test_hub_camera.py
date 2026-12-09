@@ -67,6 +67,17 @@ class CameraCase(ApiCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["state"], "no_camera")
 
+    def test_an_answer_that_is_not_a_status_is_a_failure(self):
+        def handler(request):
+            return httpx.Response(403, json={"detail": "tailnet only"})
+
+        with transport(handler):
+            response = self.client.get("/v1/camera/frame", headers=HEADERS)
+            status = self.client.get("/v1/camera", headers=HEADERS)
+        self.assertEqual(response.json()["state"], "failed")
+        self.assertEqual(response.json()["detail"], "the camera answered 403")
+        self.assertEqual(status.json()["state"], "away")
+
     def test_frame_from_an_away_box(self):
         def handler(request):
             raise httpx.ConnectTimeout("slow", request=request)

@@ -9,7 +9,9 @@ export { fit, type Why } from "./cameraState";
 
 const WEB = Platform.OS === "web";
 
-type Slot = { n: number; source: ImageURISource } | null;
+type Signal = { live: boolean };
+
+type Slot = { n: number; source: ImageURISource; loop: Signal } | null;
 
 export type Feed = {
   /** Two layers: the one on show and the one loading the next frame behind it. */
@@ -40,7 +42,7 @@ function dataUrl(blob: Blob): Promise<string> {
  * The next frame, held in memory so a redraw at another size or in another place never asks the
  * hub again: an object URL in a browser, a data URL on a phone. Null while unpaired.
  */
-async function sourceFor(n: number, signal: { live: boolean }): Promise<ImageURISource | null> {
+async function sourceFor(n: number, signal: Signal): Promise<ImageURISource | null> {
   const src = model.cameraFrame(n);
   if (!src) return null;
   const controller = new AbortController();
@@ -69,7 +71,7 @@ export function useCameraFeed(): Feed {
   const [drawn, setDrawn] = useState(false);
   const [active, setActive] = useState(AppState.currentState !== "background");
   const n = useRef(0);
-  const live = useRef({ live: true });
+  const live = useRef<Signal>({ live: true });
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastFrame = useRef(0);
   const failRef = useRef<(slot: 0 | 1) => void>(() => undefined);
@@ -86,17 +88,17 @@ export function useCameraFeed(): Feed {
         if (!signal.live) return;
         if (!source) {
           setTrouble("hub");
-          retry.current = setTimeout(() => ask(slot), 2000);
+          retry.current = setTimeout(() => signal.live && ask(slot), 2000);
           return;
         }
         const next: [Slot, Slot] = [held.current[0], held.current[1]];
         const old = next[slot];
         if (WEB && old?.source.uri) URL.revokeObjectURL(old.source.uri);
-        next[slot] = { n: k, source };
+        next[slot] = { n: k, source, loop: signal };
         held.current = next;
         setSlots(next);
       })
-      .catch(() => failRef.current(slot));
+      .catch(() => signal.live && failRef.current(slot));
   }, []);
 
   const fail = useCallback(
@@ -107,7 +109,7 @@ export function useCameraFeed(): Feed {
         if (!signal.live) return;
         setStatus(st);
         setTrouble(why(st));
-        retry.current = setTimeout(() => ask(slot), st && st.state !== "away" ? 1000 : 3000);
+        retry.current = setTimeout(() => signal.live && ask(slot), st && st.state !== "away" ? 1000 : 3000);
       });
     },
     [ask],
@@ -144,8 +146,9 @@ export function useCameraFeed(): Feed {
 
   const onLoad = useCallback(
     (slot: 0 | 1) => {
-      const k = held.current[slot]?.n ?? 0;
-      if (k <= newest.current) return;
+      const it = held.current[slot];
+      if (!it || it.loop !== live.current || it.n <= newest.current) return;
+      const k = it.n;
       newest.current = k;
       lastFrame.current = Date.now();
       front.current = slot;
@@ -157,5 +160,12 @@ export function useCameraFeed(): Feed {
     [ask],
   );
 
-  return { slots, shown, onLoad, onError: fail, trouble, host: status?.host ?? "", ratio: aspect(status?.size), drawn };
+  const onError = useCallback(
+    (slot: 0 | 1) => {
+      if (held.current[slot]?.loop === live.current) fail(slot);
+    },
+    [fail],
+  );
+
+  return { slots, shown, onLoad, onError, trouble, host: status?.host ?? "", ratio: aspect(status?.size), drawn };
 }

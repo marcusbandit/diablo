@@ -93,7 +93,8 @@ export function Camera() {
         ? { x: 0, y: 0, width, height: layout.seam.top }
         : { x: 0, y: 0, width, height };
   const last = useRef(region);
-  if (last.current.x !== region.x || last.current.height !== region.height) glide();
+  const was = last.current;
+  if (was.x !== region.x || was.width !== region.width || was.height !== region.height) glide();
   last.current = region;
 
   const pad = sp(4);
@@ -107,7 +108,7 @@ export function Camera() {
       <StatusBar style={dark ? "light" : "dark"} hidden={full} />
       <View style={{ position: "absolute", left: region.x, top: region.y, width: region.width, height: region.height }}>
         <View style={{ paddingTop: insets.top, flexDirection: "row", alignItems: "center", gap: sp(2), paddingHorizontal: sp(2), minHeight: 56 + insets.top }}>
-          <IconButton icon="back" label={T.back} onPress={() => router.back()} />
+          <IconButton icon="back" label={T.back} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
           <Big style={{ fontSize: 22 }}>{T.title}</Big>
         </View>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }} onLayout={(e) => setArea({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>

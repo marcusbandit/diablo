@@ -54,8 +54,7 @@ async def status():
         out = response.json()
     except (httpx.HTTPError, ValueError) as error:
         return away(type(error).__name__)
-    out["host"] = host()
-    return out
+    return answer(out, response.status_code)
 
 
 async def frame(after=None):
@@ -74,6 +73,13 @@ async def frame(after=None):
     try:
         out = response.json()
     except ValueError:
-        out = {"state": "failed", "detail": f"the camera answered {response.status_code}"}
+        out = None
+    return None, answer(out, response.status_code)
+
+
+def answer(out, code):
+    """The camera's status as it said it, or failed when what it said is not a status."""
+    if not isinstance(out, dict) or not isinstance(out.get("state"), str):
+        out = {"state": "failed", "detail": f"the camera answered {code}"}
     out["host"] = host()
-    return None, out
+    return out

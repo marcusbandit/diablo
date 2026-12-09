@@ -116,6 +116,7 @@ class Camera:
         self.state = "idle"
         self.detail = ""
         self.proc = None
+        self.parking = False
         self.last_frame = 0.0
         self.errors = collections.deque(maxlen=5)
         threading.Thread(target=self._supervise, name="camera", daemon=True).start()
@@ -184,11 +185,18 @@ class Camera:
             with self.cond:
                 while self._idle():
                     self.cond.wait(1.0)
-            if not self.present():
-                self._set("no_camera", f"{self.s.device} is not there")
-                time.sleep(2)
-                continue
-            self._capture()
+            try:
+                if not self.present():
+                    self._set("no_camera", f"{self.s.device} is not there")
+                    time.sleep(2)
+                    continue
+                self._capture()
+            except Exception as error:
+                log.exception("camera capture broke")
+                proc, self.proc = self.proc, None
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+                self._set("failed", f"capture broke: {error}"[:200])
             if not self._idle():
                 time.sleep(1)
 
@@ -199,6 +207,9 @@ class Camera:
         except OSError as error:
             self._set("failed", f"ffmpeg did not start: {error}")
             return
+        self.errors.clear()
+        with self.cond:
+            self.parking = False
         self.proc = proc
         self.last_frame = self.clock()
         threading.Thread(target=self._drain, args=(proc,), daemon=True).start()
@@ -213,7 +224,9 @@ class Camera:
         code = proc.wait()
         self.proc = None
         log.info("camera off (ffmpeg exit %s)", code)
-        if self._idle():
+        with self.cond:
+            parked, self.parking = self.parking, False
+        if parked or self._idle():
             self._set("idle")
         elif not self.present():
             self._set("no_camera", f"{self.s.device} went away")
@@ -236,6 +249,7 @@ class Camera:
             with self.cond:
                 idle = self._idle()
                 stuck = self.clock() - self.last_frame > 10
+                self.parking = idle
             if idle or stuck:
                 if stuck and not idle:
                     self.errors.append("no frames for 10 seconds")

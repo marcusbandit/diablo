@@ -20,8 +20,7 @@ nobody watches. ffmpeg passes the camera's own MJPEG through untouched (`-c:v co
 picture when the camera hangs at an angle (`DIABLO_CAMERA_ROTATE`), which costs about half a core
 at 1280x720 and 30 fps while someone watches and nothing otherwise.
 
-It binds to the box's tailnet IPv4 address and answers only the tailnet (100.64.0.0/10) and the
-box itself.
+It binds to the box's tailnet IPv4 address and answers only peers on the tailnet (100.64.0.0/10).
 
 | Path | What |
 |---|---|
