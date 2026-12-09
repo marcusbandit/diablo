@@ -1,3 +1,5 @@
+import asyncio
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -86,6 +88,78 @@ class CameraCase(ApiCase):
             response = self.client.get("/v1/camera/frame", headers=HEADERS)
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["state"], "away")
+
+
+    def test_stream_relays_frames_with_what_was_seen(self):
+        vision = json.dumps({"seq": 1, "people": [{"id": 1}]}, separators=(",", ":"))
+        body = upstream_part(b"\xff\xd8one\xff\xd9", 7, vision) + upstream_part(b"\xff\xd8two\xff\xd9", 8)
+
+        def handler(request):
+            self.assertEqual(request.url.path, "/stream.mjpg")
+            self.assertEqual(request.url.params.get("fps"), "12")
+            return httpx.Response(200, content=body, headers={"Content-Type": "multipart/x-mixed-replace; boundary=diablo-frame"})
+
+        with transport(handler):
+            response = self.client.get("/v1/camera/stream?fps=12", headers=HEADERS)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("multipart/x-mixed-replace"))
+        got = asyncio.run(collect(response.content))
+        self.assertEqual(got[-1][1], b"\xff\xd8two\xff\xd9")
+        self.assertEqual(got[-1][0]["x-camera-frame"], "8")
+        self.assertEqual(json.loads(got[0][0]["x-vision"])["people"], [{"id": 1}])
+        self.assertEqual(sum("x-vision" in headers for headers, _ in got), 1)
+
+    def test_stream_without_a_camera_says_why(self):
+        calls = []
+
+        def handler(request):
+            calls.append(request.url.path)
+            if request.url.path == "/stream.mjpg":
+                return httpx.Response(200, content=b"", headers={"Content-Type": "multipart/x-mixed-replace; boundary=diablo-frame"})
+            return httpx.Response(200, json={"state": "no_camera", "detail": "unplugged"})
+
+        with transport(handler):
+            response = self.client.get("/v1/camera/stream", headers=HEADERS)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["state"], "no_camera")
+        self.assertEqual(calls, ["/stream.mjpg", "/health"])
+
+    def test_stream_from_an_away_box(self):
+        def handler(request):
+            raise httpx.ConnectError("refused", request=request)
+
+        with transport(handler):
+            response = self.client.get("/v1/camera/stream", headers=HEADERS)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["state"], "away")
+
+    def test_vision_passes_through(self):
+        def handler(request):
+            self.assertEqual(request.url.path, "/vision")
+            self.assertEqual(request.url.params.get("after"), "3")
+            self.assertEqual(request.url.params.get("wait"), "15")
+            return httpx.Response(200, json={"state": "seen", "seq": 4, "gestures": [{"person": 1, "name": "wave_left"}]})
+
+        with transport(handler):
+            out = self.client.get("/v1/camera/vision?after=3&wait=99", headers=HEADERS).json()
+        self.assertEqual(out["gestures"], [{"person": 1, "name": "wave_left"}])
+        self.assertEqual(out["host"], "camerabox")
+        self.assertEqual(self.client.get("/v1/camera/vision").status_code, 403)
+
+
+def upstream_part(jpeg, frame, vision=None):
+    head = f"--diablo-frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\nX-Camera-Frame: {frame}\r\n"
+    if vision:
+        head += f"X-Vision: {vision}\r\n"
+    return head.encode() + b"\r\n" + jpeg + b"\r\n"
+
+
+async def collect(data):
+    async def chunks():
+        for i in range(0, len(data), 5):
+            yield data[i:i + 5]
+
+    return [item async for item in camera.parts(chunks())]
 
 
 class TestAddress(unittest.TestCase):

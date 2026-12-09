@@ -55,6 +55,7 @@ const byName: Record<string, Glyph> = {
 const chrome: Record<string, Glyph> = {
   settings: "settings",
   camera: "videocam",
+  pose: "accessibility-new",
   send: "arrow-upward",
   back: "arrow-back",
   menu: "menu",

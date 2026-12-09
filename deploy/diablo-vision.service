@@ -1,0 +1,19 @@
+[Unit]
+Description=Diablo vision: pose, gestures and objects on the room camera
+After=diablo-camera.service
+Wants=diablo-camera.service
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/share/diablo-vision
+EnvironmentFile=-%h/.config/diablo/local.env
+ExecStart=%h/.local/share/diablo-vision/venv/bin/python -m vision.service
+Restart=always
+RestartSec=5
+MemoryMax=600M
+MemorySwapMax=0
+CPUQuota=150%
+Nice=10
+
+[Install]
+WantedBy=default.target
