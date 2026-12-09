@@ -9,6 +9,7 @@ import { health } from "../modules/diablo-health";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { MAIN } from "../src/engine/engine";
+import { cause } from "../src/engine/hubload";
 import { useSplit } from "../src/layout";
 import { liveLine } from "../src/live";
 import { mood } from "../src/mood";
@@ -47,7 +48,7 @@ function Top({ onMenu }: { onMenu: () => void }) {
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
   const state = doing(s, typed.length > 0);
-  const m = mood(state, asks.length, s.link);
+  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const live = liveLine(s.busy, s.turns, now);
   const [width, setWidth] = useState(0);
   // Starting, nothing is known yet: no line rather than a guess in the attention colour.

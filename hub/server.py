@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -342,6 +342,8 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
                     break
                 try:
                     event = await asyncio.wait_for(q.get(), timeout=every)
+                    if event is None:
+                        break
                     yield f"data: {json.dumps(event)}\n\n"
                 except asyncio.TimeoutError:
                     yield ": ping\n\n"
@@ -354,6 +356,11 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
 @app.get("/v1/health")
 def health():
     return {"ok": True, "role": standby.role(), "stt": stt.active(), "revision": autoship.revision()}
+
+
+@app.get("/v1/load")
+async def load_now(_: dict = Depends(require_token)):
+    return load.snapshot()
 
 
 @app.get("/v1/busy")
@@ -2546,6 +2553,7 @@ async def on_startup():
         await asyncio.to_thread(split_personas)
     await asyncio.to_thread(brains.ensure_skills)
     events.bind(asyncio.get_running_loop())
+    load.start()
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
     asyncio.create_task(brains.reap_idle())
