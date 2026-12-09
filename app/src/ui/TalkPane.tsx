@@ -103,7 +103,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
               failed ? { borderWidth: 2, borderColor: color.attention } : null,
             ]}
           >
-            {files.length ? <Sent files={files} ink={ink} /> : null}
+            {files.length ? <Sent files={files} ink={ink} still={failed} /> : null}
             {said ? (
               <Text selectable={!failed} style={{ color: ink, fontFamily: font.body, ...type.chat }}>
                 {said}

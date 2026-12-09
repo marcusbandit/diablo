@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { S } from "../strings";
 import { Cross } from "./Icon";
 
 const WEB = Platform.OS === "web";
@@ -75,10 +76,14 @@ export function Viewer({ source, label, ratio: known, onClose }: { source: Image
   const fade = useRef(new Animated.Value(1)).current;
   const now = useRef<T>({ s: 1, x: 0, y: 0 });
   const closing = useRef(false);
+  const done = useRef(onClose);
+  done.current = onClose;
+  const flight = useRef<{ from: T; to: T; at: number; ms: number } | null>(null);
   const [zoomed, setZoomed] = useState(false);
 
   const put = useCallback(
     (t: T) => {
+      flight.current = null;
       now.current = t;
       setZoomed(t.s > 1.01);
       scale.setValue(t.s);
@@ -89,6 +94,7 @@ export function Viewer({ source, label, ratio: known, onClose }: { source: Image
   );
   const glide = useCallback(
     (t: T, ms = 220) => {
+      flight.current = { from: now.current, to: t, at: Date.now(), ms };
       now.current = t;
       setZoomed(t.s > 1.01);
       const go = (v: Animated.Value, to: number) => Animated.timing(v, { toValue: to, duration: ms, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVE });
@@ -105,12 +111,33 @@ export function Viewer({ source, label, ratio: known, onClose }: { source: Image
       const ms = 180;
       const steps = [Animated.timing(fade, { toValue: 0, duration: ms, easing: Easing.in(Easing.quad), useNativeDriver: NATIVE })];
       if (down) steps.push(Animated.timing(ty, { toValue: down * h, duration: ms, easing: Easing.in(Easing.quad), useNativeDriver: NATIVE }));
-      Animated.parallel(steps).start(() => onClose());
+      Animated.parallel(steps).start(() => done.current());
     },
-    [fade, ty, onClose],
+    [fade, ty],
   );
 
-  useEffect(() => put({ s: 1, x: 0, y: 0 }), [box.w, box.h, put]);
+  const held = useCallback((): T => {
+    const f = flight.current;
+    if (!f) return now.current;
+    const k = Math.min(1, (Date.now() - f.at) / f.ms);
+    if (k >= 1) return now.current;
+    const p = 1 - Math.pow(1 - k, 3);
+    const mix = (a: number, b: number) => a + (b - a) * p;
+    return { s: mix(f.from.s, f.to.s), x: mix(f.from.x, f.to.x), y: mix(f.from.y, f.to.y) };
+  }, []);
+
+  const catchUp = useCallback(() => {
+    if (!flight.current) return;
+    const t = held();
+    [scale, tx, ty, drop].forEach((v) => v.stopAnimation());
+    put(t);
+  }, [held, put, scale, tx, ty, drop]);
+
+  useEffect(() => {
+    const { box: b, ratio: r } = live.current;
+    catchUp();
+    put(inside(b, r, now.current));
+  }, [box.w, box.h, ratio, catchUp, put, glide]);
 
   const toggle = useCallback(
     (px: number, py: number) => {
@@ -146,6 +173,7 @@ export function Viewer({ source, label, ratio: known, onClose }: { source: Image
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
+        catchUp();
         mode = null;
         base = now.current;
       },
@@ -160,7 +188,7 @@ export function Viewer({ source, label, ratio: known, onClose }: { source: Image
           const fx = m.x - c.x;
           const fy = m.y - c.y;
           if (mode !== "pinch") {
-            const t = mode === "dismiss" ? { s: 1, x: 0, y: 0 } : now.current;
+            const t = now.current;
             mode = "pinch";
             drop.setValue(0);
             pinch = { d, cx: fx, cy: fy, t };
@@ -210,7 +238,7 @@ export function Viewer({ source, label, ratio: known, onClose }: { source: Image
       },
       onPanResponderTerminate: () => settle(),
     });
-  }, [put, glide, close, toggle, drop]);
+  }, [put, glide, close, toggle, drop, catchUp]);
 
   useEffect(() => {
     if (!WEB) return;
@@ -271,7 +299,7 @@ export function Viewer({ source, label, ratio: known, onClose }: { source: Image
         <Pressable
           onPress={() => close()}
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={S.picture.close}
           hitSlop={12}
           style={({ pressed }) => ({
             position: "absolute",

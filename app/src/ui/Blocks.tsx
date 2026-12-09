@@ -5,6 +5,7 @@ import { ScrollView } from "react-native-gesture-handler";
 
 import { fromQuestion, settledLine } from "../asks";
 import type { Block, Question } from "../engine/wire";
+import { S } from "../strings";
 import { color, font, space, state, type } from "../tokens";
 import { engine } from "../useEngine";
 import { AskRow, Chip } from "./Ask";
@@ -150,7 +151,7 @@ function Picture({ b }: { b: B }) {
   const src = file ? stored.source : b.url ? { uri: str(b.url) } : null;
   const [full, setFull] = useState(false);
   if (!src) return null;
-  const label = str(b.caption) || str(b.title);
+  const label = str(b.caption) || str(b.title) || S.picture.untitled;
   return (
     <View style={{ gap: space(1) }}>
       <Pressable onPress={() => setFull(true)} accessibilityRole="imagebutton" accessibilityLabel={label}>

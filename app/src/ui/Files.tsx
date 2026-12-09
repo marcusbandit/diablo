@@ -18,15 +18,15 @@ function size(bytes: number): string {
 
 const isPicture = (f: Attached) => ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(f.media_type);
 
-function Photo({ f, wide }: { f: Attached; wide: boolean }) {
+function Photo({ f, wide, still }: { f: Attached; wide: boolean; still: boolean }) {
   const { source, onLoad } = useStored(f.id);
   const [full, setFull] = useState(false);
   return (
     <>
     <Pressable
       onPress={() => setFull(true)}
-      disabled={!source}
-      accessibilityRole="imagebutton"
+      disabled={!source || still}
+      accessibilityRole={still ? undefined : "imagebutton"}
       accessibilityLabel={f.name}
       style={{ width: wide ? 220 : 108, height: wide ? 165 : 108, borderRadius: radius.field, overflow: "hidden", backgroundColor: color.his }}
     >
@@ -38,7 +38,7 @@ function Photo({ f, wide }: { f: Attached; wide: boolean }) {
 }
 
 /** The files that went with a line of his, in its bubble. */
-export function Sent({ files, ink }: { files: Attached[]; ink: string }) {
+export function Sent({ files, ink, still = false }: { files: Attached[]; ink: string; still?: boolean }) {
   const photos = files.filter(isPicture);
   const rest = files.filter((f) => !isPicture(f));
   return (
@@ -46,7 +46,7 @@ export function Sent({ files, ink }: { files: Attached[]; ink: string }) {
       {photos.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1), maxWidth: 220 }}>
           {photos.map((f) => (
-            <Photo key={f.id} f={f} wide={photos.length === 1} />
+            <Photo key={f.id} f={f} wide={photos.length === 1} still={still} />
           ))}
         </View>
       ) : null}
