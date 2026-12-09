@@ -11,7 +11,7 @@ import { doing } from "../../src/engine/derive";
 import { MAIN } from "../../src/engine/engine";
 import type { FactDetail, FactSource, MemoryFact, Reason } from "../../src/engine/wire";
 import { focusLine } from "../../src/focus";
-import { openTalk, useSplit } from "../../src/layout";
+import { useSplit } from "../../src/layout";
 import { bandLine, day, opensInTalk } from "../../src/memory";
 import { mood } from "../../src/mood";
 import { MoodBlock } from "../../src/MoodBlock";
@@ -127,7 +127,8 @@ export default function OneMemory() {
 
   const openSource = (src: FactSource) => {
     focusLine(src.section ?? MAIN, src.id);
-    if (!split) openTalk();
+    // On a phone the line opens in Talk on top, so back returns here.
+    if (!split) router.push("/talk");
   };
 
   const letGo = fact?.stage === "let_go";

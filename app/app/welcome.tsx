@@ -103,10 +103,16 @@ export default function Welcome() {
   const split = useSplit();
   const { again } = useLocalSearchParams<{ again?: string }>();
   const link = useEngine((s) => s.link);
-  const [pages] = useState<Page[]>(() => (link === "online" || link === "offline" ? ["chat", "voice", "today"] : ["chat", "voice", "today", "pair"]));
+  // Pairing shows only once the hub has said this phone is not known: while the link is still
+  // starting a paired phone looks the same as a new one. Once shown, the page stays.
+  const [pairShown, setPairShown] = useState(false);
+  const pages: Page[] = link === "unpaired" || link === "refused" || pairShown ? ["chat", "voice", "today", "pair"] : ["chat", "voice", "today"];
   const [at, setAt] = useState(0);
   const [dir, setDir] = useState(1);
-  const page = pages[at];
+  const page = pages[Math.min(at, pages.length - 1)];
+  useEffect(() => {
+    if (page === "pair") setPairShown(true);
+  }, [page]);
   const paired = page === "pair" && link === "online";
 
   const leave = useCallback(() => {

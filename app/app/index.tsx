@@ -48,7 +48,8 @@ function Top({ onMenu }: { onMenu: () => void }) {
   const m = mood(state, asks.length, s.link);
   const live = liveLine(s.busy, s.turns, now);
   const [width, setWidth] = useState(0);
-  const line = s.link === "online" ? (working ? live : null) : m.headline;
+  // Starting, nothing is known yet: no line rather than a guess in the attention colour.
+  const line = s.link === "online" ? (working ? live : null) : s.link === "starting" ? null : m.headline;
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ paddingTop: insets.top, backgroundColor: color.bg }}>
       <View style={{ height: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: space(1.5) }}>
@@ -145,6 +146,10 @@ export default function Home() {
   const [open, setOpen] = useState(false);
   const onOpen = useCallback(() => setOpen(true), []);
   const onClose = useCallback(() => setOpen(false), []);
+  // Split there is no drawer; a fold back to the phone starts with it shut.
+  useEffect(() => {
+    if (split) setOpen(false);
+  }, [split]);
 
   // The welcome opens once, on the first launch; the assistant's introduction once, the first
   // time the hub knows this phone. Steps left for later keep a quiet chip above the field.
@@ -192,7 +197,7 @@ export default function Home() {
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style="light" />
-      <Drawer open={open} onOpen={onOpen} onClose={onClose} drawer={<Overview variant="drawer" go={go} />}>
+      <Drawer open={open} onOpen={onOpen} onClose={onClose} drawer={<Overview variant="drawer" go={go} open={open} close={onClose} />}>
         <TalkPane band={false} header={<Top onMenu={onOpen} />} notices={<Notices />} />
       </Drawer>
     </View>

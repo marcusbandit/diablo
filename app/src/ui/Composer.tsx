@@ -33,7 +33,8 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   const [width, setWidth] = useState(0);
   const [picking, setPicking] = useState(false);
   const ready = sendable(draft);
-  const voice = assist.available && !ready;
+  // Voice only while there is nothing to send; a file still uploading keeps Send, just not yet.
+  const voice = assist.available && !draft.text.trim() && !draft.tiles.length;
 
   // The home stays mounted under the page opened over it, and must not take that page's back.
   const path = usePathname();

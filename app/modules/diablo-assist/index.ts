@@ -22,10 +22,10 @@ export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking"
 
 type Native = {
   talkNow(): TalkNow;
-  talkHear(): void;
-  talkFinish(): void;
-  talkStopSpeaking(): void;
-  talkQuiet(): void;
+  talkHear(): Promise<void>;
+  talkFinish(): Promise<void>;
+  talkStopSpeaking(): Promise<void>;
+  talkQuiet(): Promise<void>;
   talkLevel(): number;
   addListener(event: "onTalk", fn: (now: TalkNow) => void): { remove(): void };
   configure(hubs: string[], token: string | null): void;
@@ -55,10 +55,10 @@ export const assist = {
   /** Voice in the app: listen for one line, which goes to the hub and comes back spoken in his voice. */
   talk: {
     now: (): TalkNow => native?.talkNow() ?? RESTING,
-    hear: () => native?.talkHear(),
-    finish: () => native?.talkFinish(),
-    stopSpeaking: () => native?.talkStopSpeaking(),
-    quiet: () => native?.talkQuiet(),
+    hear: () => void native?.talkHear().catch(() => undefined),
+    finish: () => void native?.talkFinish().catch(() => undefined),
+    stopSpeaking: () => void native?.talkStopSpeaking().catch(() => undefined),
+    quiet: () => void native?.talkQuiet().catch(() => undefined),
     level: (): number => native?.talkLevel() ?? 0,
     watch: (fn: (now: TalkNow) => void) => native?.addListener("onTalk", fn) ?? { remove() {} },
   },

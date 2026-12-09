@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -39,16 +40,21 @@ class DiabloAssistModule : Module() {
     // Voice in the app itself: the same conversation the assistant holds, shown full screen.
     Function("talkNow") { talkMap(Talk.now) }
 
-    Function("talkHear") {
+    // Talk is main thread code (the recognizer, the player, its turn): every call that changes it
+    // runs there, never on the JS thread.
+    AsyncFunction("talkHear") {
+      // A reply that asks is heard again by the voice page itself, not by a session or the ears
+      // that held the line before.
+      Talk.again = null
       Talk.begin()
       Talk.hear(context)
-    }
+    }.runOnQueue(Queues.MAIN)
 
-    Function("talkFinish") { Talk.finishHearing() }
+    AsyncFunction("talkFinish") { Talk.finishHearing() }.runOnQueue(Queues.MAIN)
 
-    Function("talkStopSpeaking") { Talk.stopSpeaking() }
+    AsyncFunction("talkStopSpeaking") { Talk.stopSpeaking() }.runOnQueue(Queues.MAIN)
 
-    Function("talkQuiet") { Talk.quiet() }
+    AsyncFunction("talkQuiet") { Talk.quiet() }.runOnQueue(Queues.MAIN)
 
     Function("talkLevel") {
       if (Talk.now.phase == Talk.Phase.LISTENING) Talk.micLevel else Talk.voiceLevel()

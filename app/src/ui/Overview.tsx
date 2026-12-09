@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { assist } from "../../modules/diablo-assist";
 import { useAsks } from "../answers";
 import { doing } from "../engine/derive";
+import { MAIN } from "../engine/engine";
+import { focusLine } from "../focus";
 import { countdown, nextLeg, shopping, upcoming } from "../glance";
 import { liveLine } from "../live";
 import { mood } from "../mood";
@@ -75,7 +77,7 @@ export function useAssistLeft(): boolean {
  * you, each section with what it holds right now, and Settings. On a phone it is the drawer; split,
  * it is the left half, with the asks answered in place and the sections as panels.
  */
-export function Overview({ variant, go }: { variant: "drawer" | "page"; go: (href: string) => void }) {
+export function Overview({ variant, go, open = false, close }: { variant: "drawer" | "page"; go: (href: string) => void; open?: boolean; close?: () => void }) {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
@@ -83,7 +85,8 @@ export function Overview({ variant, go }: { variant: "drawer" | "page"; go: (hre
   const update = useUpdate();
   const assistLeft = useAssistLeft();
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
-  const now = useNow(variant === "page" || working, 30_000);
+  // The drawer stays mounted while shut: its clock runs only while it shows.
+  const now = useNow(variant === "page" || working || open, 30_000);
   const state = doing(s, false);
   const m = mood(state, asks.length, s.link);
   const tasks = useMemo(() => stack(s.tasks, now), [s.tasks, now]);
@@ -94,14 +97,23 @@ export function Overview({ variant, go }: { variant: "drawer" | "page"; go: (hre
   const soon = glance.reminders ? upcoming(glance.reminders, now) : null;
   const shop = glance.groceries ? shopping(glance.groceries) : null;
   const leg = nextLeg(glance.trip);
+  // The trip's message in its conversation: home's own when it is the main one, else Talk on top.
+  const openTrip = () => {
+    const trip = glance.trip;
+    if (!trip) return;
+    const section = trip.section || MAIN;
+    focusLine(section, trip.message);
+    if (section === MAIN && close) close();
+    else go("/talk");
+  };
 
   const header = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space(3), paddingHorizontal: space(4), paddingTop: space(3), paddingBottom: space(2) }}>
       <Face mood={m} onPress={() => go("/memory")} size={36} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>Diablo</Text>
-        <Text numberOfLines={1} style={{ color: s.link === "online" ? color.dim : color.attention, fontFamily: font.body, ...type.sub }}>
-          {s.link === "online" ? (live ?? S.state[state]) : m.headline}
+        <Text numberOfLines={1} style={{ color: s.link === "online" || s.link === "starting" ? color.dim : color.attention, fontFamily: font.body, ...type.sub }}>
+          {s.link === "online" || s.link === "starting" ? (live ?? S.state[state]) : m.headline}
         </Text>
       </View>
     </View>
@@ -119,7 +131,7 @@ export function Overview({ variant, go }: { variant: "drawer" | "page"; go: (hre
         </>
       )}
       <Row label={S.rooms.workout} onPress={() => go("/workout")} />
-      {leg && !page ? <Row label={S.glance.trip} value={`${leg.leg.from.code} ${leg.leg.to.code}`} onPress={() => go("/talk")} /> : null}
+      {leg && !page ? <Row label={S.glance.trip} value={`${leg.leg.from.code} ${leg.leg.to.code}`} onPress={openTrip} /> : null}
       <Row label={S.memory.title} onPress={() => go("/memory")} />
     </View>
   );
