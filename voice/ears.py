@@ -1514,8 +1514,9 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         reply = sentences.unsaid(reply, heard + first)
     tl.note(outcome=f"answered by {found.get('backend') or 'the hub'}")
     left = SPOKEN_CHARS - sum(len(w) + 1 for w in first)
-    asking(found.get("say"))
-    return said_aloud("" if capped else reply, found.get("say"), left)
+    reply, say = question_said(found, reply)
+    asking(say)
+    return said_aloud("" if capped else reply, say, left)
 
 
 def said_aloud(reply, say=None, limit=SPOKEN_CHARS):
@@ -1797,10 +1798,28 @@ def asked_question():
     return bool(asked) and _plain(LAST_LINE["text"]).endswith(asked)
 
 
+def carries_question(found):
+    """Whether the hub's answer holds a question card for him to answer."""
+    objects = found.get("objects") if isinstance(found, dict) else None
+    return any(isinstance(o, dict) and o.get("kind") == "question" for o in objects or [])
+
+
+def question_said(found, reply):
+    """(reply, say): a reply that is itself the read-out of a question card, with no say of its own
+    (a T3 request read out at the desk, and each next pick), is said as the question, in full and
+    with the window after it."""
+    say = found.get("say")
+    if not say and reply.strip() and carries_question(found):
+        return "", reply
+    return reply, say
+
+
 # A sentence that ends in a question mark, wherever it sits in the line.
 QUESTION_MARK = re.compile(r"\?[!.…\"'”’)\]]*(?:\s|$)")
 # A question waits this long at most for the rest of an answer still on its way; older than
-# that, it was about something else and opens nothing.
+# that, it was about something else and opens nothing. The clock starts when his voice has said
+# it to the end, not when it was handed over: a T3 read-out takes longer than this to say
+# (2026-12-09, "Which shall it be?" after 30 s of options, and the mic stayed shut).
 QUESTION_KEEP_S = 30.0
 
 
@@ -2003,10 +2022,20 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     sentences as a list or as an iterator still being written: each is fetched while the one
     before plays. True when Marcus cut it off with the name. An answer said to the end opens the
     follow-up window (REPLIED)."""
+    gen, began = REPLY_GEN["n"], time.monotonic()
     cut = _say_answer(mic, speaker, words, cfg, detector, tap, tl, first)
     if cut is False and _spoke.get("any"):
+        if gen == REPLY_GEN["n"]:
+            said_now(began - QUESTION_KEEP_S)
         REPLIED.set()
     return cut
+
+
+def said_now(since):
+    """A reply was just said to the end: its lines, and a question still fresh when it began, count
+    their age from now, however long the reply took to say."""
+    now = time.monotonic()
+    REPLY_LINES[:] = [(now if at >= since else at, line) for at, line in REPLY_LINES]
 
 
 _spoke = {"any": False}

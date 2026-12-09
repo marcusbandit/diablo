@@ -76,9 +76,13 @@ the score of every 80 ms lands in logcat under DiabloWake.
    costs a window that times out. A question Diablo asked with ask_user always does: the hub
    sends it back as `say`, he reads it with its numbered options, and the mic reopens even
    while other work is still running. "One", "option two" or an option's label then answers
-   the open question in the hub (`questions.match_reply`). Saying the name, dictation or the
-   voice loop spends a question, and one older than 30 s opens nothing. `quiet tell` lines
-   never open it. `ears.follow_s` is only the switch now: 0 turns both off.
+   the open question in the hub (`questions.match_reply`). A reply that carries a question card
+   with no `say` (the hub's own read-out of a waiting T3 request, and each next pick) is read
+   the same way: in full, never cut at 700 characters, and the mic reopens after it whatever
+   its words. Saying the name, dictation or the voice loop spends a question, and one said to
+   the end more than 30 s before the next reply began opens nothing; the 30 s count from his
+   last word, so a long read-out keeps its question. `quiet tell` lines never open it.
+   `ears.follow_s` is only the switch now: 0 turns both off.
 
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's
