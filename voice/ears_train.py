@@ -4,8 +4,11 @@ A Session asks Marcus for one thing: his name, said as many times as he likes wi
 break each time, in one open recording. No tick, no take that is too early or too late: the
 loudness curve finds each name, and the quiet between two is the break. It ends when he
 presses Done (POST /v1/ears/train/done), after NAMES_QUIET_S with no new name once he has
-said it NAMES_ENOUGH times, or at NAMES_MAX_S. Every name found is saved as a take, and the
-breaks are saved as this room.
+said it NAMES_ENOUGH times, or at NAMES_MAX_S. Every name found is saved as a take, kept on
+the audio alone (wake.name_takes): only a click, a sound far too long for one word, or one cut
+off by the recording's start or end is left out, and the page says which and why. Nothing the
+model or the recogniser thinks of a take decides it. The whole recording is kept as well, so
+takes can be cut again later, and the breaks are saved as this room.
 
 Then the mic goes straight back to the ears and the learning runs beside them, so he can be
 used while he learns. Every step is published through snapshot(), which the service serves
@@ -45,7 +48,6 @@ LEARNED_NOISY = "I have finished, but I still woke on other sounds. More recordi
 LEARNED_MISSES = "I have finished, but I missed some of your recordings. A few more would help."
 LEARNED = "I have finished. I know your voice better now."
 PAUSED_LINE = "I've paused what was playing, so I only hear you. It comes back when we're done."
-BLEED_LINE = "I could hear the computer playing something over every one. Pause it, and we'll go again."
 
 NAMES_MAX_S = 300.0
 NAMES_ENOUGH = 10
@@ -54,8 +56,11 @@ NAMES_QUIET_S = 10.0
 NAMES_NONE_S = 45.0
 # How often the names so far are counted for the page.
 COUNT_EVERY_S = 0.3
-# Digital level of the computer's own output during a name above which that name is left out.
+# Digital level of the computer's own output during a name above which the take is marked as
+# heard over it. It is kept and learned all the same.
 BLEED_RMS = 0.004
+# Whole setup recordings kept per name, newest first.
+RECORDINGS_KEPT = 20
 # Output still buffered behind his last spoken line reaches the tap this long after it ends.
 TAP_GRACE_S = 0.3
 REPO = Path(__file__).resolve().parent.parent
@@ -68,6 +73,12 @@ IDLE = ("asleep", "untrained", "training", "off")
 
 class Stopped(Exception):
     pass
+
+
+def _take(found):
+    """A take as the page shows it: kept or not, why not, and how long the sound was."""
+    return {"ok": found["ok"], "why": found["why"],
+            "seconds": round((found["b"] - found["a"]) * wake.HOP / wake.RATE, 2)}
 
 
 def saved(word=None):
@@ -115,7 +126,7 @@ class Session:
         self.done = threading.Event()
         self.lock = threading.Lock()
         self.thread = None
-        self.bled, self.began = 0, 0.0
+        self.began = 0.0
         self.state = {
             "active": False, "stage": "starting", "said": "", "recording": False,
             "holds_mic": not retrain, "names": 0, "heard_s": 0.0, "last": None,
@@ -224,11 +235,11 @@ class Session:
                     continue
                 counted = heard
                 db = loud.db()
-                spans = wake.name_spans(db)
-                self._set(names=len(spans), heard_s=round(heard, 1),
-                          takes=[{"ok": True, "seconds": round((b - a) * wake.HOP / wake.RATE, 2)} for a, b in spans])
-                if (heard >= NAMES_MAX_S or (len(spans) >= NAMES_ENOUGH and wake.quiet_s(db) >= NAMES_QUIET_S)
-                        or (not spans and heard >= NAMES_NONE_S)):
+                found = wake.name_takes(db, live=True)
+                kept = sum(t["ok"] for t in found)
+                self._set(names=kept, heard_s=round(heard, 1), takes=[_take(t) for t in found])
+                if (heard >= NAMES_MAX_S or (kept >= NAMES_ENOUGH and wake.quiet_s(db) >= NAMES_QUIET_S)
+                        or (not kept and heard >= NAMES_NONE_S)):
                     break
         finally:
             self._set(recording=False)
@@ -242,23 +253,40 @@ class Session:
         if not blocks:
             return 0
         audio = np.concatenate(blocks)
+        stamp = time.strftime('%Y%m%d-%H%M%S')
+        self._keep_recording(audio, stamp)
         db = wake.envelope_db(audio)
-        spans = wake.name_spans(db)
-        clean = [s for s in spans if not self._bleed(first, s)]
-        self.bled = len(spans) - len(clean)
+        found = wake.name_takes(db)
+        spans = [(t["a"], t["b"]) for t in found if t["ok"]]
+        words = iter(wake.cut_names(audio, spans, around=wake.sounds(db)))
         takes = []
-        for word, (a, b) in zip(wake.cut_names(audio, clean, around=wake.sounds(db)), clean):
-            wake.write_wav(self.word.samples / "pos" / f"{n:03d}.wav", word)
-            takes.append({"ok": True, "seconds": round((b - a) * wake.HOP / wake.RATE, 2), "file": f"{n:03d}.wav"})
-            n += 1
+        for t in found:
+            take = _take(t)
+            if t["ok"]:
+                wake.write_wav(self.word.samples / "pos" / f"{n:03d}.wav", next(words))
+                take.update(file=f"{n:03d}.wav", bled=self._bleed(first, (t["a"], t["b"])))
+                n += 1
+            takes.append(take)
         room = wake.between_names(audio, db)
         if len(room) >= int(wake.CLIP_S * wake.RATE):
-            wake.write_wav(self.word.samples / "room" / f"{time.strftime('%Y%m%d-%H%M%S')}-names.wav", room)
-        self._set(takes=takes, names=len(takes), last=takes[-1] if takes else None)
-        return len(takes)
+            wake.write_wav(self.word.samples / "room" / f"{stamp}-names.wav", room)
+        kept = [t for t in takes if t["ok"]]
+        self._set(takes=takes, names=len(kept), last=kept[-1] if kept else None)
+        return len(kept)
+
+    def _keep_recording(self, audio, stamp):
+        """The whole recording, so every take in it can be found and cut again later."""
+        folder = self.word.samples / "recordings"
+        try:
+            wake.write_wav(folder / f"{stamp}.wav", audio)
+            old = sorted(folder.glob("*.wav"))
+            for stale in old[: max(len(old) - RECORDINGS_KEPT, 0)]:
+                stale.unlink(missing_ok=True)
+        except OSError as error:
+            log.warning("the whole recording was not kept: %s", error)
 
     def _bleed(self, first, span):
-        """Whether the computer played sound while this name was said, so it may not be his voice alone."""
+        """Whether the computer played sound while this name was said. Only noted, never a reason to drop it."""
         if self.tap is None or first is None:
             return False
         a, b = span
@@ -303,9 +331,10 @@ class Session:
             if not self.retrain:
                 if self.fresh:
                     # Set aside, never deleted: a start over that gets stopped loses nothing.
-                    old = self.word.samples / "pos"
-                    if old.exists() and any(old.iterdir()):
-                        old.rename(self.word.samples / f"pos.before-{time.strftime('%Y%m%d-%H%M%S')}")
+                    for kind in ("pos", "recordings"):
+                        old = self.word.samples / kind
+                        if old.exists() and any(old.iterdir()):
+                            old.rename(self.word.samples / f"{kind}.before-{time.strftime('%Y%m%d-%H%M%S')}")
                 have = saved(self.word)["pos"]
                 with speakers.Hush() as hush:
                     self._set(paused=list(hush.paused), stage="intro")
@@ -313,7 +342,7 @@ class Session:
                         self.say(PAUSED_LINE)
                     self.say(MORE_INTRO.format(have=have) if have else FIRST_INTRO)
                     if not self.record_names():
-                        self.say(BLEED_LINE if self.bled else NONE_HEARD)
+                        self.say(NONE_HEARD)
                         self._set(stage="done")
                         return
                     chime.play("done")

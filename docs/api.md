@@ -85,15 +85,18 @@ the moment the request arrived.
 
 ## Two personas
 
-One butler session speaks with two names and two voices (hub/personas.py). Diablo takes code, T3,
+Two names, two voices and two brains (hub/personas.py). Diablo takes code, T3,
 the fleet and serious work; Milim takes reminders, meals, the lights, small talk and errands at
 home. Who answers a turn: the `persona` the client sends on `POST /v1/chat` (the ears send the
 wake word they heard, "diablo" or "milim"), else a name that opens the words ("Milim, ...", with
 Whisper's Melim, Mellim, Milym), else the kind of request, else whoever answered in the last three
-minutes, else Diablo. Her turns carry `[speaking as Milim]` (his carry nothing new) and the
-charter's Milim section says how she speaks. The reply (`persona` on the chat answer and in the
-assistant message's `meta.persona`, on Telegram too) names who spoke, so an app can show the right
-name. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
+minutes, else Diablo. Each has a claude session of her own with her own charter, her own rolling
+history and summary, and her own facts beside the shared ones (AGENTS.md, Two brains). The line he
+said carries the persona in `meta.persona` as soon as it is stored, and so does the reply (`persona`
+on the chat answer too, on Telegram as well), so an app can show the right name; a message without
+one is Diablo's. Section messages (`GET /v1/sections/<id>/messages`) and History lines carry a
+top-level `persona` worked out that way. A fact from `GET /v1/memory` carries `persona`: null for
+the shared layer, or the persona whose own fact it is. Each voice is one hub setting, `tts_voice_id` and `milim.voice_id`, read by every speech path:
 the desk's ears, `POST /v1/speech`, Telegram voice notes and `send_voice`. Two voices need
 Cartesia: with `tts_provider` openai both speak with the same voice.
 
@@ -138,9 +141,10 @@ mark each message with its threads, filter to one thread and correct the filing.
 - `GET /v1/search?q=<words>&limit=200&thread=<id>`: main conversation messages that hold every
   word of `q`, in any case, newest first, as `{"messages": [...], "now"}` with `threads` on each.
   `thread` keeps one thread's. Clients rank and mark the hits themselves.
-- `GET /v1/history?before=<id>&after=<id>&limit=60&q=<words>&channel=<sources>`: everything on every channel,
+- `GET /v1/history?before=<id>&after=<id>&limit=60&q=<words>&channel=<sources>&persona=<name>`: everything on every channel,
   every section, Marcus's lines and every reply, for History in the central card. One page oldest
-  first, as `{"messages", "more", "channels", "now"}`; pass the first message's id as `before` for
+  first, as `{"messages", "more", "channels", "personas", "now"}`; `persona` (`diablo` or `milim`)
+  keeps one persona's turns, every message says whose it is in `persona`, and `personas` counts each; pass the first message's id as `before` for
   the page above it. Each message has `id`, `ts`, `role`, `text`, `channel` (its source: `voice`,
   `telegram`, `desktop`, `phone`, `fleet`, `api`...), `spoken` (said aloud: the voice loop or a
   Telegram voice note) and `section`. `q` keeps lines holding every word in any case, `channel` a

@@ -61,7 +61,7 @@ class Case(unittest.TestCase):
         return "ok"
 
     def say(self, text, jev=None, source="voice", client_id=None):
-        async def claude(conv, message, images, on_step, decision=None):
+        async def claude(conv, message, images, on_step, decision=None, **kwargs):
             self.sent.append(message)
             return brains.Turn(backend="claude", text="Which way, sir?")
 
@@ -111,7 +111,7 @@ class TestThenTheLights(Case):
         self.assertLess(handed.index("remind me to call mum"), handed.index("how is the squat"))
 
     def test_the_answer_records_what_the_brain_did(self):
-        async def claude(conv, message, images, on_step, decision=None):
+        async def claude(conv, message, images, on_step, decision=None, **kwargs):
             return brains.Turn(backend="claude", text="Dimmed, sir.", steps=["hue_light: on all 25%"], touched="all")
 
         with mock.patch.object(brains, "jev_answer", return_value=None), \

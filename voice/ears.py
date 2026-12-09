@@ -841,6 +841,18 @@ def answer_or_background(work, tl, said):
     return None
 
 
+def busy():
+    """Why a restart now would lose something of the loop's: an answer still on its way, speech
+    control or dictation going on. "" when there is none; the panel adds the state and the setup."""
+    if PENDING.size():
+        return "an answer on its way"
+    if STICKY.get("loop"):
+        return "speech control"
+    if STICKY.get("dictation"):
+        return "dictation"
+    return ""
+
+
 INTERVIEW = {"until": 0.0}
 INTERVIEW_S = 10 * 60
 
@@ -2403,7 +2415,7 @@ def run():
         dictation = DictationWatch(cfg)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
-                                         on_wait=SETUP_ASKED.set, on_offer=offer)
+                                         on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy)
         try:
             ears_api.serve(controller)
         except OSError as error:
@@ -2707,8 +2719,39 @@ The setup and the meter live in the desktop app: Settings, then Voice.
   diablo-ears tour        play the "show me what you can do" tour once, here
   diablo-ears recordings  the last turns' recordings and what was heard (a number shows more)
   diablo-ears recheck     run a recording (an id, or the last) through gvoice again
+  diablo-ears restart     restart the service into new code, once nobody is talking to him
+                          (--now skips the wait: only by hand, for a service that is stuck)
   diablo-ears run         the service itself (diablo-ears.service runs this)
 """
+
+RESTART_QUIET_S = 5.0
+
+
+def restart_cli(now=False):
+    """Restarts diablo-ears only once they have been idle RESTART_QUIET_S in a row: not woken,
+    listening, thinking or speaking, no answer on its way, no setup running. The quiet stretch
+    makes a wake just after the check rare. Every restart of the ears goes through here, never
+    a bare systemctl restart, which cut Marcus off mid call. now skips the wait, for a person
+    at the desk with a wedged service; agents never pass it."""
+    import subprocess
+
+    unit = "diablo-ears.service"
+
+    def read():
+        if subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode != 0:
+            return None
+        try:
+            live = _api("/v1/ears/live")
+            return live if "busy" in live else _api("/v1/ears")
+        except ValueError as error:
+            raise OSError(f"the control panel answered something else: {error}") from error
+
+    if not now:
+        ears_api.wait_idle(read, RESTART_QUIET_S, say=lambda line: print(line, flush=True))
+    done = subprocess.run(["systemctl", "--user", "restart", unit])
+    if done.returncode == 0:
+        print("ears restarted")
+    return done.returncode
 
 
 def recheck_cli(clip):
@@ -2853,6 +2896,8 @@ def main(argv=None):
         return train_cli(fresh="--fresh" in argv, retrain=command == "retrain", word=word)
     if command == "status":
         return status()
+    if command == "restart":
+        return restart_cli(now="--now" in argv)
     if command == "share":
         try:
             names = wake.share(load_config())
