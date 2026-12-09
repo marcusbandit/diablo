@@ -124,7 +124,7 @@ def probe_script(names, claude, window_min):
         system = name.startswith("system:")
         unit = name.split(":", 1)[1] if system else name
         scope = "" if system else "--user "
-        lines.append(f"echo '{MARK}unit {name}'; systemctl {scope}show -p LoadState -p ActiveState {unit}.service 2>&1")
+        lines.append(f"echo '{MARK}unit {name}'; systemctl {scope}show -p LoadState -p ActiveState -p UnitFileState {unit}.service 2>&1")
         lines.append(f"echo '{MARK}log {name}'; journalctl {scope}-u {unit}.service --since -{int(window_min)}min "
                      f"--no-pager -o cat 2>/dev/null | grep -E '\\b(ERROR|CRITICAL)\\b' | cut -c1-240 "
                      f"| sed -E 's/0x[0-9a-fA-F]+|[0-9a-f]{{8,}}|[0-9]+/#/g' | sort | uniq -c | sort -rn | head -8")
@@ -256,7 +256,8 @@ def check_host(host, cfg, names, claude, now, run=None):
     for name in names:
         unit = name.split(":", 1)[-1]
         shown = dict(line.split("=", 1) for line in parts.get(("unit", name), "").splitlines() if "=" in line)
-        if shown.get("LoadState") == "loaded" and shown.get("ActiveState") not in ("active", "activating", "reloading"):
+        wanted_up = shown.get("UnitFileState") not in ("disabled", "masked")
+        if shown.get("LoadState") == "loaded" and wanted_up and shown.get("ActiveState") not in ("active", "activating", "reloading"):
             found.append(finding(f"unit:{host}:{unit}", host, f"{unit} is {shown.get('ActiveState') or 'down'} on {host}",
                                  "host", retest=True))
         for count, line in problem_lines(parts.get(("log", name), ""), cfg["repeat"]):
