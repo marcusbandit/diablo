@@ -251,11 +251,12 @@ def reply_line(rec):
     on = f" on {device}" if device else ""
     how = {"voice": "spoken", "voice note": "a voice note"}.get(rec.get("input"), "typed")
     if rec["client"] == "ears":
-        back = f"spoken aloud by the ears{on}"
+        back = f"is spoken aloud by the ears{on}"
     elif rec["client"] == "assist":
-        back = f"spoken aloud by the phone assistant{on}, and shown in the app"
+        back = f"is spoken aloud by the phone assistant{on} and shown in the app"
     elif rec["client"] == "telegram":
-        back = "the Telegram chat"
+        back = "goes back to the Telegram chat"
     else:
-        back = f"the {client}{on}, as text"
-    return f"(Came in {how} through the {client}{on}. Your answer goes back to {back}.)"
+        back = f"goes back to the {client}{on}, as text"
+    via = "Telegram" if rec["client"] == "telegram" else f"the {client}{on}"
+    return f"(Came in {how} through {via}. Your answer {back}.)"
