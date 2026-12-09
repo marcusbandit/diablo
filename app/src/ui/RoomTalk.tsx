@@ -23,16 +23,17 @@ const who = (l: Shown): Persona => (l.meta?.persona === "milim" ? "milim" : "dia
 export function lastExchange(lines: Shown[]): { asked: Shown | null; answer: Shown | null } {
   let asked: Shown | null = null;
   let answer: Shown | null = null;
-  for (let i = lines.length - 1; i >= 0; i--) {
+  for (let i = lines.length - 1; i >= 0 && !(asked && answer); i--) {
     const l = lines[i];
-    if (l.role === "assistant" && !answer && !asked) answer = l;
-    if (l.role === "user") {
-      asked = l;
-      break;
-    }
+    if (l.role === "user" && !asked) asked = l;
+    // His newest answer with words in it, even when a line of Marcus's after it failed to go.
+    if (l.role === "assistant" && !answer && plain(l.text)) answer = l;
   }
   return { asked, answer };
 }
+
+/** A line's text as one plain run, markdown marks and line breaks gone. */
+const plain = (text: string | undefined) => (text ?? "").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim();
 
 /**
  * Diablo's answers inside a room, above the room's own field: closed, his newest answer in two
@@ -109,7 +110,7 @@ export function RoomTalk({ section, open, onOpen, onClose }: { section: string; 
           ) : (
             <Text numberOfLines={2} style={{ color: color.text, fontFamily: font.body, ...type.body }}>
               <Text style={{ color: color.sub, fontFamily: font.medium }}>{name}  </Text>
-              {(answer?.text ?? "").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim()}
+              {plain(answer?.text)}
             </Text>
           )}
         </View>

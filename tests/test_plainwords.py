@@ -131,6 +131,15 @@ class TestFeltAndHistory(ModuleCase):
         for slot in block["next"]:
             self.assertTrue({"at", "exercise", "name", "sets", "reps", "timed"} <= set(slot))
 
+    def test_up_next_is_only_ever_today(self):
+        import datetime as dt
+        wednesday = dt.datetime(2030, 1, 9, 8, 0)
+        morning = workout.upcoming([], wednesday.timestamp(), tail=[])
+        self.assertTrue(morning)
+        self.assertTrue(all(slot["at"].startswith("2030-01-09") for slot in morning))
+        evening = workout.upcoming([], wednesday.replace(hour=19, minute=45).timestamp(), tail=[])
+        self.assertEqual(evening, [])
+
 
 if __name__ == "__main__":
     unittest.main()

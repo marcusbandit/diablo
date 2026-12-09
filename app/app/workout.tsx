@@ -55,7 +55,6 @@ const T = {
   diabloPick: "Diablo's pick",
   reading: "Finding a match",
   newOne: "New exercise",
-  notIt: "Not it?",
   somethingElse: "Something else",
   addAsIs: (name: string) => `Add "${name}"`,
   change: "Change",
@@ -287,6 +286,8 @@ export default function Workout() {
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [asked, setAsked] = useState<Asked | null>(null);
+  /** The words Diablo last answered, so the same words are not asked twice in a row. */
+  const answered = useRef("");
   const [picked, setPicked] = useState<Picked | null>(null);
   const [fromWords, setFromWords] = useState<{ text: string; also: ResolvedItem[] } | null>(null);
   const [changing, setChanging] = useState(false);
@@ -337,17 +338,29 @@ export default function Workout() {
   const hits = useMemo(() => (logger && query ? searchExercises(logger.library, query, 8) : []), [logger, query]);
   const wantsDiablo = vague(query, hits);
 
-  // Words that read as a description go to Diablo once he stops typing; the newest words win.
+  // Words that read as a description go to Diablo once he stops typing; the newest words win,
+  // and the question for older words is called off.
+  const words = query.trim();
   useEffect(() => {
-    const text = query.trim();
-    if (!text || !wantsDiablo) return setAsked(null);
-    if (asked?.text === text) return;
-    setAsked({ text, out: null, pending: true });
+    if (!words || !wantsDiablo) {
+      answered.current = "";
+      return setAsked(null);
+    }
+    if (answered.current === words) return;
+    setAsked({ text: words, out: null, pending: true });
+    const stop = new AbortController();
     const timer = setTimeout(() => {
-      void engine.resolve("exercise", text).then((out) => setAsked((was) => (was?.text === text ? { text, out, pending: false } : was)));
+      void engine.resolve("exercise", words, stop.signal).then((out) => {
+        if (stop.signal.aborted) return;
+        answered.current = words;
+        setAsked({ text: words, out, pending: false });
+      });
     }, ASK_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [query, wantsDiablo]);
+    return () => {
+      clearTimeout(timer);
+      stop.abort();
+    };
+  }, [words, wantsDiablo]);
 
   const pick = (e: Picked, words?: { text: string; also: ResolvedItem[] }) => {
     const sameOpen = !!open && open.exercise === e.id;
@@ -428,7 +441,7 @@ export default function Workout() {
     if (asked?.out?.match) place.push(T.where.read(asked.out.match.name));
   } else {
     place.push(T.where.overview);
-    if (logger?.next[0]) place.push(T.where.next(logger.next[0].name));
+    if (logger?.next[0] && !logger.plan?.rest) place.push(T.where.next(logger.next[0].name));
   }
   if (field) place.push(T.where.field(field));
   if (talkOpen) place.push(T.where.answers);
@@ -480,11 +493,10 @@ export default function Workout() {
         </View>
         {fromWords ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) }}>
-            <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{T.notIt}</Text>
             {fromWords.also.slice(0, 3).map((a) => (
               <Chip key={a.id} label={a.name} dot={tint(a.group)} onPress={() => swapTo(a)} />
             ))}
-            <Chip label={T.somethingElse} onPress={reopenSearch} />
+            <Chip ghost label={T.somethingElse} onPress={reopenSearch} />
           </View>
         ) : null}
       </View>
@@ -635,7 +647,7 @@ export default function Workout() {
         />
         {query.trim() ? (
           <Animated.View layout={layout} style={{ gap: space(1) }}>
-            {asked ? (
+            {asked && (asked.pending || asked.out?.match) ? (
               <View style={{ gap: space(2), paddingVertical: space(2) }}>
                 <Heading>{T.diabloPick}</Heading>
                 {asked.pending ? (
@@ -645,12 +657,13 @@ export default function Workout() {
                     <Pressable
                       onPress={() => pickResolved(asked.out!.match!, asked.out)}
                       accessibilityRole="button"
+                      accessibilityLabel={asked.out.match.known ? asked.out.match.name : `${asked.out.match.name}, ${T.newOne}`}
                       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space(3), padding: space(4), borderRadius: radius.card, backgroundColor: pressed ? color.press : color.raised, borderWidth: 1, borderColor: color.hisLine })}
                     >
-                      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: tint(asked.out.match.group) }} />
+                      {/* A new exercise wears a ring: it joins his library when he logs it. */}
+                      <View style={{ width: 10, height: 10, borderRadius: 5, ...(asked.out.match.known ? { backgroundColor: tint(asked.out.match.group) } : { borderWidth: 2, borderColor: tint(asked.out.match.group) }) }} />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{asked.out.match.name}</Text>
-                        {asked.out.match.known ? null : <Text style={{ color: color.sub, fontFamily: font.medium, ...type.small }}>{T.newOne}</Text>}
                       </View>
                     </Pressable>
                     {asked.out.also.length ? (
@@ -678,7 +691,7 @@ export default function Workout() {
                 </View>
               </Pressable>
             ))}
-            {asked && !asked.pending && !asked.out?.match ? (
+            {!asked?.pending && !asked?.out?.match && !hits.some((h) => h.name.toLowerCase() === words.toLowerCase()) ? (
               <Pressable
                 onPress={() => {
                   const trimmed = query.trim();

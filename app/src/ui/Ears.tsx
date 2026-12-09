@@ -12,12 +12,19 @@ const READ_MS = 1500;
 
 export type EarsLook = "on" | "talking" | "trouble" | "off";
 
-/** What the toggle shows, from what the phone's ears report, never from the last tap. */
-export function earsLook(st: Pick<AssistStatus, "wake" | "hearing">): EarsLook {
+/** How long the ears may stay silent after being turned on before that counts as stopped. */
+const START_MS = 5000;
+
+/**
+ * What the toggle shows, from what the phone's ears report, never from the last tap. Ears that
+ * are turned on but report off have stopped (the system ended them, or the microphone went),
+ * unless they were turned on a moment ago and have not reported yet.
+ */
+export function earsLook(st: Pick<AssistStatus, "wake" | "hearing">, justTurnedOn = false): EarsLook {
   if (!st.wake) return "off";
-  if (st.hearing === "listening") return "on";
+  if (st.hearing === "listening" || st.hearing === "starting") return "on";
   if (st.hearing === "paused") return "talking";
-  if (st.hearing === "off" || st.hearing === "starting" || st.hearing === "") return "on";
+  if ((st.hearing === "off" || st.hearing === "") && justTurnedOn) return "on";
   return "trouble";
 }
 
@@ -56,8 +63,14 @@ export async function flipEars(st: AssistStatus): Promise<void> {
 export function EarsToggle() {
   const [st, read] = useEars();
   const [busy, setBusy] = useState(false);
+  const [turnedOnAt, setTurnedOnAt] = useState(0);
+  useEffect(() => {
+    if (!turnedOnAt) return;
+    const t = setTimeout(() => setTurnedOnAt(0), START_MS);
+    return () => clearTimeout(t);
+  }, [turnedOnAt]);
   if (!assist.available) return null;
-  const look = earsLook(st);
+  const look = earsLook(st, turnedOnAt > 0);
   const on = look !== "off";
   const fill = look === "on" || look === "talking" ? state.listening : "transparent";
   const ink = look === "on" || look === "talking" ? color.bg : look === "trouble" ? color.attention : color.dim;
@@ -69,6 +82,7 @@ export function EarsToggle() {
         if (busy) return;
         setBusy(true);
         await flipEars(st);
+        setTurnedOnAt(st.wake ? 0 : Date.now());
         read();
         setTimeout(read, 600);
         setBusy(false);

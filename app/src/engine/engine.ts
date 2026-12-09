@@ -327,8 +327,8 @@ export class Engine {
   }
 
   /** What his plain words meant, or null when no hub answered in time. */
-  async resolve(kind: string, text: string): Promise<Resolved | null> {
-    return (await this.hub?.resolve(kind, text).catch(() => null)) ?? null;
+  async resolve(kind: string, text: string, signal?: AbortSignal): Promise<Resolved | null> {
+    return (await this.hub?.resolve(kind, text, signal).catch(() => null)) ?? null;
   }
 
   async panel(section: string): Promise<Block[] | null> {

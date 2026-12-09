@@ -1265,9 +1265,11 @@ def history(lines, now, idents, tail=None):
 
 
 def upcoming(lines, now, tail=None):
-    """The next sessions the plan suggests, soonest first; nothing when the plan cannot be read."""
+    """Today's next sessions from the plan, soonest first; nothing once today's are past, on a
+    rest day, or when the plan cannot be read. The app labels them with today's plan."""
+    today = dt.datetime.fromtimestamp(time.time() if now is None else now).date().isoformat()
     try:
-        return plan_slots(now, days=3, lines=lines, tail=tail)[:NEXT_SLOTS]
+        return [s for s in plan_slots(now, days=1, lines=lines, tail=tail) if s["at"].startswith(today)][:NEXT_SLOTS]
     except Exception:
         return []
 

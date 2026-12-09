@@ -83,8 +83,8 @@ export class Hub {
   }
 
   /** What his plain words most likely meant: "the bouncy thing on my toes" to Pogo hops. */
-  async resolve(kind: string, text: string): Promise<Resolved> {
-    return await this.call<Resolved>("POST", "/v1/resolve", { kind, text }, { timeoutMs: RESOLVE_MS });
+  async resolve(kind: string, text: string, signal?: AbortSignal): Promise<Resolved> {
+    return await this.call<Resolved>("POST", "/v1/resolve", { kind, text }, { timeoutMs: RESOLVE_MS, signal });
   }
 
   async stopTurn(section: string): Promise<boolean> {
@@ -260,8 +260,9 @@ export class Hub {
     return h;
   }
 
-  private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit } } = {}): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit }; signal?: AbortSignal } = {}): Promise<T> {
     const controller = new AbortController();
+    opts.signal?.addEventListener("abort", () => controller.abort(), { once: true });
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? this.timeoutMs);
     let response: Response;
     let text: string;
