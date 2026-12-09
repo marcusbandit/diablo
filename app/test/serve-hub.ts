@@ -77,6 +77,8 @@ const NAME_PY = [
 /** Hook names made up on the spot: the raw name's last word, spaced out. */
 const invented: Record<string, Record<string, string>> = {};
 
+const recipes: { name: string; app: string; hook: string; description: string }[] = [];
+
 async function hookNames(body: { package?: string; hooks?: { id: string; name: string }[] } | null): Promise<unknown> {
   if (haiku) {
     const run = Bun.spawn([python, "-c", NAME_PY], { cwd: repo, env: { ...process.env, DIABLO_HUB_PHONE: namesDir }, stdin: new Blob([JSON.stringify(body ?? {})]), stdout: "pipe", stderr: "inherit" });
@@ -151,6 +153,25 @@ Bun.serve({
     if (url.pathname === "/v1/phone/hooks" && req.method === "POST") {
       await req.arrayBuffer();
       return Response.json({ ok: true, apps: 0 });
+    }
+    if (url.pathname === "/v1/phone/recipes") {
+      if (req.method === "POST") {
+        const b = (await req.json()) as { app: string; hook: string; title: string };
+        const name = b.title.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+        const at = recipes.findIndex((r) => r.app === b.app && r.hook === b.hook);
+        const row = { name, app: b.app, hook: b.hook, description: b.title };
+        if (at < 0) recipes.push(row);
+        else recipes[at] = row;
+        return Response.json({ ok: true, name, replaced: at >= 0 });
+      }
+      const app = url.searchParams.get("app");
+      return Response.json({ recipes: recipes.filter((r) => !app || r.app === app) });
+    }
+    if (url.pathname.startsWith("/v1/phone/recipes/") && req.method === "DELETE") {
+      const at = recipes.findIndex((r) => r.name === decodeURIComponent(url.pathname.split("/").pop() ?? ""));
+      if (at < 0) return Response.json({ detail: "no recipe by that name" }, { status: 404 });
+      recipes.splice(at, 1);
+      return Response.json({ ok: true });
     }
     if (url.pathname === "/v1/phone/hooks/names") {
       const body = req.method === "POST" ? ((await req.json()) as { package?: string; hooks?: { id: string; name: string }[] }) : null;

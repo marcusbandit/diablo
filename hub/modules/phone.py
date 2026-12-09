@@ -17,6 +17,7 @@ Recipes and the hook audit live as files in the phone folder beside the database
 
 import asyncio
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -775,7 +776,11 @@ def clean_recipe(body):
     if stray:
         raise CommandError(f"the intent uses {', '.join('{' + s + '}' for s in stray)}, which params do not list")
     validate_spec(substitute(json.loads(json.dumps(intent)), {p: "1" for p in params}))
-    return {"name": name, "app": app, "description": description, "params": params, "intent": intent}
+    recipe = {"name": name, "app": app, "description": description, "params": params, "intent": intent}
+    hook = _text(body.get("hook"), 300)
+    if hook:
+        recipe["hook"] = hook
+    return recipe
 
 
 def save_recipe(body, now=None):
@@ -800,6 +805,45 @@ def forget_recipe(name):
         del recipes[name]
         _store_recipes(recipes)
     return True
+
+
+def hook_recipe_name(title, app, hook, recipes):
+    """A recipe name from a hook's plain title: the title in snake case, with a short tag of the hook when another one has it."""
+    for existing in recipes.values():
+        if existing.get("app") == app and existing.get("hook") == hook:
+            return existing["name"]
+    slug = re.sub(r"[^a-z0-9]+", "_", str(title or "").lower()).strip("_")
+    if not slug or not slug[0].isalpha():
+        slug = "hook_" + slug
+    slug = slug[:48].rstrip("_")
+    if len(slug) < 2:
+        slug = "hook"
+    if slug in BUILTINS or slug in recipes:
+        tag = hashlib.sha1(f"{app}|{hook}".encode()).hexdigest()[:6]
+        slug = f"{slug[:41].rstrip('_')}_{tag}"
+    return slug
+
+
+def save_hook_recipe(body, now=None):
+    """What POST /v1/phone/recipes does: one hook of an app saved as a recipe named after its plain title."""
+    if not isinstance(body, dict):
+        raise CommandError("the body must be an object")
+    title = _text(body.get("title"), 120)
+    hook = _text(body.get("hook"), 300)
+    if not title or not hook:
+        raise CommandError("a hook recipe needs the hook's id and its title")
+    app = str(body.get("app") or "").strip()
+    with _recipe_lock:
+        name = hook_recipe_name(title, app, hook, load_recipes())
+    return save_recipe({"name": name, "app": app, "description": title, "params": body.get("params") or [],
+                        "intent": body.get("intent"), "hook": hook}, now)
+
+
+def hook_recipes(app=None):
+    """The recipes that came from a hook row: name, app, hook id and title."""
+    rows = [r for r in load_recipes().values() if r.get("hook") and (not app or r.get("app") == app)]
+    return [{"name": r["name"], "app": r.get("app"), "hook": r["hook"], "description": r.get("description")}
+            for r in sorted(rows, key=lambda r: (r.get("app", ""), r["name"]))]
 
 
 def expand(command, args=None):

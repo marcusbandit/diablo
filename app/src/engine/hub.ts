@@ -14,6 +14,8 @@ export class HubError extends Error {
 }
 
 /** One app's hooks, for the hub to name: each hook's id, kind, raw name and a few lines. */
+export type HookRecipe = { name: string; app: string; hook: string; description: string };
+export type HookRecipeBody = { app: string; hook: string; title: string; intent: Record<string, unknown>; params: string[] };
 export type HookNaming = { package: string; label: string; hooks: { id: string; kind: string; name: string; lines: string[] }[] };
 
 /** The platform's fetch. The phone passes expo/fetch, whose body can be read as it arrives. */
@@ -104,6 +106,21 @@ export class Hub {
   /** Names an app's hooks that have no name yet, one model call per app, and answers all its names. */
   async nameHooks(body: HookNaming): Promise<Record<string, string>> {
     return (await this.call<{ names?: Record<string, string> }>("POST", "/v1/phone/hooks/names", body, { timeoutMs: NAMING })).names ?? {};
+  }
+
+  /** The recipes that came from a hook row, every app's or one app's. */
+  async hookRecipes(pkg?: string): Promise<HookRecipe[]> {
+    const q = pkg ? `?app=${enc(pkg)}` : "";
+    return (await this.call<{ recipes?: HookRecipe[] }>("GET", `/v1/phone/recipes${q}`)).recipes ?? [];
+  }
+
+  /** Saves a hook as a recipe Diablo can run; answers the recipe's name. */
+  async addHookRecipe(body: HookRecipeBody): Promise<string> {
+    return (await this.call<{ name: string }>("POST", "/v1/phone/recipes", body)).name;
+  }
+
+  async removeHookRecipe(name: string): Promise<void> {
+    await this.call("DELETE", `/v1/phone/recipes/${enc(name)}`);
   }
 
   async stopTurn(section: string): Promise<boolean> {

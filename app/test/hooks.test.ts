@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { AppHooks, Audit } from "../modules/diablo-phone";
-import { actionId, addPrompt, appFile, apps, componentId, counts, hooksOf, naming, search, shortcutId, shortName, uris } from "../src/hooks";
+import { actionId, actionIntent, addPrompt, appFile, apps, componentId, componentIntent, recipeBody, shortcutIntent, counts, hooksOf, naming, search, shortcutId, shortName, uris } from "../src/hooks";
 
 const app = (extra: Partial<AppHooks>): AppHooks => ({
   package: "com.example.app",
@@ -125,5 +125,51 @@ describe("hook audit list", () => {
     const parsed = JSON.parse(file.text);
     expect(parsed.app.package).toBe("com.example.notes");
     expect(parsed.apps).toBeUndefined();
+  });
+});
+
+describe("the intent that fires a hook", () => {
+  const link = notes.activities[1];
+  const share = notes.activities[0];
+
+  test("an activity opens by its class, with its first action and no wildcard link", () => {
+    expect(componentIntent("activity", share, notes.package)).toEqual({
+      intent: { op: "activity", component: "com.example.notes/com.example.notes.ShareActivity", action: "android.intent.action.SEND", flags: ["NEW_TASK"] },
+      params: [],
+    });
+    expect(componentIntent("activity", link, notes.package)?.intent.data).toBeUndefined();
+  });
+
+  test("a link with no wildcard goes in as data", () => {
+    const c = { name: "com.example.notes.OpenActivity", permission: null, filters: [{ actions: ["android.intent.action.VIEW"], categories: [], data: [{ scheme: "example" }, { host: "open" }], auto_verify: false }] };
+    expect(componentIntent("activity", c, notes.package)?.intent.data).toBe("example://open");
+  });
+
+  test("a receiver is a broadcast and a service a service, a provider has none", () => {
+    const c = { name: "com.example.notes.Sync", permission: null, filters: [{ actions: ["com.example.notes.SYNC"], categories: [], data: [], auto_verify: false }] };
+    expect(componentIntent("receiver", c, notes.package)?.intent).toEqual({ op: "broadcast", component: "com.example.notes/com.example.notes.Sync", action: "com.example.notes.SYNC" });
+    expect(componentIntent("service", c, notes.package)?.intent.op).toBe("service");
+    expect(componentIntent("provider", c, notes.package)).toBeNull();
+  });
+
+  test("a shortcut fires its first step", () => {
+    expect(shortcutIntent(notes.shortcuts[0], notes.package)?.intent).toEqual({ op: "activity", action: "com.example.notes.NEW", component: "com.example.notes/com.example.notes.Main", flags: ["NEW_TASK"] });
+    expect(shortcutIntent({ ...notes.shortcuts[0], intents: [] }, notes.package)).toBeNull();
+    expect(shortcutIntent({ ...notes.shortcuts[0], intents: [{ package: "com.example.notes" }] }, notes.package)).toBeNull();
+  });
+
+  test("an app action keeps plain slots as params and gives up on other template syntax", () => {
+    const plain = { name: "a", parameters: [], intents: [{ url_template: "example://create/{name}" }] };
+    expect(actionIntent(plain, notes.package)).toEqual({
+      intent: { op: "activity", action: "android.intent.action.VIEW", data: "example://create/{name}", package: "com.example.notes", flags: ["NEW_TASK"] },
+      params: ["name"],
+    });
+    expect(actionIntent(notes.capabilities[0], notes.package)).toBeNull();
+    expect(actionIntent({ name: "b", parameters: [], intents: [{}] }, notes.package)).toBeNull();
+  });
+
+  test("the request carries the hook's id and title", () => {
+    const hook = componentIntent("activity", share, notes.package)!;
+    expect(recipeBody(notes.package, "activity|com.example.notes.ShareActivity", "Share a note", hook)).toEqual({ app: "com.example.notes", hook: "activity|com.example.notes.ShareActivity", title: "Share a note", intent: hook.intent, params: [] });
   });
 });

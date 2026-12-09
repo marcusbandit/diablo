@@ -1691,6 +1691,30 @@ def phone_hooks_read(app: str = "", query: str = "", limit: int = 0, full: bool 
     return modules.phone.hooks_view(app or None, query or None, limit or None, full)
 
 
+@app.get("/v1/phone/recipes")
+def phone_recipes_read(app: str = "", _: dict = Depends(require_token)):
+    return {"recipes": modules.phone.hook_recipes(app or None)}
+
+
+@app.post("/v1/phone/recipes")
+async def phone_recipe_add(request: Request, _: dict = Depends(require_token)):
+    body = await json_body(request, "the hook")
+    try:
+        recipe, replaced = modules.phone.save_hook_recipe(body)
+    except modules.phone.CommandError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    publish({"kind": "panel", "modules": [modules.phone.ID]})
+    return {"ok": True, "name": recipe["name"], "replaced": replaced}
+
+
+@app.delete("/v1/phone/recipes/{name}")
+def phone_recipe_remove(name: str, _: dict = Depends(require_token)):
+    if not modules.phone.forget_recipe(name):
+        raise HTTPException(status_code=404, detail="no recipe by that name")
+    publish({"kind": "panel", "modules": [modules.phone.ID]})
+    return {"ok": True}
+
+
 @app.get("/v1/phone/hooks/names")
 async def phone_hook_names(app: str = "", _: dict = Depends(require_token)):
     if app:

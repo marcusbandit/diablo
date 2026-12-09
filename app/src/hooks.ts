@@ -144,3 +144,74 @@ export function addPrompt(app: AppHooks): string {
 export function appFile(audit: Audit, app: AppHooks): { name: string; text: string } {
   return { name: `${app.package}.hooks.json`, text: JSON.stringify({ generated: audit.generated, device: audit.device, sdk: audit.sdk, app }, null, 1) };
 }
+
+/** What the hub keeps for a hook added to Diablo: the intent spec that fires it and the names it takes. */
+export type HookIntent = { intent: Record<string, unknown>; params: string[] };
+
+const PARAM = /^[a-z][a-z0-9_]{0,31}$/;
+const SLOT = /\{([^{}]*)\}/g;
+
+function firstData(filters: Filter[]): string | null {
+  for (const f of filters) for (const u of uris(f)) if (u.includes("://") && !u.includes("*")) return u;
+  return null;
+}
+
+function without<T extends Record<string, unknown>>(spec: T): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(spec).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length)));
+}
+
+/** The intent that fires an activity, service or receiver by its own class; providers have none. */
+export function componentIntent(kind: HookKind, c: Component, pkg: string): HookIntent | null {
+  if (kind !== "activity" && kind !== "service" && kind !== "receiver") return null;
+  const filter = c.filters.find((f) => f.actions.length) ?? c.filters[0];
+  const action = filter?.actions[0];
+  const categories = (filter?.categories ?? []).filter((x) => x && x !== "android.intent.category.DEFAULT");
+  const intent = without({
+    op: kind === "receiver" ? "broadcast" : kind,
+    component: `${pkg}/${c.name}`,
+    action,
+    categories: kind === "activity" ? categories : [],
+    data: kind === "activity" ? firstData(filter ? [filter] : []) : null,
+    flags: kind === "activity" ? ["NEW_TASK"] : [],
+  });
+  return { intent, params: [] };
+}
+
+/** The intent behind a shortcut's first step. */
+export function shortcutIntent(s: Shortcut, pkg: string): HookIntent | null {
+  const it = s.intents[0];
+  if (!it) return null;
+  const extras = Object.fromEntries(Object.entries(it.extras ?? {}).filter((e): e is [string, string] => typeof e[1] === "string"));
+  const intent = without({
+    op: "activity",
+    action: it.action ?? (it.data ? "android.intent.action.VIEW" : null),
+    data: it.data,
+    type: it.type,
+    component: it.class ? `${it.package ?? pkg}/${it.class}` : null,
+    package: it.class ? null : (it.package ?? pkg),
+    categories: it.categories,
+    extras: Object.keys(extras).length ? extras : null,
+    flags: ["NEW_TASK"],
+  });
+  if (!intent.action && !intent.component) return null;
+  return { intent, params: [] };
+}
+
+/** The deep link behind an App Action; `{name}` slots in its template become the recipe's params. */
+export function actionIntent(c: Capability, pkg: string): HookIntent | null {
+  const it = c.intents.find((x) => x.url_template || x.data);
+  if (!it) return null;
+  const data = (it.url_template ?? it.data)!;
+  const params: string[] = [];
+  for (const m of data.matchAll(SLOT)) {
+    if (!PARAM.test(m[1])) return null;
+    if (!params.includes(m[1])) params.push(m[1]);
+  }
+  const intent = without({ op: "activity", action: it.action ?? "android.intent.action.VIEW", data, package: it.class ? null : (it.package ?? pkg), component: it.class ? `${it.package ?? pkg}/${it.class}` : null, flags: ["NEW_TASK"] });
+  return { intent, params };
+}
+
+/** The hub's request body that saves one hook as a recipe. */
+export function recipeBody(pkg: string, id: string, title: string, hook: HookIntent) {
+  return { app: pkg, hook: id, title, intent: hook.intent, params: hook.params };
+}
