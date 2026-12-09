@@ -1079,7 +1079,7 @@ def card_run(argv, run=None):
 def desk_card(run=None):
     """The card on the desk right now ({"kind", "phase", "name", ...}), or None."""
     state = card_run([], run)
-    return None if state.get("phase") in (None, "none") or "said" in state else state
+    return None if state.get("phase") in (None, "none") else state
 
 
 def card_command(cmd, minutes=None, run=None):
@@ -1099,9 +1099,8 @@ def card_turn(text, run=None):
     found = cardwords.command(text)
     if found is None:
         return None
-    if desk_card(run) is None:
-        return None
-    return card_command(*found, run=run)["say"]
+    answer = card_command(*found, run=run)
+    return None if answer.get("said") in ("no_card", "unreachable") else answer["say"]
 
 
 def call(name, arguments):

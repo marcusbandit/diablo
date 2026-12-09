@@ -23,7 +23,7 @@ LEAD = re.compile(
     r"^(?:(?:hey|ok|okay|oi|yo|right|alright|so|and|now|diablo|milim)\W+)*"
     r"(?:(?:can|could|would|will) you\s+|(?:can|could|may) i\s+|please\s+|let'?s\s+|let me\s+|go ahead and\s+|just\s+)*",
     re.I)
-TAIL = re.compile(r"(?:\W+(?:please|now|then|diablo|milim|thanks|thank you|for me|right now|already))+\W*$", re.I)
+TAIL = re.compile(r"(?:\W+(?:please|(?<!not )now|then|diablo|milim|thanks|thank you|for me|right now|already))+\W*$", re.I)
 THING = r"(?:the |my |this |that )?(?:timer|hold|stretch|clock|exercise|workout|set|card|countdown|it|this|that)"
 START = re.compile(rf"^(?:start|begin|go|start {THING}|begin {THING}|start (?:the )?(?:hold|stretch|timer) now|i'?m ready|ready|i'?m in position|go go go)$", re.I)
 COUNTDOWN = re.compile(r"^(?:(?:start|begin|do|give me) (?:the |a )?(?:count ?down|countdown|get ready|lead in)|count ?down|count me in|"
@@ -31,11 +31,11 @@ COUNTDOWN = re.compile(r"^(?:(?:start|begin|do|give me) (?:the |a )?(?:count ?do
 PAUSE = re.compile(rf"^(?:pause|pause {THING}|hold on|hold it|wait|wait a (?:sec|second|moment)|stop the clock)$", re.I)
 RESUME = re.compile(rf"^(?:resume|resume {THING}|unpause|unpause {THING}|continue|carry on|keep going|go again|start again|back on|"
                     rf"restart {THING}|start {THING} again)$", re.I)
-STOP = re.compile(rf"^(?:stop|stop {THING}|end {THING}|end it|finish|finish {THING}|done|i'?m done|that'?s it|that'?s enough|log it|"
+STOP = re.compile(rf"^(?:stop|stop {THING}|end {THING}|end it|finish|finish {THING}|done|i'?m done|log it|"
                   rf"(?:i'?m )?finished)$", re.I)
 AMOUNT = r"(?:\d+|half an hour|an hour|one hour|" + "|".join(sorted((k for k in NUMBERS), key=len, reverse=True)) + r")"
 SNOOZE = re.compile(rf"^(?:snooze|snooze {THING}|put {THING} off|(?:remind me|come back|bring {THING} back|ask me) (?:later|again)|"
-                    rf"not now|not|later)(?:\W+(?:for|in|by)?\W*(?P<n>{AMOUNT})(?:\s*(?:min|mins|minute|minutes|m))?)?$", re.I)
+                    rf"not now)(?:\W+(?:for|in|by)?\W*(?P<n>{AMOUNT})(?:\s*(?:min|mins|minute|minutes|m))?)?$", re.I)
 HOUR = re.compile(r"^(?:an|one) hour$|^half an hour$", re.I)
 
 
@@ -105,6 +105,8 @@ SAY = {
     "no_card": "No workout card is open.",
     "unreachable": "I cannot reach the desktop.",
     "ending": "That set is already done.",
+    "back": "Bringing it back.",
+    "let_go": "Let go. No skip.",
 }
 
 

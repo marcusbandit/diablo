@@ -52,7 +52,7 @@ class TestSpokenCommands(unittest.TestCase):
     def test_everything_else_goes_on_as_before(self):
         for line in ("pause the music", "start a new thread in diablo", "what time is it", "stop the music",
                      "start the dishwasher", "I did 10 of these", "snooze my alarm for five minutes",
-                     "remind me to call mum tomorrow", "go to sleep", ""):
+                     "remind me to call mum tomorrow", "go to sleep", "that's it", "later", "not", ""):
             with self.subTest(line=line):
                 self.assertIsNone(cardwords.command(line))
 
@@ -61,8 +61,8 @@ class TestSpokenCommands(unittest.TestCase):
         self.assertIn("10", cardwords.spoken({"said": "snoozed", "m": 10}))
         self.assertEqual(cardwords.spoken({}), cardwords.SAY["no_card"])
         for line in cardwords.SAY.values():
-            self.assertNotIn("—", line)
-            self.assertNotIn("–", line)
+            self.assertNotIn("\u2014", line)
+            self.assertNotIn("\u2013", line)
 
 
 class TestCardRemote(unittest.TestCase):
@@ -186,7 +186,7 @@ class TestHubRoute(ModuleCase):
 
         def run(argv, **_):
             calls.append(argv[-1])
-            out = answer if " card start" in argv[-1] or " card snooze" in argv[-1] else state
+            out = answer if any(f" card {c}" in argv[-1] for c in cardwords.COMMANDS) else state
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out) + "\n", stderr="")
 
         return run, calls
@@ -201,10 +201,23 @@ class TestHubRoute(ModuleCase):
     def test_no_card_up_leaves_the_line_to_the_brain(self):
         from hub.modules import workout
 
-        run, calls = self.runner({"phase": "none"}, {"said": "started"})
+        run, calls = self.runner({"phase": "none"}, {"said": "no_card"})
         self.assertIsNone(workout.card_turn("stop", run=run))
         self.assertIsNone(workout.card_turn("how is my training going", run=run))
         self.assertEqual(len(calls), 1)
+
+    def test_one_ssh_call_a_command(self):
+        from hub.modules import workout
+
+        run, calls = self.runner({"kind": "card", "phase": "holding"}, {"said": "paused"})
+        self.assertEqual(workout.card_turn("pause", run=run), cardwords.SAY["paused"])
+        self.assertEqual(len(calls), 1)
+
+    def test_a_card_that_already_answered_is_still_a_card(self):
+        from hub.modules import workout
+
+        run, _ = self.runner({"kind": "card", "phase": "countdown", "ack": "abc", "said": "countdown", "n": 10}, {})
+        self.assertEqual(workout.desk_card(run=run)["phase"], "countdown")
 
     def test_snooze_minutes_reach_the_card(self):
         from hub.modules import workout

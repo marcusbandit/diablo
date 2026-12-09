@@ -2909,8 +2909,8 @@ class Card:
             if cmd == "resume":
                 return "not_paused", {}
             if cmd == "stop":
-                return "session_ended", {"close": True, "close_with": json.dumps({"result": "end"})}
-            return "next_set", {"close": True, "close_with": json.dumps({"result": "rested", "early": True})}
+                return ("let_go" if self.args.snoozed else "session_ended"), {"close": True, "close_with": json.dumps({"result": "end"})}
+            return ("back" if self.args.snoozed else "next_set"), {"close": True, "close_with": json.dumps({"result": "rested", "early": True})}
         if self.where_box.get_visible():
             self.where_back()
         if not self.stretching:
@@ -2930,7 +2930,7 @@ class Card:
             if self.timer or self.lead:
                 return "already", {}
             self.lead_start()
-            return "countdown", {"n": int(self.args.get_ready)}
+            return ("countdown", {"n": int(self.args.get_ready)}) if self.lead else ("started", {})
         if cmd == "pause":
             return ("paused", {}) if self.pause() or self.paused else ("nothing_running", {})
         if cmd == "resume":
@@ -2990,6 +2990,8 @@ class Card:
             self.card.set_cursor_from_name("default")  # the ending screen holds still
         self.key_released = False
         self.hold_stop()
+        self.lead = None  # its tick sees it gone and stops, so no tick or bell over the ending
+        self.paused = False
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = None

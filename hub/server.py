@@ -732,7 +732,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         quick = await new_thread_turn(conv, text, body, caller, source, section)
         if quick is not None:
             return quick
-        carded = await workout_card_turn(text, body, source, section)
+        carded = await workout_card_turn(conv, text, body, source, section)
         if carded is not None:
             return carded
     refused = False
@@ -1080,11 +1080,15 @@ async def new_thread_turn(conv, text, body, caller, source, section):
     return out
 
 
-async def workout_card_turn(text, body, source, section):
+async def workout_card_turn(conv, text, body, source, section):
     """ "Start the timer", "pause", "snooze this for five minutes" while the workout card is up on
     the desk: sent to the card here with no brain turn (hub/cardwords.py). None when the line is not
-    one, or no card is up."""
-    if cardwords.command(text) is None:
+    one, no card is up, a question waits for its answer, or the desk's ears have gone quiet (the
+    desk is likely off, so the line goes to the brain without waiting on ssh)."""
+    if conv != brains.MAIN or cardwords.command(text) is None or questions.pending(conv):
+        return None
+    age = selfrestart.ears_view().get("age")
+    if age is None or age > CARD_EARS_FRESH_S:
         return None
     from .modules import workout
 
@@ -1100,6 +1104,9 @@ async def workout_card_turn(text, body, source, section):
     publish(dict(where, state="done", id=reply_id))
     return {"reply": line, "backend": "workout", "id": reply_id, "section": section["id"], "user_id": user_id,
             "objects": [], "threads": [], "persona": personas.DIABLO}
+
+
+CARD_EARS_FRESH_S = 60
 
 
 class QuestionIn(BaseModel):

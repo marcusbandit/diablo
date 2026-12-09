@@ -1123,9 +1123,6 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None)
         tl.note(outcome=f"cancelled {dropped} still thinking")
         feedback.back()
         return ""
-    words = card_line(text, tl)
-    if words is not None:
-        return words
     typed = commands.typed_words(text)
     if typed is not None:
         started = time.monotonic()
@@ -2169,6 +2166,9 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     if commands.loop_intent(text, active=True) == "stop":
         tl.note(outcome="speech control off")
         return STOP
+    carded = card_line(text, tl)
+    if carded is not None:
+        return CUT if say_answer(mic, speaker, carded, cfg, detector, tap, tl) else True
     local = local_line(mic, settings, vad, text, tl, speaker, since=heard.until, tap=tap)
     if local is not None:
         return CUT if say_answer(mic, speaker, local, cfg, detector, tap, tl) else True
