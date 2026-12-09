@@ -288,6 +288,7 @@ export function Den({
       <View style={{ width, height, backgroundColor: c.bg }}>
         <ScrollView contentContainerStyle={{ paddingTop: top, paddingBottom: sp(6) + (ask ? 0 : bottom) }}>
           <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: sp(2), height: 48, alignItems: "center" }}>
+            <IconButton icon="camera" label="Open camera" onPress={() => router.push("/camera")} />
             <IconButton icon="settings" label="Settings" onPress={() => router.push("/settings")} />
           </View>
           <View style={{ alignItems: "center", paddingHorizontal: sp(6), gap: sp(3), marginTop: -sp(4) }}>

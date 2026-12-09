@@ -4,7 +4,7 @@ import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarti
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
-import type { AppRelease, ApprovalRule, Attached, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
 
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
@@ -501,6 +501,16 @@ export class Engine {
   async upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
     if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
     return this.hub.upload(name, type, bytes);
+  }
+
+  /** What the room camera is doing, or null while no hub answers. */
+  async camera(): Promise<CameraStatus | null> {
+    return (await this.hub?.camera().catch(() => null)) ?? null;
+  }
+
+  /** The camera's next frame as an Image source, or null unpaired. */
+  cameraFrame(n: number): { uri: string; headers: Record<string, string> } | null {
+    return this.hub && this.token ? this.hub.cameraFrame(n) : null;
   }
 
   /** Where a stored file lives, with the token header, or null unpaired. */

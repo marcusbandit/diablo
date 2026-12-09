@@ -30,6 +30,7 @@ Diablo is a voice assistant and Telegram bot. He listens on a microphone, wakes 
 - `mail/`: the older mail watchers that run beside the hub on diablo-pi. The hub's own mail handler (both inboxes sorted, Jorbis answered under approvals) is hub/mailbox.py, described in docs/mail.md; parcels found in that mail are followed by hub/parcels.py, docs/parcels.md.
 - `reminders/`: durable reminders on diablo-pi, the `remind` CLI and `diablo-reminders.service`. Its README covers times, DST and the exactly-once rules.
 - `pushup/`: the push-up breaks on banditbox, `pushup.service`, and the training log that the workout data comes from. docs/sync.md in there holds the log, overview and inbox formats.
+- `camera/`: the room camera on the standby hub's box, `diablo-camera.service`: one process owns the webcam, opens it only while someone watches, and serves frames on the tailnet to the hub (`/v1/camera`), a browser and later a detector. docs/camera.md.
 - `room/`: the Hue lamps follow the desktop on banditbox, `room.service`. room/CLAUDE.md has its rules, including when to run the real-lamp e2e.
 
 The old checkouts `~/Projects/pushup-break` and `~/Projects/room` link into this repo, and the units run from them. A merge to main followed by `git pull` in `~/Projects/diablo` and a restart of the unit is how a change in either reaches the desktop.
