@@ -27,15 +27,13 @@ function phaseOf(status: HealthStatus | null, asked: boolean): Phase {
 function Gain({ title, question, answer }: { title: string; question: string; answer?: string | null }) {
   return (
     <View style={{ width: "100%", gap: space(1), minWidth: 0 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space(2.5) }}>
-        <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub, width: 72 }}>{title}</Text>
-        <View style={{ flex: 1, minWidth: 0, backgroundColor: color.mine, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(1.5) }}>
-          <Text style={{ color: color.mineInk, fontFamily: font.regular, ...type.sub }}>{question}</Text>
-        </View>
+      <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{title}</Text>
+      <View style={{ alignSelf: "flex-end", maxWidth: "92%", backgroundColor: color.mine, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2) }}>
+        <Text style={{ color: color.mineInk, fontFamily: font.regular, ...type.chat }}>{question}</Text>
       </View>
       {answer ? (
-        <View style={{ marginLeft: 72 + space(2.5), backgroundColor: color.his, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(1.5) }}>
-          <Text style={{ color: color.text, fontFamily: font.regular, ...type.sub }}>{answer}</Text>
+        <View style={{ alignSelf: "flex-start", maxWidth: "92%", backgroundColor: color.his, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2) }}>
+          <Text style={{ color: color.text, fontFamily: font.regular, ...type.chat }}>{answer}</Text>
         </View>
       ) : null}
     </View>
@@ -150,7 +148,7 @@ export default function Health() {
       <StatusBar style="dark" />
       <MoodBlock mood={{ ...tone, face, line: null, headline: S.health.headline[phase] }} label={S.health.label} height={190} inset={insets.top} onBack={leave} backLabel={S.back} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: space(3.5), paddingBottom: space(3.5) + insets.bottom, gap: space(4), alignItems: "center" }}>
-        <View style={{ backgroundColor: color.raised, borderRadius: radius.field, padding: space(3.5), gap: space(2.5), width: "100%", maxWidth: 420 }}>
+        <View style={{ backgroundColor: color.raised, borderRadius: radius.field, padding: space(3.5), gap: space(3.5), width: "100%", maxWidth: 420 }}>
           {S.health.gains.map((g, i) => (
             <Gain key={g.title} title={g.title} question={g.question} answer={i === 3 && day?.steps != null ? S.health.steps(day.steps) : null} />
           ))}
