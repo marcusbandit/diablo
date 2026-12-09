@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, BackHandler, Image, PermissionsAndroid, Platform, Pressable, Text, View } from "react-native";
@@ -88,14 +88,16 @@ export default function Assistant() {
   const next = useCallback(() => (at + 1 < list.length ? setAt(at + 1) : leave()), [at, list.length, leave]);
 
   // Back goes back a step, and from the first step leaves the introduction.
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (at > 0) setAt(at - 1);
-      else leave();
-      return true;
-    });
-    return () => sub.remove();
-  }, [at, leave]);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (at > 0) setAt(at - 1);
+        else leave();
+        return true;
+      });
+      return () => sub.remove();
+    }, [at, leave]),
+  );
 
   const act = async () => {
     if (done) return next();
@@ -122,7 +124,7 @@ export default function Assistant() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <MoodBlock mood={mood} label={`${at + 1} of ${list.length}`} height={190} inset={insets.top} />
       <View style={{ flex: 1, padding: space(3.5), paddingBottom: space(3.5) + insets.bottom, gap: space(4) }}>
         <View style={{ flex: 1, justifyContent: "center" }}>
@@ -138,12 +140,12 @@ export default function Assistant() {
             ))}
           </View>
         ) : null}
-        <Pressable onPress={() => void act()} style={{ backgroundColor: copy.fill, borderRadius: radius.field, paddingVertical: space(3), alignItems: "center" }}>
-          <Text style={{ color: copy.ink, fontFamily: font.heavy, ...type.body }}>{done ? (at + 1 < list.length ? "Next" : "Done") : copy.act}</Text>
+        <Pressable onPress={() => void act()} accessibilityRole="button" style={({ pressed }) => ({ backgroundColor: copy.fill, borderRadius: 26, height: 52, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.85 : 1 })}>
+          <Text style={{ color: copy.ink, fontFamily: font.medium, ...type.row }}>{done ? (at + 1 < list.length ? "Next" : "Done") : copy.act}</Text>
         </Pressable>
         {done ? null : (
-          <Pressable onPress={next} style={{ alignItems: "center", paddingVertical: space(1.5) }}>
-            <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>Later</Text>
+          <Pressable onPress={next} accessibilityRole="button" style={({ pressed }) => ({ alignItems: "center", justifyContent: "center", height: 48, borderRadius: 24, backgroundColor: pressed ? color.press : "transparent" })}>
+            <Text style={{ color: color.sub, fontFamily: font.medium, ...type.row }}>Later</Text>
           </Pressable>
         )}
       </View>

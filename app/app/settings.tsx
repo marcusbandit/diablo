@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
-import { AppState, PermissionsAndroid, Platform, ScrollView, Text, View } from "react-native";
+import { Children, type ReactNode, useCallback, useEffect, useState } from "react";
+import { AppState, PermissionsAndroid, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../modules/diablo-assist";
@@ -11,8 +11,8 @@ import { doing } from "../src/engine/derive";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
-import { color, font, space, type } from "../src/tokens";
-import { Chip } from "../src/ui/Ask";
+import { color, font, radius, space, state, type } from "../src/tokens";
+import { Chevron } from "../src/ui/Icon";
 import { UpdateOffer } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
 import { updates, useUpdate } from "../src/useUpdate";
@@ -74,64 +74,81 @@ export default function Settings() {
   const bodyOn = !!body && body.sdk === "available" && body.granted.length > 0;
   const bodyLine = !body ? null : body.sdk !== "available" ? S.health.absent : bodyOn ? S.health.connected(body.lastSync ? since(body.lastSync) : null) : S.health.off;
 
+  const hearing = ears.wake ? (S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting) : undefined;
+  const earsTrouble = ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused";
+
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
-      <MoodBlock mood={{ ...m, headline: S.settings.title }} label={S.settings.label} height={118} inset={insets.top} onBack={back} backLabel={S.back} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingTop: space(5), paddingBottom: space(4) + insets.bottom, gap: space(4) }}>
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
-          <Text style={{ flex: 1, color: color.text, fontFamily: font.medium, fontSize: 16, lineHeight: 21 }}>{S.settings.version}</Text>
-          <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{installed ? S.settings.build(installed.name, installed.code) : S.settings.web}</Text>
-        </View>
-        {installed ? (
-          <>
-            <View style={{ height: 1, backgroundColor: color.line }} />
-            {u.release ? <UpdateOffer u={u} /> : null}
-            {status ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{status}</Text> : null}
-            <View style={{ flexDirection: "row" }}>
-              <Chip label={S.settings.check} disabled={busy || s.link !== "online"} onPress={() => void updates.check(true)} />
+      <StatusBar style="light" />
+      <MoodBlock mood={{ ...m, headline: S.settings.title }} label={S.settings.label} inset={insets.top} onBack={back} backLabel={S.back} />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space(4), paddingTop: space(1), paddingBottom: space(6) + insets.bottom, gap: space(6) }}>
+        <Group title={S.settings.app}>
+          <Line label={S.settings.version} value={installed ? S.settings.build(installed.name, installed.code) : S.settings.web} />
+          {installed && u.release ? (
+            <View style={{ paddingHorizontal: space(4), paddingVertical: space(3.5) }}>
+              <UpdateOffer u={u} />
             </View>
-          </>
-        ) : null}
+          ) : null}
+          {installed ? <Line label={S.settings.check} value={status} onPress={busy || s.link !== "online" ? undefined : () => void updates.check(true)} /> : null}
+          <Line label={S.settings.intro} onPress={() => router.push({ pathname: "/welcome", params: { again: "1" } })} />
+        </Group>
         {assist.available ? (
-          <>
-            <View style={{ height: 1, backgroundColor: color.line }} />
-            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
-              <Text style={{ flex: 1, color: color.text, fontFamily: font.medium, fontSize: 16, lineHeight: 21 }}>{S.settings.wake}</Text>
-              <Text style={{ color: ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused" ? color.attention : color.sub, fontFamily: font.regular, ...type.body }}>
-                {ears.wake ? S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting : S.settings.wakeOff}
-              </Text>
-            </View>
-            <View style={{ flexDirection: "row" }}>
-              <Chip label={ears.wake ? S.settings.wakeStop : S.settings.wakeOn} strong={!ears.wake} onPress={() => void toggleEars()} />
-            </View>
-          </>
+          <Group title={S.settings.voice}>
+            <Line
+              label={S.settings.wake}
+              value={hearing}
+              warn={earsTrouble}
+              right={<Switch value={ears.wake} onValueChange={() => void toggleEars()} trackColor={{ false: color.press, true: state.listening }} thumbColor={ears.wake ? color.text : color.sub} accessibilityLabel={S.settings.wake} />}
+              onPress={() => void toggleEars()}
+            />
+            <Line label={S.assist} onPress={() => router.push("/assistant")} />
+          </Group>
         ) : null}
         {health.available && bodyLine ? (
-          <>
-            <View style={{ height: 1, backgroundColor: color.line }} />
-            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
-              <Text style={{ flex: 1, color: color.text, fontFamily: font.medium, fontSize: 16, lineHeight: 21 }}>{S.health.settings}</Text>
-              <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{bodyLine}</Text>
-            </View>
-            <View style={{ flexDirection: "row" }}>
-              <Chip label={bodyOn ? S.health.manage : S.health.connect} strong={!bodyOn} onPress={() => (bodyOn ? health.openSettings() : router.push("/health"))} />
-            </View>
-          </>
+          <Group title={S.health.label}>
+            <Line label={S.health.settings} value={bodyLine} onPress={() => (bodyOn ? health.openSettings() : router.push("/health"))} />
+          </Group>
         ) : null}
         {claude ? (
-          <>
-            <View style={{ height: 1, backgroundColor: color.line }} />
-            <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
-              <Text style={{ flex: 1, color: color.text, fontFamily: font.medium, fontSize: 16, lineHeight: 21 }}>{S.settings.claude}</Text>
-              <Text style={{ color: claude.needed ? color.attention : color.sub, fontFamily: font.regular, ...type.body }}>{claude.needed ? S.settings.claudeNeeded : S.settings.claudeFine}</Text>
-            </View>
-            <View style={{ flexDirection: "row" }}>
-              <Chip label={S.settings.claudeOpen} strong={claude.needed} onPress={() => router.push("/claude")} />
-            </View>
-          </>
+          <Group title={S.settings.hub}>
+            <Line label={S.settings.claude} value={claude.needed ? S.settings.claudeNeeded : S.settings.claudeFine} warn={claude.needed} onPress={() => router.push("/claude")} />
+          </Group>
         ) : null}
       </ScrollView>
     </View>
+  );
+}
+
+/** A titled card of rows, the way system settings group them. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  const rows = Children.toArray(children).filter(Boolean);
+  return (
+    <View style={{ gap: space(2) }}>
+      <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub, paddingHorizontal: space(4) }}>{title}</Text>
+      <View style={{ backgroundColor: color.raised, borderRadius: radius.card, overflow: "hidden" }}>
+        {rows.map((r, i) => (
+          <View key={i}>
+            {i ? <View style={{ height: 1, backgroundColor: color.line, marginLeft: space(4) }} /> : null}
+            {r}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** One setting: its name, what it is now on the right, and a chevron or a control when it does something. */
+function Line({ label, value, onPress, right, warn }: { label: string; value?: string | null; onPress?: () => void; right?: ReactNode; warn?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? "button" : undefined}
+      style={({ pressed }) => ({ minHeight: 56, flexDirection: "row", alignItems: "center", gap: space(3), paddingHorizontal: space(4), paddingVertical: space(2), backgroundColor: pressed ? color.press : "transparent" })}
+    >
+      <Text style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.regular, ...type.row }}>{label}</Text>
+      {value ? <Text style={{ flexShrink: 1, color: warn ? color.attention : color.dim, fontFamily: font.regular, ...type.sub, textAlign: "right" }}>{value}</Text> : null}
+      {right ?? (onPress ? <Chevron ink={color.dim} /> : null)}
+    </Pressable>
   );
 }

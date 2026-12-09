@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, BackHandler, Pressable, ScrollView, Text, View } from "react-native";
@@ -29,7 +29,7 @@ function Stat({ label, value, dim }: { label: string; value: string; dim?: boole
   return (
     <View style={{ width: "50%", paddingVertical: space(2), paddingRight: space(2), minWidth: 0 }}>
       <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{label}</Text>
-      <Text style={{ color: dim ? color.dim : color.text, fontFamily: font.heavy, ...type.title }}>{value}</Text>
+      <Text style={{ color: dim ? color.dim : color.text, fontFamily: font.display, ...type.title }}>{value}</Text>
     </View>
   );
 }
@@ -103,13 +103,15 @@ export default function Health() {
     else router.replace("/");
   }, []);
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      leave();
-      return true;
-    });
-    return () => sub.remove();
-  }, [leave]);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        leave();
+        return true;
+      });
+      return () => sub.remove();
+    }, [leave]),
+  );
 
   const act = async () => {
     if (phase === "done") return leave();

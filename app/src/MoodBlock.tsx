@@ -1,207 +1,144 @@
 import { router, usePathname } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { type LayoutChangeEvent, Pressable, View } from "react-native";
-import Animated, {
-  Easing,
-  cancelAnimation,
-  runOnJS,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from "react-native-reanimated";
+import { useEffect, useState } from "react";
+import { Image, Pressable, Text, View } from "react-native";
+import Animated, { Easing, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 
 import { face } from "./faces";
 import type { Mood } from "./mood";
 import { S } from "./strings";
-import { font, motion, space, type } from "./tokens";
+import { color, font, motion, space, type } from "./tokens";
+import { Back } from "./ui/Icon";
 
-const FACE = 84;
-const BAND_FACE = 34;
-const BAND = 52;
-const INK_EASE = Easing.bezier(0.3, 0.6, 0.2, 1);
+const BAR = 56;
+const FACE = 30;
 
 const openMemory = () => router.push("/memory");
 
 type Props = {
   mood: Mood;
-  /** The small line: what he is doing, or where a back press goes. */
+  /** The small line: what he is doing, or what the page is about. */
   label: string;
   height?: number;
   inset?: number;
-  /** A way back: a chevron before the label. */
+  /** A way back: the arrow at the start of the bar. */
   onBack?: () => void;
   backLabel?: string;
-  /** The compact form on top of Talk and an opened ask: chevron, a small face and the label. */
+  /** Only the bar: the page's name sits in it instead of under it. */
   band?: boolean;
-  /** A tap on the big line, when it leads somewhere. */
+  /** A tap on the title, when it leads somewhere. */
   onHeadline?: () => void;
   headlineLabel?: string;
   /** A tap on his face. It opens his memory unless a page says otherwise; null leaves the face still. */
   onFace?: (() => void) | null;
 };
 
+/** A round button for the top bar: 48 dp to touch, the glyph centred. */
+export function BarButton({ onPress, label, children }: { onPress: () => void; label?: string; children: React.ReactNode }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={space(1)}
+      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? color.press : "transparent" })}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** His face, small, with a dot in the attention colour while something needs you. */
+export function Face({ mood, onPress, size = FACE }: { mood: Mood; onPress: (() => void) | null; size?: number }) {
+  const asks = mood.fill === color.attention;
+  return (
+    <Pressable onPress={onPress ?? undefined} disabled={!onPress} accessible={!!onPress} accessibilityRole="button" accessibilityLabel={S.memory.open} hitSlop={space(2)}>
+      <Image source={face(mood.face)} style={{ width: size, height: size, tintColor: color.text }} accessibilityIgnoresInvertColors />
+      {asks ? <View style={{ position: "absolute", right: -1, top: -1, width: 9, height: 9, borderRadius: 4.5, backgroundColor: color.attention, borderWidth: 1.5, borderColor: color.bg }} /> : null}
+    </Pressable>
+  );
+}
+
 /**
- * His mood on top of every screen: his face and one big line on a block that is calm while he
- * works and turns orange when something needs you. A new colour spreads out from his face like
- * ink; what he is doing runs as a thin line along the bottom edge. As a band it keeps the same
- * colour and line in one short row.
+ * The top of every page: back on the left, his face on the right, the page's name under it in
+ * large type with its small line above. As a band, one short row. While he works a thin line
+ * sweeps along the bottom edge in the colour of what he is doing.
  */
-export function MoodBlock({ mood, label, height = 150, inset = 0, onBack, backLabel, band = false, onHeadline, headlineLabel, onFace: faceTap }: Props) {
+export function MoodBlock({ mood, label, inset = 0, onBack, backLabel, band = false, onHeadline, headlineLabel, onFace: faceTap }: Props) {
   const reduce = useReducedMotion();
   const path = usePathname();
   const onFace = faceTap !== undefined ? faceTap : path.startsWith("/memory") ? null : openMemory;
-  const faceA11y = onFace ? ({ accessibilityRole: "button", accessibilityLabel: S.memory.open } as const) : {};
-  const tall = band ? BAND : height;
-  const [size, setSize] = useState({ w: 0, h: tall + inset });
-  const [faceAt, setFaceAt] = useState<{ x: number; y: number } | null>(null);
-  const [base, setBase] = useState(mood.fill);
-  const [inkColor, setInkColor] = useState(mood.fill);
-  const spread = useSharedValue(0);
-  const shown = useRef(mood.fill);
-  // The colour a running spread is carrying, so a change mid-spread can settle it first.
-  const spreading = useRef<string | null>(null);
+  const [width, setWidth] = useState(0);
 
-  // Face centre, where the ink starts, and the radius that reaches the far corner from there.
-  const cx = band ? (faceAt?.x ?? space(10)) : size.w - space(2) - FACE / 2;
-  const cy = band ? (faceAt?.y ?? inset + BAND / 2) : inset + space(2) + FACE / 2;
-  const r = Math.max(1, Math.hypot(Math.max(cx, size.w - cx), Math.max(cy, size.h - cy)));
-
-  useEffect(() => {
-    if (mood.fill === shown.current) return;
-    shown.current = mood.fill;
-    if (reduce || size.w === 0) {
-      setBase(mood.fill);
-      return;
-    }
-    const target = mood.fill;
-    cancelAnimation(spread);
-    if (spreading.current) setBase(spreading.current);
-    spreading.current = target;
-    setInkColor(target);
-    spread.value = 0;
-    spread.value = withTiming(1, { duration: motion.ink, easing: INK_EASE }, (done) => {
-      if (done) runOnJS(settle)(target);
-    });
-  }, [mood.fill, reduce, size.w, spread]);
-
-  function settle(target: string) {
-    setBase(target);
-    if (spreading.current === target) spreading.current = null;
-  }
-
-  // Worklets read only numbers and strings captured here: a plain JS helper called inside one
-  // crashes the release build at launch.
-  const fade = motion.fade;
-  const ink = useAnimatedStyle(() => ({ transform: [{ scale: spread.value }], opacity: spread.value === 0 ? 0 : 1 }));
-  const inkText = useAnimatedStyle(() => ({ color: withTiming(mood.ink, { duration: fade }) }), [mood.ink]);
-  const inkLine = useAnimatedStyle(() => ({ borderColor: withTiming(mood.ink, { duration: fade }) }), [mood.ink]);
-  const inkFace = useAnimatedStyle(() => ({ tintColor: withTiming(mood.ink, { duration: fade }) }), [mood.ink]);
-
-  const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
-  const onFaceLayout = (e: LayoutChangeEvent) => {
-    const { x, y, width, height: h } = e.nativeEvent.layout;
-    setFaceAt({ x: x + width / 2, y: y + h / 2 });
-  };
-
-  const chevron = <Animated.View style={[{ width: band ? 11 : 9, height: band ? 11 : 9, borderLeftWidth: 2.5, borderBottomWidth: 2.5, transform: [{ rotate: "45deg" }], marginLeft: 3 }, inkLine]} />;
-  const inkLayer = (
-    <Animated.View
-      pointerEvents="none"
-      style={[{ position: "absolute", left: cx - r, top: cy - r, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: inkColor }, ink]}
-    />
+  const bar = (
+    <View style={{ height: BAR, flexDirection: "row", alignItems: "center", paddingHorizontal: space(1.5), gap: space(1) }}>
+      {onBack ? (
+        <BarButton onPress={onBack} label={backLabel}>
+          <Back ink={color.text} />
+        </BarButton>
+      ) : (
+        <View style={{ width: space(2) }} />
+      )}
+      {band ? (
+        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.display, ...type.title, fontSize: 18 }}>
+          {label}
+        </Text>
+      ) : (
+        <View style={{ flex: 1 }} />
+      )}
+      <View style={{ paddingHorizontal: space(2.5) }}>
+        <Face mood={mood} onPress={onFace} />
+      </View>
+    </View>
   );
 
-  if (band) {
-    return (
-      <View
-        onLayout={onLayout}
-        style={{ height: BAND + inset, overflow: "hidden", backgroundColor: base, paddingTop: inset, paddingHorizontal: space(3), flexDirection: "row", alignItems: "center", gap: space(2.5) }}
-      >
-        {inkLayer}
-        {onBack ? (
-          <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={backLabel} hitSlop={space(3)} style={{ paddingRight: space(1), paddingVertical: space(2) }}>
-            {chevron}
-          </Pressable>
-        ) : null}
-        <Pressable onPress={onFace ?? undefined} disabled={!onFace} accessible={!!onFace} {...faceA11y} hitSlop={space(2)} onLayout={onFaceLayout}>
-          <Animated.Image source={face(mood.face)} style={[{ width: BAND_FACE, height: BAND_FACE }, inkFace]} accessibilityIgnoresInvertColors />
-        </Pressable>
-        <Animated.Text numberOfLines={1} style={[{ flex: 1, minWidth: 0, fontFamily: font.heavy, ...type.body }, inkText]}>
-          {label}
-        </Animated.Text>
-        <WorkLine color={mood.line} width={size.w} reduce={reduce} />
-      </View>
-    );
-  }
-
-  const headline = (
-    <Animated.Text style={[{ fontFamily: font.heavy, ...type.head, letterSpacing: -0.6 }, inkText]}>{mood.headline}</Animated.Text>
+  const title = (
+    <Text style={{ color: color.text, fontFamily: font.display, ...type.head, letterSpacing: -0.4 }} numberOfLines={2}>
+      {mood.headline}
+    </Text>
   );
 
   return (
-    <View onLayout={onLayout} style={{ height: tall + inset, overflow: "hidden", backgroundColor: base, paddingHorizontal: space(3.5), paddingTop: inset + space(3), paddingBottom: space(3) }}>
-      {inkLayer}
-      <Pressable
-        onPress={onFace ?? undefined}
-        disabled={!onFace}
-        accessible={!!onFace}
-        {...faceA11y}
-        style={{ position: "absolute", right: space(2), top: inset + space(2), width: FACE, height: FACE }}
-      >
-        <Animated.Image source={face(mood.face)} style={[{ width: FACE, height: FACE }, inkFace]} accessibilityIgnoresInvertColors />
-      </Pressable>
-      {onBack ? (
-        <Pressable
-          onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel={backLabel}
-          hitSlop={space(3)}
-          style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(1.5), maxWidth: "70%" }}
-        >
-          {chevron}
-          <Animated.Text numberOfLines={1} style={[{ fontFamily: font.medium, ...type.small }, inkText]}>
+    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ paddingTop: inset, backgroundColor: color.bg }}>
+      {bar}
+      {band ? null : (
+        <View style={{ paddingHorizontal: space(5), paddingTop: space(1), paddingBottom: space(4), gap: space(1) }}>
+          <Text numberOfLines={1} style={{ color: color.dim, fontFamily: font.body, ...type.sub }}>
             {label}
-          </Animated.Text>
-        </Pressable>
-      ) : (
-        <Animated.Text numberOfLines={1} style={[{ fontFamily: font.medium, ...type.small, maxWidth: "70%" }, inkText]}>
-          {label}
-        </Animated.Text>
+          </Text>
+          {onHeadline ? (
+            <Pressable onPress={onHeadline} accessibilityRole="button" accessibilityLabel={headlineLabel ?? mood.headline} style={{ alignSelf: "flex-start" }}>
+              {title}
+            </Pressable>
+          ) : (
+            title
+          )}
+        </View>
       )}
-      {onHeadline ? (
-        <Pressable onPress={onHeadline} accessibilityRole="button" accessibilityLabel={headlineLabel ?? mood.headline} style={{ marginTop: "auto", maxWidth: "80%" }}>
-          {headline}
-        </Pressable>
-      ) : (
-        <View style={{ marginTop: "auto", maxWidth: "80%" }}>{headline}</View>
-      )}
-      <WorkLine color={mood.line} width={size.w} reduce={reduce} />
+      <WorkLine color={mood.line} width={width} reduce={reduce} />
     </View>
   );
 }
 
-/** A short bar sweeping along the block's bottom edge while he works. */
-function WorkLine({ color, width, reduce }: { color: string | null; width: number; reduce: boolean }) {
+/** A short bar sweeping along the bottom edge while he works. */
+export function WorkLine({ color: ink, width, reduce }: { color: string | null; width: number; reduce: boolean }) {
   const x = useSharedValue(0);
-  const seg = width * 0.4;
+  const seg = width * 0.3;
 
   useEffect(() => {
     cancelAnimation(x);
-    if (!color || reduce || width === 0) return;
+    if (!ink || reduce || width === 0) return;
     x.value = -seg;
-    x.value = withRepeat(withTiming(width, { duration: motion.sweep, easing: Easing.linear }), -1, false);
-  }, [color, reduce, width, seg, x]);
+    x.value = withRepeat(withTiming(width, { duration: motion.sweep, easing: Easing.inOut(Easing.quad) }), -1, false);
+  }, [ink, reduce, width, seg, x]);
 
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
-  if (!color) return null;
+  if (!ink) return null;
   return (
-    <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, overflow: "hidden" }}>
+    <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 2, overflow: "hidden" }}>
       {reduce ? (
-        <View style={{ flex: 1, backgroundColor: color }} />
+        <View style={{ flex: 1, backgroundColor: ink, opacity: 0.6 }} />
       ) : (
-        <Animated.View style={[{ width: seg, height: 3, borderRadius: 2, backgroundColor: color }, style]} />
+        <Animated.View style={[{ width: seg, height: 2, borderRadius: 1, backgroundColor: ink }, style]} />
       )}
     </View>
   );

@@ -1,5 +1,7 @@
 import { memo, useContext, useState, type ReactNode } from "react";
-import { Image, Linking, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Linking, Platform, Pressable, Text, View } from "react-native";
+// Gesture handler's scroll view takes a sideways drag before the drawer's swipe can.
+import { ScrollView } from "react-native-gesture-handler";
 
 import { fromQuestion, settledLine } from "../asks";
 import type { Block, Question } from "../engine/wire";
@@ -52,7 +54,7 @@ function Readout({ b }: { b: B }) {
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(5) }}>
         {arr(b.cells).map((c, i) => (
           <View key={i} style={{ minWidth: 0 }}>
-            <Text style={{ color: color.text, fontFamily: font.heavy, ...type.title }}>{str(c.v)}</Text>
+            <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{str(c.v)}</Text>
             <Text style={small}>{str(c.k)}</Text>
           </View>
         ))}

@@ -68,7 +68,7 @@ function Chip({ label, onPress, strong }: { label: string; onPress: () => void; 
 }
 
 function Heading({ children }: { children: string }) {
-  return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small, textTransform: "uppercase", letterSpacing: 0.6 }}>{children}</Text>;
+  return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small, letterSpacing: 0.2 }}>{children}</Text>;
 }
 
 /** A number with a minus and a plus beside it; the number itself takes typing too. */
@@ -103,7 +103,7 @@ function Stepper({ label, value, onChange, low, high, step = 1 }: { label: strin
           keyboardType="number-pad"
           selectTextOnFocus
           accessibilityLabel={label}
-          style={{ flex: 1, minWidth: 0, textAlign: "center", color: color.text, fontFamily: font.heavy, ...type.head, paddingVertical: space(1) }}
+          style={{ flex: 1, minWidth: 0, textAlign: "center", color: color.text, fontFamily: font.display, ...type.head, paddingVertical: space(1) }}
         />
         {button("+", step)}
       </View>
@@ -255,7 +255,7 @@ export default function Workout() {
   const entry = target ? (
     <View style={{ gap: space(4) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
-        <Text style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.heavy, ...type.title }}>{target.name}</Text>
+        <Text style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.display, ...type.title }}>{target.name}</Text>
         <Chip label={T.change} onPress={() => (setPicked(null), setChanging(true))} />
       </View>
       {target.point ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.sub }}>{target.point}</Text> : null}
@@ -375,7 +375,7 @@ export default function Workout() {
     <View style={{ gap: space(2) }}>
       <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: space(3) }}>
         <View>
-          <Text style={{ color: color.text, fontFamily: font.heavy, ...type.big, letterSpacing: -1 }}>{logger?.setsToday ?? 0}</Text>
+          <Text style={{ color: color.text, fontFamily: font.display, ...type.big, letterSpacing: -1 }}>{logger?.setsToday ?? 0}</Text>
           <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{T.setsToday(logger?.setsToday ?? 0)}</Text>
         </View>
         {logger?.plan && !logger.plan.rest ? <Chip label={T.restDay} onPress={markRest} /> : null}
