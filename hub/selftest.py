@@ -256,7 +256,7 @@ def check_host(host, cfg, names, claude, now, run=None):
     for name in names:
         unit = name.split(":", 1)[-1]
         shown = dict(line.split("=", 1) for line in parts.get(("unit", name), "").splitlines() if "=" in line)
-        wanted_up = shown.get("UnitFileState") not in ("disabled", "masked")
+        wanted_up = shown.get("UnitFileState") != "disabled" or shown.get("ActiveState") == "failed"
         if shown.get("LoadState") == "loaded" and wanted_up and shown.get("ActiveState") not in ("active", "activating", "reloading"):
             found.append(finding(f"unit:{host}:{unit}", host, f"{unit} is {shown.get('ActiveState') or 'down'} on {host}",
                                  "host", retest=True))
