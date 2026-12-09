@@ -85,7 +85,7 @@ object HubLink {
 
   /** A clip transcribed by the hub's speech to text, in the order the hub keeps for phones. */
   fun transcribe(context: Context, wav: ByteArray): String {
-    val out = post(context, "/v1/stt", "audio/wav", wav, readMs = 60_000, extra = mapOf("X-Filename" to "phone.wav", "X-Stt-For" to "phone"))
+    val out = post(context, "/v1/stt", "audio/wav", wav, readMs = 60_000 + wav.size / 32, extra = mapOf("X-Filename" to "phone.wav", "X-Stt-For" to "phone"))
     return JSONObject(out).optString("text", "").trim()
   }
 
@@ -179,6 +179,7 @@ object HubLink {
         conn.connectTimeout = 4000
         conn.readTimeout = readMs
         conn.doOutput = true
+        conn.setFixedLengthStreamingMode(data.size)
         conn.setRequestProperty("Content-Type", type)
         conn.setRequestProperty("X-Diablo-Token", token)
         extra.forEach { (k, v) -> conn.setRequestProperty(k, v) }
