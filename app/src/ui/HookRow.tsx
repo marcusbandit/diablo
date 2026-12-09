@@ -3,7 +3,7 @@ import { Modal, Pressable, Text, useWindowDimensions, View } from "react-native"
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { WIDE } from "../layout";
+import { useSplit } from "../layout";
 import { S } from "../strings";
 import { color, font, motion, radius, space, state, type } from "../tokens";
 import { Chevron } from "./Icon";
@@ -95,7 +95,7 @@ function ActionButton({ action, onDone }: { action: HookAction; onDone?: () => v
 export function HookRow({ plain, raw, first, action, detail }: { plain?: string; raw: string; first: boolean; action: HookAction | null; detail: ReactNode | null }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const split = width >= WIDE;
+  const split = useSplit();
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const expandable = detail != null || action != null;
