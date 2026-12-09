@@ -72,7 +72,7 @@ class TestRecord(unittest.TestCase):
         self.assertEqual(after.cut_s, 0.0)
 
     def test_a_stranger_after_him_no_longer_holds_the_turn_open(self):
-        parts = [(3.0, HIM), (0.3, 0), (20.0, THEM), (4.0, 0)]
+        parts = [(3.0, HIM), (0.3, 0), (20.0, THEM), (5.0, 0)]
         before, _ = run(parts, own=False)
         self.assertGreater(len(before[0]) / wake.RATE, 3.3 + 20.0)
         heard, _ = run(parts)
@@ -118,7 +118,7 @@ class TestRecord(unittest.TestCase):
         self.assertLess(len(heard.full) / wake.RATE, 0.5 + 8.0)
 
     def test_a_window_it_cannot_judge_is_his(self):
-        parts = [(3.0, HIM), (0.3, 0), (10.0, THEM), (4.0, 0)]
+        parts = [(3.0, HIM), (0.3, 0), (10.0, THEM), (5.0, 0)]
         before, _ = run(parts, own=False)
         for verdict in (lambda *a: None, mock.Mock(side_effect=RuntimeError("busy"))):
             heard, j = run(parts, verdict=verdict)

@@ -56,9 +56,11 @@ DEFAULTS = {
     "lock.enabled": "on",
     "lock.host": "banditbox",
     "ears.silence_s": "2.0",
-    "ears.silence_open_s": "3.5",
+    "ears.silence_open_s": "4.5",
+    "ears.silence_long_s": "4.5",
     "ears.silence_short_s": "1.0",
-    "ears.turn_max_s": "90",
+    "ears.turn_max_s": "480",
+    "ears.loop_turn_max_s": "90",
     "ears.adaptive": "1",
     "ears.own_voice_end": "1",
     "learn.skills": "on",
@@ -88,6 +90,7 @@ DEFAULTS = {
     "checkins.meal_talk_min": "90",
     "checkins.github_poll_min": "5",
     "checkins.github_self": "",
+    "health.keep_days": "400",
 }
 
 

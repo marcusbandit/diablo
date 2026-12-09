@@ -35,7 +35,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, mouth, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -641,7 +641,7 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
         if job is not None and not job["done"].is_set():
             # Its words are on the way; a second speech to text would only race it.
             continue
-        if policy.adaptive and probe is not None and not checked:
+        if policy.adaptive and probe is not None and not checked and not endturn.long_talk(policy, talk_s):
             checked = True
             probed = time.monotonic()
             try:
@@ -652,9 +652,9 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             if tl is not None:
                 tl.add_ms("probe_ms", (time.monotonic() - probed) * 1000)
             continue
-        if endturn.decide(quiet, text, policy) == "end":
+        if endturn.decide(quiet, text, policy, talk_s) == "end":
             break
-        if not held and text is not None and hold is not None:
+        if not held and (text is not None or endturn.long_talk(policy, talk_s)) and hold is not None:
             held = True
             hold(True)
     if held and hold is not None:
@@ -1101,6 +1101,19 @@ def keep_unpasted(cfg, text, what):
     threading.Thread(target=send, name="unpasted", daemon=True).start()
 
 
+def card_line(text, tl):
+    """A command for the workout card on screen ("start the timer", "snooze this"): carried out at
+    once, with the words to say, or None when no card is up or the line is not one."""
+    card = workcard.handle(text)
+    if card is None:
+        return None
+    words, answer = card
+    tl.mark("act_done")
+    tl.note(act=f"workout {answer.get('cmd')}", outcome=str(answer.get("said") or "")[:80])
+    (feedback.failed if answer.get("said") in ("no_card", "unreachable") else feedback.done)()
+    return words
+
+
 def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None):
     """Lines the ears handle on their own: "never mind" while he thinks, "type ...", and
     "dictate". The words to say, or None when the line is not one of them."""
@@ -1470,7 +1483,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         log.warning("hub chat failed: %s", error)
         tl.mark("hub_back")
         tl.note(outcome="hub unreachable")
-        return "I can't reach my hub right now."
+        return hubaway.line() if isinstance(error, httpx.TransportError) else "I can't reach my hub right now."
     tl.mark("hub_back")
     heard_persona(found.get("persona"))
     interview_from(found)
@@ -1948,6 +1961,9 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         chime.play("never")
         set_state("asleep")
         return False
+    carded = None if answering else card_line(text, tl)
+    if carded is not None:
+        return say_answer(mic, speaker, carded, cfg, detector, tap, tl)
     if not answering and dismissed(text):
         sent = dismiss(cfg, speaker, tl)
         return STOP if in_loop else sent
@@ -2150,6 +2166,9 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     if commands.loop_intent(text, active=True) == "stop":
         tl.note(outcome="speech control off")
         return STOP
+    carded = card_line(text, tl)
+    if carded is not None:
+        return CUT if say_answer(mic, speaker, carded, cfg, detector, tap, tl) else True
     local = local_line(mic, settings, vad, text, tl, speaker, since=heard.until, tap=tap)
     if local is not None:
         return CUT if say_answer(mic, speaker, local, cfg, detector, tap, tl) else True

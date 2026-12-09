@@ -212,6 +212,37 @@ export type Paired = { token: string; device: { id: number; name: string }; hub:
 
 export type Health = { ok: boolean; role?: string; stt?: string; revision?: string };
 
+/** GET /v1/load: how busy the hub's box is, judged by the hub. Memory in MB. */
+export type LoadSnapshot = {
+  at: number;
+  level: "calm" | "busy" | "overloaded";
+  why: string[];
+  role?: string;
+  up_s?: number;
+  lag_ms?: number;
+  hub: {
+    turns?: number;
+    sessions?: number;
+    subagents?: number;
+    watched_threads?: number | null;
+    processes?: number;
+    memory_mb?: number;
+    claude?: number;
+    mcp?: number;
+    box_processes?: number;
+    restarts?: { day: number; last_at: number | null; last_reason: string };
+  };
+  box: {
+    cores?: number;
+    load?: number[];
+    cpu_pressure?: number | null;
+    memory_total_mb?: number | null;
+    memory_available_mb?: number | null;
+    swap_total_mb?: number | null;
+    swap_used_mb?: number | null;
+  };
+};
+
 export type TurnEvent = {
   kind: "turn";
   section: string;
@@ -232,4 +263,5 @@ export type HubEvent =
   | { kind: "busy"; turns: BusyTurn[]; at: number }
   | { kind: "memory"; change: string; id: number }
   | { kind: "claude_auth"; needed: boolean }
+  | { kind: "restarting"; reason: string; at: number; back_s?: number }
   | { kind: string; [field: string]: unknown };

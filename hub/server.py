@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import agent, autoship, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, flights, hearing, interview, jev, llm, hue, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -356,6 +356,8 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
                     break
                 try:
                     event = await asyncio.wait_for(q.get(), timeout=every)
+                    if event is None:
+                        break
                     yield f"data: {json.dumps(event)}\n\n"
                 except asyncio.TimeoutError:
                     yield ": ping\n\n"
@@ -368,6 +370,11 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
 @app.get("/v1/health")
 def health():
     return {"ok": True, "role": standby.role(), "stt": stt.active(), "revision": autoship.revision()}
+
+
+@app.get("/v1/load")
+async def load_now(_: dict = Depends(require_token)):
+    return load.snapshot()
 
 
 @app.get("/v1/busy")
@@ -746,6 +753,10 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         quick = await new_thread_turn(conv, text, body, caller, source, section)
         if quick is not None:
             return quick
+        carded = await workout_card_turn(conv, text, body, source, section)
+        if carded is not None:
+            return carded
+    refused = False
     if picking is not None:
         try:
             answering = questions.choose(picking[0], picking[1], picking[2], source,
@@ -753,12 +764,16 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
-        found, choices = questions.match_reply(conv, text)
+        found, named = questions.match_reply(conv, text)
+        refused = found is not None
         if found is not None and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             try:
-                answering = questions.choose(found, choices, source=source, always=questions.says_always(found, text))
+                answering = questions.choose(found, named, source=source, always=questions.says_always(found, text))
+                refused = False
             except questions.Problem:
                 answering = None
+    if question is None and answering is None and not refused and source in interview.HIS:
+        await asyncio.to_thread(choices.heard, conv)
     if question is not None:
         persona = personas.of_message(question)
     else:
@@ -1087,6 +1102,35 @@ async def new_thread_turn(conv, text, body, caller, source, section):
     if found is not None:
         out["answered"] = found["id"]
     return out
+
+
+async def workout_card_turn(conv, text, body, source, section):
+    """ "Start the timer", "pause", "snooze this for five minutes" while the workout card is up on
+    the desk: sent to the card here with no brain turn (hub/cardwords.py). None when the line is not
+    one, no card is up, a question waits for its answer, or the desk's ears have gone quiet (the
+    desk is likely off, so the line goes to the brain without waiting on ssh)."""
+    if conv != brains.MAIN or cardwords.command(text) is None or questions.pending(conv):
+        return None
+    age = selfrestart.ears_view().get("age")
+    if age is None or age > CARD_EARS_FRESH_S:
+        return None
+    from .modules import workout
+
+    line = await asyncio.to_thread(workout.card_turn, text)
+    if line is None:
+        return None
+    where = {"kind": "turn", "section": section["id"], "source": source}
+    user_id = db.add_message(source, "user", text, {"section": section["id"], "client_id": body.client_id,
+                                                    "persona": personas.DIABLO})
+    meta = {"section": section["id"], "client_id": body.client_id, "objects": [], "backend": "workout",
+            "persona": personas.DIABLO}
+    reply_id = db.add_message(source, "assistant", line, meta)
+    publish(dict(where, state="done", id=reply_id))
+    return {"reply": line, "backend": "workout", "id": reply_id, "section": section["id"], "user_id": user_id,
+            "objects": [], "threads": [], "persona": personas.DIABLO}
+
+
+CARD_EARS_FRESH_S = 60
 
 
 class QuestionIn(BaseModel):
@@ -1473,6 +1517,51 @@ async def activity_report(request: Request, caller: dict = Depends(require_token
     return {"ok": True, "day": report["day"], "eaten_kcal": kcal, "meals": count}
 
 
+async def _small_json(request: Request, limit: int, what: str):
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail=f"{what} is over {limit} bytes")
+    raw = await request.body()
+    if len(raw) > limit:
+        raise HTTPException(status_code=413, detail=f"{what} is over {limit} bytes")
+    try:
+        return json.loads(raw or b"null")
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{what} must be JSON")
+
+
+@app.post("/v1/health/records")
+async def health_records(request: Request, _: dict = Depends(require_token)):
+    body = await _small_json(request, modules.healthdata.MAX_BYTES, "the body")
+    try:
+        result = await asyncio.to_thread(modules.healthdata.ingest, body)
+    except modules.healthdata.RecordsError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return result
+
+
+PHONE_REPORT_BYTES = 20 * 1024
+
+
+@app.post("/v1/phone/report")
+async def phone_report_v1(request: Request, _: dict = Depends(require_token)):
+    body = await _small_json(request, PHONE_REPORT_BYTES, "the report")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="the report must be a json object")
+    if fleetview._epoch(body.get("ts")) is None:
+        body["ts"] = time.time()
+    if not body.get("location"):
+        try:
+            earlier = json.loads(app_settings.get("phone.report") or "{}")
+        except ValueError:
+            earlier = {}
+        if isinstance(earlier, dict) and earlier.get("location"):
+            body["location"] = earlier["location"]
+    app_settings.set_setting("phone.report", json.dumps(body))
+    app_settings.set_setting("phone.received", str(time.time()))
+    return {"ok": True}
+
+
 @app.get("/v1/usage")
 def usage_report(since: Optional[float] = None, _: None = Depends(require_token)):
     return usage.report(since, wait=True)
@@ -1580,13 +1669,15 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
     user_id = db.add_message("api", "user", text, {"chat": chat_id, "workspace": ws_id, "device": device})
     conv = brains.MAIN if chat_id in ("scratch", "main") else f"web-{chat_id}"
     said, hint, answered = text, None, None
-    found, choices = questions.match_reply(conv, text)
+    found, named = questions.match_reply(conv, text)
     if found is not None and await may_answer(found, devices.origin_for(caller, "web")):
         try:
-            answered = questions.choose(found, choices, source="web", always=questions.says_always(found, text))
+            answered = questions.choose(found, named, source="web", always=questions.says_always(found, text))
             said, hint = questions.answer_line(answered), answered.get("threads") or None
         except questions.Problem:
             answered = None
+    elif found is None:
+        await asyncio.to_thread(choices.heard, conv)
 
     async def on_step(label):
         publish({"kind": "tool", "chat": chat_id, "label": label})
@@ -2422,6 +2513,13 @@ async def phone_report(request: Request):
         body = None
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="body must be a json object")
+    if not body.get("location"):
+        try:
+            earlier = json.loads(app_settings.get("phone.report") or "{}")
+        except ValueError:
+            earlier = {}
+        if isinstance(earlier, dict) and earlier.get("location"):
+            body["location"] = earlier["location"]
     app_settings.set_setting("phone.report", json.dumps(body))
     app_settings.set_setting("phone.received", str(time.time()))
     return {"ok": True}
@@ -2434,6 +2532,7 @@ async def phone_request():
             stream.put_nowait({"cmd": "report", "seq": int(time.time())})
         except asyncio.QueueFull:
             pass
+    publish({"kind": "phone", "cmd": "report"})
     return {"ok": True, "listening": len(_phone_streams)}
 
 
@@ -2484,6 +2583,7 @@ async def on_startup():
         await asyncio.to_thread(split_personas)
     await asyncio.to_thread(brains.ensure_skills)
     events.bind(asyncio.get_running_loop())
+    load.start()
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
     asyncio.create_task(brains.reap_idle())

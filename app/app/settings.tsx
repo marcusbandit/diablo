@@ -8,6 +8,7 @@ import { assist } from "../modules/diablo-assist";
 import { health, type HealthStatus } from "../modules/diablo-health";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
+import { cause, span, size, type HubWatch } from "../src/engine/hubload";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
@@ -15,6 +16,7 @@ import { color, font, radius, space, state, type } from "../src/tokens";
 import { Chevron } from "../src/ui/Icon";
 import { UpdateOffer } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
+import { useNow } from "../src/useNow";
 import { updates, useUpdate } from "../src/useUpdate";
 
 /** How long ago a report went out: 4 min, 2 h. */
@@ -71,8 +73,17 @@ export default function Settings() {
     const sub = AppState.addEventListener("change", (x) => x === "active" && readBody());
     return () => sub.remove();
   }, []);
-  const bodyOn = !!body && body.sdk === "available" && body.granted.length > 0;
-  const bodyLine = !body ? null : body.sdk !== "available" ? S.health.absent : bodyOn ? S.health.connected(body.lastSync ? since(body.lastSync) : null) : S.health.off;
+  const bodyAny = !!body && body.sdk === "available" && (body.kinds.length > 0 || body.location !== "none");
+  const bodyAll = !!body && body.all && body.location === "always";
+  const bodyLine = !body
+    ? null
+    : body.sdk !== "available" && body.location === "none"
+      ? S.health.absent
+      : bodyAll
+        ? S.health.connected(body.lastSync ? since(body.lastSync) : null)
+        : bodyAny
+          ? S.health.partial(body.kinds.length, body.total)
+          : S.health.off;
 
   const hearing = ears.wake ? (S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting) : undefined;
   const earsTrouble = ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused";
@@ -106,9 +117,10 @@ export default function Settings() {
         ) : null}
         {health.available && bodyLine ? (
           <Group title={S.health.label}>
-            <Line label={S.health.settings} value={bodyLine} onPress={() => (bodyOn ? health.openSettings() : router.push("/health"))} />
+            <Line label={S.health.settings} value={bodyLine} onPress={() => router.push("/health")} />
           </Group>
         ) : null}
+        <HubStatus watch={s.hubWatch} online={s.link === "online"} />
         {claude ? (
           <Group title={S.settings.hub}>
             <Line label={S.settings.claude} value={claude.needed ? S.settings.claudeNeeded : S.settings.claudeFine} warn={claude.needed} onPress={() => router.push("/claude")} />
@@ -116,6 +128,58 @@ export default function Settings() {
         ) : null}
       </ScrollView>
     </View>
+  );
+}
+
+/** 06:36 today, 7/12 06:36 before. */
+function clock(ms: number): string {
+  const d = new Date(ms);
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return d.toDateString() === new Date().toDateString() ? hm : `${d.getDate()}/${d.getMonth() + 1} ${hm}`;
+}
+
+/** How busy the hub's box was at the last check, when it last answered, and when it did not. */
+function HubStatus({ watch, online }: { watch: HubWatch; online: boolean }) {
+  const now = useNow(true, 5000) * 1000;
+  const h = S.hubStatus;
+  const snap = watch.snapshot;
+  const away = online ? null : cause(watch, now);
+  const level = snap ? (h.level[snap.level] ?? snap.level) : null;
+  const sentence = away && watch.downSince != null ? h.line[away](span(now - watch.downSince)) : level && online ? h.fine(level.toLowerCase()) : null;
+  const box = snap?.box;
+  const hub = snap?.hub;
+  const count = (n: number | null | undefined) => (n == null ? null : String(n));
+  const outages = [...watch.outages].reverse();
+  return (
+    <>
+      <Group title={h.section}>
+        {sentence ? (
+          <Text style={{ color: away ? color.attention : color.text, fontFamily: font.regular, ...type.row, paddingHorizontal: space(4), paddingVertical: space(3.5) }}>{sentence}</Text>
+        ) : null}
+        {level ? <Line label={h.status} value={level} warn={snap?.level === "overloaded"} /> : null}
+        <Line label={h.lastContact} value={watch.okAt != null ? h.ago(span(now - watch.okAt)) : h.never} warn={!online} />
+        {hub ? <Line label={h.turns} value={count(hub.turns)} /> : null}
+        {hub ? <Line label={h.sessions} value={count(hub.sessions)} /> : null}
+        {hub ? <Line label={h.subagents} value={count(hub.subagents)} /> : null}
+        {hub && hub.watched_threads != null ? <Line label={h.watched} value={count(hub.watched_threads)} /> : null}
+        {hub ? <Line label={h.mcp} value={count(hub.mcp)} /> : null}
+        {hub?.processes != null ? <Line label={h.started} value={h.startedValue(hub.processes, size(hub.memory_mb ?? 0))} /> : null}
+        {hub ? <Line label={h.processes} value={count(hub.box_processes)} /> : null}
+        {box?.load && box.cores ? <Line label={h.cpu} value={h.cpuValue(box.load[0].toFixed(1), box.cores)} /> : null}
+        {box?.memory_available_mb != null && box.memory_total_mb != null ? (
+          <Line label={h.memory} value={h.memoryValue(size(box.memory_available_mb), size(box.memory_total_mb))} />
+        ) : null}
+        {box?.swap_used_mb != null ? <Line label={h.swap} value={h.swapValue(size(box.swap_used_mb))} /> : null}
+        {hub?.restarts ? <Line label={h.restarts} value={String(hub.restarts.day)} /> : null}
+      </Group>
+      <Group title={h.failures}>
+        {outages.length ? (
+          outages.map((o) => <Line key={o.from} label={clock(o.from)} value={o.to == null ? h.failureOngoing : h.failureValue(span(o.to - o.from))} warn={o.to == null} />)
+        ) : (
+          <Line label={h.noFailures} />
+        )}
+      </Group>
+    </>
   );
 }
 

@@ -142,6 +142,8 @@ ShellRoot {
     property real hubHeard: 0
     // What waits on Marcus: pending questions and task cards waiting on him, the count on the orb.
     property var hubNeeds: []
+    // How busy the hub was at the last check and when it last answered, from busy.py.
+    property var hubLoad: null
     readonly property var words: ({
         receipt: "Got it, after this step", seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min",
         needsOne: "{n} thing needs you", needsMany: "{n} things need you", waitingFallback: "Waiting for you" })
@@ -200,6 +202,10 @@ ShellRoot {
         if (got.hub !== undefined) {
             root.hubUrl = Quickshell.env("DIABLO_HUB_URL") || got.hub.url || "";
             root.hubToken = Quickshell.env("DIABLO_HUB_TOKEN") || got.hub.token || "";
+            return;
+        }
+        if (got.hubload !== undefined) {
+            root.hubLoad = got.hubload;
             return;
         }
         root.hubSeen = Date.now();
@@ -1082,6 +1088,7 @@ ShellRoot {
             hubUrl: root.hubUrl
             hubToken: root.hubToken
             tasks: root.hubTasks
+            hubLoad: root.hubLoad
             focus: root.panelOpen
             Keys.onEscapePressed: root.setPanel({ open: false, page: "" })
             onCloseRequested: root.setPanel({ open: false, page: "" })

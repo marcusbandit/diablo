@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -42,8 +42,11 @@ export class Hub {
   /** The standby serves while the Pi is away, and has none of its files. Known after a ping. */
   standby = false;
 
-  /** Milliseconds the hub took to answer health, or throws. */
-  async ping(timeoutMs = 3000): Promise<number> {
+  /**
+   * Milliseconds the hub took to answer health, or throws. The Pi answers in milliseconds, but
+   * with its SD card stalled it took over 2 s, so a busy hub is not mistaken for a gone one.
+   */
+  async ping(timeoutMs = 6000): Promise<number> {
     const started = Date.now();
     const health = await this.call<Health>("GET", "/v1/health", undefined, { auth: false, timeoutMs });
     this.standby = health.role === "standby";
@@ -138,6 +141,11 @@ export class Hub {
 
   async nextTrip(): Promise<Trip | null> {
     return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
+  }
+
+  /** How busy the hub's box is. Cheap: no turn, no model call. */
+  load(): Promise<LoadSnapshot> {
+    return this.call("GET", "/v1/load", undefined, { timeoutMs: 5000 });
   }
 
   async busy(): Promise<BusyTurn[]> {

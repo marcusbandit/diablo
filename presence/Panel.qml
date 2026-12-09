@@ -28,6 +28,42 @@ Rectangle {
     property string hubToken: ""
     // The task cards from busy.py, the feed the moons read too.
     property var tasks: []
+    // The hub's last load snapshot, its last contact and recent outages, from busy.py (hub-load.json).
+    property var hubLoad: null
+    property real hubNow: Date.now() / 1000
+    readonly property var hubSnap: panel.hubLoad?.snapshot ?? null
+    readonly property var hubRows: {
+        const snap = panel.hubSnap;
+        if (!snap)
+            return [];
+        const hub = snap.hub ?? {}, box = snap.box ?? {};
+        const size = mb => mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+        const rows = [["Status", ({ calm: "Calm", busy: "Busy", overloaded: "Overloaded" })[snap.level] ?? snap.level, snap.level === "overloaded"],
+            ["Running turns", hub.turns], ["Claude sessions", hub.sessions], ["Helper agents", hub.subagents],
+            ["Watched threads", hub.watched_threads], ["MCP servers", hub.mcp],
+            ["Diablo processes", hub.processes !== undefined ? `${hub.processes} using ${size(hub.memory_mb ?? 0)}` : undefined],
+            ["All processes", hub.box_processes],
+            ["CPU", box.load && box.cores ? `Load ${Number(box.load[0]).toFixed(1)} on ${box.cores} cores` : undefined],
+            ["Memory", box.memory_available_mb != null && box.memory_total_mb != null ? `${size(box.memory_available_mb)} free of ${size(box.memory_total_mb)}` : undefined],
+            ["Swap", box.swap_used_mb != null ? `${size(box.swap_used_mb)} used` : undefined],
+            ["Restarts in 24 h", hub.restarts?.day]];
+        return rows.filter(r => r[1] !== undefined && r[1] !== null).map(r => ({ label: r[0], value: String(r[1]), warn: r[2] === true }));
+    }
+    readonly property var hubOutages: (panel.hubLoad?.outages ?? []).slice().reverse()
+
+    function span(seconds) {
+        const s = Math.max(0, Math.round(seconds));
+        if (s < 60)
+            return `${s} s`;
+        const m = Math.round(s / 60);
+        return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
+    }
+
+    function clockOf(seconds) {
+        const d = new Date(seconds * 1000);
+        const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        return d.toDateString() === new Date().toDateString() ? hm : `${d.getDate()}/${d.getMonth() + 1} ${hm}`;
+    }
     readonly property int waiting: TaskRows.waiting(panel.tasks)
     readonly property var words: ({
         waitingChip: "{n} waiting for you", nothingWaitingChip: "Nothing waiting", shownTab: "Shown", tasksTab: "Tasks", labelSwitch: "Label drawings and cards",
@@ -205,7 +241,7 @@ Rectangle {
     function showPage() {
         if (panel.view !== "settings" || panel.page === "")
             return;
-        const top = panel.page === "voice" ? voiceTitle.y : 0;
+        const top = panel.page === "voice" ? voiceTitle.y : panel.page === "hub" ? hubTitle.y : 0;
         const target = Math.max(0, Math.min(top, settingsPage.contentHeight - settingsPage.height));
         if (Math.abs(target - settingsPage.contentY) < 1)
             return;
@@ -1039,10 +1075,107 @@ Rectangle {
                     onClicked: panel.act("/v1/ears/train", { fresh: true, word: "milim" }, true)
                 }
             }
+
+            SectionTitle {
+                id: hubTitle
+
+                text: "Hub status"
+                visible: panel.hubLoad !== null
+            }
+
+            Text {
+                width: parent.width
+                visible: panel.hubLoad !== null && text !== ""
+                text: panel.hubLoad?.line ?? ""
+                color: panel.hubLoad?.down_since != null ? panel.style.trouble : panel.style.text
+                font.family: panel.style.family
+                font.pixelSize: panel.style.body + 1
+                wrapMode: Text.Wrap
+                lineHeight: 1.2
+            }
+
+            InfoRow {
+                visible: panel.hubLoad !== null
+                label: "Last contact"
+                value: panel.hubLoad?.ok_at ? `${panel.span(panel.hubNow - panel.hubLoad.ok_at)} ago` : "Never"
+                warn: panel.hubLoad?.down_since != null
+            }
+
+            Repeater {
+                model: panel.hubRows
+
+                InfoRow {
+                    required property var modelData
+
+                    label: modelData.label
+                    value: modelData.value
+                    warn: modelData.warn
+                }
+            }
+
+            SectionTitle {
+                text: "Recent outages"
+                visible: panel.hubLoad !== null
+            }
+
+            InfoRow {
+                visible: panel.hubLoad !== null && panel.hubOutages.length === 0
+                label: "None"
+                value: ""
+            }
+
+            Repeater {
+                model: panel.hubLoad !== null ? panel.hubOutages : []
+
+                InfoRow {
+                    required property var modelData
+
+                    label: panel.clockOf(modelData.from)
+                    value: modelData.to == null ? "Still out" : `Out ${panel.span(modelData.to - modelData.from)}`
+                    warn: modelData.to == null
+                }
+            }
         }
     }
 
+    Timer {
+        interval: 5000
+        repeat: true
+        triggeredOnStart: true
+        running: panel.visible && panel.view === "settings"
+        onTriggered: panel.hubNow = Date.now() / 1000
+    }
+
     // ---- small parts ------------------------------------------------------------------------
+    component InfoRow: Item {
+        id: info
+
+        property string label
+        property string value
+        property bool warn: false
+
+        width: settingsColumn.width
+        implicitHeight: 30
+
+        Text {
+            text: info.label
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            color: panel.style.strong
+            font.family: panel.style.family
+            font.pixelSize: panel.style.body + 1
+        }
+
+        Text {
+            text: info.value
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            color: info.warn ? panel.style.trouble : panel.style.text
+            font.family: panel.style.family
+            font.pixelSize: panel.style.body + 1
+        }
+    }
+
     component SectionTitle: Text {
         topPadding: 6
         color: panel.style.quiet

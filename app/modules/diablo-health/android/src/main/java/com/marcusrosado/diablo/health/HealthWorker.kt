@@ -4,14 +4,22 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 
-/** Sends today's totals to the hub while the app is closed. Nothing granted means nothing to send. */
+/**
+ * While the app is closed: the phone's status and location every run, and Health Connect when it is
+ * due. Nothing granted means nothing to send.
+ */
 class HealthWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
-    return try {
-      Health.sync(applicationContext)
-      Result.success()
+    val context = applicationContext
+    try {
+      Health.sync(context, 240_000)
     } catch (_: Exception) {
-      Result.success()
     }
+    try {
+      val kinds = if (Health.sdk(context) == "available") Health.status(context)["kinds"] as? List<*> else null
+      Phone.send(context, kinds?.size ?: 0)
+    } catch (_: Exception) {
+    }
+    return Result.success()
   }
 }

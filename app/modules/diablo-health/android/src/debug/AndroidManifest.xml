@@ -4,9 +4,24 @@
   <uses-permission android:name="android.permission.health.WRITE_ACTIVE_CALORIES_BURNED" />
   <uses-permission android:name="android.permission.health.WRITE_STEPS" />
   <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+  <uses-permission android:name="android.permission.health.WRITE_DISTANCE" />
+  <uses-permission android:name="android.permission.health.WRITE_FLOORS_CLIMBED" />
+  <uses-permission android:name="android.permission.health.WRITE_HYDRATION" />
+  <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
+  <uses-permission android:name="android.permission.health.WRITE_SLEEP" />
+  <uses-permission android:name="android.permission.health.WRITE_RESTING_HEART_RATE" />
+  <uses-permission android:name="android.permission.health.WRITE_HEART_RATE_VARIABILITY" />
+  <uses-permission android:name="android.permission.health.WRITE_OXYGEN_SATURATION" />
+  <uses-permission android:name="android.permission.health.WRITE_RESPIRATORY_RATE" />
+  <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
+  <uses-permission android:name="android.permission.health.WRITE_HEIGHT" />
+  <uses-permission android:name="android.permission.health.WRITE_BODY_FAT" />
+  <uses-permission android:name="android.permission.health.WRITE_BLOOD_PRESSURE" />
+  <uses-permission android:name="android.permission.health.WRITE_VO2_MAX" />
+  <uses-permission android:name="android.permission.health.WRITE_NUTRITION" />
 
   <application>
-    <receiver android:name="com.marcusrosado.diablo.health.SeedReceiver" android:exported="true">
+    <receiver android:name="com.marcusrosado.diablo.health.SeedReceiver" android:exported="true" android:permission="android.permission.DUMP">
       <intent-filter>
         <action android:name="com.marcusrosado.diablo.health.SEED" />
       </intent-filter>

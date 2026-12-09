@@ -416,10 +416,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "phone_status",
-            "description": "Marcus's phone: location, battery, time, network. fresh=true asks the phone for a new report and takes a few seconds; use it when he asks where he is right now.",
+            "description": "Marcus's phone: location, battery, time, network, screen. fresh=true asks the phone for a new report and takes a few seconds; use it when he asks where he is right now. detail=true adds diagnostics: battery temperature and health, signal, storage, memory, do not disturb, Bluetooth devices, app version and when health data last synced.",
             "parameters": {
                 "type": "object",
-                "properties": {"fresh": {"type": "boolean", "default": False}},
+                "properties": {
+                    "fresh": {"type": "boolean", "default": False},
+                    "detail": {"type": "boolean", "default": False},
+                },
             },
         },
     },
@@ -775,7 +778,7 @@ def _call_tool(name, arguments, ctx=None):
     if name == "brain_log":
         return brain.log(arguments.get("text", ""))
     if name == "phone_status":
-        return fleetview.phone_status(bool(arguments.get("fresh", False)))
+        return fleetview.phone_status(bool(arguments.get("fresh", False)), bool(arguments.get("detail", False)))
     if name == "fleet_power":
         return fleetview.fleet_power(arguments.get("host", ""), arguments.get("action", ""))
     if name == "fleet_where":

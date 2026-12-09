@@ -141,7 +141,7 @@ def config():
 
 TOPICS = {
     "meal": {
-        "tools": ("meal_status", "meal_log", "meal_remove", "health_status"),
+        "tools": ("meal_status", "meal_log", "meal_remove", "health_status", "health_query"),
         "words": re.compile(r"\b(?:eat|ate|eaten|eating|food|meal|meals|lunch|dinner|breakfast|brunch|supper|snack|"
                             r"snacks|hungry|starving|kcal|calories|spise|spist|aftensmad|frokost|morgenmad)\b", re.IGNORECASE),
         "speakers": ("user", "milim"),

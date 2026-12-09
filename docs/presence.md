@@ -104,6 +104,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three; a spoken reply adds `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
+| `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |
 
 ## His face
 
@@ -408,9 +409,14 @@ A `choice` is a card: a dark fill inside an ember outline drawn on like a pen st
 a hand-drawn ring, the label in the hand font and the description under it. The recommended option
 gets a heavier outline, a second outline around it, and a `Recommended` tag on its top edge. Cards
 sit in one row while each keeps 300 px, else in two columns, centered in 70% of the monitor, all as
-tall as the longest description needs. They linger 120 s after the last beat; an answer, a
-withdrawal, a supersede or an expiry takes them down, unless another marks show has replaced them
-since.
+tall as the longest description needs. They linger 120 s after the last beat, and come down at
+once when the question is settled in any way: an option picked in any app, an answer in his own
+words, cancel_question, a newer ask_user, or expiry. A new line from him in the same conversation
+that the hub does not take as an answer (spoken, typed in an app, on Telegram or in the web chat)
+takes them down too, even when the brain never withdraws the question, because he has moved on
+from the cards. Every beat carries the question and its conversation in its screen item's
+`source`, so the hub finds the cards by question in the screen store, even after a restart or
+after on_screen drew them again; the brain never has to hide them by hand.
 
 `scripts/presence-shots.sh choices-early choices-all choices-four` draws `choices.SAMPLE` over the
 made-up document window: the title and first card, all three, and a four card variant.
