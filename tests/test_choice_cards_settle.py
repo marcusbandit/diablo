@@ -116,6 +116,11 @@ class TestHeard(Cards):
         self.assertIsNone(bot.take_answer(message, OWN_WORDS))
         self.assertDown()
 
+    def test_a_telegram_option_number_answers_and_takes_them_down(self):
+        question = self.ask()
+        self.assertEqual(bot.take_answer(mock.Mock(reply_to_message=None), "2")["id"], question["id"])
+        self.assertDown()
+
 
 class TestSpokenTurn(Cards):
     def setUp(self):
@@ -126,12 +131,12 @@ class TestSpokenTurn(Cards):
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)
 
-    def say(self, text):
+    def say(self, text, source="voice", guard=None):
         turn = brains.Turn(text="Eleven it is, sir.", backend="claude")
         with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=turn)) as ask, \
                 mock.patch.object(server, "publish"), \
-                mock.patch.object(server.lockguard, "for_turn", return_value=lockguard.Guard()):
-            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "voice"})
+                mock.patch.object(server.lockguard, "for_turn", return_value=guard or lockguard.Guard()):
+            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": source})
         self.assertEqual(response.status_code, 200)
         return ask
 
@@ -147,6 +152,17 @@ class TestSpokenTurn(Cards):
         self.say("3")
         self.assertEqual(questions.get(question["id"])["state"], "answered")
         self.assertDown()
+
+    def test_a_line_from_another_agent_leaves_them_up(self):
+        question = self.ask()
+        self.say(OWN_WORDS, source="t3")
+        self.assertEqual(len(self.up(question["id"])), 1)
+
+    def test_an_answer_a_locked_desk_may_not_give_leaves_them_up(self):
+        question = self.ask()
+        self.say("3", guard=lockguard.Guard(kind="voice", screen="locked", restricted=True))
+        self.assertEqual(questions.get(question["id"])["state"], "pending")
+        self.assertEqual(len(self.up(question["id"])), 1)
 
 
 if __name__ == "__main__":

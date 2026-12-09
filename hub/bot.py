@@ -152,9 +152,8 @@ def replied_question(message):
 
 
 def take_answer(message, text):
-    """The question this message answers, already recorded, or None for an ordinary message. Either
-    way he has moved on from any choice cards on his desk, so they come down."""
-    choices.heard(brains.MAIN)
+    """The question this message answers, already recorded, or None for an ordinary message. An
+    ordinary message means he has moved on from any choice cards on his desk, so they come down."""
     found = replied_question(message)
     try:
         if found is not None:
@@ -166,6 +165,7 @@ def take_answer(message, text):
             return questions.choose(found, named, source="telegram", always=questions.says_always(found, text))
     except questions.Problem:
         return None
+    choices.heard(brains.MAIN)
     return None
 
 
@@ -180,6 +180,8 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
     settings.set_setting("telegram_chat_id", str(message.chat_id))
     if answering is None and not images:
         answering = take_answer(message, text)
+    elif answering is None:
+        choices.heard(brains.MAIN)
     if answering is not None:
         meta = dict(meta or {}, answers=answering["id"])
     persona = personas.spoke(questions.answer_persona(answering, text))
