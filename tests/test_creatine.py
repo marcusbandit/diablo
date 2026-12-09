@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, personas, proactive, questions, settings
+from hub import checkins, db, personas, proactive, questions, settings
 
 from tests.test_checkins import CFG, LoopBase, said_at
 
@@ -95,6 +95,22 @@ class ChoiceCase(unittest.TestCase):
         self.assertEqual(checkins.persona_of(card), personas.DIABLO)
 
 
+class TakenCase(unittest.TestCase):
+    def test_lines_that_say_he_took_it(self):
+        for text in ("I drank matcha with creatine when I woke up", "Yes I took my creatine",
+                     "Milim, I already had my creatine this morning", "Took creatine with breakfast",
+                     "jeg tog kreatin i morges"):
+            self.assertTrue(checkins.creatine_taken(text), text)
+        for text in ("I haven't taken my creatine yet", "Did I take my creatine?", "Remind me to take creatine later",
+                     "I need to buy creatine", "I took the bus", "Where is my creatine", "I forgot my creatine",
+                     "I will take creatine after lunch", "I am out of creatine, I had the last of it yesterday"):
+            self.assertFalse(checkins.creatine_taken(text), text)
+
+    def test_the_day_starts_at_five(self):
+        self.assertEqual(checkins.creatine_day_start(NOON), at(2026, 12, 10, 5, 0))
+        self.assertEqual(checkins.creatine_day_start(at(2026, 12, 11, 2, 0)), at(2026, 12, 10, 5, 0))
+
+
 class CreatineLoopCase(LoopBase):
     def setUp(self):
         super().setUp()
@@ -178,6 +194,60 @@ class CreatineLoopCase(LoopBase):
         self.assertEqual([(a["day"], a["answer"], a["reminder"]) for a in self.answers()],
                          [("2026-12-10", "no", False), ("2026-12-10", "no", True)])
         self.assertEqual(len(checkins.creatine_log(now=NOON + 3600)), 2)
+
+    def test_creatine_in_todays_meal_log_settles_the_day(self):
+        db.add_meal(at(2026, 12, 10, 8, 0), "matcha with creatine", 40, {"what": "matcha with creatine"}, "milim")
+        out, loop = self.ticks([NOON + i * MINUTE for i in range(12)], loop=self.loop())
+        self.assertEqual(out, [None] * 12)
+        self.assertEqual(self.said, [])
+        self.assertEqual(loop.last["creatine"], "he already told us he took it today")
+        self.assertEqual([(a["answer"], a["source"]) for a in self.answers()], [("yes", "meal")])
+        out, _ = self.ticks([NOON + 3600 + i * MINUTE for i in range(6)], loop=self.loop())
+        self.assertEqual(len(self.answers()), 1)
+
+    def test_yesterdays_creatine_meal_does_not_count(self):
+        db.add_meal(at(2026, 12, 10, 4, 30), "matcha with creatine", 40, {}, "milim")
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
+        self.assertEqual(out.count("creatine"), 1)
+
+    def test_a_yes_told_to_milim_settles_it_for_diablo(self):
+        said_at(at(2026, 12, 10, 8, 0), "assistant", "Morning! Did you take your creatine yet?", {"persona": "milim"})
+        said_at(at(2026, 12, 10, 8, 1), "user", "yes I took it", {"persona": "milim"})
+        out, loop = self.ticks([NOON + i * MINUTE for i in range(12)], loop=self.loop())
+        self.assertNotIn("creatine", out)
+        self.assertEqual(self.said, [])
+        self.assertEqual([(a["answer"], a["source"]) for a in self.answers()], [("yes", "said")])
+
+    def test_telling_milim_in_passing_settles_it(self):
+        said_at(at(2026, 12, 10, 8, 0), "user", "I drank matcha with creatine when I woke up", {"persona": "milim"})
+        said_at(at(2026, 12, 10, 8, 1), "assistant", "Logged it!", {"persona": "milim"})
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(12)], loop=self.loop())
+        self.assertNotIn("creatine", out)
+
+    def test_a_yes_to_something_else_does_not_count(self):
+        said_at(at(2026, 12, 10, 8, 0), "assistant", "Shall I start the build?", {"persona": "milim"})
+        said_at(at(2026, 12, 10, 8, 1), "user", "yes I did", {"persona": "milim"})
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
+        self.assertEqual(out.count("creatine"), 1)
+
+    def test_nothing_logged_or_said_still_asks(self):
+        db.add_meal(at(2026, 12, 10, 8, 0), "oatmeal", 300, {}, "app")
+        said_at(at(2026, 12, 10, 8, 1), "user", "I haven't taken my creatine yet", {"persona": "milim"})
+        out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
+        self.assertEqual(out.count("creatine"), 1)
+        self.assertEqual(self.said, [("say", checkins.LINES["creatine"], personas.DIABLO)])
+        self.assertFalse(self.log.exists())
+
+    def test_telling_milim_after_a_no_skips_the_reminder(self):
+        loop = self.loop()
+        self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
+        card = proactive.pending_offer()
+        checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
+        said_at(NOON + 10 * MINUTE, "user", "Milim, I took my creatine now", {"persona": "milim"})
+        self.said.clear()
+        out, loop = self.ticks([NOON + (40 + i) * MINUTE for i in range(6)], loop=loop)
+        self.assertNotIn("creatine", out)
+        self.assertEqual([(a["answer"], a.get("source")) for a in self.answers()], [("no", None), ("yes", "said")])
 
     def test_a_bad_log_line_is_skipped(self):
         self.log.write_text('{"at": "x"}\n[1]\nnot json\n' + json.dumps({"day": "2026-12-10", "at": NOON, "answer": "yes"}) + "\n")

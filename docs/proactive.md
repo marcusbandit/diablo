@@ -112,7 +112,11 @@ all on).
   record lives in checkins.json, so a hub restart or a second boot that day never asks again. A card asked
   just before 05:00 keeps its day until it is answered or expires. When he named creatine himself in the
   last `checkins.meal_talk_min` minutes, the ask and the reminder wait, on the same window as food and the
-  meal line, since the conversation is read once for both.
+  meal line, since the conversation is read once for both. Before the ask or the reminder he reads what
+  either persona heard since 05:00: creatine in a meal logged today (Milim's meal_log of "matcha with
+  creatine"), a line of Marcus's that says he took it, or a yes to a creatine question from either of
+  them. Any of those settles the day for both voices: it is logged as a `yes` with `source` `meal` or
+  `said`, and neither asks again until the next day.
 
 The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
 unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no

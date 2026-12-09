@@ -20,7 +20,9 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             Diablo asks once a day whether he took his creatine, checkins.creatine_buffer_min minutes after
             the desktop's ears first report on that day (days start at 05:00 in Copenhagen, so a late night
             counts for the day before). A no brings one reminder checkins.creatine_remind_min minutes later.
-            Every answer is appended to CREATINE_LOG.
+            Every answer is appended to CREATINE_LOG. Before asking he reads today's meal log and the
+            turns of both personas since the day started: creatine in a meal, a line where Marcus says he
+            took it, or a yes to a creatine question from either of them settles the day (creatine_evidence).
 
 Every line passes one gate (blockers): the switch is on, he is at the desk with the screen unlocked
 and the ears asleep, no turn runs, no question waits on him, no guests, no call, not dictating. Meal
@@ -79,6 +81,7 @@ FAILED = ("failure", "timed_out", "startup_failure")
 GITHUB_API = "https://api.github.com"
 GITHUB_TIMEOUT_S = 15
 RETRY_S = 120
+EVIDENCE_S = 60
 
 LINES = {
     "meal": ("Hey, it has been {since} since you last ate, have you grabbed some food?",
@@ -241,6 +244,57 @@ def creatine_day(now):
     return (dt.datetime.fromtimestamp(now, COPENHAGEN) - dt.timedelta(hours=DAY_STARTS_H)).date().isoformat()
 
 
+def creatine_day_start(now):
+    day = dt.date.fromisoformat(creatine_day(now))
+    return dt.datetime.combine(day, dt.time(DAY_STARTS_H), COPENHAGEN).timestamp()
+
+
+def creatine_named(text):
+    return bool(CREATINE_RE.search(str(text or "")))
+
+
+def creatine_taken(text):
+    """Whether a line of his says he took creatine: it names it with a word of taking, and is no question,
+    no no and no plan."""
+    text = str(text or "")
+    if not creatine_named(text) or "?" in text:
+        return False
+    words = plain(text)
+    if not words or words[0] in CREATINE_ASKS or CREATINE_NOT.intersection(words):
+        return False
+    return bool(CREATINE_TOOK.intersection(words))
+
+
+def creatine_evidence(now, messages=None, meals_today=None):
+    """How he already let either persona know he took creatine today, or None: "meal" when a meal logged
+    since the day started names it, "said" when a line of his says so or answers yes to a creatine
+    question from either of them."""
+    from . import db
+    from .modules import meals
+
+    start = creatine_day_start(now)
+    if meals_today is None:
+        meals_today = [meals.shape(row) for row in db.meals(since=start, until=now)]
+    for meal in meals_today:
+        found = " ".join([str(meal.get("text") or ""), str(meal.get("what") or ""), json.dumps(meal.get("items") or [])])
+        if creatine_named(found):
+            return "meal"
+    if messages is None:
+        messages = db.messages_since(start, limit=CREATINE_SCAN)
+    asked = False
+    for message in messages:
+        if message.get("ts") is not None and message["ts"] > now:
+            continue
+        if message.get("role") == "user":
+            text = message.get("text")
+            if creatine_taken(text) or (asked and creatine_choice(text) == 0):
+                return "said"
+            asked = False
+        elif message.get("role") == "assistant":
+            asked = creatine_named(message.get("text")) and "?" in str(message.get("text") or "")
+    return None
+
+
 def creatine_seen(record, up, now):
     """The creatine record after one look at the desktop. The first look on a new day that finds the
     ears reporting starts that day's record, timed from then; until then the old day's record stays, and
@@ -257,6 +311,8 @@ def creatine_due(record, cfg, now):
     record = record or {}
     if record.get("day") != creatine_day(now):
         return "the desktop has not come up today"
+    if record.get("taken"):
+        return "he already told us he took it today"
     if record.get("question"):
         return "an ask is still open"
     remind = float(record.get("remind_at") or 0)
@@ -458,6 +514,15 @@ CREATINE_WORDS = CREATINE_YES_KEYS | CREATINE_NO_KEYS | {
     "sir", "thanks", "thank", "you", "have", "did", "will", "take", "now", "yet", "to", "do", "oops", "soon", "later",
     "so", "the", "go", "ago", "a", "while", "endnu", "and", "okay", "ok"}
 CREATINE_I_DID = (("i", "did"), ("i", "have"), ("i", "do"))
+CREATINE_RE = re.compile(r"\b(?:creatine|kreatin)\b", re.IGNORECASE)
+CREATINE_TOOK = {"took", "taken", "had", "drank", "drunk", "ate", "mixed", "did", "done", "already", "tog", "taget",
+                 "drak", "drukket", "spiste"}
+CREATINE_NOT = {"no", "not", "nope", "nah", "never", "haven't", "havent", "hasn't", "didn't", "didnt", "don't", "dont",
+                "forgot", "forget", "need", "should", "remind", "later", "tomorrow", "will", "i'll", "gonna", "going",
+                "out", "buy", "order", "nej", "ikke", "glemt", "glemte"}
+CREATINE_ASKS = {"did", "have", "has", "do", "does", "should", "can", "could", "what", "where", "when", "how", "why", "is",
+                 "was", "har", "skal"}
+CREATINE_SCAN = 5000
 
 
 def creatine_choice(text):
@@ -602,6 +667,7 @@ class Loop:
         self.me = None
         self.last = {}
         self.failed = {}
+        self.evidence_at = float("-inf")
 
     def poll_github(self, cfg, now):
         """Reads GitHub when a look is due, outside the state lock, and queues what is new."""
@@ -685,6 +751,16 @@ class Loop:
         record = creatine_seen(record, ears["age"] is not None and ears["age"] <= EARS_FRESH_S, now)
         state["creatine"] = record
         reason = creatine_due(record, cfg, now)
+        if reason is None and now - self.evidence_at >= EVIDENCE_S:
+            self.evidence_at = now
+            source = creatine_evidence(now)
+            if source:
+                record = dict(record, taken=source)
+                record.pop("remind_at", None)
+                state["creatine"] = record
+                creatine_note({"day": record.get("day"), "at": now, "answer": "yes", "source": source,
+                               "reminder": bool(record.get("reminded"))})
+                reason = creatine_due(record, cfg, now)
         if reason is not None:
             self.last["creatine"] = reason
             return None
