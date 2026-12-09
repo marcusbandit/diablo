@@ -5,8 +5,10 @@ the last JSON line it prints. Standard library only, so it runs on the system py
 
     python3 -m voice.quiet probe        what the desk is doing right now
     python3 -m voice.quiet say TEXT     hand an offer to the ears, said aloud with the question window after it
+    python3 -m voice.quiet ask TEXT     an interview question: like say, and his answer never becomes a desktop command
     python3 -m voice.quiet tell TEXT    hand a line to the ears, said aloud with no window after it (new mail)
     python3 -m voice.quiet play         resume Spotify, starting it first when it is not running
+    python3 -m voice.quiet save B64     write interview answers into a Markdown file under the home folder
 
 probe prints {"cursor", "window", "fullscreen", "sound", "call", "dictating", "ears"}: the pointer
 and the focused window, which the hub compares between polls to tell he is at the desk; the apps
@@ -14,6 +16,7 @@ playing sound right now; the app holding a microphone for a call; whether gvoice
 and the ears' own state. A part that could not be read is null, never a guess.
 """
 
+import base64
 import json
 import os
 import subprocess
@@ -194,10 +197,10 @@ def probe():
             "call": call(nodes), "dictating": dictating(), "ears": ears()}
 
 
-def say(text, opener=urllib.request.urlopen, ask=True):
+def say(text, opener=urllib.request.urlopen, ask=True, interview=False):
     """Hands the offer to the ears, which say it once he is quiet and then listen for his answer. With ask
     false the line is only said, and the ears wait for his name again after it."""
-    body = json.dumps({"text": text, "ask": bool(ask)}).encode()
+    body = json.dumps({"text": text, "ask": bool(ask), **({"interview": True} if interview else {})}).encode()
     request = urllib.request.Request(f"{EARS_URL}/v1/ears/say", data=body, method="POST",
                                      headers={"Content-Type": "application/json", "X-Diablo-Ears": "1"})
     try:
@@ -241,6 +244,55 @@ def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
     return {"ok": True, "how": how}
 
 
+def save(encoded, home=None):
+    """Interview answers (hub/interview.py) into a Markdown file under the home folder: under the given
+    heading when the file has it, at the end with the heading otherwise. Never anything outside home."""
+    home = Path(home or Path.home()).resolve()
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(encoded.encode()).decode())
+        raw, heading, text = str(payload["path"]), str(payload.get("heading") or "").strip(), str(payload["text"])
+    except (ValueError, KeyError, TypeError):
+        return {"ok": False, "why": "an odd payload"}
+    path = Path(raw.replace("~", str(home), 1) if raw.startswith("~") else raw)
+    path = (path if path.is_absolute() else home / path).resolve()
+    if home not in path.parents or path.suffix != ".md":
+        return {"ok": False, "why": "only a Markdown file under the home folder"}
+    if not heading.startswith("#"):
+        heading = "## " + (heading or "Interview")
+    level = len(heading) - len(heading.lstrip("#"))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = path.read_text().splitlines() if path.exists() else []
+    except OSError as error:
+        return {"ok": False, "why": str(error)}
+    block = text.rstrip().splitlines()
+    if heading in [line.strip() for line in lines]:
+        start = [line.strip() for line in lines].index(heading)
+        end = len(lines)
+        for index in range(start + 1, len(lines)):
+            mark = lines[index].strip()
+            hashes = len(mark) - len(mark.lstrip("#"))
+            if mark.startswith("#") and 0 < hashes <= level and mark[hashes:hashes + 1] == " ":
+                end = index
+                break
+        stop = end
+        while end > start + 1 and not lines[end - 1].strip():
+            end -= 1
+        lines[end:stop] = [""] + block + ([""] if stop < len(lines) else [])
+    else:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ([""] if lines else []) + [heading, ""] + block
+    try:
+        tmp = path.with_suffix(".md.tmp")
+        tmp.write_text("\n".join(lines) + "\n")
+        tmp.replace(path)
+    except OSError as error:
+        return {"ok": False, "why": str(error)}
+    shown = "~/" + str(path.relative_to(home))
+    return {"ok": True, "path": shown}
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     verb = argv[0] if argv else ""
@@ -248,12 +300,16 @@ def main(argv=None):
         out = probe()
     elif verb == "say" and len(argv) > 1:
         out = say(" ".join(argv[1:]))
+    elif verb == "ask" and len(argv) > 1:
+        out = say(" ".join(argv[1:]), interview=True)
     elif verb == "tell" and len(argv) > 1:
         out = say(" ".join(argv[1:]), ask=False)
     elif verb == "play":
         out = play()
+    elif verb == "save" and len(argv) > 1:
+        out = save(argv[1])
     else:
-        print("usage: python3 -m voice.quiet probe | say TEXT | tell TEXT | play", file=sys.stderr)
+        print("usage: python3 -m voice.quiet probe | say TEXT | ask TEXT | tell TEXT | play | save B64", file=sys.stderr)
         return 2
     print(json.dumps(out))
     return 0
