@@ -109,8 +109,10 @@ all on).
   one reminder `checkins.creatine_remind_min` (30) minutes later, asked the same way, and a second no is
   left alone. Every answer, and an ask that expired or was withdrawn as `unanswered`, is appended to
   `~/.local/state/diablo/creatine.jsonl` on the hub and read back with `GET /v1/creatine`. The day's
-  record lives in checkins.json, so a hub restart or a second boot that day never asks again. A turn that
-  named creatine holds it like food holds the meal line.
+  record lives in checkins.json, so a hub restart or a second boot that day never asks again. A card asked
+  just before 05:00 keeps its day until it is answered or expires. When he named creatine himself in the
+  last `checkins.meal_talk_min` minutes, the ask and the reminder wait, on the same window as food and the
+  meal line, since the conversation is read once for both.
 
 The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
 unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no

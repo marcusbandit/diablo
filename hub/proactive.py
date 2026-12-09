@@ -149,7 +149,7 @@ TOPICS = {
     "creatine": {
         "tools": (),
         "words": re.compile(r"\b(?:creatine|kreatin)\b", re.IGNORECASE),
-        "speakers": ("user", "diablo", "milim"),
+        "speakers": ("user",),
     },
 }
 

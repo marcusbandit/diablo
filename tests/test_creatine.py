@@ -40,6 +40,10 @@ class SeenCase(unittest.TestCase):
         self.assertEqual(record, {"day": "2026-12-10", "up_at": NOON})
         self.assertEqual(checkins.creatine_seen(record, True, NOON + 3600), record)
 
+    def test_an_open_card_keeps_its_day_past_five(self):
+        open_card = {"day": "2026-12-10", "up_at": NOON, "asked_at": at(2026, 12, 11, 4, 56), "question": "q1"}
+        self.assertEqual(checkins.creatine_seen(open_card, True, at(2026, 12, 11, 5, 1)), open_card)
+
     def test_nothing_starts_while_the_desktop_is_down(self):
         old = {"day": "2026-12-09", "up_at": NOON - 86400, "asked_at": NOON - 86000}
         self.assertEqual(checkins.creatine_seen(old, False, NOON), old)
@@ -75,11 +79,14 @@ class DueCase(unittest.TestCase):
 
 class ChoiceCase(unittest.TestCase):
     def test_short_answers(self):
-        for text in ("yes", "Yes I did", "I took it", "yeah, already took it this morning", "Diablo, I have"):
+        for text in ("yes", "Yes I did", "I took it", "yeah, already took it this morning", "Diablo, I have",
+                     "Yes, thanks", "yes thank you", "Yes, I've taken it", "I did"):
             self.assertEqual(checkins.creatine_choice(text), 0, text)
-        for text in ("no", "not yet", "I forgot", "No, I haven't taken it yet", "nope, I didn't"):
+        for text in ("no", "not yet", "I forgot", "No, I haven't taken it yet", "nope, I didn't", "No, I did not",
+                     "No I have not", "Not yet, I will take it now"):
             self.assertEqual(checkins.creatine_choice(text), 1, text)
-        for text in ("", "I took it with my protein shake after the gym", "what creatine"):
+        for text in ("", "I took it with my protein shake after the gym", "what creatine", "Have I?", "did I",
+                     "did I take it?"):
             self.assertIsNone(checkins.creatine_choice(text), text)
 
     def test_the_card_reads_them(self):
@@ -139,6 +146,12 @@ class CreatineLoopCase(LoopBase):
                 self.assertIsNone(loop.tick(NOON + i * MINUTE))
         self.assertEqual(loop.last["creatine"], "the desktop has not come up today")
 
+    def test_his_own_mention_holds_it_but_a_reply_does_not(self):
+        said_at(NOON - 600, "assistant", "I moved the creatine note to your list.", {"persona": "diablo"})
+        said_at(NOON - 590, "assistant", "Done.", {"persona": "diablo"})
+        out, loop = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
+        self.assertIn("creatine", out)
+
     def test_waits_after_a_turn_about_creatine(self):
         said_at(NOON - 600, "user", "Remind me where my creatine is", {"persona": "diablo"})
         out, loop = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
@@ -165,6 +178,24 @@ class CreatineLoopCase(LoopBase):
         self.assertEqual([(a["day"], a["answer"], a["reminder"]) for a in self.answers()],
                          [("2026-12-10", "no", False), ("2026-12-10", "no", True)])
         self.assertEqual(len(checkins.creatine_log(now=NOON + 3600)), 2)
+
+    def test_a_bad_log_line_is_skipped(self):
+        self.log.write_text('{"at": "x"}\n[1]\nnot json\n' + json.dumps({"day": "2026-12-10", "at": NOON, "answer": "yes"}) + "\n")
+        self.assertEqual([a["answer"] for a in checkins.creatine_log(now=NOON + 60)], ["yes"])
+
+    def test_a_no_after_five_counts_for_the_day_it_was_asked(self):
+        settings.set_setting("checkins.creatine_buffer_min", "0")
+        loop = self.loop()
+        start = at(2026, 12, 11, 4, 54)
+        self.ticks([start + i * MINUTE for i in range(3)], loop=loop)
+        self.assertIsNotNone(proactive.pending_offer())
+        self.ticks([at(2026, 12, 11, 5, 1)], loop=loop)
+        card = proactive.pending_offer()
+        checkins.answer(questions.choose(card, [1], "", "voice"), now=at(2026, 12, 11, 5, 2), path=self.state)
+        self.assertEqual(self.answers()[-1]["day"], "2026-12-10")
+        self.said.clear()
+        out, _ = self.ticks([at(2026, 12, 11, 12, 0) + i * MINUTE for i in range(3)], loop=loop)
+        self.assertEqual(self.said[0][1], checkins.LINES["creatine"])
 
     def test_an_unanswered_ask_is_logged_and_not_repeated(self):
         loop = self.loop()

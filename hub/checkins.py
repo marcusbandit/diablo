@@ -243,10 +243,11 @@ def creatine_day(now):
 
 def creatine_seen(record, up, now):
     """The creatine record after one look at the desktop. The first look on a new day that finds the
-    ears reporting starts that day's record, timed from then; until then the old day's record stays."""
+    ears reporting starts that day's record, timed from then; until then the old day's record stays, and
+    so does one whose card is still open, so an answer after 05:00 counts for the day it was asked on."""
     record = dict(record or {})
     day = creatine_day(now)
-    if record.get("day") != day and up:
+    if record.get("day") != day and up and not record.get("question"):
         record = {"day": day, "up_at": now}
     return record
 
@@ -269,8 +270,8 @@ def creatine_due(record, cfg, now):
     return None
 
 
-def creatine_note(entry, path=None):
-    path = Path(path or CREATINE_LOG)
+def creatine_note(entry):
+    path = Path(CREATINE_LOG)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a") as out:
@@ -279,20 +280,21 @@ def creatine_note(entry, path=None):
         logger.exception("could not log the creatine answer")
 
 
-def creatine_log(days=30, now=None, path=None):
-    """The logged creatine answers of the last days, oldest first."""
+def creatine_log(days=30, now=None):
+    """The logged creatine answers of the last days, oldest first. A line that cannot be read is skipped."""
     now = time.time() if now is None else now
     try:
-        lines = Path(path or CREATINE_LOG).read_text().splitlines()
+        lines = Path(CREATINE_LOG).read_text().splitlines()
     except OSError:
         return []
     out = []
     for line in lines:
         try:
             entry = json.loads(line)
-        except ValueError:
+            recent = now - float(entry.get("at") or 0) <= days * 86400
+        except (ValueError, TypeError, AttributeError):
             continue
-        if isinstance(entry, dict) and now - float(entry.get("at") or 0) <= days * 86400:
+        if recent:
             out.append(entry)
     return out
 
@@ -449,22 +451,26 @@ def meal_choice(text):
     return None
 
 
-CREATINE_YES = {"yes", "yeah", "yep", "yup", "ja", "i", "did", "have", "already", "took", "taken", "it", "just", "this",
-                "morning", "earlier", "sure", "of", "course", "creatine", "my", "done", "sir"}
-CREATINE_YES_KEYS = {"yes", "yeah", "yep", "yup", "ja", "did", "have", "already", "took", "taken", "done"}
-CREATINE_NO = {"no", "nope", "nah", "not", "yet", "i", "haven't", "havent", "didn't", "didnt", "forgot", "it", "take",
-               "taken", "my", "creatine", "nej", "ikke", "endnu", "oops", "sir", "to"}
+CREATINE_YES_KEYS = {"yes", "yeah", "yep", "yup", "ja", "sure", "took", "taken", "done", "already"}
 CREATINE_NO_KEYS = {"no", "nope", "nah", "not", "haven't", "havent", "didn't", "didnt", "forgot", "nej", "ikke"}
+CREATINE_WORDS = CREATINE_YES_KEYS | CREATINE_NO_KEYS | {
+    "i", "i've", "ive", "i'll", "it", "my", "creatine", "just", "this", "morning", "earlier", "today", "of", "course",
+    "sir", "thanks", "thank", "you", "have", "did", "will", "take", "now", "yet", "to", "do", "oops", "soon", "later",
+    "so", "the", "go", "ago", "a", "while", "endnu", "and", "okay", "ok"}
+CREATINE_I_DID = (("i", "did"), ("i", "have"), ("i", "do"))
 
 
 def creatine_choice(text):
-    """0 for a short yes, 1 for a short no, None for anything else, which goes to the brain."""
-    words = plain(text)
-    if not words or len(words) > 8:
+    """0 for a short yes, 1 for a short no, None for anything else, which goes to the brain. A question
+    back ("have I?") is never an answer, and a bare "did" or "have" only counts after an I."""
+    if str(text or "").strip().endswith("?"):
         return None
-    if CREATINE_NO_KEYS.intersection(words) and all(w in CREATINE_NO for w in words):
+    words = plain(text)
+    if not words or len(words) > 10 or not all(w in CREATINE_WORDS for w in words):
+        return None
+    if CREATINE_NO_KEYS.intersection(words):
         return 1
-    if CREATINE_YES_KEYS.intersection(words) and all(w in CREATINE_YES for w in words):
+    if CREATINE_YES_KEYS.intersection(words) or tuple(words[:2]) in CREATINE_I_DID:
         return 0
     return None
 
@@ -586,9 +592,8 @@ def settle(record, question, now):
 
 
 class Loop:
-    def __init__(self, path=None, get=None, rng=None, log=None):
+    def __init__(self, path=None, get=None, rng=None):
         self.path = path
-        self.log = log
         self.get = get or github_get
         self.rng = rng or random.Random()
         self.desk = proactive.Desk()
@@ -665,16 +670,17 @@ class Loop:
         when the ask is due, or None."""
         from . import questions, selfrestart
 
-        ears = selfrestart.ears_view()
-        record = creatine_seen(state["creatine"], ears["age"] is not None and ears["age"] <= EARS_FRESH_S, now)
+        record = dict(state["creatine"])
         if record.get("question"):
             found = questions.get(record["question"])
             if (found or {}).get("state") != "pending":
                 record.pop("question", None)
                 if (found or {}).get("state") != "answered":
                     creatine_note({"day": record.get("day"), "at": now, "answer": "unanswered",
-                                   "reminder": bool(record.get("reminded"))}, self.log)
+                                   "reminder": bool(record.get("reminded"))})
                     record.pop("remind_at", None)
+        ears = selfrestart.ears_view()
+        record = creatine_seen(record, ears["age"] is not None and ears["age"] <= EARS_FRESH_S, now)
         state["creatine"] = record
         reason = creatine_due(record, cfg, now)
         if reason is not None:
@@ -940,7 +946,7 @@ def answer(question, now=None, path=None):
     return "That did nothing."
 
 
-def creatine_answer(picked, now, path=None, log=None):
+def creatine_answer(picked, now, path=None):
     """Logs a yes or no to the creatine card and the line to say back. A first no sets one reminder."""
     cfg = config()
     out = {}
@@ -956,7 +962,7 @@ def creatine_answer(picked, now, path=None, log=None):
         out["day"] = record.get("day") or creatine_day(now)
 
     update(closed, path)
-    creatine_note({"day": out["day"], "at": now, "answer": "yes" if picked == 0 else "no", "reminder": out["reminder"]}, log)
+    creatine_note({"day": out["day"], "at": now, "answer": "yes" if picked == 0 else "no", "reminder": out["reminder"]})
     if picked == 0:
         return LINES["creatine_yes"]
     if out["reminder"]:
