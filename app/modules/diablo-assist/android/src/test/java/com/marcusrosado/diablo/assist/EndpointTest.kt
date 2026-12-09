@@ -60,7 +60,16 @@ class EndpointTest {
   fun quietVoiceHeardByTheRecognizerKeepsGoing() {
     val e = Endpoint()
     repeat(100) { e.frame(1500.0) }
-    repeat(30_000 / 20) { i -> assertEquals(Endpoint.Step.GO, e.frame(room, newWords = i % 50 == 0, anyWords = true)) }
+    repeat((Endpoint.WORDS_ALONE_MS - 1_000) / 20) { i -> assertEquals(Endpoint.Step.GO, e.frame(room, newWords = i % 50 == 0, anyWords = true)) }
+  }
+
+  @Test
+  fun voicesFromATelevisionDoNotHoldTheLineOpen() {
+    val e = Endpoint()
+    repeat(100) { e.frame(1500.0) }
+    var at = 2_000
+    while (e.frame(room, newWords = true, anyWords = true) == Endpoint.Step.GO) at += 20
+    assertTrue("ended at $at", at <= 2_000 + Endpoint.WORDS_ALONE_MS + Endpoint.QUIET_MS + 40)
   }
 
   @Test

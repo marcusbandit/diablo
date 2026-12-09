@@ -391,7 +391,7 @@ object Talk {
     val frame = ShortArray(RATE / 50) // 20 ms
     val bytes = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
     val end = Endpoint(chimeMs = Chime.LISTEN_MS.toInt())
-    var heardBefore = ""
+    var wordsBefore = 0
     var peak = 0
     rec.startRecording()
     try {
@@ -411,8 +411,9 @@ object Talk {
         val rms = sqrt(sum / n)
         micLevel = (rms / 3000.0).toFloat().coerceIn(0f, 1f)
         val heard = heardLive()
-        val step = end.frame(rms, n * 1000 / RATE, newWords = heard != heardBefore, anyWords = heard.isNotEmpty())
-        heardBefore = heard
+        val count = if (heard.isEmpty()) 0 else heard.split(Regex("\\s+")).size
+        val step = end.frame(rms, n * 1000 / RATE, newWords = count > wordsBefore, anyWords = count > 0)
+        wordsBefore = maxOf(wordsBefore, count)
         if (step == Endpoint.Step.UNHEARD) return if (peak == 0) Heard.Silenced else Heard.Unheard
         if (step == Endpoint.Step.DONE || finishRecording) break
       }
