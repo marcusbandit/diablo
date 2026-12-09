@@ -5,16 +5,18 @@ import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { phone } from "../../modules/diablo-phone";
-import { search, type HookRow } from "../../src/hooks";
+import { search, type AppRow } from "../../src/hooks";
 import { useAsks } from "../../src/answers";
 import { doing } from "../../src/engine/derive";
 import { mood } from "../../src/mood";
 import { MoodBlock } from "../../src/MoodBlock";
 import { S } from "../../src/strings";
 import { color, font, radius, space, state, type } from "../../src/tokens";
+import { AppIcon } from "../../src/ui/AppIcon";
 import { Chevron } from "../../src/ui/Icon";
 import { audits, useAudit } from "../../src/useAudit";
 import { useEngine } from "../../src/useEngine";
+import { hookNames, useHookNames } from "../../src/useHookNames";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/settings"));
 
@@ -31,44 +33,27 @@ function Pill({ label, onPress, disabled }: { label: string; onPress: () => void
   );
 }
 
-function AppHeader({ row }: { row: Extract<HookRow, { kind: "app" }> }) {
+function AppLine({ row }: { row: AppRow }) {
   return (
     <Pressable
       onPress={() => router.push({ pathname: "/hooks/[pkg]", params: { pkg: row.app.package } })}
       accessibilityRole="button"
-      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space(3), marginTop: space(4), paddingHorizontal: space(4), paddingVertical: space(3), backgroundColor: pressed ? color.press : color.raised, borderRadius: radius.field })}
+      accessibilityLabel={`${row.app.label}, ${S.hooks.hooks(row.count)}`}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space(3.5), paddingHorizontal: space(3), paddingVertical: space(2.5), backgroundColor: pressed ? color.press : "transparent", borderRadius: radius.field })}
     >
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{row.app.label}</Text>
-        <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{row.app.package}</Text>
-      </View>
-      <Text style={{ color: color.sub, fontFamily: font.regular, ...type.sub }}>{S.hooks.hooks(row.count)}</Text>
+      <AppIcon pkg={row.app.package} label={row.app.label} />
+      <Text style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.regular, ...type.row }}>{row.app.label}</Text>
+      <Text style={{ color: row.count ? color.sub : color.dim, fontFamily: font.regular, ...type.sub }}>{S.hooks.hooks(row.count)}</Text>
       <Chevron ink={color.dim} />
     </Pressable>
   );
 }
 
-function Hook({ row }: { row: Exclude<HookRow, { kind: "app" }> }) {
-  return (
-    <View style={{ paddingHorizontal: space(4), paddingVertical: space(2.5), gap: space(0.5), borderBottomWidth: 1, borderBottomColor: color.line }}>
-      <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{S.hooks.kind[row.kind]}</Text>
-      <Text selectable style={{ color: color.text, fontFamily: font.regular, ...type.body }}>
-        {row.title}
-      </Text>
-      {row.lines.map((line, i) => (
-        <Text key={i} selectable style={{ color: color.sub, fontFamily: font.regular, ...type.sub }}>
-          {line}
-        </Text>
-      ))}
-      {row.permission ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.small }}>{S.hooks.needs(row.permission)}</Text> : null}
-    </View>
-  );
-}
-
 /**
- * Every installed app's hooks, grouped by app: exported activities, services, receivers and
- * providers with their intent filters, shortcuts and App Actions. Searchable, shared as JSON, and
- * sent to the hub, where Diablo reads it. An app's page hands it to Diablo to add.
+ * Every installed app, one line each with its icon and how many hooks it has: exported activities,
+ * services, receivers and providers with their intent filters, shortcuts and App Actions. An app's
+ * page lists its hooks under plain names and hands it to Diablo to add. Searchable by app or hook,
+ * shared as JSON, and sent to the hub, where Diablo reads it.
  */
 export default function Hooks() {
   const insets = useSafeAreaInsets();
@@ -79,11 +64,13 @@ export default function Hooks() {
   const m = mood(doing(s, false), asks.length, s.link);
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
-  const shown = useMemo(() => search(a.rows, deferred), [a.rows, deferred]);
+  const names = useHookNames();
+  const shown = useMemo(() => search(a.rows, deferred, names), [a.rows, deferred, names]);
 
   useEffect(() => {
     if (run === "1") void audits.run();
     else void audits.load();
+    void hookNames.load();
   }, [run]);
 
   const reading = a.phase === "reading";
@@ -127,13 +114,13 @@ export default function Hooks() {
         <FlatList
           data={shown}
           keyExtractor={(r) => r.key}
-          renderItem={({ item }) => (item.kind === "app" ? <AppHeader row={item} /> : <Hook row={item} />)}
+          renderItem={({ item }) => <AppLine row={item} />}
           initialNumToRender={30}
           maxToRenderPerBatch={40}
           windowSize={15}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={{ paddingHorizontal: space(3.5), paddingBottom: space(6) + insets.bottom }}
+          contentContainerStyle={{ paddingHorizontal: space(2), paddingTop: space(2), paddingBottom: space(6) + insets.bottom }}
           ListEmptyComponent={a.audit && query ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body, paddingTop: space(4) }}>{S.hooks.none}</Text> : undefined}
         />
       )}

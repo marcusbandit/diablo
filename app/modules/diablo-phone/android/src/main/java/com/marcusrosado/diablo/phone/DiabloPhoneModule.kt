@@ -91,6 +91,12 @@ class DiabloPhoneModule : Module() {
       }
     }
 
+    AsyncFunction("appIcon") Coroutine { pkg: String ->
+      withContext(Dispatchers.IO) {
+        AppIcons.file(context, pkg)?.let { Uri.fromFile(it).toString() }
+      }
+    }
+
     Function("shareAudit") {
       val f = HookAudit.file(context)
       if (!f.exists()) return@Function false

@@ -10,6 +10,7 @@ import { engine } from "../useEngine";
 import { AskRow, Chip } from "./Ask";
 import { bubble } from "./Bubble";
 import { FlightCard } from "./Flight";
+import { MailCard } from "./Mail";
 import { Code, columns } from "./Markdown";
 import { BlockSection } from "./section";
 import { useStored } from "./Stored";
@@ -238,6 +239,7 @@ const KINDS: Record<string, (props: { b: B }) => ReactNode> = {
   converter: ({ b }) => <Readout b={{ kind: "readout", title: str(b.title), cells: [{ v: str(b.rate), k: `${str(b.a)} to ${str(b.b)}` }] }} />,
   image: Picture,
   flight: FlightCard,
+  mail: MailCard,
   progress: Progress,
   stats: Stats,
   actions: Actions,

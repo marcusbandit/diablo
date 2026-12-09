@@ -437,7 +437,7 @@ Everything Diablo says outside a reply lands in the app: T3 events, wake and res
 self update, scheduled task results, reminders, important mail and mail approvals, and the `notify`
 tool. hub/deliver.py stores each one in the main conversation (section `diablo`) as an assistant
 message with `meta.pushed: true` and `meta.kind` (`t3`, `wake`, `restart`, `autoship`,
-`scheduled`, `reminder`, `mail`, `voice`, `report`), with any question in `meta.objects`. The
+`scheduled`, `reminder`, `mail`, `voice`, `selftest` (docs/selftest.md), `report`), with any question in `meta.objects`. The
 `message` event goes out with `section: "diablo"`, which the phone's listener turns into a
 notification.
 
@@ -698,6 +698,20 @@ the latest, gzipped, as `phone/phone-hooks.json.gz` beside the database and answ
 overview of every app (counts and link schemes and hosts, under about 40 KB), `app` (package or part of
 its name) that app in full (long lists cut past about 60 KB, marked `trimmed`), `query` the matching
 components, shortcuts and capabilities, and `full=true` the whole audit. A 404 means none was uploaded.
+
+### Hook names
+
+The app's audit lists every hook under a plain name, with the raw name under it (hub/hooknames.py).
+`POST /v1/phone/hooks/names {"package", "label", "hooks": [{"id", "kind", "name", "lines"}]}` names
+one app's hooks: `id` is the app's own key for the hook (`activity|<class>`, `shortcut|<id>`,
+`action|<name>`, ...), `name` the raw name and `lines` a few lines of its filters. The hooks without
+a saved name go to Haiku 5.5 at medium effort through the claude CLI, at most 80 a call, two calls
+at a time across the hub and up to 800 hooks a request, so a huge app is named over a few visits.
+The answer is `{"package", "names": {id: name}, "missing"}`, where `missing` counts the hooks still
+unnamed. Names are kept in `phone/phone-hook-names.json` beside the database, keyed by package and
+the hook id exactly as sent, so a hook is named once; a request for an app whose run is going waits
+for it, then names only what that run did not cover. The standby only answers what it has. `GET /v1/phone/hooks/names?app=` answers the saved names as
+`{"apps": {package: {id: name}}}`, every app's when `app` is left out.
 
 ## Events
 
@@ -960,6 +974,7 @@ it does not know, so adding a kind never breaks an older client.
 | `thread` | `title, us, them, empty, items: [{side: us\|them, who, subject, text, when, auto?}]` | the mail between Diablo and another agent as a conversation, oldest first |
 | `readout`, `code`, `table`, `places`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang` |
 | `flight` | `airline?, booking?, passengers?, status?, legs: [{flight?, airline?, date?, from: {code, city?, terminal?, gate?}, to: {code, city?, terminal?, gate?}, depart?, depart_tz?, arrive?, arrive_tz?, arrive_date?, duration?, seat?, status?, was_depart?, was_arrive?}], notices?: [{title?, text?, tone, deadline?, options?: [{label, url?, say?}]}]` | a booking drawn as a boarding pass, one card for every leg. `status` is `on_time`, `changed`, `delayed` or `cancelled`; the booking's status is the worst of its own and its legs', so a cancelled leg never sits under an on time chip. Codes are IATA, times local `HH:MM`, dates `YYYY-MM-DD`. An option's `url` (https only) opens a page, its `say` is sent to the chat. hub/flights.py checks and tidies it |
+| `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in Copenhagen time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |
 | `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address |
 | `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, approval?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |

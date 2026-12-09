@@ -1,5 +1,5 @@
 import type { Disk, Secrets } from "./disk";
-import { Hub, HubError, type Fetch } from "./hub";
+import { Hub, HubError, type Fetch, type HookNaming } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
@@ -343,6 +343,16 @@ export class Engine {
   /** What his plain words meant, or null when no hub answered in time. */
   async resolve(kind: string, text: string, signal?: AbortSignal): Promise<Resolved | null> {
     return (await this.hub?.resolve(kind, text, signal).catch(() => null)) ?? null;
+  }
+
+  /** Every saved plain name of a hook, or null when no hub answered. */
+  async hookNames(pkg?: string): Promise<Record<string, Record<string, string>> | null> {
+    return (await this.hub?.hookNames(pkg).catch(() => null)) ?? null;
+  }
+
+  /** Names an app's unnamed hooks on the hub and answers all its names, or null when that failed. */
+  async nameHooks(body: HookNaming): Promise<Record<string, string> | null> {
+    return (await this.hub?.nameHooks(body).catch(() => null)) ?? null;
   }
 
   async panel(section: string): Promise<Block[] | null> {

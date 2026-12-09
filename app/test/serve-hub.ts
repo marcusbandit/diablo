@@ -1,7 +1,7 @@
 // A seeded fake hub on a fixed port, for the app on an emulator: adb reverse the port, then pair
 // with diablo-next://pair?host=http://127.0.0.1:<port>&code=ABCD-EFGH. Every value is invented.
-//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --milim | --empty]
-// --long ends the conversation on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
+//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --milim | --empty | --days]
+// --days holds only a conversation from nine days back to now, so the day lines show; --long ends it on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
 // POST /fake/busy {"on": false} ends the running turn; POST /fake/quiet clears every ask;
 // POST /fake/fail makes the next line fail.
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
@@ -9,9 +9,11 @@
 // --wake <dir> serves the wake word models in <dir> (melspectrogram.onnx, embedding_model.onnx,
 // diablo.onnx with diablo.json, milim.onnx with milim.json) the way GET /v1/wake does.
 // --heard "words" is what the fake speech to text hears in every clip; speech is a short hum.
+// The hook audit's upload is taken and dropped. Hook names are invented, or with --haiku made by the
+// real hub/hooknames.py with Haiku through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
-import { FakeHub, seed, seedFlight, seedLong, seedMilim } from "./fakehub";
+import { FakeHub, seed, seedDays, seedFlight, seedLong, seedMilim } from "./fakehub";
 
 const port = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 8799);
 const hub = new FakeHub(port + 1);
@@ -23,6 +25,7 @@ if (process.argv.includes("--flight")) seedFlight(hub);
 if (process.argv.includes("--claude-out")) hub.claude = { ...hub.claude, needed: true, since: Date.now() / 1000 - 3600 };
 hub.claudeLoginMs = 1500;
 hub.claudeCodeMs = 3000;
+if (process.argv.includes("--days")) seedDays(hub);
 if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];
@@ -61,6 +64,32 @@ const arg = (flag: string) => {
   return at < 0 ? null : (process.argv[at + 1] ?? null);
 };
 const wakeDir = arg("--wake");
+const haiku = process.argv.includes("--haiku");
+const repo = new URL("../..", import.meta.url).pathname;
+const namesDir = haiku ? (await import("node:fs")).mkdtempSync(`${(await import("node:os")).tmpdir()}/fake-hook-names-`) : "";
+const python = process.env.DIABLO_PYTHON ?? `${repo}.venv-voice/bin/python`;
+const NAME_PY = [
+  "import asyncio, json, sys",
+  "from hub import hooknames",
+  "b = json.load(sys.stdin)",
+  "print(json.dumps(asyncio.run(hooknames.name_app(b['package'], b.get('label'), b['hooks']))) if b.get('hooks') is not None else json.dumps({'apps': hooknames.names()}))",
+].join("\n");
+/** Hook names made up on the spot: the raw name's last word, spaced out. */
+const invented: Record<string, Record<string, string>> = {};
+
+async function hookNames(body: { package?: string; hooks?: { id: string; name: string }[] } | null): Promise<unknown> {
+  if (haiku) {
+    const run = Bun.spawn([python, "-c", NAME_PY], { cwd: repo, env: { ...process.env, DIABLO_HUB_PHONE: namesDir }, stdin: new Blob([JSON.stringify(body ?? {})]), stdout: "pipe", stderr: "inherit" });
+    return JSON.parse(await new Response(run.stdout).text());
+  }
+  if (!body?.package || !body.hooks) return { apps: invented };
+  const mine = (invented[body.package] ??= {});
+  for (const h of body.hooks) {
+    const word = h.name.split(/[.|/]/).filter(Boolean).pop() ?? h.name;
+    mine[h.id] ??= `Opens ${word.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`;
+  }
+  return { package: body.package, names: mine, missing: 0 };
+}
 const heard = arg("--heard") ?? "What is on today";
 
 async function wakeManifest(): Promise<unknown> {
@@ -119,6 +148,14 @@ Bun.serve({
       return (await f.exists()) ? new Response(f) : Response.json({ detail: "no such wake file" }, { status: 404 });
     }
     if (url.pathname === "/v1/hearing") return Response.json({ words: [] });
+    if (url.pathname === "/v1/phone/hooks" && req.method === "POST") {
+      await req.arrayBuffer();
+      return Response.json({ ok: true, apps: 0 });
+    }
+    if (url.pathname === "/v1/phone/hooks/names") {
+      const body = req.method === "POST" ? ((await req.json()) as { package?: string; hooks?: { id: string; name: string }[] }) : null;
+      return Response.json(await hookNames(body));
+    }
     if (url.pathname === "/v1/stt" && req.method === "POST") {
       const clip = await req.arrayBuffer();
       if (process.env.DEBUG_HUB) console.log("stt clip", clip.byteLength, "bytes");

@@ -258,10 +258,15 @@ def push_text(row, account_email, link, code=""):
     return text
 
 
-async def push(text):
+async def push(text, mail=None):
     from . import deliver
 
     try:
+        if mail is not None:
+            from . import mailbox
+
+            return bool(await deliver.deliver(mailbox.mail_text(mail), "mail", objects=[mail], telegram_text=text,
+                                              markup="html"))
         return bool(await deliver.deliver(text, "mail", markup="html"))
     except Exception:
         log.exception("mail news: push failed")
@@ -281,7 +286,7 @@ async def arrived(row, headers, body, box="inbox", acts_here=False, link="", acc
             return False
         code = code_in(row.get("subject"), body) if row.get("category") == "codes" else ""
         if not row.get("pinged"):
-            await push(push_text(row, account_email, link, code))
+            await push(push_text(row, account_email, link, code), mailbox.mail_object(row, account_email, link, code=code))
         if config()["spoken"]:
             summary = mailbox.plain(row.get("summary"), 160)
             spoken_code = bool(code) or row.get("category") == "codes" or has_code(summary)

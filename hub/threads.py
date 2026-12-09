@@ -621,14 +621,17 @@ class Quick:
     fixed per instance and comes first, which keeps it cached.
     """
 
-    def __init__(self, system, spare=False):
+    def __init__(self, system, spare=False, model=None, effort=None):
         self.system = system
         self.keep_spare = spare
         self.spare = None
+        self.model = model
+        self.effort = effort
 
     def argv(self, binary):
         return [binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                "--model", model(), "--system-prompt", self.system, "--tools", "", "--strict-mcp-config",
+                "--model", self.model or model(), *(["--effort", self.effort] if self.effort else []),
+                "--system-prompt", self.system, "--tools", "", "--strict-mcp-config",
                 "--no-session-persistence", "--exclude-dynamic-system-prompt-sections", "--setting-sources", ""]
 
     async def _spawn(self):

@@ -767,6 +767,28 @@ export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
   ];
 }
 
+/**
+ * A conversation spread over days, so the day lines show: one from nine days back, the past week
+ * by weekday, yesterday evening and this morning, and nothing else. Every line invented.
+ */
+export function seedDays(hub: FakeHub, now = Date.now() / 1000) {
+  const day = 86400;
+  hub.messages = [];
+  const lines: [number, string, string][] = [
+    [9 * day + 3600, "user", "Is the example parcel on its way?"],
+    [9 * day + 3540, "assistant", "It left the depot this morning, sir. Thursday by noon."],
+    [5 * day + 7200, "user", "Remind me to water the plants at six"],
+    [5 * day + 7180, "assistant", "Done, sir. Six o'clock, every day."],
+    [2 * day, "user", "What did the example shop say about the chair?"],
+    [2 * day - 30, "assistant", "It ships Friday, sir. They apologise for the wait."],
+    [day, "user", "What's on tomorrow?"],
+    [day - 25, "assistant", "A quiet day, sir: one call at ten and the gym after."],
+    [1800, "user", "Turn the corner lamp blue"],
+    [1790, "assistant", "Done, sir. The corner lamp is blue, the others are off."],
+  ];
+  for (const [ago, role, text] of lines) hub.say(text, "diablo", role).ts = now - ago;
+}
+
 /** A long reply with everything Markdown gives him, and a few short lines after it. Invented. */
 export function seedLong(hub: FakeHub) {
   hub.say("Plan the shelf for me, and what it costs", "diablo", "user");
@@ -853,4 +875,19 @@ export function seedFlight(hub: FakeHub) {
     objects: [flightBlock()],
   });
   hub.trip = { flight: flightBlock(), message: reply.id, section: "diablo", leg: 0, departs: Date.parse("2026-12-12T06:10:00Z") / 1000 };
+}
+
+/** Invented mail pushes as the hub sends them: a new mail with a deadline, a reminder that one is still unread, and a code. */
+export function mailBlocks(): Record<string, unknown>[] {
+  const url = "https://mail.google.com/mail/u/?authuser=you%40example.com#search/rfc822msgid%3Aone%40example.com";
+  return [
+    { kind: "mail", id: "mail1", from: "Alex Example", address: "alex@example.com", subject: "Draft for Friday", summary: "Wants your notes on the draft before the Friday meeting.", account: "you@example.com", url, unread: false, due: 0, due_words: "Fri 11 Dec 17:00", due_state: "later" },
+    { kind: "mail", id: "mail2", from: "Sam Example", address: "sam@example.com", subject: "Lease renewal", summary: "Asks you to sign the lease renewal.", account: "you@example.com", url, unread: true, due: 0, due_words: "today 15:00", due_state: "past" },
+    { kind: "mail", id: "mail3", from: "Example Service", address: "noreply@service.example", subject: "Your sign-in code", summary: "A sign-in code for Example Service.", account: "you@example.com", url, unread: false, code: "482913" },
+  ];
+}
+
+/** The mail pushes, each one plain line with its mail card. Every value is invented. */
+export function seedMail(hub: FakeHub) {
+  for (const b of mailBlocks()) hub.say(`${b.from}: ${b.summary}`, "diablo", "assistant", { kind: "mail", pushed: true, objects: [b] });
 }

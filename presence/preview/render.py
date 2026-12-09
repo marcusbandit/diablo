@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = ["orb-listening", "orb-thinking", "orb-speaking", "act-speaking", "act-surprised", "act-sorry", "act-delighted", "moons-0", "moons-1", "moons-3", "moons-9",
-          "live-working", "live-thinking", "live-long", "live-receipt", "needs-count", "needs-awake", "needs-hover", "needs-hover-flip", "card-below", "card-above", "card-right-edge",
+          "live-working", "live-thinking", "live-long", "live-receipt", "needs-count", "needs-awake", "needs-hover", "needs-hover-flip", "card-below", "card-mail", "card-above", "card-right-edge",
           "two-cards", "card-long-reply", "card-code", "card-code-plain", "card-run", "panel-run", "panel-code", "card-captions", "card-captions-link", "panel-captions", "panel-captions-link", "panel-settings", "panel-hub", "panel-hub-away", "panel-voice", "panel-voice-waiting", "panel-training", "panel-learning", "panel-now", "panel-tasks", "panel-tasks-calm", "panel-tasks-empty", "panel-list", "panel-list-desk", "panel-list-wide", "panel-list-long", "panel-history", "panel-history-search",
           "marks-all", "marks-spotlight", "marks-steps", "diagram-early", "diagram-last", "diagram-labelled", "choices-early", "choices-all", "choices-four",
           "timeline-early", "timeline-mid", "timeline-all"]

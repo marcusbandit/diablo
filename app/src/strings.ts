@@ -59,6 +59,13 @@ export const S = {
     months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   },
 
+  mail: {
+    open: "Open in Gmail",
+    unread: "Still unread",
+    due: (when: string) => `Due ${when}`,
+    pastDue: (when: string) => `Was due ${when}`,
+  },
+
   needs: {
     title: "Needs you",
     label: "Waiting on you",
@@ -432,6 +439,15 @@ export const S = {
     greeting: "How may I help, sir?",
     latest: "Scroll to latest",
     needs: (n: number) => (n === 1 ? `${n} needs you` : `${n} need you`),
+  },
+
+  /** The divider above each day's first line in the conversation. */
+  days: {
+    today: "Today",
+    yesterday: "Yesterday",
+    weekday: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+    month: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    date: (day: number, month: string, year: number | null) => (year == null ? `${day} ${month}` : `${day} ${month} ${year}`),
   },
 
   /** Voice mode: the four dots, full screen. */

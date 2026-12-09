@@ -416,6 +416,7 @@ class ClaudeSession:
         self.model = ""
         self.effort_level = ""
         self.spent = {}
+        self.stray_texts = []
 
     def alive(self):
         return self.proc is not None and self.proc.returncode is None
@@ -442,6 +443,7 @@ class ClaudeSession:
             "--output-format", "stream-json",
             "--verbose",
             "--include-partial-messages",
+            "--replay-user-messages",
             "--model", model,
             "--effort", effort_level,
             "--permission-mode", "bypassPermissions",
@@ -462,6 +464,7 @@ class ClaudeSession:
         env.pop("CLAUDECODE", None)
         self.stderr.clear()
         self.spent = {}
+        self.stray_texts = []
         self.proc = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.PIPE,
@@ -525,7 +528,10 @@ class ClaudeSession:
                 except ValueError:
                     continue
                 response = event.get("response") or {}
-                if event.get("type") == "control_response" and response.get("request_id") == request_id:
+                if event.get("type") != "control_response":
+                    self.stray(event)
+                    continue
+                if response.get("request_id") == request_id:
                     if response.get("subtype") != "success":
                         raise RuntimeError(str(response.get("error") or response)[:200])
                     return response.get("response") or {}
@@ -587,7 +593,8 @@ class ClaudeSession:
             settings.set_setting(session_key("claude", self.key), self.session_id)
         result = Turn(backend="claude", model=model, session_id=self.session_id)
         result.marks["warmed"] = warmed
-        message = {"type": "user", "message": {"role": "user", "content": content}}
+        mine = str(uuid.uuid4())
+        message = {"type": "user", "uuid": mine, "message": {"role": "user", "content": content}}
         self.busy = True
         self.stopping = False
         self.last_used = time.monotonic()
@@ -595,12 +602,15 @@ class ClaudeSession:
             self.proc.stdin.write((json.dumps(message) + "\n").encode())
             await self.proc.stdin.drain()
             result.mark("sent")
-            await asyncio.wait_for(self._read(result, on_step, on_say), timeout=TURN_SECONDS)
+            await asyncio.wait_for(self._read(result, on_step, on_say, mine), timeout=TURN_SECONDS)
         except asyncio.TimeoutError:
             self.kill()
             result.error = f"the turn ran past {TURN_SECONDS // 60} minutes and was stopped"
         except (BrokenPipeError, ConnectionResetError):
             result.error = "the claude process was gone"
+        except BaseException:
+            self.kill()
+            raise
         finally:
             self.busy = False
             self.last_used = time.monotonic()
@@ -613,7 +623,49 @@ class ClaudeSession:
                 result.error += f" ({tail[:300]})"
         return result
 
-    async def _read(self, result, on_step, on_say=None):
+    def stray(self, event):
+        """An event from a turn the CLI ran on its own, not for a line the hub sent: a background
+        task or agent finishing wakes the model between turns. Its reply goes to the app as a
+        report and never counts as the answer to the next line he says."""
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init":
+            return
+        if kind == "assistant" and not event.get("parent_tool_use_id"):
+            for block in (event.get("message") or {}).get("content") or []:
+                if block.get("type") == "text" and block.get("text", "").strip():
+                    self.stray_texts.append(block["text"].strip())
+        elif kind == "result":
+            self.spent = usage.record_claude(self.spent, event)
+            text = str(event.get("result") or "").strip() or (self.stray_texts[-1] if self.stray_texts else "")
+            self.stray_texts = []
+            failed = event.get("is_error") or str(event.get("subtype", "")).startswith("error")
+            logger.warning("%s: claude ran a turn of its own between turns (%s): %r", self.key,
+                           "failed" if failed else "kept apart", text[:160])
+            if text and not failed and not self.side:
+                unprompted(self.conv, self.persona, text)
+
+    async def drain(self, budget=1.0):
+        """Reads what an idle process wrote since its last turn, so a turn it ran on its own
+        reaches the app now rather than when he next speaks. It stops after budget seconds, so a
+        long unprompted reply never holds the conversation's lock; the rest waits for the next drain."""
+        until = time.monotonic() + budget
+        while self.alive() and not self.busy and time.monotonic() < until:
+            try:
+                line = await asyncio.wait_for(self.proc.stdout.readline(), timeout=0.05)
+            except asyncio.TimeoutError:
+                return
+            if not line:
+                return
+            try:
+                self.stray(json.loads(line))
+            except ValueError:
+                continue
+
+    async def _read(self, result, on_step, on_say=None, mine=None):
+        """Reads the turn for the user message whose uuid is mine. The CLI echoes each message it
+        takes from stdin (--replay-user-messages); everything before that echo belongs to a turn
+        it ran on its own and is kept apart, so a late result is never read as this turn's."""
+        acked = mine is None
         texts = []
         splitter = sentences.Splitter()
         partial = False
@@ -642,6 +694,10 @@ class ClaudeSession:
             except ValueError:
                 continue
             kind = event.get("type")
+            if not acked and kind == "user" and event.get("uuid") == mine:
+                acked = True
+                result.mark("acked")
+                continue
             if kind == "system" and event.get("subtype") == "init":
                 sid = event.get("session_id")
                 if sid:
@@ -649,6 +705,10 @@ class ClaudeSession:
                     result.session_id = sid
                     if not self.side:
                         settings.set_setting(session_key("claude", self.key), sid)
+            elif kind == "rate_limit_event":
+                record_limits(event.get("rate_limit_info") or {})
+            elif not acked and not (kind == "result" and event.get("is_error") and not self.stray_texts):
+                self.stray(event)
             elif kind == "stream_event":
                 if event.get("parent_tool_use_id"):
                     continue
@@ -693,8 +753,6 @@ class ClaudeSession:
                         collect_object(result, name, arguments)
                         if on_step:
                             await on_step(label)
-            elif kind == "rate_limit_event":
-                record_limits(event.get("rate_limit_info") or {})
             elif kind == "result":
                 await say(splitter.flush())
                 result.cost = float(event.get("total_cost_usd") or 0.0)
@@ -713,6 +771,23 @@ class ClaudeSession:
                 elif not result.error:
                     claudeauth.fixed()
                 return
+
+
+def unprompted(conv, persona, text):
+    """Puts the reply of a turn claude ran on its own in the app, as a report from its persona."""
+    from . import deliver as delivery
+
+    async def send():
+        try:
+            await delivery.deliver(text, "report", origin="a turn claude ran on its own",
+                                   meta={"pushed": False, "unprompted": True, "persona": personas.of(persona)})
+        except Exception:
+            logger.exception("could not deliver an unprompted reply for %s", conv)
+
+    try:
+        background(send())
+    except RuntimeError:
+        logger.warning("no loop to deliver an unprompted reply for %s", conv)
 
 
 def record_limits(info):
@@ -1045,6 +1120,7 @@ async def keep_warm():
             try:
                 for session in [lanes.active, lanes.spare]:
                     if session is not None and session.alive():
+                        await session.drain()
                         await session.warm(session.model or model_for("claude"), session.effort_level or effort(), switch=False)
                 if await lanes.fill(model_for("claude"), effort()):
                     logger.info("spare claude session warmed")
@@ -1058,6 +1134,7 @@ async def keep_warm():
             session = _sessions[key] = new_session(MAIN, persona)
         async with lock(MAIN):
             try:
+                await session.drain()
                 if await session.warm(model_for("claude"), effort(), switch=False):
                     await session.prime(spoken_model())
                     logger.info("main claude session of %s warmed", persona)
@@ -1081,11 +1158,13 @@ async def reap_idle():
         for key, session in list(_sessions.items()):
             if key not in warm and not session.busy and now - session.last_used > IDLE_SECONDS and session.alive():
                 logger.info("closing idle claude session for %s", key)
+                await session.drain()
                 await session.close()
         for lanes in list(_lanes.values()):
             for lane, session in list(lanes.recent.items()):
                 if not session.busy and now - session.last_used > IDLE_SECONDS:
                     lanes.recent.pop(lane, None)
+                    await session.drain()
                     await session.close()
         learn.tick(busy=any_busy())
 

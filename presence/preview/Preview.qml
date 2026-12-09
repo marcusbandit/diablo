@@ -114,6 +114,7 @@ Window {
         "needs-hover-flip": { mood: "asleep", at: [700, 470], cards: [], moons: [{ id: "a" }], pill: "working", live: ["Running a command", 8], needs: 2, open: true },
         "card-below": { mood: "asleep", at: [240, 120], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] }] },
         "card-above": { mood: "asleep", at: [240, 420], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] }] },
+        "card-mail": { mood: "asleep", at: [240, 120], cards: [{ id: "mail1", kind: "mail", title: "Important mail", big: "", lines: ["Due Fri 11 Dec 17:00", "Alex Example", "Wants your notes on the draft before the Friday meeting."], open: { label: "Open in Gmail", url: "https://mail.google.com/mail/u/?authuser=you%40example.com" } }] },
         "card-right-edge": { mood: "asleep", at: [700, 160], cards: [{ id: "a", title: "Next bus", big: "5 min", lines: ["then 20 min"] }] },
         "two-cards": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] },
             { id: "b", title: "Diablo", big: "", lines: ["Here is the weather for today, sir."] }] },

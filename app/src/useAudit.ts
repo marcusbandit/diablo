@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 
 import { phone, type Audit } from "../modules/diablo-phone";
-import { rows, type HookRow } from "./hooks";
+import { apps, type AppRow } from "./hooks";
 
 export type AuditState = {
   audit: Audit | null;
-  rows: HookRow[];
+  rows: AppRow[];
   phase: "idle" | "loading" | "reading" | "ready" | "failed";
   done: number;
   total: number;
@@ -21,7 +21,7 @@ function set(patch: Partial<AuditState>) {
 }
 
 function take(audit: Audit | null) {
-  set({ audit, rows: audit ? rows(audit) : [], phase: audit ? "ready" : "failed" });
+  set({ audit, rows: audit ? apps(audit) : [], phase: audit ? "ready" : "failed" });
 }
 
 async function upload() {
