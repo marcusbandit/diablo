@@ -12,13 +12,11 @@ class EndpointTest {
   /** Frames of a slow talker: syllables, gaps between them, and drawn out fillers. */
   private fun talk(ms: Int): List<Double> {
     val out = ArrayList<Double>()
-    var at = 0
-    while (at < ms) {
+    while (out.size * 20 < ms) {
       val filler = rand.nextInt(10) == 0
       val sound = if (filler) 700 else 160 + rand.nextInt(160)
       repeat(sound / 20) { out.add(if (filler) 500.0 + rand.nextInt(200) else 1200.0 + rand.nextInt(1500)) }
       repeat((60 + rand.nextInt(160)) / 20) { out.add(room + rand.nextInt(30)) }
-      at += sound + 200
     }
     return out
   }
@@ -42,7 +40,7 @@ class EndpointTest {
       frames += silence(if (i % 3 == 0) 4_000 else 2_500)
     }
     val spoken = frames.size * 20
-    assertTrue(spoken > 180_000)
+    assertTrue("spoke $spoken ms", spoken > 180_000)
     frames += silence(10_000)
     val (step, at) = run(Endpoint(chimeMs = 300), frames)
     assertEquals(Endpoint.Step.DONE, step)
