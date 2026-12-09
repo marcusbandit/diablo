@@ -54,13 +54,16 @@ the score of every 80 ms lands in logcat under DiabloWake.
    so the exchange shows up there too.
 5. He speaks the reply without code or links, and stops near 700 characters with "the rest
    is in the chat". Then he sleeps until the next "Diablo". One wake gives one turn, with
-   two exceptions that keep the mic open without the name. A reply whose last spoken line
-   ends in a question mark listens for `ears.follow_s` (8 s) for an answer, unless more is
-   still on its way. A question Diablo asked with ask_user always does: the hub sends it back
-   as `say`, he reads it with its numbered options, and the mic reopens for
-   `ears.question_follow_s` (12 s) even while other work is still running. "One", "option
-   two" or an option's label then answers the open question in the hub (`questions.match_reply`).
-   `ears.follow_s` 0 turns both off.
+   two exceptions that keep the mic open without the name, both for `ears.question_follow_s`
+   (12 s) with the same chimes. A reply with any spoken sentence ending in a question mark,
+   wherever it sits ("Shall I remind you? That way you aren't relying on your appetite."),
+   reopens the mic once it has been said to the end; while more of the answer is still on
+   its way, the question is kept and the window opens after the rest. A rhetorical question
+   costs a window that times out. A question Diablo asked with ask_user always does: the hub
+   sends it back as `say`, he reads it with its numbered options, and the mic reopens even
+   while other work is still running. "One", "option two" or an option's label then answers
+   the open question in the hub (`questions.match_reply`). Saying the name, dictation or the
+   voice loop spends a question. `ears.follow_s` 0 turns both off.
 
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's
