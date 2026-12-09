@@ -14,6 +14,7 @@ import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { ApprovalFields } from "../src/ui/Ask";
 import { useEngine } from "../src/useEngine";
+import { cause } from "../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -96,7 +97,7 @@ export default function OneAsk() {
   const [busy, setBusy] = useState(false);
 
   const state = doing(s, words.length > 0);
-  const m = mood(state, asks.length, s.link);
+  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
 
   const go = (picks: number[]) => {
     if (!ask || busy || !ready(ask, picks, words)) return;

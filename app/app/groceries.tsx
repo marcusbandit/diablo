@@ -12,6 +12,7 @@ import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { color, font, radius, space, type, type State } from "../src/tokens";
 import { engine, useEngine } from "../src/useEngine";
+import { cause } from "../src/engine/hubload";
 
 const SECTION = "groceries";
 const WIDE = 600;
@@ -128,7 +129,7 @@ export default function GroceriesRoom() {
   const wide = width >= WIDE;
   const s = useEngine((x) => x);
   const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link);
+  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
   const tick = s.panelTick[SECTION] ?? 0;
 
   const [g, setG] = useState<Groceries | null>(null);

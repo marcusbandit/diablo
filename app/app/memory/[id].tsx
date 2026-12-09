@@ -19,6 +19,7 @@ import { S } from "../../src/strings";
 import { color, font, radius, space, type } from "../../src/tokens";
 import { Chip } from "../../src/ui/Ask";
 import { engine, useEngine } from "../../src/useEngine";
+import { cause } from "../../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/memory"));
 
@@ -72,7 +73,7 @@ export default function OneMemory() {
   const s = useEngine((x) => x);
   const asks = useAsks();
   const state = doing(s, false);
-  const m = mood(state, asks.length, s.link);
+  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const listed = engine.memoryShown?.groups.flatMap((g) => g.facts).find((f) => f.id === id) ?? null;
   const [fact, setFact] = useState<FactDetail | MemoryFact | null>(listed);
   const [sources, setSources] = useState<FactSource[]>([]);

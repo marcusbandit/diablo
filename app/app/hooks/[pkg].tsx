@@ -17,6 +17,7 @@ import { color, font, radius, space, state, type } from "../../src/tokens";
 import { audits, useAudit } from "../../src/useAudit";
 import { engine, useEngine } from "../../src/useEngine";
 import { hookNames, useHookNames } from "../../src/useHookNames";
+import { cause } from "../../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/hooks"));
 const GREEN = { fill: state.speaking, ink: "#0c1f15" };
@@ -96,7 +97,7 @@ export default function AppHooksPage() {
   const a = useAudit();
   const s = useEngine((x) => x);
   const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link);
+  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
   const [send, setSend] = useState<Send>("idle");
   const names = useHookNames();
 
