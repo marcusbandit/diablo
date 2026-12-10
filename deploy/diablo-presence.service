@@ -5,6 +5,9 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
+# The session can reach graphical-session.target before Hyprland exports WAYLAND_DISPLAY;
+# starting Quickshell in that gap crashes it (xcb fallback, core dump).
+ExecStartPre=%h/Projects/diablo/deploy/wait-for-wayland.sh 60
 ExecStart=/usr/bin/qs -p %h/Projects/diablo/presence
 Restart=always
 RestartSec=2
