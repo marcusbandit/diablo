@@ -49,6 +49,7 @@ DEFAULTS = {
     "restart.allowed": "on",
     "restart.min_interval_s": "300",
     "t3.environments": "nemurenai,banditbox,diablo-pi,kangaeru",
+    "t3.auto_settle": "on",
     "network.home_subnet": localenv.home_subnet(),
     "network.phone": "",
     "network.kinds": "",

@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from . import brains, checkins, db, settings, t3link, tasks
+from . import brains, checkins, db, settings, t3link, t3settle, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +119,7 @@ async def check_once(deliver):
     tasks.prune()
     try:
         await _check_watches(deliver)
+        await asyncio.to_thread(t3settle.recheck, read_thread)
     finally:
         try:
             for card in await asyncio.to_thread(tasks.sweep):
@@ -149,6 +150,8 @@ async def _check_watches(deliver):
         if state is None:
             continue
         db.set_watch(watch["thread_id"], state)
+        if state == "done":
+            await asyncio.to_thread(t3settle.try_settle, watch, data)
         if what is None:
             continue
         card = "waiting" if state == "asking" else (task or {}).get("state") or "done"

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, t3threads, tasks, watch
+from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, t3settle, t3threads, tasks, watch
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -741,3 +741,65 @@ class TestCharter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSettle(DbCase):
+    run_loop = TestWatchLoop.run_loop
+
+    def settle_calls(self, call):
+        calls = []
+
+        def spy(env, name, arguments, timeout=60):
+            if name == "t3_thread_organize":
+                calls.append((env, arguments["threadId"], arguments["action"]))
+                return {"ok": True}
+            return call(env, name, arguments, timeout)
+        return calls, spy
+
+    def test_finished_work_with_no_open_pull_request_is_settled(self):
+        db.add_watch("s1", "box-a", "Done", "main")
+        merged = [{"number": 7, "url": "https://github.com/marcusbandit/diablo/pull/7", "state": "merged"}]
+        calls, spy = self.settle_calls(fake_t3(DIABLO, completed=time.time() + 5, prs=merged))
+        self.run_loop(spy)
+        self.assertEqual(calls, [("box-a", "s1", "settle")])
+        self.assertEqual(db.recent_watches(0)[0]["state"], "settled")
+
+    def test_failed_or_waiting_work_is_never_settled(self):
+        db.add_watch("s2", "box-a", "Broke", "main")
+        db.add_watch("s3", "box-a", "Asks", "main")
+        for thread, call in (("s2", fake_t3(DIABLO, run_status="failed", completed=time.time() + 5)),
+                             ("s3", fake_t3(DIABLO, run_status="running", active="r", pending=1))):
+            calls, spy = self.settle_calls(call)
+            self.run_loop(spy)
+            self.assertEqual(calls, [], thread)
+
+    def test_an_open_pull_request_keeps_it_until_the_merge(self):
+        db.add_watch("s4", "box-a", "PR", "main")
+        pr = {"number": 8, "url": "https://github.com/marcusbandit/diablo/pull/8", "state": "open"}
+        calls, spy = self.settle_calls(fake_t3(DIABLO, completed=time.time() + 5, prs=[pr]))
+        self.run_loop(spy)
+        self.assertEqual(calls, [])
+        self.assertEqual(db.recent_watches(0)[0]["state"], "done")
+        self.run_loop(spy)
+        self.assertEqual(calls, [], "rechecked before RECHECK_S")
+        pr["state"] = "merged"
+        with mock.patch.object(t3settle.time, "time", return_value=time.time() + t3settle.RECHECK_S + 1):
+            self.run_loop(spy)
+        self.assertEqual(calls, [("box-a", "s4", "settle")])
+        self.assertEqual(db.recent_watches(0)[0]["state"], "settled")
+
+    def test_blocker_reads_the_open_count_when_the_list_is_empty(self):
+        data = {"thread": {"status": "completed", "pullRequests": [], "openPullRequestCount": 1},
+                "recentRuns": [{"status": "completed"}]}
+        self.assertEqual(t3settle.blocker(data), "its pull request is still open")
+        data["thread"]["openPullRequestCount"] = 0
+        self.assertIsNone(t3settle.blocker(data))
+        for key in ("pinned", "snoozed", "settled", "blockedOnThreadWait"):
+            self.assertIsNotNone(t3settle.blocker({**data, "thread": {**data["thread"], key: True}}), key)
+
+    def test_the_setting_turns_it_off(self):
+        db.add_watch("s5", "box-a", "Off", "main")
+        calls, spy = self.settle_calls(fake_t3(DIABLO, completed=time.time() + 5))
+        with mock.patch.object(t3settle.settings, "get", return_value="off"):
+            self.run_loop(spy)
+        self.assertEqual(calls, [])
