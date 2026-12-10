@@ -37,7 +37,8 @@ TOOLS = [
         "description": (
             "Find something Marcus could buy from a shop, as offers with short ids, cheapest first by the estimated "
             "total he would pay. The first step of buying anything: \"order me a pizza\" or \"find me a cheap poke "
-            "bowl\" is purchase_search. Pass his dislikes from his facts in avoid. Offers over his per order cap are "
+            "bowl\" is purchase_search. His taste profile's food dislikes are left out by itself; avoid takes anything "
+            "else he does not want this time. Offers over his per order cap are "
             "left out. Pick the one that best fits what he asked, his taste and his tight budget, then purchase_quote it. "
             "It buys nothing."
         ),

@@ -4,8 +4,8 @@ Search is the food module's own read of what is open and delivers to him now (hu
 so its cache, its captcha backoff and its cheapest-total ranking hold here too. A cart is a draft order
 on his account with the item's choices filled in the way his past orders carry them; its subtotal, fees
 and total come from the checkout itself, never from an estimate. Placing pays with the payment method
-his account has selected, read at the moment of paying and never kept. His food dislikes come from the
-taste module when the hub has one, plus whatever the brain passes in avoid.
+his account has selected, read at the moment of paying and never kept. His food dislikes come from
+the taste profile (hub/modules/taste.py), plus whatever the brain passes in avoid.
 """
 
 import uuid
@@ -50,23 +50,16 @@ def names(word, text):
 
 
 def taste_rules():
+    """His food dislikes from the taste profile, the same rules food_delivery_options goes by."""
+    from ... import taste
+
     try:
-        from ... import taste
-    except ImportError:
-        return None, None
-    try:
-        return taste, taste.food_rules()
+        return taste.food_rules()
     except Exception:
-        return None, None
+        return []
 
 
-def unwanted(text, words, query, taste=None, rules=None):
-    if taste is not None and rules:
-        try:
-            if taste.avoided(text, rules, query):
-                return True
-        except Exception:
-            pass
+def unwanted(text, words):
     return any(names(word, text) for word in words)
 
 
@@ -179,9 +172,9 @@ class UberEats(Provider):
             found = food.gather(food._flat(query, 60), lat, lon, food.DEFAULT_STORES)
         except food.FoodError as error:
             raise ProviderError(str(error))
-        listed = food.dishes(found, query, food.fees(), food.uber_one())
+        disliked = []
+        listed = food.dishes(found, query, food.fees(), food.uber_one(), taste_rules(), disliked)
         words = words_of(constraints.get("avoid"))
-        taste, rules = taste_rules()
         try:
             most = int(float(constraints.get("max_kr"))) if constraints.get("max_kr") else None
         except (TypeError, ValueError):
@@ -190,7 +183,7 @@ class UberEats(Provider):
         for dish in listed:
             if not dish.get("uuid"):
                 continue
-            if unwanted(f"{dish['title']} {dish['desc']}", words, query, taste, rules):
+            if unwanted(f"{dish['title']} {dish['desc']}", words):
                 skipped += 1
                 continue
             if most and dish["total"] > most:
@@ -203,8 +196,8 @@ class UberEats(Provider):
                      "subsection": dish.get("subsection_uuid"), "lat": lat, "lon": lon, "where": label},
             ))
         notes = constraints.setdefault("notes", [])
-        if skipped:
-            notes.append(f"Left out {skipped} that name something he does not want.")
+        if skipped or disliked:
+            notes.append(f"Left out {skipped + len(disliked)} that name something he does not want.")
         notes.append(f"Delivering to {label}. Totals here are estimates; the quote reads the checkout's own.")
         return offers
 

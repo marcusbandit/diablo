@@ -451,12 +451,22 @@ class UberEatsTest(unittest.TestCase):
         with mock.patch.object(food, "where", return_value=(55.0, 12.0, "home")), \
                 mock.patch.object(food, "gather", return_value=found), \
                 mock.patch.object(food, "uber_one", return_value=False), \
-                mock.patch.object(ubereats, "taste_rules", return_value=(None, None)):
+                mock.patch.object(ubereats, "taste_rules", return_value=[]):
             constraints = {"avoid": ["mushrooms", "pineapple"]}
             offers = self.shop.search("pizza", constraints)
         self.assertEqual([o.title for o in offers], ["Pizza Pepperoni"])
         self.assertEqual(offers[0].ref["item"], "b")
         self.assertIn("Left out 2", constraints["notes"][0])
+
+    def test_search_goes_by_his_taste_profile(self):
+        rules = [("a rule",)]
+        with mock.patch.object(food, "where", return_value=(55.0, 12.0, "home")), \
+                mock.patch.object(food, "gather", return_value=[]), \
+                mock.patch.object(food, "uber_one", return_value=False), \
+                mock.patch.object(ubereats, "taste_rules", return_value=rules), \
+                mock.patch.object(food, "dishes", return_value=[]) as dishes:
+            self.shop.search("pizza", {})
+        self.assertIs(dishes.call_args.args[4], rules)
 
 
 class WiringTest(unittest.TestCase):

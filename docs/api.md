@@ -696,6 +696,35 @@ moves it), read on every ask. Above the list is his calorie budget: eaten today 
 when set, else the phone's burn projected to the end of the day at his resting rate, minus
 `food.deficit_kcal` (300).
 
+`pizza_size` (hub/modules/pizza.py, run from food.py) says how big a pizza is: diameter in cm with a 90%
+range and a confidence, area in cm², and calories for the whole pizza from the area. It takes an Uber
+Eats dish (`store` and `item`, looked up through the same cached search and menu reads), an `image_url`
+or an attached `file`. Sources, best first: a size the dish's text states (30 cm, Ø 32, 50x50 cm for a
+square pizza, 12 inch converted), with a size word in the title (alm, familie, XXL) picking among
+several; a size the store states for its other pizzas; the dish photo, measured; the style's typical
+size (Neapolitan 31.5 cm, regular and almindelig 30, deep pan 28, large 35, family 45, kids 22). The photo
+is only fetched when the text gives no size, or with `photo: always` as a cross-check.
+
+Measuring a photo: Claude (`food.pizza_model`, default claude-opus-5-5, at `food.pizza_effort`, medium,
+through the claude CLI like threads.Quick) marks points on the pizza's rim and on every reference of
+known size, in thousandths of the width and height so its own resizing does not matter: plates,
+cutlery, a soda can, the box, a hand, a bank card, and toppings (pepperoni about 4.5 cm, salami, cherry
+tomatoes, tomato and mushroom slices, olives, basil leaves). The rest is geometry in pizza.py with no
+dependencies. A conic fitted to the rim gives the cone of rays through it; its eigen decomposition gives
+the two planes that cut that cone in a circle, so the table's tilt comes from the pizza alone. Every
+outline is cast back onto that plane, where diameters and lengths compare at true scale with the
+perspective removed. Round references also pick the focal length: only the right lens and the right
+plane bring them back round, so the focal length is searched from 0.4 to 8 image diagonals and every
+value within the points' own scatter goes into the range; without round references it spans a wide
+phone lens to a long one. Each kind of reference gives cm per plane unit with its own spread (a fork
+6%, pepperoni 15%, a basil leaf 30%), kinds combine by inverse variance in log space, a kind that
+disagrees with the rest is left out, and the style's typical size is a weak prior. The tests render
+tilted scenes with exact perspective and check the estimate against the true size.
+
+Calories use 1.2 kcal per cm² for a Neapolitan base, 1.35 thin, 1.65 regular, 2.4 deep pan, 0.3 more for
+meat or extra cheese and 0.1 less for light toppings. `food_delivery_options` adds the size, area and
+calories to a pizza dish's line when its menu states the size; it never measures photos.
+
 `POST /v1/activity` takes the phone's health report for today, read from Health Connect by the app
 (app/modules/diablo-health) on open and every half hour in the background: `{"day": "YYYY-MM-DD",
 "since", "until", "day_end", "tz", "granted": ["total", "active", "steps", "exercise"], "total_kcal",
@@ -1091,6 +1120,7 @@ it does not know, so adding a kind never breaks an older client.
 | --- | --- | --- |
 | `sets` | `title, gap_min, current, last, today, sets_today, recent, defaults, library` | the Workout room's logger, drawn by `app/` only (other clients skip it). `current` is the open session or null, `{id, exercise, name, timed, sets: [reps], at, open, suggest}`; `today` holds today's sessions newest first in the same shape; `last` is `{exercise, name, did, timed}` for the exercise logged last anywhere; `recent`, `defaults` and `library` are `[{id, name, group, timed}]`, the library also with `aliases` for search. A log posts `POST /v1/act` with module `workout` and action `set` (`{exercise?, did}`), `sets` (`{exercise?, reps: [n, ...]}`) or `close` (`{}`); an exercise left out goes on the open session, then the last one logged |
 | `groceries` | `title, need, got, home, often` | the Groceries room's list, drawn by `app/` only (other clients show the `list` blocks beside it). `need` is what is to buy, `got` what he ticked in the shop, `home` what is bought and not yet used, each `[{id, name}]`; `often` is `[{name, times}]`, what he bought at least twice in 120 days and is not on the list, leaving out what he threw out at least twice and more often than he used it. A tap posts `POST /v1/act` with module `groceries` and action `add` (`{name}`), `bought`, `unbought`, `remove`, `used` or `tossed` (`{id}`), or `clear` (`{}`, every ticked row goes home) |
+| `taste` | `title, owner, stances, categories, people: [{person, key, own, groups: [{category, entries: [{id, item, context, stance, note, certainty, aspiration, source, updated}]}]}]` | the Taste room's profile, drawn by `app/` only (other clients show the `list` blocks beside it, one per person). `own` marks the owner's own entries. `stance` is `love`, `like`, `neutral`, `dislike`, `hate` or `avoid`; `certainty` `high`, `medium` (guessed) or `low` (second hand); `aspiration` `toward`, `away` or empty. A tap posts `POST /v1/act` with module `taste` and action `add` (`{item, stance, category?, person?, context?, note?, aspiration?}`), `update` (`{id, ...}` the fields to change, `aspiration` `none` clears it) or `remove` (`{id}`) |
 | `goal` | `title, value, max, caption?, icon?, badges: [{icon, label}], updated?: {age, at, every}, stale?` | the section's main number as a ring, with short facts beside it |
 | `stats` | `items: [{label, value, unit?, icon?, open?}]`, `title?`, `caption?` | a row of number tiles; `open` names a module whose section a tap opens |
 | `progress` | `label, value, max, caption?, icon?` | one bar towards a goal |

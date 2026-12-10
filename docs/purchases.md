@@ -41,7 +41,7 @@ implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is th
 
 `providers/ubereats.py`. Search is the food module's own read (`hub/modules/food.py`), so its
 cache, captcha backoff and cheapest-total ranking hold. Dishes that name one of his dislikes are left
-out: the taste module's rules when the hub has one, plus whatever the brain passes in `avoid`
+out: the taste profile's rules (`hub/modules/taste.py`), plus whatever the brain passes in `avoid`
 (English words also match their Danish menu names). A cart is a draft order on his account with
 the item's choices filled in the way his past orders carry them (`group+0`, nested as
 `group+0,option,child+0`); required choices he did not name get the cheapest option. The quote's

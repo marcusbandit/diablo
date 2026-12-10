@@ -68,10 +68,18 @@ SEEDS = [
         "brief": (
             "What he ate and when, with calorie estimates: log with meal_log whenever he says he ate,"
             " read with meal_status, take a wrong one out with meal_remove. When he asks what to eat or order,"
-            " food_delivery_options gives what delivers from Uber Eats now and his calories left. What he burned today comes from"
+            " food_delivery_options gives what delivers from Uber Eats now and his calories left. pizza_size says how big a pizza is in cm, with its area and calories. What he burned today comes from"
             " health_status; sleep, weight, heart rate and the rest of his health history from health_query."
         ),
         "position": 8, "panels": ["meals", "health"],
+    },
+    {
+        "id": "taste", "name": "Taste", "icon": "insights", "accent": "#d96fa8",
+        "brief": (
+            "What he and his people like and dislike, by category: log what he states with taste_add, read with"
+            " taste_list, change with taste_update and taste_remove. Ask him a short question now and then to fill gaps."
+        ),
+        "position": 9, "panels": ["taste"],
     },
 ]
 PANEL_RE = re.compile(r"^[a-z0-9-]{1,32}$")
