@@ -17,6 +17,29 @@ Send `X-Diablo-Token: <token>` on every call. A client gets its own token by pai
 
 `GET /v1/whoami` says which device a token belongs to.
 
+A watch pairs with no typing, by one of two paths:
+
+- Through the phone: the watch sends a Wearable Data Layer request on `/diablo/pair` to the node
+  with the `diablo_phone_pair` capability. The paired phone app (WatchPairService) calls
+  `POST /v1/pair/code` with its own token on each hub in turn and answers UTF-8 JSON:
+  `{"link": "diablo://pair?host=..&code=.."}` from the first hub that gives one,
+  `{"error": "unpaired"}` when the phone is not paired or a hub refused its token (401 or 403),
+  `{"error": "away"}` when no hub answered.
+- Through Marcus: `POST /v1/pair/ask {"name"?: "Pixel Watch"}` needs no token. It answers
+  `{"id", "match", "expires_at", "ttl"}`: `id` is a secret only the watch holds, `match` a four
+  digit number the watch shows, and both run out after the pairing code's ten minutes. The hub
+  asks Marcus in the apps, header "Pair a watch", "Pair the Pixel Watch showing 4729?" with Pair it
+  and Decline, as an action question (`action.kind` `pair_ask`) in a conversation of its own
+  (`pair-ask-<12 hex>`), so it never supersedes a question he has open in main. His tap runs
+  without a brain turn. `GET /v1/pair/ask/{id}`, also with no token, answers `{"state"}`:
+  `waiting`, `approved`, `denied`, `expired` or `unknown`. While an approved request's code is
+  still unused and good it carries `"link": "diablo://pair?host=..&code=.."` too, and the watch
+  redeems that code with `POST /v1/pair` as any client would. At most three requests wait at once
+  and ten are made an hour across all callers; past either the ask answers 429 with the reason.
+  Requests live in the hub's memory, so a restart loses them and a tap on a lost one says so.
+  Telegram does not get these questions; the phone, web and desktop apps do. A standby hub
+  refuses the ask with 503, as it does `POST /v1/pair`, so a watch pairs only with the Pi.
+
 ## Health
 
 `GET /v1/health` needs no token and answers `{"ok", "role", "stt", "revision"}`. `revision` is the short commit in hub/REVISION, and, where `stt` names the speech to

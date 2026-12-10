@@ -125,6 +125,22 @@ class Hub(context: Context) {
         store.pairedHub = host
     }
 
+    /** A pairing request Marcus approves with one tap on his phone or desktop; match is the number the watch shows. */
+    data class Ticket(val id: String, val match: String, val ttlS: Int)
+
+    fun pairAsk(): Ticket {
+        val name = Build.MODEL.ifBlank { "Watch" }
+        val out = json("POST", "/v1/pair/ask", JSONObject().put("name", name), auth = false)
+        val id = out.optString("id").ifBlank { throw Refused(500, "no request") }
+        return Ticket(id, out.optString("match"), out.optInt("ttl", 600).coerceIn(30, 3_600))
+    }
+
+    /** Where a pairing request stands: waiting, approved (with its link), denied, expired or unknown. */
+    fun pairAskState(id: String): Pair<String, String?> {
+        val out = json("GET", "/v1/pair/ask/${enc(id)}", auth = false)
+        return out.optString("state", "unknown") to out.optString("link").ifBlank { null }
+    }
+
     /** Revokes this watch on the hub, then forgets it here whatever the hub said. */
     fun unpair() {
         val id = store.deviceId
