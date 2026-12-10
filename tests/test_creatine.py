@@ -2,6 +2,8 @@ import datetime as dt
 import json
 import random
 import sys
+import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -138,9 +140,28 @@ class CreatineLoopCase(LoopBase):
         settings.set_setting("checkins.meal", "off")
         settings.set_setting("checkins.creatine", "on")
         self.log = Path(self.tmp.name) / "creatine.jsonl"
-        patch = mock.patch.object(checkins, "CREATINE_LOG", self.log)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.now = NOON
+        clock = types.SimpleNamespace(**{name: getattr(time, name) for name in dir(time) if not name.startswith("_")})
+        clock.time = lambda: self.now
+        patches = [mock.patch.object(checkins, "CREATINE_LOG", self.log)]
+        patches += [mock.patch.object(module, "time", clock) for module in (questions, proactive, checkins)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ticks(self, times, loop=None, **kwargs):
+        loop = loop or self.loop()
+        tick = loop.tick
+
+        def timed(at):
+            self.now = at
+            return tick(at)
+
+        loop.tick = timed
+        try:
+            return super().ticks(times, loop=loop, **kwargs)
+        finally:
+            loop.tick = tick
 
     def loop(self):
         return checkins.Loop(path=self.state, get=self.github, rng=random.Random(2))
