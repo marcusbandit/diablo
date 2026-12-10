@@ -44,8 +44,10 @@ const MARKED_MS = 4000;
 /** The conversation stays a column a person can read, however wide the browser is. */
 const COLUMN = 760;
 
-/** How far a drag to the left moves the lines, which is the room their times show in. */
-const TIMES = 52;
+/** The conversation's side margin. A time waits just past it, so none of it shows until a drag. */
+const SIDE = space(5);
+/** A time's width until the real one is measured. */
+const TIME_W = 40;
 
 /** A drag to the right this far lets go into a reply; it follows the finger a little past it, then resists. */
 const REPLY_AT = 56;
@@ -76,7 +78,7 @@ function DayLine({ label, reveal }: { label: string; reveal: SharedValue<number>
 
 /**
  * A line, with a bar beside it while it is the one brought into view, and its place reported.
- * Its time waits just past the right edge, clipped, until a drag to the left slides it in.
+ * Its time waits past the right margin, clipped whole, until a drag to the left slides it in.
  */
 function Placed({ l, who, name, receipt, marked, joined, tail, onPlace, onReply, onHold }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void; onReply: (l: Shown, who: Persona | null) => void; onHold: (held: Held) => void }) {
   const id = l.id;
@@ -130,7 +132,7 @@ function Placed({ l, who, name, receipt, marked, joined, tail, onPlace, onReply,
         </Animated.View>
       </GestureDetector>
       {l.ts ? (
-        <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: "absolute", right: -TIMES, top: 0, bottom: 0, width: TIMES, alignItems: "flex-end", justifyContent: "center" }}>
+        <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: "absolute", left: "100%", marginLeft: SIDE, top: 0, bottom: 0, justifyContent: "center" }}>
           <Text style={{ ...small, ...tabular }}>{clock(l.ts)}</Text>
         </View>
       ) : null}
@@ -390,7 +392,9 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
 
   // A drag to the left slides every line over to show its time, iMessage style, and springs back on
   // letting go. It only starts sideways, so the vertical scroll stays the scroll view's own.
+  // The lines move the margin plus a time's measured width, so a time ends where the lines did.
   const reveal = useSharedValue(0);
+  const room = useSharedValue(SIDE + TIME_W);
   const reduce = useReducedMotion();
   const swipe = useMemo(
     () =>
@@ -400,12 +404,13 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
         .failOffsetY([-10, 10])
         .onUpdate((e) => {
           const d = Math.max(0, -e.translationX);
-          reveal.value = d <= TIMES ? d : TIMES + (d - TIMES) * 0.2;
+          const most = room.value;
+          reveal.value = d <= most ? d : most + (d - most) * 0.2;
         })
         .onFinalize(() => {
           reveal.value = reduce ? 0 : withSpring(0, { damping: 24, stiffness: 260, overshootClamping: true });
         }),
-    [reveal, reduce],
+    [reveal, room, reduce],
   );
   const slide = useAnimatedStyle(() => ({ transform: [{ translateX: -reveal.value }] }));
   // The lines sit inside the slide, so their reported places are counted from its top.
@@ -468,7 +473,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: space(5), paddingTop: 0, paddingBottom: space(4), flexGrow: 1, justifyContent: "flex-end", width: "100%", maxWidth: COLUMN, alignSelf: "center", overflow: "hidden" }}
+        contentContainerStyle={{ paddingHorizontal: SIDE, paddingTop: 0, paddingBottom: space(4), flexGrow: 1, justifyContent: "flex-end", width: "100%", maxWidth: COLUMN, alignSelf: "center", overflow: "hidden" }}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
@@ -512,6 +517,11 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
           </View>
         ) : null}
       </ScrollView>
+      <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", left: 0, top: 0, opacity: 0 }}>
+        <Text onLayout={(e: LayoutChangeEvent) => (room.value = SIDE + Math.ceil(e.nativeEvent.layout.width))} style={{ ...small, ...tabular }}>
+          {clock(0).replace(/\d/g, "0")}
+        </Text>
+      </View>
       </View>
       </GestureDetector>
       {away ? (
