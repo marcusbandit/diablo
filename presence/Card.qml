@@ -1,5 +1,7 @@
 import QtQuick
+import QtQuick.Shapes
 import QtMultimedia
+import "place.js" as Place
 
 // One thing Diablo shows: a title, an optional big figure, and a few short lines.
 Rectangle {
@@ -18,6 +20,9 @@ Rectangle {
     property real lipsyncDelay: 0
     property var commands: null            // Commands.qml, for the code blocks he can run
     property bool labelled: false
+    // The corner nearest his face, left square like a speech bubble's tail: "tl", "tr", "bl",
+    // "br", or "" for a card not next to him. The others are G2 curves.
+    property string tail: ""
     readonly property bool tagged: card.labelled && !!card.info.item?.id
     signal dismiss(string id)
     signal act(string verb)
@@ -26,10 +31,24 @@ Rectangle {
     width: style.cardWidth
     implicitHeight: column.implicitHeight + 36
     height: implicitHeight
-    radius: style.radius
-    color: Qt.rgba(0.06, 0.07, 0.08, 0.92)
-    border.width: 1
-    border.color: card.tagged ? Qt.rgba(1, 0.302, 0.18, 0.7) : hover.containsMouse ? style.faint : style.line
+    // The rect draws nothing: the shape below is the card, so its corners can be G2 curves.
+    color: "transparent"
+
+    Shape {
+        z: -1
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            fillColor: Qt.rgba(0.06, 0.07, 0.08, 0.92)
+            strokeWidth: 1
+            strokeColor: card.tagged ? Qt.rgba(1, 0.302, 0.18, 0.7) : hover.containsMouse ? card.style.faint : card.style.line
+
+            PathSvg {
+                path: Place.g2Path(card.width, card.height, card.style.radius, card.tail, 0.5)
+            }
+        }
+    }
 
     DrawnTag {
         z: 2

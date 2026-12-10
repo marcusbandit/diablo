@@ -4,55 +4,94 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/place.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const place = new Function(`${source}; return { cardRect, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot };`)();
+const place = new Function(`${source}; return { orbSpot, cardRect, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot };`)();
 
 const screen = { w: 2560, h: 1440 };
 const card = { w: 300, h: 120 };
 
-test("a card opens just below the orb, lined up with it", () => {
-    const orb = { x: 800, y: 400, w: 160, h: 100 };
-    const r = place.cardRect(orb, card, screen);
+// His face: centre and radius, and half the pill's height when it shows.
+const face = { cx: 840, cy: 450, r: 25, side: 0 };
+
+test("a card opens beside his face, its top level with his middle", () => {
+    const r = place.cardRect(face, card, screen);
     assert.equal(r.below, true);
-    assert.equal(r.x, 800);
-    assert.equal(r.y, 510);
+    assert.equal(r.right, true);
+    assert.equal(r.x, 840 + 25 + 12);
+    assert.equal(r.y, 450);
 });
 
-test("it grows from the point nearest the orb's middle", () => {
-    const orb = { x: 800, y: 400, w: 160, h: 100 };
-    const r = place.cardRect(orb, card, screen);
-    assert.equal(r.originX, 80);
+test("its square corner and its growth both start at the corner nearest him", () => {
+    const r = place.cardRect(face, card, screen);
+    assert.equal(r.corner, "tl");
+    assert.equal(r.originX, 0);
     assert.equal(r.originY, 0);
 });
 
-test("near the bottom it opens above the orb and grows down out of it", () => {
-    const orb = { x: 800, y: 1300, w: 160, h: 100 };
-    const r = place.cardRect(orb, card, screen);
-    assert.equal(r.below, false);
-    assert.equal(r.y, 1300 - 10 - 120);
-    assert.equal(r.originY, 120);
+test("with the pill beside him the card starts under it", () => {
+    const r = place.cardRect({ ...face, side: 15 }, card, screen);
+    assert.equal(r.y, 450 + 15 + 12);
 });
 
-test("near the right edge it lines up with the orb's right side", () => {
-    const orb = { x: 2380, y: 400, w: 160, h: 100 };
-    const r = place.cardRect(orb, card, screen);
-    assert.equal(r.x + card.w, 2540);
-    assert.ok(r.originX > card.w / 2, "grows from the right part, where the orb is");
+test("near the bottom it opens above his middle, square corner at the bottom", () => {
+    const r = place.cardRect({ ...face, cy: 1400 }, card, screen);
+    assert.equal(r.below, false);
+    assert.equal(r.y + card.h, 1400);
+    assert.equal(r.corner, "bl");
+    assert.equal(r.originY, card.h);
+});
+
+test("near the right edge it opens on his left", () => {
+    const r = place.cardRect({ ...face, cx: 2400 }, card, screen);
+    assert.equal(r.right, false);
+    assert.equal(r.x + card.w, 2400 - 25 - 12);
+    assert.equal(r.corner, "tr");
+    assert.equal(r.originX, card.w);
 });
 
 test("the card never leaves the screen", () => {
-    for (const orb of [{ x: 0, y: 0, w: 160, h: 100 }, { x: 2500, y: 1400, w: 160, h: 100 }, { x: -50, y: 700, w: 160, h: 100 }]) {
-        const r = place.cardRect(orb, card, screen);
+    for (const f of [{ cx: 0, cy: 0, r: 25 }, { cx: 2540, cy: 1430, r: 25 }, { cx: -50, cy: 700, r: 25 }, { cx: 1280, cy: 720, r: 25 }]) {
+        const r = place.cardRect(f, card, screen);
         assert.ok(r.x >= 12 && r.x + card.w <= screen.w - 12, JSON.stringify(r));
         assert.ok(r.y >= 12 && r.y + card.h <= screen.h - 12, JSON.stringify(r));
-        assert.ok(r.originX >= 0 && r.originX <= card.w);
     }
 });
 
-test("the card ignores the cursor: only the orb moves it", () => {
-    const orb = { x: 1000, y: 500, w: 160, h: 100 };
-    assert.deepEqual(place.cardRect(orb, card, screen), place.cardRect({ ...orb }, card, screen));
-    const moved = place.cardRect({ ...orb, x: 1200 }, card, screen);
-    assert.equal(moved.x, 1200);
+test("the card ignores the cursor: only his face moves it", () => {
+    assert.deepEqual(place.cardRect(face, card, screen), place.cardRect({ ...face }, card, screen));
+    assert.equal(place.cardRect({ ...face, cx: 1040 }, card, screen).x, 1040 + 25 + 12);
+});
+
+test("an orb flipped above the cursor puts the card above his middle, off the cursor", () => {
+    const r = place.cardRect(face, card, screen, 12, 12, { y: true });
+    assert.equal(r.below, false);
+    assert.equal(r.y + card.h, face.cy);
+});
+
+test("an orb flipped left of the cursor puts the card on his left", () => {
+    const r = place.cardRect(face, card, screen, 12, 12, { x: true });
+    assert.equal(r.right, false);
+    assert.equal(place.cardRect(face, card, screen).right, true, "unflipped it reaches right, over the cursor");
+});
+
+test("the orb tucks under the pointer: his face's left edge on the cursor", () => {
+    const at = place.orbSpot({ x: 500, y: 300 }, { w: 66, h: 66 }, 66, 50, 26);
+    assert.equal(at.x + 66 / 2 - 25, 500);
+    assert.equal(at.y, 326);
+});
+
+test("flipped, his face's right edge is on the cursor and he sits above it", () => {
+    const group = { w: 160, h: 66 };
+    const at = place.orbSpot({ x: 500, y: 300 }, group, 66, 50, 26, { x: true, y: true });
+    assert.equal(at.x + group.w - 66 / 2 + 25, 500);
+    assert.equal(at.y + group.h, 274);
+});
+
+test("a G2 outline leaves the named corner square and curves the rest", () => {
+    const path = place.g2Path(400, 120, 14, "tl", 0.5);
+    assert.match(path, /^M 0\.5 0\.5 /, "starts on the square corner");
+    assert.equal((path.match(/ a /g) ?? []).length, 3, "three rounded corners");
+    assert.equal((place.g2Path(400, 120, 14, "", 0).match(/ a /g) ?? []).length, 4);
+    assert.ok(!/NaN|Infinity/.test(place.g2Path(10, 6, 14, "br", 0.5)), "a tiny card still gets a valid path");
 });
 
 test("the central card sits in the middle and fits the screen", () => {
@@ -64,32 +103,17 @@ test("the central card sits in the middle and fits the screen", () => {
     assert.ok(small.w <= 776 && small.h <= 476);
 });
 
-test("an orb flipped above the cursor puts the card above him, off the cursor", () => {
-    const orb = { x: 800, y: 1100, w: 160, h: 100 };
-    const r = place.cardRect(orb, card, screen, 12, 10, { y: true });
-    assert.equal(r.below, false);
-    assert.equal(r.y + card.h, orb.y - 10);
-    assert.equal(place.cardRect(orb, card, screen).below, true, "unflipped it would go below, over the cursor");
-});
-
-test("an orb flipped left of the cursor lines the card up with his right side", () => {
-    const orb = { x: 1200, y: 400, w: 160, h: 100 };
-    const r = place.cardRect(orb, card, screen, 12, 10, { x: true });
-    assert.equal(r.x + card.w, orb.x + orb.w);
-    assert.equal(place.cardRect(orb, card, screen).x, orb.x, "unflipped it reaches right, over the cursor");
-});
-
 test("a flipped stack too tall for above clamps to the top, never below him over the cursor", () => {
-    const orb = { x: 800, y: 488, w: 160, h: 100 };
     const tall = { w: 300, h: 800 };
-    const r = place.cardRect(orb, tall, screen, 12, 10, { y: true });
+    const r = place.cardRect({ ...face, cy: 538 }, tall, screen, 12, 12, { y: true });
     assert.equal(r.below, false);
     assert.equal(r.y, 12);
+    assert.equal(r.corner, "", "pushed off his middle, no square corner points at him");
+    assert.equal(r.originY, 538 - 12);
 });
 
 test("a flipped card with no room on the far side still stays on screen", () => {
-    const orb = { x: 20, y: 40, w: 160, h: 100 };
-    const r = place.cardRect(orb, card, screen, 12, 10, { x: true, y: true });
+    const r = place.cardRect({ cx: 50, cy: 90, r: 25 }, card, screen, 12, 12, { x: true, y: true });
     assert.ok(r.x >= 12 && r.y >= 12);
 });
 

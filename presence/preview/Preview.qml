@@ -223,7 +223,15 @@ Window {
     readonly property var words: ({
         receipt: "Got it, after this step", seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min",
         needsOne: "{n} thing needs you", needsMany: "{n} things need you", waitingFallback: "Waiting for you" })
-    readonly property bool flipX: !win.panelScene && win.s.at[0] + 26 + group.width > win.width - 12
+    // As shell.qml places him: his disc under the pointer, the cards beside his face.
+    readonly property real disc: (win.awake ? 56 : 46) * 1.18 * (win.awake ? 1.35 : 0.9)
+    readonly property real cardClear: group.sideHeight > 0 ? group.sideHeight / 2 + 12 : 0
+    readonly property real reachW: Math.max(win.disc / 2 - orbBox.width / 2 + group.width, win.cardsUp ? win.disc + 12 + theme.cardWidth : 0)
+    readonly property real reachH: group.height + (win.cardsUp ? Math.max(0, win.cardClear + column.implicitHeight - group.height / 2) : 0)
+    readonly property bool flipX: !win.panelScene && win.s.at[0] + win.reachW > win.width - 12
+    readonly property bool flipY: !win.panelScene && win.s.at[1] + 26 + win.reachH > win.height - 12
+    readonly property var orbSpot: Place.orbSpot({ x: win.s.at[0], y: win.s.at[1] }, { w: group.width, h: group.height },
+        orbBox.width, win.disc, 26, { x: win.flipX, y: win.flipY })
     readonly property bool cardsUp: (s.cards ?? []).length > 0
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(s.mood)
 
@@ -232,8 +240,8 @@ Window {
     Item {
         id: group
 
-        x: win.panelScene ? win.panelSpot.x + 18 : (win.s.at[0] + 26 + width > win.width - 12 ? win.s.at[0] - 26 - width : win.s.at[0] + 26)
-        y: win.panelScene ? win.panelSpot.y + 4 : (win.s.at[1] + 26 + height > win.height - 12 ? win.s.at[1] - 26 - height : win.s.at[1] + 26)
+        x: win.panelScene ? win.panelSpot.x + 18 : Math.max(12, Math.min(win.width - width - 12, win.orbSpot.x))
+        y: win.panelScene ? win.panelSpot.y + 4 : Math.max(12, Math.min(win.height - height - 12, win.orbSpot.y))
         z: 2
         readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
         readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
@@ -382,8 +390,9 @@ Window {
     Item {
         id: cards
 
-        readonly property var spot: Place.cardRect({ x: group.x, y: group.y, w: group.width, h: group.height },
-            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, { w: win.width, h: win.height }, 12, 10)
+        readonly property var spot: Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
+                r: win.disc / 2, side: group.sideHeight / 2 },
+            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, { w: win.width, h: win.height }, 12, 12, { x: win.flipX, y: win.flipY })
 
         visible: win.cardsUp
         x: spot.x
@@ -402,11 +411,13 @@ Window {
 
                 Card {
                     required property var modelData
+                    required property int index
 
                     style: theme
                     info: modelData
                     labelled: win.s.labelled === true
                     commands: win.sampleRuns
+                    tail: index === (cards.spot.below ? 0 : (win.s.cards ?? []).length - 1) ? cards.spot.corner : ""
                 }
             }
         }
