@@ -1602,6 +1602,11 @@ def speaker_ok(audio, cfg, slack=0.0, word=None):
     return score >= minimum - slack, score
 
 
+def name_ok(audio, cfg, word=None):
+    """(passed, score) for the name that woke the ears: the bare bar, whatever the speakers play."""
+    return speaker_ok(audio, cfg, word=word)
+
+
 def talk_ok(audio, cfg, slack=0.0):
     """(passed, score) for the request, against the print from his dictations."""
     if str(cfg.get("ears_speaker_check", "1")).lower() in ("0", "false", "no", "off"):
@@ -1617,11 +1622,19 @@ def talk_ok(audio, cfg, slack=0.0):
 
 # Music in the mic drags his voiceprint down: wakes with Spotify on scored 0.753 and 0.738
 # against a 0.754 minimum (2026-11-11). When the speakers carried sound in the 2 s before the
-# name, the wake check and that turn's request check get the barge-in slack, since the clip is
-# him mixed with that sound (a gvoice rule may only dim it, and a pause lands after his first
-# words); the speaker tap still refuses a name that came out of the speakers. The window ends
-# at the name, so Diablo's own chimes never count. MUSIC_RMS is well under music at any
+# name, that turn's request check gets the barge-in slack, since the clip is him mixed with that
+# sound (a gvoice rule may only dim it, and a pause lands after his first words). The window
+# ends at the name, so Diablo's own chimes never count. MUSIC_RMS is well under music at any
 # listening level (0.16 with Spotify on) and over a silent sink.
+#
+# The name that wakes the ears gets no slack (name_ok); the name over his reply keeps
+# BARGE_SLACK, since there the mic holds Diablo's own voice too. On 2026-12-10 a YouTube video woke Milim at 0.997
+# with a voice of 0.760 against her 0.815, let in by the slack, and "I think." was too short for
+# the request check. Every wake in the journal that needed the slack (6 of 234, 2026-12-02 to
+# 12-10) was the video or the music, and every real call made with sound playing cleared the
+# bare bar, the lowest by 0.034. Rescored with the current prints, none of his 296 kept calls
+# sits under the bar except the two that were the video. The Spotify calls of 2026-11-11 were
+# scored against older prints; a call refused under loud music logs "wake ... refused, voice".
 MUSIC_RMS = 0.01
 
 
@@ -2700,8 +2713,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             detector.reset()
             continue
         checks["echo"] = time.monotonic()
-        ok, voice = speaker_ok(np.concatenate(history[-20:]), settings.get(),
-                               slack=sound_slack(tap, since=stamp - 2.0, until=stamp), word=word)
+        ok, voice = name_ok(np.concatenate(history[-20:]), settings.get(), word=word)
         checks["voiceprint"] = time.monotonic()
         if not ok:
             log.info("wake %.3f refused, voice %.3f", score, voice)
