@@ -335,7 +335,7 @@ def serve(args):
         head = b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(data))
         return b"RIFF" + struct.pack("<I", 4 + len(head) + len(data)) + b"WAVE" + head + data
 
-    tts.speak = lambda text, voice_note=False, language="en", origin="voice note": hum(min(8.0, 0.6 + len(text) * 0.05))
+    tts.speak = lambda text, voice_note=False, language="en", origin="voice note", persona=None: hum(min(8.0, 0.6 + len(text) * 0.05))
 
     # Fake modules: workout, today, lights. Real ones would read pushup files, Hue or mail.
     work = {"done": 45, "target": 100, "streak": 6, "sets": 4, "minutes": 35, "week": 310, "week_goal": 500}

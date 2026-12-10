@@ -52,7 +52,7 @@ fun Connect(model: WatchModel, onDone: () -> Unit, skip: (() -> Unit)? = null) {
                     Link.Joining -> StageWords(stringResource(R.string.connect_joining), Ink.text, lines = 2)
                     is Link.Asking -> {
                         StageNumber(link.match, Ink.attention)
-                        StageWords(stringResource(R.string.connect_approve), Ink.sub, lines = 2)
+                        StageWords(stringResource(R.string.connect_approve), Ink.sub, lines = 1)
                     }
                     Link.Connected -> StageWords(stringResource(R.string.connect_done), Ink.speaking, lines = 2, big = true)
                     is Link.Failed -> StageWords(stringResource(failWords(link.why)), Ink.trouble, lines = 3)

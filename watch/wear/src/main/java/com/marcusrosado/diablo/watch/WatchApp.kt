@@ -56,7 +56,7 @@ fun WatchApp(model: WatchModel, talkAsks: Int) {
     LaunchedEffect(talkAsks) {
         if (talkAsks > 0 && model.onboarded) listen()
     }
-    AppScaffold(timeText = { if (!model.ambient) TimeText() }) {
+    AppScaffold(timeText = { TimeText() }) {
         SwipeDismissableNavHost(
             navController = nav,
             startDestination = if (model.onboarded) Routes.HOME else Routes.INTRO,
