@@ -105,6 +105,13 @@ def _belongs(card, text):
     return sum(1 for w in words if w in on_card) >= 0.7 * len(words)
 
 
+def holds(card_id, text):
+    """Whether the card up with that id holds the spoken line."""
+    with _lock, _file_lock():
+        shown = next((c for c in _read() if c.get("id") == card_id), None)
+    return shown is not None and _belongs(shown, text)
+
+
 def take_voiced(fresh_s, text=None):
     """The voiced reply card waiting for his voice, taken once, or None when there is none put
     up in the last fresh_s seconds. With `text`, only a card whose reply holds that line: anything

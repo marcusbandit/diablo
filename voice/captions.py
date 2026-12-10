@@ -142,11 +142,19 @@ def lines(text, times):
 
 
 def heard(caption, at):
-    """A clip with text is heard from `at` (wall clock): its sentences go on the reply card."""
+    """A clip with text is heard from `at` (wall clock): its sentences go on the reply card. A clip
+    that is not the bound card's but is on a newer voiced card moves to that one: the other persona
+    took over the answer, and her lines read along on her own card."""
     if not caption or not caption.get("text"):
         return
     with _lock:
         card = _bound["id"]
+        if card is not None and not presence.holds(card, caption["text"]):
+            newer = presence.take_voiced(FRESH_S, caption["text"])
+            if newer is not None and newer != card:
+                presence.end_said(card, spoke=_bound["lines"] > 0, linger=AFTER_S, now=at)
+                card = newer
+                _bound.update(id=card, lines=0)
         if card is None:
             card = presence.take_voiced(FRESH_S, caption["text"])
             _bound.update(id=card, lines=0)
