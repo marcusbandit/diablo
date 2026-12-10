@@ -4,8 +4,8 @@ Uber Eats' own web endpoints answer without a login: a delivery location in the 
 a browser User-Agent are enough to search the stores that deliver there, see which are open, and
 read their menus with prices. Its bot defense challenges a network that asks too often, so each
 question costs at most two searches and a few menu reads, menus are kept half an hour, and a challenge
-stops every request for two minutes, doubling on each challenge in a row up to ten, until a lookup works
-again. New cookies copied in after the challenge lift the stop at once, so a fresh login is tried right away. His logged-in session, exported from the desktop browser by
+stops every request for two minutes, doubling on each challenge in a row up to ten, until a question gets
+through again. New cookies copied in after the challenge lift the stop at once, so a fresh login is tried right away. His logged-in session, exported from the desktop browser by
 scripts/ubereats-login.sh into DIABLO_UBEREATS_COOKIES, rides along when it is there. Calories are not on the menus, so the tool lists dishes with their
 descriptions and the brain estimates them. His budget is tight, so dishes are listed cheapest first by
 the total he would pay: the dish, the store's delivery fee, and Uber's service fee, which only the
@@ -21,6 +21,7 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -83,6 +84,7 @@ SKIP_SECTIONS = {
 _searches = {}
 _menus = {}
 _blocked = {}
+_block_lock = threading.Lock()
 CACHES = (_searches, _menus, _blocked)
 
 
@@ -227,9 +229,18 @@ def blocked_for(now=None):
     now = time.time() if now is None else now
     until = _blocked.get("until", 0)
     if until and _cookies_changed_since(_blocked.get("since", until)):
-        _blocked.clear()
+        with _block_lock:
+            if _blocked.get("until") == until:
+                _blocked.clear()
         return 0
     return max(0, math.ceil(until - now))
+
+
+def settle(started):
+    """A lookup that reached Uber Eats with no captcha resets the backoff, unless a captcha came in meanwhile."""
+    with _block_lock:
+        if _blocked.get("since", 0) < started:
+            _blocked.clear()
 
 
 def _wait(seconds):
@@ -274,7 +285,6 @@ def post(endpoint, body, lat, lon):
         if challenged(text):
             block()
         raise FoodError(f"Uber Eats refused {endpoint}")
-    _blocked.clear()
     return payload["data"]
 
 
@@ -285,9 +295,11 @@ def challenged(text):
 
 def block(now=None):
     now = time.time() if now is None else now
-    strikes = _blocked.get("strikes", 0) + 1
-    wait = min(BLOCK_S * 2 ** (strikes - 1), BLOCK_MAX_S)
-    _blocked.update(strikes=strikes, since=now, until=now + wait)
+    with _block_lock:
+        quiet = now - _blocked.get("until", 0) > BLOCK_MAX_S
+        strikes = 1 if quiet else _blocked.get("strikes", 0) + 1
+        wait = min(BLOCK_S * 2 ** (strikes - 1), BLOCK_MAX_S)
+        _blocked.update(strikes=strikes, since=now, until=now + wait)
     raise _captcha(wait)
 
 
@@ -407,9 +419,16 @@ def gather(query, lat, lon, stores):
     stops asking at once and keeps what was already read."""
     place = (round(lat, 3), round(lon, 3))
     merged, order, stopped = {}, [], None
+    started, reached = time.time(), []
+
+    def ask(word):
+        found = search(word, lat, lon)
+        reached.append(word)
+        return found
+
     for word in [query] if query else list(LEAN_QUERIES):
         try:
-            found = _cached(_searches, (place, word.lower()), SEARCH_CACHE_S, lambda: search(word, lat, lon))
+            found = _cached(_searches, (place, word.lower()), SEARCH_CACHE_S, lambda: ask(word))
         except FoodError as error:
             stopped = error
             break
@@ -428,6 +447,7 @@ def gather(query, lat, lon, stores):
             read += 1
             try:
                 card = menu(uuid, lat, lon)
+                reached.append(uuid)
                 _menus[(place, uuid)] = (time.monotonic(), card)
             except Blocked as error:
                 stopped = error
@@ -439,6 +459,8 @@ def gather(query, lat, lon, stores):
             continue
         if card["open"] and card["items"]:
             out.append(dict(merged[uuid], name=card["name"] or merged[uuid]["name"], items=card["items"]))
+    if reached and stopped is None:
+        settle(started)
     if not out and stopped is not None:
         raise stopped
     return out

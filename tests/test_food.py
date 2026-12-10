@@ -253,6 +253,32 @@ class OptionsTest(FoodCase):
         self.assertIn("scripts/ubereats-login.sh", second)
         self.assertTrue(food.blocked_for() > 0)
 
+    def test_a_lookup_that_gets_through_resets_the_backoff(self):
+        food._blocked.update(strikes=3, since=time.time() - 600, until=time.time() - 120)
+        food.call("food_delivery_options", {"query": "poke"})
+        self.assertEqual(food._blocked, {})
+
+    def test_a_lookup_from_the_cache_alone_keeps_the_backoff(self):
+        food.call("food_delivery_options", {"query": "poke"})
+        food._blocked.update(strikes=3, since=time.time() - 600, until=time.time() - 120)
+        count = self.posted.call_count
+        food.call("food_delivery_options", {"query": "poke"})
+        self.assertEqual(self.posted.call_count, count)
+        self.assertEqual(food._blocked["strikes"], 3)
+
+    def test_menus_challenged_while_search_works_still_double_the_wait(self):
+        def menus_challenged(endpoint, body, lat, lon):
+            if endpoint == "getStoreV1":
+                food.block()
+            return fake_post(endpoint, body, lat, lon)
+
+        self.posted.side_effect = menus_challenged
+        for _ in range(3):
+            food._searches.clear()
+            self.assertIn("captcha", food.call("food_delivery_options", {"query": "poke"}))
+        self.assertEqual(food._blocked["strikes"], 3)
+        self.assertTrue(food.blocked_for() > 240)
+
     def test_a_challenge_mid_way_keeps_the_menus_already_read(self):
         def flaky(endpoint, body, lat, lon):
             if endpoint == "getStoreV1" and body["storeUuid"] != "bowl":
@@ -357,23 +383,31 @@ class PostTest(unittest.TestCase):
 
     def test_the_wait_shown_while_blocked_is_what_is_left(self):
         with self.assertRaises(food.Blocked):
-            food.block(now=time.time() - 90)
-        with mock.patch("urllib.request.urlopen") as opened:
+            food.block(now=1000.0)
+        with mock.patch("urllib.request.urlopen") as opened, mock.patch.object(food.time, "time", return_value=1090.0):
             with self.assertRaises(food.Blocked) as caught:
                 food.post("getStoreV1", {}, 55.5, 12.25)
         opened.assert_not_called()
         self.assertIn("trying again in 30 s", str(caught.exception))
 
-    def test_a_working_lookup_resets_the_backoff(self):
+    def test_strikes_lapse_after_a_quiet_stretch(self):
+        for _ in range(3):
+            with self.assertRaises(food.Blocked):
+                food.block(now=1000.0)
+        self.assertEqual(food.blocked_for(now=1000.0), 480)
         with self.assertRaises(food.Blocked):
-            food.block(now=time.time() - 1000)
-        self.assertEqual(food.blocked_for(), 0)
-        ok = json.dumps({"status": "success", "data": {}}).encode()
-        with mock.patch("urllib.request.urlopen", lambda request, timeout: io.BytesIO(ok)):
-            food.post("getStoreV1", {}, 55.5, 12.25)
+            food.block(now=1000.0 + 480 + food.BLOCK_MAX_S + 1)
+        self.assertEqual(food._blocked["strikes"], 1)
+        self.assertEqual(food.blocked_for(now=1000.0 + 480 + food.BLOCK_MAX_S + 1), 120)
+
+    def test_a_captcha_while_a_lookup_runs_is_not_undone_by_it(self):
+        started = time.time()
         with self.assertRaises(food.Blocked):
-            food.block()
-        self.assertTrue(115 <= food.blocked_for() <= 120)
+            food.block(now=started + 1)
+        food.settle(started)
+        self.assertEqual(food._blocked["strikes"], 1)
+        food.settle(started + 2)
+        self.assertEqual(food._blocked, {})
 
     def test_new_cookies_copied_in_lift_the_block_at_once(self):
         self.jar.write_text("old login\n")
