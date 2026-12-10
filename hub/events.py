@@ -67,6 +67,7 @@ PLAIN = {
     "food_delivery_options": "Uber Eats", "pizza_size": "Uber Eats",
     "taste_add": "his taste profile", "taste_list": "his taste profile", "taste_update": "his taste profile",
     "taste_remove": "his taste profile",
+    "purchase_search": "the shop", "purchase_quote": "the shop", "purchase_confirm": "the shop", "purchase_status": "his orders",
     "health_status": "his health data", "health_query": "his health data",
     "phone_trip": "your phone", "phone_command": "your phone", "phone_hooks": "your phone",
     "phone_recipes": "your phone", "phone_recipe_save": "your phone", "phone_recipe_forget": "your phone",

@@ -6,6 +6,7 @@ import subprocess
 import time
 
 from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions
+from .modules import purchase
 
 logger = logging.getLogger(__name__)
 
@@ -716,6 +717,8 @@ def keep_object(arguments):
 
 
 def _call_tool(name, arguments, ctx=None):
+    if name in purchase.TOOL_NAMES:
+        return purchase.call(name, arguments, conv=(ctx or {}).get("guard_conv") or "main")
     if name in ("ask_user", "cancel_question"):
         return questions.call(name, arguments, (ctx or {}).get("guard_conv") or "main")
     if name == "update_task":
