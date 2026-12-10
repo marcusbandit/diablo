@@ -34,21 +34,24 @@ function cardRect(face, card, screen, edge, gap, flip) {
     const fitsBelow = face.cy + clear + card.h <= screen.h - edge;
     const fitsAbove = face.cy - clear - card.h >= edge;
     const below = flip.y ? false : fitsBelow || !fitsAbove;
-    let y = below ? face.cy + clear : face.cy - clear - card.h;
-    y = clamp(y, edge, screen.h - card.h - edge);
+    const wantY = below ? face.cy + clear : face.cy - clear - card.h;
+    const y = clamp(wantY, edge, screen.h - card.h - edge);
     const fitsRight = face.cx + face.r + gap + card.w <= screen.w - edge;
     const fitsLeft = face.cx - face.r - gap - card.w >= edge;
     const right = flip.x ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
     let x = right ? face.cx + face.r + gap : face.cx - face.r - gap - card.w;
     x = clamp(x, edge, screen.w - card.w - edge);
+    // A stack the screen pushed away from his middle has no corner beside him: all round, and
+    // it grows from the point of it nearest his face.
+    const moved = Math.abs(y - wantY) > 0.5;
     return {
         x: x,
         y: y,
         below: below,
         right: right,
-        corner: (below ? "t" : "b") + (right ? "l" : "r"),
+        corner: moved ? "" : (below ? "t" : "b") + (right ? "l" : "r"),
         originX: right ? 0 : card.w,
-        originY: below ? 0 : card.h,
+        originY: moved ? clamp(face.cy - y, 0, card.h) : below ? 0 : card.h,
     };
 }
 

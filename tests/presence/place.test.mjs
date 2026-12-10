@@ -108,6 +108,8 @@ test("a flipped stack too tall for above clamps to the top, never below him over
     const r = place.cardRect({ ...face, cy: 538 }, tall, screen, 12, 12, { y: true });
     assert.equal(r.below, false);
     assert.equal(r.y, 12);
+    assert.equal(r.corner, "", "pushed off his middle, no square corner points at him");
+    assert.equal(r.originY, 538 - 12);
 });
 
 test("a flipped card with no room on the far side still stays on screen", () => {

@@ -797,7 +797,7 @@ ShellRoot {
         readonly property real reachH: group.height + (cards.showing ? Math.max(0, root.cardClear + cards.height - group.height / 2) : 0)
         readonly property var spot: Place.orbSpot({ x: follow.localX, y: follow.localY }, { w: group.width, h: group.height },
             orbBox.width, follow.disc, follow.gap, { x: follow.flipX, y: follow.flipY })
-        readonly property bool flipX: root.followCursor && follow.localX + follow.gap + follow.reachW > follow.width - follow.edge
+        readonly property bool flipX: root.followCursor && follow.localX + follow.reachW > follow.width - follow.edge
         readonly property bool flipY: root.followCursor && follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
         readonly property var panelSpot: Place.panelRect({ w: follow.width, h: follow.height }, follow.edge, panel.want)
         readonly property real targetX: root.panelOpen ? follow.panelSpot.x + 18 : Math.max(follow.edge, Math.min(follow.width - group.width - follow.edge,
@@ -971,7 +971,7 @@ ShellRoot {
                     hovered: needsYou.hovered
                     presenting: (root.cardsUp || root.panelOpen) && !root.awake && !root.busy
                     // He looks at the card he holds out: which side of him its middle is on.
-                    cardSide: !cards.showing ? "" : (cards.x + cards.width / 2 < group.x + orbBox.width / 2 ? "left" : "right")
+                    cardSide: !cards.showing ? "" : (cards.x + cards.width / 2 < group.x + orbBox.x + orbBox.width / 2 ? "left" : "right")
                     moment: root.moment
                     mouthTrack: root.mouthTrack
                     mouthDelay: root.mouthDelayMs / 1000
