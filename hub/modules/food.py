@@ -11,7 +11,9 @@ the total he would pay: the dish, the store's delivery fee, and Uber's service f
 checkout knows, estimated from the food.service_* settings. With Uber One (food.uber_one_until) delivery
 is free from the store's minimum, food.uber_one_min_kr. The delivery location is DIABLO_DELIVERY_AT (lat,lon)
 in local.env, never in the repo; without it, or when asked, the phone's last location is used.
-Ordering is out of scope.
+His food dislikes from the taste profile (hub/modules/taste.py) leave out every dish that names one,
+in Danish or English, and are listed in the answer; a dislike scoped to a context, like potato on
+pizza, only leaves out dishes that name both. Ordering is out of scope.
 """
 
 import datetime as dt
@@ -26,6 +28,7 @@ import urllib.request
 from pathlib import Path
 
 from .. import localenv, settings
+from . import taste
 
 log_ = logging.getLogger(__name__)
 
@@ -473,13 +476,30 @@ def uber_one(now=None):
     return dt.date.fromtimestamp(now) <= until
 
 
-def dishes(found, query, rates, member=False):
+def against_taste(items, rules, query="", left_out=None):
+    """The items that name none of his food dislikes. A dislike he wants to come to like stays, flagged;
+    every dish left out is appended to left_out."""
+    kept = []
+    for item in items:
+        rule = taste.avoided(f"{item['title']} {item['desc']} {item.get('section') or ''}", rules, query or "")
+        if rule is None:
+            kept.append(item)
+        elif taste.dropped(rule):
+            if left_out is not None:
+                left_out.append(item)
+        else:
+            kept.append(dict(item, flag=taste.words_of(rule[0])))
+    return kept
+
+
+def dishes(found, query, rates, member=False, rules=(), left_out=None):
     """Every dish worth naming, as dicts with its store and total, cheapest total first."""
     out = []
     for store in found:
         if store.get("rating") is not None and store["rating"] < MIN_RATING:
             continue
         items = [i for i in store["items"] if i["kr"] <= SHARED_PRICE_KR and (query or _score(i) > -2)]
+        items = against_taste(items, rules, query, left_out)
         known = store.get("fee") is not None
         fee = int(round(store["fee"])) if known else rates["food.delivery_guess_kr"]
         for item in sorted(lean_items(items, MAX_ITEMS), key=lambda i: i["kr"])[:PER_STORE]:
@@ -507,7 +527,8 @@ def dish_line(index, dish):
     if store.get("rating"):
         about.append(f"rated {store['rating']:g}")
     line = f"{index}. {dish['total']} kr total: {dish['title']} at {store['name']} ({', '.join(bits + about)})"
-    return line + (f": {dish['desc']}" if dish["desc"] else "")
+    line += f": {dish['desc']}" if dish["desc"] else ""
+    return line + (f" [taste: he {dish['flag']}]" if dish.get("flag") else "")
 
 
 def options(query=None, choice=None, stores=DEFAULT_STORES, now=None):
@@ -520,9 +541,16 @@ def options(query=None, choice=None, stores=DEFAULT_STORES, now=None):
     asked = f' for "{query}"' if query else ""
     rates = fees()
     member = uber_one(now)
-    listed = dishes(found, query, rates, member)
+    rules = taste.food_rules()
+    left_out = []
+    listed = dishes(found, query, rates, member, rules, left_out)
+    dislikes = taste.food_line(rules)
+    if dislikes:
+        lines.append(dislikes + (f" Left out {len(left_out)} dishes that name one." if left_out else "")
+                     + " Never suggest a dish with one of them.")
     if not listed:
-        lines.append(f"Nothing on Uber Eats is open and delivering to {label}{asked} right now.")
+        lines.append(f"Nothing on Uber Eats is open and delivering to {label}{asked} right now"
+                     + (" that he would eat." if left_out else "."))
         return "\n".join(lines)
     lines.append(f"Open on Uber Eats and delivering to {label} now{asked}, cheapest first by the total in kr: the dish, "
                  f"the delivery fee and Uber's service fee, estimated at {rates['food.service_pct']}% "

@@ -26,6 +26,7 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 const ROOMS: Record<string, { section: string; name: string }> = {
   "/workout": { section: "workout", name: S.rooms.workout },
   "/groceries": { section: "groceries", name: S.rooms.groceries },
+  "/taste": { section: "taste", name: S.rooms.taste },
   "/reminders": { section: "home", name: S.rooms.reminders },
   "/camera": { section: "home", name: S.rooms.camera },
 };

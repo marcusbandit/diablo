@@ -140,6 +140,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
         </>
       )}
       <Row label={S.rooms.workout} onPress={() => go("/workout")} />
+      <Row label={S.rooms.taste} onPress={() => go("/taste")} />
       <Row label={S.rooms.camera} onPress={() => go("/camera")} />
       {leg && !page ? <Row label={S.glance.trip} value={`${leg.leg.from.code} ${leg.leg.to.code}`} onPress={openTrip} /> : null}
       <Row label={S.memory.title} onPress={() => go("/memory")} />
