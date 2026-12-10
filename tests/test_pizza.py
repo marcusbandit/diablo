@@ -3,6 +3,7 @@ import math
 import struct
 import sys
 import tempfile
+import time
 import unittest
 import zlib
 from pathlib import Path
@@ -251,6 +252,33 @@ class TextTest(unittest.TestCase):
         family = pizza.estimate("Familie pepperoni", "", "Pizza", store_items=items)
         self.assertEqual(family["cm"], 45)
 
+    def test_a_family_pizza_does_not_take_the_stores_regular_size(self):
+        items = [{"title": "Hawaii", "desc": "skinke, ananas", "section": "Pizza (alle 30 cm)"}]
+        family = pizza.estimate("Familiepizza Hawaii", "skinke, ananas", "Familiepizza", store_items=items)
+        self.assertEqual((family["cm"], family["source"]), (45, "typical"))
+        asked = pizza.estimate("Hawaii", "Alm. 30 cm eller familie 45 cm", word="family")
+        self.assertEqual(asked["cm"], 45)
+
+    def test_pizza_is_told_apart_from_dishes_named_after_one(self):
+        for dish in (("Toast Hawaii",), ("Pasta Napoli",), ("Spaghetti marinara",), ("Pepperoni sandwich",)):
+            self.assertFalse(pizza.is_pizza(*dish), dish)
+        for dish in (("Familiepizza med kebab", "", "Pizzaer"), ("Margherita",), ("Kebabpizza",),
+                     ("Nr. 7", "tomat, ost", "Pizzas"), ("Børnepizza",)):
+            self.assertTrue(pizza.is_pizza(*dish), dish)
+
+    def test_stray_quotes_and_words_are_not_inches(self):
+        self.assertEqual(pizza.sizes_in('Nr 12 "Vesuvio"'), [])
+        self.assertEqual(pizza.sizes_in("Kommer 20 in a box"), [])
+        self.assertEqual(pizza.sizes_in('12"Vesuvio'), [])
+        self.assertEqual(pizza.sizes_in("a 14 inch pizza")[0]["cm"], 35.6)
+        self.assertEqual(pizza.sizes_in('16" pizza')[0]["cm"], 40.6)
+
+    def test_an_oddly_shaped_answer_falls_back(self):
+        for odd in ({"pizza": [[1, 2]] * 6}, {"pizza": "round"}, {"pizza": {"rim": 5}, "references": "none"},
+                    {"pizza": {"rim": [[1, 2]] * 6}, "references": [{"kind": "fork", "points": 7}]}):
+            result = pizza.estimate("Pizza", image=png_header(800, 600), vision=lambda d, c, odd=odd: odd)
+            self.assertEqual(result["source"], "typical", odd)
+
     def test_the_menu_beats_the_photo_unless_the_photo_is_asked_for(self):
         look = mock.Mock(return_value={})
         pizza.estimate("Pizza 30 cm", image=b"\x89PNG", vision=look)
@@ -362,6 +390,16 @@ class ToolTest(unittest.TestCase):
                 mock.patch.object(pizza, "look", return_value={"pizza": None}):
             answer = food.call("pizza_size", {"image_url": "https://images.example.com/x.jpg"})
         self.assertIn("since the photo shows no clear pizza rim", answer)
+
+    def test_a_dish_is_found_however_he_names_it(self):
+        for said in ("Pepperoni pizza", "pizza pepperoni", "the pepperoni", "familie pepperoni"):
+            answer = food.call("pizza_size", {"store": "roma", "item": said})
+            self.assertIn("Pepperoni at Pizzeria Roma", answer, said)
+
+    def test_a_lookup_that_gets_through_resets_the_backoff(self):
+        food._blocked.update(strikes=2, since=time.time() - 400, until=time.time() - 100)
+        food.call("pizza_size", {"store": "roma", "item": "pepperoni"})
+        self.assertEqual(food._blocked, {})
 
     def test_an_unknown_dish_says_so(self):
         answer = food.call("pizza_size", {"store": "roma", "item": "calzone tartufo"})

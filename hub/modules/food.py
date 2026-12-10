@@ -635,12 +635,14 @@ def _words(text):
 
 
 def _match(query, text):
-    """How well a name he said fits a title: the share of his words found in it, more when it is all there."""
+    """How well a name he said fits a title: the share of his words found in it, more when it is all there.
+    Words like pizza, med and size words count only when they are all he said."""
     want, have = _words(query), _words(text)
+    want = [w for w in want if w not in pizza.FILLER] or want
     if not want or not have:
         return 0.0
-    hits = sum(1 for w in want if any(h.startswith(w) or w.startswith(h) and len(h) > 2 for h in have))
-    return hits / len(want) + (0.5 if " ".join(want) in " ".join(have) else 0) - 0.01 * len(have)
+    hits = sum(1 for w in want if any(h.startswith(w) or (w.startswith(h) and len(h) > 2) for h in have))
+    return hits / len(want) + (0.5 if " ".join(want) in " ".join(have) else 0)
 
 
 def find_dish(store_name, item_name, choice=None):
@@ -648,20 +650,35 @@ def find_dish(store_name, item_name, choice=None):
     lat, lon, _label = where(choice)
     place = (round(lat, 3), round(lon, 3))
     word = _flat(store_name or item_name, 60)
-    found = _cached(_searches, (place, word.lower()), SEARCH_CACHE_S, lambda: search(word, lat, lon))
+    started, reached = time.time(), []
+
+    def ask(read, *args):
+        value = read(*args, lat, lon)
+        reached.append(True)
+        return value
+
+    found = _cached(_searches, (place, word.lower()), SEARCH_CACHE_S, lambda: ask(search, word))
     if store_name:
         found = sorted((s for s in found if _match(store_name, s["name"]) > 0), key=lambda s: -_match(store_name, s["name"]))[:1]
+    try:
+        return _find_on_menus(found, word, item_name, place, ask)
+    finally:
+        if reached:
+            settle(started)
+
+
+def _find_on_menus(found, word, item_name, place, ask):
     if not found:
         raise FoodError(f"no store called {word} delivers here on Uber Eats now")
     card = None
     for summary in found[:3]:
         uuid = summary["uuid"]
-        card = _cached(_menus, (place, uuid), MENU_CACHE_S, lambda: menu(uuid, lat, lon))
+        card = _cached(_menus, (place, uuid), MENU_CACHE_S, lambda: ask(menu, uuid))
         card = dict(card, name=card["name"] or summary["name"])
         if not item_name:
             continue
         scored = [(i, _match(item_name, i["title"])) for i in card["items"]]
-        best = max(scored, key=lambda pair: pair[1], default=(None, 0))
+        best = max(scored, key=lambda pair: (pair[1], -len(pair[0]["title"])), default=(None, 0))
         if best[1] >= 0.5:
             return best[0], card
     return None, card
@@ -673,7 +690,9 @@ def _picture(file_id):
     record = files.get(file_id)
     if not record or not str(record.get("media_type", "")).startswith("image/"):
         raise pizza.PizzaError(f"no attached picture {str(file_id)[:40]}")
-    return Path(record["path"]).read_bytes()[:pizza.IMAGE_BYTES]
+    if Path(record["path"]).stat().st_size > pizza.IMAGE_BYTES:
+        raise pizza.PizzaError(f"the picture is over {pizza.IMAGE_BYTES // 1_000_000} MB")
+    return Path(record["path"]).read_bytes()
 
 
 def pizza_size(arguments):
@@ -694,14 +713,15 @@ def pizza_size(arguments):
         name = f"{dish['title']} at {card['name']}"
         url = url or dish.get("image") or ""
     measure_photo = {"always": True, "never": False}.get(arguments.get("photo"))
+    word = pizza.size_word(title) or pizza.size_word(item_name)
     image, note = None, ""
-    wanted = measure_photo or (measure_photo is None and not pizza.from_text(title, desc, section, items))
+    wanted = measure_photo or (measure_photo is None and not pizza.from_text(title, desc, section, items, word))
     if wanted and (url or file_id):
         try:
             image = _picture(file_id) if file_id else pizza.fetch_image(url)
         except (pizza.PizzaError, OSError) as error:
             note = f"\nThe photo could not be read: {error}."
-    result = pizza.estimate(title, desc, section, items, image, arguments.get("style"), measure_photo)
+    result = pizza.estimate(title, desc, section, items, image, arguments.get("style"), measure_photo, word=word)
     return pizza.report(result, name) + note
 
 

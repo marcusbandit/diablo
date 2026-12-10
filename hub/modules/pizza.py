@@ -33,7 +33,7 @@ from .. import settings
 MODEL = "claude-opus-5-5"
 EFFORT = "medium"
 VISION_TIMEOUT_S = 150
-IMAGE_BYTES = 8_000_000
+IMAGE_BYTES = 3_750_000
 FETCH_TIMEOUT_S = 15
 AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 
@@ -60,7 +60,7 @@ KINDS = {
     "spoon": (18.0, 0.10, "spoon"),
     "chopsticks": (23.0, 0.06, "chopstick"),
     "soda_can": (6.6, 0.03, "soda can"),
-    "pizza_box": (33.0, 0.10, "pizza box"),
+    "pizza_box": (33.0, 0.30, "pizza box"),
     "pizza_cutter": (10.0, 0.12, "pizza cutter wheel"),
     "hand": (8.5, 0.10, "hand"),
     "card": (8.56, 0.01, "bank card"),
@@ -106,11 +106,16 @@ STYLE_WORDS = (
 )
 LOADED = r"pepperoni|salami|bacon|kebab|kød|meat|chorizo|ekstra ost|extra cheese|four cheese|4 oste|quattro formaggi|skinke|ham|pulled|bbq|stuffed crust|fyldt kant|shawarma|gyros"
 LIGHT = r"margherita|marinara|veggie|grønt|vegetar\w*|vegan\w*|rucola|arugula"
-PIZZA = r"pizza|calzone|margherita|pepperoni|napoli|quattro|hawaii|marinara|diavola|capricciosa"
+PIZZA = r"\w*pizz\w*|calzone"
+PIZZA_NAMES = r"margherita|pepperoni|napoli|quattro\w*|hawaii|marinara|diavola|capricciosa|vesuvio|funghi"
+NOT_PIZZA = r"pasta|spaghetti|penne|tagliatelle|lasagne|toast|sandwich|salat|salad|burger|panini|wrap|bruschetta|suppe|soup"
+FILLER = {"pizza", "pizzaen", "pizzas", "the", "a", "med", "with", "og", "and", "en", "et", "familie", "family", "alm",
+          "almindelig", "stor", "large", "lille", "small", "xl", "xxl", "børne", "kids", "mini", "medium", "regular", "normal"}
+NEAR = 0.2
 
 CM = re.compile(r"(?<![\d.,])(\d{2}(?:[.,]\d)?)\s*(?:cm|centimeter)\b", re.I)
 RECT = re.compile(r"(?<![\d.,])(\d{2})\s*[x×*]\s*(\d{2})\s*(?:cm)?\b", re.I)
-INCH = re.compile(r"(?<![\d.,])(\d{1,2}(?:[.,]5)?)\s*(?:\"|”|''|inch(?:es)?\b|tommer\b|in\b)", re.I)
+INCH = re.compile(r"(?<![\d.,])(\d{1,2}(?:[.,]5)?)(?:\s*(?:inch(?:es)?|tommer)\b|(?:\"|”|'')(?!\s*(?!pizza)[^\W\d_]))", re.I)
 DIAMETER = re.compile(r"(?:[Øø]|diameter|dia\.)\s?(\d{2})\b(?!\s*(?:kr|,-))", re.I)
 
 
@@ -126,8 +131,14 @@ def _has(pattern, text):
     return re.search(r"(?<!\w)(?:" + pattern + r")(?!\w)", text, re.I) is not None
 
 
-def is_pizza(*texts):
-    return _has(PIZZA, " ".join(_flat(t) for t in texts))
+def is_pizza(title, desc="", section=""):
+    """A pizza by its name or its menu section; a pasta, toast or sandwich named after one is not."""
+    title, desc, section = _flat(title), _flat(desc), _flat(section)
+    if _has(NOT_PIZZA, title):
+        return False
+    if _has(PIZZA, title) or _has(PIZZA, section):
+        return True
+    return _has(PIZZA_NAMES, title) and not _has(NOT_PIZZA, f"{desc} {section}")
 
 
 def size_word(text):
@@ -189,10 +200,17 @@ def _pick(options, word):
     return min(options, key=lambda s: abs(s["cm"] - want))
 
 
-def from_text(title, desc="", section="", store_items=()):
-    """A size the menu states for this dish, else for the store's pizzas, or None."""
+def _near(size, word):
+    return not word or abs(size["cm"] - SIZES[word][0]) <= NEAR * SIZES[word][0]
+
+
+def from_text(title, desc="", section="", store_items=(), word=None):
+    """A size the menu states for this dish, else for the store's pizzas, or None.
+
+    word is the size he asked for (familie, alm), else the one in the dish's title; a size the store
+    states for its other pizzas only counts when it fits that word."""
     own = f"{title} {desc} {section}"
-    word = size_word(title)
+    word = size_word(title) or word
     options = sizes_in(own)
     if options:
         chosen = _pick(options, word)
@@ -202,15 +220,16 @@ def from_text(title, desc="", section="", store_items=()):
         return dict(chosen, source="menu", reason=reason, options=options)
     counts = {}
     for item in store_items or ():
-        text = f"{item.get('title', '')} {item.get('desc', '')} {item.get('section', '')}"
-        if not is_pizza(text):
+        if not is_pizza(item.get("title"), item.get("desc"), item.get("section")):
             continue
-        for size in sizes_in(text):
+        for size in sizes_in(f"{item.get('title', '')} {item.get('desc', '')} {item.get('section', '')}"):
             key = (size["cm"], size.get("sides"))
             counts[key] = counts.get(key, 0) + 1
     if not counts:
         return None
     options = [dict(cm=cm, **({"sides": sides} if sides else {})) for cm, sides in counts]
+    if not any(_near(o, word) for o in options):
+        return None
     if len(options) == 1:
         chosen = options[0]
     elif word:
@@ -432,7 +451,7 @@ def size_on_plane(points, shape, normal, focal, cx, cy):
 
 def _pixels(points, width, height):
     out = []
-    for point in points or ():
+    for point in points if isinstance(points, list) else ():
         try:
             x, y = float(point[0]), float(point[1])
         except (TypeError, ValueError, IndexError):
@@ -548,11 +567,13 @@ def measure(found, width, height, prior):
     found has pizza (points as [x, y] in thousandths of the width and height) and references (kind,
     shape outline or segment, points). prior is (cm, sd) for the style. Returns a dict with cm, sd,
     the kinds used and dropped, the tilt, and whether the focal length was calibrated."""
-    pizza = _pixels((found.get("pizza") or {}).get("rim"), width, height)
+    held = found.get("pizza")
+    pizza = _pixels(held.get("rim") if isinstance(held, dict) else None, width, height)
     if len(pizza) < 5:
         return None
     refs = []
-    for ref in found.get("references") or ():
+    listed = found.get("references")
+    for ref in listed if isinstance(listed, list) else ():
         if not isinstance(ref, dict) or ref.get("kind") not in KINDS:
             continue
         points = _pixels(ref.get("points"), width, height)
@@ -725,13 +746,15 @@ def look(data, context=""):
     return _parse(answer)
 
 
-def estimate(title="", desc="", section="", store_items=(), image=None, style=None, measure_photo=None, vision=None):
+def estimate(title="", desc="", section="", store_items=(), image=None, style=None, measure_photo=None, vision=None,
+             word=None):
     """The pizza's size as a dict: cm, low, high, confidence, area, kcal, kcal_low, kcal_high, source, reason.
 
     image is the photo's bytes. measure_photo True always measures it, False never, None only when the
-    text does not say. vision replaces the call to Claude (tests)."""
+    text does not say. word is the size he asked for. vision replaces the call to Claude (tests)."""
+    word = size_word(title) or word
     text = _flat(f"{title} {desc} {section}")
-    stated = from_text(title, desc, section, store_items)
+    stated = from_text(title, desc, section, store_items, word)
     seen = {}
     photo = None
     problem = None
@@ -745,7 +768,7 @@ def estimate(title="", desc="", section="", store_items=(), image=None, style=No
             except PizzaError as error:
                 problem = str(error)
     style = style_of(text, style, seen.get("style"))
-    prior_cm, prior_sd, prior_reason = typical(text, style)
+    prior_cm, prior_sd, prior_reason = typical(text, style, word or size_word(text))
     if seen:
         photo = measure(seen, *image_size(image), (prior_cm, prior_sd))
     if stated:
