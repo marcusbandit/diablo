@@ -364,12 +364,43 @@ class TestPieces:
                         "Asks for his reply by Friday", "Nothing needed unless the time does not suit him"):
             assert not mailnews.NOTHING_RE.search(summary), summary
 
+    def test_ordinary_prose_is_not_read_as_nothing_needed(self):
+        for summary in ("The landlord says there has been no response to his repair request yet",
+                        "Says the delay has nothing to do with his order; new date Friday",
+                        "Takes no action on the account until he confirms by Monday",
+                        "Nothing needed from him if it was him"):
+            assert not mailnews.NOTHING_RE.search(summary), summary
+
+    def test_a_login_alert_that_needs_nothing_only_if_he_caused_it_is_told(self):
+        bulk = {"list-unsubscribe": "<x>"}
+        row = {"sender": "no-reply@cloud.example", "category": "notifications", "important": 0,
+               "subject": "New sign-in to your account",
+               "summary": "A new sign-in from Linux on his account. No action needed. If it was not him, reset the password."}
+        assert mailnews.unimportant(row, bulk) is None
+        row["summary"] = "A new sign-in from Linux on his account; nothing needed."
+        assert mailnews.unimportant(row, bulk) == "nothing needed, the sorter says"
+
+    def test_school_mail_from_a_course_system_is_not_taken_for_a_social_notice(self):
+        bulk = {"list-unsubscribe": "<x>"}
+        for subject in ("Grades posted for 02105 Algorithms", "New post in Announcements: exam room changed",
+                        "Your teacher commented on your submission", "Special relativity lecture moved to Friday",
+                        "Weekly update: hand-in due Sunday"):
+            row = {"sender": "noreply@school.example", "category": "school", "important": 0, "subject": subject,
+                   "summary": subject}
+            assert mailnews.unimportant(row, bulk) is None, subject
+
+    def test_a_person_sorted_as_other_is_still_told(self):
+        row = {"sender": "secretary@club.example", "sender_name": "Club Secretary", "category": "other",
+               "important": 0, "subject": "Key for the hall", "summary": "Asks where he left the key for the hall."}
+        assert mailnews.unimportant(row, {}) is None
+        assert mailnews.unimportant(row, {"list-unsubscribe": "<x>"}) == "not important (other)"
+
     def test_a_code_mail_is_told_whatever_its_summary_says(self):
         row = {"sender": "noreply@service.example", "category": "codes", "important": 0,
                "summary": "A sign-in code for Example Service; can be ignored."}
         assert mailnews.unimportant(row, {"list-unsubscribe": "<x>"}) is None
 
-    def test_a_person_is_never_taken_for_an_automated_notice(self):
+    def test_only_automated_mail_is_taken_for_a_notice(self):
         row = {"sender": "anna@example.com", "category": "personal", "important": 0, "subject": "Quick survey",
                "summary": "Asks him to fill in her thesis survey by Monday."}
         assert mailnews.unimportant(row, {}) is None

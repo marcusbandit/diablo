@@ -9,10 +9,11 @@ mail that is hours old by the time it is read, as after a long downtime. Jorbis 
 itself is left to that path, and nothing here ever goes through mail_agent.
 
 Only important mail is told (Marcus, 2026-12-10: "They need to be important!!"). A code mail always is. Any
-other mail whose summary says nothing is needed or it can be ignored stays quiet, even one the sorter called
-important. Past that, a mail is told when the sorter called it important, or when it is from a person, school,
-work, money, orders or travel, or a security or login alert, and is not an automated notice that needs nothing:
-social network activity, surveys, connections accepted, DNA matches and family trees, activity digests.
+other mail whose summary says nothing is needed or it can be ignored is not told, unless it is a security alert
+that says so only if he caused it; an important one already pinged, so it is just not said aloud. Past that, a
+mail is told when the sorter called it important, when a person wrote it, or when it is about school, work, money,
+orders or travel, or a security or login alert, and is not an automated notice that needs nothing: social
+network activity, surveys, connections accepted, DNA matches and family trees, activity digests.
 
 What is left gets a push into the app with the sender and the sorter's one line, and a code mail
 carries its code. An important mail already pinged through mailbox.ping, so it gets no second push.
@@ -88,23 +89,26 @@ CODE_WORD_RE = re.compile(r"\b(?:codes?|kode|verification|verify|one[- ]?time|ot
 CODE_RE = re.compile(r"(?<![\w./-])(\d{3}[ -]\d{3}|\d{4,8}|(?=[A-Z0-9-]{5,11}\b)(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])"
                      r"[A-Z0-9]{2,5}-?[A-Z0-9]{2,5})(?![\w/-])")
 URL_RE = re.compile(r"https?://\S+|www\.\S+|\S+@\S+")
-NOTHING_RE = re.compile(r"\b(?>nothing (?:is )?(?:needed|required|to do)|no (?:further )?(?:action|reply|response)"
-                        r"(?: is)?(?: needed| required| necessary)?|(?:can|may) (?:safely )?be ignored|safe to ignore"
-                        r"|no need to (?:act|reply|respond|do anything)|(?:purely|just) informational"
-                        r"|for (?:your )?information only)\b(?![,;:]?\s*(?:if|unless)\b)", re.I)
-SECURITY_RE = re.compile(r"\b(?:security (?:alert|warning|notice)|sikkerhed\w*|new (?:sign[- ]?in|log[- ]?in|device)"
-                         r"|(?:sign[- ]?in|log[- ]?in) (?:attempt|from|alert)|suspicious|unusual (?:activity|sign[- ]?in"
-                         r"|log[- ]?in)|password (?:was |has been )?(?:changed|reset)|two[- ]factor|2fa"
-                         r"|account (?:was |has been )?(?:locked|suspended|compromised|disabled)|data breach"
-                         r"|unauthori[sz]ed)\b", re.I)
-NOTICE_RE = re.compile(r"\b(?:shared (?:a |an )?(?:new )?(?:post|photo|video|reel|story|update)|posted (?:a |an |for )"
-                       r"|new (?:posts?|followers?|likes?|comments?|stories)\b|(?:accepted|viewed) your (?:connection"
-                       r"|invitation|invite|profile)|started following you|likes? your|commented on|tagged you"
-                       r"|in (?:\d+ )?searches|surveys?|questionnaires?|spørgeskema\w*|undersøgelse\w*"
-                       r"|tell us (?:what you think|about)|how did we do|rate your|your (?:feedback|opinion)"
-                       r"|dna match\w*|family tree|relativity|(?:smart|record) match\w*"
-                       r"|(?:daily|weekly|monthly) (?:summary|digest|recap|update|activity)"
-                       r"|activity (?:digest|summary|report)|year in review|memories)", re.I)
+NOTHING_RE = re.compile(r"\b(?>nothing (?:is )?(?:needed|required)|nothing to do(?! with)|no (?:further )?(?:action|reply"
+                        r"|response)(?: is)? (?:needed|required|necessary)|no (?:further )?action(?=\s*(?:[.;]|$))"
+                        r"|(?:can|may) (?:safely )?be ignored|safe to ignore|no need to (?:act|reply|respond|do anything)"
+                        r"|(?:purely|just) informational|for (?:your )?information only)\b"
+                        r"(?![,;:]?\s*(?:(?:from|by|of) (?:him|you|marcus)\s*)?(?:if|unless)\b)", re.I)
+CONDITIONAL_RE = re.compile(r"\b(?:if|unless) (?:it|this|that) (?:was ?n[o']t|was not|wasn't)\b|\bif (?:you|he|marcus) "
+                            r"(?:did ?n[o']t|did not|didn't)\b", re.I)
+SECURITY_RE = re.compile(r"\b(?:security (?:alert|warning|notice)|sikkerhedsadvarsel|sikkerhedsmeddelelse"
+                         r"|new (?:sign[- ]?in|log[- ]?in|device)|(?:sign[- ]?in|log[- ]?in) (?:attempt|from|alert)"
+                         r"|suspicious|unusual (?:activity|sign[- ]?in|log[- ]?in)|password (?:was |has been )?(?:changed"
+                         r"|reset)|two[- ]factor|2fa|account (?:was |has been )?(?:locked|suspended|compromised|disabled)"
+                         r"|data breach|unauthori[sz]ed)\b", re.I)
+NOTICE_RE = re.compile(r"\b(?:shared (?:a |an )?(?:new )?(?:post|photo|video|reel|story)|posted (?:a new|for the first time)"
+                       r"|new followers?|(?:accepted|viewed) your (?:connection|invitation|invite|profile)"
+                       r"|started following you|likes? your (?:post|photo|comment|story)|tagged you"
+                       r"|in (?:\d+ )?searches|surveys?|questionnaires?|spørgeskema\w*|tell us what you think"
+                       r"|how did we do|rate your|your (?:feedback|opinion)|dna match\w*|family tree"
+                       r"|theory of family relativity|(?:smart|record) match\w*"
+                       r"|(?:daily|weekly|monthly) (?:digest|recap|activity)|activity (?:digest|summary|report)"
+                       r"|year in review)", re.I)
 
 _queue = []
 _lock = threading.Lock()
@@ -277,18 +281,20 @@ def unimportant(row, headers):
     from . import mailbox
 
     summary = str(row.get("summary") or "")
+    text = f"{row.get('subject') or ''}\n{summary}"
     if row.get("category") == "codes" or has_code(summary):
         return None
-    if NOTHING_RE.search(summary):
+    alert = bool(SECURITY_RE.search(text))
+    if NOTHING_RE.search(summary) and not (alert and CONDITIONAL_RE.search(summary)):
         return "nothing needed, the sorter says"
     if row.get("important"):
         return None
     if row.get("trust") == "agent":
         return "agent logistics"
-    text = f"{row.get('subject') or ''}\n{summary}"
-    if row.get("category") not in MATTERS and not SECURITY_RE.search(text):
+    machine = mailbox.automated(headers or {}, row["sender"])
+    if row.get("category") not in MATTERS and machine and not alert:
         return f"not important ({row.get('category') or 'unsorted'})"
-    if mailbox.automated(headers or {}, row["sender"]) and NOTICE_RE.search(text):
+    if machine and NOTICE_RE.search(text):
         return "an automated notice that needs nothing"
     return None
 
