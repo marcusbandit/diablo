@@ -339,13 +339,60 @@ ShellRoot {
         onTriggered: root.moment = ""
     }
 
+    // A phone call through the desk, as call.py last printed it: {state, name, number, since,
+    // muted}, or null with no call. While there is one its card stays up first in the stack,
+    // whatever else comes and goes, and a click on the card never puts it away.
+    property var call: null
+    property real callAt: 0
+    readonly property var callCard: root.call ? [{ id: "call", kind: "call", call: root.call, at: root.callAt, ttl: 86400 }] : []
+
+    Process {
+        id: callFeed
+
+        command: ["python3", "-I", Quickshell.shellPath("call.py"), "watch"]
+        running: !root.testRun
+        stdout: SplitParser {
+            onRead: line => {
+                const got = root.parse(line, null);
+                if (!got || got.call === undefined)
+                    return;
+                if (got.call && !root.call)
+                    root.callAt = Date.now() / 1000;
+                root.call = got.call;
+            }
+        }
+        onExited: {
+            root.call = null;
+            if (!root.testRun)
+                callAgain.restart();
+        }
+    }
+
+    Timer {
+        id: callAgain
+
+        interval: 3000
+        onTriggered: callFeed.running = true
+    }
+
+    Process {
+        id: callVerb
+    }
+
+    function callAct(verb: string) {
+        if (callVerb.running)
+            return;
+        callVerb.command = ["python3", "-I", Quickshell.shellPath("call.py"), verb].concat(verb === "mute" ? ["toggle"] : []);
+        callVerb.running = true;
+    }
+
     // A card whose command runs stays up, also once its file entry is gone or the central card closed.
-    readonly property var allCards: root.cards.concat(cardCommands.cards().filter(k => cardCommands.holds(k.id, root.now) && !root.cards.some(c => c?.id === k.id)))
+    readonly property var allCards: root.callCard.concat(root.cards).concat(cardCommands.cards().filter(k => cardCommands.holds(k.id, root.now) && !root.cards.some(c => c?.id === k.id)))
     readonly property var shown: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c))
     readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
 
     function alive(c: var): bool {
-        return !!c && (cardCommands.holds(c.id, root.now) || (!root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10)));
+        return !!c && (c.kind === "call" || cardCommands.holds(c.id, root.now) || (!root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10)));
     }
 
     // The central card closed: output he has seen goes with it, a running command moves beside the orb.
@@ -1238,6 +1285,7 @@ ShellRoot {
                         Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutBack } }
                         Behavior on opacity { NumberAnimation { duration: 180 } }
 
+                        onAct: verb => root.callAct(verb)
                         onDismiss: id => {
                             if (cardCommands.running(id))
                                 return;

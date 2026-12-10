@@ -6,9 +6,11 @@ skills fetch something he has to say out loud, so their result goes back to
 the model for one spoken answer.
 """
 
+import json
 import logging
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -160,6 +162,47 @@ def cancel_reminder(args, ctx):
 
 
 # ---- his own voice ----------------------------------------------------------
+
+# ---- phone calls at the desk -----------------------------------------------------
+
+CALL_PY = Path(__file__).resolve().parents[1] / "presence" / "call.py"
+CALL_VERBS = {"answer": ["answer"], "decline": ["decline"], "hangup": ["hangup"], "mute": ["mute", "on"],
+              "unmute": ["mute", "off"], "dial": ["dial"], "status": ["status"]}
+CALL_SAID = {"answer": "answered", "decline": "declined", "hangup": "hung up", "mute": "call muted",
+             "unmute": "call unmuted"}
+
+
+def desk_call(args, ctx):
+    action = str(args.get("action") or "status").lower()
+    argv = list(CALL_VERBS.get(action) or [])
+    if not argv:
+        return False, f"unknown call action {action}"
+    if action == "dial":
+        number = "".join(str(args.get("number") or "").split())
+        if not number:
+            return False, "no number to call"
+        argv.append(number)
+    try:
+        done = subprocess.run([sys.executable, "-I", str(CALL_PY), *argv], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return False, f"the call did not answer: {error}"
+    lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
+    try:
+        got = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        got = {}
+    if not got.get("ok"):
+        return False, got.get("error") or (done.stderr.strip() or "the call did not answer")[:200]
+    if action == "status":
+        c = got.get("call")
+        if not c:
+            return True, "no call"
+        who = c.get("name") or c.get("number") or "unknown caller"
+        return True, f"{c.get('state')} call with {who}" + (", muted" if c.get("muted") else "")
+    if action == "dial":
+        return True, f"calling {got.get('dialing')}"
+    return True, CALL_SAID[action]
+
 
 def set_mute(args, ctx):
     on = bool(args.get("muted", True))
@@ -513,8 +556,23 @@ SKILLS = [
         kind="tell",
     ),
     Skill(
+        "desk_call",
+        "His phone calls at the desk, through the Bluetooth hands-free link: answer or pick up, "
+        "decline, hang up, mute or unmute the call, call a number, or status. While a call rings "
+        "or runs, mute and unmute mean the call, not his own voice.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["answer", "decline", "hangup", "mute", "unmute", "dial", "status"]},
+                "number": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+        desk_call,
+    ),
+    Skill(
         "set_mute",
-        "Silence his own voice (text only) or give it back.",
+        "Silence his own voice (text only) or give it back. Not the phone call: that is desk_call.",
         {"type": "object", "properties": {"muted": {"type": "boolean"}}, "required": ["muted"]},
         set_mute,
     ),
