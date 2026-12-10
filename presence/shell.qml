@@ -1074,12 +1074,9 @@ ShellRoot {
                 id: orbBox
 
                 x: follow.flipX ? group.width - width : 0
-                // Talking to him gets the big orb; busy on his own, a smaller one.
                 // One size in every state: dozing only scales the orb down around its centre.
                 width: 100
                 height: root.orbHeight
-
-                Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
                 Orb {
                     id: orb

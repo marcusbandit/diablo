@@ -222,7 +222,7 @@ Item {
             anchors.centerIn: parent
             // Drawn larger than the disc, so his horns poke out past its rim like a silhouette;
             // the eyes and mouth still sit well inside it.
-            width: parent.width * 1.6
+            width: parent.width * 1.7
             height: width
             // The repo's own faces, next to presence/: the drawings the apps use.
             // horns alone; the eyes and the mouth are drawn on top as their own layers
