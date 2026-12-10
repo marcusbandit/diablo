@@ -205,6 +205,24 @@ CREATE TABLE IF NOT EXISTS screen_items (
     data TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS screen_items_show ON screen_items (show);
+CREATE TABLE IF NOT EXISTS tastes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person TEXT NOT NULL,
+    person_key TEXT NOT NULL,
+    category TEXT NOT NULL,
+    item TEXT NOT NULL,
+    item_key TEXT NOT NULL,
+    context TEXT NOT NULL DEFAULT '',
+    context_key TEXT NOT NULL DEFAULT '',
+    stance TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    certainty TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    aspiration TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL,
+    updated REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tastes_key ON tastes (person_key, category, item_key, context_key);
 """
 
 
@@ -953,6 +971,81 @@ def set_grocery(item_id, **fields):
             [fields[name] for name in names] + [item_id],
         )
         _conn.commit()
+
+
+TASTE_COLUMNS = ("person", "person_key", "category", "item", "item_key", "context", "context_key", "stance", "note",
+                 "certainty", "source", "aspiration", "created", "updated")
+
+
+def put_taste(entry):
+    """Writes one taste entry, replacing the one with the same person, category, item and context.
+    Returns (id, "added" or "updated")."""
+    with _lock:
+        row = _conn.execute(
+            "SELECT id, created FROM tastes WHERE person_key = ? AND category = ? AND item_key = ? AND context_key = ?",
+            (entry["person_key"], entry["category"], entry["item_key"], entry["context_key"]),
+        ).fetchone()
+        if row is not None:
+            names = [name for name in TASTE_COLUMNS if name != "created"]
+            _conn.execute(
+                "UPDATE tastes SET %s WHERE id = ?" % ", ".join(f"{name} = ?" for name in names),
+                [entry[name] for name in names] + [row["id"]],
+            )
+            _conn.commit()
+            return row["id"], "updated"
+        cur = _conn.execute(
+            "INSERT INTO tastes (%s) VALUES (%s)" % (", ".join(TASTE_COLUMNS), ", ".join("?" * len(TASTE_COLUMNS))),
+            [entry[name] for name in TASTE_COLUMNS],
+        )
+        _conn.commit()
+        return cur.lastrowid, "added"
+
+
+def tastes(person_key=None, category=None):
+    sql = "SELECT id, %s FROM tastes" % ", ".join(TASTE_COLUMNS)
+    where, args = [], []
+    if person_key is not None:
+        where.append("person_key = ?")
+        args.append(person_key)
+    if category is not None:
+        where.append("category = ?")
+        args.append(category)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    with _lock:
+        rows = _conn.execute(sql + " ORDER BY id ASC", args).fetchall()
+    return [dict(row) for row in rows]
+
+
+def taste(entry_id):
+    with _lock:
+        row = _conn.execute("SELECT id, %s FROM tastes WHERE id = ?" % ", ".join(TASTE_COLUMNS), (entry_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def set_taste(entry_id, entry):
+    """Rewrites an entry by id. Returns False when another entry already holds the same key."""
+    with _lock:
+        clash = _conn.execute(
+            "SELECT id FROM tastes WHERE person_key = ? AND category = ? AND item_key = ? AND context_key = ? AND id != ?",
+            (entry["person_key"], entry["category"], entry["item_key"], entry["context_key"], entry_id),
+        ).fetchone()
+        if clash is not None:
+            return False
+        names = [name for name in TASTE_COLUMNS if name != "created"]
+        _conn.execute(
+            "UPDATE tastes SET %s WHERE id = ?" % ", ".join(f"{name} = ?" for name in names),
+            [entry[name] for name in names] + [entry_id],
+        )
+        _conn.commit()
+        return True
+
+
+def remove_taste(entry_id):
+    with _lock:
+        cur = _conn.execute("DELETE FROM tastes WHERE id = ?", (entry_id,))
+        _conn.commit()
+        return cur.rowcount > 0
 
 
 MEAL_COLUMNS = "id, ts, text, kcal, detail, source, created"
