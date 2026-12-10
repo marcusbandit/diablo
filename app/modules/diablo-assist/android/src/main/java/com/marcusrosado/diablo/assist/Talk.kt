@@ -756,6 +756,9 @@ object Talk {
     }
   }
 
+  /** Whether the reply playing now has a measured loudness for voiceLevel. */
+  fun voiceMeasured(): Boolean = player != null && envelope != null
+
   /** How loud his voice is at this moment of the reply, 0 to 1, for the halo and his mouth. */
   fun voiceLevel(): Float {
     val p = player ?: return 0f
