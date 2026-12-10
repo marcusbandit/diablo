@@ -189,5 +189,23 @@ class TestMisfireTurn(unittest.TestCase):
         answer.assert_called_once()
 
 
+class TestNameGetsNoSlack(unittest.TestCase):
+    """2026-12-10: a YouTube video woke Milim at a voice of 0.760 against her 0.815, let in by
+    the 0.1 slack the wake check got while the speakers played."""
+
+    def check(self, score):
+        audio = np.zeros(wake.RATE, dtype=np.float32)
+        with mock.patch.object(wake, "meta", return_value={"speaker_min": 0.815}), \
+                mock.patch.object(wake, "speaker_score", return_value=score), \
+                mock.patch.object(ears, "sound_slack", return_value=ears.BARGE_SLACK):
+            return ears.name_ok(audio, {}, word="milim")
+
+    def test_the_video_under_the_bar_is_refused_with_sound_playing(self):
+        self.assertEqual(self.check(0.760), (False, 0.760))
+
+    def test_his_lowest_real_call_with_sound_playing_still_passes(self):
+        self.assertEqual(self.check(0.849), (True, 0.849))
+
+
 if __name__ == "__main__":
     unittest.main()

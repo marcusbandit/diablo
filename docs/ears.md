@@ -431,8 +431,12 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   from another app saying "Diablo".
 - Music in the mic drags his voiceprint down: wakes with Spotify on scored 0.753 and 0.738
   against a 0.754 minimum. When the speaker tap carried sound (`MUSIC_RMS`, 0.01) in the 2 s
-  before the name, the wake check and that turn's request check get the barge-in slack of 0.1.
-  The window ends at the name, so his own chimes never count; the voice loop gets none.
+  before the name, that turn's request check gets the barge-in slack of 0.1. The window ends
+  at the name, so his own chimes never count; the voice loop gets none.
+- The name itself gets no slack (`name_ok`, 2026-12-10). With the slack, a YouTube video woke
+  Milim at a voice of 0.760 against her 0.815 and "I think." was too short for the request
+  check. All 6 wakes in the journal that needed the slack were the video or the music, and every
+  real call made with sound on cleared the bare bar, the lowest by 0.034.
 - **The detector is not asked while the ears play anything** (`voice/ownsound.py`, 2026-12-09).
   A proactive line, "Launcher Diablo: ... waits on you, sir", woke the ears on their own
   voice: the mic's detector fired at 1.000 while the tap scored the same line 0.04, since a
