@@ -167,6 +167,21 @@ class TestReplyCard(StateDir):
         captions.heard({"text": "The kettle is on.", "words": [[0, 0.2], [0.2, 0.4], [0.4, 0.5], [0.5, 0.8]]}, time.time())
         self.assertEqual(len(self.card()["said"]), 1)
 
+    def test_when_she_takes_over_her_lines_read_along_on_her_own_card(self):
+        his = presence.show_reply("Your build passed, sir.", voiced=True, persona="diablo")
+        at = time.time()
+        captions.heard({"text": "Your build passed, sir.", "words": [[0, 0.2]] * 4}, at)
+        hers = presence.show_reply("I already merged it!", card_id=his, voiced=True, persona="milim")
+        self.assertNotEqual(hers, his)
+        captions.heard({"text": "I already merged it!", "words": [[0, 0.2]] * 4}, at + 1.5)
+        cards = {c["id"]: c for c in json.loads(self.file.read_text())["cards"]}
+        self.assertEqual([line["text"] for line in cards[his]["said"]], ["Your build passed, sir."])
+        self.assertEqual(cards[his]["spoken"], "done")
+        self.assertEqual([line["text"] for line in cards[hers]["said"]], ["I already merged it!"])
+        captions.finish(now=at + 2.5)
+        cards = {c["id"]: c for c in json.loads(self.file.read_text())["cards"]}
+        self.assertEqual(cards[hers]["spoken"], "done")
+
     def test_a_reply_cut_before_its_first_sound_shows_its_text(self):
         presence.show_reply("The kettle is on.", voiced=True)
         captions.unheard("Something else entirely.")

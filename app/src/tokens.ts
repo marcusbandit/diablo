@@ -59,7 +59,9 @@ export const group = {
   core: "#9887ef",
 } as const;
 
-/** Who is speaking: each assistant's stripe and name colour in the conversation. */
+/** Who is speaking: each assistant's stripe and name colour in the conversation. The desktop cards
+ * (presence/Style.qml) and the watch (Theme.kt) hold the same values; tests/presence/speakers.test.mjs
+ * checks them. */
 export const speaker = {
   diablo: "#a58bf5",
   milim: "#f07fae",

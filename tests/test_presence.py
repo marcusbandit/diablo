@@ -81,6 +81,28 @@ class TestCards(unittest.TestCase):
                     self.assertEqual(presence._read(), [])
 
 
+    def test_a_reply_card_is_headed_with_who_says_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presence.json"
+            with mock.patch.object(presence, "FILE", path), mock.patch.object(presence, "STATE_DIR", Path(tmp)):
+                presence.show_reply("At once, sir.")
+                presence.show_reply("Leave it to me!", persona="milim")
+                cards = json.loads(path.read_text())["cards"]
+                self.assertEqual([(c["title"], c["persona"]) for c in cards], [("Diablo", "diablo"), ("Milim", "milim")])
+
+    def test_when_the_other_persona_speaks_her_words_get_a_card_of_their_own(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presence.json"
+            with mock.patch.object(presence, "FILE", path), mock.patch.object(presence, "STATE_DIR", Path(tmp)):
+                first = presence.show_reply("At once, sir.", persona="diablo")
+                grown = presence.show_reply("At once, sir. It is done.", card_id=first, persona="diablo")
+                hers = presence.show_reply("My turn!", card_id=first, persona="milim")
+                cards = json.loads(path.read_text())["cards"]
+                self.assertEqual(grown, first)
+                self.assertNotEqual(hers, first)
+                self.assertEqual([(c["title"], c["lines"]) for c in cards],
+                                 [("Diablo", ["At once, sir. It is done."]), ("Milim", ["My turn!"])])
+
     def test_a_long_reply_is_kept_whole(self):
         words = " ".join(f"Sentence {n} of a long answer that goes on for a while." for n in range(60))
         with tempfile.TemporaryDirectory() as tmp:

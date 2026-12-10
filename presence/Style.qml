@@ -21,6 +21,21 @@ QtObject {
     readonly property color dictating: "#d8c48c"
     readonly property color trouble: "#f29ba8"
 
+    // Who is speaking, the same two colours as the app's `speaker` in app/src/tokens.ts and the
+    // watch's Theme.kt; tests/presence/speakers.test.mjs keeps the three equal.
+    readonly property color diablo: "#a58bf5"
+    readonly property color milim: "#f07fae"
+
+    function speakerColor(persona: string): color {
+        return persona === "milim" ? milim : persona === "diablo" ? diablo : "transparent";
+    }
+
+    // A slight shade of a speaker's colour over `under`: `amount` 0 is under itself, 1 the colour.
+    function shade(under: color, persona: string, amount: real): color {
+        const c = speakerColor(persona);
+        return c.a > 0 ? Qt.tint(under, Qt.rgba(c.r, c.g, c.b, amount)) : under;
+    }
+
     readonly property color ember: "#ff4d2e"
     readonly property color emberInk: "#ff8a70"
     readonly property color emberText: "#131112"
