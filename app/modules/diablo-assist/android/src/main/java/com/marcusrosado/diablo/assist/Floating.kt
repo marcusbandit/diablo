@@ -5,14 +5,11 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.os.Handler
-import android.os.Looper
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -25,12 +22,10 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
-import kotlin.random.Random
 
 /**
  * Diablo floating over another app: his face in a glass orb at the bottom, what he heard or
@@ -53,7 +48,6 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     val besideCloses: Boolean get() = false
   }
 
-  private val ui = Handler(Looper.getMainLooper())
   private val density = resources.displayMetrics.density
   private fun dp(v: Float) = (v * density).toInt()
 
@@ -85,7 +79,7 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     visibility = GONE
   }
 
-  private val face = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+  private val face = FaceView(context, INK)
   private val orb = FrameLayout(context).apply {
     addView(face, LayoutParams(dp(56f), dp(56f), Gravity.CENTER))
     isClickable = true
@@ -102,7 +96,7 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     addView(tx, LayoutParams(dp(40f), dp(40f), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10f) })
   }
 
-  private val smallFace = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+  private val smallFace = FaceView(context, INK)
   private val smallOrb = FrameLayout(context).apply {
     addView(smallFace, LayoutParams(dp(36f), dp(36f), Gravity.CENTER))
   }
@@ -154,13 +148,6 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
       }
     }
   private var shown: Talk.Phase? = null
-  private var folder = "resting"
-  private val blink = object : Runnable {
-    override fun run() {
-      setFace()
-      ui.postDelayed(this, 250)
-    }
-  }
   private val follow: (Talk.Now) -> Unit = { show(it) }
 
   init {
@@ -203,13 +190,11 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     Talk.listen(follow)
-    ui.post(blink)
     requestApplyInsets()
   }
 
   override fun onDetachedFromWindow() {
     Talk.unlisten(follow)
-    ui.removeCallbacks(blink)
     super.onDetachedFromWindow()
   }
 
@@ -277,22 +262,11 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     if (now.reply.isNotEmpty() && !docked) card.post { card.scrollTo(0, 0) }
     if (shown != now.phase) {
       shown = now.phase
-      folder = FOLDER.getValue(now.phase)
       val ring = STATE.getValue(now.phase)
       orb.background = ringed(ring, dp(29f).toFloat())
       smallOrb.background = ringed(ring, dp(18f).toFloat())
-      setFace()
-    }
-  }
-
-  private fun setFace() {
-    val n = Random.nextInt(1, 5)
-    val id = resources.getIdentifier("diablo_face_${folder}_$n", "drawable", context.packageName)
-      .takeIf { it != 0 } ?: resources.getIdentifier("diablo_face_${folder}_1", "drawable", context.packageName)
-    if (id == 0) return
-    for (view in arrayOf(face, smallFace)) {
-      view.setImageResource(id)
-      view.setColorFilter(INK, PorterDuff.Mode.SRC_IN)
+      face.phase = now.phase
+      smallFace.phase = now.phase
     }
   }
 
@@ -357,13 +331,6 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
       Talk.Phase.THINKING to Color.rgb(0xe0, 0x91, 0x5a),
       Talk.Phase.SPEAKING to Color.rgb(0x6f, 0xc4, 0x9a),
       Talk.Phase.TROUBLE to Color.rgb(0xf2, 0x9b, 0xa8),
-    )
-    private val FOLDER = mapOf(
-      Talk.Phase.RESTING to "resting",
-      Talk.Phase.LISTENING to "listening",
-      Talk.Phase.THINKING to "thinking",
-      Talk.Phase.SPEAKING to "talking",
-      Talk.Phase.TROUBLE to "sorry",
     )
   }
 }

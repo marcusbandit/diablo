@@ -12,12 +12,9 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +37,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import com.marcusrosado.diablo.face.FaceRig
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -48,7 +46,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.random.Random
 
 /**
  * Diablo as a bubble over every app, the way Android's chat bubbles work. His face floats at the
@@ -650,12 +647,10 @@ object Bubble {
       style = Paint.Style.STROKE
       strokeCap = Paint.Cap.ROUND
     }
-    private val inkFilter = PorterDuffColorFilter(INK, PorterDuff.Mode.SRC_IN)
-    private var face: Drawable? = null
-    private var folder = "resting"
+    private val rig = FaceRig()
+    private val art = FaceArt(context, INK)
     private var phase = Talk.Phase.RESTING
     private var colour = STATE.getValue(Talk.Phase.RESTING)
-    private var lastFace = 0L
     private var level = 0f
     private var pressed = 0f
     private var pressTarget = 0f
@@ -672,7 +667,6 @@ object Bubble {
     init {
       contentDescription = "Diablo"
       setOnTouchListener { v, e -> Bubble.touch(v, e) }
-      setFace()
     }
 
     /** When something last happened to him; long at rest, he holds still and stops drawing. */
@@ -688,8 +682,6 @@ object Bubble {
       if (p == phase) return
       phase = p
       colour = STATE.getValue(p)
-      folder = FOLDER.getValue(p)
-      setFace()
     }
 
     fun press(on: Boolean) {
@@ -727,21 +719,9 @@ object Bubble {
       }
     }
 
-    private fun setFace() {
-      val n = Random.nextInt(1, 5)
-      val id = resources.getIdentifier("diablo_face_${folder}_$n", "drawable", context.packageName)
-        .takeIf { it != 0 } ?: resources.getIdentifier("diablo_face_${folder}_1", "drawable", context.packageName)
-      if (id == 0) return
-      face = ResourcesCompat.getDrawable(resources, id, null)?.mutate()?.apply { colorFilter = inkFilter }
-    }
-
     override fun onDraw(canvas: Canvas) {
       val now = SystemClock.uptimeMillis()
       val t = (now - born) / 1000f
-      if (now - lastFace >= FACE_MS && (phase != Talk.Phase.SPEAKING || level > 0.12f)) {
-        lastFace = now
-        setFace()
-      }
       val heard = when (phase) {
         Talk.Phase.LISTENING -> Talk.micLevel
         Talk.Phase.SPEAKING -> Talk.voiceLevel()
@@ -776,14 +756,12 @@ object Bubble {
         box.set(x - r + density, y - r + density, x + r - density, y + r - density)
         canvas.drawArc(box, (t * 330f) % 360f, 80f, false, arc)
       }
-      face?.let {
-        val f = (FACE / 2f * density).toInt()
-        it.setBounds((x - f).toInt(), (y - f).toInt(), (x + f).toInt(), (y + f).toInt())
-        it.draw(canvas)
-      }
-      canvas.restore()
       val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
-      if (!settled || now - stirred < IDLE_MS) postInvalidateOnAnimation()
+      val still = settled && now - stirred >= IDLE_MS
+      val next = rig.step(now, phase.mood(), voiceFor(phase), slow = still)
+      art.draw(canvas, rig, x, y, FACE * density)
+      canvas.restore()
+      if (!still) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
     }
   }
 
@@ -956,7 +934,6 @@ object Bubble {
   private const val STIFF_CHASE = 1600f
   /** The face drawings fill half their square, so they are drawn past the orb to fill it. */
   private const val FACE = 64f
-  private const val FACE_MS = 250L
   private const val IDLE_MS = 30_000L
 
   private val GLASS = Color.argb(200, 18, 20, 24)
@@ -970,12 +947,5 @@ object Bubble {
     Talk.Phase.THINKING to Color.rgb(0xe0, 0x91, 0x5a),
     Talk.Phase.SPEAKING to Color.rgb(0x6f, 0xc4, 0x9a),
     Talk.Phase.TROUBLE to Color.rgb(0xf2, 0x9b, 0xa8),
-  )
-  private val FOLDER = mapOf(
-    Talk.Phase.RESTING to "resting",
-    Talk.Phase.LISTENING to "listening",
-    Talk.Phase.THINKING to "thinking",
-    Talk.Phase.SPEAKING to "talking",
-    Talk.Phase.TROUBLE to "sorry",
   )
 }
