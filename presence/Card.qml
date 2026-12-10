@@ -26,6 +26,7 @@ Rectangle {
     readonly property bool tagged: card.labelled && !!card.info.item?.id
     signal dismiss(string id)
     signal act(string verb)
+    signal close(string id)
     readonly property bool isCall: card.info.kind === "call"
 
     width: style.cardWidth
@@ -69,11 +70,58 @@ Rectangle {
         onClicked: if (!card.isCall) card.dismiss(card.info.id)
     }
 
+    // Its own way out: closes the card at once and stops a command it runs.
+    Rectangle {
+        id: closer
+
+        z: 3
+        visible: !card.isCall
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 12
+        anchors.rightMargin: 12
+        width: 26
+        height: 26
+        radius: 13
+        color: closeArea.containsMouse ? card.style.line : "transparent"
+
+        Canvas {
+            anchors.centerIn: parent
+            width: 10
+            height: 10
+            property color ink: closeArea.containsMouse ? card.style.strong : card.style.quiet
+            onInkChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.reset();
+                ctx.strokeStyle = ink;
+                ctx.lineWidth = 1.6;
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.moveTo(1, 1);
+                ctx.lineTo(9, 9);
+                ctx.moveTo(9, 1);
+                ctx.lineTo(1, 9);
+                ctx.stroke();
+            }
+        }
+
+        MouseArea {
+            id: closeArea
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: card.close(card.info.id)
+        }
+    }
+
     Column {
         id: column
 
         x: 20
-        y: 18
+        // A card with no title or figure starts below its close button.
+        y: closer.visible && (card.info.title ?? "") === "" && (card.info.big ?? "") === "" ? 44 : 18
         width: parent.width - 40
         spacing: 6
 
@@ -87,7 +135,7 @@ Rectangle {
         }
 
         Text {
-            width: parent.width
+            width: parent.width - (closer.visible ? 28 : 0)
             text: (card.info.title ?? "").toUpperCase()
             visible: text.length > 0
             color: card.style.quiet
@@ -98,7 +146,7 @@ Rectangle {
         }
 
         Text {
-            width: parent.width
+            width: parent.width - (closer.visible && (card.info.title ?? "") === "" ? 28 : 0)
             text: card.info.big ?? ""
             visible: text.length > 0
             color: card.style.strong

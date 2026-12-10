@@ -162,6 +162,28 @@ class TestDesktopSide(unittest.TestCase):
         self.assertEqual((panel["open"], panel["card"]), (False, None))
         self.assertIsNone(busy.show({"drop": "nothing"}))
 
+    def test_a_drop_is_recorded_even_for_a_card_only_its_command_holds_up(self):
+        busy.show({"card": {"id": "run", "title": "R", "ttl": 5}, "size": "small"}, now=1000)
+        busy.show({"card": {"id": "other", "title": "O", "ttl": 60}, "size": "small"}, now=1100)
+        self.assertEqual([c["id"] for c in self.read("presence.json")["cards"]], ["other"])
+        with mock.patch.object(busy.time, "time", return_value=2000):
+            busy.show({"drop": "run"})
+        body = self.read("presence.json")
+        self.assertEqual([c["id"] for c in body["cards"]], ["other"])
+        self.assertEqual(body["dropped"], {"run": 2000})
+
+    def test_a_broken_dropped_entry_does_not_stop_drops(self):
+        (Path(self.tmp.name) / "presence.json").write_text(json.dumps({"cards": [{"id": "a", "at": 1, "ttl": 60}], "dropped": []}))
+        with mock.patch.object(busy.time, "time", return_value=2000):
+            self.assertEqual(busy.show({"drop": "a"}), "small")
+        self.assertEqual(self.read("presence.json")["dropped"], {"a": 2000})
+
+    def test_old_drops_are_forgotten(self):
+        for i, at in enumerate((1000, 1500, 1900)):
+            with mock.patch.object(busy.time, "time", return_value=at):
+                busy.show({"drop": f"d{i}"})
+        self.assertEqual(self.read("presence.json")["dropped"], {"d1": 1500, "d2": 1900})
+
     def test_marks_keep_the_item_they_belong_to(self):
         beat = {"show": "s1", "n": 0, "count": 2, "say": "x", "marks": [], "item": {"id": 7, "kind": "diagram", "title": "K"}}
         busy.mark(beat, now=10)

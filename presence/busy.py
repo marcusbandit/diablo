@@ -52,6 +52,8 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) / "diablo" / "config.toml"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")) / "diablo"
 KEEP_CARDS = 3
+DROPPED_KEEP_S = 600
+DROPPED_MOST = 20
 KEEP_PAGES = 20
 PING_S = 10
 RETRY_S = 3
@@ -602,17 +604,28 @@ def show(event, now=None):
     return "small"
 
 
+def dropped_ids(body, card_id, now):
+    """The cards the hub took down lately, as {id: when}, with card_id added: shell.qml stops
+    their commands and takes them away, also the ones only a running command still holds up."""
+    before = body.get("dropped")
+    before = before if isinstance(before, dict) else {}
+    kept = {str(k): number(v, 0) for k, v in before.items() if now - number(v, 0) < DROPPED_KEEP_S}
+    kept[card_id] = now
+    return dict(sorted(kept.items(), key=lambda kv: kv[1])[-DROPPED_MOST:])
+
+
 def drop(card_id):
     """One card down: out of presence.json, and the central card closed when it holds it."""
     if not card_id:
         return None
     gone = None
+    now = time.time()
     with locked():
         body = read_json(STATE / "presence.json", {"cards": []})
         cards = [c for c in body.get("cards") or [] if isinstance(c, dict)]
         kept = [c for c in cards if str(c.get("id")) != card_id]
+        write_json(STATE / "presence.json", {**body, "cards": kept, "dropped": dropped_ids(body, card_id, now)})
         if len(kept) != len(cards):
-            write_json(STATE / "presence.json", {**body, "cards": kept})
             gone = "small"
     panel = read_json(STATE / "panel.json", {})
     if str((panel.get("card") or {}).get("id") or "") == card_id:
