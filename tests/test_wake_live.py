@@ -196,8 +196,7 @@ class TestNameGetsNoSlack(unittest.TestCase):
     def check(self, score):
         audio = np.zeros(wake.RATE, dtype=np.float32)
         with mock.patch.object(wake, "meta", return_value={"speaker_min": 0.815}), \
-                mock.patch.object(wake, "speaker_score", return_value=score), \
-                mock.patch.object(ears, "sound_slack", return_value=ears.BARGE_SLACK):
+                mock.patch.object(wake, "speaker_score", return_value=score):
             return ears.name_ok(audio, {}, word="milim")
 
     def test_the_video_under_the_bar_is_refused_with_sound_playing(self):
@@ -205,6 +204,14 @@ class TestNameGetsNoSlack(unittest.TestCase):
 
     def test_his_lowest_real_call_with_sound_playing_still_passes(self):
         self.assertEqual(self.check(0.849), (True, 0.849))
+
+    def test_the_wake_path_uses_the_bare_bar(self):
+        # loop() has no test harness; this keeps the slack from coming back into the wake check.
+        import inspect
+
+        source = inspect.getsource(ears.loop)
+        self.assertIn("name_ok(", source)
+        self.assertNotIn("sound_slack(", source)
 
 
 if __name__ == "__main__":
