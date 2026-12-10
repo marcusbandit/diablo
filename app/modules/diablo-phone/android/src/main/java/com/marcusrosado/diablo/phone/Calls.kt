@@ -38,6 +38,10 @@ object Calls {
   }
 
   private fun several(options: List<ContactMatch.Entry>): String {
+    if (options.size == 1) {
+      val only = options[0]
+      return "only ${only.name} (${only.kind}, ${only.number}) comes close to that name, so nobody was called yet. Ask him with ask_user whether he meant them, then call again with that name and number"
+    }
     val people = options.map { it.contact }.distinct().size
     val head = if (people == 1) "${options[0].name} has ${options.size} numbers" else "$people contacts could be meant"
     val list = options.joinToString("; ") { "${it.name}, ${it.kind}, ${it.number}" }
@@ -57,7 +61,7 @@ object Calls {
       }
     }
     val dial = Intents.fire(context, JSONObject().put("op", "activity").put("action", Intent.ACTION_DIAL).put("data", uri.toString()).put("label", "Call $who"))
-    return if (dial.ok) Intents.Outcome(true, "the dialer is open with $who's number and he presses call, since Diablo may not place calls himself; ${dial.detail}") else dial
+    return if (dial.ok) Intents.Outcome(true, "Diablo may not place calls himself, so the dialer was used for $who and he presses call: ${dial.detail}") else dial
   }
 
   private fun entries(context: Context): List<ContactMatch.Entry> {

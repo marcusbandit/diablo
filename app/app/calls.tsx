@@ -60,8 +60,10 @@ function Preview() {
 export default function CallsIntro() {
   const insets = useSafeAreaInsets();
   const [status, setStatus] = useState<CallStatus>(() => phone.callStatus());
-  const [blocked, setBlocked] = useState(false);
+  const [blocked, setBlocked] = useState<string[]>([]);
   const done = status.contacts;
+  const stuck = blocked.filter((p) => (p === PermissionsAndroid.PERMISSIONS.READ_CONTACTS ? !status.contacts : !status.calls));
+  const chips = stuck.includes(PermissionsAndroid.PERMISSIONS.READ_CONTACTS) ? S.calls.blocked : S.calls.blockedCalls;
 
   const read = useCallback(() => setStatus(phone.callStatus()), []);
   useEffect(() => {
@@ -87,16 +89,16 @@ export default function CallsIntro() {
 
   const act = async () => {
     if (done && status.calls) return leave();
-    if (blocked) return void Linking.openSettings();
+    if (stuck.length) return void Linking.openSettings();
     const out = await PermissionsAndroid.requestMultiple(ASKED);
     read();
-    if (Object.values(out).includes(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN)) setBlocked(true);
-    else if (out[PermissionsAndroid.PERMISSIONS.READ_CONTACTS] === PermissionsAndroid.RESULTS.GRANTED) void callsIntro.mark();
+    setBlocked(ASKED.filter((p) => out[p] === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN));
+    if (out[PermissionsAndroid.PERMISSIONS.READ_CONTACTS] === PermissionsAndroid.RESULTS.GRANTED) void callsIntro.mark();
   };
 
   const headline = !done ? S.calls.ask : status.calls ? S.calls.done : S.calls.dialer;
-  const button = done && status.calls ? S.calls.next_ : blocked ? S.calls.settingsOpen : S.calls.allow;
-  const finished = done && (status.calls || !blocked);
+  const button = done && status.calls ? S.calls.next_ : stuck.length ? S.calls.settingsOpen : S.calls.allow;
+  const finished = done && (status.calls || !stuck.length);
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -106,9 +108,9 @@ export default function CallsIntro() {
         <View style={{ flex: 1, justifyContent: "center" }}>
           <Preview />
         </View>
-        {blocked && !(done && status.calls) ? (
+        {stuck.length ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: space(1.5) }}>
-            {S.calls.blocked.map((c, i) => (
+            {chips.map((c, i) => (
               <View key={`${c}-${i}`} style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
                 {i > 0 ? <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{S.calls.then}</Text> : null}
                 <Text style={{ color: color.text, fontFamily: font.medium, ...type.sub, backgroundColor: color.raised, borderRadius: radius.control, paddingHorizontal: space(2), paddingVertical: space(1) }}>{c}</Text>

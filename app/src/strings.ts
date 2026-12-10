@@ -323,6 +323,7 @@ export const S = {
     later: "Later",
     then: "then",
     blocked: ["Permissions", "Contacts", "Allow"],
+    blockedCalls: ["Permissions", "Phone", "Allow"],
     settings: "Calls by name",
     on: "On",
     dialerOnly: "Dialer only",

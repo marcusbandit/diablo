@@ -48,6 +48,12 @@ class TestNameInContext(unittest.TestCase):
     def test_the_same_name_elsewhere_is_someone_else(self):
         self.assertEqual(hearing.fix("Catherine said hi, I met Catherine today", self.table), "Catherine said hi, I met Catherine today")
 
+    def test_a_fixed_transcript_is_not_fixed_again(self):
+        table = hearing.parse("call Sam Example = call Sam")
+        once = hearing.fix("call Sam now", table)
+        self.assertEqual(once, "call Sam Example now")
+        self.assertEqual(hearing.fix(once, table), once)
+
     def test_a_capital_rule_is_kept_as_written(self):
         table = hearing.parse("iPhone = i phone")
         self.assertEqual(hearing.fix("I phone is dead", table), "iPhone is dead")

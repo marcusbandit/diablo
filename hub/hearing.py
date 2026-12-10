@@ -40,11 +40,19 @@ def _cased(found, right):
     return right
 
 
+def _swap(match, right):
+    """The right form for one heard match, or the match itself where the right form already stands there,
+    so a transcript fixed once is never fixed twice."""
+    if match.string[match.start():match.start() + len(right)].lower() == right.lower():
+        return match.group(0)
+    return _cased(match.group(0), right)
+
+
 def fix(text, table=None):
     if not text:
         return text
     for rule in rules() if table is None else table:
         for wrong in sorted(rule["wrong"], key=len, reverse=True):
             pattern = r"(?<!\w)" + r"\s+".join(re.escape(part) for part in wrong.split()) + r"(?!\w)"
-            text = re.sub(pattern, lambda match, right=rule["right"]: _cased(match.group(0), right), text, flags=re.IGNORECASE)
+            text = re.sub(pattern, lambda match, right=rule["right"]: _swap(match, right), text, flags=re.IGNORECASE)
     return text

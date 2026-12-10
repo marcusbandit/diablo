@@ -214,6 +214,23 @@ class TestSpecs(PhoneCase):
         self.assertEqual((picked["op"], picked["number"]), ("call", "+4500000001"))
         self.assertEqual(phone.validate_spec({"op": "call", "name": "  Sam  Example "})["label"], "call Sam Example")
 
+    def test_a_picked_number_keeps_only_what_dials(self):
+        picked = phone.expand("call", {"name": "Sam", "number": "030/123 4567"})
+        self.assertEqual(picked["number"], "0301234567")
+        self.assertEqual(phone.expand("call", {"name": "Sam", "number": "+45 (00) 00+01"})["number"], "+45000001")
+
+    def test_a_call_waits_only_briefly_for_the_phone(self):
+        queue = phone.Commands()
+        call = queue.add(phone.expand("call", {"name": "Sam"}), now=1000)
+        timer = queue.add(phone.expand("timer", {"seconds": 60}), now=1000)
+        self.assertEqual(call["expires"], 1000 + phone.CALL_TTL_S)
+        self.assertEqual(timer["expires"], 1000 + phone.COMMAND_TTL_S)
+        with self.assertRaises(LookupError):
+            queue.claim(call["id"], now=1000 + phone.CALL_TTL_S + 1)
+        line = phone.command_line(queue.answer(call, now=1001))
+        self.assertTrue(line.startswith("Not called yet (call Sam)"))
+        self.assertIn("do not send it again", line)
+
     def test_a_call_spec_is_checked(self):
         for spec in ({"op": "call"}, {"op": "call", "name": "x" * 101}, {"op": "call", "name": "Alex", "number": "soon"},
                      {"op": "call", "name": "Alex", "action": "android.intent.action.CALL"},

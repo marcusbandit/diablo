@@ -52,6 +52,7 @@ TRIP_TEXT = {
 APPS = {"com.google.android.apps.maps": "Google Maps", "com.waze": "Waze"}
 
 COMMAND_TTL_S = 120
+CALL_TTL_S = 20
 KEEP_FINISHED_S = 600
 WAIT_DEFAULT_S = 8
 WAIT_MAX_S = 15
@@ -559,7 +560,8 @@ def _mode(args):
 
 def _number(args):
     raw = _arg(args, "number", 40)
-    number = re.sub(r"[\s().\-]", "", raw)
+    number = re.sub(r"[^0-9+*#]", "", raw)
+    number = number[:1] + number[1:].replace("+", "")
     if not NUMBER_RE.match(number):
         raise CommandError("number must be a phone number")
     return number
@@ -926,7 +928,8 @@ class Commands:
 
     def add(self, spec, now=None):
         now = time.time() if now is None else now
-        record = {"id": uuid.uuid4().hex, "spec": spec, "created": now, "expires": now + COMMAND_TTL_S,
+        ttl = CALL_TTL_S if spec.get("op") == "call" else COMMAND_TTL_S
+        record = {"id": uuid.uuid4().hex, "spec": spec, "created": now, "expires": now + ttl,
                   "claimed": None, "claimed_by": None, "state": "pending", "detail": "", "waiters": []}
         with self.lock:
             self.prune(now)
@@ -1032,6 +1035,11 @@ def command_line(answer):
         return f"His phone could not run it ({label}): {detail or 'no reason given'}."
     if state == "expired":
         return f"Nothing ran: {detail or 'no phone picked it up in time'}."
+    if spec.get("op") == "call":
+        if answer.get("claimed"):
+            return f"His phone took the call ({label}) but has not said yet whether it rang; do not send it again."
+        return (f"Not called yet ({label}): his phone has not picked it up, it may be asleep or offline. It is dropped "
+                f"{CALL_TTL_S} s after it was sent so it never rings late; do not send it again before then.")
     if answer.get("claimed"):
         return f"His phone took it ({label}) but has not said yet whether it worked."
     return (f"Sent ({label}), but the phone has not picked it up yet; it may be asleep or offline. "
@@ -1358,8 +1366,8 @@ TOOLS = [
             "never a contacts search; call {number} alone opens the dialer with the number, he presses call; message {number, text?} opens a text "
             "draft; media {key: play_pause|play|pause|next|previous|stop}. A saved recipe runs by its name with its "
             "params in args. Anything else: pass a whole intent spec in intent ({op: activity|broadcast|service|"
-            "media_key, action?, data?, type?, package?, component?, categories?, flags?, extras?, key?, "
-            "label}). For an app the built-ins do not cover, read its hooks with phone_hooks (deep "
+            "media_key|call, action?, data?, type?, package?, component?, categories?, flags?, extras?, key?, "
+            "name? and number? for call, label}). For an app the built-ins do not cover, read its hooks with phone_hooks (deep "
             "links, exported components, shortcuts) and save a recipe with phone_recipe_save."
         ),
         "inputSchema": {
