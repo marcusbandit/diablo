@@ -230,8 +230,8 @@ Window {
     readonly property real reachH: group.height + (win.cardsUp ? Math.max(0, win.cardClear + column.implicitHeight - group.height / 2) : 0)
     readonly property bool flipX: !win.panelScene && win.s.at[0] + win.reachW > win.width - 12
     readonly property bool flipY: !win.panelScene && win.s.at[1] + 26 + win.reachH > win.height - 12
-    readonly property var orbSpot: Place.orbSpot({ x: win.s.at[0], y: win.s.at[1] }, { w: group.width, h: group.height },
-        orbBox.width, win.disc, 26, { x: win.flipX, y: win.flipY })
+    readonly property var orbSpot: win.panelScene ? ({ x: 0, y: 0 }) : Place.orbSpot({ x: win.s.at[0], y: win.s.at[1] },
+        { w: group.width, h: group.height }, orbBox.width, win.disc, 26, { x: win.flipX, y: win.flipY })
     readonly property bool cardsUp: (s.cards ?? []).length > 0
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(s.mood)
 
