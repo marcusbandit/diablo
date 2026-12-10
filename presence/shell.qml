@@ -911,9 +911,9 @@ ShellRoot {
         readonly property real edge: root.orbEdge
         readonly property real localX: follow.anchor.x - (follow.screen?.x ?? 0)
         readonly property real localY: follow.anchor.y - (follow.screen?.y ?? 0)
-        // His face's drawn width (the drawing is 1.18 times the disc), not counting the hover
-        // swell, so hovering never moves him.
-        readonly property real disc: (root.awake ? 56 : 46) * 1.18 * orb.scale
+        // His disc's width when awake. Smaller states only shrink him in place, so he and his
+        // cards are laid out for this one size and never move as he wakes or dozes.
+        readonly property real disc: 56 * 1.35
         // How far he and his cards reach past the cursor: the cards hang beside his face, from
         // its middle down.
         readonly property real reachW: Math.max(follow.disc / 2 - orbBox.width / 2 + group.width,
@@ -1075,8 +1075,9 @@ ShellRoot {
 
                 x: follow.flipX ? group.width - width : 0
                 // Talking to him gets the big orb; busy on his own, a smaller one.
-                width: root.awake ? 100 : 66
-                height: root.awake ? root.orbHeight : 66
+                // One size in every state: dozing only scales the orb down around its centre.
+                width: 100
+                height: root.orbHeight
 
                 Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
