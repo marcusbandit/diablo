@@ -14,13 +14,13 @@ import { bubble } from "../src/ui/Bubble";
 const GREEN = { fill: state.speaking, ink: "#0c1f15" };
 const ASKED = [PermissionsAndroid.PERMISSIONS.READ_CONTACTS, PermissionsAndroid.PERMISSIONS.CALL_PHONE];
 
-/** A handset, drawn the way the other icons are: two ends on a tilted grip. */
+/** A handset, drawn the way the other icons are: a curved grip with the two ends turned in. */
 function Handset({ ink }: { ink: string }) {
   return (
-    <View style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center", transform: [{ rotate: "-45deg" }] }}>
-      <View style={{ width: 16, height: 4, borderRadius: 2, backgroundColor: ink }} />
-      <View style={{ position: "absolute", left: 1, top: 6, width: 5, height: 8, borderRadius: 2, backgroundColor: ink }} />
-      <View style={{ position: "absolute", right: 1, top: 6, width: 5, height: 8, borderRadius: 2, backgroundColor: ink }} />
+    <View style={{ width: 20, height: 20 }}>
+      <View style={{ position: "absolute", left: 2, top: 2, width: 16, height: 16, borderLeftWidth: 4, borderBottomWidth: 4, borderColor: ink, borderBottomLeftRadius: 16 }} />
+      <View style={{ position: "absolute", left: 2, top: 1, width: 7, height: 5, borderRadius: 2, backgroundColor: ink }} />
+      <View style={{ position: "absolute", left: 14, top: 11, width: 5, height: 7, borderRadius: 2, backgroundColor: ink }} />
     </View>
   );
 }
