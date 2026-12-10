@@ -481,7 +481,7 @@ def against_taste(items, rules, query="", left_out=None):
     every dish left out is appended to left_out."""
     kept = []
     for item in items:
-        rule = taste.avoided(f"{item['title']} {item['desc']} {item.get('section') or ''}", rules, query or "")
+        rule = taste.avoided(f"{item['title']} {item['desc']}", rules, query or "", item.get("section") or "")
         if rule is None:
             kept.append(item)
         elif taste.dropped(rule):
@@ -544,10 +544,9 @@ def options(query=None, choice=None, stores=DEFAULT_STORES, now=None):
     rules = taste.food_rules()
     left_out = []
     listed = dishes(found, query, rates, member, rules, left_out)
-    dislikes = taste.food_line(rules)
+    dislikes = taste.food_line(rules, query)
     if dislikes:
-        lines.append(dislikes + (f" Left out {len(left_out)} dishes that name one." if left_out else "")
-                     + " Never suggest a dish with one of them.")
+        lines.append(dislikes + (f" Left out {len(left_out)} dishes." if left_out else ""))
     if not listed:
         lines.append(f"Nothing on Uber Eats is open and delivering to {label}{asked} right now"
                      + (" that he would eat." if left_out else "."))

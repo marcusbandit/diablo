@@ -42,6 +42,10 @@ CATEGORY_ALIASES = {
     "clothes": "clothing", "fashion": "style", "place": "places", "restaurant": "places", "restaurants": "places",
     "site": "sites", "website": "sites", "websites": "sites", "web": "sites", "song": "music", "songs": "music",
     "artist": "music", "artists": "music", "band": "music", "bands": "music",
+    "fruit": "food", "fruits": "food", "frugt": "food", "vegetable": "food", "vegetables": "food", "veggies": "food",
+    "grøntsager": "food", "snack": "food", "snacks": "food", "dessert": "food", "desserts": "food", "sweets": "food",
+    "candy": "food", "slik": "food", "spice": "food", "spices": "food", "krydderier": "food", "ingredient": "food",
+    "ingredients": "food", "meat": "food", "kød": "food", "mad": "food", "drikke": "food", "takeaway": "food",
 }
 ASPIRATION_ALIASES = {
     "toward": "toward", "towards": "toward", "wants to like": "toward", "like": "toward", "learn": "toward",
@@ -50,35 +54,36 @@ ASPIRATION_ALIASES = {
 CONTEXT_LEAD = ("on", "in", "with", "as", "for", "at", "på", "i", "med", "som", "til")
 
 FOOD_WORDS = (
-    (("mushroom*", "svamp*", "champignon*", "portobello*", "shiitake", "kantarel*", "karljohan*", "østershat*",
-      "enoki", "trøffel*", "truffle*"), ()),
-    (("bell pepper*", "sweet pepper*", "red pepper*", "green pepper*", "yellow pepper*", "peberfrugt*", "pepper",
-      "peppers", "paprikastrimler"),
+    (("mushroom*", "svamp*", "champignon*"),
+     ("portobello*", "shiitake", "kantarel*", "karljohan*", "østershat*", "enoki", "trøffel*", "truffle*"), ()),
+    (("bell pepper*", "sweet pepper*", "peberfrugt*", "pepper", "peppers"),
+     ("red pepper*", "green pepper*", "yellow pepper*", "paprikastrimler"),
      ("black pepper", "white pepper", "salt and pepper", "salt & pepper", "pepper sauce", "peppersauce", "chili pepper",
       "jalapeño pepper", "jalapeno pepper", "lemon pepper", "pepper steak", "peppersteak")),
-    (("potato*", "kartof*", "pommes", "fries", "frites", "rösti", "rosti", "hash brown*"), ()),
-    (("salad*", "salat*", "rucola", "ruccola", "arugula", "rocket", "iceberg", "spinat", "spinach"),
+    (("potato*", "kartof*"), ("pommes", "fries", "frites", "rösti", "rosti", "hash brown*"), ()),
+    (("salad*", "salat*"), ("rucola", "ruccola", "arugula", "rocket", "iceberg", "spinat", "spinach"),
      ("salatost", "potato salad", "kartoffelsalat")),
-    (("*pizza*", "calzone*", "pinsa*"), ()),
-    (("onion*", "løg", "rødløg", "forårsløg", "spring onion*"), ("hvidløg",)),
-    (("garlic", "hvidløg*"), ()),
-    (("tomato*", "tomat*"), ()),
-    (("olive*", "oliven"), ("olive oil", "olivenolie")),
-    (("cheese*", "ost", "oste*", "mozzarella", "cheddar", "feta", "parmesan*"), ()),
-    (("cilantro", "coriander", "koriander"), ()),
-    (("pineapple*", "ananas"), ()),
-    (("shrimp*", "prawn*", "reje*"), ()),
-    (("fish", "fisk*"), ()),
-    (("pork", "svin*", "flæsk*", "bacon"), ()),
-    (("beef", "okse*"), ()),
-    (("chicken", "kylling*"), ()),
-    (("egg", "eggs", "æg"), ()),
-    (("avocado*",), ()),
-    (("corn", "majs"), ()),
-    (("aubergine*", "eggplant*"), ()),
-    (("zucchini", "squash", "courgette*"), ()),
-    (("nut", "nuts", "nød*", "peanut*", "jordnød*", "cashew*", "almond*", "mandel*", "mandler"), ("nutella",)),
+    (("pizza*", "*pizza*"), ("calzone*", "pinsa*"), ()),
+    (("onion*", "løg"), ("rødløg", "forårsløg", "spring onion*"), ("hvidløg",)),
+    (("garlic", "hvidløg*"), (), ()),
+    (("tomato*", "tomat*"), (), ()),
+    (("olive*", "oliven"), (), ("olive oil", "olivenolie")),
+    (("cheese*", "ost", "oste*"), ("mozzarella", "cheddar", "feta", "parmesan*"), ()),
+    (("cilantro", "coriander", "koriander"), (), ()),
+    (("pineapple*", "ananas"), (), ()),
+    (("shrimp*", "prawn*", "reje*"), (), ()),
+    (("fish", "fisk*"), (), ()),
+    (("pork", "svin*", "flæsk*"), ("bacon",), ()),
+    (("beef", "okse*"), (), ()),
+    (("chicken", "kylling*"), (), ()),
+    (("egg", "eggs", "æg"), (), ()),
+    (("avocado*",), (), ()),
+    (("corn", "majs"), (), ()),
+    (("aubergine*", "eggplant*"), (), ()),
+    (("zucchini", "squash", "courgette*"), (), ()),
+    (("nut", "nuts", "nød*"), ("peanut*", "jordnød*", "cashew*", "almond*", "mandel*", "mandler"), ("nutella",)),
 )
+NEGATION = re.compile(r"(?<!\w)(?:without|uden|no|ingen|minus|not|ikke|sans|except|undtagen|hold the)(?!\w)[^,;.]*")
 
 TOOLS = [
     {
@@ -240,9 +245,10 @@ def entry_of(raw, source, now, base=None):
     if not item:
         raise TasteError("an entry needs an item")
     person = person_of(pick("person"))
-    inferred = bool(raw.get("inferred")) or (base.get("source") == "inferred" and "certainty" not in raw)
+    own_word = source == "app"
+    inferred = bool(raw.get("inferred")) or (not own_word and base.get("source") == "inferred" and "certainty" not in raw)
     certainty = raw.get("certainty")
-    if certainty is None and base and person == base.get("person"):
+    if certainty is None and base and person == base.get("person") and not own_word:
         certainty = base.get("certainty")
     context = context_of(pick("context"))
     return {
@@ -253,7 +259,7 @@ def entry_of(raw, source, now, base=None):
         "stance": stance_of(pick("stance")),
         "note": _flat(pick("note"), MAX_NOTE),
         "certainty": certainty_of(certainty, person, inferred),
-        "source": "inferred" if inferred else (base.get("source") if base and not raw.get("source") else source),
+        "source": "inferred" if inferred else (base.get("source") if base and not own_word else source),
         "aspiration": aspiration_of(pick("aspiration")),
         "created": base.get("created", now), "updated": now,
     }
@@ -263,13 +269,13 @@ def add(entries, source="said", now=None):
     now = time.time() if now is None else now
     if isinstance(entries, dict):
         entries = [entries]
+    checked = [entry_of(raw, source, now) for raw in list(entries or [])[:MAX_ADD]]
+    if not checked:
+        raise TasteError("nothing to add: give at least one entry with an item and a stance")
     done = []
-    for raw in list(entries or [])[:MAX_ADD]:
-        entry = entry_of(raw, source, now)
+    for entry in checked:
         entry_id, outcome = db.put_taste(entry)
         done.append((dict(entry, id=entry_id), outcome))
-    if not done:
-        raise TasteError("nothing to add: give at least one entry with an item and a stance")
     return done
 
 
@@ -355,11 +361,15 @@ def _pattern(word):
 
 
 def _group(text):
-    """The synonyms and the phrases to ignore for an item or context, Danish and English."""
+    """The words that count for an item or context, Danish and English, and the phrases to ignore.
+    A head word ("mushrooms", "kartofler") widens to its whole group; a narrower item ("feta", "black
+    pepper", "olive oil") counts only as itself."""
     low = key_of(text)
-    for words, ignore in FOOD_WORDS:
-        if any(re.search(_pattern(word), low) for word in words):
-            return words, ignore
+    for heads, narrower, ignore in FOOD_WORDS:
+        if any(phrase in low for phrase in ignore):
+            break
+        if any(re.fullmatch(_pattern(word), low) for word in heads):
+            return heads + narrower, ignore
     stem = low.rstrip("s") if len(low) > 4 else low
     return ((low, stem + "*") if stem != low else (low,)), ()
 
@@ -372,7 +382,7 @@ def _matches(text, words, ignore):
 
 
 def food_rules():
-    """His food dislikes as rules: (entry, item synonyms, ignored phrases, context synonyms or None)."""
+    """His food dislikes as rules: (entry, item words, ignored phrases, context words or None)."""
     rules = []
     for row in entries(OWNER, "food"):
         if row["stance"] not in NEGATIVE:
@@ -383,16 +393,29 @@ def food_rules():
     return rules
 
 
-def avoided(text, rules, asked=""):
-    """The first rule a dish's text breaks, or None. A rule the request itself names is skipped, so
-    "mushroom pizza" asked for by name still comes back."""
+def asked_for(rule, asked):
+    """True when the request names the disliked thing itself, and not after a without."""
+    _row, words, ignore, context = rule
+    wanted = NEGATION.sub(" ", str(asked or "").lower())
+    return _matches(wanted, words, ignore) and (context is None or _matches(wanted, *context))
+
+
+def _plain_section(section):
+    return not re.search(r"&|\+|/|,|(?<!\w)(?:og|and|med|with)(?!\w)", str(section or "").lower())
+
+
+def avoided(text, rules, asked="", section=""):
+    """The first rule a dish breaks, or None. text is its title and description; section, its menu
+    section, counts for the item and, when it is about one thing only ("Pizzaer"), for the context.
+    A rule the request itself names is skipped, so "mushroom pizza" asked for by name comes back."""
+    whole = f"{text} {section}"
     for rule in rules:
-        row, words, ignore, context = rule
-        if asked and _matches(asked, words, ignore) and (context is None or _matches(asked, *context)):
+        _row, words, ignore, context = rule
+        if asked and asked_for(rule, asked):
             continue
-        if not _matches(text, words, ignore):
+        if not _matches(whole, words, ignore):
             continue
-        if context is not None and not _matches(text, *context):
+        if context is not None and not (_matches(text, *context) or (_plain_section(section) and _matches(section, *context))):
             continue
         return rule
     return None
@@ -404,11 +427,24 @@ def dropped(rule):
     return row["stance"] == "avoid" or row["aspiration"] != "toward"
 
 
-def food_line(rules=None):
-    rows = [rule[0] for rule in (food_rules() if rules is None else rules)]
-    if not rows:
-        return ""
-    return "His food dislikes: " + "; ".join(words_of(row) for row in rows) + "."
+def food_line(rules=None, asked=""):
+    """What the delivery answer says about his food dislikes: which to keep out, which dishes are only
+    marked, and which he asked for by name."""
+    rules = food_rules() if rules is None else rules
+    named = [rule for rule in rules if asked and asked_for(rule, asked)]
+    keep_out = [rule for rule in rules if rule not in named and dropped(rule)]
+    marked = [rule for rule in rules if rule not in named and not dropped(rule)]
+    lines = []
+    if keep_out:
+        lines.append("His food dislikes: " + "; ".join(words_of(rule[0]) for rule in keep_out)
+                     + ". Dishes with them are left out; never suggest one.")
+    if marked:
+        lines.append("He is trying to come round to: " + "; ".join(words_of(rule[0]) for rule in marked)
+                     + ". Dishes with them are marked [taste: ...] and may be offered.")
+    if named:
+        lines.append("He asked for " + "; ".join(words_of(rule[0]).split(" ", 1)[1] for rule in named)
+                     + " by name, so those dishes are kept.")
+    return " ".join(lines)
 
 
 def call(name, arguments):

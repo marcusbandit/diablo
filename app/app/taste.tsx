@@ -228,7 +228,7 @@ export default function TasteRoom() {
   }, []);
   useEffect(load, [load, tick, s.link]);
 
-  const send = async (act: Record<string, unknown>) => {
+  const send = async (act: Record<string, unknown>): Promise<boolean> => {
     pending.current += 1;
     taps.current += 1;
     setError("");
@@ -237,19 +237,24 @@ export default function TasteRoom() {
     if ("error" in out) {
       setError(out.error);
       if (pending.current === 0) load();
-      return;
+      return false;
     }
     if (pending.current === 0) {
       const read = readTaste(out.panel);
       if (read) setT(read);
       else load();
     }
+    return true;
   };
 
   const save = () => {
     if (!draft || !draft.item.trim()) return;
-    void send(saveAct(draft, t?.owner ?? "Marcus"));
+    const kept = draft;
     setDraft(null);
+    // A refused save opens the editor again with what he typed, so nothing is lost.
+    void send(saveAct(kept, t?.owner ?? "Marcus")).then((ok) => {
+      if (!ok) setDraft((cur) => cur ?? kept);
+    });
   };
 
   const remove = () => {

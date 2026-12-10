@@ -78,6 +78,19 @@ class StoreTest(TasteCase):
         with self.assertRaises(taste.TasteError):
             taste.remove(entry["id"])
 
+    def test_a_bad_entry_saves_none_of_the_batch(self):
+        with self.assertRaises(taste.TasteError):
+            taste.add([{"item": "sushi", "stance": "love"}, {"item": "x", "stance": "adore"}])
+        self.assertEqual(db.tastes(), [])
+
+    def test_an_edit_in_the_app_makes_a_guess_his_own_word(self):
+        entry, _ = taste.add([{"item": "olives", "stance": "dislike", "inferred": True}])[0]
+        self.assertEqual(db.taste(entry["id"])["certainty"], "medium")
+        changed = taste.update(entry["id"], {"note": "true"}, source="app")
+        self.assertEqual((changed["certainty"], changed["source"]), ("high", "app"))
+        other, _ = taste.add([{"item": "sushi", "stance": "love", "person": "Alex"}])[0]
+        self.assertEqual(taste.update(other["id"], {"note": "x"}, source="app")["certainty"], "low")
+
     def test_moving_an_entry_to_someone_else_lowers_its_certainty(self):
         entry, _ = taste.add([{"item": "jazz", "stance": "love", "category": "music"}])[0]
         moved = taste.update(entry["id"], {"person": "Sam"})
@@ -157,6 +170,29 @@ class FilterTest(TasteCase):
                      "Kartoffelsalat"):
             self.assertIsNone(taste.avoided(text, rules), text)
 
+    def test_a_narrow_dislike_counts_only_as_itself(self):
+        rules = self.rules({"item": "black pepper", "stance": "dislike"}, {"item": "olive oil", "stance": "dislike"},
+                           {"item": "feta", "stance": "dislike"}, {"item": "fries", "stance": "dislike"})
+        for text in ("Steak with black pepper sauce", "Pasta with olive oil", "Greek salad with feta", "Burger and fries"):
+            self.assertIsNotNone(taste.avoided(text, rules), text)
+        for text in ("Fajitas with bell peppers", "Tapas with olives", "Margherita: tomat, mozzarella", "Bagt kartoffel"):
+            self.assertIsNone(taste.avoided(text, rules), text)
+
+    def test_a_menu_section_counts_for_the_context_only_when_it_is_about_one_thing(self):
+        rules = self.rules({"item": "potato", "stance": "dislike", "context": "on pizza"})
+        self.assertIsNotNone(taste.avoided("Nr. 9 Pommes: tomat, ost, pommes frites", rules, section="Pizzaer"))
+        self.assertIsNone(taste.avoided("Pommes frites", rules, section="Pizza & tilbehør"))
+        self.assertIsNone(taste.avoided("Pommes frites", rules, section="Pizza og tilbehør"))
+
+    def test_without_in_the_request_keeps_the_filter_on(self):
+        rules = self.rules({"item": "mushrooms", "stance": "dislike"})
+        for asked in ("pizza without mushrooms", "pizza uden champignon", "pizza, no mushrooms"):
+            self.assertIsNotNone(taste.avoided("Pizza funghi med champignon", rules, asked), asked)
+
+    def test_free_food_categories_reach_the_filter(self):
+        taste.add([{"item": "pineapple", "stance": "dislike", "category": "fruit"}])
+        self.assertIsNotNone(taste.avoided("Hawaii pizza med ananas", taste.food_rules()))
+
     def test_a_dish_asked_for_by_name_comes_back(self):
         rules = self.rules({"item": "mushrooms", "stance": "dislike"})
         self.assertIsNone(taste.avoided("Mushroom pizza", rules, "mushroom pizza"))
@@ -194,7 +230,8 @@ class FoodOptionsTest(test_food.FoodCase):
                    {"item": "salad", "stance": "dislike", "context": "on pizza"}])
         text = food.call("food_delivery_options", {"query": "pizza"})
         self.assertIn("His food dislikes: dislikes mushrooms; dislikes potato on pizza; dislikes salad on pizza.", text)
-        self.assertIn("Left out 2 dishes that name one.", text)
+        self.assertIn("Left out 2 dishes.", text)
+        self.assertIn("never suggest one", text)
         self.assertIn("Pepperoni pizza", text)
         self.assertIn("Bagt kartoffel", text)
         self.assertNotIn("Kartoffelpizza", text)
@@ -210,6 +247,14 @@ class FoodOptionsTest(test_food.FoodCase):
         text = food.call("food_delivery_options", {"query": "pizza"})
         self.assertIn("Funghi at Slice Corner", text)
         self.assertIn("[taste: he dislikes mushrooms (wants to come to like it)]", text)
+        self.assertIn("He is trying to come round to: dislikes mushrooms", text)
+        self.assertNotIn("never suggest", text)
+
+    def test_a_dish_asked_for_by_name_is_not_called_forbidden(self):
+        taste.add([{"item": "mushrooms", "stance": "dislike"}])
+        text = food.call("food_delivery_options", {"query": "funghi champignon"})
+        self.assertIn("He asked for mushrooms by name", text)
+        self.assertNotIn("never suggest", text)
 
 
 class ApiTest(TasteCase):
