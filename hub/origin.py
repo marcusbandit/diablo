@@ -15,6 +15,7 @@ CLIENTS = {
     "desktop": "Desktop app",
     "launcher": "Launcher",
     "assist": "Phone assistant",
+    "watch": "Watch app",
     "ears": "Ears",
     "telegram": "Telegram",
     "fleet": "Fleet app",
@@ -43,7 +44,7 @@ def _plain(value, limit=FIELD_CHARS):
     return " ".join(str(value or "").split())[:limit]
 
 
-CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone"}
+CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone", "watch": "phone"}
 
 
 def client_of(source, client=""):
@@ -254,6 +255,8 @@ def reply_line(rec):
         back = f"is spoken aloud by the ears{on}"
     elif rec["client"] == "assist":
         back = f"is spoken aloud by the phone assistant{on} and shown in the app"
+    elif rec["client"] == "watch":
+        back = f"is shown on the small round screen of the watch{on} and read aloud there, so keep it short"
     elif rec["client"] == "telegram":
         back = "goes back to the Telegram chat"
     else:

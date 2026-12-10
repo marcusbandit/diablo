@@ -50,7 +50,7 @@ class TestOriginFor(unittest.TestCase):
         self.assertEqual(devices.origin_for(caller, "web"), "web app on banditbox desktop")
 
     def test_only_real_clients_have_kinds(self):
-        self.assertEqual(sorted(devices.KINDS), ["assist", "desktop", "launcher", "phone", "voice", "web"])
+        self.assertEqual(sorted(devices.KINDS), ["assist", "desktop", "launcher", "phone", "voice", "watch", "web"])
 
 
 class TestChatOrigin(OriginCase):
