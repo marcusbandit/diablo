@@ -17,13 +17,14 @@ function said(ts: number | null): string {
 /**
  * The line a reply points at, as a compact quote: who said it and when over the first words, with a
  * bar in the speaker's colour. Inside a sent reply a tap shows the original; above the field the
- * cross takes the reply away.
+ * cross takes the reply away. Only beside the cross does the quote grow, and then sideways: inside a
+ * sent bubble the parent is a column, where growing would stretch it down to the screen's height.
  */
 export function Quote({ link, ink, onPress, onClose }: { link: ReplyLink; ink: string; onPress?: () => void; onClose?: () => void }) {
   const by = quoteBy(link, ink);
   const when = said(link.ts);
   const body = (
-    <View style={{ flexDirection: "row", gap: space(2.5), flexShrink: 1, flexGrow: 1 }}>
+    <View style={{ flexDirection: "row", gap: space(2.5), flexShrink: 1, flexGrow: onClose ? 1 : 0 }}>
       <View style={{ width: 3, borderRadius: 2, backgroundColor: by.tint }} />
       <View style={{ flexShrink: 1, flexGrow: 1, gap: space(0.5), paddingVertical: space(0.5) }}>
         <Text numberOfLines={1} style={{ ...type.small }}>
