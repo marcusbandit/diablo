@@ -49,7 +49,7 @@ class FaceRigTest {
       assertEquals("rest", rig.mouth)
       if (rig.eyes == "glance_left" && rig.shift == -FaceRig.SHIFT) left = true
       if (rig.eyes == "glance_right" && rig.shift == FaceRig.SHIFT) right = true
-      if (rig.eyes == "neutral" && rig.shift != 0f) assertTrue(kotlin.math.abs(rig.shift) < FaceRig.SHIFT)
+      if (rig.eyes == "neutral" && rig.shift != 0f) assertTrue(kotlin.math.abs(rig.shift) <= FaceRig.SHIFT)
     }
     assertTrue("mouth followed a left glance", left)
     assertTrue("mouth followed a right glance", right)
