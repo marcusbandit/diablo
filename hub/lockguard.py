@@ -49,7 +49,7 @@ SAFE_HOUSE = {
     "t3_where", "list_devices", "watch_t3_thread", "workout_stats", "workout_exercises",
     "list_reminders", "add_reminder", "now", "update_task", "ask_user", "cancel_question",
     "show_on_screen", "open_settings", "keep_sound_up", "guests", "grocery_add", "grocery_list",
-    "meal_log", "meal_status", "food_delivery_options", "health_status", "health_query", "on_screen", "phone_trip", "phone_hooks",
+    "meal_log", "meal_status", "food_delivery_options", "taste_add", "taste_list", "health_status", "health_query", "on_screen", "phone_trip", "phone_hooks",
 }
 LATER_TURNS = {"add_reminder"}
 SAFE_T3 = {

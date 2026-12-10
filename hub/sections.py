@@ -73,6 +73,14 @@ SEEDS = [
         ),
         "position": 8, "panels": ["meals", "health"],
     },
+    {
+        "id": "taste", "name": "Taste", "icon": "insights", "accent": "#d96fa8",
+        "brief": (
+            "What he and his people like and dislike, by category: log what he states with taste_add, read with"
+            " taste_list, change with taste_update and taste_remove. Ask him a short question now and then to fill gaps."
+        ),
+        "position": 9, "panels": ["taste"],
+    },
 ]
 PANEL_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 MAX_PANELS = 8

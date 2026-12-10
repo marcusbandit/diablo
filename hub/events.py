@@ -65,6 +65,8 @@ PLAIN = {
     "grocery_add": "the shopping list", "grocery_list": "the shopping list", "grocery_mark": "the shopping list",
     "meal_log": "the meal log", "meal_status": "the meal log", "meal_remove": "the meal log",
     "food_delivery_options": "Uber Eats",
+    "taste_add": "his taste profile", "taste_list": "his taste profile", "taste_update": "his taste profile",
+    "taste_remove": "his taste profile",
     "health_status": "his health data", "health_query": "his health data",
     "phone_trip": "your phone", "phone_command": "your phone", "phone_hooks": "your phone",
     "phone_recipes": "your phone", "phone_recipe_save": "your phone", "phone_recipe_forget": "your phone",

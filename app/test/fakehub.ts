@@ -111,6 +111,17 @@ export class FakeHub {
     { id: 4, name: "Lentils", state: "home" },
   ];
   groceriesOften = [{ name: "Carrots", times: 5 }, { name: "Yoghurt", times: 3 }];
+  /** The taste room's entries: invented people and tastes. */
+  tastes: { id: number; person: string; category: string; item: string; context: string; stance: string; note: string; certainty: string; aspiration: string }[] = [
+    { id: 1, person: "Marcus", category: "food", item: "Mushrooms", context: "", stance: "dislike", note: "", certainty: "high", aspiration: "" },
+    { id: 2, person: "Marcus", category: "food", item: "Potato", context: "on pizza", stance: "dislike", note: "", certainty: "high", aspiration: "" },
+    { id: 3, person: "Marcus", category: "food", item: "Potatoes", context: "", stance: "like", note: "", certainty: "high", aspiration: "" },
+    { id: 4, person: "Marcus", category: "food", item: "Olives", context: "", stance: "dislike", note: "", certainty: "high", aspiration: "toward" },
+    { id: 5, person: "Marcus", category: "clothing", item: "Wide jeans", context: "", stance: "love", note: "Dark wash", certainty: "high", aspiration: "" },
+    { id: 6, person: "Marcus", category: "music", item: "Jazz", context: "", stance: "like", note: "", certainty: "medium", aspiration: "" },
+    { id: 7, person: "Alex", category: "food", item: "Sushi", context: "", stance: "love", note: "", certainty: "low", aspiration: "" },
+    { id: 8, person: "Alex", category: "food", item: "Peanuts", context: "", stance: "avoid", note: "Allergic", certainty: "low", aspiration: "" },
+  ];
   /** The reminders the den counts down to: invented. */
   reminders: Reminder[] = [];
   /** The next flight, as GET /v1/flights/next answers; null when there is none. */
@@ -374,10 +385,12 @@ export class FakeHub {
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
     if (path === "/v1/reminders") return this.json({ reminders: this.reminders, now: Date.now() / 1000 });
     if (path === "/v1/flights/next") return this.json({ trip: this.trip, now: Date.now() / 1000 });
+    if (path === "/v1/sections/taste/panel") return this.json({ section: "taste", objects: [this.tasteBlock()], generated: Date.now() / 1000 });
     if (path === "/v1/sections/groceries/panel") return this.json({ section: "groceries", objects: [this.groceriesBlock()], generated: Date.now() / 1000 });
     if (path === "/v1/act" && req.method === "POST") {
       const body = (await req.json()) as { module: string; action: string; args: Record<string, unknown> };
       if (body.module === "groceries") return this.groceriesAct(body.action, body.args);
+      if (body.module === "taste") return this.tasteAct(body.action, body.args);
       if (body.module === "reminders" && body.action === "cancel") {
         this.reminders = this.reminders.filter((r) => r.id !== body.args.id);
         this.push({ kind: "panel", modules: ["reminders"] });
@@ -524,6 +537,37 @@ export class FakeHub {
     const rows = (state: string) => this.groceries.filter((x) => x.state === state).map(({ id, name }) => ({ id, name }));
     const listed = new Set(this.groceries.filter((x) => x.state === "need" || x.state === "got").map((x) => x.name.toLowerCase()));
     return { kind: "groceries", title: "Groceries", need: rows("need"), got: rows("got"), home: rows("home"), often: this.groceriesOften.filter((o) => !listed.has(o.name.toLowerCase())) };
+  }
+
+  tasteBlock(): Block {
+    const people: { person: string; key: string; own: boolean; groups: { category: string; entries: Record<string, unknown>[] }[] }[] = [];
+    for (const t of this.tastes) {
+      let p = people.find((x) => x.person === t.person);
+      if (!p) people.push((p = { person: t.person, key: t.person.toLowerCase(), own: t.person === "Marcus", groups: [] }));
+      let g = p.groups.find((x) => x.category === t.category);
+      if (!g) p.groups.push((g = { category: t.category, entries: [] }));
+      g.entries.push({ id: t.id, item: t.item, context: t.context, stance: t.stance, note: t.note, certainty: t.certainty, aspiration: t.aspiration, source: "said", updated: 0 });
+    }
+    return { kind: "taste", title: "Taste", owner: "Marcus", people };
+  }
+
+  private tasteAct(action: string, args: Record<string, unknown>) {
+    const text = (v: unknown) => (typeof v === "string" ? v : "");
+    const fields = (row: (typeof this.tastes)[number]) => {
+      for (const k of ["item", "context", "person", "category", "stance", "note"] as const) if (k in args) row[k] = text(args[k]);
+      if ("aspiration" in args) row.aspiration = args.aspiration === "none" ? "" : text(args.aspiration);
+    };
+    if (action === "add") {
+      const row = { id: Math.max(0, ...this.tastes.map((x) => x.id)) + 1, person: "Marcus", category: "food", item: "", context: "", stance: "like", note: "", certainty: "high", aspiration: "" };
+      fields(row);
+      this.tastes.push(row);
+    } else if (action === "update") {
+      const row = this.tastes.find((x) => x.id === args.id);
+      if (row) fields(row);
+    } else if (action === "remove") {
+      this.tastes = this.tastes.filter((x) => x.id !== args.id);
+    }
+    return this.json({ ok: true, message: "done", panel: { objects: [this.tasteBlock()] } });
   }
 
   private groceriesAct(action: string, args: Record<string, unknown>) {
