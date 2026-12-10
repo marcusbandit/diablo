@@ -82,6 +82,7 @@ KINDS = {
     # sends source phone with client assist (docs/api.md, "Where a line came from").
     "launcher": "launcher",
     "assist": "phone assistant",
+    "watch": "watch app",
     # The ears speak the reply, so the brain should answer in a few plain spoken sentences.
     # The words are a Whisper transcript, so the brain must read them as heard speech.
     "voice": "spoken aloud at his desk on banditbox, transcribed by Whisper, the reply is spoken aloud",

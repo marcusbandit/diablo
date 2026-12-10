@@ -59,6 +59,12 @@ class TestRecord(Base):
         self.assertEqual(kinds, ["screen_text", "screenshot", "transcript"])
         self.assertEqual(rec["attached"][0]["value"], "A page")
 
+    def test_watch_is_its_own_client_on_the_phone_source(self):
+        rec = origin.record(self.phone("Test Watch"), "phone", client="watch", input_mode="voice", transcript="hub")
+        self.assertEqual((rec["client"], rec["input"]), ("watch", "voice"))
+        self.assertEqual(rec["title"], "Spoken to the watch app on Test Watch")
+        self.assertEqual(origin.record(self.phone("Test Watch"), "web", client="watch")["client"], "web")
+
     def test_ears_name_the_desk_box(self):
         rec = origin.record({"master": True}, "voice")
         self.assertEqual((rec["client"], rec["device"], rec["kind"], rec["input"]), ("ears", "deskbox", "desktop", "voice"))
@@ -120,6 +126,9 @@ class TestReplyLine(unittest.TestCase):
         self.assertEqual(origin.reply_line({"client": "assist", "device": "Test Fold", "input": "voice"}),
                          "(Came in spoken through the phone assistant on Test Fold. Your answer is spoken aloud by the "
                          "phone assistant on Test Fold and shown in the app.)")
+        self.assertEqual(origin.reply_line({"client": "watch", "device": "Test Watch", "input": "voice"}),
+                         "(Came in spoken through the watch app on Test Watch. Your answer is shown on the small round "
+                         "screen of the watch on Test Watch and read aloud there, so keep it short.)")
         self.assertEqual(origin.reply_line({"client": "telegram", "input": "voice note"}),
                          "(Came in a voice note through Telegram. Your answer goes back to the Telegram chat.)")
         self.assertIn("the Telegram chat", origin.reply_line(origin.telegram(voice=True)))
@@ -132,6 +141,7 @@ class TestOriginFor(unittest.TestCase):
         self.assertEqual(devices.origin_for(caller, "desktop", client="launcher"), "launcher on deskbox shell")
         self.assertEqual(devices.origin_for(caller, "phone", client="assist"), "phone assistant on deskbox shell")
         self.assertEqual(devices.origin_for(caller, "web", client="launcher"), "web app on deskbox shell")
+        self.assertEqual(devices.origin_for(caller, "phone", client="watch"), "watch app on deskbox shell")
         self.assertEqual(devices.origin_for(caller, "voice", client="assist"), devices.KINDS["voice"] + " on deskbox shell")
 
     def test_launcher_on_the_lock_box_is_guarded(self):
