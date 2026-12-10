@@ -48,7 +48,7 @@ profile at that moment and never keeps it.
 The reads (search, menus, item choices, past and active orders) were checked against the live
 site. Building a cart from the hub's plain HTTP client was answered with 401 while this was written,
 so the cart, checkout and place calls are written against the shapes in his order history and have
-not run end to end; see the issue linked from the PR that added this.
+not run end to end (#410).
 
 ## Adding a shop
 
