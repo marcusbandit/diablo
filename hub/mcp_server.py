@@ -23,7 +23,6 @@ SHARED = (
 # Loaded into the prompt up front instead of behind the claude CLI's tool search, so a quick turn
 # answers without a round trip to load them: what quick questions, small errands and handing work
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
-PURCHASE_TOOLS = {tool["name"] for tool in purchase.TOOLS}
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
@@ -1198,9 +1197,9 @@ def call(name, arguments):
         return skillbook.call(name, arguments)
     if name in ("ask_user", "cancel_question"):
         return ask_through_hub(name, arguments, os.environ.get("DIABLO_CONVERSATION") or "main")
-    if name in PURCHASE_TOOLS:
+    if name in purchase.TOOL_NAMES:
         return purchase.call(name, arguments, ask=lambda card, ttl_s: hub_question(card, conv, ttl_s),
-                             look=questions.get, save_task=save_task)
+                             look=questions.get, save_task=save_task, conv=conv)
     if modules.owner(name) is not None:
         return modules.call(name, arguments)
     if name in memory.TOOLS:

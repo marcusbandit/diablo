@@ -96,11 +96,15 @@ TOOLS = [
 ]
 
 
-def _ask_here(card, ttl_s):
-    from ... import questions
+TOOL_NAMES = frozenset(tool["name"] for tool in TOOLS)
 
-    conv = os.environ.get("DIABLO_CONVERSATION") or "main"
-    return questions.ask(conv, card, ttl_s=ttl_s)
+
+def _asker(conv):
+    def ask(card, ttl_s):
+        from ... import questions
+
+        return questions.ask(conv, card, ttl_s=ttl_s)
+    return ask
 
 
 def _look_here(question_id):
@@ -109,8 +113,12 @@ def _look_here(question_id):
     return questions.get(question_id)
 
 
-def call(name, arguments, ask=None, look=None, save_task=None):
+def call(name, arguments, ask=None, look=None, save_task=None, conv=None):
+    """ask, look and save_task reach the hub's questions and task cards; conv is the turn's conversation,
+    which the approval card is asked in and whose lock state counts."""
     arguments = arguments or {}
+    conv = conv or os.environ.get("DIABLO_CONVERSATION") or "main"
+    ask = ask or _asker(conv)
     try:
         if name == "purchase_search":
             constraints = {k: arguments.get(k) for k in ("max_kr", "avoid", "where") if arguments.get(k) not in (None, "", [])}
@@ -122,9 +130,9 @@ def call(name, arguments, ask=None, look=None, save_task=None):
                 quantity = 1
             options = arguments.get("options") or []
             options = [str(o) for o in (options if isinstance(options, list) else [options]) if str(o).strip()]
-            return flow.quote(arguments.get("offer_id"), {"options": options, "quantity": quantity}, ask=ask or _ask_here)
+            return flow.quote(arguments.get("offer_id"), {"options": options, "quantity": quantity}, ask=ask)
         if name == "purchase_confirm":
-            return flow.confirm(arguments.get("quote_id"), ask=ask or _ask_here, look=look or _look_here, save_task=save_task)
+            return flow.confirm(arguments.get("quote_id"), ask=ask, look=look or _look_here, save_task=save_task, conv=conv)
         if name == "purchase_status":
             return flow.status(arguments.get("id"), save_task=save_task)
     except ProviderError as error:

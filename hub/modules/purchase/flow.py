@@ -55,7 +55,7 @@ def state_dir():
 
 @contextlib.contextmanager
 def store():
-    """The state, read and written under one file lock across every process."""
+    """The state, read under one file lock across every process, written back only when it changed."""
     folder = state_dir()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(folder / "state.lock", "a+") as lock:
@@ -68,8 +68,11 @@ def store():
         for key in ("offers", "quotes", "orders"):
             if not isinstance(data.get(key), dict):
                 data[key] = {}
+        before = json.dumps(data, sort_keys=True)
         yield data
         prune(data)
+        if json.dumps(data, sort_keys=True) == before:
+            return
         temp = folder / "state.json.tmp"
         temp.write_text(json.dumps(data, indent=1))
         os.chmod(temp, 0o600)
@@ -80,8 +83,7 @@ def prune(data, now=None):
     now = time.time() if now is None else now
     data["offers"] = {k: v for k, v in data["offers"].items() if now - v.get("created", 0) < OFFER_TTL_S}
     data["quotes"] = {k: v for k, v in data["quotes"].items() if now - v.get("created", 0) < KEEP_S}
-    data["orders"] = {k: v for k, v in data["orders"].items()
-                      if v.get("state") not in FINISHED or now - v.get("placed_at", 0) < KEEP_S}
+    data["orders"] = {k: v for k, v in data["orders"].items() if now - v.get("placed_at", 0) < KEEP_S}
 
 
 def audit(event, **fields):
@@ -129,10 +131,14 @@ def caps():
 
 
 def spent_today(data, now=None):
+    """What his orders today cost, counting a quote that is being paid for right now."""
     now = time.time() if now is None else now
     today = dt.date.fromtimestamp(now)
-    return sum(int(order.get("total") or 0) for order in data["orders"].values()
-               if dt.date.fromtimestamp(order.get("placed_at") or 0) == today and order.get("state") != "cancelled")
+    placed = sum(int(order.get("total") or 0) for order in data["orders"].values()
+                 if dt.date.fromtimestamp(order.get("placed_at") or 0) == today and order.get("state") != "cancelled")
+    paying = sum(int((held.get("cart") or {}).get("total") or 0) for held in data["quotes"].values()
+                 if held.get("state") in ("placing", "unknown") and dt.date.fromtimestamp(held.get("placing_at") or 0) == today)
+    return placed + paying
 
 
 def over_cap(data, total, now=None):
@@ -358,8 +364,16 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
         return (f"Not ordered: the checkout now says {total_text(fresh)} instead of the {kr(cart.total)} he approved. "
                 f"The hub asked him again as question {question_id} for quote {new_id}. End your turn with one short "
                 "line saying the price changed.")
-    if _set(quote_id, OPEN_QUOTES, state="placing", placing_at=now) is None:
-        return f"Not ordered: quote {quote_id} is already being placed."
+    with store() as data:
+        current = data["quotes"].get(quote_id)
+        if current is None or current.get("state") not in OPEN_QUOTES:
+            return f"Not ordered: quote {quote_id} is already being placed."
+        refused = over_cap(data, fresh.total, now)
+        current.update(state="over_cap" if refused else "placing", placing_at=now)
+    if refused:
+        provider.discard(cart)
+        audit("over_cap", quote=quote_id, provider=provider.NAME, total=fresh.total, reason=refused)
+        return f"Not ordered: {refused}."
     audit("placing", quote=quote_id, provider=provider.NAME, merchant=cart.merchant, total=cart.total)
     try:
         placed = provider.place_order(fresh)
@@ -368,6 +382,12 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
         audit("failed", quote=quote_id, provider=provider.NAME, total=cart.total, reason=str(error))
         return (f"Not ordered: {error}. Tell him plainly; if it is unclear whether it went through, he checks the "
                 f"{provider.TITLE} app before asking again.")
+    except Exception as error:
+        log.exception("placing quote %s", quote_id)
+        _set(quote_id, ("placing",), state="unknown", reason=repr(error)[:200])
+        audit("unknown", quote=quote_id, provider=provider.NAME, total=cart.total, reason=repr(error)[:200])
+        return (f"Not sure it was ordered: {provider.TITLE} answered in a way the hub could not read. Tell him in one "
+                f"line to check the {provider.TITLE} app, and do not try again on your own.")
     task_id = f"purchase-{quote_id}"
     order = {"id": placed.order_id, "quote": quote_id, "provider": provider.NAME, "provider_title": provider.TITLE,
              "merchant": cart.merchant, "items": items_text(cart), "total": cart.total, "placed_at": now,

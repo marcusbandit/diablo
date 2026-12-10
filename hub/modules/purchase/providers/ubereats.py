@@ -118,6 +118,24 @@ def fare(data):
     return (subtotal if subtotal is not None else total), charges, total
 
 
+def checkout_items(data):
+    """[(title, quantity)] the checkout says the cart holds, or None when it does not say."""
+    for node in walk(data):
+        items = node.get("cartItems")
+        if not isinstance(items, list) or not items:
+            continue
+        out = []
+        for item in items:
+            title = item.get("title") if isinstance(item, dict) else None
+            title = title.get("text") if isinstance(title, dict) else title
+            quantity = item.get("quantity") if isinstance(item, dict) else None
+            if not isinstance(title, str) or not isinstance(quantity, int):
+                return None
+            out.append((" ".join(title.split()), quantity))
+        return out
+    return None
+
+
 def first_text(data, keys):
     for node in walk(data):
         for key in keys:
@@ -240,7 +258,11 @@ class UberEats(Provider):
         data = self.checkout(cart)
         subtotal, charges, total = fare(data)
         eta = first_text(data, ("etaRangeText", "etaText", "estimatedTimeText")) or cart.eta
-        return Cart(merchant=cart.merchant, lines=[Line(**vars(line)) for line in cart.lines], subtotal=subtotal,
+        lines = [Line(**vars(line)) for line in cart.lines]
+        seen = checkout_items(data)
+        if seen is not None and sorted(seen) != sorted((line.title, line.quantity) for line in lines):
+            lines = [Line(title=title, quantity=quantity, price=0) for title, quantity in seen]
+        return Cart(merchant=cart.merchant, lines=lines, subtotal=subtotal,
                     fees=[list(c) for c in charges], total=total, currency=CURRENCY, eta=eta, ref=dict(cart.ref))
 
     def payment_profile(self, cart):
@@ -301,24 +323,43 @@ class UberEats(Provider):
             pass
 
 
-def pick(groups, wanted, prefix=""):
+NEGATIONS = ("no ", "without ", "uden ", "ingen ", "ikke ")
+
+
+def score(word, title):
+    """2 when the option is named exactly, 1 when its name holds the word, 0 otherwise, and 0 for an
+    option that says no to it, like No cheese."""
+    title = " ".join(str(title or "").lower().split())
+    if title == word:
+        return 2
+    if title.startswith(NEGATIONS):
+        return 0
+    return 1 if names(word, title) else 0
+
+
+def pick(groups, wanted, prefix="", used=None):
     """The item's choices as Uber Eats carries them in a cart: {group uuid+0: [option]}, nested groups
-    under "group+0,option uuid,child group+0". Named choices first, the cheapest for a required group he
-    did not name. Returns (customizations, labels, extra øre)."""
+    under "group+0,option uuid,child group+0". Each word he named picks one option, the best match among
+    these groups, and is then spent; a required group is filled up with its cheapest options. Returns
+    (customizations, labels, extra øre)."""
+    top = used is None
+    used = set() if used is None else used
+    live = [[o for o in group.get("options") or [] if not o.get("isSoldOut")] for group in groups]
+    best = {w: max((score(w, o.get("title")) for options in live for o in options), default=0) for w in wanted}
     out, labels, extra = {}, [], 0
-    used = set()
-    for group in groups:
-        options = [o for o in group.get("options") or [] if not o.get("isSoldOut")]
+    for group, options in zip(groups, live):
         most = max(int(group.get("maxPermitted") or 1), 1)
         least = int(group.get("minPermitted") or 0)
         named = []
-        for option in options:
-            title = str(option.get("title") or "").lower()
-            hit = next((w for w in wanted if w and (w == title or w in title)), None)
-            if hit and len(named) < most:
-                named.append(option)
-                used.add(hit)
-        chosen = named or sorted(options, key=lambda o: int(o.get("price") or 0))[:least]
+        for word in wanted:
+            if word in used or not best.get(word) or len(named) >= most:
+                continue
+            hit = next((o for o in options if o not in named and score(word, o.get("title")) == best[word]), None)
+            if hit is not None:
+                named.append(hit)
+                used.add(word)
+        rest = sorted((o for o in options if o not in named), key=lambda o: int(o.get("price") or 0))
+        chosen = named + rest[:max(least - len(named), 0)]
         if len(chosen) < least:
             raise ProviderError(f"{group.get('title') or 'a choice'} has nothing left to pick")
         if not chosen:
@@ -332,14 +373,12 @@ def pick(groups, wanted, prefix=""):
             extra += int(option.get("price") or 0)
             children = option.get("childCustomizationList") or []
             if children:
-                inner, inner_labels, inner_extra = pick(children, wanted, f"{key},{option['uuid']},")
+                inner, inner_labels, inner_extra = pick(children, wanted, f"{key},{option['uuid']},", used)
                 out.update(inner)
                 labels.extend(inner_labels)
                 extra += inner_extra
-                used.update(w for w in wanted if any(w in label.lower() for label in inner_labels))
-    if not prefix:
+    if top:
         missing = [w for w in wanted if w not in used]
         if missing:
             raise ProviderError(f"the item has no choice called {', '.join(missing)}")
     return out, labels, extra
-

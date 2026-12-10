@@ -245,6 +245,50 @@ class ConfirmTest(Base):
             return dict(data["quotes"][quote_id])
 
 
+class SafetyTest(Base):
+    def test_a_quote_being_paid_counts_against_the_day_cap(self):
+        first, _ = self.quote_id()
+        second, _ = self.quote_id()
+        self.answer(self.question_id(), 0)
+        with flow.store() as data:
+            data["quotes"][first].update(state="placing", placing_at=time.time())
+            data["quotes"][first]["cart"]["total"] = 40000
+        self.assertIn("cap of 500 kr a day", self.confirm(second))
+        self.assertEqual(self.shop.placed, [])
+
+    def test_a_shop_answer_nobody_can_read_leaves_the_quote_unknown_not_stuck(self):
+        quote_id, _ = self.quote_id()
+        self.answer(self.question_id(), 0)
+        with mock.patch.object(self.shop, "place_order", side_effect=KeyError("orderUUID")):
+            self.assertIn("Not sure it was ordered", self.confirm(quote_id))
+        self.assertIn("is unknown", self.confirm(quote_id))
+        with flow.store() as data:
+            self.assertEqual(flow.spent_today(data), 14900)
+
+    def test_an_order_nobody_can_follow_is_let_go_after_a_week(self):
+        with flow.store() as data:
+            data["orders"]["x"] = {"id": "", "known": False, "state": "placed", "placed_at": time.time() - flow.KEEP_S - 1}
+        with flow.store() as data:
+            self.assertEqual(data["orders"], {})
+
+    def test_reading_the_state_does_not_write_it(self):
+        self.quote_id()
+        path = flow.state_dir() / "state.json"
+        before = path.stat().st_mtime_ns
+        time.sleep(0.01)
+        flow.open_orders()
+        flow.status()
+        self.assertEqual(path.stat().st_mtime_ns, before)
+
+    def test_the_api_brain_asks_in_its_own_conversation(self):
+        from hub import agent
+
+        offer = self.offer_id()
+        with mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": ""}):
+            agent._call_tool("purchase_quote", {"offer_id": offer}, {"guard_conv": "web-7"})
+        self.assertEqual(questions.listed(("pending",), "web-7")[0]["header"], "Buy it?")
+
+
 class SpokenAnswerTest(Base):
     def test_buy_it_answers_the_card_and_a_bare_yes_does_not(self):
         self.quote_id()
@@ -336,6 +380,35 @@ class UberEatsTest(unittest.TestCase):
         self.assertEqual(extra, 2800)
         with self.assertRaises(ProviderError):
             ubereats.pick(menu_item()["customizationsList"], ["anchovies"])
+
+    def test_fewer_names_than_a_group_needs_are_topped_up_with_the_cheapest(self):
+        groups = [{"uuid": "g", "title": "Choose 2 toppings", "minPermitted": 2, "maxPermitted": 2, "options": [
+            {"uuid": "a", "title": "Pepperoni", "price": 500}, {"uuid": "b", "title": "Ham", "price": 0},
+            {"uuid": "c", "title": "Olives", "price": 300}]}]
+        _, labels, extra = ubereats.pick(groups, ["pepperoni"])
+        self.assertEqual(labels, ["Pepperoni", "Ham"])
+        self.assertEqual(extra, 500)
+
+    def test_a_word_never_picks_an_option_that_says_no_to_it_nor_two_groups(self):
+        groups = [{"uuid": "g1", "title": "Ost", "minPermitted": 0, "maxPermitted": 1, "options": [
+                      {"uuid": "n", "title": "No cheese", "price": 0}, {"uuid": "x", "title": "Extra cheese", "price": 1000}]},
+                  {"uuid": "g2", "title": "Toppings", "minPermitted": 0, "maxPermitted": 3, "options": [
+                      {"uuid": "p", "title": "Pepperoni", "price": 0}]},
+                  {"uuid": "g3", "title": "Extras", "minPermitted": 0, "maxPermitted": 3, "options": [
+                      {"uuid": "p2", "title": "Extra pepperoni", "price": 1500}]}]
+        picked, labels, extra = ubereats.pick(groups, ["cheese", "pepperoni"])
+        self.assertEqual(labels, ["Extra cheese", "Pepperoni"])
+        self.assertNotIn("g3+0", picked)
+
+    def test_a_checkout_holding_other_items_changes_the_cart(self):
+        cart = Cart(merchant="Example Pizza", lines=[Line("Pepperoni", 1, 9900)], subtotal=0, fees=[], total=0,
+                    ref={"draft": "d", "lat": 55.0, "lon": 12.0})
+        same = dict(CHECKOUT, cartItems=[{"title": "Pepperoni", "quantity": 1}])
+        other = dict(CHECKOUT, cartItems=[{"title": "Margherita", "quantity": 1}])
+        with mock.patch.object(food, "post", return_value=same):
+            self.assertEqual(flow.items_text(self.shop.refresh(cart)), "1 x Pepperoni")
+        with mock.patch.object(food, "post", return_value=other):
+            self.assertEqual(flow.items_text(self.shop.refresh(cart)), "1 x Margherita")
 
     def test_the_total_comes_from_the_checkout(self):
         subtotal, charges, total = ubereats.fare(CHECKOUT)

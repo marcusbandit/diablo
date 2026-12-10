@@ -33,6 +33,9 @@ implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is th
   `~/.local/state/diablo/purchases` (`DIABLO_PURCHASE_STATE`): asked, quote_failed, over_cap,
   refused, expired, price_changed, placing, placed, failed, status.
 - No card data exists anywhere in the hub. A shop pays with the payment method its account holds.
+- These checks guard against mistakes, not against a brain set on faking a yes: the brain holds the
+  hub token and a shell on the hub, and taps from the desk come in with that same token, so the hub
+  cannot tell a real tap from a forged one by the caller alone.
 
 ## Uber Eats
 
