@@ -2,6 +2,7 @@ import datetime as dt
 import http.client
 import io
 import json
+import os
 import sys
 import tempfile
 import time
@@ -343,6 +344,55 @@ class PostTest(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", lambda request, timeout: io.BytesIO(b"<html>captcha</html>")):
             with self.assertRaises(food.Blocked):
                 food.post("getStoreV1", {}, 55.5, 12.25)
+        self.assertTrue(food.blocked_for() > 0)
+
+    def test_captchas_in_a_row_double_the_wait_up_to_the_cap(self):
+        waits = []
+        for strike in range(5):
+            with self.assertRaises(food.Blocked) as caught:
+                food.block(now=1000.0)
+            waits.append(food.blocked_for(now=1000.0))
+            self.assertIn(f"{waits[-1] // 60} min", str(caught.exception))
+        self.assertEqual(waits, [120, 240, 480, 600, 600])
+
+    def test_the_wait_shown_while_blocked_is_what_is_left(self):
+        with self.assertRaises(food.Blocked):
+            food.block(now=time.time() - 90)
+        with mock.patch("urllib.request.urlopen") as opened:
+            with self.assertRaises(food.Blocked) as caught:
+                food.post("getStoreV1", {}, 55.5, 12.25)
+        opened.assert_not_called()
+        self.assertIn("trying again in 30 s", str(caught.exception))
+
+    def test_a_working_lookup_resets_the_backoff(self):
+        with self.assertRaises(food.Blocked):
+            food.block(now=time.time() - 1000)
+        self.assertEqual(food.blocked_for(), 0)
+        ok = json.dumps({"status": "success", "data": {}}).encode()
+        with mock.patch("urllib.request.urlopen", lambda request, timeout: io.BytesIO(ok)):
+            food.post("getStoreV1", {}, 55.5, 12.25)
+        with self.assertRaises(food.Blocked):
+            food.block()
+        self.assertTrue(115 <= food.blocked_for() <= 120)
+
+    def test_new_cookies_copied_in_lift_the_block_at_once(self):
+        self.jar.write_text("old login\n")
+        os.utime(self.jar, (time.time() - 60, time.time() - 60))
+        with self.assertRaises(food.Blocked):
+            food.block(now=time.time() - 10)
+        with self.assertRaises(food.Blocked):
+            food.block(now=time.time() - 10)
+        self.assertTrue(food.blocked_for() > 120)
+        self.jar.write_text("fresh login\n")
+        self.assertEqual(food.blocked_for(), 0)
+        with self.assertRaises(food.Blocked):
+            food.block()
+        self.assertTrue(115 <= food.blocked_for() <= 120)
+
+    def test_no_cookie_file_keeps_the_block(self):
+        with self.assertRaises(food.Blocked):
+            food.block()
+        self.assertFalse(self.jar.exists())
         self.assertTrue(food.blocked_for() > 0)
 
     def test_a_cut_off_answer_is_a_food_error(self):
