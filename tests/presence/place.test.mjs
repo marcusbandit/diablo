@@ -86,11 +86,12 @@ test("flipped, his face's right edge is on the cursor and he sits above it", () 
     assert.equal(at.y + group.h, 274);
 });
 
-test("a G2 outline leaves the named corner square and curves the rest", () => {
+test("a G2 outline gives the tail corner a small radius and the rest the full one", () => {
     const path = place.g2Path(400, 120, 14, "tl", 0.5);
-    assert.match(path, /^M 0\.5 0\.5 /, "starts on the square corner");
-    assert.equal((path.match(/ a /g) ?? []).length, 3, "three rounded corners");
-    assert.equal((place.g2Path(400, 120, 14, "", 0).match(/ a /g) ?? []).length, 4);
+    assert.match(path, /^M 8\.9 0\.5 /, "starts where the small tail corner ends");
+    assert.match(path, /^M \S+ \S+ L 371\.5 0\.5 /, "a full corner spans twice its radius at full smoothing");
+    assert.equal((path.match(/ a /g) ?? []).length, 4, "four curved corners");
+    assert.match(place.g2Path(400, 120, 14, "tl", 0.5, 1, 0), /^M 0\.5 0\.5 /, "a zero share leaves the tail square");
     assert.ok(!/NaN|Infinity/.test(place.g2Path(10, 6, 14, "br", 0.5)), "a tiny card still gets a valid path");
 });
 
