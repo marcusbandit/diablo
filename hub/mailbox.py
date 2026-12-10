@@ -360,12 +360,32 @@ def himalaya(*args, stdin=None, timeout=90):
     return done.stdout
 
 
+LIST_TIMEOUT = 30
+LIST_TRIES = 3
+
+
+def listing(*args, timeout=LIST_TIMEOUT, tries=LIST_TRIES):
+    """A read that answers in a second or two. Gmail now and then leaves himalaya hanging on a stalled IMAP
+    connection until the timeout; a fresh process gets straight through, so a hang is cut short and tried again.
+    Only reads go through here, mails read with --preview so they stay unread: a send that timed out may still
+    have gone out."""
+    box = f"{args[args.index('-a') + 1] if '-a' in args else '?'}/{args[args.index('-f') + 1] if '-f' in args else 'inbox'}"
+    for attempt in range(1, tries + 1):
+        try:
+            return himalaya(*args, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if attempt == tries:
+                raise
+            log.warning("himalaya %s on %s hung for %ss, trying again (%s of %s)", " ".join(args[:2]), box, timeout,
+                        attempt + 1, tries)
+
+
 def where(folder):
     return ["-f", folder] if folder else []
 
 
 def envelopes(account, page=1, folder=""):
-    return json.loads(himalaya("envelope", "list", "-a", account, *where(folder), "--page", str(page),
+    return json.loads(listing("envelope", "list", "-a", account, *where(folder), "--page", str(page),
                                "--page-size", str(PAGE_SIZE), "--output", "json"))
 
 
@@ -379,8 +399,8 @@ def unread_ids(account, folder="", since=None):
     query = ["not", "flag", "seen"]
     if since:
         query = ["after", dt.date.fromtimestamp(since - 86400).isoformat(), "and", *query]
-    rows = json.loads(himalaya("envelope", "list", "-a", account, *where(folder), "--page", "1",
-                               "--page-size", str(UNREAD_LIMIT), "--output", "json", *query, timeout=180))
+    rows = json.loads(listing("envelope", "list", "-a", account, *where(folder), "--page", "1",
+                              "--page-size", str(UNREAD_LIMIT), "--output", "json", *query, timeout=180, tries=2))
     if len(rows) >= UNREAD_LIMIT:
         return None
     return {str(row.get("id")) for row in rows}
@@ -392,7 +412,7 @@ _spam_folders = {}
 def spam_folder(account):
     """The account's Junk folder by its IMAP flag, whatever the language of its name. Empty when it has none."""
     if account not in _spam_folders:
-        folders = json.loads(himalaya("folder", "list", "-a", account, "--output", "json"))
+        folders = json.loads(listing("folder", "list", "-a", account, "--output", "json"))
         _spam_folders[account] = next((f["name"] for f in folders if "\\junk" in str(f.get("desc", "")).lower()), "")
     return _spam_folders[account]
 
@@ -406,7 +426,7 @@ def read(account, uid, folder=""):
     args = ["message", "read", "-a", account, *where(folder), "--preview"]
     for name in HEADERS:
         args += ["-H", name]
-    return parse_read(himalaya(*args, str(uid)))
+    return parse_read(listing(*args, str(uid)))
 
 
 MACHINE_RE = re.compile(r"^(no[-_.]?reply.*|do[-_.]?not[-_.]?reply.*|notifications?|notify|mailer-daemon|postmaster|bounces?"
