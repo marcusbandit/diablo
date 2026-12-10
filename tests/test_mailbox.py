@@ -428,6 +428,25 @@ class TestTelling(MailCase):
         self.assertFalse([line for line in logged.output if line.startswith("ERROR")])
         lists = [timeout for head, timeout in calls if head == ("envelope", "list")]
         self.assertEqual(lists[:3], [mailbox.LIST_TIMEOUT] * 3)
+        self.assertIn("gmail/inbox", logged.output[0])
+
+    def test_a_hung_read_is_tried_again(self):
+        self.baseline()
+        self.important(2, "Contract to sign")
+        calls = []
+        real = self.inbox
+
+        def flaky_read(*args, stdin=None, timeout=90):
+            calls.append(args[:2])
+            if args[:2] == ("message", "read") and calls.count(("message", "read")) == 1:
+                raise mailbox.subprocess.TimeoutExpired(["himalaya", *args], timeout)
+            return real(*args, stdin=stdin, timeout=timeout)
+
+        mailbox.himalaya.side_effect = flaky_read
+        with self.assertLogs("hub.mailbox", "WARNING"):
+            self.poll()
+        self.assertEqual(calls.count(("message", "read")), 2)
+        self.assertEqual(len(mailbox.query("SELECT * FROM mails WHERE uid = '2' AND error = ''")), 1)
 
     def test_a_listing_that_keeps_hanging_still_fails_the_poll(self):
         self.baseline()

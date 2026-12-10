@@ -364,18 +364,20 @@ LIST_TIMEOUT = 30
 LIST_TRIES = 3
 
 
-def listing(*args, timeout=LIST_TIMEOUT):
+def listing(*args, timeout=LIST_TIMEOUT, tries=LIST_TRIES):
     """A read that answers in a second or two. Gmail now and then leaves himalaya hanging on a stalled IMAP
     connection until the timeout; a fresh process gets straight through, so a hang is cut short and tried again.
-    Only reads go through here: a send that timed out may still have gone out."""
-    for attempt in range(1, LIST_TRIES + 1):
+    Only reads go through here, mails read with --preview so they stay unread: a send that timed out may still
+    have gone out."""
+    box = f"{args[args.index('-a') + 1] if '-a' in args else '?'}/{args[args.index('-f') + 1] if '-f' in args else 'inbox'}"
+    for attempt in range(1, tries + 1):
         try:
             return himalaya(*args, timeout=timeout)
         except subprocess.TimeoutExpired:
-            if attempt == LIST_TRIES:
+            if attempt == tries:
                 raise
-            log.warning("himalaya %s hung for %ss, trying again (%s of %s)", " ".join(args[:2]), timeout,
-                        attempt + 1, LIST_TRIES)
+            log.warning("himalaya %s on %s hung for %ss, trying again (%s of %s)", " ".join(args[:2]), box, timeout,
+                        attempt + 1, tries)
 
 
 def where(folder):
@@ -398,7 +400,7 @@ def unread_ids(account, folder="", since=None):
     if since:
         query = ["after", dt.date.fromtimestamp(since - 86400).isoformat(), "and", *query]
     rows = json.loads(listing("envelope", "list", "-a", account, *where(folder), "--page", "1",
-                              "--page-size", str(UNREAD_LIMIT), "--output", "json", *query, timeout=60))
+                              "--page-size", str(UNREAD_LIMIT), "--output", "json", *query, timeout=180, tries=2))
     if len(rows) >= UNREAD_LIMIT:
         return None
     return {str(row.get("id")) for row in rows}
@@ -424,7 +426,7 @@ def read(account, uid, folder=""):
     args = ["message", "read", "-a", account, *where(folder), "--preview"]
     for name in HEADERS:
         args += ["-H", name]
-    return parse_read(himalaya(*args, str(uid)))
+    return parse_read(listing(*args, str(uid)))
 
 
 MACHINE_RE = re.compile(r"^(no[-_.]?reply.*|do[-_.]?not[-_.]?reply.*|notifications?|notify|mailer-daemon|postmaster|bounces?"
