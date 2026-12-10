@@ -12,7 +12,8 @@ the total he would pay: the dish, the store's delivery fee, and Uber's service f
 checkout knows, estimated from the food.service_* settings. With Uber One (food.uber_one_until) delivery
 is free from the store's minimum, food.uber_one_min_kr. The delivery location is DIABLO_DELIVERY_AT (lat,lon)
 in local.env, never in the repo; without it, or when asked, the phone's last location is used.
-Ordering is out of scope.
+This module only reads; buying goes through the purchase module (hub/modules/purchase), whose Uber Eats
+provider builds on these reads and the ids menu() keeps on each dish.
 """
 
 import datetime as dt
@@ -110,8 +111,8 @@ TOOLS = [
             "total in kroner, the restaurant, the dish and your rough kcal estimate. Lean picks (poke, grilled "
             "chicken, sushi, salads over pizza, burgers and fries) when they cost about the same, unless he asks "
             "for something else. Spoken, keep it to a short line or two. query narrows it to a dish or cuisine he named (\"sushi\", "
-            "\"thai\"). where is home (the default) or phone for where his phone is now. It only reads; it "
-            "cannot place an order."
+            "\"thai\"). where is home (the default) or phone for where his phone is now. It only reads; to "
+            "buy one, use purchase_search and purchase_quote."
         ),
         "inputSchema": {
             "type": "object",
@@ -392,7 +393,8 @@ def menu(uuid, lat, lon):
                     continue
                 seen.add(key)
                 items.append({"title": _flat(item.get("title"), 80).lstrip("_ "), "desc": _flat(item.get("itemDescription"), DESC_CHARS),
-                              "kr": round(price / 100), "section": title})
+                              "kr": round(price / 100), "section": title, "uuid": item.get("uuid"),
+                              "section_uuid": item.get("sectionUuid"), "subsection_uuid": item.get("subsectionUuid")})
     return {
         "name": _flat(data.get("title")),
         "open": bool(data.get("isOpen")) and data.get("isOrderable") is not False,

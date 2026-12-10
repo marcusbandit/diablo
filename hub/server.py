@@ -21,6 +21,7 @@ from . import replies
 from . import pairask
 from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
+from .modules import purchase
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -1318,7 +1319,12 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     conv = arguments.pop("conv", None) or brains.MAIN
     origin = str(arguments.pop("origin", None) or "")[:160]
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin))}
+        ttl_s = arguments.pop("ttl_s", None)
+        ttl_s = min(max(float(ttl_s), 60.0), questions.TTL_S) if ttl_s else None
+    except (TypeError, ValueError):
+        ttl_s = None
+    try:
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -2939,6 +2945,7 @@ async def on_startup():
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
     asyncio.create_task(interview.run())
+    asyncio.create_task(purchase.run())
     if os.environ.get("DIABLO_SELFTEST", "1") != "0":
         from . import selftest
 

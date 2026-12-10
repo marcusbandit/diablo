@@ -1,0 +1,147 @@
+"""Buying things for Marcus: one flow for every shop, each shop a provider. docs/purchases.md.
+
+The tools are provider-agnostic and take a provider name; hub/modules/purchase/flow.py holds the
+flow and its rules, hub/modules/purchase/providers/ the shops.
+"""
+
+import asyncio
+import logging
+import os
+
+from . import flow, providers
+from .base import ProviderError
+
+log = logging.getLogger(__name__)
+
+ID = "purchase"
+TITLE = "Purchases"
+WRITES = ("purchase_confirm",)
+CACHES = ()
+DEFAULT_PROVIDER = "ubereats"
+QUANTITY_MAX = 5
+
+
+def _names():
+    return sorted(providers.all()) or [DEFAULT_PROVIDER]
+
+
+def _shops():
+    return "; ".join(f"{p.NAME} ({p.WHAT})" for _, p in sorted(providers.all().items())) or DEFAULT_PROVIDER
+
+
+PROVIDER_ARG = {"type": "string", "enum": _names(), "description": f"the shop: {_shops()}. Default {DEFAULT_PROVIDER}"}
+
+TOOLS = [
+    {
+        "name": "purchase_search",
+        "description": (
+            "Find something Marcus could buy from a shop, as offers with short ids, cheapest first by the estimated "
+            "total he would pay. The first step of buying anything: \"order me a pizza\" or \"find me a cheap poke "
+            "bowl\" is purchase_search. Pass his dislikes from his facts in avoid. Offers over his per order cap are "
+            "left out. Pick the one that best fits what he asked, his taste and his tight budget, then purchase_quote it. "
+            "It buys nothing."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "provider": PROVIDER_ARG,
+                "query": {"type": "string", "description": "what he wants, like \"pepperoni pizza\" or \"sushi\""},
+                "max_kr": {"type": "integer", "description": "the most he wants to pay in total, in kroner"},
+                "avoid": {"type": "array", "items": {"type": "string"},
+                          "description": "words of things he does not want, like mushrooms or bell pepper"},
+                "where": {"type": "string", "enum": ["home", "phone"], "description": "deliver home (default) or where his phone is"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "purchase_quote",
+        "description": (
+            "Build a real cart for one offer from purchase_search and read the shop's own total, then the hub asks "
+            "Marcus with an approval card showing the shop, merchant, items and total. You never ask about a "
+            "purchase yourself and never call ask_user for it. options names choices on the item, like a crust or a "
+            "size; required ones he did not name get the cheapest. End your turn after it with one short line."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "offer_id": {"type": "string", "description": "the offer id from purchase_search"},
+                "options": {"type": "array", "items": {"type": "string"}, "description": "choices on the item, by their names"},
+                "quantity": {"type": "integer", "description": f"how many, 1 to {QUANTITY_MAX}, default 1"},
+            },
+            "required": ["offer_id"],
+        },
+    },
+    {
+        "name": "purchase_confirm",
+        "description": (
+            "Place the order for a quote, paid with the payment method saved on his account at that shop. Call it "
+            "only after his answer to that quote's own card came back as yes. The hub checks that recorded yes, the "
+            "caps, and the total at checkout itself; when the total moved it asks him again instead of buying."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"quote_id": {"type": "string", "description": "the quote id from purchase_quote"}},
+            "required": ["quote_id"],
+        },
+    },
+    {
+        "name": "purchase_status",
+        "description": (
+            "Where his orders are now: placed, being prepared, on the way or delivered, with what was spent today "
+            "against his caps. id narrows it to one order or quote. Each placed order also has a task card."
+        ),
+        "inputSchema": {"type": "object", "properties": {"id": {"type": "string", "description": "an order or quote id"}}},
+    },
+]
+
+
+def _ask_here(card, ttl_s):
+    from ... import questions
+
+    conv = os.environ.get("DIABLO_CONVERSATION") or "main"
+    return questions.ask(conv, card, ttl_s=ttl_s)
+
+
+def _look_here(question_id):
+    from ... import questions
+
+    return questions.get(question_id)
+
+
+def call(name, arguments, ask=None, look=None, save_task=None):
+    arguments = arguments or {}
+    try:
+        if name == "purchase_search":
+            constraints = {k: arguments.get(k) for k in ("max_kr", "avoid", "where") if arguments.get(k) not in (None, "", [])}
+            return flow.search(arguments.get("provider") or DEFAULT_PROVIDER, str(arguments.get("query") or ""), constraints)
+        if name == "purchase_quote":
+            try:
+                quantity = min(max(int(arguments.get("quantity") or 1), 1), QUANTITY_MAX)
+            except (TypeError, ValueError):
+                quantity = 1
+            options = arguments.get("options") or []
+            options = [str(o) for o in (options if isinstance(options, list) else [options]) if str(o).strip()]
+            return flow.quote(arguments.get("offer_id"), {"options": options, "quantity": quantity}, ask=ask or _ask_here)
+        if name == "purchase_confirm":
+            return flow.confirm(arguments.get("quote_id"), ask=ask or _ask_here, look=look or _look_here, save_task=save_task)
+        if name == "purchase_status":
+            return flow.status(arguments.get("id"), save_task=save_task)
+    except ProviderError as error:
+        return f"not available: {error}"
+    raise LookupError(name)
+
+
+def panel(section):
+    return []
+
+
+async def run(every=flow.TRACK_EVERY_S):
+    """The hub's loop that keeps placed orders' cards true until they are delivered."""
+    while True:
+        try:
+            if await asyncio.to_thread(flow.open_orders):
+                await asyncio.to_thread(flow.track)
+        except Exception:
+            log.exception("purchase tracking failed")
+        await asyncio.sleep(every)

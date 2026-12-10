@@ -369,7 +369,9 @@ to date, so a client that fetches the message later sees the current state.
   with its options numbered, for the ears to read aloud after the reply.
 - `GET /v1/questions?state=pending` lists questions, newest first, each with `message` (the reply
   it hangs under) and `section`. `POST /v1/questions/cancel {"id"}` withdraws one.
-- `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub.
+- `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
+  optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
+  so the question runs out with its quote (docs/purchases.md).
 
 The events stream sends `{"kind": "question", "question": <block>, "message", "section"}` whenever
 a question changes, so a client patches the block under that message without a fetch. A question

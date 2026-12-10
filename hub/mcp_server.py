@@ -8,6 +8,7 @@ import uuid
 import httpx
 
 from . import agent, character, db, deliver, devices, lockguard, memory, modules, questions, settings, skillbook, t3link, tasks, tts
+from .modules import purchase
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
@@ -22,6 +23,7 @@ SHARED = (
 # Loaded into the prompt up front instead of behind the claude CLI's tool search, so a quick turn
 # answers without a round trip to load them: what quick questions, small errands and handing work
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
+PURCHASE_TOOLS = {tool["name"] for tool in purchase.TOOLS}
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
@@ -441,6 +443,32 @@ def ask_through_hub(name, arguments, conv, post=None):
     if name == "ask_user":
         return questions.tool_text(found)
     return f"question {found['id']} withdrawn" if found else "no pending question to withdraw"
+
+
+def hub_question(card, conv, ttl_s=None, post=None):
+    """Asks a question the hub built itself, like a purchase's approval card, through the hub so the apps
+    hear of it at once. The stored question, or None when it may not have been asked."""
+    post = post or httpx.post
+    token = str(get_config().get("hub_token") or "")
+    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s)
+    try:
+        response = post(f"{devices.public_url()}/v1/questions", headers={"X-Diablo-Token": token}, json=body, timeout=10)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+        logger.info("hub not reachable for a question: %s", error)
+        try:
+            return questions.ask(conv, card, ttl_s=ttl_s, origin=turn_origin())
+        except ValueError:
+            return None
+    except httpx.HTTPError as error:
+        logger.info("hub did not confirm a question: %s", error)
+        return None
+    if response.status_code != 200:
+        logger.info("hub refused a question (%s)", response.status_code)
+        return None
+    try:
+        return (response.json() or {}).get("question")
+    except ValueError:
+        return None
 
 
 def restart_text(verdict):
@@ -1170,6 +1198,9 @@ def call(name, arguments):
         return skillbook.call(name, arguments)
     if name in ("ask_user", "cancel_question"):
         return ask_through_hub(name, arguments, os.environ.get("DIABLO_CONVERSATION") or "main")
+    if name in PURCHASE_TOOLS:
+        return purchase.call(name, arguments, ask=lambda card, ttl_s: hub_question(card, conv, ttl_s),
+                             look=questions.get, save_task=save_task)
     if modules.owner(name) is not None:
         return modules.call(name, arguments)
     if name in memory.TOOLS:
