@@ -41,7 +41,10 @@ class Hub(context: Context) {
         if (hubs.isEmpty()) throw Away()
         var last: Failure = Away()
         var busy = false
+        val done = mutableSetOf<String>()
         for (route in net.routes(hubs)) {
+            if (route.base in done) continue
+            var sent = false
             val answer = try {
                 val conn = net.open(route, path)
                 try {
@@ -54,6 +57,7 @@ class Hub(context: Context) {
                         conn.setRequestProperty("Content-Type", type)
                         conn.setFixedLengthStreamingMode(body.size)
                         conn.outputStream.use { it.write(body) }
+                        sent = true
                     }
                     val code = conn.responseCode
                     val stream = if (code in 200..299) conn.inputStream else conn.errorStream
@@ -64,10 +68,11 @@ class Hub(context: Context) {
             } catch (e: SocketTimeoutException) {
                 val connecting = e.message?.contains("connect", ignoreCase = true) == true
                 net.forget(route)
-                if (!connecting && body != null) throw Failure("slow")
+                if (!connecting && body != null) throw Failure(SLOW)
                 continue
             } catch (e: IOException) {
                 net.forget(route)
+                if (sent) throw Failure(DROPPED)
                 continue
             }
             when {
@@ -76,12 +81,15 @@ class Hub(context: Context) {
                     return answer.body
                 }
                 answer.code == 401 || answer.code == 403 -> {
+                    if (!auth) throw Refused(answer.code, detail(answer.body) ?: "refused")
                     if (busy) throw last
                     throw Unpaired()
                 }
                 answer.code == 503 -> {
                     busy = true
-                    last = Refused(503, detail(answer.body) ?: "busy")
+                    done.add(route.base)
+                    val why = detail(answer.body) ?: ""
+                    last = if (why.contains("standby", ignoreCase = true)) Away() else Refused(503, why.ifBlank { "busy" })
                     continue
                 }
                 else -> {
@@ -125,6 +133,7 @@ class Hub(context: Context) {
         } catch (_: Failure) {
         } finally {
             store.forget()
+            net.reset()
         }
     }
 
@@ -196,6 +205,8 @@ class Hub(context: Context) {
 
     companion object {
         const val TOKEN_HEADER = "X-Diablo-Token"
+        const val SLOW = "slow"
+        const val DROPPED = "dropped"
         const val SECTION = "diablo"
         const val TURN_MS = 10 * 60_000
         const val SPEECH_CHARS = 3900

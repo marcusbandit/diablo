@@ -55,6 +55,7 @@ data class Ask(
         fun question(o: JSONObject): Ask? {
             val id = o.text("id") ?: return null
             if (o.optString("state", "pending") != "pending") return null
+            if (o.optString("conv").startsWith("web-")) return null
             val options = o.optJSONArray("options").objects().map {
                 Option(it.optString("label"), it.optString("description"))
             }.filter { it.label.isNotBlank() }
@@ -75,10 +76,9 @@ data class Ask(
         fun tasks(raw: JSONArray?): List<Ask> = raw.objects().mapNotNull { t ->
             if (t.optString("state") != "waiting") return@mapNotNull null
             val ask = t.optJSONObject("ask") ?: return@mapNotNull null
-            val options = ask.optJSONArray("options").objects().map {
-                Option(it.optString("label"), it.optString("description"))
-            }.filter { it.label.isNotBlank() }
-            val rec = ask.optJSONArray("options").objects().indexOfFirst { it.optBoolean("recommended") }.takeIf { it >= 0 }
+            val kept = ask.optJSONArray("options").objects().filter { it.optString("label").isNotBlank() }
+            val options = kept.map { Option(it.optString("label"), it.optString("description")) }
+            val rec = kept.indexOfFirst { it.optBoolean("recommended") }.takeIf { it >= 0 }
             Ask(
                 "task-" + t.optString("id"),
                 ask.optString("header").ifBlank { t.optString("title") },

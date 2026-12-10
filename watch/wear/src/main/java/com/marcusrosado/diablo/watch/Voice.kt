@@ -20,7 +20,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** His voice in, as a wav for the hub's speech to text, and Diablo's voice out of the watch speaker. */
 class Voice(private val context: Context) {
-    private val stopping = AtomicBoolean(false)
+    @Volatile private var stopping = AtomicBoolean(false)
     @Volatile private var stopper: (() -> Unit)? = null
 
     sealed interface Heard {
@@ -38,7 +38,7 @@ class Voice(private val context: Context) {
      */
     @SuppressLint("MissingPermission")
     fun listen(level: (Float) -> Unit): Heard {
-        stopping.set(false)
+        val stopping = AtomicBoolean(false).also { stopping = it }
         val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE / 5)
         val rec = try {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)

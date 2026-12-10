@@ -67,7 +67,7 @@ class Net(context: Context) {
 
     fun routes(bases: List<String>): List<Route> {
         val all = buildList {
-            last?.let { add(it) }
+            last?.takeIf { it.base in bases }?.let { add(it) }
             for (base in bases) for (n in networks()) add(Route(base, n, via(n)))
         }
         return all.distinctBy { it.base to it.network }
@@ -82,6 +82,10 @@ class Net(context: Context) {
 
     fun worked(route: Route) {
         last = route
+    }
+
+    fun reset() {
+        last = null
     }
 
     fun forget(route: Route) {

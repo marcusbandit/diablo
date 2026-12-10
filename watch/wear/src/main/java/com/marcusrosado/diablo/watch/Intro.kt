@@ -127,6 +127,7 @@ fun TransformingLazyColumnScope.pairItems(model: WatchModel, enter: () -> Unit) 
     if (failed != null) {
         item {
             val words = when {
+                failed.locked -> R.string.pair_locked
                 failed.badCode -> R.string.pair_bad_code
                 failed.problem == Problem.Away -> R.string.pair_away
                 else -> R.string.pair_failed

@@ -6,7 +6,8 @@ object Plain {
     private val image = Regex("!\\[([^\\]]*)]\\([^)]*\\)")
     private val link = Regex("\\[([^\\]]+)]\\([^)]*\\)")
     private val html = Regex("<[^>]+>")
-    private val emphasis = Regex("(\\*\\*|__|\\*|_|~~|`)(?=\\S)(.+?)(?<=\\S)\\1")
+    private val emphasis = Regex("(\\*\\*|\\*|~~|`)(?=\\S)(.+?)(?<=\\S)\\1")
+    private val underline = Regex("(?<!\\w)(__|_)(?=\\S)(.+?)(?<=\\S)\\1(?!\\w)")
     private val heading = Regex("^#{1,6}\\s+")
     private val bullet = Regex("^\\s*([-*+])\\s+")
     private val quote = Regex("^>\\s?")
@@ -30,7 +31,10 @@ object Plain {
             if (rule.matches(raw)) continue
             var line = raw.replace(heading, "").replace(quote, "").replace(bullet, "• ")
             line = html.replace(line, "")
-            repeat(2) { line = emphasis.replace(line) { m -> m.groupValues[2] } }
+            repeat(2) {
+                line = emphasis.replace(line) { m -> m.groupValues[2] }
+                line = underline.replace(line) { m -> m.groupValues[2] }
+            }
             out.add(line.trimEnd())
         }
         return out.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()

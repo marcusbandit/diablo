@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -62,7 +63,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         data object Idle : PairState
         data object Working : PairState
         data object Done : PairState
-        data class Failed(val problem: Problem, val badCode: Boolean = false) : PairState
+        data class Failed(val problem: Problem, val badCode: Boolean = false, val locked: Boolean = false) : PairState
     }
 
     private var job: Job? = null
@@ -84,14 +85,14 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     private fun problem(e: Throwable): Problem = when (e) {
         is Hub.Unpaired -> Problem.Unpaired
         is Hub.Away -> Problem.Away
-        is Hub.Refused -> if (e.status == 503) Problem.Away else Problem.Failed
-        is Hub.Failure -> if (e.message == "slow") Problem.Slow else Problem.Failed
+        is Hub.Failure -> if (e.message == Hub.SLOW) Problem.Slow else Problem.Failed
         else -> Problem.Failed
     }
 
     private fun lost(e: Throwable) {
         if (e is Hub.Unpaired && hub.store.paired) {
             hub.store.forget()
+            hub.net.reset()
             paired = false
         }
     }
@@ -146,7 +147,13 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                 refresh()
                 PairState.Done
             } catch (e: Hub.Refused) {
-                PairState.Failed(Problem.Failed, badCode = e.status in 400..499)
+                when (e.status) {
+                    429 -> PairState.Failed(Problem.Failed, locked = true)
+                    in 400..499 -> PairState.Failed(Problem.Failed, badCode = true)
+                    else -> PairState.Failed(Problem.Failed)
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 PairState.Failed(problem(e))
             }
@@ -174,6 +181,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
             talk = Talk.Trouble(Problem.Unpaired)
             return
         }
+        if (talk == Talk.Listening) return
+        voice.stop()
         job?.cancel()
         voice.hush()
         talk = Talk.Listening
@@ -189,6 +198,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                     talk = Talk.Hearing
                     val text = try {
                         withContext(Dispatchers.IO) { hub.transcribe(heard.wav) }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         lost(e)
                         talk = Talk.Trouble(problem(e))
@@ -231,9 +242,12 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         talk = Talk.Thinking(said)
         val reply = try {
             withContext(Dispatchers.IO) { call() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lost(e)
-            talk = Talk.Trouble(problem(e), said)
+            val trouble = if (e is Hub.Failure && e.message == Hub.DROPPED) Problem.Slow else problem(e)
+            talk = Talk.Trouble(trouble, said)
             return
         }
         route = hub.route
@@ -243,6 +257,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
             try {
                 val wav = withContext(Dispatchers.IO) { hub.speech(reply.text, reply.persona) }
                 voice.play(wav)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
             (talk as? Talk.Answered)?.let { if (it.reply === reply) talk = it.copy(speaking = false) }

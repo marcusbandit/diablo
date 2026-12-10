@@ -25,6 +25,7 @@
     <string name="pair_working">Pairing</string>
     <string name="pair_done">Paired</string>
     <string name="pair_bad_code">That code is wrong or expired.</string>
+    <string name="pair_locked">Too many tries. Wait a few minutes.</string>
     <string name="pair_away">Can\'t reach Diablo: keep your phone close.</string>
     <string name="pair_failed">Couldn\'t pair this watch.</string>
 
