@@ -308,6 +308,28 @@ export const S = {
     driving: (eta: string) => `Arriving ${eta}`,
   },
 
+  /** Calls by name: the introduction and its line in Settings. */
+  calls: {
+    label: "Calls",
+    ask: "Say call and a name. I'll ring them, sir.",
+    done: "I can place your calls, sir.",
+    dialer: "I'll open the dialer. You press call, sir.",
+    question: "Call Alex",
+    answer: "Calling Alex Example, sir.",
+    sample: { name: "Alex Example", kind: "Mobile" },
+    allow: "Allow contacts and calls",
+    settingsOpen: "Open settings",
+    next_: "Done",
+    later: "Later",
+    then: "then",
+    blocked: ["Permissions", "Contacts", "Allow"],
+    blockedCalls: ["Permissions", "Phone", "Allow"],
+    settings: "Calls by name",
+    on: "On",
+    dialerOnly: "Dialer only",
+    off: "Off",
+  },
+
   /** The hook audit in Settings, Debug. */
   hooks: {
     label: "Debug",

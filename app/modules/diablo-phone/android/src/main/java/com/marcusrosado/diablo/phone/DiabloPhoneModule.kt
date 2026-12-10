@@ -48,6 +48,10 @@ class DiabloPhoneModule : Module() {
       )
     }
 
+    Function("callStatus") {
+      mapOf("contacts" to Calls.allowedContacts(context), "calls" to Calls.allowedCalls(context))
+    }
+
     Function("openTripAccess") {
       val mine = ComponentName(context, TripListener::class.java)
       val detail = if (Build.VERSION.SDK_INT >= 30) {

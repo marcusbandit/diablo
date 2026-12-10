@@ -845,6 +845,8 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         if question is None:
             raise HTTPException(status_code=404, detail="no question before that reply")
         text = question["text"]
+    if source == "voice" and question is None:
+        text = hearing.fix(text)
     if question is not None and not attached:
         kept = [a.get("id") for a in (question["meta"] or {}).get("attachments") or [] if isinstance(a, dict)]
         attached = [record for record in (files.get(file_id) for file_id in kept) if record is not None]

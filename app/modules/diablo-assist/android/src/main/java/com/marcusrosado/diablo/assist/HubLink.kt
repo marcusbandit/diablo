@@ -183,7 +183,13 @@ object HubLink {
     val rights get() = rules.map { it.first }
 
     fun fix(text: String): String = rules.fold(text) { line, (right, wrongs) ->
-      wrongs.fold(line) { out, wrong -> wrong.replace(out, Regex.escapeReplacement(right)) }
+      wrongs.fold(line) { out, wrong -> wrong.replace(out) { m -> cased(out, m, right) } }
+    }
+
+    private fun cased(text: String, m: MatchResult, right: String): String {
+      if (text.regionMatches(m.range.first, right, 0, right.length, ignoreCase = true)) return m.value
+      val first = right.split(' ').first()
+      return if (m.value.firstOrNull()?.isUpperCase() == true && first == first.lowercase()) right.replaceFirstChar { it.uppercase() } else right
     }
   }
 

@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Children, type ReactNode, useCallback, useEffect, useState } from "react";
 import { AppState, PermissionsAndroid, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native";
@@ -92,6 +92,15 @@ export default function Settings() {
     return () => sub.remove();
   }, []);
   const tripLine = trips.trip?.active && trips.trip.eta ? S.trip.driving(trips.trip.eta) : trips.access ? S.trip.on : S.trip.off;
+  const [calls, setCalls] = useState(() => phone.callStatus());
+  useFocusEffect(
+    useCallback(() => {
+      setCalls(phone.callStatus());
+      const sub = AppState.addEventListener("change", (x) => x === "active" && setCalls(phone.callStatus()));
+      return () => sub.remove();
+    }, []),
+  );
+  const callsLine = !calls.contacts ? S.calls.off : calls.calls ? S.calls.on : S.calls.dialerOnly;
 
   const hearing = ears.wake ? (S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting) : undefined;
   const earsTrouble = ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused";
@@ -131,6 +140,7 @@ export default function Settings() {
         {phone.available ? (
           <Group title={S.settings.phone}>
             <Line label={S.trip.settings} value={tripLine} onPress={() => router.push("/trip")} />
+            <Line label={S.calls.settings} value={callsLine} onPress={() => router.push("/calls")} />
           </Group>
         ) : null}
         <HubStatus watch={s.hubWatch} online={s.link === "online"} />
