@@ -91,11 +91,13 @@ class TestPush(NewsCase):
         self.assertEqual(self.pushes, [])
         self.assertEqual(mailnews.waiting(), 0)
 
-    def test_a_machine_mail_about_some_other_job_is_still_told(self):
+    def test_a_machine_mail_about_some_other_job_is_told_when_the_sorter_calls_it_important(self):
         self.baseline()
-        self.mail(2, "noreply@monitor.example", "Your backup job failed", category="notifications", extra=BULK)
+        self.mail(2, "noreply@monitor.example", "Your backup job failed", category="notifications", important=True,
+                  extra=BULK)
         self.poll()
-        self.assertEqual(len(self.pushes), 1)
+        self.assertEqual(len(self.pings), 1)
+        self.assertEqual(mailnews.waiting(), 1)
 
     def test_github_about_his_own_ci_runs_and_pull_requests_stays_quiet(self):
         self.baseline()
@@ -110,13 +112,18 @@ class TestPush(NewsCase):
         self.poll()
         self.assertEqual(self.pushes, [])
 
-    def test_a_github_issue_someone_else_opened_is_still_told(self):
+    def test_a_github_issue_someone_else_opened_is_told_only_when_it_needs_him(self):
         self.baseline()
         self.inbox.add("gmail", 2, GITHUB, "[owner/repo] Crash on start (Issue #9)", auth=passing(GITHUB),
                        extra="X-GitHub-Sender: stranger\nX-GitHub-Recipient: owner\n")
-        self.verdicts["[owner/repo] Crash on start (Issue #9)"] = {"category": "notifications"}
+        self.inbox.add("gmail", 3, GITHUB, "[owner/repo] Typo in readme (Issue #10)", auth=passing(GITHUB),
+                       extra="X-GitHub-Sender: stranger\nX-GitHub-Recipient: owner\n")
+        self.verdicts["[owner/repo] Crash on start (Issue #9)"] = {"category": "notifications", "important": True}
+        self.verdicts["[owner/repo] Typo in readme (Issue #10)"] = {"category": "notifications"}
         self.poll()
-        self.assertEqual(len(self.pushes), 1)
+        self.assertEqual(len(self.pings), 1)
+        self.assertEqual(self.pushes, [])
+        self.assertEqual(mailnews.waiting(), 1)
 
     def test_old_mail_read_after_a_downtime_stays_quiet(self):
         self.baseline()
@@ -142,15 +149,70 @@ class TestPush(NewsCase):
         self.mail(2, "Sam Placeholder via Network <inmail@network.example>", "A great opportunity",
                   category="work", extra=BULK)
         self.mail(3, "Alex Sample <alex@example.com>", "Hello again")
-        self.mail(4, "Network <messages@network.example>", "You appeared in 3 searches", category="notifications",
-                  extra=BULK)
+        self.mail(4, "Network <messages@network.example>", "Your invoice is ready", category="money",
+                  summary="The Network invoice for December is due on the 20th", extra=BULK)
         self.mail(5, "Anna Example <anna@example.com>", "Hi", category="personal")
         db.add_fact("Marcus does not want to miss any mail from Anna Example; never ignore her.", ["mail"])
         mailnews.reset_for_tests()
         self.poll()
         self.assertEqual(len(self.pushes), 2)
-        self.assertIn("3 searches", self.pushes[0])
+        self.assertIn("invoice for December", self.pushes[0])
         self.assertIn("Anna Example", self.pushes[1])
+
+    def test_automated_notices_that_need_nothing_stay_quiet_but_are_kept(self):
+        self.baseline()
+        self.mail(2, "Union Example <survey@union.example>", "Help us improve: a short member survey",
+                  category="other", summary="A member satisfaction survey; nothing needed, can be ignored.", extra=BULK)
+        self.mail(3, "Photos <no-reply@photos.example>", "Kim Sample shared a new post", category="notifications",
+                  summary="Kim Sample shared a new post on Photos; nothing needed.", extra=BULK)
+        self.mail(4, "Roots <newsletter@roots.example>", "A new theory of family relativity for you",
+                  category="notifications", summary="Roots found a possible family tree link; can be ignored.",
+                  extra=BULK)
+        self.mail(5, "Network <messages@network.example>", "Alex Sample accepted your invitation",
+                  category="personal", summary="Alex Sample is now a connection.", extra=BULK)
+        self.mail(6, "Studies <survey@school.example>", "Course evaluation survey", category="school",
+                  summary="Asks him to fill in the course evaluation.", extra=BULK)
+        self.mail(7, "Shop <info@shop.example>", "Your account at a glance", category="other",
+                  summary="A monthly overview of his account.", extra=BULK)
+        self.mail(8, "Ben Example <ben@example.com>", "Photos from Saturday", category="personal",
+                  summary="Sends the photos from Saturday; no reply needed.")
+        self.poll()
+        self.assertEqual(self.pushes, [])
+        self.assertEqual(self.pings, [])
+        self.assertEqual(mailnews.waiting(), 0)
+        self.assertEqual(len(mailbox.recent()), 7)
+
+    def test_mail_that_matters_is_still_told(self):
+        self.baseline()
+        self.mail(2, "Bank <noreply@bank.example>", "Your card payment was declined", category="money",
+                  summary="A card payment of 120 kr was declined.", extra=BULK)
+        self.mail(3, "Studies <noreply@school.example>", "Assignment 3 deadline moved", category="school",
+                  summary="The deadline for assignment 3 moved to Friday 12:00.", extra=BULK)
+        self.mail(4, "Carrier <noreply@carrier.example>", "Your parcel arrives tomorrow", category="orders",
+                  summary="A parcel from Shop arrives tomorrow between 9 and 13.", extra=BULK)
+        self.mail(5, "Rail <noreply@rail.example>", "Your ticket", category="travel",
+                  summary="His train ticket to Sometown on the 14th.", extra=BULK)
+        self.mail(6, "Example Cloud <no-reply@cloud.example>", "New sign-in to your account",
+                  category="notifications", summary="A new sign-in from Linux; no action needed if this was you.",
+                  extra=BULK)
+        self.mail(7, "Anna Example <anna@example.com>", "Dinner", summary="Asks whether Friday dinner still stands")
+        self.poll()
+        self.assertEqual(len(self.pushes), 6)
+        self.assertEqual(mailnews.waiting(), 6)
+
+    def test_an_important_mail_the_sorter_says_needs_nothing_is_not_said_aloud(self):
+        self.baseline()
+        self.mail(2, "Airline <noreply@air.example>", "Seat change", category="travel", important=True,
+                  summary="His seat moved to 14C; nothing needed.", extra=BULK)
+        self.poll()
+        self.assertEqual(len(self.pings), 1)
+        self.assertEqual(mailnews.waiting(), 0)
+
+    def test_non_important_agent_mail_on_the_other_inbox_stays_quiet(self):
+        self.baseline()
+        row = {"id": 1, "sender": "jorbis@example.com", "sender_name": "Jorbis", "category": "albert",
+               "important": 0, "summary": "Jorbis confirms he passed the message on", "trust": "agent"}
+        self.assertEqual(mailnews.unimportant(row, {}), "agent logistics")
 
     def test_jorbis_mail_the_hub_answers_is_not_announced(self):
         self.baseline()
@@ -293,6 +355,26 @@ class TestSpoken(NewsCase):
 
 
 class TestPieces:
+    def test_nothing_needed_reads_the_sorters_own_words(self):
+        for summary in ("A survey from the union; nothing needed.", "Nothing is needed from you.",
+                        "No action required.", "Activity summary, can be ignored", "Safe to ignore.",
+                        "No further action needed", "No reply needed; just sharing photos"):
+            assert mailnews.NOTHING_RE.search(summary), summary
+        for summary in ("No action needed if this was you.", "Can be ignored if you did not ask for it",
+                        "Asks for his reply by Friday", "Nothing needed unless the time does not suit him"):
+            assert not mailnews.NOTHING_RE.search(summary), summary
+
+    def test_a_code_mail_is_told_whatever_its_summary_says(self):
+        row = {"sender": "noreply@service.example", "category": "codes", "important": 0,
+               "summary": "A sign-in code for Example Service; can be ignored."}
+        assert mailnews.unimportant(row, {"list-unsubscribe": "<x>"}) is None
+
+    def test_a_person_is_never_taken_for_an_automated_notice(self):
+        row = {"sender": "anna@example.com", "category": "personal", "important": 0, "subject": "Quick survey",
+               "summary": "Asks him to fill in her thesis survey by Monday."}
+        assert mailnews.unimportant(row, {}) is None
+        assert mailnews.unimportant(row, {"list-unsubscribe": "<x>"}) == "an automated notice that needs nothing"
+
     def test_who_drops_the_via_part(self):
         assert mailnews.who({"sender_name": "Sam Placeholder via Network", "sender": "x@network.example"}) == "Sam Placeholder"
         assert mailnews.who({"sender_name": "", "sender": "anna@example.com"}) == "anna@example.com"

@@ -69,7 +69,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
 11. Every sorted mail outside Spam, promotions and newsletters is read for parcels (docs/parcels.md). An important
    mail that pinged also shows beside the orb on the desktop as an Important mail card, unless he already said he has seen it.
 
-12. Every new mail that is not noise is told to Marcus as it arrives, without waiting for a turn (`hub/mailnews.py`,
+12. Every new important mail is told to Marcus as it arrives, without waiting for a turn (`hub/mailnews.py`,
    Marcus asked on 2026-12-09). It gets a push into the app with the sender, the one line summary and the Gmail link,
    and a code mail carries its code; an important mail already pinged, so it gets no second push. When he is at his
    desk (screen unlocked, ears asleep and reporting, no turn running, no question waiting on him, not in a call,
@@ -82,7 +82,12 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
    his own mail, GitHub about his own CI runs, his own activity and pull requests, mail more than two hours old when
    read (a long downtime), mail already in the acknowledged store, Jorbis mail the hub answers itself, and senders a
    kept fact names by address or full display name when the fact is tagged ignore or acknowledged, or says never to
-   surface, mention or bring them up. Pushes do not wait for quiet hours: he asked to hear right away. Nothing goes through
+   surface, mention or bring them up. Only important mail is told (2026-12-10): a code mail always is; any other mail
+   whose summary says nothing is needed, no action or that it can be ignored stays quiet, even one the sorter called
+   important; past that a mail is told when the sorter called it important, or when its category is personal, albert,
+   school, work, money, orders, travel or codes, or it reads as a security or login alert, and it is not an automated
+   notice that needs nothing (social network activity, surveys, connections accepted, DNA matches and family trees,
+   activity digests). Non-important agent mail stays quiet too. Quiet mail is still sorted and kept. Pushes do not wait for quiet hours: he asked to hear right away. Nothing goes through
    `mail_agent`. `mail.announce` turns it all off and `mail.announce_spoken` the spoken half; both are switches
    under On his own in the central card's Settings (`/v1/proactive`, fields `mail` and `mail_spoken`).
 
