@@ -46,7 +46,7 @@ CALLS = r"(?:(?:hey|hi|hello|ok|okay|hej|yo|oi)\W+)?"
 # Everyday requests go to Milim. Danish forms ride along, since he speaks both.
 EVERYDAY = re.compile(
     r"\b(?:remind(?:er|ers)?|påmind\w*|husk(?:e)? mig|timer|alarm|wake me|"
-    r"meals?|dinner|lunch|breakfast|supper|snack|eat|eaten|eating|hungry|food|recipe|cook\w*|bake|groceries|grocery|"
+    r"meals?|dinner|lunch|breakfast|supper|snack|eat|eaten|eating|hungry|food|takeaway|takeout|uber eats|recipe|cook\w*|bake|groceries|grocery|"
     r"shopping list|fridge|kitchen|aftensmad|frokost|morgenmad|sulten|indkøb\w*|opskrift|"
     r"lights?|lamps?|bright(?:er|ness)?|dim(?:mer)?|lys(?:et)?|lamper?n?e?|"
     r"weather|rain|umbrella|vejr(?:et)?|"

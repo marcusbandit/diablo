@@ -67,7 +67,8 @@ SEEDS = [
         "id": "meals", "name": "Meals", "icon": "clock", "accent": "#f2a516",
         "brief": (
             "What he ate and when, with calorie estimates: log with meal_log whenever he says he ate,"
-            " read with meal_status, take a wrong one out with meal_remove. What he burned today comes from"
+            " read with meal_status, take a wrong one out with meal_remove. When he asks what to eat or order,"
+            " food_delivery_options gives what delivers from Uber Eats now and his calories left. What he burned today comes from"
             " health_status; sleep, weight, heart rate and the rest of his health history from health_query."
         ),
         "position": 8, "panels": ["meals", "health"],
