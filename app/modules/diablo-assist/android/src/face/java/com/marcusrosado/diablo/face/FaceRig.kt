@@ -77,7 +77,7 @@ class FaceRig(private val random: Random = Random.Default) {
 
     if (p == FaceMood.SPEAKING) {
       val b = bandOf(level)
-      if (now >= nextMouth || b != band) {
+      if (now >= nextMouth || (b != band && (b == 0 || band <= 0))) {
         band = b
         val next = shapeFor(b)
         take = other(take, TAKES)

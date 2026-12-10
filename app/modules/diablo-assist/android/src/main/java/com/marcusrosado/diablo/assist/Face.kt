@@ -40,11 +40,15 @@ internal class FaceArt(private val context: Context, ink: Int) {
   }
 
   @SuppressLint("DiscouragedApi")
-  private fun drawable(name: String, n: Int): Drawable? = cache.getOrPut("${name}_$n") {
+  private fun drawable(name: String, n: Int): Drawable? {
+    val key = "${name}_$n"
+    if (cache.containsKey(key)) return cache[key]
     val res = context.resources
     val id = res.getIdentifier("${name}_$n", "drawable", context.packageName)
       .takeIf { it != 0 } ?: res.getIdentifier("${name}_1", "drawable", context.packageName)
-    if (id == 0) null else ResourcesCompat.getDrawable(res, id, null)?.mutate()?.apply { colorFilter = filter }
+    val d = if (id == 0) null else ResourcesCompat.getDrawable(res, id, null)?.mutate()?.apply { colorFilter = filter }
+    cache[key] = d
+    return d
   }
 }
 

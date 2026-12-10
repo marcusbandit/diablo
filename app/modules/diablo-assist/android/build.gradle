@@ -10,6 +10,7 @@ version = '0.1.0'
 // app/assets/fonts), copied into generated resources when Gradle configures the module.
 def repo = file("${projectDir}/../../../..")
 def generated = file("${buildDir}/generated/diablo-assist-res")
+project.delete(generated)
 project.copy {
   into generated
   from("${repo}/assets/faces/horns") {

@@ -669,8 +669,9 @@ object Bubble {
       setOnTouchListener { v, e -> Bubble.touch(v, e) }
     }
 
-    /** When something last happened to him; long at rest, he holds still and stops drawing. */
+    /** When something last happened to him; long at rest, his orb holds still and only his face moves. */
     private var stirred = SystemClock.uptimeMillis()
+    private var heldAt = -1f
 
     fun stir() {
       stirred = SystemClock.uptimeMillis()
@@ -721,7 +722,11 @@ object Bubble {
 
     override fun onDraw(canvas: Canvas) {
       val now = SystemClock.uptimeMillis()
-      val t = (now - born) / 1000f
+      val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
+      val still = settled && now - stirred >= IDLE_MS
+      val live = (now - born) / 1000f
+      if (!still) heldAt = -1f else if (heldAt < 0f) heldAt = live
+      val t = if (still) heldAt else live
       val heard = when (phase) {
         Talk.Phase.LISTENING -> Talk.micLevel
         Talk.Phase.SPEAKING -> Talk.voiceLevel()
@@ -756,8 +761,6 @@ object Bubble {
         box.set(x - r + density, y - r + density, x + r - density, y + r - density)
         canvas.drawArc(box, (t * 330f) % 360f, 80f, false, arc)
       }
-      val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
-      val still = settled && now - stirred >= IDLE_MS
       val next = rig.step(now, phase.mood(), voiceFor(phase), slow = still)
       art.draw(canvas, rig, x, y, FACE * density)
       canvas.restore()

@@ -33,6 +33,25 @@ class FaceRigTest {
   }
 
   @Test
+  fun aShapeHoldsWhileTheVoiceJumpsBetweenLoudnesses() {
+    val rig = FaceRig(Random(8))
+    var last = ""
+    var lastTake = 0
+    var changedAt = -1_000L
+    var t = 0L
+    while (t <= 3_000) {
+      rig.step(t, FaceMood.SPEAKING, if ((t / 40) % 2 == 0L) 0.2f else 0.9f)
+      if (rig.mouth != last || rig.take != lastTake) {
+        assertTrue("changed after ${t - changedAt} ms", t - changedAt >= 95)
+        changedAt = t
+        last = rig.mouth
+        lastTake = rig.take
+      }
+      t += 8
+    }
+  }
+
+  @Test
   fun unmeasuredSpeechStillBabbles() {
     val rig = FaceRig(Random(3))
     val shapes = HashSet<String>()
