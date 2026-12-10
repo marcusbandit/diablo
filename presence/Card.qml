@@ -20,6 +20,8 @@ Rectangle {
     property bool labelled: false
     readonly property bool tagged: card.labelled && !!card.info.item?.id
     signal dismiss(string id)
+    signal act(string verb)
+    readonly property bool isCall: card.info.kind === "call"
 
     width: style.cardWidth
     implicitHeight: column.implicitHeight + 36
@@ -45,7 +47,7 @@ Rectangle {
 
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: card.dismiss(card.info.id)
+        onClicked: if (!card.isCall) card.dismiss(card.info.id)
     }
 
     Column {
@@ -55,6 +57,15 @@ Rectangle {
         y: 18
         width: parent.width - 40
         spacing: 6
+
+        // A phone call through the desk: who, how long, and its buttons.
+        CallControls {
+            width: parent.width
+            visible: card.isCall
+            style: card.style
+            call: card.info.call ?? null
+            onAct: verb => card.act(verb)
+        }
 
         Text {
             width: parent.width

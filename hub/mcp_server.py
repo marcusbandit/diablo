@@ -25,7 +25,7 @@ SHARED = (
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
-    "room_camera",
+    "room_camera", "desk_call",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
@@ -106,6 +106,18 @@ EXTRA = [
         "name": "focus_window",
         "description": "Focus a window on Marcus's desktop by its app name or part of its title, when he says focus, switch to or go to an app. It switches workspace if needed and moves his cursor to the window. It never stages, centers or resizes anything.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]},
+    },
+    {
+        "name": "desk_call",
+        "description": "Marcus's phone calls at his desk: his phone is linked to the desktop over Bluetooth hands-free, so a call plays on the desk speakers and the desk microphone carries his voice, and a card by the orb shows it. Use when he says answer, pick up, decline, hang up, end the call, mute or unmute, or asks you to call a number. action status says whether a call rings or runs and who it is. To call a person by name, find the number first; dial takes digits only.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["status", "answer", "decline", "hangup", "mute", "unmute", "dial"]},
+                "number": {"type": "string", "description": "for dial: the phone number, digits with an optional leading +"},
+            },
+            "required": ["action"],
+        },
     },
     {
         "name": "stage_window",
@@ -531,6 +543,51 @@ def keep_sound_up(arguments):
     if failed:
         return failed if failed.startswith("could not") else f"not changed: {failed}"
     return "the sound stays up for the rest of this conversation" if keep else "other sound is turned down again while you talk"
+
+
+CALL_VERBS = {"status": ["status"], "answer": ["answer"], "decline": ["decline"], "hangup": ["hangup"],
+              "mute": ["mute", "on"], "unmute": ["mute", "off"], "dial": ["dial"]}
+
+
+def desk_call(arguments):
+    """Runs presence/call.py on the desktop box, which drives the call over PipeWire's telephony service."""
+    from . import desktop
+
+    action = str(arguments.get("action") or "status")
+    argv = CALL_VERBS.get(action)
+    if argv is None:
+        return f"unknown action {action}"
+    argv = list(argv)
+    if action == "dial":
+        number = "".join(str(arguments.get("number") or "").split())
+        if not number:
+            return "say which number to call"
+        argv.append(number)
+    try:
+        done = desktop.desktop_run(["python3", "-I", "presence/call.py", *argv], timeout=20)
+    except desktop.Unreachable as error:
+        return str(error)
+    line = desktop.last_json(done.stdout)
+    try:
+        got = json.loads(line) if line else {}
+    except ValueError:
+        got = {}
+    if not got:
+        said = (done.stdout or done.stderr).strip().splitlines()
+        return (said[-1] if said else "the desk said nothing")[:300]
+    if not got.get("ok"):
+        return f"not done: {got.get('error') or 'failed'}"
+    if action == "status":
+        c = got.get("call")
+        if not c:
+            return "no call"
+        who = c.get("name") or c.get("number") or "unknown caller"
+        return f"{c.get('state')} call with {who}" + (", muted" if c.get("muted") else "")
+    if action == "dial":
+        return f"calling {got.get('dialing')}"
+    if action in ("mute", "unmute"):
+        return "muted" if got.get("muted") else "unmuted"
+    return {"answer": "answered", "decline": "declined", "hangup": "hung up"}[action]
 
 
 def window_verb(verb, arguments):
@@ -1084,6 +1141,8 @@ def call(name, arguments):
     if name == "guests":
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
                                      os.environ.get("DIABLO_CONVERSATION") or "main")
+    if name == "desk_call":
+        return desk_call(arguments)
     if name in ("focus_window", "stage_window"):
         return window_verb(name.split("_")[0], arguments)
     if name in HANDS_COMMANDS:

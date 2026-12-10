@@ -117,6 +117,24 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |
+| `~/.local/state/diablo/call.json` | `presence/call.py watch` | `{call, at}`: the phone call through the desk, `{state, name, number, since, muted}` or null, so the ears and the hub can read it without the bus |
+
+## Phone calls
+
+Marcus's phone is paired with the desktop as a Bluetooth hands-free device, so PipeWire's native
+backend runs the call: the phone's audio plays on the desk output and the desk microphone goes back
+to the phone. PipeWire publishes the call on the session bus as `org.pipewire.Telephony`, and
+`presence/call.py` reads and drives it: `watch` prints one line per change for `shell.qml`, and
+`answer`, `decline`, `hangup`, `mute on|off|toggle`, `dial NUMBER` and `status` do the rest. Mute
+mutes the hands-free sink that carries the microphone to the phone, so the microphone stays live for
+everything else.
+
+While a call rings or runs, its card (`CallControls.qml` inside `Card.qml`) sits first in the
+stack and never times out or goes away on a click: who is calling, how long the call has run, and
+Answer and Decline, or Mute and Hang up. It goes when the call ends. The buttons take the pointer the
+way every card does, with Control held. The brain's `desk_call` tool and the fast tongue's skill of the
+same name run the same verbs, so "answer", "hang up", "mute" and "call this number" work by voice.
+Preview scenes: `call-incoming`, `call-incoming-number`, `call-dialing`, `call-active`, `call-muted`.
 
 ## His face
 
