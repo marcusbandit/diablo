@@ -607,7 +607,9 @@ def show(event, now=None):
 def dropped_ids(body, card_id, now):
     """The cards the hub took down lately, as {id: when}, with card_id added: shell.qml stops
     their commands and takes them away, also the ones only a running command still holds up."""
-    kept = {str(k): number(v, 0) for k, v in (body.get("dropped") or {}).items() if now - number(v, 0) < DROPPED_KEEP_S}
+    before = body.get("dropped")
+    before = before if isinstance(before, dict) else {}
+    kept = {str(k): number(v, 0) for k, v in before.items() if now - number(v, 0) < DROPPED_KEEP_S}
     kept[card_id] = now
     return dict(sorted(kept.items(), key=lambda kv: kv[1])[-DROPPED_MOST:])
 

@@ -101,7 +101,8 @@ Rectangle {
         id: column
 
         x: 20
-        y: 18
+        // A card with no title or figure starts below its close button.
+        y: closer.visible && (card.info.title ?? "") === "" && (card.info.big ?? "") === "" ? 44 : 18
         width: parent.width - 40
         spacing: 6
 

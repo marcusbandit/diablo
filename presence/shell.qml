@@ -427,15 +427,26 @@ ShellRoot {
     onDroppedChanged: Object.keys(root.dropped).forEach(id => cardCommands.forget(id, root.dropped[id]))
 
     function takenDown(c: var): bool {
-        return (root.dropped[c.id] ?? 0) >= (c.at ?? 0);
+        return c.id in root.dropped && root.dropped[c.id] >= (c.at ?? 0);
+    }
+
+    // A card put away by a click or its close button, kept by when it was shown: the same id
+    // shown again later comes up as usual.
+    function putAway(id: string) {
+        const c = root.allCards.find(k => k?.id === id);
+        const next = Object.assign({}, root.dismissed);
+        next[id] = c?.at ?? root.now;
+        root.dismissed = next;
+    }
+
+    function wasPutAway(c: var): bool {
+        return c.id in root.dismissed && root.dismissed[c.id] >= (c.at ?? 0);
     }
 
     // The close button on a card: down at once, its command stopped.
     function closeCard(id: string) {
+        root.putAway(id);
         cardCommands.forget(id, 0);
-        const next = Object.assign({}, root.dismissed);
-        next[id] = true;
-        root.dismissed = next;
     }
 
     function alive(c: var): bool {
@@ -445,7 +456,7 @@ ShellRoot {
             return true;
         if (root.takenDown(c))
             return false;
-        return (cardCommands.holds(c.id, root.now) || (!root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10)));
+        return (cardCommands.holds(c.id, root.now) || (!root.wasPutAway(c) && root.now < (c.at ?? 0) + (c.ttl ?? 10)));
     }
 
     // The central card closed: output he has seen goes with it, a running command moves beside the orb.
@@ -1357,9 +1368,7 @@ ShellRoot {
                             if (cardCommands.running(id))
                                 return;
                             cardCommands.release(id);
-                            const next = Object.assign({}, root.dismissed);
-                            next[id] = true;
-                            root.dismissed = next;
+                            root.putAway(id);
                         }
                     }
                 }
