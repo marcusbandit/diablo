@@ -397,6 +397,10 @@ ShellRoot {
     readonly property real orbGap: 26
     readonly property real orbEdge: 12
     readonly property real orbHeight: 100
+    // Between his disc and the cards beside it.
+    readonly property real cardGap: 12
+    // How far below his middle the cards start: level with it, or under the pill when it shows.
+    readonly property real cardClear: group.sideHeight > 0 ? group.sideHeight / 2 + root.cardGap : 0
 
     readonly property bool cardsUp: root.shown.length > 0
 
@@ -776,24 +780,32 @@ ShellRoot {
             right: true
         }
 
-        // Beside the cursor, below and to the right so it never covers what he points at; near
-        // a right or bottom edge, where he and his cards would not fit, it swaps to the other
-        // side, and it always stays on the screen.
+        // Beside the cursor, tucked under the pointer's slanted side so it never covers what he
+        // points at (Place.orbSpot); near a right or bottom edge, where he and his cards would
+        // not fit, it swaps to the other side, and it always stays on the screen.
         readonly property real gap: root.orbGap
         readonly property real edge: root.orbEdge
         readonly property real localX: follow.anchor.x - (follow.screen?.x ?? 0)
         readonly property real localY: follow.anchor.y - (follow.screen?.y ?? 0)
-        readonly property real reachW: Math.max(group.width, cards.showing ? cards.width : 0)
-        readonly property real reachH: group.height + (cards.showing ? 10 + cards.height : 0)
+        // His face's drawn width (the drawing is 1.18 times the disc), not counting the hover
+        // swell, so hovering never moves him.
+        readonly property real disc: (root.awake ? 56 : 46) * 1.18 * orb.scale
+        // How far he and his cards reach past the cursor: the cards hang beside his face, from
+        // its middle down.
+        readonly property real reachW: Math.max(follow.disc / 2 - orbBox.width / 2 + group.width,
+            cards.showing ? follow.disc + root.cardGap + cards.width : 0)
+        readonly property real reachH: group.height + (cards.showing ? Math.max(0, root.cardClear + cards.height - group.height / 2) : 0)
+        readonly property var spot: Place.orbSpot({ x: follow.localX, y: follow.localY }, { w: group.width, h: group.height },
+            orbBox.width, follow.disc, follow.gap, { x: follow.flipX, y: follow.flipY })
         readonly property bool flipX: root.followCursor && follow.localX + follow.gap + follow.reachW > follow.width - follow.edge
         readonly property bool flipY: root.followCursor && follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
         readonly property var panelSpot: Place.panelRect({ w: follow.width, h: follow.height }, follow.edge, panel.want)
         readonly property real targetX: root.panelOpen ? follow.panelSpot.x + 18 : Math.max(follow.edge, Math.min(follow.width - group.width - follow.edge,
             root.cornered ? follow.width - group.width - 22
-            : follow.flipX ? follow.localX - follow.gap - group.width : follow.localX + follow.gap))
+            : follow.spot.x))
         readonly property real targetY: root.panelOpen ? follow.panelSpot.y + 4 : Math.max(follow.edge, Math.min(follow.height - group.height - follow.edge,
             root.cornered ? follow.height - group.height - 22
-            : follow.flipY ? follow.localY - follow.gap - group.height : follow.localY + follow.gap))
+            : follow.spot.y))
 
         // A fresh appearance, or a jump to another monitor, starts where he is, not where the
         // orb last was.
@@ -1170,9 +1182,10 @@ ShellRoot {
             // Behind him, so a card swinging round to his other side passes behind the orb.
             z: -0.5
 
-            readonly property var spot: Place.cardRect({ x: group.x, y: group.y, w: group.width, h: group.height },
+            readonly property var spot: Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
+                    r: follow.disc / 2, side: group.sideHeight / 2 },
                 { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, { w: follow.width, h: follow.height },
-                follow.edge, 10, { x: follow.flipX, y: follow.flipY })
+                follow.edge, root.cardGap, { x: follow.flipX, y: follow.flipY })
 
             width: theme.cardWidth
             height: cardColumn.implicitHeight
@@ -1220,12 +1233,15 @@ ShellRoot {
 
                     Card {
                         required property string json
+                        required property int index
 
                         style: theme
                         labelled: root.labelled
                         lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
                         commands: cardCommands
+                        // The card nearest his face points its square corner at him.
+                        tail: index === (cards.spot.below ? 0 : cardModel.count - 1) ? cards.spot.corner : ""
                         // A card after the first grows out of the stack the same way.
                         transformOrigin: cards.spot.below ? Item.Top : Item.Bottom
                         scale: 0.6

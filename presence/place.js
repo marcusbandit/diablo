@@ -3,33 +3,96 @@
 // tests/presence/place.test.mjs runs the same code in node (it drops the pragma line above).
 // Every rect is {x, y, w, h} in the monitor's own coordinates.
 
-// The card stack beside the orb: below it when there is room, above it when there is not,
-// lined up with the orb's left edge, or its right edge when that side runs out of screen.
-// `flip` says the orb sits above (y) or left (x) of the cursor: then the stack goes above him,
-// clamped to the top when it is too tall, and lines up with his right edge, on his far side from
-// the cursor, so it never goes below him over the pointer.
-// originX/originY is the point of the stack nearest the orb's middle, so a card scaled up
-// from there grows out of him.
-function cardRect(orb, card, screen, edge, gap, flip) {
-    edge = edge === undefined ? 12 : edge;
-    gap = gap === undefined ? 10 : gap;
+// The orb's spot beside the cursor: his disc's left edge on the pointer's left edge, so he sits
+// under the pointer's slanted side, `gap` below the tip. `flip` (x, y) says the cursor is too
+// near the right or bottom edge: then the disc's right edge lines up with the pointer and he goes
+// above it. `group` is the orb with its pill, `orbW` the box the disc is centred in, at the
+// group's left (its right when flipped), and `disc` the disc's drawn width.
+function orbSpot(cursor, group, orbW, disc, gap, flip) {
     flip = flip || {};
-    const fitsBelow = orb.y + orb.h + gap + card.h <= screen.h - edge;
-    const fitsAbove = orb.y - gap - card.h >= edge;
+    const r = disc / 2;
+    return {
+        x: flip.x ? cursor.x - r + orbW / 2 - group.w : cursor.x + r - orbW / 2,
+        y: flip.y ? cursor.y - gap - group.h : cursor.y + gap,
+    };
+}
+
+// The card stack beside the orb's face, like a speech bubble: its top level with the middle of
+// the face and its square corner the one nearest him. It goes on his right, or his left when
+// that side runs out of screen; below his middle, or above it when there is no room below.
+// `face` is the disc: centre cx, cy and radius r, plus `side`, half the height of the pill beside
+// him, which the stack then clears. `flip` says the orb sits above (y) or left (x) of the
+// cursor: then the stack goes above him, clamped to the top when too tall, and prefers his left,
+// so it never goes over the pointer.
+// `corner` names the square corner ("tl", "tr", "bl", "br") and originX/originY is that corner,
+// so a card scaled up from there grows out of him.
+function cardRect(face, card, screen, edge, gap, flip) {
+    edge = edge === undefined ? 12 : edge;
+    gap = gap === undefined ? 12 : gap;
+    flip = flip || {};
+    const clear = face.side > 0 ? face.side + gap : 0;
+    const fitsBelow = face.cy + clear + card.h <= screen.h - edge;
+    const fitsAbove = face.cy - clear - card.h >= edge;
     const below = flip.y ? false : fitsBelow || !fitsAbove;
-    let y = below ? orb.y + orb.h + gap : orb.y - gap - card.h;
+    let y = below ? face.cy + clear : face.cy - clear - card.h;
     y = clamp(y, edge, screen.h - card.h - edge);
-    const leftAligned = flip.x ? orb.x + orb.w - card.w < edge : orb.x + card.w <= screen.w - edge;
-    let x = leftAligned ? orb.x : orb.x + orb.w - card.w;
+    const fitsRight = face.cx + face.r + gap + card.w <= screen.w - edge;
+    const fitsLeft = face.cx - face.r - gap - card.w >= edge;
+    const right = flip.x ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
+    let x = right ? face.cx + face.r + gap : face.cx - face.r - gap - card.w;
     x = clamp(x, edge, screen.w - card.w - edge);
-    const cx = orb.x + orb.w / 2;
     return {
         x: x,
         y: y,
         below: below,
-        originX: clamp(cx - x, 0, card.w),
+        right: right,
+        corner: (below ? "t" : "b") + (right ? "l" : "r"),
+        originX: right ? 0 : card.w,
         originY: below ? 0 : card.h,
     };
+}
+
+// A rounded rect's outline as an SVG path, with G2 corners: each corner eases into its arc
+// along a curve whose bend grows steadily (Figma's corner smoothing), instead of a circle that
+// meets the straight edge with a kink. `sharp` names one corner left square ("tl", "tr", "bl",
+// "br"), or "" for none. The path is inset by `inset` on every side, half a stroke for a crisp
+// line.
+function g2Path(w, h, radius, sharp, inset, smoothing) {
+    inset = inset || 0;
+    smoothing = smoothing === undefined ? 0.6 : smoothing;
+    const x0 = inset, y0 = inset, x1 = w - inset, y1 = h - inset;
+    const room = Math.max(0, Math.min(x1 - x0, y1 - y0) / 2);
+    const R = Math.min(radius, room);
+    const p = Math.min((1 + smoothing) * R, room);
+    const s = R > 0 ? Math.min(smoothing, p / R - 1) : 0;
+    const rad = d => d * Math.PI / 180;
+    const arcDeg = 90 * (1 - s);
+    const arc = Math.sin(rad(arcDeg / 2)) * R * Math.SQRT2;
+    const alpha = (90 - arcDeg) / 2;
+    const p3p4 = R * Math.tan(rad(alpha / 2));
+    const beta = 45 * s;
+    const c = p3p4 * Math.cos(rad(beta));
+    const d = c * Math.tan(rad(beta));
+    const b = (p - arc - c - d) / 3;
+    const a = 2 * b;
+    const n = v => Math.round(v * 1000) / 1000;
+    const k = R > 0 ? p : 0;
+    const round = name => sharp !== name && R > 0;
+    // Each corner as relative steps, from where it leaves one edge to where it joins the next.
+    const turn = (ux, uy, vx, vy) => [
+        `c ${n(a * ux)} ${n(a * uy)} ${n((a + b) * ux)} ${n((a + b) * uy)} ${n((a + b + c) * ux + d * vx)} ${n((a + b + c) * uy + d * vy)}`,
+        `a ${n(R)} ${n(R)} 0 0 1 ${n(arc * (ux + vx))} ${n(arc * (uy + vy))}`,
+        `c ${n(d * ux + c * vx)} ${n(d * uy + c * vy)} ${n(d * ux + (b + c) * vx)} ${n(d * uy + (b + c) * vy)} ${n(d * ux + (a + b + c) * vx)} ${n(d * uy + (a + b + c) * vy)}`,
+    ].join(" ");
+    const tl = round("tl"), tr = round("tr"), br = round("br"), bl = round("bl");
+    return [
+        `M ${n(x0 + (tl ? k : 0))} ${n(y0)}`,
+        `L ${n(x1 - (tr ? k : 0))} ${n(y0)}`, tr ? turn(1, 0, 0, 1) : "",
+        `L ${n(x1)} ${n(y1 - (br ? k : 0))}`, br ? turn(0, 1, -1, 0) : "",
+        `L ${n(x0 + (bl ? k : 0))} ${n(y1)}`, bl ? turn(-1, 0, 0, -1) : "",
+        `L ${n(x0)} ${n(y0 + (tl ? k : 0))}`, tl ? turn(0, -1, 1, 0) : "",
+        "Z",
+    ].filter(part => part !== "").join(" ");
 }
 
 // Where the orb goes once the pointer has rested a moment: "follow" stays beside it, "corner"
