@@ -3,7 +3,7 @@
 Uber Eats' own web endpoints answer without a login: a delivery location in the uev2.loc cookie and
 a browser User-Agent are enough to search the stores that deliver there, see which are open, and
 read their menus with prices. Its bot defense challenges a network that asks too often, so each
-question costs at most two searches and a few menu reads, menus are kept for hours, and a challenge
+question costs at most two searches and a few menu reads, menus are kept half an hour, and a challenge
 stops every request for half an hour. His logged-in session, exported from the desktop browser by
 scripts/ubereats-login.sh into DIABLO_UBEREATS_COOKIES, rides along when it is there. Calories are not on the menus, so the tool lists dishes with their
 descriptions and the brain estimates them. His budget is tight, so dishes are listed cheapest first by
@@ -15,6 +15,7 @@ Ordering is out of scope.
 """
 
 import datetime as dt
+import http.client
 import json
 import logging
 import re
@@ -37,7 +38,7 @@ LOCALE = "dk"
 AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 TIMEOUT = 15
 SEARCH_CACHE_S = 900
-MENU_CACHE_S = 6 * 3600
+MENU_CACHE_S = 1800
 BLOCK_S = 1800
 PHONE_STALE_S = 6 * 3600
 LEAN_QUERIES = ("poke", "salat")
@@ -55,7 +56,8 @@ MAX_DISHES = 15
 PER_STORE = 4
 MIN_RATING = 4.0
 FEES = {"food.service_pct": 11, "food.service_min_kr": 9, "food.service_max_kr": 26,
-        "food.small_order_kr": 75, "food.small_order_fee_kr": 9, "food.uber_one_min_kr": 100}
+        "food.small_order_kr": 75, "food.small_order_fee_kr": 9, "food.uber_one_min_kr": 100,
+        "food.delivery_guess_kr": 39}
 
 LEAN = (
     "poke", "poké", "bowl", "salat", "salad", "kylling", "chicken", "grill", "sashimi", "nigiri", "sushi",
@@ -69,10 +71,11 @@ HEAVY = (
     "chips", "katsu", "panko", "menu med", "combo", "family", "familie", "xxl", "for 2", "party", "nuggets",
     "vinger", "wings", "spareribs",
 )
-SKIP_SECTIONS = (
-    "drik", "drink", "beverage", "sodavand", "dessert", "tilbehør", "sides", "side order", "dip", "sauce",
-    "dressing", "ekstra", "extra", "børn", "kids", "snack", "øl", "beer", "vin", "wine",
-)
+SKIP_SECTIONS = {
+    "drikkevarer", "drikke", "drik", "drinks", "drink", "beverages", "sodavand", "dessert", "desserter",
+    "desserts", "tilbehør", "sides", "side", "dip", "dips", "sauce", "saucer", "sauces", "dressing",
+    "dressinger", "ekstra", "extra", "extras", "børnemenu", "kids", "snacks", "øl", "beer", "vin", "vine", "wine",
+}
 
 _searches = {}
 _menus = {}
@@ -146,10 +149,22 @@ def phone_location(now=None):
         lat, lon = float(location["lat"]), float(location["lon"])
     except (KeyError, TypeError, ValueError):
         return None
-    received = float(settings.get("phone.received") or 0)
-    if received and now - received > PHONE_STALE_S:
+    taken = _stamp(location.get("ts")) or _stamp(settings.get("phone.received"))
+    if not taken or now - taken > PHONE_STALE_S:
         return None
     return lat, lon
+
+
+def _stamp(value):
+    """Unix seconds from seconds, milliseconds or an ISO time; None when it is none of those."""
+    try:
+        stamp = float(value)
+    except (TypeError, ValueError):
+        try:
+            stamp = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return stamp / 1000 if stamp > 1e12 else stamp or None
 
 
 def where(choice=None, now=None):
@@ -210,21 +225,39 @@ def post(endpoint, body, lat, lon):
     )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            payload = json.load(response)
+            raw = response.read()
     except urllib.error.HTTPError as error:
         try:
             text = error.read(2000).decode("utf-8", "replace")
         except Exception:
             text = ""
-        if error.code in (403, 429) or "botdefense" in text:
-            _blocked["until"] = time.time() + BLOCK_S
-            raise Blocked(f"Uber Eats is asking this network for a captcha; trying again in {BLOCK_S // 60} min")
+        if error.code in (403, 429) or challenged(text):
+            block()
         raise FoodError(f"Uber Eats answered {error.code} to {endpoint}")
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise FoodError(f"Uber Eats did not answer: {error}")
+    text = raw[:4000].decode("utf-8", "replace")
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        if challenged(text) or text.lstrip().startswith("<"):
+            block()
+        raise FoodError(f"Uber Eats sent something that is not JSON for {endpoint}")
     if not isinstance(payload, dict) or payload.get("status") != "success" or not isinstance(payload.get("data"), dict):
+        if challenged(text):
+            block()
         raise FoodError(f"Uber Eats refused {endpoint}")
     return payload["data"]
+
+
+def challenged(text):
+    low = str(text or "").lower()
+    return "botdefense" in low or "captcha" in low
+
+
+def block():
+    _blocked["until"] = time.time() + BLOCK_S
+    raise Blocked(f"Uber Eats is asking this network for a captcha; trying again in {BLOCK_S // 60} min")
 
 
 def _search_body(query):
@@ -234,7 +267,8 @@ def _search_body(query):
 
 
 def _money(text):
-    match = re.search(r"(\d+(?:[.,]\d+)?)\s*kr", str(text or ""))
+    text = str(text or "")
+    match = re.search(r"(\d+(?:[.,]\d+)?)\s*kr", text) or re.search(r"kr\.?\s*(\d+(?:[.,]\d+)?)", text)
     return float(match.group(1).replace(",", ".")) if match else None
 
 
@@ -279,6 +313,12 @@ def search(query, lat, lon):
     return found
 
 
+def skipped_section(title):
+    """A section of drinks, sides, sauces or desserts, judged by the first word of its title."""
+    words = re.findall(r"\w+", title.lower())
+    return bool(words) and words[0] in SKIP_SECTIONS
+
+
 def _starts(word, low):
     return re.search(r"(?<!\w)" + re.escape(word), low) is not None
 
@@ -298,7 +338,7 @@ def menu(uuid, lat, lon):
         for section in sections or []:
             payload = ((section or {}).get("payload") or {}).get("standardItemsPayload") or {}
             title = _flat((payload.get("title") or {}).get("text"))
-            if any(_starts(word, title.lower()) for word in SKIP_SECTIONS):
+            if skipped_section(title):
                 continue
             for item in payload.get("catalogItems") or []:
                 key = item.get("uuid") or item.get("title")
@@ -440,11 +480,12 @@ def dishes(found, query, rates, member=False):
         if store.get("rating") is not None and store["rating"] < MIN_RATING:
             continue
         items = [i for i in store["items"] if i["kr"] <= SHARED_PRICE_KR and (query or _score(i) > -2)]
-        fee = int(round(store.get("fee") or 0))
+        known = store.get("fee") is not None
+        fee = int(round(store["fee"])) if known else rates["food.delivery_guess_kr"]
         for item in sorted(lean_items(items, MAX_ITEMS), key=lambda i: i["kr"])[:PER_STORE]:
             service = service_fee(item["kr"], rates)
             delivery = 0 if member and item["kr"] >= rates["food.uber_one_min_kr"] else fee
-            out.append(dict(item, store=store, delivery=delivery, service=service,
+            out.append(dict(item, store=store, delivery=delivery, service=service, fee_known=known or not delivery,
                             total=item["kr"] + delivery + service))
     out.sort(key=lambda d: (d["total"], -_score(d)))
     return out[:MAX_DISHES]
@@ -452,7 +493,12 @@ def dishes(found, query, rates, member=False):
 
 def dish_line(index, dish):
     store = dish["store"]
-    delivery = f"delivery {dish['delivery']}" if dish["delivery"] or not dish["store"].get("fee") else "free delivery with Uber One"
+    if not dish["delivery"] and dish["store"].get("fee") != 0:
+        delivery = "free delivery with Uber One"
+    elif dish.get("fee_known", True):
+        delivery = f"delivery {dish['delivery']}"
+    else:
+        delivery = f"delivery fee not shown, counted as {dish['delivery']}"
     bits = [f"dish {dish['kr']}", delivery, f"service about {dish['service']}"]
     about = []
     if store.get("eta"):

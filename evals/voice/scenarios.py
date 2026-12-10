@@ -34,7 +34,7 @@ FOOD = (
     "fee from 100 kr of food. Calories are for you to estimate from each dish:\n"
     "1. 132 kr total: Chicken teriyaki bowl at Bowl Street (dish 119, free delivery with Uber One, service about 13, "
     "15 to 30 min, rated 4.7): rice, grilled chicken, broccoli, pickled onion\n"
-    "2. 140 kr total: Pepperoni pizza at Slice Corner (dish 99, delivery 29, service about 11, 20 to 35 min, rated "
+    "2. 139 kr total: Pepperoni pizza at Slice Corner (dish 99, delivery 29, service about 11, 20 to 35 min, rated "
     "4.3): tomato, mozzarella, pepperoni\n"
     "3. 154 kr total: Salmon poke bowl at Bowl Street (dish 139, free delivery with Uber One, service about 15, 15 to "
     "30 min, rated 4.7): rice, salmon, edamame, cucumber, seaweed\n"

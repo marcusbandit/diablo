@@ -1,4 +1,5 @@
 import datetime as dt
+import http.client
 import io
 import json
 import sys
@@ -113,6 +114,13 @@ class WhereTest(FoodCase):
         with mock.patch.dict("os.environ", {"DIABLO_DELIVERY_AT": ""}):
             self.assertEqual(food.where(None, now)[:2], (56.5, 10.5))
 
+    def test_a_stale_fix_in_a_fresh_report_is_not_used(self):
+        now = time.time()
+        settings.set_setting("phone.report", json.dumps({"location": {"lat": 56.5, "lon": 10.5,
+                                                                      "ts": (now - 2 * 86400) * 1000}}))
+        settings.set_setting("phone.received", str(now - 60))
+        self.assertIsNone(food.phone_location(now))
+
     def test_an_old_phone_location_is_not_used(self):
         now = time.time()
         self.phone_at(56.5, 10.5, now - food.PHONE_STALE_S - 10)
@@ -140,6 +148,17 @@ class ParseTest(FoodCase):
         self.assertIn("Chicken teriyaki bowl", titles)
         for gone in ("Cola", "Sold out salad", "Edamame"):
             self.assertNotIn(gone, titles)
+
+    def test_only_sections_named_for_drinks_or_sides_are_skipped(self):
+        for title in ("Drikkevarer", "Dips", "Ekstra tilbehør", "Vin"):
+            self.assertTrue(food.skipped_section(title), title)
+        for title in ("Vintermenu", "Vinger", "Sushi & dips", "Bowls med ekstra protein", "Burgers and sides"):
+            self.assertFalse(food.skipped_section(title), title)
+
+    def test_fees_written_either_way_round_are_read(self):
+        self.assertEqual(food._money("Leveringsgebyr på 29.00kr"), 29.0)
+        self.assertEqual(food._money("kr. 19 levering"), 19.0)
+        self.assertIsNone(food._money("Gratis"))
 
     def test_lean_dishes_rank_above_fried_food_and_platters(self):
         ranked = [i["title"] for i in food.lean_items(food.menu("bowl", 55.0, 12.0)["items"], 4)]
@@ -180,6 +199,13 @@ class OptionsTest(FoodCase):
     def test_an_ended_uber_one_counts_the_fee_again(self):
         settings.set_setting("food.uber_one_until", "2000-01-01")
         self.assertNotIn("Uber One", food.call("food_delivery_options", {}))
+
+    def test_an_unknown_delivery_fee_is_counted_not_free(self):
+        unknown = dict(SEARCH, feedItems=[{"type": "REGULAR_STORE",
+                                           "store": dict(store("bowl", "Bowl Street"), meta=[])}])
+        with mock.patch.dict(SEARCH, unknown):
+            text = food.call("food_delivery_options", {"query": "poke"})
+        self.assertIn("193 kr total: Chicken teriyaki bowl at Bowl Street (dish 139, delivery fee not shown, counted as 39", text)
 
     def test_a_small_order_pays_the_small_order_fee(self):
         rates = food.fees()
@@ -312,6 +338,20 @@ class PostTest(unittest.TestCase):
         self.assertIn("55.5", headers["cookie"])
         self.assertTrue(headers["cookie"].startswith("uev2.loc="))
         self.assertEqual(food.blocked_for(), 0)
+
+    def test_a_challenge_page_with_status_200_backs_off(self):
+        with mock.patch("urllib.request.urlopen", lambda request, timeout: io.BytesIO(b"<html>captcha</html>")):
+            with self.assertRaises(food.Blocked):
+                food.post("getStoreV1", {}, 55.5, 12.25)
+        self.assertTrue(food.blocked_for() > 0)
+
+    def test_a_cut_off_answer_is_a_food_error(self):
+        def cut(request, timeout):
+            raise http.client.IncompleteRead(b"{")
+
+        with mock.patch("urllib.request.urlopen", cut):
+            with self.assertRaises(food.FoodError):
+                food.post("getStoreV1", {}, 55.5, 12.25)
 
     def test_a_server_error_is_a_food_error_without_backing_off(self):
         def refuse(request, timeout):

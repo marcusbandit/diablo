@@ -3,7 +3,7 @@
 # Uber Eats as him and its bot defense leaves the hub alone. Run it on the desktop box after logging
 # in at ubereats.com in Zen (or Firefox). It reads the browser's cookie store (a copy, so the running
 # browser is fine), keeps only ubereats.com, and copies them to ~/.config/diablo/ubereats-cookies.txt
-# on the primary and standby hubs, mode 600. Nothing restarts: the hub reads the file on every ask.
+# (or the hub's DIABLO_UBEREATS_COOKIES) on the primary and standby hubs, mode 600. Nothing restarts: the hub reads the file on every ask.
 # Run it again whenever Uber Eats logs him out.
 set -euo pipefail
 
@@ -27,13 +27,18 @@ rows = []
 for store in stores:
     copy = tempfile.mktemp(suffix=".sqlite")
     shutil.copy2(store, copy)
+    for extra in ("-wal", "-shm"):
+        if os.path.exists(store + extra):
+            shutil.copy2(store + extra, copy + extra)
     try:
         con = sqlite3.connect(copy)
         found = con.execute("SELECT host, path, isSecure, expiry, name, value FROM moz_cookies "
                             "WHERE host = 'ubereats.com' OR host LIKE '%.ubereats.com'").fetchall()
         con.close()
     finally:
-        os.remove(copy)
+        for leftover in (copy, copy + "-wal", copy + "-shm"):
+            if os.path.exists(leftover):
+                os.remove(leftover)
     if any(name in ("sid", "jwt-session") for _h, _p, _s, _e, name, _v in found):
         rows = found
         break
@@ -64,7 +69,9 @@ for url in "${DIABLO_HUB_URL:-}" "${DIABLO_STANDBY_URL:-}"; do
 done
 [[ ${#hosts[@]} -gt 0 ]] || { echo "DIABLO_HUB_URL is not set in $env_file; run scripts/setup-local.sh first."; exit 1; }
 for host in "${hosts[@]}"; do
-  if ssh -o ConnectTimeout=5 "$host" 'mkdir -p ~/.config/diablo && umask 077 && cat > ~/.config/diablo/ubereats-cookies.txt' < "$out"; then
+  if ssh -o ConnectTimeout=5 "$host" 'f=$(sed -n "s/^DIABLO_UBEREATS_COOKIES=//p" ~/.config/diablo/local.env 2>/dev/null | tail -n1)
+    f=${f:-$HOME/.config/diablo/ubereats-cookies.txt}; f=${f/#\~/$HOME}
+    mkdir -p "$(dirname "$f")" && umask 077 && cat > "$f"' < "$out"; then
     echo "  $host: login copied"
   else
     echo "  $host: not reachable, skipped"
