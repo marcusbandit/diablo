@@ -311,14 +311,14 @@ export const S = {
   /** Calls by name: the introduction and its line in Settings. */
   calls: {
     label: "Calls",
-    ask: "Say call and a name. I'll ring them.",
-    done: "Say call and a name, sir.",
-    dialer: "I'll open the dialer, sir. You press call.",
+    ask: "Say call and a name. I'll ring them, sir.",
+    done: "I can place your calls, sir.",
+    dialer: "I'll open the dialer. You press call, sir.",
     question: "Call Alex",
     answer: "Calling Alex Example, sir.",
     sample: { name: "Alex Example", kind: "Mobile" },
     allow: "Allow contacts and calls",
-    settingsOpen: "Open app settings",
+    settingsOpen: "Open settings",
     next_: "Done",
     later: "Later",
     then: "then",
