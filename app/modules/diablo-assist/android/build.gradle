@@ -10,13 +10,21 @@ version = '0.1.0'
 // app/assets/fonts), copied into generated resources when Gradle configures the module.
 def repo = file("${projectDir}/../../../..")
 def generated = file("${buildDir}/generated/diablo-assist-res")
+project.delete(generated)
 project.copy {
   into generated
-  ["resting", "listening", "thinking", "talking", "sorry"].each { state ->
-    from("${repo}/assets/faces/${state}") {
-      include "*.png"
-      into "drawable-nodpi"
-      rename { name -> "diablo_face_${state}_${name}" }
+  from("${repo}/assets/faces/horns") {
+    include "*.png"
+    into "drawable-nodpi"
+    rename { name -> "diablo_horns_${name}" }
+  }
+  ["eyes", "mouths"].each { part ->
+    file("${repo}/assets/faces/${part}").eachDir { look ->
+      from(look) {
+        include "*.png"
+        into "drawable-nodpi"
+        rename { name -> "diablo_${part == 'mouths' ? 'mouth' : 'eyes'}_${look.name.replace('-', '_')}_${name}" }
+      }
     }
   }
   from("${repo}/app/assets/fonts") {
@@ -35,6 +43,7 @@ android {
   }
   sourceSets {
     main.res.srcDirs += generated
+    main.java.srcDirs += "src/face/java"
   }
   lintOptions {
     abortOnError false
