@@ -13,7 +13,7 @@ Diablo acts on one kind of mail only: mail from an allowlisted agent address tha
 for that address's own domain and that the agent signed (trust "agent"). Anything else, whatever it
 claims to be, is only sorted.
 
-Marcus hears about every new mail that is not noise as it arrives (hub/mailnews.py): a push into the app, and
+Marcus hears about every new important mail as it arrives (hub/mailnews.py): a push into the app, and
 one spoken line when he is at his desk. Important mail pings with its link and gets the reminders below.
 The protocol with Jorbis lives in the brain vault note jorbis-mail-protocol; PROTOCOL below is the
 part the model needs.
@@ -93,7 +93,7 @@ Pick one category:
 - orders: purchases, shipping, deliveries
 - travel: tickets, bookings, trips
 - codes: verification codes, sign-in links, password resets (another watcher already handles these)
-- notifications: automatic notices from services and apps, GitHub, accounts
+- notifications: automatic notices from services and apps, GitHub, accounts, social network activity (new posts, followers, connections accepted), surveys and feedback requests, DNA matches and family tree notices, app activity digests
 - newsletters: newsletters and digests he subscribed to
 - promotions: ads, offers, sales
 - spam: junk or phishing
@@ -109,7 +109,7 @@ important is true when Marcus would want a phone ping about it within the hour. 
 - a delivery that needs him, an approval he must give
 Receipts, routine notices, newsletters, promotions, digests and codes are never important. When a real person wrote it and you are unsure, call it important: a missed person costs far more than one extra ping. Mail from Jorbis is important only when it needs Marcus himself: a question or news for him, or a request that needs his approval. Acknowledgements and agent logistics are not.
 
-summary: one plain English sentence of at most 160 characters saying what the mail wants or tells him. No greeting, no "this email". Lead with what he has to do, if anything.
+summary: one plain English sentence of at most 160 characters saying what the mail wants or tells him. No greeting, no "this email". Lead with what he has to do, if anything. When it needs nothing from him and tells him nothing that matters, say so in plain words, such as "Nothing needed"; never say that about a person writing to him, a deadline, money, a booking, a delivery or a security alert.
 
 due: when the mail names a moment he must act by (a deadline, a reply wanted by, a departure that changed), that moment in Copenhagen time as YYYY-MM-DD HH:MM, using the mail's Date for words like today or tomorrow. A day without a time, or end of day, is 17:00. Otherwise empty.
 

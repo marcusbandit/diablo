@@ -8,6 +8,13 @@ mail he already acknowledged (hub/mailack.py), mail from a sender a saved fact s
 mail that is hours old by the time it is read, as after a long downtime. Jorbis mail the hub answers
 itself is left to that path, and nothing here ever goes through mail_agent.
 
+Only important mail is told (Marcus, 2026-12-10: "They need to be important!!"). A code mail always is. Any
+other mail whose summary says nothing is needed or it can be ignored is not told, unless it is a security alert
+that says so only if he caused it; an important one already pinged, so it is just not said aloud. Past that, a
+mail is told when the sorter called it important, when a person wrote it, or when it is about school, work, money,
+orders or travel, or a security or login alert, and is not an automated notice that needs nothing: social
+network activity, surveys, connections accepted, DNA matches and family trees, activity digests.
+
 What is left gets a push into the app with the sender and the sorter's one line, and a code mail
 carries its code. An important mail already pinged through mailbox.ping, so it gets no second push.
 When the spoken half is on, the mail also joins a queue the loop (run) says aloud at his desk in
@@ -38,6 +45,7 @@ from . import mailack, settings
 log = logging.getLogger(__name__)
 
 NOISE = {"spam", "promotions", "newsletters"}
+MATTERS = {"albert", "personal", "school", "work", "money", "orders", "travel", "codes"}
 MAX_AGE_S = 2 * 3600
 GATHER_S = 15
 GATHER_MAX_S = 60
@@ -81,6 +89,26 @@ CODE_WORD_RE = re.compile(r"\b(?:codes?|kode|verification|verify|one[- ]?time|ot
 CODE_RE = re.compile(r"(?<![\w./-])(\d{3}[ -]\d{3}|\d{4,8}|(?=[A-Z0-9-]{5,11}\b)(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])"
                      r"[A-Z0-9]{2,5}-?[A-Z0-9]{2,5})(?![\w/-])")
 URL_RE = re.compile(r"https?://\S+|www\.\S+|\S+@\S+")
+NOTHING_RE = re.compile(r"\b(?>nothing (?:is )?(?:needed|required)|nothing to do(?! with)|no (?:further )?(?:action|reply"
+                        r"|response)(?: is)? (?:needed|required|necessary)|no (?:further )?action(?=\s*(?:[.;]|$))"
+                        r"|(?:can|may) (?:safely )?be ignored|safe to ignore|no need to (?:act|reply|respond|do anything)"
+                        r"|(?:purely|just) informational|for (?:your )?information only)\b"
+                        r"(?![,;:]?\s*(?:(?:from|by|of) (?:him|you|marcus)\s*)?(?:if|unless)\b)", re.I)
+CONDITIONAL_RE = re.compile(r"\b(?:if|unless) (?:it|this|that) (?:was ?n[o']t|was not|wasn't)\b|\bif (?:you|he|marcus) "
+                            r"(?:did ?n[o']t|did not|didn't)\b", re.I)
+SECURITY_RE = re.compile(r"\b(?:security (?:alert|warning|notice)|sikkerhedsadvarsel|sikkerhedsmeddelelse"
+                         r"|new (?:sign[- ]?in|log[- ]?in|device)|(?:sign[- ]?in|log[- ]?in) (?:attempt|from|alert)"
+                         r"|suspicious|unusual (?:activity|sign[- ]?in|log[- ]?in)|password (?:was |has been )?(?:changed"
+                         r"|reset)|two[- ]factor|2fa|account (?:was |has been )?(?:locked|suspended|compromised|disabled)"
+                         r"|data breach|unauthori[sz]ed)\b", re.I)
+NOTICE_RE = re.compile(r"\b(?:shared (?:a |an )?(?:new )?(?:post|photo|video|reel|story)|posted (?:a new|for the first time)"
+                       r"|new followers?|(?:accepted|viewed) your (?:connection|invitation|invite|profile)"
+                       r"|started following you|likes? your (?:post|photo|comment|story)|tagged you"
+                       r"|in (?:\d+ )?searches|surveys?|questionnaires?|spørgeskema\w*|tell us what you think"
+                       r"|how did we do|rate your|your (?:feedback|opinion)|dna match\w*|family tree"
+                       r"|theory of family relativity|(?:smart|record) match\w*"
+                       r"|(?:daily|weekly|monthly) (?:digest|recap|activity)|activity (?:digest|summary|report)"
+                       r"|year in review)", re.I)
 
 _queue = []
 _lock = threading.Lock()
@@ -245,6 +273,29 @@ def quiet_reason(row, headers, box="inbox", acts_here=False, now=None):
         return "already heard about"
     if ignored(row):
         return "a sender he asked to ignore"
+    return unimportant(row, headers)
+
+
+def unimportant(row, headers):
+    """Why a mail that is not noise still does not matter enough to tell, or None when it does."""
+    from . import mailbox
+
+    summary = str(row.get("summary") or "")
+    text = f"{row.get('subject') or ''}\n{summary}"
+    if row.get("category") == "codes" or has_code(summary):
+        return None
+    alert = bool(SECURITY_RE.search(text))
+    if NOTHING_RE.search(summary) and not (alert and CONDITIONAL_RE.search(summary)):
+        return "nothing needed, the sorter says"
+    if row.get("important"):
+        return None
+    if row.get("trust") == "agent":
+        return "agent logistics"
+    machine = mailbox.automated(headers or {}, row["sender"])
+    if row.get("category") not in MATTERS and machine and not alert:
+        return f"not important ({row.get('category') or 'unsorted'})"
+    if machine and NOTICE_RE.search(text):
+        return "an automated notice that needs nothing"
     return None
 
 
