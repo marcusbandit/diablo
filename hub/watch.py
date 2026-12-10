@@ -151,7 +151,7 @@ async def _check_watches(deliver):
             continue
         db.set_watch(watch["thread_id"], state)
         if state == "done":
-            await asyncio.to_thread(t3settle.try_settle, watch, data)
+            await asyncio.to_thread(t3settle.try_settle, watch, data, (task or {}).get("kind"))
         if what is None:
             continue
         card = "waiting" if state == "asking" else (task or {}).get("state") or "done"
