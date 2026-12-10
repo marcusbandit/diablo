@@ -7,7 +7,9 @@ question costs at most two searches and a few menu reads, menus are kept half an
 stops every request for two minutes, doubling on each challenge in a row up to ten, until a question gets
 through again. New cookies copied in after the challenge lift the stop at once, so a fresh login is tried right away. His logged-in session, exported from the desktop browser by
 scripts/ubereats-login.sh into DIABLO_UBEREATS_COOKIES, rides along when it is there. Calories are not on the menus, so the tool lists dishes with their
-descriptions and the brain estimates them. His budget is tight, so dishes are listed cheapest first by
+descriptions and the brain estimates them, except pizzas whose size the menu states: those carry their
+diameter, area and calories by area from pizza.py, which pizza_size also runs on one dish, measuring its photo
+when the menu gives no size. His budget is tight, so dishes are listed cheapest first by
 the total he would pay: the dish, the store's delivery fee, and Uber's service fee, which only the
 checkout knows, estimated from the food.service_* settings. With Uber One (food.uber_one_until) delivery
 is free from the store's minimum, food.uber_one_min_kr. The delivery location is DIABLO_DELIVERY_AT (lat,lon)
@@ -29,6 +31,7 @@ import urllib.request
 from pathlib import Path
 
 from .. import localenv, settings
+from . import pizza
 
 log_ = logging.getLogger(__name__)
 
@@ -119,6 +122,33 @@ TOOLS = [
                 "query": {"type": "string", "description": "a dish or cuisine he asked for, like \"sushi\"; left out, lean food"},
                 "where": {"type": "string", "enum": ["home", "phone"], "description": "deliver to home (default) or to the phone's location"},
                 "stores": {"type": "integer", "description": f"how many restaurants to read, 1 to {MAX_STORES}, default {DEFAULT_STORES}"},
+            },
+        },
+    },
+    {
+        "name": "pizza_size",
+        "description": (
+            "How big a pizza really is: its diameter in cm with a range and a confidence, its area in cm², and "
+            "calories for the whole pizza scaled by that area, with what the estimate rests on. Call it when he asks "
+            "how big a pizza is, whether a family pizza is worth it, which of two pizzas is more food, or how many "
+            "calories a pizza is. Give store and item for an Uber Eats dish (\"how big is the pepperoni from Pizzeria "
+            "Roma\"), or image_url or file for a picture. It reads the size from the menu text or the store's own "
+            "sizes first; without one it measures the dish photo against things of known size in it (plates, "
+            "cutlery, cans, the box, and toppings such as pepperoni slices and olives), correcting for the camera's "
+            "tilt, and otherwise uses the style's typical size and says so. Metric only. Spoken, give the size, the "
+            "area and the calories in one line."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store": {"type": "string", "description": "the restaurant on Uber Eats, as he named it"},
+                "item": {"type": "string", "description": "the dish on its menu, like \"Pepperoni\" or \"Familie Hawaii\""},
+                "image_url": {"type": "string", "description": "an https address of a picture of the pizza"},
+                "file": {"type": "string", "description": "the id of a picture he attached"},
+                "style": {"type": "string", "enum": sorted(pizza.STYLES), "description": "the base, when he said it"},
+                "photo": {"type": "string", "enum": ["auto", "always", "never"],
+                          "description": "measure the photo: auto (default) only when the menu gives no size, always to cross-check it"},
+                "where": {"type": "string", "enum": ["home", "phone"], "description": "where to look the store up from, home by default"},
             },
         },
     },
@@ -392,7 +422,7 @@ def menu(uuid, lat, lon):
                     continue
                 seen.add(key)
                 items.append({"title": _flat(item.get("title"), 80).lstrip("_ "), "desc": _flat(item.get("itemDescription"), DESC_CHARS),
-                              "kr": round(price / 100), "section": title})
+                              "kr": round(price / 100), "section": title, "image": item.get("imageUrl") or None})
     return {
         "name": _flat(data.get("title")),
         "open": bool(data.get("isOpen")) and data.get("isOrderable") is not False,
@@ -560,7 +590,18 @@ def dish_line(index, dish):
     if store.get("rating"):
         about.append(f"rated {store['rating']:g}")
     line = f"{index}. {dish['total']} kr total: {dish['title']} at {store['name']} ({', '.join(bits + about)})"
-    return line + (f": {dish['desc']}" if dish["desc"] else "")
+    line += f": {dish['desc']}" if dish["desc"] else ""
+    size = pizza_line(dish, store)
+    return line + (f" [{size}]" if size else "")
+
+
+def pizza_line(dish, store):
+    """Size, area and calories of a pizza whose menu states its size, else None; no photo, so it costs nothing."""
+    if not pizza.is_pizza(dish["title"], dish.get("desc"), dish.get("section")):
+        return None
+    if not pizza.from_text(dish["title"], dish.get("desc", ""), dish.get("section", ""), store.get("items") or ()):
+        return None
+    return pizza.short(pizza.estimate(dish["title"], dish.get("desc", ""), dish.get("section", ""), store.get("items") or ()))
 
 
 def options(query=None, choice=None, stores=DEFAULT_STORES, now=None):
@@ -589,18 +630,95 @@ def options(query=None, choice=None, stores=DEFAULT_STORES, now=None):
     return "\n".join(lines)
 
 
+def _words(text):
+    return re.findall(r"\w+", str(text or "").casefold())
+
+
+def _match(query, text):
+    """How well a name he said fits a title: the share of his words found in it, more when it is all there."""
+    want, have = _words(query), _words(text)
+    if not want or not have:
+        return 0.0
+    hits = sum(1 for w in want if any(h.startswith(w) or w.startswith(h) and len(h) > 2 for h in have))
+    return hits / len(want) + (0.5 if " ".join(want) in " ".join(have) else 0) - 0.01 * len(have)
+
+
+def find_dish(store_name, item_name, choice=None):
+    """(dish, menu) for a dish on Uber Eats by the store's and the dish's names; dish is None when not found."""
+    lat, lon, _label = where(choice)
+    place = (round(lat, 3), round(lon, 3))
+    word = _flat(store_name or item_name, 60)
+    found = _cached(_searches, (place, word.lower()), SEARCH_CACHE_S, lambda: search(word, lat, lon))
+    if store_name:
+        found = sorted((s for s in found if _match(store_name, s["name"]) > 0), key=lambda s: -_match(store_name, s["name"]))[:1]
+    if not found:
+        raise FoodError(f"no store called {word} delivers here on Uber Eats now")
+    card = None
+    for summary in found[:3]:
+        uuid = summary["uuid"]
+        card = _cached(_menus, (place, uuid), MENU_CACHE_S, lambda: menu(uuid, lat, lon))
+        card = dict(card, name=card["name"] or summary["name"])
+        if not item_name:
+            continue
+        scored = [(i, _match(item_name, i["title"])) for i in card["items"]]
+        best = max(scored, key=lambda pair: pair[1], default=(None, 0))
+        if best[1] >= 0.5:
+            return best[0], card
+    return None, card
+
+
+def _picture(file_id):
+    from .. import files
+
+    record = files.get(file_id)
+    if not record or not str(record.get("media_type", "")).startswith("image/"):
+        raise pizza.PizzaError(f"no attached picture {str(file_id)[:40]}")
+    return Path(record["path"]).read_bytes()[:pizza.IMAGE_BYTES]
+
+
+def pizza_size(arguments):
+    store_name, item_name = _flat(arguments.get("store"), 80), _flat(arguments.get("item"), 80)
+    url, file_id = str(arguments.get("image_url") or "").strip(), str(arguments.get("file") or "").strip()
+    if not (store_name or item_name or url or file_id):
+        return "pizza_size needs a store and a dish on Uber Eats, an image_url or an attached file."
+    title = desc = section = name = ""
+    items = ()
+    if store_name or item_name:
+        dish, card = find_dish(store_name, item_name, arguments.get("where"))
+        if dish is None:
+            pizzas = [i["title"] for i in (card or {}).get("items", ()) if pizza.is_pizza(i["title"], i["desc"], i["section"])]
+            where_ = f" on {card['name']}'s menu" if card else ""
+            listed = f" Its pizzas: {', '.join(pizzas[:12])}." if pizzas else ""
+            return f"No dish called {item_name or 'that'}{where_}.{listed}"
+        title, desc, section, items = dish["title"], dish["desc"], dish["section"], card["items"]
+        name = f"{dish['title']} at {card['name']}"
+        url = url or dish.get("image") or ""
+    measure_photo = {"always": True, "never": False}.get(arguments.get("photo"))
+    image, note = None, ""
+    wanted = measure_photo or (measure_photo is None and not pizza.from_text(title, desc, section, items))
+    if wanted and (url or file_id):
+        try:
+            image = _picture(file_id) if file_id else pizza.fetch_image(url)
+        except (pizza.PizzaError, OSError) as error:
+            note = f"\nThe photo could not be read: {error}."
+    result = pizza.estimate(title, desc, section, items, image, arguments.get("style"), measure_photo)
+    return pizza.report(result, name) + note
+
+
 def call(name, arguments):
     arguments = arguments or {}
-    if name == "food_delivery_options":
-        try:
+    try:
+        if name == "food_delivery_options":
             return options(arguments.get("query"), arguments.get("where"), arguments.get("stores", DEFAULT_STORES))
-        except Blocked as error:
-            hint = "" if session_cookies() else (
-                ". The hub has no Uber Eats login yet: he logs in at ubereats.com in Zen on his desktop and runs "
-                "scripts/ubereats-login.sh from the diablo checkout there, which also keeps this from happening")
-            return f"not available: {error}{hint}."
-        except FoodError as error:
-            return f"not available: {error}"
+        if name == "pizza_size":
+            return pizza_size(arguments)
+    except Blocked as error:
+        hint = "" if session_cookies() else (
+            ". The hub has no Uber Eats login yet: he logs in at ubereats.com in Zen on his desktop and runs "
+            "scripts/ubereats-login.sh from the diablo checkout there, which also keeps this from happening")
+        return f"not available: {error}{hint}."
+    except FoodError as error:
+        return f"not available: {error}"
     raise LookupError(name)
 
 
