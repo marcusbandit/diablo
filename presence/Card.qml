@@ -28,6 +28,8 @@ Rectangle {
     signal act(string verb)
     signal close(string id)
     readonly property bool isCall: card.info.kind === "call"
+    // Who says it, for a reply: its header and outline take a little of that persona's colour.
+    readonly property string persona: card.info.persona ?? ""
 
     width: style.cardWidth
     implicitHeight: column.implicitHeight + 36
@@ -41,9 +43,10 @@ Rectangle {
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            fillColor: Qt.rgba(0.06, 0.07, 0.08, 0.92)
+            fillColor: card.style.shade(Qt.rgba(0.06, 0.07, 0.08, 0.92), card.persona, 0.04)
             strokeWidth: 1
-            strokeColor: card.tagged ? Qt.rgba(1, 0.302, 0.18, 0.7) : hover.containsMouse ? card.style.faint : card.style.line
+            strokeColor: card.tagged ? Qt.rgba(1, 0.302, 0.18, 0.7)
+                : card.style.shade(hover.containsMouse ? card.style.faint : card.style.line, card.persona, 0.3)
 
             PathSvg {
                 path: Place.g2Path(card.width, card.height, card.style.radius, card.tail, 0.5)
@@ -138,7 +141,7 @@ Rectangle {
             width: parent.width - (closer.visible ? 28 : 0)
             text: (card.info.title ?? "").toUpperCase()
             visible: text.length > 0
-            color: card.style.quiet
+            color: card.style.shade(card.style.quiet, card.persona, 0.7)
             font.family: card.style.family
             font.pixelSize: card.style.caption - 1
             font.letterSpacing: 0.8

@@ -29,6 +29,10 @@ card() { # id title big line [video]
   printf '{"id":"%s","kind":"quick","title":"%s","big":"%s","lines":["%s"],"at":%s,"ttl":120}' "$1" "$2" "$3" "$4" "$(date +%s)"
 }
 
+reply() { # id persona title line: a reply card headed with who says it
+  printf '{"id":"%s","kind":"reply","persona":"%s","title":"%s","big":"","lines":["%s"],"at":%s,"ttl":120}' "$1" "$2" "$3" "$4" "$(date +%s)"
+}
+
 spoken() { # id: a voiced reply part way through, saying a link wider than the card at the moment of the shot
   python3 - "$1" <<'PY'
 import json, sys, time
@@ -50,6 +54,9 @@ SCENES=(
   "card-above|asleep|900,$((mh - 90))|$(card a Weather 7° 'cloudy, feels like 4°')"
   "card-right-edge|asleep|$((mw - 40)),500|$(card a 'Next bus' '5 min' 'then 20 min')"
   "two-cards|speaking|900,400|$(card a Weather 7° 'cloudy, feels like 4°'),$(card b Diablo '' 'Here is the weather for today, sir.')"
+  "card-diablo|speaking|900,400|$(reply a diablo Diablo 'The lights are dimmed in the living room, sir.')"
+  "card-milim|speaking|900,400|$(reply a milim Milim 'Done! Your lights are down, now go relax!')"
+  "cards-switch|speaking|900,400|$(reply a diablo Diablo 'Your build passed, sir. Shall I merge it?'),$(reply b milim Milim 'I already did! It is merged and shipping now.')"
   "card-long-reply|speaking|900,200|$(card a Diablo '' 'Here is how the build cache works, sir. Every crate is compiled once and kept, so the next build in any checkout picks it up instead of starting over. First, the cache sits in its own folder beside the builds and keeps the newest twenty gigabytes. Second, a build that changes only the interface skips the cache entirely and costs nothing. Third, when a build fails the cache is left as it was, so a broken change never poisons it. To see what it holds, run cache stats in the terminal, or open https://example.com/docs/build-cache/what-it-keeps-and-for-how-long-in-every-checkout to read the whole page. That is all there is to it, and it should make every build after the first one a good deal quicker.')"
   "card-captions-link|speaking|900,200|spoken"
   "panel-settings|asleep|900,400||{\"open\":true,\"view\":\"settings\"}|trained"

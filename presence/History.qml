@@ -48,7 +48,7 @@ Item {
     }
 
     function accentOf(persona: string): color {
-        return persona === "milim" ? history.style.control : history.style.speaking;
+        return history.style.speakerColor(persona === "milim" ? "milim" : "diablo");
     }
 
     function dayOf(ts: real): string {

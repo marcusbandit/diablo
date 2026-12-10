@@ -2,7 +2,8 @@
 
 The orb reads ~/.local/state/diablo/presence.json and his state from ears.json; this module
 writes the cards. A card is {id, kind, title, big, lines, at, ttl}: a short title, one big
-figure, and a few lines, gone after ttl seconds or a click.
+figure, and a few lines, gone after ttl seconds or a click. A reply card also carries `persona`,
+who says it, and its title is that persona's name.
 """
 
 import json
@@ -12,6 +13,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
+
+from hub import personas
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
 FILE = STATE_DIR / "presence.json"
@@ -52,10 +55,11 @@ def _write(cards):
 _SPOKEN_KEYS = ("said", "voiced", "spoken", "until")
 
 
-def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False):
+def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False, persona=None):
     """Puts a card beside the orb. Returns its id. With `video` (a file path) the card plays
     it once and offers copy, save and open. With card_id of a card still up, that card grows
-    in place instead of a new one joining it. A `voiced` card is about to be spoken: it shows
+    in place instead of a new one joining it, unless `persona` says someone else is speaking now:
+    then the new words get a card of their own. A `voiced` card is about to be spoken: it shows
     nothing until his first line is heard, then each line as he says it (voice/captions.py)."""
     card = {"id": card_id or uuid.uuid4().hex[:10], "kind": kind, "title": str(title or "")[:60], "big": str(big or "")[:24],
             "lines": [str(line) for line in lines if str(line).strip()][:6], "at": time.time(), "ttl": float(ttl)}
@@ -63,9 +67,13 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
         card["video"] = str(video)
     if voiced:
         card["voiced"] = True
+    if persona:
+        card["persona"] = persona
     with _lock, _file_lock():
         cards = _read()
         at = next((i for i, c in enumerate(cards) if c.get("id") == card["id"]), None)
+        if at is not None and (cards[at].get("persona") or None) != (persona or None):
+            card["id"], at = uuid.uuid4().hex[:10], None
         if at is None:
             cards = (cards + [card])[-KEEP:]
         else:
@@ -167,12 +175,16 @@ def clear(kind="reply"):
         _write([c for c in _read() if c.get("kind") != kind])
 
 
-def show_reply(words, ttl=None, card_id=None, voiced=False):
-    """What he says, to read as well: a card that stays about as long as it takes to say. With
-    card_id the reply already on screen grows instead of a second card appearing. `voiced` when
-    he is about to say it: the card then follows his voice line by line (voice/captions.py)."""
+def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None):
+    """What he says, to read as well: a card that stays about as long as it takes to say, headed
+    with the name of the persona saying it (Diablo when none is named). With card_id the reply
+    already on screen grows instead of a second card appearing, as long as the same persona is
+    still speaking. `voiced` when he is about to say it: the card then follows his voice line by
+    line (voice/captions.py)."""
     words = " ".join(str(words or "").split())
     if not words:
         return None
+    persona = personas.valid(persona) or personas.DIABLO
     seconds = ttl if ttl is not None else max(TTL_S, len(words) / 14 + 6)
-    return show("Diablo", "", [words], kind="reply", ttl=seconds, card_id=card_id, voiced=voiced)
+    return show(personas.name(persona), "", [words], kind="reply", ttl=seconds, card_id=card_id, voiced=voiced,
+                persona=persona)

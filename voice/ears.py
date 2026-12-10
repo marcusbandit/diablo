@@ -815,6 +815,12 @@ def address(persona):
     return persona
 
 
+def speaking_as(tl):
+    """Who says the turn's answer: the persona the turn went to, else the voice speaking now."""
+    persona = personas.valid((getattr(tl, "info", None) or {}).get("persona"))
+    return persona or personas.valid(getattr(SPEAKER["speaker"], "persona", None)) or personas.DIABLO
+
+
 def voice_of(tl):
     """Speaks a turn's answer in the voice of the persona the turn went to, even when a newer turn
     went to the other one while it was thinking."""
@@ -2060,7 +2066,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         if not first:
             tl.note(reply=words[:300])
         if shows:
-            presence.show_reply(words, voiced=True)
+            presence.show_reply(words, voiced=True, persona=speaking_as(tl))
     else:
         words = told(words, tl, first, shows, REPLY_GEN["n"])
     after = "listening" if STICKY.get("loop") else "asleep"
@@ -2113,14 +2119,19 @@ def spoke(tl, line, gen=None):
 
 
 def told(lines, tl, first, shows, gen=None):
-    """Hands the lines on as they come, logging each and growing his reply card with them."""
-    said, card = [], None
+    """Hands the lines on as they come, logging each and growing the reply card with them. When
+    the other persona takes over mid answer, her lines start a card of their own."""
+    said, card, who = [], None, None
     for line in lines:
+        now = speaking_as(tl)
+        if now != who:
+            shown, card, who = [], None, now
         said.append(line)
+        shown.append(line)
         spoke(tl, line, gen)
         log.info("%s: %s", "first" if first else "reply", line[:200])
         if shows:
-            card = presence.show_reply(" ".join(said), card_id=card, voiced=True)
+            card = presence.show_reply(" ".join(shown), card_id=card, voiced=True, persona=who)
         if not first:
             tl.note(reply=" ".join(said)[:300])
         yield line

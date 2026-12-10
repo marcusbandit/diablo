@@ -876,6 +876,21 @@ class SaidLog(unittest.TestCase):
         self.assertEqual(row["only_said"], ["But of course."])
         self.assertEqual(row["only_wrote"], ["Very well."])
 
+    def test_his_reply_card_starts_over_when_the_other_persona_takes_the_answer(self):
+        tl = timeline.Timeline()
+        tl.note(persona="diablo")
+
+        def lines():
+            yield "One."
+            yield "Two."
+            tl.note(persona="milim")
+            yield "Three."
+
+        with mock.patch.object(ears.presence, "show_reply", side_effect=["a", "a", "b"]) as shown:
+            list(ears.told(lines(), tl, False, True))
+        self.assertEqual([(c.args[0], c.kwargs["card_id"], c.kwargs["persona"]) for c in shown.call_args_list],
+                         [("One.", None, "diablo"), ("One. Two.", "a", "diablo"), ("Three.", None, "milim")])
+
     def test_every_line_handed_to_his_voice_is_kept_in_order(self):
         tl = timeline.Timeline()
         list(ears.told(iter(["One.", "Two."]), tl, True, False))
