@@ -674,6 +674,26 @@ for the calories and a short `what`, and back-dates the meal when the text says 
 text is a 400. The desktop meal card (meals/) reads and writes through these two; the brain has the
 same log through `meal_log`, `meal_status` and `meal_remove`.
 
+`food_delivery_options` (hub/modules/food.py) answers "what should I order?" from Uber Eats, read
+only. It needs no login: Uber Eats' web endpoints (`getSearchFeedV1`, `getStoreV1` under
+`https://www.ubereats.com/_p/api/`) answer a browser User-Agent with the delivery point in the
+`uev2.loc` cookie. The point is `DIABLO_DELIVERY_AT=lat,lon` in the hub's local.env, else the
+phone's location when that fix is under six hours old. With no query it searches poke and
+salads, keeps the stores that are open and deliver now, reads their menus (drinks, sides
+and sold out dishes left out) and lists the leanest dishes with prices; menus carry no calories, so
+the brain estimates them. Dishes are listed cheapest first by the total he would pay: the dish, the
+store's delivery fee (`food.delivery_guess_kr`, 39, when the store does not show it; none from `food.uber_one_min_kr`, 100 kr, while `food.uber_one_until`, a
+YYYY-MM-DD, has not passed) and Uber's service fee, which only the checkout knows, estimated from
+`food.service_pct` (11), `food.service_min_kr` and `food.service_max_kr` (9 to 26) plus
+`food.small_order_fee_kr` (9) under `food.small_order_kr` (75). Uber Eats' bot defense challenges a
+network that asks too often, so a question costs at most two searches and a few menu reads, menus
+(with whether the store is open) are kept thirty minutes and searches fifteen, and a challenge (403) stops every request for half an hour.
+A login makes that rarer: `scripts/ubereats-login.sh` on the desktop box copies his ubereats.com
+cookies from Zen to `~/.config/diablo/ubereats-cookies.txt` on both hubs (`DIABLO_UBEREATS_COOKIES`
+moves it), read on every ask. Above the list is his calorie budget: eaten today against `food.target_kcal`
+when set, else the phone's burn projected to the end of the day at his resting rate, minus
+`food.deficit_kcal` (300).
+
 `POST /v1/activity` takes the phone's health report for today, read from Health Connect by the app
 (app/modules/diablo-health) on open and every half hour in the background: `{"day": "YYYY-MM-DD",
 "since", "until", "day_end", "tz", "granted": ["total", "active", "steps", "exercise"], "total_kcal",

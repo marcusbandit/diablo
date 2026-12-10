@@ -57,6 +57,7 @@ ask DIABLO_DESKTOP_HOST "Tailnet host name of the desktop box, for \"boot my PC\
 ask DIABLO_WOL_MAC "MAC address of the desktop box, for wake-on-LAN"
 ask DIABLO_MAIL_ACCOUNTS "Mail accounts as name=address pairs, comma separated"
 ask DIABLO_MAIL_AGENT "The one agent address allowed to get mail replies"
+ask DIABLO_DELIVERY_AT "Where food is delivered, as lat,lon (Enter uses the phone's location)"
 cleartext=""
 for v in "$(grep -E '^DIABLO_(HUB|STANDBY)_URL=' "$file" | sed -E 's#^[^=]*=https?://([^:/]+).*#\1#' | paste -sd, -)" "$tailnet"; do
   [[ -n "$v" ]] && cleartext=${cleartext:+$cleartext,}$v

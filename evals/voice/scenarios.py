@@ -26,6 +26,22 @@ REMINDERS = (
     "id 13, Thursday 20:00: water the plants"
 )
 
+FOOD = (
+    "Calories: eaten 1250 kcal today, burned 1800 so far, about 2250 by the end of the day, so 1950 for a 300 kcal "
+    "deficit. About 700 kcal left.\n"
+    "Open on Uber Eats and delivering to home now, cheapest first by the total in kr: the dish, the delivery fee and "
+    "Uber's service fee, estimated at 11% (9 to 26 kr) since only the checkout knows it. He has Uber One: no delivery "
+    "fee from 100 kr of food. Calories are for you to estimate from each dish:\n"
+    "1. 132 kr total: Chicken teriyaki bowl at Bowl Street (dish 119, free delivery with Uber One, service about 13, "
+    "15 to 30 min, rated 4.7): rice, grilled chicken, broccoli, pickled onion\n"
+    "2. 139 kr total: Pepperoni pizza at Slice Corner (dish 99, delivery 29, service about 11, 20 to 35 min, rated "
+    "4.3): tomato, mozzarella, pepperoni\n"
+    "3. 154 kr total: Salmon poke bowl at Bowl Street (dish 139, free delivery with Uber One, service about 15, 15 to "
+    "30 min, rated 4.7): rice, salmon, edamame, cucumber, seaweed\n"
+    "Suggest one to three of the cheapest dishes that fit what is left: the total in kroner, the restaurant, the dish "
+    "and rough kcal."
+)
+
 LIGHTS = "Done: corner lamp, ceiling panel and wood lamp changed as asked."
 
 NO_ADDRESS = {"name": "noAddress", "pattern": r"\S+@\S+"}
@@ -299,5 +315,17 @@ scenarios = [
         "maxWords": 15,
         "tools": ["grocery_add"],
         "good": "Milk is on the list.",
+    },
+    {
+        "id": "order-tonight",
+        "title": "What to order is one or two concrete lean picks",
+        "say": "what should I order tonight",
+        "fixture": {"food_delivery_options": FOOD, "meal_status": "Today since 04:00: 1250 kcal over 2 meals."},
+        "maxWords": 45,
+        "tools": ["food_delivery_options"],
+        "expect": [{"name": "namesADish", "pattern": r"(?i)poke|bowl|chicken|salmon"},
+                   {"name": "givesAPrice", "pattern": r"\d+\s*(?:kr|kroner|crowns)"}],
+        "reject": [{"name": "pushesPizza", "pattern": r"(?i)pizza"}],
+        "good": "Bowl Street's chicken teriyaki bowl, about 600 kcal, 132 kroner all in, fits the 700 you have left.",
     },
 ]
