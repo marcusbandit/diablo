@@ -16,7 +16,7 @@ import { liveLine } from "../src/live";
 import { mood } from "../src/mood";
 import { useChosenPersona } from "../src/persona";
 import { BarButton, Face, WorkLine } from "../src/MoodBlock";
-import { assistIntro, healthIntro, tripIntro, welcome } from "../src/platform";
+import { assistIntro, callsIntro, healthIntro, tripIntro, welcome } from "../src/platform";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
@@ -40,6 +40,8 @@ let welcomeChecked = false;
 let healthOpened = false;
 /** Whether the trips introduction was opened in this run of the app. */
 let tripOpened = false;
+/** Whether the calls introduction was opened in this run of the app. */
+let callsOpened = false;
 
 /** The top of the conversation: the menu, his name with what he is doing, and his face. */
 function Top({ onMenu }: { onMenu: () => void }) {
@@ -219,6 +221,23 @@ export default function Home() {
       if (phone.tripStatus().access) return;
       tripOpened = true;
       router.push("/trip");
+    }).catch(() => undefined);
+  }, [link]);
+
+  // Calls by name opens once by itself, only after every earlier introduction had its turn, so
+  // none of them queue up. Skipped, Settings keeps the way back.
+  useEffect(() => {
+    if (link !== "online" || !phone.available || introOpened || healthOpened || tripOpened || callsOpened) return;
+    void Promise.all([assistIntro.seen(), healthIntro.seen(), tripIntro.seen(), callsIntro.seen(), health.status()]).then(([assistSeen, healthSeen, tripSeen, seen, st]) => {
+      const a = assist.status();
+      const assistPending = assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay);
+      const healthPending = health.available && st.sdk !== "missing" && st.granted.length === 0;
+      const tripPending = !phone.tripStatus().access;
+      if (callsOpened || tripOpened || healthOpened || introOpened || seen) return;
+      if ((assistPending && !assistSeen) || (healthPending && !healthSeen) || (tripPending && !tripSeen)) return;
+      if (phone.callStatus().contacts) return;
+      callsOpened = true;
+      router.push("/calls");
     }).catch(() => undefined);
   }, [link]);
 

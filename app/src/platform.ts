@@ -92,6 +92,12 @@ export const tripIntro = {
   mark: () => SecureStore.setItemAsync("trip-intro-seen", "1"),
 };
 
+/** Whether the calls introduction opened once by itself. */
+export const callsIntro = {
+  seen: async () => (await SecureStore.getItemAsync("calls-intro-seen")) === "1",
+  mark: () => SecureStore.setItemAsync("calls-intro-seen", "1"),
+};
+
 /** Hands a text file to the share sheet: Markdown he can keep, send or save. */
 export async function shareText(name: string, text: string): Promise<void> {
   await Share.share({ message: text, title: name });

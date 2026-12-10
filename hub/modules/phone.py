@@ -317,11 +317,11 @@ def panel(section):
     return [block]
 
 
-OPS = ("activity", "broadcast", "service", "media_key")
+OPS = ("activity", "broadcast", "service", "media_key", "call")
 FLAGS = ("NEW_TASK", "CLEAR_TOP", "CLEAR_TASK", "SINGLE_TOP", "NO_HISTORY", "REORDER_TO_FRONT", "EXCLUDE_FROM_RECENTS")
 KEYS = ("play_pause", "play", "pause", "next", "previous", "stop")
 TYPED = ("string", "int", "long", "bool", "double", "float", "string_array", "int_array", "uri")
-SPEC_KEYS = ("op", "action", "data", "type", "package", "component", "categories", "flags", "extras", "key", "label")
+SPEC_KEYS = ("op", "action", "data", "type", "package", "component", "categories", "flags", "extras", "key", "name", "number", "label")
 MAX_EXTRAS = 32
 MAX_LIST = 64
 EXTRA_TEXT = 4000
@@ -338,6 +338,8 @@ MIME_RE = re.compile(r"^[\w.+\-]+/[\w.+\-*]+$")
 EXTRA_KEY_RE = re.compile(r"^[\w.$:\-]{1,200}$")
 WHOLE_RE = re.compile(r"^-?[0-9]{1,18}$")
 NUMBER_RE = re.compile(r"^\+?[0-9*#]{2,32}$")
+CALL_NAME = 100
+DETAIL_CHARS = 1000
 
 
 def _name(value, field, pattern=NAME_RE, limit=200):
@@ -422,6 +424,8 @@ def _strings(value, field, check, limit=8):
 
 
 def _default_label(spec):
+    if spec["op"] == "call":
+        return f"call {spec['name']}"[:120]
     if spec["op"] == "media_key":
         return f"media {spec['key'].replace('_', '/')}"
     what = spec.get("data") or spec.get("component") or spec.get("package") or spec.get("action") or spec["op"]
@@ -442,7 +446,17 @@ def validate_spec(spec):
     label = spec.get("label")
     if label is not None and not isinstance(label, str):
         raise CommandError("label must be text")
-    if op == "media_key":
+    if op == "call":
+        extra = [k for k in spec if k not in ("op", "name", "number", "label")]
+        if extra:
+            raise CommandError(f"call takes only name, number and label, not {', '.join(extra)}")
+        name = _text(spec.get("name"), CALL_NAME + 1) if isinstance(spec.get("name"), str) else ""
+        if not name or len(name) > CALL_NAME:
+            raise CommandError(f"a call needs the contact's name, up to {CALL_NAME} characters")
+        out["name"] = name
+        if spec.get("number") is not None:
+            out["number"] = _number({"number": spec["number"]})
+    elif op == "media_key":
         extra = [k for k in spec if k not in ("op", "key", "label")]
         if extra:
             raise CommandError(f"media_key takes only key and label, not {', '.join(extra)}")
@@ -452,6 +466,8 @@ def validate_spec(spec):
     else:
         if "key" in spec:
             raise CommandError("key is only for op media_key")
+        if "name" in spec or "number" in spec:
+            raise CommandError("name and number are only for op call")
         if spec.get("action") is not None:
             out["action"] = _name(spec["action"], "action")
         if spec.get("data") is not None:
@@ -627,6 +643,12 @@ def _open_app(args):
 
 
 def _call(args):
+    name = _arg(args, "name", CALL_NAME, required=False)
+    if name:
+        spec = {"op": "call", "name": name, "label": f"call {name}"}
+        if _arg(args, "number", 40, required=False):
+            spec["number"] = _number(args)
+        return spec
     number = _number(args)
     return {"op": "activity", "action": "android.intent.action.DIAL", "data": "tel:" + quote(number, safe="+*"),
             "label": f"call draft for {number}"}
@@ -656,7 +678,7 @@ BUILTINS = {
     "timer": {"args": "seconds, label?", "build": _timer},
     "open_url": {"args": "url", "build": _open_url},
     "open_app": {"args": "package", "build": _open_app},
-    "call": {"args": "number", "build": _call},
+    "call": {"args": "name or number, number? with a name", "build": _call},
     "message": {"args": "number, text?", "build": _message},
     "media": {"args": "key", "build": _media},
 }
@@ -948,7 +970,7 @@ class Commands:
             if record["state"] != "pending":
                 raise PermissionError(command_id)
             record["state"] = "done" if ok else "failed"
-            record["detail"] = _text(detail, 300) or ""
+            record["detail"] = _text(detail, DETAIL_CHARS) or ""
             record["finished"] = now
             waiters = list(record["waiters"])
         for loop, event in waiters:
@@ -1002,6 +1024,10 @@ def command_line(answer):
     state = answer.get("state")
     if state == "done":
         return f"Started on his phone: {label}." + (f" The phone said: {detail}." if detail else "")
+    if state == "failed" and spec.get("op") == "call":
+        if detail.startswith("unknown op"):
+            return "Nobody was called: Diablo next on his phone is too old for calls by name and needs its update."
+        return f"Nobody was called ({label}): {detail or 'no reason given'}."
     if state == "failed":
         return f"His phone could not run it ({label}): {detail or 'no reason given'}."
     if state == "expired":
@@ -1326,7 +1352,10 @@ TOOLS = [
             "replaces any trip that runs, so it is also how to change his trip or destination; route {destination, "
             "stops?: [places], origin?, mode?} navigates with stops on the way; alarm {hour, minute, label?, days?: "
             "[1..7, Sunday 1]}; timer {seconds, label?}; open_url {url} (https or any deep link); open_app {package}; "
-            "call {number} opens the dialer with the number, he presses call; message {number, text?} opens a text "
+            "call {name} looks the name up in the contacts on his phone, spelled any way, and places the call "
+            "when one contact and number fits; when several fit it calls nobody and lists them with their numbers: ask "
+            "him which with ask_user, then call {name, number} with the pick. Use call {name} for every \"call X\", "
+            "never a contacts search; call {number} alone opens the dialer with the number, he presses call; message {number, text?} opens a text "
             "draft; media {key: play_pause|play|pause|next|previous|stop}. A saved recipe runs by its name with its "
             "params in args. Anything else: pass a whole intent spec in intent ({op: activity|broadcast|service|"
             "media_key, action?, data?, type?, package?, component?, categories?, flags?, extras?, key?, "

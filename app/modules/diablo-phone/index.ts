@@ -30,6 +30,14 @@ export type TripStatus = {
   linked: boolean;
 };
 
+/** Where the phone stands with calls by name. */
+export type CallStatus = {
+  /** Diablo may read the contacts, so a name finds its number. */
+  contacts: boolean;
+  /** Diablo may place a call himself; without it the dialer opens with the number. */
+  calls: boolean;
+};
+
 /** One intent filter: what an app answers to. */
 export type Filter = {
   actions: string[];
@@ -76,6 +84,7 @@ type Native = {
   configure(hubs: string[], token: string | null): void;
   tripStatus(): { access: boolean; trip: string | null; lastSent: number | null; lastError: string | null; linked: boolean };
   openTripAccess(): boolean;
+  callStatus?(): CallStatus;
   audit(): Promise<string>;
   lastAudit(): Promise<string | null>;
   uploadAudit(): Promise<{ apps: number }>;
@@ -109,6 +118,7 @@ export const phone = {
     return { ...s, trip: parse<Trip>(s.trip) };
   },
   openTripAccess: () => native?.openTripAccess() ?? false,
+  callStatus: (): CallStatus => native?.callStatus?.() ?? { contacts: false, calls: false },
   audit: async (): Promise<Audit | null> => (native ? parse<Audit>(await native.audit()) : null),
   lastAudit: async (): Promise<Audit | null> => (native ? parse<Audit>(await native.lastAudit()) : null),
   uploadAudit: async (): Promise<number> => (native ? (await native.uploadAudit()).apps : 0),

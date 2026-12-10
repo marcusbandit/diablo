@@ -55,6 +55,7 @@ object Intents {
     val label = spec.optString("label").ifBlank { null }
     return when (val op = spec.optString("op", "activity")) {
       "media_key" -> mediaKey(context, spec.optString("key"))
+      "call" -> Calls.call(context, spec)
       "broadcast" -> {
         val intent = build(spec)
         if (intent.`package` == null && intent.component == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

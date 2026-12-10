@@ -208,6 +208,26 @@ class TestSpecs(PhoneCase):
         self.assertEqual((text["data"], text["extras"]), ("smsto:12345678", {"sms_body": "On my way"}))
         self.assertEqual(phone.expand("media", {"key": "next"}), {"op": "media_key", "key": "next", "label": "media next"})
 
+    def test_a_call_by_name_goes_to_the_phone_to_look_up(self):
+        self.assertEqual(phone.expand("call", {"name": "Alex Example"}), {"op": "call", "name": "Alex Example", "label": "call Alex Example"})
+        picked = phone.expand("call", {"name": "Alex Example", "number": "+45 00 00 00 01"})
+        self.assertEqual((picked["op"], picked["number"]), ("call", "+4500000001"))
+        self.assertEqual(phone.validate_spec({"op": "call", "name": "  Sam  Example "})["label"], "call Sam Example")
+
+    def test_a_call_spec_is_checked(self):
+        for spec in ({"op": "call"}, {"op": "call", "name": "x" * 101}, {"op": "call", "name": "Alex", "number": "soon"},
+                     {"op": "call", "name": "Alex", "action": "android.intent.action.CALL"},
+                     {"op": "activity", "action": "android.intent.action.VIEW", "name": "Alex"}):
+            with self.assertRaises(phone.CommandError, msg=str(spec)):
+                phone.validate_spec(spec)
+
+    def test_a_call_that_found_several_tells_him_nobody_was_called(self):
+        spec = {"op": "call", "name": "Alex", "label": "call Alex"}
+        several = {"state": "failed", "spec": spec, "detail": "2 contacts could be meant, so nobody was called yet: Alex A, mobile, 01; Alex B, mobile, 02. Ask him which"}
+        self.assertTrue(phone.command_line(several).startswith("Nobody was called (call Alex): 2 contacts could be meant"))
+        old = {"state": "failed", "spec": spec, "detail": "unknown op call"}
+        self.assertIn("too old for calls by name", phone.command_line(old))
+
     def test_builtins_refuse_bad_args(self):
         for command, args in (("navigate", {}), ("navigate", {"place": "x", "mode": "fly"}), ("alarm", {"hour": 25}), ("alarm", {"hour": "--7", "minute": 0}), ("alarm", {"hour": "²", "minute": 0}),
                               ("timer", {"seconds": 0}), ("open_url", {"url": "javascript:alert(1)"}),
