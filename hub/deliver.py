@@ -162,6 +162,13 @@ async def run_action(question):
             return await asyncio.to_thread(mailbox.queue_decision, int(action["id"]), decisions[picked[0]])
         except (LookupError, ValueError) as error:
             raise Refused(str(error)) from None
+    if action.get("kind") == "pair_ask":
+        from . import pairask
+
+        try:
+            return await asyncio.to_thread(pairask.decide, action.get("ask"), decisions[picked[0]])
+        except LookupError as error:
+            raise Refused(str(error)) from None
     raise Refused("That did nothing.")
 
 

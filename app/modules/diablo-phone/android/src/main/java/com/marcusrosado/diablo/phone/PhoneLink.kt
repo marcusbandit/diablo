@@ -46,7 +46,7 @@ object PhoneLink {
     return (0 until list.length()).map { list.getString(it).trimEnd('/') }.filter { it.isNotEmpty() }
   }
 
-  private fun token(context: Context): String? = prefs(context).getString("token", null)
+  internal fun token(context: Context): String? = prefs(context).getString("token", null)
 
   fun paired(context: Context) = token(context) != null && hubs(context).isNotEmpty()
 

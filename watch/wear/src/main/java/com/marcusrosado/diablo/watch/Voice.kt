@@ -22,6 +22,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class Voice(private val context: Context) {
     @Volatile private var stopping = AtomicBoolean(false)
     @Volatile private var stopper: (() -> Unit)? = null
+    @Volatile private var player: MediaPlayer? = null
+    @Volatile private var envelope: FloatArray? = null
 
     sealed interface Heard {
         data class Clip(val wav: ByteArray) : Heard
@@ -95,6 +97,7 @@ class Voice(private val context: Context) {
     suspend fun play(wav: ByteArray) {
         val file = File(context.cacheDir, "reply.wav")
         file.writeBytes(wav)
+        envelope = envelopeOf(wav)
         suspendCancellableCoroutine { cont ->
             val p = MediaPlayer()
             var released = false
@@ -103,6 +106,7 @@ class Voice(private val context: Context) {
                     if (released) return
                     released = true
                 }
+                if (player === p) player = null
                 runCatching { p.release() }
                 if (cont.isActive) cont.resume(Unit)
             }
@@ -123,11 +127,25 @@ class Voice(private val context: Context) {
                 p.setOnErrorListener { _, _, _ -> done(); true }
                 p.prepare()
                 p.start()
+                player = p
             } catch (_: Exception) {
                 done()
             }
             cont.invokeOnCancellation { stop() }
         }
+    }
+
+    /** How loud his voice is at this moment of the reply, 0 to 1, for his mouth and the ring. */
+    fun level(): Float {
+        val p = player ?: return 0f
+        val env = envelope ?: return 0f
+        val at = try {
+            p.currentPosition
+        } catch (_: IllegalStateException) {
+            return 0f
+        }
+        val i = at / ENV_MS
+        return if (i in env.indices) env[i] else 0f
     }
 
     fun hush() {
@@ -143,5 +161,45 @@ class Voice(private val context: Context) {
     companion object {
         const val RATE = 16_000
         const val MAX_MS = 60_000
+        const val ENV_MS = 40
+
+        /** The loudness of a 16 bit wav in steps of ENV_MS, scaled so the loudest step is 1. */
+        fun envelopeOf(wav: ByteArray): FloatArray? {
+            if (wav.size < 12) return null
+            val b = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+            var at = 12
+            var rate = 24_000
+            var channels = 1
+            while (at + 8 <= wav.size) {
+                val kind = String(wav, at, 4, Charsets.US_ASCII)
+                val size = b.getInt(at + 4).let { if (it < 0 || it > wav.size - at - 8) wav.size - at - 8 else it }
+                val body = at + 8
+                if (kind == "fmt " && size >= 16) {
+                    channels = maxOf(1, b.getShort(body + 2).toInt())
+                    rate = b.getInt(body + 4)
+                } else if (kind == "data") {
+                    val end = body + size
+                    val per = maxOf(1, rate * ENV_MS / 1000 * channels)
+                    val steps = ArrayList<Float>()
+                    var i = body
+                    while (i + 2 <= end) {
+                        var sum = 0.0
+                        var n = 0
+                        while (n < per && i + 2 <= end) {
+                            val v = b.getShort(i).toDouble()
+                            sum += v * v
+                            i += 2
+                            n++
+                        }
+                        steps.add(sqrt(sum / maxOf(n, 1)).toFloat())
+                    }
+                    val top = steps.maxOrNull() ?: return null
+                    if (top <= 0f) return null
+                    return FloatArray(steps.size) { (steps[it] / top).coerceIn(0f, 1f) }
+                }
+                at = body + size + (size and 1)
+            }
+            return null
+        }
     }
 }

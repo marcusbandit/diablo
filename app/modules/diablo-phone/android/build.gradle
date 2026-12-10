@@ -21,6 +21,7 @@ android {
 dependencies {
   // FileProvider: the audit goes to the share sheet as a file.
   implementation 'androidx.core:core:1.13.1'
+  implementation 'com.google.android.gms:play-services-wearable:19.0.0'
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.json:json:20240303'
 }

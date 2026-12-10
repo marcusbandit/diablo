@@ -2,7 +2,6 @@ package com.marcusrosado.diablo.watch
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,7 +12,6 @@ import androidx.wear.compose.material3.AlertDialog
 import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
@@ -89,11 +87,5 @@ fun Settings(model: WatchModel, open: (String) -> Unit) {
 
 @Composable
 fun PairScreen(model: WatchModel, onDone: () -> Unit) {
-    val enter = rememberTextInput(stringResource(R.string.pair_code_label)) { model.pair(it) }
-    LaunchedEffect(Unit) { model.clearPairing() }
-    ListScreen(edge = if (model.paired) {
-        { EdgeButton(onClick = onDone) { Text(stringResource(R.string.done)) } }
-    } else null) {
-        pairItems(model, enter)
-    }
+    Connect(model, onDone = onDone)
 }
