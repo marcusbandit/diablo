@@ -224,7 +224,7 @@ Window {
         receipt: "Got it, after this step", seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min",
         needsOne: "{n} thing needs you", needsMany: "{n} things need you", waitingFallback: "Waiting for you" })
     // As shell.qml places him: his disc under the pointer, the cards beside his face.
-    readonly property real disc: (win.awake ? 56 : 46) * 1.18 * (win.awake ? 1.35 : 0.9)
+    readonly property real disc: 56 * 1.35
     readonly property real cardClear: group.sideHeight > 0 ? group.sideHeight / 2 + 12 : 0
     readonly property real reachW: Math.max(win.disc / 2 - orbBox.width / 2 + group.width, win.cardsUp ? win.disc + 12 + theme.cardWidth : 0)
     readonly property real reachH: group.height + (win.cardsUp ? Math.max(0, win.cardClear + column.implicitHeight - group.height / 2) : 0)
@@ -246,7 +246,7 @@ Window {
         readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
         readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
         width: orbBox.width + (sideWidth > 0 ? 8 + sideWidth : 0)
-        height: win.awake ? 100 : 66
+        height: 100
 
         Orb {
             id: orb
@@ -270,8 +270,8 @@ Window {
             id: orbBox
 
             x: win.flipX ? group.width - width : 0
-            width: win.awake ? 100 : 66
-            height: win.awake ? 100 : 66
+            width: 100
+            height: 100
         }
 
         Rectangle {
