@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -56,17 +57,37 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
     /** How loud he is right now while listening, 0 to 1. */
     var level by mutableFloatStateOf(0f)
         private set
-    var pairing by mutableStateOf<PairState>(PairState.Idle)
+    var link by mutableStateOf<Link>(Link.Idle)
+        private set
+    /** The watch is dimmed: draw still and quiet. */
+    var ambient by mutableStateOf(false)
         private set
 
-    sealed interface PairState {
-        data object Idle : PairState
-        data object Working : PairState
-        data object Done : PairState
-        data class Failed(val problem: Problem, val badCode: Boolean = false, val locked: Boolean = false) : PairState
+    /** How the watch gets paired, step by step, with no typing on the watch. */
+    sealed interface Link {
+        data object Idle : Link
+        /** Looking for the phone app over Bluetooth. */
+        data object Looking : Link
+        /** A pairing link came, from the phone or an approval; trading it for this watch's key. */
+        data object Joining : Link
+        /** Waiting for Marcus to approve the number shown, on his phone or desktop. */
+        data class Asking(val match: String) : Link
+        data object Connected : Link
+        data class Failed(val why: Fail) : Link
     }
 
+    enum class Fail { Away, Denied, Expired, Busy, Other }
+
     private var job: Job? = null
+    private var linkJob: Job? = null
+    private val bridge = PhoneBridge(app)
+
+    fun dim(on: Boolean) {
+        ambient = on
+    }
+
+    /** How loud his voice is right now while a reply plays, 0 to 1. */
+    fun voiceLevel(): Float = voice.level()
 
     fun finishOnboarding() {
         hub.store.onboarded = true
@@ -133,41 +154,106 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Pairs from a diablo://pair link or a code, as the phone app hands it over or a test opens it. */
     fun pair(input: String) {
         val parsed = PairCode.parse(input)
         if (parsed == null) {
-            pairing = PairState.Failed(Problem.Failed, badCode = true)
+            link = Link.Failed(Fail.Other)
             return
         }
-        pairing = PairState.Working
-        viewModelScope.launch {
-            pairing = try {
-                withContext(Dispatchers.IO) { hub.pair(parsed.code, parsed.host) }
-                paired = true
-                refresh()
-                PairState.Done
-            } catch (e: Hub.Refused) {
-                when (e.status) {
-                    429 -> PairState.Failed(Problem.Failed, locked = true)
-                    in 400..499 -> PairState.Failed(Problem.Failed, badCode = true)
-                    else -> PairState.Failed(Problem.Failed)
+        linkJob?.cancel()
+        linkJob = viewModelScope.launch { join(parsed) }
+    }
+
+    private suspend fun join(parsed: PairCode.Parsed) {
+        link = Link.Joining
+        link = try {
+            withContext(Dispatchers.IO) { hub.pair(parsed.code, parsed.host) }
+            paired = true
+            refresh()
+            Link.Connected
+        } catch (e: Hub.Refused) {
+            Link.Failed(if (e.status == 429) Fail.Busy else if (e.status in 400..499) Fail.Expired else Fail.Other)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Link.Failed(if (problem(e) == Problem.Away) Fail.Away else Fail.Other)
+        }
+    }
+
+    /**
+     * Connects this watch with no typing: the phone app hands over a pairing link when it is in
+     * reach; otherwise the hub asks Marcus to approve the number the watch shows.
+     */
+    fun connect() {
+        if (link is Link.Looking || link is Link.Joining || link is Link.Asking) return
+        linkJob?.cancel()
+        linkJob = viewModelScope.launch {
+            link = Link.Looking
+            when (val answer = withContext(Dispatchers.IO) { bridge.ask() }) {
+                is PhoneBridge.Answer.Link -> {
+                    val parsed = PairCode.parse(answer.link)
+                    if (parsed != null) join(parsed) else approve()
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                PairState.Failed(problem(e))
+                PhoneBridge.Answer.Away -> link = Link.Failed(Fail.Away)
+                PhoneBridge.Answer.NoPhone, PhoneBridge.Answer.Unpaired -> approve()
             }
         }
     }
 
-    fun clearPairing() {
-        pairing = PairState.Idle
+    private suspend fun approve() {
+        val ticket = try {
+            withContext(Dispatchers.IO) { hub.pairAsk() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Hub.Refused) {
+            link = Link.Failed(if (e.status == 429) Fail.Busy else Fail.Other)
+            return
+        } catch (e: Exception) {
+            link = Link.Failed(if (problem(e) == Problem.Away) Fail.Away else Fail.Other)
+            return
+        }
+        link = Link.Asking(ticket.match)
+        while (true) {
+            delay(ASK_POLL_MS)
+            val (state, found) = try {
+                withContext(Dispatchers.IO) { hub.pairAskState(ticket.id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+            when (state) {
+                "waiting" -> continue
+                "approved" -> {
+                    val parsed = found?.let { PairCode.parse(it) }
+                    if (parsed == null) link = Link.Failed(Fail.Other) else join(parsed)
+                    return
+                }
+                "denied" -> {
+                    link = Link.Failed(Fail.Denied)
+                    return
+                }
+                else -> {
+                    link = Link.Failed(Fail.Expired)
+                    return
+                }
+            }
+        }
+    }
+
+    /** Leaves the pairing screen: stops asking, and forgets a finished or failed attempt. */
+    fun stopConnecting() {
+        linkJob?.cancel()
+        linkJob = null
+        link = Link.Idle
     }
 
     fun unpair() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { hub.unpair() }
             paired = false
+            link = Link.Idle
             lines = emptyList()
             asks = emptyList()
             reminders = emptyList()
@@ -275,6 +361,10 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
         voice.stop()
         voice.hush()
         talk = Talk.Idle
+    }
+
+    companion object {
+        private const val ASK_POLL_MS = 2_000L
     }
 
     override fun onCleared() {

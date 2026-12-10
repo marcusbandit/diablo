@@ -35,17 +35,6 @@ fun ListScreen(
 }
 
 @Composable
-fun Title(text: String, color: Color = MaterialTheme.colorScheme.onSurface) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleMedium,
-        color = color,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-    )
-}
-
-@Composable
 fun Body(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, center: Boolean = true) {
     Text(
         text,

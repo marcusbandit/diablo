@@ -19,7 +19,9 @@ object Routes {
     const val INTRO = "intro"
     const val INTRO_AGAIN = "intro_again"
     const val HOME = "home"
-    const val TALK = "talk"
+    const val MENU = "menu"
+    const val REPLY = "reply"
+    const val WAITING = "waiting"
     const val MESSAGES = "messages"
     const val LINE = "line/{id}"
     const val ASK = "ask/{id}"
@@ -38,7 +40,7 @@ fun rememberListen(model: WatchModel, nav: NavHostController): () -> Unit {
         if (granted) model.listen() else model.noMic()
     }
     return {
-        if (nav.currentDestination?.route != Routes.TALK) nav.navigate(Routes.TALK) { launchSingleTop = true }
+        if (nav.currentDestination?.route != Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             model.listen()
         } else {
@@ -54,7 +56,7 @@ fun WatchApp(model: WatchModel, talkAsks: Int) {
     LaunchedEffect(talkAsks) {
         if (talkAsks > 0 && model.onboarded) listen()
     }
-    AppScaffold(timeText = { TimeText() }) {
+    AppScaffold(timeText = { if (!model.ambient) TimeText() }) {
         SwipeDismissableNavHost(
             navController = nav,
             startDestination = if (model.onboarded) Routes.HOME else Routes.INTRO,
@@ -71,13 +73,16 @@ fun WatchApp(model: WatchModel, talkAsks: Int) {
             composable(Routes.HOME) {
                 Home(model, onTalk = listen, open = { nav.navigate(it) })
             }
-            composable(Routes.TALK) {
-                TalkScreen(
-                    model,
-                    onListen = listen,
-                    onPair = { nav.navigate(Routes.PAIR) },
-                    onLeave = { nav.popBackStack() },
-                )
+            composable(Routes.MENU) {
+                Menu(model, onTalk = listen) { route ->
+                    if (route == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false) else nav.navigate(route)
+                }
+            }
+            composable(Routes.REPLY) {
+                ReplyScreen(model, onTalk = listen, onAnswered = { nav.popBackStack(Routes.HOME, inclusive = false) })
+            }
+            composable(Routes.WAITING) {
+                Waiting(model) { nav.navigate(it) }
             }
             composable(Routes.MESSAGES) {
                 Messages(model) { nav.navigate(Routes.line(it)) }
@@ -90,7 +95,7 @@ fun WatchApp(model: WatchModel, talkAsks: Int) {
                 val id = entry.arguments?.getString("id") ?: ""
                 AskScreen(model, id) { ask, picks, words ->
                     model.answer(ask, picks, words)
-                    nav.navigate(Routes.TALK) { popUpTo(Routes.HOME) }
+                    nav.popBackStack(Routes.HOME, inclusive = false)
                 }
             }
             composable(Routes.REMINDERS) {
@@ -100,7 +105,7 @@ fun WatchApp(model: WatchModel, talkAsks: Int) {
                 Settings(model, open = { nav.navigate(it) })
             }
             composable(Routes.PAIR) {
-                PairScreen(model) { nav.popBackStack() }
+                PairScreen(model) { nav.popBackStack(Routes.HOME, inclusive = false) }
             }
         }
     }

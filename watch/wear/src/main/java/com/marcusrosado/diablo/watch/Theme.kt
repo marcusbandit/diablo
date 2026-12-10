@@ -16,6 +16,7 @@ object Ink {
     val milim = Color(0xFFF07FAE)
     val attention = Color(0xFFE8975F)
     val attentionInk = Color(0xFF22140A)
+    val onDiablo = Color(0xFF1B1530)
     val listening = Color(0xFF7FB3D4)
     val speaking = Color(0xFF6FC49A)
     val trouble = Color(0xFFF29BA8)

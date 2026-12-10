@@ -18,6 +18,7 @@ from starlette.background import BackgroundTask
 from . import deliver as delivery
 from . import offline
 from . import replies
+from . import pairask
 from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from . import settings as app_settings
@@ -220,6 +221,10 @@ class PairIn(BaseModel):
 
 
 class DoorIn(BaseModel):
+    name: str = ""
+
+
+class PairAskIn(BaseModel):
     name: str = ""
 
 
@@ -670,6 +675,25 @@ def pair(body: PairIn, request: Request):
     token, device_id, name = paired
     publish({"kind": "devices"})
     return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name()}
+
+
+@app.post("/v1/pair/ask")
+async def pair_ask(body: Optional[PairAskIn] = None):
+    """A watch with no token asks to pair: Marcus gets a question naming it and its match number."""
+    try:
+        request, asked = pairask.ask((body or PairAskIn()).name)
+    except pairask.Busy as refused:
+        raise HTTPException(status_code=429, detail=str(refused))
+    try:
+        await delivery.deliver(asked["question"], pairask.KIND, objects=[questions.public(asked)])
+    except Exception:
+        logger.exception("could not put the watch's pairing question in the app")
+    return request
+
+
+@app.get("/v1/pair/ask/{ask_id}")
+def pair_ask_status(ask_id: str):
+    return pairask.status(ask_id)
 
 
 @app.post("/v1/pair/tailnet")

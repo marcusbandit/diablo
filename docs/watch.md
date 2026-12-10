@@ -6,19 +6,27 @@ phone app's id, `com.marcusrosado.diablo.next`, as Wear OS expects of a watch co
 
 ## What it does
 
-- Talk: the round button on the home screen, the tile and the complication open the talk screen
-  and start listening. The clip goes to `POST /v1/stt` (`X-Stt-For: watch`, so a
-  `transcription.watch.backends` order applies when set), the words go to `POST /v1/chat` in the
-  main conversation, and the reply shows on screen and plays from the watch speaker through
-  `POST /v1/speech`. Listening ends on its own after a short quiet (the phone assistant's
-  `Endpoint`), or with the send button. Type instead opens the watch's own keyboard, handwriting or
-  dictation.
-- Messages: the newest lines of the main conversation, newest first; a tap opens the whole line.
-- Waiting on you: pending questions (`GET /v1/questions`) and waiting task cards
-  (`GET /v1/tasks`), with their options as buttons. A question is answered with
-  `POST /v1/questions/{id}/answer`, a task card's ask with a line to Diablo, the way the phone app
-  answers it. A question inside a reply is answered right on the talk screen.
-- Reminders: `GET /v1/reminders`, soonest first.
+Home is his face, filling the round screen: the same layered drawings as the desktop orb
+(`assets/faces`: horns, eyes and mouths, copied into the app's assets at build time), with the
+orb's logic ported to `FaceRig.kt` (boil frames, blinks, glances, the resting mouth that follows a
+sideways glance) and drawn by `DiabloFace.kt`. A ring round the edge of the screen takes the colour
+of what he is doing, the same colours as the phone's floating face.
+
+- Talk: tap his face. He listens (blue ring that swells with your voice, wide eyes), thinks (an
+  orange arc runs round the ring), then answers out loud from the watch speaker with his mouth
+  moving to the loudness of his voice. The clip goes to `POST /v1/stt` (`X-Stt-For: watch`), the
+  words to `POST /v1/chat` in the main conversation, the reply plays through `POST /v1/speech`.
+  Listening ends on its own after a short quiet, or with another tap. A tap while he speaks hushes
+  him. The reply sits under his face, three lines at most; a tap on it opens the whole reply, with
+  the answers to a question in it.
+- The menu: long press, a swipe up or a turn of the crown. Type, what waits on him, messages,
+  reminders and settings. Back from anywhere returns to his face.
+- Waiting on you: pending questions (`GET /v1/questions`) and waiting task cards (`GET /v1/tasks`),
+  a count pill under his face, with their options as buttons.
+- Battery: every animation runs on its own slow clock (boil every 250 ms, blinks, glances, the
+  mouth every tenth of a second while he speaks) and only while it is needed. After 20 seconds at
+  rest, 45 with a reply on screen, he falls asleep and the screen stops redrawing. Dimmed (ambient)
+  the app stays on screen with his sleeping face in grey, still, and no ring.
 - Tile: one big talk button, and how many things wait on him. Complication: his face, or the
   count, on any watch face; a tap starts talking.
 
@@ -40,14 +48,34 @@ address lives in the repo. A pairing link that names a hub puts that hub first.
 
 ## Pairing and onboarding
 
-The same pairing as every app: a one-time code from Diablo (ask him, the phone app, or `/pair` on
-Telegram), typed or spoken into the watch, sent to `POST /v1/pair`. The device token lives in the
-app's private preferences (backup off). A `diablo://pair?host=..&code=..` link pairs too, which is
-how the emulator is paired against the fake hub. Unpair in Settings revokes the device on the hub.
+The watch pairs with no typing. Connect (first launch, the Connect pill under his face while
+unpaired, Settings) starts on its own and says each step on his face:
 
-First launch shows four pages: what he does on the wrist, pairing, the microphone, ready. Every
-page can be skipped; back steps back a page. A skipped pairing leaves a Not paired button on the
-home screen. Settings has Show the intro, which opens it with a close button.
+1. Looking for your phone: the watch asks the phone app over the Wearable Data Layer
+   (`PhoneBridge.kt`): it finds a node with the `diablo_phone_pair` capability and sends a request
+   on `/diablo/pair`. The phone app (`app/modules/diablo-phone`, `WatchPairService`), paired
+   already, mints a code with `POST /v1/pair/code` on its own token and answers with the
+   `diablo://pair` link.
+2. Connecting through your phone: the watch redeems the code with `POST /v1/pair` and gets a
+   device token of its own, like every app.
+3. When no phone app answers (out of reach, an older phone build, not paired), the watch asks the
+   hub instead: `POST /v1/pair/ask` puts an approval to Marcus on the phone, the desktop and
+   Telegram, and the watch shows the four digit number that approval names. One tap on Pair it
+   and the watch, polling `GET /v1/pair/ask/{id}`, gets the link and pairs. docs/api.md has both
+   endpoints.
+4. Connected, or a plain line saying what failed, with Retry.
+
+The Data Layer only connects apps signed with the same key, so the watch is signed with the phone
+app's key: `DIABLO_WATCH_KEYSTORE` in local.env (alias and passwords in `DIABLO_WATCH_KEY_ALIAS`,
+`DIABLO_WATCH_KEYSTORE_PASSWORD` and `DIABLO_WATCH_KEY_PASSWORD`, a debug key's by default). Without
+it the build falls back to this box's debug key and only the approval path works.
+
+A `diablo://pair?host=..&code=..` link still pairs, which is how the emulator is paired against the
+fake hub. The device token lives in the app's private preferences (backup off). Unpair in Settings
+revokes the device on the hub.
+
+First launch shows four pages on his face: hello, connect, the microphone, ready. Every page can be
+skipped; back steps back a page. Settings has Show the intro, which opens it with a close pill.
 
 ## Building and checking
 

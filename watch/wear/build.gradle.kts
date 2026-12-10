@@ -21,6 +21,16 @@ fun pick(key: String, fallback: String) =
 
 val hubs = listOf(pick("DIABLO_HUB_URL", ""), pick("DIABLO_STANDBY_URL", "")).filter { it.isNotEmpty() }
 
+val faces = layout.buildDirectory.dir("generated/faces").get().asFile
+copy {
+    from(rootProject.file("../assets/faces")) {
+        include("horns/*.png", "eyes/**/*.png", "mouths/**/*.png", "asleep/*.png")
+    }
+    into(File(faces, "faces"))
+}
+
+val signingStore = pick("DIABLO_WATCH_KEYSTORE", "").ifEmpty { null }?.let { File(it.replace("~", System.getProperty("user.home"))) }?.takeIf { it.exists() }
+
 android {
     namespace = "com.marcusrosado.diablo.watch"
     compileSdk = 37
@@ -29,17 +39,34 @@ android {
         applicationId = "com.marcusrosado.diablo.next"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("String", "HUBS", "\"" + hubs.joinToString(",") + "\"")
     }
 
+    signingConfigs {
+        if (signingStore != null) {
+            create("phone") {
+                storeFile = signingStore
+                storePassword = pick("DIABLO_WATCH_KEYSTORE_PASSWORD", "android")
+                keyAlias = pick("DIABLO_WATCH_KEY_ALIAS", "androiddebugkey")
+                keyPassword = pick("DIABLO_WATCH_KEY_PASSWORD", "android")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (signingStore != null) signingConfig = signingConfigs.getByName("phone")
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (signingStore != null) "phone" else "debug")
         }
+    }
+    sourceSets {
+        getByName("main").assets.directories.add(faces.path)
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -76,6 +103,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
+    implementation(libs.play.services.wearable)
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }
