@@ -9,6 +9,9 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
    `DIABLO_MAIL_ACCOUNTS` in `~/.config/diablo/local.env`) and reads each new mail with `--preview`, so it stays unread
    in Gmail. It reads each account's Spam too (the folder with the `\Junk` flag, `mail.spam`), because Gmail
    misfiles real people. The first poll after a fresh state only notes where each folder stands and reads nothing.
+   A listing normally answers in a second or two, but Gmail now and then leaves himalaya hanging on a stalled
+   connection, so each listing is cut off after 30 seconds (60 for the unread search) and tried up to three
+   times before the poll counts as failed. Sends are never retried: one that timed out may still have gone out.
 2. Trust comes first, from headers, never from what the mail says. A mail counts as verified only when
    the topmost `Authentication-Results`, written by `mx.google.com`, has `dmarc=pass` for the From
    address's own domain. Then:

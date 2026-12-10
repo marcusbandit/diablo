@@ -360,12 +360,30 @@ def himalaya(*args, stdin=None, timeout=90):
     return done.stdout
 
 
+LIST_TIMEOUT = 30
+LIST_TRIES = 3
+
+
+def listing(*args, timeout=LIST_TIMEOUT):
+    """A read that answers in a second or two. Gmail now and then leaves himalaya hanging on a stalled IMAP
+    connection until the timeout; a fresh process gets straight through, so a hang is cut short and tried again.
+    Only reads go through here: a send that timed out may still have gone out."""
+    for attempt in range(1, LIST_TRIES + 1):
+        try:
+            return himalaya(*args, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if attempt == LIST_TRIES:
+                raise
+            log.warning("himalaya %s hung for %ss, trying again (%s of %s)", " ".join(args[:2]), timeout,
+                        attempt + 1, LIST_TRIES)
+
+
 def where(folder):
     return ["-f", folder] if folder else []
 
 
 def envelopes(account, page=1, folder=""):
-    return json.loads(himalaya("envelope", "list", "-a", account, *where(folder), "--page", str(page),
+    return json.loads(listing("envelope", "list", "-a", account, *where(folder), "--page", str(page),
                                "--page-size", str(PAGE_SIZE), "--output", "json"))
 
 
@@ -379,8 +397,8 @@ def unread_ids(account, folder="", since=None):
     query = ["not", "flag", "seen"]
     if since:
         query = ["after", dt.date.fromtimestamp(since - 86400).isoformat(), "and", *query]
-    rows = json.loads(himalaya("envelope", "list", "-a", account, *where(folder), "--page", "1",
-                               "--page-size", str(UNREAD_LIMIT), "--output", "json", *query, timeout=180))
+    rows = json.loads(listing("envelope", "list", "-a", account, *where(folder), "--page", "1",
+                              "--page-size", str(UNREAD_LIMIT), "--output", "json", *query, timeout=60))
     if len(rows) >= UNREAD_LIMIT:
         return None
     return {str(row.get("id")) for row in rows}
@@ -392,7 +410,7 @@ _spam_folders = {}
 def spam_folder(account):
     """The account's Junk folder by its IMAP flag, whatever the language of its name. Empty when it has none."""
     if account not in _spam_folders:
-        folders = json.loads(himalaya("folder", "list", "-a", account, "--output", "json"))
+        folders = json.loads(listing("folder", "list", "-a", account, "--output", "json"))
         _spam_folders[account] = next((f["name"] for f in folders if "\\junk" in str(f.get("desc", "")).lower()), "")
     return _spam_folders[account]
 
