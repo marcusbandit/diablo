@@ -681,7 +681,7 @@ def pair(body: PairIn, request: Request):
 async def pair_ask(body: Optional[PairAskIn] = None):
     """A watch with no token asks to pair: Marcus gets a question naming it and its match number."""
     try:
-        request, asked = pairask.ask((body or PairAskIn()).name)
+        request, asked = await asyncio.to_thread(pairask.ask, (body or PairAskIn()).name)
     except pairask.Busy as refused:
         raise HTTPException(status_code=429, detail=str(refused))
     try:

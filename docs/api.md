@@ -29,7 +29,7 @@ A watch pairs with no typing, by one of two paths:
   `{"id", "match", "expires_at", "ttl"}`: `id` is a secret only the watch holds, `match` a four
   digit number the watch shows, and both run out after the pairing code's ten minutes. The hub
   asks Marcus in the apps, header "Pair a watch", "Pair the Pixel Watch showing 4729?" with Pair it
-  and Don't, as an action question (`action.kind` `pair_ask`) in a conversation of its own
+  and Decline, as an action question (`action.kind` `pair_ask`) in a conversation of its own
   (`pair-ask-<12 hex>`), so it never supersedes a question he has open in main. His tap runs
   without a brain turn. `GET /v1/pair/ask/{id}`, also with no token, answers `{"state"}`:
   `waiting`, `approved`, `denied`, `expired` or `unknown`. While an approved request's code is

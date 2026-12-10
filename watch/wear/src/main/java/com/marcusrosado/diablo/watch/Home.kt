@@ -46,13 +46,24 @@ fun Home(model: WatchModel, onTalk: () -> Unit, open: (String) -> Unit) {
     val talk = model.talk
     var pokes by remember { mutableIntStateOf(0) }
     var asleep by remember { mutableStateOf(false) }
+    var napping by remember { mutableStateOf(false) }
     LaunchedEffect(talk, pokes, model.ambient) {
+        if (napping && talk == Talk.Idle) {
+            napping = false
+            asleep = true
+            return@LaunchedEffect
+        }
+        napping = false
         asleep = false
         val busy = talk == Talk.Listening || talk == Talk.Hearing || talk is Talk.Thinking || (talk as? Talk.Answered)?.speaking == true
         if (busy || model.ambient) return@LaunchedEffect
         delay(if (talk is Talk.Answered || talk is Talk.Trouble) READ_MS else NAP_MS)
-        if (talk != Talk.Idle) model.endTalk()
-        asleep = true
+        if (talk != Talk.Idle) {
+            napping = true
+            model.endTalk()
+        } else {
+            asleep = true
+        }
     }
     val mood = if (model.ambient) Mood.Asleep else moodOf(talk, asleep, model.paired && model.away)
     val tap by rememberUpdatedState<() -> Unit> {

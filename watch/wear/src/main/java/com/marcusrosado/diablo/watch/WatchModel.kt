@@ -214,8 +214,13 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
             return
         }
         link = Link.Asking(ticket.match)
+        val until = android.os.SystemClock.elapsedRealtime() + ticket.ttlS * 1000L
         while (true) {
             delay(ASK_POLL_MS)
+            if (android.os.SystemClock.elapsedRealtime() >= until) {
+                link = Link.Failed(Fail.Expired)
+                return
+            }
             val (state, found) = try {
                 withContext(Dispatchers.IO) { hub.pairAskState(ticket.id) }
             } catch (e: CancellationException) {
@@ -240,6 +245,12 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /** The app left the screen: a turn still thinking carries on, but nothing listens, speaks or asks to pair. */
+    fun away() {
+        if (talk == Talk.Listening || talk == Talk.Hearing) endTalk() else hush()
+        if (link is Link.Looking || link is Link.Asking) stopConnecting()
     }
 
     /** Leaves the pairing screen: stops asking, and forgets a finished or failed attempt. */

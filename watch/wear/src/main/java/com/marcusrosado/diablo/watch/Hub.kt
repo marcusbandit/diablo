@@ -126,13 +126,13 @@ class Hub(context: Context) {
     }
 
     /** A pairing request Marcus approves with one tap on his phone or desktop; match is the number the watch shows. */
-    data class Ticket(val id: String, val match: String, val expiresAt: Double)
+    data class Ticket(val id: String, val match: String, val ttlS: Int)
 
     fun pairAsk(): Ticket {
         val name = Build.MODEL.ifBlank { "Watch" }
         val out = json("POST", "/v1/pair/ask", JSONObject().put("name", name), auth = false)
         val id = out.optString("id").ifBlank { throw Refused(500, "no request") }
-        return Ticket(id, out.optString("match"), out.optDouble("expires_at", 0.0))
+        return Ticket(id, out.optString("match"), out.optInt("ttl", 600).coerceIn(30, 3_600))
     }
 
     /** Where a pairing request stands: waiting, approved (with its link), denied, expired or unknown. */

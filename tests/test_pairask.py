@@ -108,6 +108,20 @@ class TestAsk(PairAskCase):
 
 
 class TestAnswer(PairAskCase):
+    def test_a_failed_mint_puts_the_question_back(self):
+        out = self.asked()
+        question = self.question()
+        client = TestClient(server.app, raise_server_exceptions=False)
+        with mock.patch.object(devices, "mint", side_effect=RuntimeError("database is locked")):
+            response = client.post(f"/v1/questions/{question['id']}/answer", headers=HEADERS,
+                                   json={"choices": [0], "source": "phone"})
+        self.assertGreaterEqual(response.status_code, 500)
+        self.assertEqual(self.state(out["id"]), {"state": "waiting"})
+        self.assertEqual(self.question()["id"], question["id"])
+        reply = self.tap(self.question(), 0)
+        self.assertEqual(reply["reply"], "Paired. The watch is connecting.")
+        self.assertEqual(self.state(out["id"])["state"], "approved")
+
     def test_approve_gives_a_link_that_pairs(self):
         out = self.asked()
         reply = self.tap(self.question(), 0)

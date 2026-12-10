@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.currentStateAsState
 import com.marcusrosado.diablo.watch.FaceRig.Mood
 import com.marcusrosado.diablo.watch.WatchModel.Fail
 import com.marcusrosado.diablo.watch.WatchModel.Link
@@ -23,8 +24,10 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun Connect(model: WatchModel, onDone: () -> Unit, skip: (() -> Unit)? = null) {
-    LaunchedEffect(Unit) {
-        if (!model.paired) model.connect()
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+        .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    LaunchedEffect(resumed) {
+        if (resumed && !model.paired && model.link == Link.Idle) model.connect()
     }
     DisposableEffect(Unit) { onDispose { if (model.link !is Link.Connected) model.stopConnecting() } }
     val link = if (model.paired && model.link == Link.Idle) Link.Connected else model.link

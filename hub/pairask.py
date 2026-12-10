@@ -108,10 +108,16 @@ def decide(key, decision, now=None):
         if decision != "pair":
             request["state"] = "denied"
             return "Left the watch unpaired."
-        request["state"] = "approved"
-    minted = devices.mint()
+        request["state"] = "minting"
+    try:
+        minted = devices.mint()
+    except Exception:
+        with _lock:
+            request["state"] = "waiting"
+        raise
     with _lock:
         request["minted"] = minted
+        request["state"] = "approved"
     return "Paired. The watch is connecting."
 
 
@@ -123,6 +129,8 @@ def status(secret, now=None):
         if request is None:
             return {"state": "unknown"}
         state, minted = request["state"], request["minted"]
+        if state == "minting":
+            state = "waiting"
         if state == "waiting" and now >= request["expires_at"]:
             request["state"] = state = "expired"
     if state != "approved":

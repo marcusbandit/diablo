@@ -29,7 +29,7 @@ copy {
     into(File(faces, "faces"))
 }
 
-val signingStore = pick("DIABLO_WATCH_KEYSTORE", "").ifEmpty { null }?.let { File(it.replace("~", System.getProperty("user.home"))) }?.takeIf { it.exists() }
+val signingStore = pick("DIABLO_WATCH_KEYSTORE", "").ifEmpty { null }?.let { File(if (it.startsWith("~/")) System.getProperty("user.home") + it.drop(1) else it) }?.takeIf { it.exists() }
 
 android {
     namespace = "com.marcusrosado.diablo.watch"

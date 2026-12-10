@@ -74,12 +74,11 @@ fun DiabloFace(mood: Mood, voice: () -> Float, still: Boolean, modifier: Modifie
     var mouth by remember { mutableStateOf("rest") }
     var take by remember { mutableIntStateOf(1) }
     val shift = remember { Animatable(0f) }
-    var px by remember { mutableIntStateOf(0) }
     val tint by animateColorAsState(ink ?: lerp(Ink.text, hueOf(mood), 0.22f), tween(300), label = "ink")
 
-    LaunchedEffect(mood, px) {
-        if (px > 0) withContext(Dispatchers.Default) {
-            art.warm(FaceRig.whole(mood)?.let { listOf(it) } ?: (listOf("horns") + FaceRig.layersFor(mood)), px)
+    LaunchedEffect(mood) {
+        withContext(Dispatchers.Default) {
+            art.warm(FaceRig.whole(mood)?.let { listOf(it) } ?: (listOf("horns") + FaceRig.layersFor(mood))) { isActive }
         }
     }
 
@@ -135,7 +134,6 @@ fun DiabloFace(mood: Mood, voice: () -> Float, still: Boolean, modifier: Modifie
     val box = remember { Rect() }
     Canvas(modifier) {
         val side = minOf(size.width, size.height).roundToInt()
-        if (side != px) px = side
         val left = ((size.width - side) / 2f).roundToInt()
         val top = ((size.height - side) / 2f).roundToInt()
         paint.color = tint.toArgb()
@@ -149,7 +147,7 @@ fun DiabloFace(mood: Mood, voice: () -> Float, still: Boolean, modifier: Modifie
         }
         drawIntoCanvas { canvas ->
             for ((path, dx) in layers) {
-                val bmp = art.get(path, side) ?: continue
+                val bmp = art.get(path) ?: continue
                 val x = left + dx.roundToInt()
                 box.set(x, top, x + side, top + side)
                 canvas.nativeCanvas.drawBitmap(bmp, null, box, paint)

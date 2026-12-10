@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        model.endTalk()
+        model.away()
         model.dim(false)
         model.foreground(false)
         super.onStop()

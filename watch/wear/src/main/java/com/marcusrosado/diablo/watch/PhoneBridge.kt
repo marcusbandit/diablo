@@ -46,7 +46,7 @@ class PhoneBridge(private val context: Context) {
         const val CAPABILITY = "diablo_phone_pair"
         const val PATH = "/diablo/pair"
         private const val FIND_S = 8L
-        private const val ASK_S = 30L
+        private const val ASK_S = 40L
 
         fun parse(bytes: ByteArray?): Answer {
             val out = try {
