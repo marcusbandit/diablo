@@ -76,4 +76,20 @@ QtObject {
     function release(id: string) {
         commands.ofCard(id).forEach(run => run.kept = false);
     }
+
+    // A card taken down, by the hub or its close button: its commands stop and are forgotten,
+    // so nothing holds it up any more. Only runs started before `upTo` go, when it is given.
+    function forget(id: string, upTo: real) {
+        const next = Object.assign({}, commands.runs);
+        const gone = Object.keys(next).filter(k => next[k].card?.id === id && (!(upTo > 0) || (next[k].card?.at ?? 0) <= upTo));
+        if (gone.length === 0)
+            return;
+        const dropped = gone.map(k => next[k]);
+        gone.forEach(k => delete next[k]);
+        commands.runs = next;
+        dropped.forEach(run => {
+            run.stop();
+            run.destroy(1000);
+        });
+    }
 }

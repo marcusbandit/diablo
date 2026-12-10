@@ -422,8 +422,30 @@ ShellRoot {
     readonly property var shown: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c))
     readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
 
+    // Cards the hub took down, {id: when} from presence.json: gone whatever their command does.
+    property var dropped: ({})
+    onDroppedChanged: Object.keys(root.dropped).forEach(id => cardCommands.forget(id, root.dropped[id]))
+
+    function takenDown(c: var): bool {
+        return (root.dropped[c.id] ?? 0) >= (c.at ?? 0);
+    }
+
+    // The close button on a card: down at once, its command stopped.
+    function closeCard(id: string) {
+        cardCommands.forget(id, 0);
+        const next = Object.assign({}, root.dismissed);
+        next[id] = true;
+        root.dismissed = next;
+    }
+
     function alive(c: var): bool {
-        return !!c && (c.kind === "call" || cardCommands.holds(c.id, root.now) || (!root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10)));
+        if (!c)
+            return false;
+        if (c.kind === "call")
+            return true;
+        if (root.takenDown(c))
+            return false;
+        return (cardCommands.holds(c.id, root.now) || (!root.dismissed[c.id] && root.now < (c.at ?? 0) + (c.ttl ?? 10)));
     }
 
     // The central card closed: output he has seen goes with it, a running command moves beside the orb.
@@ -690,7 +712,9 @@ ShellRoot {
         onLoaded: {
             presenceFile.seen = true;
             root.now = Date.now() / 1000;
-            root.cards = root.parse(presenceFile.text(), { cards: [] }).cards ?? [];
+            const got = root.parse(presenceFile.text(), { cards: [] });
+            root.cards = got.cards ?? [];
+            root.dropped = got.dropped ?? {};
         }
     }
 
@@ -1328,6 +1352,7 @@ ShellRoot {
                         Behavior on opacity { NumberAnimation { duration: 180 } }
 
                         onAct: verb => root.callAct(verb)
+                        onClose: id => root.closeCard(id)
                         onDismiss: id => {
                             if (cardCommands.running(id))
                                 return;
