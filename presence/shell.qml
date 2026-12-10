@@ -344,7 +344,8 @@ ShellRoot {
     // whatever else comes and goes, and a click on the card never puts it away.
     property var call: null
     property real callAt: 0
-    readonly property var callCard: root.call ? [{ id: "call", kind: "call", call: root.call, at: root.callAt, ttl: 86400 }] : []
+    property string callError: ""
+    readonly property var callCard: root.call ? [{ id: "call", kind: "call", call: Object.assign({}, root.call, { error: root.callError }), at: root.callAt, ttl: 86400 }] : []
 
     Process {
         id: callFeed
@@ -375,13 +376,43 @@ ShellRoot {
         onTriggered: callFeed.running = true
     }
 
+    // A press while the last one still runs waits its turn; a verb that fails says why on the card.
+    property string callNext: ""
+
     Process {
         id: callVerb
+
+        stdout: SplitParser {
+            onRead: line => {
+                const got = root.parse(line, null);
+                if (got && got.ok === false) {
+                    root.callError = got.error ?? "";
+                    callErrorClock.restart();
+                }
+            }
+        }
+        onExited: {
+            if (root.callNext === "")
+                return;
+            const verb = root.callNext;
+            root.callNext = "";
+            root.callAct(verb);
+        }
+    }
+
+    Timer {
+        id: callErrorClock
+
+        interval: 4000
+        onTriggered: root.callError = ""
     }
 
     function callAct(verb: string) {
-        if (callVerb.running)
+        if (callVerb.running) {
+            root.callNext = verb;
             return;
+        }
+        root.callError = "";
         callVerb.command = ["python3", "-I", Quickshell.shellPath("call.py"), verb].concat(verb === "mute" ? ["toggle"] : []);
         callVerb.running = true;
     }
@@ -437,6 +468,17 @@ ShellRoot {
                 cardModel.append({ cid: c.id, json: json });
             else if (cardModel.get(at).json !== json)
                 cardModel.setProperty(at, "json", json);
+        }
+        for (let i = 0; i < root.shown.length; i++) {
+            let at = -1;
+            for (let j = i; j < cardModel.count; j++) {
+                if (cardModel.get(j).cid === root.shown[i].id) {
+                    at = j;
+                    break;
+                }
+            }
+            if (at > i)
+                cardModel.move(at, i, 1);
         }
     }
 

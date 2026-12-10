@@ -37,6 +37,7 @@ GATEWAY = "org.pipewire.Telephony.AudioGateway1"
 RINGING = ("incoming", "waiting")
 LIVE = ("active", "held")
 ORDER = ("incoming", "waiting", "active", "dialing", "alerting", "held")
+ENDS = ("active", "dialing", "alerting", "held", "incoming", "waiting")
 SCO_CODECS = ("msbc", "cvsd", "lc3_swb", "lc3-swb")
 NUMBER = re.compile(r"^\+?[0-9*#]{1,32}$")
 
@@ -94,22 +95,37 @@ def gateways(tree: dict) -> list[str]:
     return sorted(path for path, ifaces in tree.items() if GATEWAY in ifaces)
 
 
-def pick(found: list[dict]) -> dict | None:
+def addresses(tree: dict) -> set[str]:
+    return {str(ifaces[GATEWAY].get("Address", "")).upper() for ifaces in tree.values()
+            if GATEWAY in ifaces and ifaces[GATEWAY].get("Address")}
+
+
+def ranked(found: list[dict], order: tuple) -> dict | None:
     if not found:
         return None
-    rank = {s: i for i, s in enumerate(ORDER)}
-    return min(found, key=lambda c: (rank.get(c["state"], len(ORDER)), c["path"]))
+    rank = {s: i for i, s in enumerate(order)}
+    return min(found, key=lambda c: (rank.get(c["state"], len(order)), c["path"]))
+
+
+def pick(found: list[dict]) -> dict | None:
+    return ranked(found, ORDER)
+
+
+def gateway_of(path: str) -> str:
+    return path.rsplit("/", 1)[0]
 
 
 def shown(found: list[dict], since: float, muted: bool) -> dict | None:
     c = pick(found)
     if c is None:
         return None
-    return {"state": c["state"], "name": c["name"], "number": c["number"],
+    return {"path": c["path"], "state": c["state"], "name": c["name"], "number": c["number"],
             "since": since if c["state"] in LIVE else 0, "muted": muted}
 
 
-def sco_sinks() -> list[dict]:
+def sco_sinks(phones: set[str]) -> list[dict]:
+    if not phones:
+        return []
     try:
         sinks = json.loads(run(["pactl", "-f", "json", "list", "sinks"]))
     except (RuntimeError, ValueError):
@@ -119,20 +135,22 @@ def sco_sinks() -> list[dict]:
         props = s.get("properties", {})
         if not str(s.get("name", "")).startswith("bluez_output."):
             continue
+        if str(props.get("api.bluez5.address", "")).upper() not in phones:
+            continue
         codec = str(props.get("api.bluez5.codec", "")).lower()
         profile = str(props.get("api.bluez5.profile", "")).lower()
-        if codec in SCO_CODECS or "head" in profile or "hfp" in profile or "hsp" in profile:
+        if codec in SCO_CODECS or "gateway" in profile or "hfp" in profile or "hsp" in profile:
             found.append(s)
     return found
 
 
-def is_muted() -> bool:
-    sinks = sco_sinks()
+def is_muted(phones: set[str]) -> bool:
+    sinks = sco_sinks(phones)
     return bool(sinks) and all(s.get("mute") for s in sinks)
 
 
-def set_mute(on: bool) -> bool:
-    sinks = sco_sinks()
+def set_mute(phones: set[str], on: bool) -> bool:
+    sinks = sco_sinks(phones)
     if not sinks:
         raise RuntimeError("no call audio to mute")
     for s in sinks:
@@ -147,25 +165,32 @@ def method(path: str, iface: str, name: str, *args: str) -> None:
     run(argv, timeout=10)
 
 
-def now_call() -> tuple[dict, dict | None]:
-    tree = objects()
-    return tree, pick(calls(tree))
-
-
 def answer() -> dict:
-    _, c = now_call()
-    if c is None or c["state"] not in RINGING:
+    found = calls(objects())
+    ringing = ranked([c for c in found if c["state"] in RINGING], ORDER)
+    if ringing is None:
         raise RuntimeError("no call is ringing")
-    method(c["path"], CALL, "Answer")
-    return {"answered": c["number"] or c["name"]}
+    if any(c["state"] in LIVE for c in found):
+        method(gateway_of(ringing["path"]), GATEWAY, "HoldAndAnswer")
+    else:
+        method(ringing["path"], CALL, "Answer")
+    return {"answered": ringing["number"] or ringing["name"]}
 
 
-def hangup(ringing_only: bool = False) -> dict:
-    _, c = now_call()
+def decline() -> dict:
+    found = calls(objects())
+    ringing = ranked([c for c in found if c["state"] in RINGING], ORDER)
+    if ringing is None:
+        raise RuntimeError("no call is ringing")
+    method(ringing["path"], CALL, "Hangup")
+    return {"declined": ringing["number"] or ringing["name"]}
+
+
+def hangup() -> dict:
+    found = calls(objects())
+    c = ranked(found, ENDS)
     if c is None:
         raise RuntimeError("no call")
-    if ringing_only and c["state"] not in RINGING:
-        raise RuntimeError("no call is ringing")
     method(c["path"], CALL, "Hangup")
     return {"ended": c["number"] or c["name"]}
 
@@ -174,8 +199,7 @@ def dial(number: str) -> dict:
     number = re.sub(r"[\s().-]", "", number or "")
     if not NUMBER.match(number):
         raise RuntimeError("not a phone number")
-    tree = objects()
-    ags = gateways(tree)
+    ags = gateways(objects())
     if not ags:
         raise RuntimeError("no phone connected")
     method(ags[0], GATEWAY, "Dial", number)
@@ -183,13 +207,14 @@ def dial(number: str) -> dict:
 
 
 def mute(how: str) -> dict:
+    phones = addresses(objects())
     if how == "toggle":
-        on = not is_muted()
+        on = not is_muted(phones)
     elif how in ("on", "off"):
         on = how == "on"
     else:
         raise RuntimeError("mute takes on, off or toggle")
-    return {"muted": set_mute(on)}
+    return {"muted": set_mute(phones, on)}
 
 
 def save(call: dict | None) -> None:
@@ -203,24 +228,38 @@ def save(call: dict | None) -> None:
         pass
 
 
-def saved_since() -> float:
+def saved() -> dict:
     try:
-        got = json.loads((state_dir() / "call.json").read_text())
-        return float((got.get("call") or {}).get("since") or 0)
-    except (OSError, ValueError, AttributeError, TypeError):
+        got = json.loads((state_dir() / "call.json").read_text()).get("call") or {}
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def since_for(path: str, before: dict) -> float:
+    if before.get("path") != path:
+        return 0
+    try:
+        return float(before.get("since") or 0)
+    except (TypeError, ValueError):
         return 0
 
 
 class Tracker:
-    def __init__(self, since: float = 0):
-        self.since = since
+    def __init__(self, before: dict | None = None):
+        before = before or {}
+        self.path = before.get("path")
+        self.since = since_for(self.path, before) if self.path else 0
         self.last = object()
 
     def step(self, found: list[dict], muted: bool, clock: float) -> dict | None:
         c = pick(found)
         if c is None:
-            self.since = 0
-        elif c["state"] in LIVE and not self.since:
+            self.path, self.since = None, 0
+            return None
+        if c["path"] != self.path:
+            self.path, self.since = c["path"], 0
+        if c["state"] in LIVE and not self.since:
             self.since = clock
         return shown(found, self.since, muted)
 
@@ -233,31 +272,42 @@ class Tracker:
 
 def status() -> dict | None:
     try:
-        found = calls(objects())
+        tree = objects()
     except RuntimeError:
-        found = []
-    return shown(found, saved_since() or time.time(), is_muted() if found else False)
+        return None
+    found = calls(tree)
+    c = pick(found)
+    if c is None:
+        return None
+    since = since_for(c["path"], saved()) or time.time()
+    return shown(found, since, is_muted(addresses(tree)))
+
+
+def signals() -> subprocess.Popen | None:
+    try:
+        return subprocess.Popen(["busctl", "--user", "monitor", "--json=short",
+                                 f"--match=type='signal',sender='{SERVICE}'"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        return None
 
 
 def watch() -> None:
-    track = Tracker(saved_since())
+    track = Tracker(saved())
     mon = None
     while True:
         if mon is None or mon.poll() is not None:
-            try:
-                mon = subprocess.Popen(["busctl", "--user", "monitor", "--json=short", SERVICE],
-                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            except OSError:
-                mon = None
+            mon = signals()
         try:
-            found = calls(objects())
+            tree = objects()
         except RuntimeError:
-            found = []
-        call = track.step(found, is_muted() if found else False, time.time())
+            tree = {}
+        found = calls(tree)
+        call = track.step(found, is_muted(addresses(tree)) if found else False, time.time())
         if track.changed(call):
             save(call)
             print(json.dumps({"call": call}), flush=True)
-        wait = 0.5 if found else 3
+        wait = 1 if found else 5
         if mon is not None and mon.stdout is not None:
             ready, _, _ = select.select([mon.stdout], [], [], wait)
             if ready:
@@ -279,7 +329,7 @@ def main(argv: list[str]) -> int:
         if verb == "answer":
             got = answer()
         elif verb == "decline":
-            got = hangup(ringing_only=True)
+            got = decline()
         elif verb == "hangup":
             got = hangup()
         elif verb == "mute":

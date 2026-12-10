@@ -51,9 +51,14 @@ class Timing(unittest.TestCase):
         live = [{"path": "c", "state": "active", "name": "", "number": "1"}]
         self.assertEqual(t.step(ringing, False, 100)["since"], 0)
         self.assertEqual(t.step(live, False, 105)["since"], 105)
-        self.assertEqual(t.step(live, True, 200), {"state": "active", "name": "", "number": "1", "since": 105, "muted": True})
+        self.assertEqual(t.step(live, True, 200), {"path": "c", "state": "active", "name": "", "number": "1", "since": 105, "muted": True})
         self.assertIsNone(t.step([], False, 300))
         self.assertEqual(t.step(live, False, 400)["since"], 400)
+
+    def test_a_saved_start_only_counts_for_the_same_call(self):
+        live = [{"path": "c2", "state": "active", "name": "", "number": "1"}]
+        self.assertEqual(call.Tracker({"path": "c1", "since": 50}).step(live, False, 500)["since"], 500)
+        self.assertEqual(call.Tracker({"path": "c2", "since": 50}).step(live, False, 500)["since"], 50)
 
     def test_only_a_change_is_printed(self):
         t = call.Tracker()
@@ -67,11 +72,13 @@ class Verbs(unittest.TestCase):
     def setUp(self):
         self.seen = []
 
-    def bus(self, found):
+    def bus(self, found, sinks=()):
         def run(argv, timeout=5):
             self.seen.append(argv)
             if "GetManagedObjects" in argv:
                 return json.dumps(tree(*found))
+            if argv[:2] == ["pactl", "-f"]:
+                return json.dumps(list(sinks))
             return ""
         return mock.patch.object(call, "run", side_effect=run)
 
@@ -80,16 +87,26 @@ class Verbs(unittest.TestCase):
             self.assertEqual(call.answer(), {"answered": "+4500000000"})
         self.assertEqual(self.seen[-1][-3:], [f"{AG}/call1", call.CALL, "Answer"])
 
+    def test_answering_a_waiting_call_holds_the_running_one(self):
+        with self.bus([("active", "", "1"), ("waiting", "", "2")]):
+            self.assertEqual(call.answer(), {"answered": "2"})
+        self.assertEqual(self.seen[-1][-3:], [AG, call.GATEWAY, "HoldAndAnswer"])
+
     def test_answer_with_nothing_ringing_says_so(self):
         with self.bus([("active", "", "1")]), self.assertRaises(RuntimeError):
             call.answer()
 
     def test_decline_only_turns_down_a_ringing_call(self):
         with self.bus([("active", "", "1")]), self.assertRaises(RuntimeError):
-            call.hangup(ringing_only=True)
-        with self.bus([("incoming", "", "1")]):
-            call.hangup(ringing_only=True)
-        self.assertEqual(self.seen[-1][-1], "Hangup")
+            call.decline()
+        with self.bus([("active", "", "1"), ("waiting", "", "2")]):
+            self.assertEqual(call.decline(), {"declined": "2"})
+        self.assertEqual(self.seen[-1][-3:], [f"{AG}/call2", call.CALL, "Hangup"])
+
+    def test_hang_up_ends_the_running_call_not_the_waiting_one(self):
+        with self.bus([("waiting", "", "2"), ("active", "", "1")]):
+            self.assertEqual(call.hangup(), {"ended": "1"})
+        self.assertEqual(self.seen[-1][-3:], [f"{AG}/call2", call.CALL, "Hangup"])
 
     def test_dial_cleans_the_number_and_asks_the_gateway(self):
         with self.bus([]):
@@ -101,17 +118,15 @@ class Verbs(unittest.TestCase):
             with self.bus([]), self.assertRaises(RuntimeError):
                 call.dial(bad)
 
-    def test_mute_touches_only_the_call_sinks(self):
-        sinks = [{"name": "bluez_output.x.1", "mute": False, "properties": {"api.bluez5.codec": "msbc"}},
-                 {"name": "bluez_output.y.1", "mute": False, "properties": {"api.bluez5.codec": "sbc", "api.bluez5.profile": "a2dp-sink"}},
+    def test_mute_touches_only_the_phones_call_sink(self):
+        sinks = [{"name": "bluez_output.phone.1", "mute": False, "properties": {"api.bluez5.address": "00:00:00:00:00:01", "api.bluez5.codec": "msbc"}},
+                 {"name": "bluez_output.headset.1", "mute": False, "properties": {"api.bluez5.address": "00:00:00:00:00:02", "api.bluez5.codec": "msbc"}},
+                 {"name": "bluez_output.phone.2", "mute": False, "properties": {"api.bluez5.address": "00:00:00:00:00:01", "api.bluez5.codec": "sbc", "api.bluez5.profile": "a2dp-sink"}},
                  {"name": "alsa_output.desk", "mute": False, "properties": {}}]
-
-        def run(argv, timeout=5):
-            self.seen.append(argv)
-            return json.dumps(sinks) if argv[:2] == ["pactl", "-f"] else ""
-        with mock.patch.object(call, "run", side_effect=run):
+        with self.bus([("active", "", "1")], sinks):
             self.assertEqual(call.mute("on"), {"muted": True})
-        self.assertEqual(self.seen[-1], ["pactl", "set-sink-mute", "bluez_output.x.1", "1"])
+        muted = [a for a in self.seen if a[:2] == ["pactl", "set-sink-mute"]]
+        self.assertEqual(muted, [["pactl", "set-sink-mute", "bluez_output.phone.1", "1"]])
 
     def test_the_cli_prints_an_error_line_for_a_bad_verb(self):
         done = subprocess.run([sys.executable, "-I", str(ROOT / "presence" / "call.py"), "nonsense"], capture_output=True, text=True)

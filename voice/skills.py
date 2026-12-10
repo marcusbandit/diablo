@@ -161,8 +161,6 @@ def cancel_reminder(args, ctx):
     return ok, ("canceled: " + hits[0]["message"]) if ok else "could not cancel"
 
 
-# ---- his own voice ----------------------------------------------------------
-
 # ---- phone calls at the desk -----------------------------------------------------
 
 CALL_PY = Path(__file__).resolve().parents[1] / "presence" / "call.py"
@@ -203,6 +201,8 @@ def desk_call(args, ctx):
         return True, f"calling {got.get('dialing')}"
     return True, CALL_SAID[action]
 
+
+# ---- his own voice ----------------------------------------------------------
 
 def set_mute(args, ctx):
     on = bool(args.get("muted", True))
@@ -569,6 +569,7 @@ SKILLS = [
             "required": ["action"],
         },
         desk_call,
+        kind="tell",
     ),
     Skill(
         "set_mute",

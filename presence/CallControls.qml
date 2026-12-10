@@ -99,6 +99,17 @@ Column {
         font.features: { "tnum": 1 }
     }
 
+    Text {
+        width: parent.width
+        visible: (controls.call?.error ?? "") !== ""
+        text: controls.call?.error ?? ""
+        color: controls.style.fail
+        font.family: controls.style.family
+        font.pixelSize: controls.style.caption
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+    }
+
     Row {
         spacing: 6
         topPadding: 8
