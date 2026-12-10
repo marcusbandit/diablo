@@ -4,7 +4,8 @@ Uber Eats' own web endpoints answer without a login: a delivery location in the 
 a browser User-Agent are enough to search the stores that deliver there, see which are open, and
 read their menus with prices. Its bot defense challenges a network that asks too often, so each
 question costs at most two searches and a few menu reads, menus are kept half an hour, and a challenge
-stops every request for half an hour. His logged-in session, exported from the desktop browser by
+stops every request for two minutes, doubling on each challenge in a row up to ten, until a question gets
+through again. New cookies copied in after the challenge lift the stop at once, so a fresh login is tried right away. His logged-in session, exported from the desktop browser by
 scripts/ubereats-login.sh into DIABLO_UBEREATS_COOKIES, rides along when it is there. Calories are not on the menus, so the tool lists dishes with their
 descriptions and the brain estimates them. His budget is tight, so dishes are listed cheapest first by
 the total he would pay: the dish, the store's delivery fee, and Uber's service fee, which only the
@@ -18,7 +19,9 @@ import datetime as dt
 import http.client
 import json
 import logging
+import math
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -39,7 +42,8 @@ AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) 
 TIMEOUT = 15
 SEARCH_CACHE_S = 900
 MENU_CACHE_S = 1800
-BLOCK_S = 1800
+BLOCK_S = 120
+BLOCK_MAX_S = 600
 PHONE_STALE_S = 6 * 3600
 LEAN_QUERIES = ("poke", "salat")
 COOKIES = Path.home() / ".config" / "diablo" / "ubereats-cookies.txt"
@@ -80,6 +84,7 @@ SKIP_SECTIONS = {
 _searches = {}
 _menus = {}
 _blocked = {}
+_block_lock = threading.Lock()
 CACHES = (_searches, _menus, _blocked)
 
 
@@ -181,10 +186,14 @@ def where(choice=None, now=None):
                     "or let his phone report where it is")
 
 
+def cookie_path():
+    return Path(localenv.get("DIABLO_UBEREATS_COOKIES") or COOKIES).expanduser()
+
+
 def session_cookies(path=None, now=None):
     """name=value pairs for ubereats.com from a Netscape cookies.txt, unexpired ones only."""
     now = time.time() if now is None else now
-    path = Path(path or localenv.get("DIABLO_UBEREATS_COOKIES") or COOKIES).expanduser()
+    path = Path(path).expanduser() if path else cookie_path()
     try:
         lines = path.read_text().splitlines()
     except OSError:
@@ -209,14 +218,43 @@ def _cookie(lat, lon):
     return "; ".join(session_cookies() + ["uev2.loc=" + urllib.parse.quote(json.dumps(loc, separators=(",", ":")))])
 
 
+def _cookies_changed_since(moment):
+    try:
+        return cookie_path().stat().st_mtime > moment
+    except OSError:
+        return False
+
+
 def blocked_for(now=None):
     now = time.time() if now is None else now
-    return max(0, int(_blocked.get("until", 0) - now))
+    until = _blocked.get("until", 0)
+    if until and _cookies_changed_since(_blocked.get("since", until)):
+        with _block_lock:
+            if _blocked.get("until") == until:
+                _blocked.clear()
+        return 0
+    return max(0, math.ceil(until - now))
+
+
+def settle(started):
+    """A lookup that reached Uber Eats with no captcha resets the backoff, unless a captcha came in meanwhile."""
+    with _block_lock:
+        if _blocked.get("since", 0) < started:
+            _blocked.clear()
+
+
+def _wait(seconds):
+    return f"{seconds} s" if seconds < 60 else f"{math.ceil(seconds / 60)} min"
+
+
+def _captcha(seconds):
+    return Blocked(f"Uber Eats is asking this network for a captcha; trying again in {_wait(seconds)}")
 
 
 def post(endpoint, body, lat, lon):
-    if blocked_for():
-        raise Blocked(f"Uber Eats is asking this network for a captcha; trying again in {blocked_for() // 60 + 1} min")
+    left = blocked_for()
+    if left:
+        raise _captcha(left)
     request = urllib.request.Request(
         f"{BASE}{endpoint}?localeCode={LOCALE}",
         data=json.dumps(body).encode(),
@@ -255,9 +293,14 @@ def challenged(text):
     return "botdefense" in low or "captcha" in low
 
 
-def block():
-    _blocked["until"] = time.time() + BLOCK_S
-    raise Blocked(f"Uber Eats is asking this network for a captcha; trying again in {BLOCK_S // 60} min")
+def block(now=None):
+    now = time.time() if now is None else now
+    with _block_lock:
+        quiet = now - _blocked.get("until", 0) > BLOCK_MAX_S
+        strikes = 1 if quiet else _blocked.get("strikes", 0) + 1
+        wait = min(BLOCK_S * 2 ** (strikes - 1), BLOCK_MAX_S)
+        _blocked.update(strikes=strikes, since=now, until=now + wait)
+    raise _captcha(wait)
 
 
 def _search_body(query):
@@ -376,9 +419,16 @@ def gather(query, lat, lon, stores):
     stops asking at once and keeps what was already read."""
     place = (round(lat, 3), round(lon, 3))
     merged, order, stopped = {}, [], None
+    started, reached = time.time(), []
+
+    def ask(word):
+        found = search(word, lat, lon)
+        reached.append(word)
+        return found
+
     for word in [query] if query else list(LEAN_QUERIES):
         try:
-            found = _cached(_searches, (place, word.lower()), SEARCH_CACHE_S, lambda: search(word, lat, lon))
+            found = _cached(_searches, (place, word.lower()), SEARCH_CACHE_S, lambda: ask(word))
         except FoodError as error:
             stopped = error
             break
@@ -397,6 +447,7 @@ def gather(query, lat, lon, stores):
             read += 1
             try:
                 card = menu(uuid, lat, lon)
+                reached.append(uuid)
                 _menus[(place, uuid)] = (time.monotonic(), card)
             except Blocked as error:
                 stopped = error
@@ -408,6 +459,8 @@ def gather(query, lat, lon, stores):
             continue
         if card["open"] and card["items"]:
             out.append(dict(merged[uuid], name=card["name"] or merged[uuid]["name"], items=card["items"]))
+    if reached and stopped is None:
+        settle(started)
     if not out and stopped is not None:
         raise stopped
     return out

@@ -687,7 +687,7 @@ YYYY-MM-DD, has not passed) and Uber's service fee, which only the checkout know
 `food.service_pct` (11), `food.service_min_kr` and `food.service_max_kr` (9 to 26) plus
 `food.small_order_fee_kr` (9) under `food.small_order_kr` (75). Uber Eats' bot defense challenges a
 network that asks too often, so a question costs at most two searches and a few menu reads, menus
-(with whether the store is open) are kept thirty minutes and searches fifteen, and a challenge (403) stops every request for half an hour.
+(with whether the store is open) are kept thirty minutes and searches fifteen, and a challenge (403) stops every request for two minutes, doubling on each challenge in a row up to ten. A question that reaches Uber Eats with no challenge resets that, and so does ten quiet minutes after a stop; new cookies copied in after a challenge lift the stop at once.
 A login makes that rarer: `scripts/ubereats-login.sh` on the desktop box copies his ubereats.com
 cookies from Zen to `~/.config/diablo/ubereats-cookies.txt` on both hubs (`DIABLO_UBEREATS_COOKIES`
 moves it), read on every ask. Above the list is his calorie budget: eaten today against `food.target_kcal`
