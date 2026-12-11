@@ -153,6 +153,21 @@ the shared layer, or the persona whose own fact it is. Each voice is one hub set
 the desk's ears, `POST /v1/speech`, Telegram voice notes and `send_voice`. Two voices need
 Cartesia: with `tts_provider` openai both speak with the same voice.
 
+### The two talking to each other
+
+`POST /v1/personas/talk {"persona", "text", "conv", "turn"}` sends one persona's message to the
+other and answers with the other one's reply: `{"reply", "from"}`, `{"refused"}` when a loop guard
+said no, or `{"error", "from"}` when she could not answer. Only the hub token may call it; the brain
+calls it as `talk_to_milim` (Diablo) and `talk_to_diablo` (Milim) from inside its own turn
+(hub/talk.py). The reply comes from a fork of the other one's own claude session, with her own
+charter and memory, under an origin that says the message is from the other persona and not from
+Marcus: nothing is spoken at the desk or pushed to the phone, unless she calls a tool such as
+`notify` herself. Guards: one exchange at a time per conversation, the persona answering cannot ask
+back, one turn (`turn`, the caller's turn file and its time) sends at most 3 messages, and a
+conversation holds at most 8 exchanges in 10 minutes. The newest 60 exchanges are kept in the
+`personas.talks` setting; each persona's bracket lists her newest 4 from the last 12 hours, and
+`thread_history` finds older ones.
+
 ## One memory, many sections
 
 Sections are places to talk, each with a focus: Diablo, Workout, Projects, Home. They share one

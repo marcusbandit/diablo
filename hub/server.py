@@ -21,6 +21,7 @@ from . import answering as answering_mod
 from . import replies
 from . import pairask
 from . import voicebook
+from . import talk
 from . import agent, answerwindow, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
@@ -279,6 +280,13 @@ class RestartIn(BaseModel):
     reason: str = ""
     conv: str = brains.MAIN
     dry_run: bool = False
+
+
+class TalkIn(BaseModel):
+    persona: str
+    text: str
+    conv: str = brains.MAIN
+    turn: str = ""
 
 
 class ScreenIn(BaseModel):
@@ -2777,6 +2785,15 @@ async def restart(body: RestartIn, caller: dict = Depends(require_token)):
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may restart the hub")
     return selfrestart.request(body.conv, body.reason, body.dry_run)
+
+
+@app.post("/v1/personas/talk")
+async def persona_talk(body: TalkIn, caller: dict = Depends(require_token)):
+    """One persona's message to the other, answered by the other one's own brain (hub/talk.py). Only
+    the hub token may ask: it is the MCP server inside a persona's turn."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may talk between the personas")
+    return await talk.exchange(body.conv, body.persona, body.text, body.turn)
 
 
 async def with_threads(text, desktop):
