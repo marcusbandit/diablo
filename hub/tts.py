@@ -169,7 +169,8 @@ def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia"):
     else:
         voice = ["cartesia", settings.get("tts_model") or "sonic-latest", personas.voice(settings, persona),
                  settings.get("speech_rate") or 1.0]
-    pcm, _ = speechjoin.speak(runs, language, fetch, voice=voice, cache=speechjoin.clips())
+    free_now = provider == "fish" and fishaudio.tiers(fishaudio.model(settings.get))[0] != fishaudio.model(settings.get)
+    pcm, _ = speechjoin.speak(runs, language, fetch, voice=voice, cache=None if free_now else speechjoin.clips())
     return _wav_of(pcm)
 
 

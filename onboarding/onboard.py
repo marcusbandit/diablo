@@ -289,13 +289,15 @@ def choose_fish(old):
             handle.writeframes(pcm)
         play_audio(wav.getvalue())
         print(text["worked"].format(ms=round((stats.get("first_audio_s") or 0) * 1000)))
-        if fishaudio.free(stats.get("model")):
-            print(text["no_credit"])
+        credit = None
         try:
             credit = fishaudio.balance(key)["credit"]
-            print(text["balance"].format(credit=f"{credit:.2f}") if credit > 0 else text["no_credit"])
         except (httpx.HTTPError, ValueError, KeyError):
             pass
+        if credit is not None and credit > 0:
+            print(text["balance"].format(credit=f"{credit:.2f}"))
+        elif fishaudio.free(stats.get("model")) or credit is not None:
+            print(text["no_credit"])
         return {"fish.api_key": key, "fish.voice_id": FISH_VOICE, "fish.model": fishaudio.MODEL}
 
 

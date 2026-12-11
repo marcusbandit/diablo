@@ -274,6 +274,40 @@ class TestKokoroStillSpeaks(DeskCase):
         self.assertEqual(personas.fish_voice({}, personas.MILIM), fishaudio.MILIM_VOICE)
 
 
+class TestFreeTierIsNeverKept(DeskCase):
+    def test_free_tier_acks_are_not_written_to_the_bank(self):
+        class Speaker:
+            def _cloud_one(self, name, text, cfg):
+                wav = tts.TimedWav(b"wav")
+                wav.model = "s3-pro-free"
+                return wav
+
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(phrases, "ROOT", Path(root)):
+            self.assertEqual(phrases.ensure({"fish.api_key": KEY, "fish.voice_id": "f"}, Speaker()), 0)
+
+    def test_kokoro_left_out_of_the_order_is_skipped(self):
+        with mock.patch.object(self.speaker, "_kokoro_wav") as kokoro, \
+                mock.patch.object(self.speaker, "_piper_wav", return_value=b"piper"):
+            self.assertEqual(self.speaker._fetch("Hi.", {"tts_provider": "none", "tts.order": "fish,piper"}), b"piper")
+        kokoro.assert_not_called()
+
+    def test_a_statusless_failure_on_a_foreign_run_is_said_in_english(self):
+        calls = []
+
+        def speak(text, *args, **kwargs):
+            calls.append(args[2] if len(args) > 2 else kwargs.get("language"))
+            if calls[-1] == "ja":
+                raise fishaudio.Error("the speech stream ended with no audio")
+            return pcm(0.1), [("x", 0.0, 0.1)]
+
+        with mock.patch.object(fishaudio, "speak", side_effect=speak), \
+                mock.patch("voice.hubclient.report_usage"), \
+                mock.patch("hub.pronunciation.spoken", return_value=[("ja", "サクラ")]):
+            wav = self.speaker._fish("サクラ", {"fish.api_key": KEY, "fish.voice_id": "f"})
+        self.assertIsNotNone(wav)
+        self.assertEqual(calls, ["ja", "en"])
+
+
 class TestPhraseBank(unittest.TestCase):
     def test_the_bank_follows_the_first_cloud_voice(self):
         cartesia = {"tts_provider": "cartesia", "tts_voice_id": "c"}
@@ -369,14 +403,16 @@ class TestFishUsage(HubCase):
         with mock.patch.dict(usage.FETCHERS, {"fish": lambda: {"wallet": {"credit": 0.0, "topped_up": 10.0, "status": "empty"}}}):
             fish = self.service("fish", wait=True)
         self.assertEqual(fish["status"], "out")
-        found = spendwatch.check([fish], time.time(), set())
+        usage.mark_out("fish", "desk")
+        found = spendwatch.check([self.service("fish")], time.time(), set())
         self.assertIn("next one in his list", found[0]["line"])
 
     def test_with_no_other_cloud_voice_the_watch_says_replies_come_as_text(self):
         settings.set_setting("fish.api_key", KEY)
         with mock.patch.dict(usage.FETCHERS, {"fish": lambda: {"wallet": {"credit": 0.0, "topped_up": 5.0}}}):
             fish = self.service("fish", wait=True)
-        found = spendwatch.check([fish], time.time(), set())
+        usage.mark_out("fish", "phone")
+        found = spendwatch.check([self.service("fish")], time.time(), set())
         self.assertIn("as text", found[0]["line"])
 
     def test_a_scoped_key_falls_back_to_its_own_spend_limit(self):

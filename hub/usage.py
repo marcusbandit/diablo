@@ -721,8 +721,6 @@ def _fish(now, wait=False):
                              period=f"key-{_reset_period(reset, now)}" if reset != "never" else f"key-{own['limit']:.2f}"))
     on = bool(fishaudio.key(settings.get, keyring=False)) or bool(week.get("calls"))
     out = out_state("fish")
-    if wallet and (float(wallet.get("credit") or 0) <= 0 or wallet.get("status") in ("empty", "zero")) and on:
-        out = out or {"at": entry.get("read") or now, "origin": "balance"}
     if wallet:
         note = "Credit from Fish Audio's wallet, bytes counted by us at the S3 Pro list price of $15 per million."
     elif own:

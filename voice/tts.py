@@ -58,6 +58,7 @@ class TimedWav(bytes):
     [(word, start, end)] in seconds from the clip start, or None."""
 
     words = None
+    model = None
 
 
 def _wav(pcm, rate):
@@ -304,7 +305,7 @@ class Speaker:
                 sent.append((transcript, name, False))
                 if error.credits:
                     refused.append(language)
-                if language == base or error.status not in (400, 422):
+                if language == base or (error.status is not None and error.status not in (400, 422)):
                     raise
                 raise speechjoin.Refused(f"{language}: {error.status}") from error
             if language == base and "first_audio_s" not in timing:
@@ -313,15 +314,16 @@ class Speaker:
 
         ok = False
         try:
+            on_paid = fishaudio.tiers(name)[0] == name
             pcm, words = speechjoin.speak(runs, base, fetch, voice=["fish", name, voice, rate],
-                                          cache=speechjoin.clips())
+                                          cache=speechjoin.clips() if on_paid else None)
             ok = True
         finally:
             if refused:
                 _fish_out["until"] = time.monotonic() + OUT_SKIP_S
             by_model = {}
             for transcript, used, said in sent:
-                by_model.setdefault((used, said and ok), []).append(fishaudio.bytes_of(transcript))
+                by_model.setdefault((used, said), []).append(fishaudio.bytes_of(transcript))
             for (used, good), sizes in by_model.items():
                 hubclient.report_usage(cfg, "fish", used, "bytes", sum(sizes), "desk", ok=good,
                                        failure="credits" if refused and not good else "")
@@ -331,6 +333,7 @@ class Speaker:
                      (timing.get("total_s") or 0) * 1000)
         wav = TimedWav(_wav(pcm, speechjoin.RATE))
         wav.words = words
+        wav.model = timing.get("model") or name
         return wav
 
     def _piper_wav(self, text, cfg):
@@ -480,8 +483,8 @@ class Speaker:
 
     def _fetch(self, text, cfg):
         """Text to WAV bytes from the voices of tts.order in turn (hub/voices.py): with the
-        default order Fish once a key is set, then Cartesia, then the local voices, with Piper
-        always last. A voice out of credits is skipped for OUT_SKIP_S. None when nothing can
+        default order Fish once a key is set, then Cartesia, then Kokoro when the order names it,
+        with Piper always last. A voice out of credits is skipped for OUT_SKIP_S. None when nothing can
         speak."""
         text = interrupt.scrub(text)
         if not text:
@@ -492,7 +495,7 @@ class Speaker:
             log.warning("the cloud voice failed (%s), the local voice takes this line",
                         getattr(error, "status", None) or type(error).__name__)
             wav = None
-        if wav is None:
+        if wav is None and "kokoro" in voices.wanted(cfg.get):
             wav = self._kokoro_wav(text, cfg)
         if wav is None:
             wav = self._piper_wav(text, cfg)

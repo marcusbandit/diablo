@@ -154,7 +154,7 @@ def ensure(cfg, speaker, log=None):
                 wav = one(provider, text, cfg) if one else speaker._cloud_wav(text, cfg)
             except (httpx.HTTPError, fishaudio.Error, OSError, ValueError):
                 continue
-            if not wav:
+            if not wav or fishaudio.free(getattr(wav, "model", None)):
                 continue
             tmp = target.with_suffix(".tmp")
             tmp.write_bytes(wav)
