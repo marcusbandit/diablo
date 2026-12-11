@@ -351,14 +351,16 @@ class Ducker:
 
     def lift(self, ops):
         """The sound hold gives its dims back: each stream's soft volume goes back to its own
-        volume, the exact one, whoever moved it since. A stream the duck took over meanwhile
-        stays the duck's, which gives it back when the conversation ends."""
+        volume, the exact one, whoever moved it since. While a conversation is on, a stream the
+        duck would turn down goes straight to the duck's level instead, never up and down again,
+        and the duck gives it back when the conversation ends."""
         with self.lock:
             streams = self.backend.streams()
             if streams is None:
                 return
             live = {s["index"]: s for s in streams}
-            moves = []
+            ducking = self.started and self._wanted() and self.cfg["on"] and not self.suspended
+            moves, taken = [], []
             for op in ops:
                 stream = live.get(op.get("stream"))
                 if stream is None or stream["index"] in self.held or not stream["volume"]:
@@ -370,7 +372,16 @@ class Ducker:
                     start = soft
                 else:
                     start = op.get("to") if len(op.get("to") or []) == len(stream["volume"]) else stream["volume"]
+                if ducking and self._takes(stream):
+                    low = lowered(stream["volume"], self.cfg["level"])
+                    self.held[stream["index"]] = {"app": app_key(stream), "name": stream["app"] or stream["binary"],
+                                                  "from": stream["volume"], "to": low}
+                    taken.append((stream["index"], start, low))
+                    continue
                 moves.append((stream["index"], start, stream["volume"]))
+            if taken:
+                self._save()
+                self._ramp(taken, DUCK_STEPS, DUCK_SECONDS)
             if moves:
                 self._ramp(moves, RESTORE_STEPS, RESTORE_SECONDS)
 
@@ -492,14 +503,10 @@ class Ducker:
             # So the duck says its level again on every look.
             self.backend.set_soft(index, entry["to"])
         foreign = self.foreign() or set()
-        exempt = [m for m in self.exempt() or [] if m]
         moves = []
         for stream in streams:
             index, volume = stream["index"], stream["volume"]
-            if own(stream) or index in self.held or index in self.his or index in foreign or not volume:
-                continue
-            names = (stream["app"].lower(), stream["binary"].lower())
-            if any(m in n for m in exempt for n in names if n) or self.spared.intersection(n for n in names if n):
+            if index in self.held or index in foreign or not self._takes(stream):
                 continue
             low = lowered(volume, self.cfg["level"])
             self.held[index] = {"app": app_key(stream), "name": stream["app"] or stream["binary"], "from": volume, "to": low}
@@ -510,6 +517,15 @@ class Ducker:
         if moves:
             self._ramp(moves, DUCK_STEPS, DUCK_SECONDS)
             log.info("turned down %s", ", ".join(self.held[i]["name"] or str(i) for i, _, _ in moves))
+
+    def _takes(self, stream):
+        """A stream the duck turns down: not his, not one he moved, not one his gvoice rules keep
+        playing, not one spared because its player was just resumed."""
+        if own(stream) or stream["index"] in self.his or not stream["volume"]:
+            return False
+        exempt = [m for m in self.exempt() or [] if m]
+        names = [n for n in (stream["app"].lower(), stream["binary"].lower()) if n]
+        return not any(m in n for m in exempt for n in names) and not self.spared.intersection(names)
 
     def _relevel(self):
         """A new level while turned down: the streams move to it from their own volume, except

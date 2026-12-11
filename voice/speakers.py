@@ -413,6 +413,7 @@ class SoundHold:
             log.info("gave back %d", len(ops))
         HELD_FILE.unlink(missing_ok=True)
 
+
 def paused_sound(ops, sources):
     """The names and sink inputs of what the hold's ops pause, for the duck to give back before
     they play again."""
