@@ -84,6 +84,10 @@ def status():
 
 def main():
     host, key = config.bridge_credentials()
+    if not (host and key):
+        print("room has no Hue bridge; pair it first")
+        return 2
+    env.update(HUE_BRIDGE=host, HUE_TOKEN=key)
     bridge = hue.Bridge(host, key)
     before = bridge.lights()
     (tmp / "before.json").write_text(json.dumps(before))

@@ -20,7 +20,7 @@ STATUS = STATE_DIR / "status.json"  # what the daemon is doing, for the CLI and 
 PAUSE = STATE_DIR / "paused_until"  # epoch seconds; the daemon leaves the lamps alone until then
 CLEAR = STATE_DIR / "clear-holds"  # the CLI touches it, the daemon forgets every hold
 LOG = STATE_DIR / "log.jsonl"
-API_KEYS_ENV = Path(os.environ["ROOM_API_KEYS_ENV"]) if os.environ.get("ROOM_API_KEYS_ENV") else None
+API_KEYS_ENV = Path(os.environ["ROOM_API_KEYS_ENV"]).expanduser() if os.environ.get("ROOM_API_KEYS_ENV") else None
 
 SCENES = ("focus", "everyday", "watching", "cinema", "intermission", "game", "call")
 # away and bedtime are states, not scenes: away touches nothing, bedtime fades out.
