@@ -12,6 +12,7 @@ uv pip install --python "$py" -q --no-deps "openwakeword==0.6.0"
 uv pip install --python "$py" -q tqdm requests onnx pyrnnoise
 
 # Kokoro-82M, the local voice after Cartesia (voice/kokoro.py), on the torch already in the venv.
+# It runs as diablo-kokoro.service, apart from the ears and under its own memory cap.
 # kokoro and misaki go in without their dependencies because misaki asks for phonemizer-fork,
 # which would overwrite the phonemizer package the lip sync aligner uses; the upstream one does
 # the same job. misaki's Japanese reader (cutlet) wants a dictionary: unidic-lite ships one.
@@ -35,7 +36,10 @@ ln -sf "$repo/voice/completions/diablo-hands.bash" "$HOME/.local/share/bash-comp
 ln -sf "$repo/voice/completions/_diablo-core" "$HOME/.local/share/zsh/site-functions/_diablo-core"
 ln -sf "$repo/voice/completions/diablo-core.bash" "$HOME/.local/share/bash-completion/completions/diablo-core"
 cp "$repo/deploy/diablo-ears.service" "$HOME/.config/systemd/user/diablo-ears.service"
+cp "$repo/deploy/diablo-kokoro.service" "$HOME/.config/systemd/user/diablo-kokoro.service"
 systemctl --user daemon-reload
+systemctl --user enable diablo-kokoro.service
+systemctl --user restart diablo-kokoro.service
 # reenable, not enable: an older install hangs off default.target and would still start at boot,
 # before the compositor, with no Wayland to paste into.
 systemctl --user disable --now diablo-voice.service 2>/dev/null || true

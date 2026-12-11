@@ -92,10 +92,15 @@ class TestOrder(unittest.TestCase):
         self.assertEqual(engine.said, [("Lights on!", "af_heart")])
 
     def test_the_local_voices_are_settings(self):
+        engine = FakeEngine()
+        s = speaker(engine)
+        s._cloud_wav = mock.Mock(return_value=None)
         settings = dict(CFG, **{"kokoro.voice": "bm_fable", "milim.kokoro_voice": "bf_emma"})
-        self.assertEqual(personas.voiced(settings, personas.DIABLO)["kokoro_voice"], "bm_fable")
-        self.assertEqual(personas.voiced(settings, personas.MILIM)["kokoro_voice"], "bf_emma")
-        self.assertEqual(personas.voiced({}, personas.MILIM)["kokoro_ja_voice"], "jf_alpha")
+        s._fetch("One.", personas.voiced(settings, personas.DIABLO))
+        s.persona = personas.MILIM
+        s._fetch("Two.", personas.voiced(settings, personas.MILIM))
+        self.assertEqual([voice for _, voice in engine.said], ["bm_fable", "bf_emma"])
+        self.assertEqual(personas.kokoro_voice({}, personas.MILIM, japanese=True), "jf_alpha")
 
     def test_piper_is_the_last_resort(self):
         s = speaker(FakeEngine(fail=RuntimeError("cuda gone")))
@@ -162,6 +167,36 @@ class TestCloudSkip(unittest.TestCase):
         s._fetch("One.", CFG)
         s._fetch("Two.", CFG)
         self.assertEqual(s._cloud_wav.call_count, 2)
+
+
+class TestClient(unittest.TestCase):
+    def test_a_server_that_is_not_there_is_skipped_for_a_while(self):
+        clock = Clock()
+        client = kokoro.Client("http://127.0.0.1:9", clock=clock)
+        with mock.patch("httpx.post", side_effect=httpx.ConnectError("refused")) as post:
+            for _ in range(3):
+                with self.assertRaises(kokoro.Unavailable):
+                    client.say("Hello.", "bm_george")
+            self.assertEqual(post.call_count, 1)
+            clock.now += kokoro.DOWN_S + 1
+            with self.assertRaises(kokoro.Unavailable):
+                client.say("Hello.", "bm_george")
+            self.assertEqual(post.call_count, 2)
+
+    def test_the_words_ride_in_a_header(self):
+        request = httpx.Request("POST", "http://127.0.0.1:9/say")
+        reply = httpx.Response(200, content=b"\x00\x00", headers={"X-Words": '[["Hi.", 0.1, 0.4]]'}, request=request)
+        with mock.patch("httpx.post", return_value=reply):
+            self.assertEqual(kokoro.Client("http://127.0.0.1:9").say("Hi.", "bm_george"),
+                             (b"\x00\x00", [("Hi.", 0.1, 0.4)]))
+
+    def test_a_dead_server_sends_the_line_to_piper(self):
+        with mock.patch.object(tts.hubclient, "report_usage"), \
+                mock.patch.object(speechjoin, "clips", return_value=None), \
+                mock.patch("httpx.post", side_effect=httpx.ConnectError("refused")):
+            s = speaker(kokoro.Client("http://127.0.0.1:9"))
+            s._cloud_wav = mock.Mock(return_value=None)
+            self.assertEqual(s._fetch("Hello.", CFG), b"PIPER")
 
 
 class TestWords(unittest.TestCase):
