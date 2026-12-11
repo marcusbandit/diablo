@@ -172,8 +172,10 @@ class TestMute(unittest.TestCase):
         mute.skip({}, 1.2, self.detector, cleaned=True)
         self.assertEqual(self.detector.reset.call_count, 1)
         mute.skip({}, 99.0, self.detector)
-        self.assertEqual(self.detector.reset.call_count, 1)
+        self.assertEqual(self.detector.reset.call_count, 2)
         self.assertFalse(mute.over)
+        mute.skip({}, 99.1, self.detector)
+        self.assertEqual(self.detector.reset.call_count, 2)
 
 
 class FakeSpeaker:
@@ -181,6 +183,7 @@ class FakeSpeaker:
 
     def __init__(self, play_s, line="Here is the list.", lines=None):
         self.play_s = play_s
+        self.playing = line
         self.line = line
         self.lines = lines or []
         self.stopped = threading.Event()
@@ -192,6 +195,7 @@ class FakeSpeaker:
         pass
 
     def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None):
+        self.line = self.playing
         self.stopped.wait(self.play_s)
 
     def stop_now(self):
@@ -307,6 +311,28 @@ class TestCutReport(unittest.TestCase):
             ears.cut_report({}, tl, speaker)
         report.assert_called_once_with({}, "ears-2", [], "First line.")
 
+    def test_lines_heard_in_an_earlier_part_of_the_answer_count(self):
+        tl = ears.timeline.Timeline("wake")
+        tl.note(client_id="ears-3")
+        ears.heard_lines(tl, FakeSpeaker(0, lines=[("First.", "done")]))
+        speaker = FakeSpeaker(0, lines=[("Second.", "done"), ("Third.", "interrupted")])
+        with mock.patch.object(hubclient, "report_cut") as report:
+            ears.cut_report({}, tl, speaker)
+        report.assert_called_once_with({}, "ears-3", ["First.", "Second."], "Third.")
+
+    def test_a_cut_before_the_first_clip_does_not_count_the_last_reply(self):
+        gate = ownsound.OwnSound()
+        gate.open(at=0.0)
+        speaker = FakeSpeaker(1.0, line="", lines=[("Old line.", "done")])
+        speaker.line = "Old line."
+        tl = ears.timeline.Timeline("wake")
+        tl.note(client_id="ears-5")
+        with mock.patch.object(ears, "speaker_ok", return_value=(True, 0.9)), \
+                mock.patch.object(ownsound, "GATE", gate), mock.patch.object(ears, "address"), \
+                mock.patch.object(hubclient, "report_cut") as report:
+            self.assertTrue(ears.speak_until_named(CleanMic(-20.0), speaker, "words", {}, Detector(), Tap(), tl))
+        report.assert_called_once_with({}, "ears-5", [], "")
+
     def test_a_turn_with_no_client_id_tells_nobody(self):
         with mock.patch.object(hubclient, "report_cut") as report:
             ears.cut_report({}, ears.timeline.Timeline("wake"), FakeSpeaker(0))
@@ -331,8 +357,10 @@ class TestCutsInHistory(unittest.TestCase):
 
     def test_a_reply_still_running_gets_the_mark_when_stored(self):
         self.assertFalse(cutoffs.note("ears-2", [], "One.", now=100.0))
-        self.assertEqual(cutoffs.take("ears-2", now=200.0)["cut_in"], "One.")
-        self.assertIsNone(cutoffs.take("ears-2", now=200.0))
+        reply = db.add_message("voice", "assistant", "One. Two.", {"section": "main", "client_id": "ears-2"})
+        self.assertEqual(cutoffs.stored("ears-2", reply, now=200.0)["cut_in"], "One.")
+        self.assertEqual(db.reply_by_client_id("ears-2")["meta"]["cut_off"]["cut_in"], "One.")
+        self.assertIsNone(cutoffs.stored("ears-2", reply, now=200.0))
 
     def test_a_waiting_mark_expires(self):
         cutoffs.note("ears-3", [], "One.", now=100.0)

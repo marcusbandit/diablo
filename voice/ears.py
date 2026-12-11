@@ -320,7 +320,8 @@ class Mic:
         # While the ears play, his own voice is taken out of the mic before anything listens
         # (voice/echo.py), so the name can cut him off. Which blocks were cleaned is kept by stamp.
         self.echo = echo.Echo() if echo_on(cfg) and echo.available() else None
-        self._pieces = collections.deque(maxlen=4)
+        # One piece more than a block holds: the noise filter delays the samples a little.
+        self._pieces = collections.deque(maxlen=5)
         self._cleaned = collections.OrderedDict()
         # Noise removal before anything listens; off only when the config says so.
         self.denoiser = None
@@ -2598,10 +2599,18 @@ def barge_floor(cfg, line=""):
         return default
 
 
+def heard_lines(tl, speaker):
+    """Keeps on the turn the lines of this part of the reply that were said to the end: an answer
+    is spoken in more than one part (its first lines, then the rest)."""
+    lines = list(getattr(speaker, "lines", None) or [])
+    if tl is not None:
+        tl.info.setdefault("heard_lines", []).extend(line for line, state in lines if line and state == "done")
+    return lines
+
+
 def cut_report(cfg, tl, speaker):
     """Hands the hub what Marcus heard of a reply he cut off, and keeps it on the turn."""
-    lines = list(getattr(speaker, "lines", None) or [])
-    heard = [line for line, state in lines if line and state == "done"]
+    lines = heard_lines(tl, speaker)
     cut_in = next((line for line, state in lines if line and state == "interrupted"), "")
     if not cut_in:
         cut_in = str(getattr(speaker, "line", "") or "")
@@ -2609,7 +2618,7 @@ def cut_report(cfg, tl, speaker):
         tl.note(cut_in=cut_in[:300] or None)
         client_id = tl.info.get("client_id")
         if client_id:
-            hubclient.report_cut(cfg, client_id, heard, cut_in)
+            hubclient.report_cut(cfg, client_id, list(tl.info.get("heard_lines") or []), cut_in)
 
 
 def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("tts_ready", "spoken"),
@@ -2650,6 +2659,8 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
 
     mic.drain()
     detector.reset()
+    # Only this part's lines: a cut before its first clip must not count the last reply's.
+    speaker.lines, speaker.line = [], ""
     threading.Thread(target=talk, daemon=True).start()
     history = []
     mute = ownsound.Mute()
@@ -2711,6 +2722,7 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
         except Exception:
             log.exception("could not report the cut")
         return True
+    heard_lines(tl, speaker)
     return False
 
 

@@ -88,7 +88,8 @@ class Mute:
 
     A block the echo canceller cleaned (voice/echo.py) is let through even inside a sound, with
     over set, so the caller can judge a name heard over its own voice more strictly. Moving
-    between left out blocks and cleaned ones resets the detector too."""
+    between left out, cleaned and plain blocks resets the detector, so what is left of his own
+    voice never carries into a gap where the stricter checks do not run."""
 
     def __init__(self, gate=None):
         self.gate = gate
@@ -104,7 +105,7 @@ class Mute:
                 detector.reset()
             self.held, self.over = False, True
             return False
-        if self.held:
+        if self.held or self.over:
             detector.reset()
         self.held = self.over = False
         return False

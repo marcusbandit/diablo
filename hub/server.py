@@ -1056,13 +1056,11 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["steps"] = [{"step": step, "tool": events.plain_step(step)} for step in turn.steps[:STEPS_KEPT]]
     if turn.threads:
         meta["threads"] = turn.threads
-    cut = cutoffs.take(body.client_id)
-    if cut:
-        meta["cut_off"] = cut
     if again is not None:
         meta["regenerates"] = again["id"]
         meta["question"] = user_id
     reply_id = db.add_message(source, "assistant", reply, meta)
+    cutoffs.stored(body.client_id, reply_id)
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)

@@ -29,16 +29,30 @@ def record(heard, cut_in, now=None):
 
 def note(client_id, heard, cut_in, now=None):
     """Marks the reply to this client id as cut off. True when it was stored already, False when
-    the mark waits for it."""
+    the mark waits for it. Under the same lock as stored(), so a reply stored in between is
+    never missed."""
     cut = record(heard, cut_in, now)
-    reply = db.reply_by_client_id(client_id)
-    if reply is not None:
-        db.set_message_cut(reply["id"], cut)
-        return True
     with _lock:
+        reply = db.reply_by_client_id(client_id)
+        if reply is not None:
+            db.set_message_cut(reply["id"], cut)
+            return True
         _prune(cut["at"])
         _pending[str(client_id)] = cut
     return False
+
+
+def stored(client_id, message_id, now=None):
+    """The reply to this client id was just stored: a cut waiting for it is written on it.
+    Returns the cut or None."""
+    if client_id is None:
+        return None
+    with _lock:
+        _prune(time.time() if now is None else now)
+        cut = _pending.pop(str(client_id), None)
+        if cut is not None:
+            db.set_message_cut(message_id, cut)
+    return cut
 
 
 def take(client_id, now=None):

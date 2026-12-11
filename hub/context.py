@@ -365,7 +365,7 @@ def _turn_line(turn, full, limits=None, me=None):
     if did and did.lower().rstrip(".") not in (turn["reply"] or "").lower():
         parts.append(f"done: {_clip(did, did_limit)}")
     if turn.get("cut") and turn["reply"] is not None:
-        parts.append(cut_words(turn["cut"], reply_limit))
+        parts.append(cut_words(turn["cut"], CUT_CLIP if full else reply_limit))
     return f"- {age_words(turn['age'])}, {_origin(turn)}: " + "; ".join(parts)
 
 
