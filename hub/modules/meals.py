@@ -12,7 +12,7 @@ import logging
 import re
 import time
 
-from .. import db
+from .. import db, owner
 from .common import ActFailed
 
 log_ = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ TOOLS = [
     {
         "name": "meal_log",
         "description": (
-            "Log a meal Marcus ate. Call it whenever he says he ate, is eating or just had something, in chat "
+            f"Log a meal {owner.called()} ate. Call it whenever he says he ate, is eating or just had something, in chat "
             "or by voice: \"I just had a sandwich\" is meal_log with text \"a sandwich\". Put his words in text, "
             "amounts included. minutes_ago only when he said when (\"pasta two hours ago\" is 120); left out, "
             "the time is read from his words or taken as now. Calories are estimated for you. Say what you "
@@ -91,7 +91,7 @@ TOOLS = [
     {
         "name": "meal_status",
         "description": (
-            "Marcus's meals: how long since he last ate, what it was, today's calories (the day starts at "
+            f"{owner.cap()}'s meals: how long since he last ate, what it was, today's calories (the day starts at "
             "04:00), and the last meals with their ids for meal_remove."
         ),
         "inputSchema": {"type": "object", "properties": {}},

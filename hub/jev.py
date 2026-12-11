@@ -3,7 +3,7 @@ import threading
 
 import httpx
 
-from . import settings, usage
+from . import owner, settings, usage
 
 # One kept-open connection for every Jev call: a fresh one per call cost about 80 ms of
 # handshake (median 274 ms against 195 ms kept, 8 calls each, 2026-11-11).
@@ -179,7 +179,7 @@ WORK_CRITERIA = {
 COLOR_CRITERIA = {name: name for name in ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "magenta", "white")}
 COLOR_CRITERIA["none"] = "no color named"
 
-# Voice from banditbox carries the desktop as it was at the wake, so jev can pick a plain
+# Voice from the desktop box carries the desktop as it was at the wake, so jev can pick a plain
 # desktop command in the same call and the ears run it there, with no model in between.
 DESKTOP_CRITERIA = {
     "none": "anything else: a question, the lights, several things at once, or more than one plain desktop command",
@@ -242,7 +242,7 @@ PLAYERS_MAX = 8
 
 
 def desktop_questions(desktop):
-    """The extra jev questions for a line spoken at banditbox: the command and its target.
+    """The extra jev questions for a line spoken at the desktop box: the command and its target.
 
     desktop is what the ears saw at the wake: {"windows": [{address, class, title,
     workspace, focused}], "players": [names]}. Window choices are w1, w2, ... in order.
@@ -335,7 +335,7 @@ def control(text, desktop, timeout=None):
         return None
     questions = desktop_questions(desktop)
     recent = [" ".join(str(r).split())[:90] for r in (desktop or {}).get("recent") or [] if str(r).strip()][-4:]
-    state = "Marcus is driving his computer by voice. " + desktop_note(desktop)
+    state = f"{owner.cap()} is driving his computer by voice. " + desktop_note(desktop)
     if recent:
         state += " Just before this, Diablo did, oldest first: " + "; ".join(recent) + "."
     state += " New line he said: " + str(text)[:600]
@@ -395,7 +395,7 @@ def decide(text, card="", labels=(), timeout=None, extra=None):
             "only counts when he clearly points back to it"), "criteria": refers_criteria(labels)},
     }
     questions.update(extra or {})
-    state = (card.strip() + "\n\n" if card else "") + "New line Marcus said to his assistant Diablo: " + str(text)[:1200]
+    state = (card.strip() + "\n\n" if card else "") + f"New line {owner.called()} said to his assistant Diablo: " + str(text)[:1200]
     out = ask(state, questions, key, timeout)
     if out is None:
         return None

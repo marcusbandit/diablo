@@ -1,22 +1,22 @@
-"""Settle the T3 threads the hub watched once their work is over, so they leave Marcus's sidebar.
+"""Settle the T3 threads the hub watched once their work is over, so they leave the owner's sidebar.
 
 T3 settles a thread by itself only when its pull request merges after the thread's last message,
 or after seven idle days. Hub threads usually get a message after the merge (a scheduled release
 check, a follow-up from Diablo), so T3 keeps them in the sidebar for a week. The hub knows when
 the work it watched is done, and settles the thread then: the last run completed, nothing runs,
 waits or is queued, and no pull request is still open. Partner work waits PARTNER_GRACE_S after
-its run first, so Marcus can read the result Diablo told him about.
+its run first, so the owner can read the result Diablo told him about.
 
 A done watch that cannot settle yet (an open pull request, partner grace, a run still going) is
 read again every RECHECK_S for up to KEEP_S. One that can never settle by itself (failed, stopped,
-pinned) or that Marcus took up again in the thread ends as "kept" and is left to him.
+pinned) or that the owner took up again in the thread ends as "kept" and is left to him.
 """
 
 import datetime
 import logging
 import time
 
-from . import db, settings, t3link
+from . import db, owner, settings, t3link
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ def latest_run(data):
 
 def blocker(data):
     """(why, outcome) when the thread must stay in the sidebar, or None when it can be settled.
-    outcome WAIT means read it again later, KEEP means leave it to Marcus for good."""
+    outcome WAIT means read it again later, KEEP means leave it to the owner for good."""
     from .t3threads import waits_on_itself
 
     thread = (data or {}).get("thread") or {}
@@ -61,11 +61,11 @@ def blocker(data):
     if thread.get("settled") or thread.get("archived"):
         return "already settled", KEEP
     if thread.get("pinned") or thread.get("snoozed"):
-        return "pinned or snoozed by Marcus", KEEP
+        return f"pinned or snoozed by {owner.called()}", KEEP
     if thread.get("parentThreadId"):
         return "a child thread", KEEP
     if int(thread.get("pendingRequestCount") or 0) or thread.get("waitingForInput"):
-        return "waits on Marcus", WAIT
+        return f"waits on {owner.called()}", WAIT
     run = latest_run(data)
     status = str(run.get("status") or thread.get("status") or "")
     if (thread.get("activeRunId") or waits_on_itself(thread) or str(thread.get("status") or "") in BUSY
@@ -119,7 +119,7 @@ def _mark(watch, state):
 
 
 def marcus_came_back(watch, data):
-    """True when Marcus wrote in the thread after the hub last read it: it is his again."""
+    """True when the owner wrote in the thread after the hub last read it: it is his again."""
     run = latest_run(data)
     if _time(run.get("requestedAt") or run.get("startedAt")) <= (watch["checked"] or 0):
         return False
@@ -144,7 +144,7 @@ def recheck(read, now=None):
         try:
             data, _ = read(watch)
             if marcus_came_back(watch, data):
-                logger.info("t3 thread %s on %s is Marcus's again, left unsettled", watch["thread_id"], watch["env"])
+                logger.info(f"t3 thread %s on %s is {owner.called()}'s again, left unsettled", watch["thread_id"], watch["env"])
                 _mark(watch, "kept")
                 continue
         except Exception as error:

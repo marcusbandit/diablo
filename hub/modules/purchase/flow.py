@@ -2,7 +2,7 @@
 
     find      search() asks one provider and keeps its offers for an hour under short ids
     quote     quote() has the provider build a real cart and read the checkout's own total, then the
-              hub itself asks Marcus with an approval card (shop, merchant, items, total, quote id),
+              hub itself asks the owner with an approval card (shop, merchant, items, total, quote id),
               so the brain never writes the numbers he approves
     approval  confirm() places nothing unless that exact question holds his yes: answered, by the yes
               option, not by a standing rule, after the quote was made, with the same quote id and total
@@ -28,7 +28,7 @@ import secrets
 import time
 from pathlib import Path
 
-from ... import localenv, lockguard
+from ... import localenv, lockguard, owner
 from . import providers
 from .base import FINISHED, Cart, Line, Offer, ProviderError
 
@@ -115,7 +115,8 @@ def audit_lines(limit=50):
 
 def kr(minor):
     whole, part = divmod(int(minor), 100)
-    return f"{whole} kr" if not part else f"{whole}.{part:02d} kr"
+    unit = owner.unit()
+    return f"{whole} {unit}" if not part else f"{whole}.{part:02d} {unit}"
 
 
 def _cap(key, default):
@@ -265,7 +266,7 @@ def quote(offer_id, choices=None, ask=None, now=None):
         audit("quote_failed", offer=offer_id, provider=provider.NAME, merchant=offer.merchant, reason=str(error))
         return f"Not quoted: {error}. Nothing was ordered."
     with store() as data:
-        refused = over_cap(data, cart.total, now) if cart.currency == "DKK" else f"the cart is in {cart.currency}, and his caps are in DKK"
+        refused = over_cap(data, cart.total, now) if cart.currency == owner.currency() else f"the cart is in {cart.currency}, and his caps are in {owner.currency()}"
     if refused:
         provider.discard(cart)
         audit("over_cap", offer=offer_id, provider=provider.NAME, merchant=cart.merchant, total=cart.total, reason=refused)

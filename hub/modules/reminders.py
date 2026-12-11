@@ -6,6 +6,7 @@ import os
 import subprocess
 
 REMIND = os.environ.get("DIABLO_REMIND_BIN", os.path.expanduser("~/.local/bin/remind"))
+from .. import owner
 from .common import ActFailed, Cache, unavailable
 
 ID = "reminders"
@@ -19,7 +20,7 @@ TOOLS = [
     {
         "name": "add_reminder",
         "description": (
-            "Set a reminder for Marcus. It is stored on disk and the reminder service sends it to his app "
+            f"Set a reminder for {owner.called()}. It is stored on disk and the reminder service sends it to his app "
             "in your voice at the due time, even across hub restarts and Pi reboots; one missed while the Pi was "
             "down arrives late, never not at all. Use this for every remind me order, never a session cron job, "
             "which dies with the hub. Weekly repeats on the weekday of due. Confirm the time the tool returns."
@@ -30,14 +31,14 @@ TOOLS = [
                 "text": {"type": "string", "description": "what to remind him of, written as you want him to read it"},
                 "due": {
                     "type": "string",
-                    "description": "when, as local Copenhagen time in ISO 8601 like 2026-11-08T13:00 (an offset is honoured if given), or relative like +20m or +2h",
+                    "description": f"when, as local {owner.city()} time in ISO 8601 like 2026-11-08T13:00 (an offset is honoured if given), or relative like +20m or +2h",
                 },
                 "recurrence": {"type": "string", "enum": ["none", "daily", "weekly", "weekdays"], "description": "defaults to none"},
                 "task": {
                     "type": "boolean",
                     "description": (
-                        "true when Marcus wants you to DO something at that time rather than be reminded: the text is "
-                        "then your own instruction, run as a turn of yours at the due time, and Marcus gets one line "
+                        f"true when {owner.called()} wants you to DO something at that time rather than be reminded: the text is "
+                        f"then your own instruction, run as a turn of yours at the due time, and {owner.called()} gets one line "
                         "with the result. Write it so you can act on it cold, with every name, address and detail."
                     ),
                 },
@@ -97,7 +98,7 @@ def run(argv):
 def call(name, arguments):
     if name == "add_reminder" and (arguments or {}).get("task") and \
             os.environ.get("DIABLO_CONVERSATION", "").startswith("mail-task-"):
-        return "not set: a turn started by a mail cannot schedule tasks of its own; ask Marcus"
+        return f"not set: a turn started by a mail cannot schedule tasks of its own; ask {owner.called()}"
     try:
         argv = _argv(name, arguments or {})
     except ValueError as error:

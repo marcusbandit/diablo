@@ -1,6 +1,6 @@
 """What a box needs to be Diablo while the hub cannot be reached: one system prompt for the local
 model in the core (docs/local-brain.md), built here from the same parts his own session reads, the
-opening and his character from the charter, Marcus's Character page words, PERSONA.md, the facts
+opening and his character from the charter, the owner's Character page words, PERSONA.md, the facts
 both personas share, the rolling conversation and the names of his skills.
 
 Clients fetch it with the machine token while the hub answers and keep it on the box; the core
@@ -100,7 +100,7 @@ def fit(head, facts, tail, budget):
 def snapshot(who=None, chars=PROMPT_CHARS, host="", now=None):
     """The offline snapshot, for a client to keep on its box. prompt is the whole of him for a chat
     while the hub is away: character, facts, the conversation so far and his skills. local is who he
-    is and what he knows about Marcus, and nothing of the fleet's conversation, for work on one box
+    is and what he knows about the owner, and nothing of the fleet's conversation, for work on one box
     (the core's terminal sessions, the Neovim panel)."""
     now = time.time() if now is None else now
     budget = max(MIN_CHARS, min(MAX_CHARS, int(chars or PROMPT_CHARS)))

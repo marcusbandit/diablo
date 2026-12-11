@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import db, settings
+from . import db, fleet, settings
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -190,7 +190,7 @@ def leave_handover(stored, host):
     for m in stored:
         section = (m.get("meta") or {}).get("section") or sections.MAIN_ID
         by_conv.setdefault(sections.conv_for(section), []).append(m)
-    head = (f"(While diablo-pi was down, the standby hub on {host} answered in this conversation"
+    head = (f"(While {fleet.main_hub()} was down, the standby hub on {host} answered in this conversation"
             " from a fresh session. What was said there, oldest first:")
     for conv, rows in by_conv.items():
         _add_handover(conv, _join(head, [_line(m) for m in rows]))
@@ -200,8 +200,8 @@ def _standby_handover(main_sources):
     from . import sections
 
     host = socket.gethostname()
-    head = (f"(You are answering from {host}, the standby hub, because diablo-pi is down."
-            " Telegram and the T3 Code watchers stay on the Pi, so they are offline until it is back."
+    head = (f"(You are answering from {host}, the standby hub, because {fleet.main_hub()} is down."
+            " Telegram and the T3 Code watchers stay on the main hub, so they are offline until it is back."
             " This session is new; the last messages in this conversation were:")
     by_conv = {}
     for section in sections.all_sections():
@@ -227,7 +227,7 @@ def _activate(main_sources):
         _standby_handover(main_sources)
     _state["state"] = "active"
     _save()
-    logger.warning("diablo-pi is down, the standby is serving (new messages from id %s)", _state["first_message"])
+    logger.warning("the main hub is down, the standby is serving (new messages from id %s)", _state["first_message"])
 
 
 def _headers():
@@ -285,7 +285,7 @@ async def _drain(client):
     if _state["state"] != "draining":
         _state["state"] = "draining"
         _save()
-        logger.warning("diablo-pi is back, the standby is handing over")
+        logger.warning("the main hub is back, the standby is handing over")
     waited = 0
     while (_writes["open"] or brains.any_busy()) and waited < DRAIN_WAIT_S:
         await asyncio.sleep(1)
@@ -305,7 +305,7 @@ async def _drain(client):
         _state.pop(key, None)
     _state["state"] = "mirror"
     _save()
-    logger.warning("handed %d messages and %d facts back to diablo-pi", len(messages), len(facts))
+    logger.warning("handed %d messages and %d facts back to the main hub", len(messages), len(facts))
 
 
 async def step(client, main_sources, now=None):

@@ -13,7 +13,7 @@ function shown(d: CharacterData) {
   return d.text || d.default;
 }
 
-/** Marcus's own words on how Diablo speaks. Reached only from the quiet link under Devices; voice can never change it. */
+/** The owner's own words on how Diablo speaks. Reached only from the quiet link under Devices; voice can never change it. */
 export function Character() {
   const { hub } = useHub();
   const toast = useToast();

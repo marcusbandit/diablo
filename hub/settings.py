@@ -1,4 +1,10 @@
-from . import db, localenv
+from . import db, fleet, localenv
+
+
+def _on(role, port, path=""):
+    host = fleet.by_role(role)
+    return f"http://{localenv.host(host)}:{port}{path}" if host else ""
+
 
 DEFAULTS = {
     "llm_base_url": "https://api.fireworks.ai/inference/v1",
@@ -11,7 +17,7 @@ DEFAULTS = {
     "transcription_api_key": "",
     "transcription_model": "whisper-large-v3-turbo",
     "transcription.backends": "local,cloud",
-    "transcription.local.base_url": localenv.get("DIABLO_STT_URL") or f"http://{localenv.host('banditbox')}:8757/v1",
+    "transcription.local.base_url": localenv.get("DIABLO_STT_URL") or _on("desktop", localenv.port("DIABLO_STT_PORT", 8757), "/v1"),
     "transcription.local.model": "large-v3-turbo",
     "transcription.local.health": "on",
     "transcription.local.timeout": "60",
@@ -26,7 +32,7 @@ DEFAULTS = {
     "tts_api_key": "",
     "tts_model": "sonic-latest",
     "tts_voice_id": "",
-    "milim.voice_id": "62ae83ad-4f6a-430b-af41-a9bede9286ca",
+    "milim.voice_id": localenv.get("DIABLO_MILIM_VOICE_ID") or "62ae83ad-4f6a-430b-af41-a9bede9286ca",
     "speech_rate": "1.0",
     "ack_base_url": "",
     "ack_api_key": "",
@@ -48,14 +54,14 @@ DEFAULTS = {
     "provider.openrouter.base_url": "https://openrouter.ai/api/v1",
     "restart.allowed": "on",
     "restart.min_interval_s": "300",
-    "t3.environments": "nemurenai,banditbox,diablo-pi,kangaeru",
+    "t3.environments": ",".join(fleet.t3_hosts()),
     "t3.auto_settle": "on",
     "network.home_subnet": localenv.home_subnet(),
     "network.phone": "",
     "network.kinds": "",
-    "fleet.url": localenv.get("DIABLO_FLEET_URL") or f"http://{localenv.host('nemurenai')}:8780",
+    "fleet.url": localenv.get("DIABLO_FLEET_URL") or _on("standby", 8780),
     "lock.enabled": "on",
-    "lock.host": "banditbox",
+    "lock.host": fleet.by_role("desktop"),
     "origin.laptops": localenv.get("DIABLO_LAPTOPS") or "",
     "ears.silence_s": "2.0",
     "ears.silence_open_s": "4.5",

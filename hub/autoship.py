@@ -1,17 +1,17 @@
 """A merged PR reaches the running hub by itself.
 
-The primary hub (diablo-pi) asks GitHub every few minutes for the head of main. When that commit
+The primary hub asks GitHub every few minutes for the head of main. When that commit
 changes hub/ or web/ against the REVISION it runs, it waits until restart_self would call a restart
 safe, fetches the commit's tarball and the web app CI built from it (.github/workflows/web.yml,
 since web/ in the tree is React source), installs a changed requirements.txt, checks that the new hub
 imports, keeps the live hub/ and web/ as dated backups (the newest 5), swaps the new ones in and
-asks selfrestart for the restart, which tells Marcus in one line which PR he restarted for.
+asks selfrestart for the restart, which tells the owner in one line which PR he restarted for.
 
 The standby follows the primary: when the primary's /v1/health reports a revision the standby does
 not run, and the standby is not serving, it fetches that commit the same way and restarts.
 
 `autoship.enabled` set to off stops both. Anything that fails leaves the running code in place, and
-Marcus hears about it once per commit.
+The owner hears about it once per commit.
 """
 
 import asyncio
@@ -29,7 +29,7 @@ from pathlib import Path
 
 import httpx
 
-from . import brains, releases, selfrestart, settings, standby
+from . import brains, owner, releases, selfrestart, settings, standby
 
 logger = logging.getLogger(__name__)
 
@@ -341,7 +341,7 @@ def reason_for(title, titles):
 
 
 async def failed(sha, error, deliver):
-    """A transient failure is tried again next time. Anything else: tell Marcus once and wait for the next merge."""
+    """A transient failure is tried again next time. Anything else: tell the owner once and wait for the next merge."""
     record("failed", sha, str(error))
     if error.transient:
         return
@@ -354,7 +354,7 @@ async def failed(sha, error, deliver):
             await deliver(f"I did not update myself to {sha[:SHORT]}: {error}. I keep running the code I have.",
                           {"conv": brains.MAIN, "thread_id": "autoship"})
         except Exception:
-            logger.exception("could not tell Marcus the autoship failed")
+            logger.exception(f"could not tell {owner.called()} the autoship failed")
 
 
 async def wait_until_safe():

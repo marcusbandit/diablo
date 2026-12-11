@@ -1,6 +1,6 @@
 """Self-test: every so often the hub looks over the whole fleet and fixes what broke on its own.
 
-Marcus asked on 2026-12-09: "We should have like self-testing happen every now and then on all devices
+The owner asked on 2026-12-09: "We should have like self-testing happen every now and then on all devices
 so that you fix these things automatically." That morning the Gmail unread check had failed every
 minute, the Claude login on one T3 box had expired, and CI on main had been red for hours, and he found
 each one himself.
@@ -19,7 +19,7 @@ One run (Run.once) looks at:
 
 Each finding has a stable key. A new one that may pass on its own (a unit restarting, a box going to
 sleep, T3 down) is looked at again after selftest.retest_s before it counts. A new fault is told to
-Marcus once, in one short line in the app, spoken at the desk when he is there. A fault with a code
+The owner once, in one short line in the app, spoken at the desk when he is there. A fault with a code
 cause (a log line from Diablo's own units, a red CI run) also gets one self_improvement T3 thread in
 the diablo project that fixes it; never two for a key at once, and after a thread ended with the fault
 still there, the next one waits selftest.fix_backoff_h times the attempts so far, up to
@@ -43,7 +43,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import settings
+from . import owner, settings
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,8 @@ def config():
 def hosts():
     from . import fleet
 
-    return list(fleet.FLEET)
+    found = fleet.hosts()
+    return found if LOCAL in found else [*found, LOCAL]
 
 
 def units():
@@ -361,7 +362,7 @@ def fix_prompt(item):
         f"follow.\n\n{detail}\n\n"
         "Find the cause in this repo, fix it the way AGENTS.md says (branch, tests, PR, code-review, merge it "
         "yourself, ship it), and keep the change to this fault. If the cause turns out not to be code (a login, "
-        "a password, a box setting), fix it when you can without Marcus, otherwise end with one line saying "
+        f"a password, a box setting), fix it when you can without {owner.called()}, otherwise end with one line saying "
         "exactly what he has to do."
     )
 

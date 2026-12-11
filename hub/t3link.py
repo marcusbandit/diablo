@@ -14,11 +14,10 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from . import localenv, settings
+from . import fleet, localenv, settings
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ENVIRONMENTS = "nemurenai,banditbox,diablo-pi,kangaeru"
 CLIENT_NAME = "Diablo"
 REDIRECT_URI = "http://127.0.0.1:8799/callback"
 ACCESS = "full-access"
@@ -37,7 +36,7 @@ def store_path():
 
 
 def environments():
-    raw = str(settings.get("t3.environments") or DEFAULT_ENVIRONMENTS)
+    raw = str(settings.get("t3.environments") or ",".join(fleet.t3_hosts()))
     return [name.strip() for name in raw.split(",") if name.strip()]
 
 

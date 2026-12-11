@@ -1,6 +1,6 @@
 """Bedtime reading: Milim tells him to finish the chapter and sleep when he reads in bed past lights out.
 
-Marcus asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
+The owner asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
 time ... I enjoy your presence everywhere, so why not just use that presence."
 
 Lights out is read from his reminders: the daily one whose text says lights out (reminder text such as
@@ -33,14 +33,12 @@ import re
 import threading
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
-
-from . import personas, proactive, settings
+from . import owner, personas, proactive, settings
 
 logger = logging.getLogger(__name__)
 
 STATE = Path(os.environ.get("DIABLO_BEDTIME_STATE") or Path.home() / ".local" / "state" / "diablo" / "bedtime.json")
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
 KIND = "bedtime"
 TICK_S = 30
 LIGHTS_TTL_S = 900
@@ -250,7 +248,7 @@ class Loop:
             self.last = "off"
             return self.last
         lights = await asyncio.to_thread(self.lights_out, cfg, now)
-        moment = dt.datetime.fromtimestamp(now, COPENHAGEN)
+        moment = dt.datetime.fromtimestamp(now, ZONE)
         night = window(moment, lights, cfg["never"])
         if night is None:
             self.last = "not the night"

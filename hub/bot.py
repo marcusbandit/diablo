@@ -609,7 +609,7 @@ def _speaks():
 
 
 async def push(text):
-    """Send plain text to Marcus's Telegram chat. Stores nothing: hub/deliver.py decides what reaches
+    """Send plain text to the owner's Telegram chat. Stores nothing: hub/deliver.py decides what reaches
     Telegram and keeps the app copy."""
     chat_id = settings.get("telegram_chat_id") or owner()
     if _app is None or not chat_id:

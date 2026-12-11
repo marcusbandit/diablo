@@ -1,8 +1,8 @@
-"""Questions Diablo asks Marcus with choices: the ask_user tool.
+"""Questions Diablo asks the owner with choices: the ask_user tool.
 
 A question has a short header, the question, two to four options (a label and a one line
 description each), the option Diablo recommends, whether more than one may be picked, and
-whether Marcus may answer in his own words instead. It lives in the questions table with an
+whether the owner may answer in his own words instead. It lives in the questions table with an
 id, in one conversation, and is in one of these states:
 
     pending      shown and waiting; at most one per conversation, a new one supersedes it
@@ -36,7 +36,7 @@ import re
 import secrets
 import time
 
-from . import db, events, personas, settings, standing
+from . import db, events, owner, personas, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -872,7 +872,7 @@ def call(name, arguments, conv):
 ASK_TOOL = {
     "name": "ask_user",
     "description": (
-        "Ask Marcus one question with two to four choices and wait for his pick, the way a form does, instead of "
+        f"Ask {owner.called()} one question with two to four choices and wait for his pick, the way a form does, instead of "
         "asking in prose. Use it when a choice is genuinely his. The hub shows it as buttons in his apps and a "
         "keyboard on Telegram and reads it aloud on a spoken turn, and on a turn from his desk also draws the options "
         "on his screen as cards, one per option, the recommended one marked; his answer comes back as a new turn "
@@ -900,7 +900,7 @@ ASK_TOOL = {
             "recommended": {"type": "integer", "description": "the number of the option you would pick, from 1"},
             "multi_select": {"type": "boolean", "description": "true when he may pick more than one"},
             "allow_text": {"type": "boolean", "description": "false when only the options make sense; by default he may also answer in his own words"},
-            "harmless": {"type": "boolean", "description": "true only when every option is safe to take from a locked banditbox, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
+            "harmless": {"type": "boolean", "description": "true only when every option is safe to take from a locked desktop, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
             "approval": {
                 "type": "object",
                 "description": (

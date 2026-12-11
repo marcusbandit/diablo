@@ -10,7 +10,7 @@ import secrets
 import threading
 import time
 
-from . import db, events
+from . import db, events, owner
 
 logger = logging.getLogger(__name__)
 
@@ -312,13 +312,13 @@ def spoken_listing(state=None, now=None):
         elif task["step"]:
             parts.append(task["step"])
         elif task["state"] == "waiting":
-            parts.append("waits on Marcus")
+            parts.append(f"waits on {owner.called()}")
         parts.append(("took " if task["state"] in FINISHED else "for ") + taken(task, now))
         if task["machine"]:
             parts.append(f"on {task['machine']}")
         rows.append(f"{', '.join(parts)} [{task['id']}]")
     waiting = sum(1 for task in shown if task["state"] == "waiting")
-    head = f"{waiting} waiting on Marcus" if waiting else "nothing waiting on Marcus"
+    head = f"{waiting} waiting on {owner.called()}" if waiting else f"nothing waiting on {owner.called()}"
     return head + "\n" + "\n".join(rows)
 
 
@@ -344,7 +344,7 @@ def bare_wait_s():
 def sweep(now=None):
     """Finishes the cards nothing keeps true any more, so none stays working or waiting forever:
     a T3 thread's card whose watch is closed, a card made with update_task that has had no update
-    for UNTRACKED_S, a card that has waited on Marcus with no question on it for bare_wait_s, and
+    for UNTRACKED_S, a card that has waited on the owner with no question on it for bare_wait_s, and
     an update_task card whose question has gone unanswered for ASKED_KEPT_S.
     Each card is read again under the write lock, so one rewritten meanwhile (a new watch, a fresh
     update) stays. A running card's finish time is its last update, so an old card does not show
@@ -501,7 +501,7 @@ _asks = {}
 
 
 def read_ask(env, thread, timeout=15):
-    """What a thread waiting on Marcus asks him. The pending requests are listed on every call and
+    """What a thread waiting on the owner asks him. The pending requests are listed on every call and
     a request is read once. A request that is not a question (an approval) or that cannot be read
     still gets a question, so a waiting card never shows a bare line."""
     from . import t3link
@@ -530,7 +530,7 @@ def read_ask(env, thread, timeout=15):
 
 def observe(watch, data, step=None, ask=None):
     """Bring a watched thread's task card up to date from a t3_thread_read answer, with what it
-    asks when it waits on Marcus (read here when not given). Returns the task."""
+    asks when it waits on the owner (read here when not given). Returns the task."""
     from .t3threads import newest_pr, open_link
     from .watch import parse_time
 

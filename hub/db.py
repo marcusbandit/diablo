@@ -626,7 +626,7 @@ def heard_fact(text, tags, source=None):
 
 
 def edit_fact(fact_id, text, tags=None):
-    """Marcus wrote it himself, so it counts as told outright."""
+    """The owner wrote it himself, so it counts as told outright."""
     with _lock:
         fact = _one(fact_id)
         if fact is None:

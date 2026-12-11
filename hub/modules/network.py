@@ -1,4 +1,4 @@
-"""Network: whether Marcus is home, and every device on the tailnet, read from tailscale on this box."""
+"""Network: whether the owner is home, and every device on the tailnet, read from tailscale on this box."""
 
 import datetime as dt
 import ipaddress
@@ -8,7 +8,7 @@ import re
 import subprocess
 import time
 
-from .. import settings
+from .. import fleet, owner, settings
 from .common import Cache, unavailable
 
 log = logging.getLogger(__name__)
@@ -27,10 +27,7 @@ OS_NAMES = {
     "android": "Android", "ios": "iOS", "linux": "Linux", "macos": "macOS", "windows": "Windows",
     "freebsd": "FreeBSD", "tvos": "tvOS",
 }
-KINDS = {
-    "banditbox": "desktop", "computer": "desktop", "coach": "desktop", "kangaeru": "laptop",
-    "nemurenai": "server", "homehub": "server", "diablo-pi": "server", "diablo": "server",
-}
+ROLE_KINDS = {"desktop": "desktop", "laptop": "laptop", "hub": "server", "standby": "server", "build": "server"}
 FRACTION = re.compile(r"(\.\d{6})\d+")
 
 
@@ -97,7 +94,7 @@ def kind_of(name, os_name):
         return "phone"
     if os_name in ("macos", "darwin"):
         return "laptop"
-    return KINDS.get(name, "other")
+    return next((ROLE_KINDS[role] for role in fleet.roles(name) if role in ROLE_KINDS), "other")
 
 
 def on_home_network(addr):
@@ -158,20 +155,20 @@ def presence(data, now):
     if phone is None:
         named = settings.get("network.phone").strip()
         caption = f"No phone named {named} on the tailnet" if named else "No phone on the tailnet"
-        return {"label": "Marcus", "value": "Unknown", "icon": "home"}, caption
+        return {"label": owner.card(), "value": "Unknown", "icon": "home"}, caption
     if not phone.get("Online"):
         stamp = seen_at(phone.get("LastSeen"))
         seen = "Phone is offline" if stamp is None else f"Phone last seen {ago(now - stamp)}"
-        return {"label": "Marcus", "value": "Unknown", "icon": "home"}, seen
+        return {"label": owner.card(), "value": "Unknown", "icon": "home"}, seen
     endpoints = [phone.get("CurAddr")] + list(phone.get("Addrs") or [])
     if any(on_home_network(addr) for addr in endpoints):
         _home_seen[0] = now
-        return {"label": "Marcus", "value": "Home", "icon": "home"}, "Phone is on the home network"
+        return {"label": owner.card(), "value": "Home", "icon": "home"}, "Phone is on the home network"
     if phone.get("CurAddr"):
-        return {"label": "Marcus", "value": "Away", "icon": "home"}, "Phone is online away from home"
+        return {"label": owner.card(), "value": "Away", "icon": "home"}, "Phone is online away from home"
     if now - _home_seen[0] <= HOME_MEMORY:
-        return {"label": "Marcus", "value": "Home", "icon": "home"}, f"Phone was on the home network {ago(now - _home_seen[0])}"
-    return {"label": "Marcus", "value": "Unknown", "icon": "home"}, "Phone is online but idle, so where it is is unclear"
+        return {"label": owner.card(), "value": "Home", "icon": "home"}, f"Phone was on the home network {ago(now - _home_seen[0])}"
+    return {"label": owner.card(), "value": "Unknown", "icon": "home"}, "Phone is online but idle, so where it is is unclear"
 
 
 def panel(section):

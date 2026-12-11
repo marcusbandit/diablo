@@ -19,7 +19,7 @@ facts only when the line needs them, marked as retrieved data.
 
 Off the hot path: descriptors and titles are refreshed by a background Haiku pass after a
 turn (touched), and the old history is filed once in batches (migrate). Corrections come
-from Marcus through the API (tag, merge, split, rename, archive) and are stored as they are;
+from the owner through the API (tag, merge, split, rename, archive) and are stored as they are;
 nothing is learned from them beyond the assignment itself.
 """
 
@@ -34,7 +34,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, personas, settings, standby
+from . import brain, claudeauth, context, db, events, owner, personas, settings, standby
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ NEW_RE = re.compile(r"^\W*(?:(?:hey|ok|okay)\s+)?(?:diablo\W+)?(?:let'?s\s+|plea
 BACK_RE = re.compile(r"\b(?:back to|return to|go back to|switch back to|continue with) (?:the |our |my |that )?(?P<what>[^.?!,\n]+?)\s+(?:thing|chat|topic|stuff|conversation)\b", re.I)
 WORD_RE = re.compile(r"[a-z0-9æøå][a-z0-9æøå'+-]*")
 
-PICK_SYSTEM = """You file each new line Marcus says to his assistant Diablo under conversation threads, and pick which threads' history Diablo needs to answer it. Reply at once with one line of JSON and nothing else:
+PICK_SYSTEM = owner.fill("""You file each new line {owner} says to his assistant Diablo under conversation threads, and pick which threads' history Diablo needs to answer it. Reply at once with one line of JSON and nothing else:
 {"r":[ids whose history is needed],"a":[ids to file the line under],"n":null or ["short title","one line saying what the new thread is about"],"m":true or false,"f":true or false}
 r: the threads the line talks about or continues, at most three, usually one.
 a: the threads the line belongs to, usually the same as r. Leave it empty when only the new thread fits; the new thread is added for you.
@@ -82,16 +82,16 @@ Examples, with t1 a TTML lyrics tool thread and t2 the room lights thread:
 quickly turn on my lights -> {"r":["t2"],"a":["t2"],"n":null,"m":true,"f":false}
 and make the export use the album art too -> {"r":["t1"],"a":["t1"],"n":null,"m":false,"f":false}
 open up banditshell and restart it -> {"r":[],"a":[],"n":["Banditshell","Restarting and tending the banditshell desktop shell"],"m":true,"f":false}
-what is my sister's address again -> {"r":[],"a":[],"n":["Family addresses","Looking up addresses of his family"],"m":false,"f":true}"""
+what is my sister's address again -> {"r":[],"a":[],"n":["Family addresses","Looking up addresses of his family"],"m":false,"f":true}""")
 
-DESCRIBE_SYSTEM = """You keep the index of a conversation thread between Marcus and his assistant Diablo. Given the thread's current title and descriptor and its latest turns, reply at once with one line of JSON and nothing else:
+DESCRIBE_SYSTEM = owner.fill("""You keep the index of a conversation thread between {owner} and his assistant Diablo. Given the thread's current title and descriptor and its latest turns, reply at once with one line of JSON and nothing else:
 {"t":"title","d":"descriptor"}
 t: two to five plain words naming the thread's subject. Keep the current title unless it is wrong or empty.
-d: one line, at most 25 words, saying what has happened in the thread so far and where it stands now. Plain words, no dashes, no quotes from him."""
+d: one line, at most 25 words, saying what has happened in the thread so far and where it stands now. Plain words, no dashes, no quotes from him.""")
 
-MIGRATE_SYSTEM = """You file old turns of the conversation between Marcus and his assistant Diablo into threads, one strand of subject each. Reply at once with one line of JSON and nothing else:
+MIGRATE_SYSTEM = owner.fill("""You file old turns of the conversation between {owner} and his assistant Diablo into threads, one strand of subject each. Reply at once with one line of JSON and nothing else:
 {"turns":[[ids for turn 1],[ids for turn 2],...],"new":{"n1":["title","one line saying what happened in it"],...}}
-Give every turn one or more ids: an id from the index, or a key like n1 for a new thread you define in "new". Reuse a new key for later turns on the same subject. Short follow-ups belong to the thread of the turn before. Titles are two to five plain words; descriptors at most 25 words, plain, no dashes."""
+Give every turn one or more ids: an id from the index, or a key like n1 for a new thread you define in "new". Reuse a new key for later turns on the same subject. Short follow-ups belong to the thread of the turn before. Titles are two to five plain words; descriptors at most 25 words, plain, no dashes.""")
 
 
 busy = lambda: False

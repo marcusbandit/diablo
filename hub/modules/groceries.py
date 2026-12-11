@@ -10,7 +10,7 @@ out the ones he throws out more than he uses.
 import re
 import time
 
-from .. import db
+from .. import db, owner
 from .common import ActFailed
 
 ID = "groceries"
@@ -48,7 +48,7 @@ TOOLS = [
     {
         "name": "grocery_add",
         "description": (
-            "Put things on Marcus's shopping list, the one his phone and desktop show. \"Add milk to the list\" "
+            f"Put things on {owner.called()}'s shopping list, the one his phone and desktop show. \"Add milk to the list\" "
             "is grocery_add with items [\"milk\"]. An item already on the list is not added twice. Before adding "
             "something new, check grocery_list's often bought: he wants to rebuy the same things and waste less. "
             "Say what you added in one short line."
@@ -64,7 +64,7 @@ TOOLS = [
     {
         "name": "grocery_list",
         "description": (
-            "Marcus's shopping list: what is to buy, what he ticked in the shop, what is bought and at home "
+            f"{owner.cap()}'s shopping list: what is to buy, what he ticked in the shop, what is bought and at home "
             "waiting to be used, the things he buys often with how many times, and the ones he often throws out."
         ),
         "inputSchema": {"type": "object", "properties": {}},
