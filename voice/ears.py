@@ -725,7 +725,8 @@ def transcribe(audio, cfg, tl=None, fallback=False):
         Path(path).unlink(missing_ok=True)
 
 
-def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None):
+def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None,
+        on_expect=None, on_intro=None):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -734,7 +735,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     at the screen, so a plain question stays fast. desktop (the open windows and media
     players) lets Jev pick a plain desktop command, which comes back as "act". on_brain runs
     the moment the hub says the full brain has the turn, on_work each time a tool starts, on_persona
-    with the persona the hub gave the turn, before its first line."""
+    with the persona the hub gave the turn, before its first line, and on_expect with the seconds
+    the hub gives the intro line it is writing to arrive."""
     import base64
 
     named = personas.named(text)
@@ -769,12 +771,13 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
             response.read()
             found = response.json()
             return found if isinstance(found, dict) else {}
-        return read_lines(response.iter_lines(), on_say, on_brain, on_work, on_persona)
+        return read_lines(response.iter_lines(), on_say, on_brain, on_work, on_persona, on_expect, on_intro)
 
 
-def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None):
-    """The streamed answer: each {"say"} line goes to on_say, {"brain"} to on_brain, {"step"} to
-    on_work, {"persona"} to on_persona, and {"done"} is the answer."""
+def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_expect=None, on_intro=None):
+    """The streamed answer: each {"say"} line goes to on_say, {"brain"} to on_brain (only when it
+    asks for the beat), its intro_s to on_expect, {"step"} to on_work, {"persona"} to on_persona,
+    and {"done"} is the answer. The intro line goes to on_intro when given, else to on_say."""
     for line in lines:
         if not line.strip():
             continue
@@ -783,8 +786,13 @@ def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None):
             continue
         if "say" in item:
             if on_say is not None and str(item["say"] or "").strip():
-                on_say(str(item["say"]))
+                if item.get("intro") and on_intro is not None:
+                    on_intro(str(item["say"]))
+                else:
+                    on_say(str(item["say"]))
         elif "brain" in item:
+            if on_expect is not None and item.get("intro_s"):
+                on_expect(item["intro_s"])
             if on_brain is not None and item.get("beat", True):
                 on_brain()
         elif "step" in item:
@@ -1456,14 +1464,15 @@ def speaks_direct(cfg):
     return str(cfg.get("ears.speak_direct") or "0").strip().lower() in ("1", "on", "true", "yes")
 
 
-def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_brain=None, on_work=None):
+def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_brain=None, on_work=None, on_expect=None):
     """The words to say for one heard line, after running any desktop act. Empty: say nothing.
 
     With on_say, each sentence he writes goes there as soon as the hub has it, and the words
     returned are only the sentences no line carried, so nothing is said twice. on_brain() runs
     once the hub says Claude has the turn and gives the text of the beat it started, or "";
     a first line that only acknowledges is then not said again. on_work() runs each time a tool
-    starts, which ends the reply being spoken once its lines are said."""
+    starts, which ends the reply being spoken once its lines are said. on_expect(seconds) runs when
+    the hub says its intro line is on its way."""
     tl = tl or timeline.Timeline()
     named = personas.named(text)
     if named:
@@ -1483,9 +1492,13 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             beat.append(said)
             tl.note(beat=said)
 
-    def heard_first(line):
-        tl.mark("ack_back")
-        tl.mark("first_sentence")
+    def heard_first(line, intro=False):
+        if intro:
+            # The intro line is timed on its own, so first_sentence still times the answer.
+            tl.mark("intro_back")
+        else:
+            tl.mark("ack_back")
+            tl.mark("first_sentence")
         heard.append(line)
         words = spoken(line.strip())
         if words and beat and len(heard) == 1:
@@ -1511,6 +1524,8 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         found = ask(cfg, text, context, shot, desktop, on_say=heard_first if on_say is not None else None,
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
                     **({"on_work": on_work} if on_say is not None and on_work is not None else {}),
+                    **({"on_expect": on_expect} if on_say is not None and on_expect is not None else {}),
+                    **({"on_intro": lambda line: heard_first(line, intro=True)} if on_say is not None else {}),
                     **({"on_persona": heard_persona} if on_say is not None else {}))
     except (httpx.HTTPError, ValueError) as error:
         log.warning("hub chat failed: %s", error)
@@ -2134,7 +2149,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         return say_answer(mic, speaker, run_act(heard.early["act"], tl, cfg), cfg, detector, tap, tl)
     context, shot = seen.get()
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, seen.desktop, tl, say,
-                                                          beat_for(speaker, cfg, tl), say.working), tl, text)
+                                                          beat_for(speaker, cfg, tl), say.working,
+                                                          getattr(say, "expect", None)), tl, text)
     if words is None:
         return False
     return say_answer(mic, speaker, words, cfg, detector, tap, tl)
@@ -2361,7 +2377,8 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     context = surroundings.lines()
     shot = surroundings.screenshot() if surroundings.points_at_screen(text) else None
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, desktop, tl, say,
-                                                          beat_for(speaker, cfg, tl), say.working), tl, text)
+                                                          beat_for(speaker, cfg, tl), say.working,
+                                                          getattr(say, "expect", None)), tl, text)
     if words is not None and say_answer(mic, speaker, words, cfg, detector, tap, tl):
         return CUT
     return True

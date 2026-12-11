@@ -297,18 +297,28 @@ share the 1200 characters: a rest that does not fit is summed up by the hub, tol
 said so the sum-up covers only what came after. When the sum-up fails, the rest gets what the lines
 left, in whole sentences, and "the rest is in the chat" when not even one fits. List items are said one by one, without their bullets.
 
-## A beat while Claude starts
+## The intro line, and the beat when it is late
 
 When a spoken line goes to Claude, and not to a plain command, a direct answer or a desktop act, the
-hub's stream says so with `{"brain": "claude"}` and the ears play a short line from the phrase bank
-at once: "Very well.", "At once.", "Allow me.", "Certainly." or "But of course." (`voice/phrases.py`
-`BEAT`). The clips are cached per voice id under `~/.local/share/diablo/phrases`, and the ears fetch
-any missing one for the current voice themselves, so no beat costs a speech call. It plays on its
-own thread, so his sentences keep streaming in behind it, and only for a turn alone: not in a burst,
-not over something he is already saying, and not with `ears.beat` set to 0. When his first sentence
-then opens with an acknowledgement of its own ("On it", "Right away, sir"), that part is not said
-again: "On it, checking now." comes out as "Checking now.", and a line that was nothing else is
-skipped. The charter tells him the beat already plays, so a spoken turn opens with substance.
+first thing he hears is the intro line: one short sentence a fast model (Haiku, effort medium, no
+tools) writes from his words the moment they reach the hub, such as "Of course, adding that to the
+settings page now." (hub/intro.py). It is written beside everything else the turn does, the main brain
+included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
+line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn
+alone then waits that long for it before it goes to the background, so the thinking chime never cuts in
+ahead of it. After the intro he hears nothing until the main brain's final message: its words before
+and between tool calls are never said, so the next thing he hears is the outcome, a question for him or
+what went wrong. The main brain gets the intro's exact words in its bracket and never acknowledges again.
+
+An intro not written within `voice.intro_budget_ms` (2000 ms from the line's arrival) is dropped, and
+the hub asks for the beat instead: a short line from the phrase bank, "Very well.", "At once.", "Allow
+me.", "Certainly." or "But of course." (`voice/phrases.py` `BEAT`), only for an order. `voice.intro`
+off skips the intro and asks for the beat at once. The clips are cached per voice id under
+`~/.local/share/diablo/phrases`, and the ears fetch any missing one for the current voice themselves, so
+no beat costs a speech call. It plays on its own thread, and only for a turn alone: not in a burst, not
+over something he is already saying, and not with `ears.beat` set to 0. When his first sentence then
+opens with an acknowledgement of its own ("On it", "Right away, sir"), that part is not said again: "On
+it, checking now." comes out as "Checking now.", and a line that was nothing else is skipped.
 
 ## Where the time goes
 
@@ -319,7 +329,7 @@ and the speaking. Loop lines count from his first word. Turns go to
 `~/.local/state/diablo/turns.jsonl`, newest 2000 kept. `diablo-ears timings` draws the last ten as a
 waterfall; `--last N` shows more, `--html FILE` writes a page.
 
-A streamed turn adds its own points: `brain_back` when the hub said Claude has it, `beat_audio`
+A streamed turn adds its own points: `brain_back` when the hub asked for the beat, `beat_audio`
 when the beat was first heard, `first_sentence` when his first sentence came in and `first_audio`
 when the first sample of any reply reached the speakers. `diablo-ears timings --medians` prints the
 median from his last word (`speech_end`) to each of them and to the end of the spoken answer, over

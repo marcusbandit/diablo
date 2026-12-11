@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, context, db, devices, route, sentences, server, standby
+from hub import brains, context, db, devices, intro, route, sentences, server, standby
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -137,7 +137,7 @@ def read_events(events):
         pass
 
     with mock.patch.object(brains.usage, "record_claude", return_value={}), \
-            mock.patch.object(brains.settings, "set_setting"):
+            mock.patch.object(brains.settings, "set_setting"), mock.patch.object(brains.claudeauth, "fixed"):
         asyncio.run(session._read(result, on_step, on_say))
     return result, heard
 
@@ -164,21 +164,21 @@ class TestPartialEvents(unittest.TestCase):
             asyncio.run(session.spawn("haiku", "high", None))
         self.assertIn("--include-partial-messages", captured["argv"])
 
-    def test_the_recorded_stream_says_each_sentence_as_it_ends(self):
+    def test_the_recorded_stream_says_only_the_final_message(self):
         events = [json.loads(line) for line in FIXTURE.read_text().splitlines()]
         result, heard = read_events(events)
         said = [text for text, _, _ in heard]
-        self.assertEqual(said, ["Checking now.", 'The command printed "hi".', "That is the only output it produced."])
-        self.assertEqual(heard[0][1], [], "the first line goes before the tool runs")
-        final_block = next(n for n, e in enumerate(events, 1)
-                           if e["type"] == "assistant" and "That is" in json.dumps(e))
-        self.assertLess(heard[1][2], final_block, "a sentence goes out before its whole block is done")
+        self.assertEqual(said, ['The command printed "hi".', "That is the only output it produced."])
+        self.assertEqual(heard[0][1], ["Bash: echo hi"], "nothing is said before the tool has run")
+        end_turn = next(n for n, e in enumerate(events, 1)
+                        if e["type"] == "stream_event" and e["event"].get("delta", {}).get("stop_reason") == "end_turn")
+        self.assertEqual(heard[0][2], end_turn, "the final message is said the moment it ends the turn")
         self.assertEqual(result.said, said)
         self.assertEqual(result.text, 'The command printed "hi". That is the only output it produced.')
         self.assertEqual(result.first_text, "Checking now.")
         self.assertGreater(result.first_said_at, 0)
 
-    def test_a_tool_start_cuts_the_pending_sentence_loose(self):
+    def test_words_written_before_a_tool_call_are_never_said(self):
         def delta(text):
             return {"type": "stream_event", "parent_tool_use_id": None,
                     "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}}
@@ -190,8 +190,9 @@ class TestPartialEvents(unittest.TestCase):
             {"type": "result", "result": "Done."},
         ]
         result, heard = read_events(events)
-        self.assertEqual([h[0] for h in heard], ["Turning the lights off"])
-        self.assertEqual(heard[0][2], 2)
+        self.assertEqual(heard, [])
+        self.assertEqual(result.said, [])
+        self.assertEqual(result.text, "Done.")
 
     def test_subagent_text_is_not_spoken(self):
         events = [
@@ -210,8 +211,7 @@ class TestPartialEvents(unittest.TestCase):
             {"type": "result", "result": "Sunny."},
         ]
         result, heard = read_events(events)
-        self.assertEqual([(h[0], h[1]) for h in heard],
-                         [("Checking the weather.", []), ("One moment.", []), ("Sunny.", ["WebSearch: weather"])])
+        self.assertEqual([(h[0], h[1]) for h in heard], [("Sunny.", ["WebSearch: weather"])])
         self.assertEqual(result.first_text, "Checking the weather. One moment.")
         self.assertEqual(result.text, "Sunny.")
 
@@ -240,21 +240,23 @@ class TestSayLines(unittest.TestCase):
         return [json.loads(line) for line in response.text.splitlines() if line.strip()]
 
     def test_one_say_line_per_sentence_then_done(self):
-        lines = self.run_turn(["On it.", "The lights are off.", "Anything else?"], "On it.",
+        lines = self.run_turn(["The lights are off.", "Anything else?"], "The lights are off. Anything else?",
                               "The lights are off. Anything else?")
         self.assertEqual(lines[0], {"persona": lines[-1]["done"]["persona"]}, "the stream names who speaks before the first line")
-        self.assertEqual(lines[1:4], [{"say": "On it."}, {"say": "The lights are off."}, {"say": "Anything else?"}])
+        self.assertEqual(lines[1:3], [{"say": "The lights are off."}, {"say": "Anything else?"}])
         done = lines[-1]["done"]
-        self.assertEqual(done["reply"], "On it.\n\nThe lights are off. Anything else?")
+        self.assertEqual(done["reply"], "The lights are off. Anything else?")
+        self.assertEqual(done["spoken_first"], "The lights are off.")
         self.assertEqual(done["rest"], "")
 
     def test_the_rest_holds_only_sentences_not_said(self):
-        lines = self.run_turn(["Checking."], "Checking.", "Sunny today. Twelve degrees.")
+        lines = self.run_turn(["Sunny today."], "Sunny today.", "Sunny today. Twelve degrees.")
         done = lines[-1]["done"]
-        self.assertEqual(done["spoken_first"], "Checking.")
-        self.assertEqual(done["rest"], "Sunny today. Twelve degrees.")
-        lines = self.run_turn(["Checking.", "Sunny today."], "Checking.", "Sunny today. Twelve degrees.")
-        self.assertEqual(lines[-1]["done"]["rest"], "Twelve degrees.")
+        self.assertEqual(done["spoken_first"], "Sunny today.")
+        self.assertEqual(done["rest"], "Twelve degrees.")
+        lines = self.run_turn([], "", "Sunny today. Twelve degrees.")
+        self.assertNotIn("spoken_first", lines[-1]["done"])
+        self.assertEqual(lines[-1]["done"]["reply"], "Sunny today. Twelve degrees.")
 
     def test_a_short_closing_line_inside_a_said_one_is_still_left(self):
         lines = self.run_turn(["Checking whether the build is done."], "Checking whether the build is done.", "Done.")
@@ -294,8 +296,7 @@ DIM = {"tier": "fast", "tier_confidence": 0.95, "action": "dim", "action_confide
        "work": "none", "work_confidence": 0.9, "refers_to": "none", "refers_to_confidence": 0.9}
 
 
-class TestBrainLine(unittest.TestCase):
-    """The stream says when the full brain has a spoken turn, so the ears can play a beat."""
+class BrainLineCase(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -305,6 +306,7 @@ class TestBrainLine(unittest.TestCase):
         db.set_setting("brain.backend", "claude")
         db.set_setting("jev.enabled", "on")
         db.set_setting("threads.enabled", "off")
+        db.set_setting("voice.intro", "off")
         config = {"hub_token": TOKEN}
         for patch in (mock.patch.object(server, "get_config", return_value=config),
                       mock.patch.object(devices, "get_config", return_value=config),
@@ -329,7 +331,10 @@ class TestBrainLine(unittest.TestCase):
         return "ok"
 
     def lines(self, text, jev=None, source="voice"):
+        self.sent = []
+
         async def claude(conv, message, images, on_step, decision=None, **kwargs):
+            self.sent.append(message)
             if kwargs.get("on_say"):
                 await kwargs["on_say"]("The lamp is off.")
             return brains.Turn(backend="claude", text="The lamp is off.", first_text="The lamp is off.",
@@ -345,6 +350,10 @@ class TestBrainLine(unittest.TestCase):
         found = [json.loads(line) for line in response.text.splitlines() if line.strip()]
         self.assertIn("persona", found[0])
         return found[1:]
+
+
+class TestBrainLine(BrainLineCase):
+    """The stream says when the full brain has a spoken turn, so the ears can play a beat."""
 
     def test_a_line_for_claude_says_so_before_his_first_sentence(self):
         lines = self.lines("Write me a poem about the lamp.")
@@ -365,6 +374,93 @@ class TestBrainLine(unittest.TestCase):
         self.assertFalse(self.lines("What can you do?")[0]["beat"])
         self.assertFalse(self.lines("Nah, it's fine.")[0]["beat"])
         self.assertTrue(self.lines("Check my mail and tell me what is urgent.")[0]["beat"])
+
+
+
+class TestIntroLine(BrainLineCase):
+    """With voice.intro on, a fast model's line goes out first and the main brain is told it."""
+
+    def setUp(self):
+        super().setUp()
+        db.set_setting("voice.intro", "on")
+        db.set_setting("voice.intro_budget_ms", "1500")
+        self.written = []
+        unlocked = brains.lockguard.Guard(kind="voice", screen="unlocked", restricted=False, origin="voice")
+        patch = mock.patch.object(brains.lockguard, "for_turn", return_value=unlocked)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def writing(self, line, delay=0.0):
+        async def write(text, persona):
+            self.written.append((text, persona))
+            await asyncio.sleep(delay)
+            return line
+
+        return mock.patch.object(intro, "write", side_effect=write)
+
+    def test_the_intro_goes_out_first_and_the_main_brain_hears_its_words(self):
+        with self.writing("Of course, a poem about the lamp coming up."):
+            lines = self.lines("Write me a poem about the lamp.")
+        self.assertEqual([heard for heard, _ in self.written], ["Write me a poem about the lamp."])
+        self.assertEqual(self.written[0][1], lines[-1]["done"]["persona"], "the intro speaks as the persona who answers")
+        self.assertEqual(lines[0]["brain"], "claude")
+        self.assertFalse(lines[0]["beat"], "no cached beat while the intro is on its way")
+        self.assertGreater(lines[0]["intro_s"], 0)
+        self.assertEqual(lines[1], {"say": "Of course, a poem about the lamp coming up.", "intro": True})
+        self.assertEqual(lines[2], {"say": "The lamp is off."})
+        self.assertEqual(sum(1 for line in lines if "brain" in line), 1)
+        self.assertIn('"Of course, a poem about the lamp coming up."', self.sent[0])
+        self.assertIn("Do not acknowledge again", self.sent[0])
+        done = lines[-1]["done"]
+        self.assertEqual(done["intro"], "Of course, a poem about the lamp coming up.")
+        self.assertEqual(done["spoken_first"], "Of course, a poem about the lamp coming up.")
+        self.assertEqual(done["reply"], "The lamp is off.")
+        self.assertEqual(done["rest"], "")
+        self.assertEqual(done["timing"]["intro_state"], "spoken")
+        self.assertIn("intro_ms", done["timing"])
+        self.assertEqual(db.get_message(done["id"])["meta"]["intro"], "Of course, a poem about the lamp coming up.")
+
+    def test_an_intro_too_slow_is_dropped_for_the_beat(self):
+        db.set_setting("voice.intro_budget_ms", "300")
+        with self.writing("Checking your mail now.", delay=2.0):
+            lines = self.lines("Check my mail and tell me what is urgent.")
+        brain = [line for line in lines if "brain" in line]
+        self.assertEqual([line["beat"] for line in brain], [False, True], "the beat plays once the intro is late")
+        self.assertFalse(any(line.get("intro") for line in lines))
+        self.assertIn("asked to play a short acknowledgement", self.sent[0])
+        done = lines[-1]["done"]
+        self.assertNotIn("intro", done)
+        self.assertEqual(done["timing"]["intro_state"], "dropped: too slow")
+        self.assertLess(done["timing"]["intro_wait_ms"], 1000)
+
+    def test_a_failed_intro_on_a_question_plays_nothing(self):
+        with self.writing(""):
+            lines = self.lines("What can you do?")
+        self.assertEqual([line["beat"] for line in lines if "brain" in line], [False, False])
+        self.assertNotIn("acknowledgement", self.sent[0])
+        self.assertEqual(lines[-1]["done"]["timing"]["intro_state"], "dropped: empty")
+
+    def test_a_direct_answer_says_no_intro(self):
+        with self.writing("Dimming the lights."):
+            lines = self.lines("Dim the lights.", jev=DIM)
+        self.assertFalse(any("brain" in line or line.get("intro") for line in lines))
+        self.assertEqual(lines[-1]["done"]["backend"], "direct")
+
+    def test_a_locked_desk_gets_the_beat_and_no_intro(self):
+        locked = brains.lockguard.Guard(kind="voice", screen="locked", restricted=True, origin="voice")
+        with self.writing("Of course, reading your mail now."), \
+                mock.patch.object(brains.lockguard, "for_turn", return_value=locked):
+            lines = self.lines("Check my mail and tell me what is urgent.")
+        self.assertEqual([line["beat"] for line in lines if "brain" in line], [True])
+        self.assertFalse(any(line.get("intro") for line in lines))
+        self.assertNotIn("Already said aloud", self.sent[0])
+
+    def test_typed_turns_get_no_intro(self):
+        with self.writing("Of course."):
+            lines = self.lines("Write me a poem about the lamp.", source="desktop")
+        self.assertEqual(self.written, [])
+        self.assertFalse(any(line.get("intro") for line in lines))
+        self.assertNotIn("acknowledgement", self.sent[0])
 
 
 if __name__ == "__main__":

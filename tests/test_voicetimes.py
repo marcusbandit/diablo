@@ -37,6 +37,14 @@ class TestStages(unittest.TestCase):
                                  "beat": 1700})
         self.assertEqual(list(found), [s for s in voicetimes.STAGES if s in found])
 
+    def test_the_intro_line_is_a_stage_of_its_own_and_its_details_are_kept(self):
+        hub = dict(HUB, intro_ms=1400, intro_wait_ms=120, intro_state="spoken")
+        found = voicetimes.stages(POINTS, hub)
+        self.assertEqual(found["intro"], 1210 + 1400)
+        self.assertEqual(list(found), [s for s in voicetimes.STAGES if s in found])
+        for key in ("intro_ms", "intro_wait_ms", "intro_state"):
+            self.assertIn(key, voicetimes.HUB_KEPT)
+
     def test_the_reply_spoken_after_the_turn_counts_its_own_voice_fetch(self):
         points = {k: v for k, v in POINTS.items() if k not in ("ack_ready", "beat_audio")}
         points.update(tts_ready=10400, first_audio=10450)

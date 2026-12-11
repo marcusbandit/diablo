@@ -118,8 +118,9 @@ thing or open the chat. Nothing is stored; an empty `say` means it failed. docs/
 Each spoken turn's timing goes to the hub once it is over. The ears send `POST /v1/voice/timing`
 with the turn's points on their clock and the `timing` the hub's reply carried, never its words; the
 hub token only. hub/voicetimes.py turns that into stages in ms from the end of his speech
-(`transcript`, `hub_in`, `first_token` with thinking counted, `first_text`, `first_sentence`,
-`tts_audio`, `playback`, and `beat` when the acknowledgement played), logs it as one `voice turn {...}`
+(`transcript`, `hub_in`, `intro` when the intro line left the hub, `first_token` with thinking
+counted, `first_text`, `first_sentence`, `tts_audio`, `playback` for the first word he hears, and
+`beat` when the cached acknowledgement played), logs it as one `voice turn {...}`
 JSON line in the hub's journal and keeps it in `~/.local/state/diablo/voice-turns.jsonl`.
 `GET /v1/voice/timing?last=20` gives those turns with the median and p90 of every stage, over all of
 them and over the conversational ones that ran no tool; `diablo-ears timings --hub` prints the same.
@@ -237,19 +238,31 @@ Every reply also carries `"timing": {"brain_ms", "jev_ms", "backend", "model", "
 hub's own split of the turn, when the turn went through the router. `first_text_ms` is when his first
 text block was done and `first_say_ms` when his first sentence went out, both from the start of the turn.
 
-`"stream": true` answers as ndjson lines instead of one body. On a spoken turn (source `voice`) the
-claude brain streams its text token by token (`--include-partial-messages`), and every sentence goes
-out as `{"say": "..."}` the moment it ends: at `. ! ?` and a space, or near 220 characters for a
-run-on, never inside a word or a link. A tool starting cuts the sentence it interrupts loose at once and sends `{"step": "<label>"}`,
-which ends the reply the ears are speaking once its lines are said.
+`"stream": true` answers as ndjson lines instead of one body. On a spoken turn (source `voice`; a
+phone turn its wake word sent gets it too once the phone streams, #503) the hub first has Haiku write the intro line, one short sentence that
+names what he asked for (hub/intro.py), and sends it as `{"say": "...", "intro": true}` the moment it is
+written, while the main brain is already working. The claude brain streams its text token by token
+(`--include-partial-messages`), but only its final message is said: the sentences of a message are held
+until it ends, dropped when a tool call follows them, and sent as `{"say": "..."}` when the message ends
+the turn, split at `. ! ?` and a space, or near 220 characters for a run-on, never inside a word or a
+link. A tool starting sends `{"step": "<label>"}`, which ends the reply the ears are speaking once its
+lines are said.
 A list item goes out as its own say line without its bullet or number, with a full stop added when it has
 none. Code fences, table rows and headings are never sent as say lines. Before any say
-line, `{"brain": "claude"}` comes the moment the hub knows the turn goes to the full brain, after
-Jev found no plain command and no direct answer, so the ears can play a beat. The last line is
+line, `{"brain": "claude", "beat": false, "intro_s": 1.8}` comes the moment the hub knows the turn
+goes to the full brain, after Jev found no plain command and no direct answer: no beat, and the intro
+should come within `intro_s` seconds. An intro not written within `voice.intro_budget_ms` (2000) of the
+line's arrival is dropped and a second `{"brain": "claude", "beat": true}` asks the ears for the cached
+beat instead, for an order only; a line of the answer that is ready first drops the intro too, so two
+acknowledgements never play. The main brain's message waits on the intro at most that long, so it can
+carry the intro's exact words and never acknowledge again. With `voice.intro` off, or on a locked
+desk, there is no intro and the brain line asks for the beat at once; words before a tool call stay
+unsaid either way. The last line is
 `{"done": <the usual reply>}` or `{"error": {"status", "detail"}}`. The first line is
-`{"persona": "diablo" | "milim"}`, who answers, so the ears speak every line in that voice. The done reply keeps the whole
-answer for the chat in `reply`, the first text block in `spoken_first`, and in `rest` only the
-sentences of the final answer that no say line carried, so nothing is said twice. A sentence
+`{"persona": "diablo" | "milim"}`, who answers, so the ears speak every line in that voice. The done reply keeps the
+answer for the chat in `reply` (the intro is not part of it; it rides in `intro` and the message's
+`meta.intro`), the first line said in `spoken_first`, and in `rest` only the sentences of the answer
+that no say line carried, so nothing is said twice. A sentence
 counts as carried only when a say line was that same sentence, so a closing "Done." after
 "Checking whether the build is done." is still said. A brain without
 partial messages (opencode, the api brain, an older CLI) sends its sentences when each whole text

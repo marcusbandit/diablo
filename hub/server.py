@@ -20,7 +20,7 @@ from . import offline
 from . import answering as answering_mod
 from . import replies
 from . import pairask
-from . import agent, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -95,7 +95,8 @@ class ChatIn(BaseModel):
     # desktop command and the ears run it (the reply then carries "act").
     desktop: Optional[dict] = None
     # The ears ask for the answer as ndjson lines: {"brain": "claude"} once the full brain has a
-    # spoken turn, one {"say": ...} for each sentence the moment it is written, {"step": ...} each
+    # spoken turn (with intro_s when the intro line is on its way), {"say": ..., "intro": true} for
+    # the intro line, one {"say": ...} for each sentence of the final answer, {"step": ...} each
     # time a tool starts, then {"done": <the usual reply>} or {"error": ...} at the end.
     stream: bool = False
     # The box whose ears heard a spoken turn; banditbox when left out.
@@ -765,8 +766,14 @@ async def chat_lines(body, caller):
     async def on_say(text):
         lines.put_nowait({"say": text})
 
-    async def on_brain(beat=True):
-        lines.put_nowait({"brain": "claude", "beat": bool(beat)})
+    async def on_intro(text):
+        lines.put_nowait({"say": text, "intro": True})
+
+    async def on_brain(beat=True, intro_s=None):
+        line = {"brain": "claude", "beat": bool(beat)}
+        if intro_s:
+            line["intro_s"] = intro_s
+        lines.put_nowait(line)
 
     async def on_work(label):
         lines.put_nowait({"step": label})
@@ -777,7 +784,7 @@ async def chat_lines(body, caller):
     async def run():
         try:
             lines.put_nowait({"done": await run_chat(body, caller, on_say=on_say, on_brain=on_brain, on_work=on_work,
-                                                     on_persona=on_persona)})
+                                                     on_persona=on_persona, on_intro=on_intro)})
         except HTTPException as problem:
             lines.put_nowait({"error": {"status": problem.status_code, "detail": problem.detail}})
         except Exception:
@@ -794,19 +801,6 @@ async def chat_lines(body, caller):
             return
 
 
-def spoken_split(first, final):
-    """(stored reply, the rest to say) when his first line was already said aloud. The chat
-    keeps both lines; the voice says only what came after, never the first line twice."""
-    first, final = (first or "").strip(), (final or "").strip()
-    if not first:
-        return final, final
-    if not final or final == first:
-        return first, ""
-    if final.startswith(first):
-        return final, final[len(first):].strip()
-    return f"{first}\n\n{final}", final
-
-
 async def may_answer(question, origin):
     """Whether an answer from this origin counts: a locked banditbox only answers harmless questions."""
     if question.get("harmless"):
@@ -815,7 +809,7 @@ async def may_answer(question, origin):
     return not guard.restricted
 
 
-async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None):
+async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None, on_intro=None):
     """One chat turn. picking is (question, choices, words) for a tap on a question card: the answer is
     recorded only once the request is known to be good, and the turn carries it."""
     arrived = time.time()
@@ -883,7 +877,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
             except replies.Problem as problem:
                 raise HTTPException(status_code=problem.status, detail=problem.detail)
-        return await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, arrived=arrived,
+        return await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, arrived=arrived,
                                text=text, attached=attached, section=section, source=source, edited=edited,
                                again=again, question=question, replied=replied)
     finally:
@@ -892,7 +886,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
 
 
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
-                    section, source, edited, again, question, replied=None):
+                    section, source, edited, again, question, replied=None, on_intro=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])
@@ -986,10 +980,12 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     early = on_say if source == "voice" else None
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
+    gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona)
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
                                 **({"thread_hint": hint} if hint else {}),
+                                **({"intro_gate": gate} if gate is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
@@ -1012,15 +1008,15 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         publish(dict(where, state="failed"))
         raise HTTPException(status_code=502, detail=f"the agent failed: {turn.error[:200]}")
     reply = turn.text.strip() or (f"That failed: {turn.error[:400]}" if turn.error else agent.FALLBACK)
-    first = turn.first_text if early and turn.first_text else ""
-    rest = ""
-    if first:
-        reply, rest = spoken_split(first, turn.text.strip() or (reply if turn.error else ""))
-        if turn.said:
-            # Every sentence streamed was said already; the voice says only the ones left.
-            rest = sentences.unsaid(rest, turn.said)
+    intro_said = gate.said if gate is not None else ""
+    said_early = list(turn.said) if early else []
+    first = intro_said or (said_early[0] if said_early else "")
+    # The chat keeps the answer; the voice says only the sentences no streamed line carried.
+    rest = sentences.unsaid(reply, said_early) if first else ""
     meta = {"section": section["id"], "client_id": body.client_id, "objects": turn.objects, "backend": turn.backend,
             "did": turn.did, "persona": persona}
+    if intro_said:
+        meta["intro"] = intro_said
     if turn.act:
         meta["act"] = turn.act
     if turn.steps:
@@ -1050,6 +1046,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if first:
         out["spoken_first"] = first
         out["rest"] = rest
+    if intro_said:
+        out["intro"] = intro_said
     if turn.timing:
         out["timing"] = turn.timing
     asked = [o for o in turn.objects if isinstance(o, dict) and o.get("kind") == "question"]
@@ -1058,6 +1056,16 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if answering is not None:
         out["answered"] = answering["id"]
     return out
+
+
+def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, text, persona):
+    """The intro line's gate for a streamed spoken turn (hub/intro.py), or None: not for a typed
+    line, an answer to a question, a line answered again, or with voice.intro off."""
+    if on_intro is None or on_brain is None or answering is not None or question is not None:
+        return None
+    if not spoken_turn(source, persona_asked) or not intro.enabled():
+        return None
+    return intro.Gate(text, persona, on_intro, lambda beat, wait=None: on_brain(beat=beat, intro_s=wait))
 
 
 async def interview_turn(text, body, source, section, found=None):

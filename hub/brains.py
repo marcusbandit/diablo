@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import busy as busy_turns
 from . import agent, character, charter, claudeauth, context, db, events, hue, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage
-from . import boot, diagram, learn, showcase, skillbook
+from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +56,7 @@ class Turn:
     marks: dict = field(default_factory=dict)
     drawings: list = field(default_factory=list)
     auth: bool = False
+    intro: dict = None
 
     def mark(self, name):
         self.marks.setdefault(name, time.time())
@@ -290,6 +291,8 @@ def usage_log(turn, conv, origin, started, decision=None, extra=None, arrived=No
     if turn.first_said_at:
         turn.timing["first_say_ms"] = round((turn.first_said_at - started) * 1000)
     turn.timing.update(stage_times(turn, started, arrived))
+    if turn.intro:
+        turn.timing.update(turn.intro)
     try:
         STATE.mkdir(parents=True, exist_ok=True)
         row = {
@@ -315,7 +318,7 @@ def stage_times(turn, started, arrived=None):
     (thinking counts) and its first written word, and the first sentence handed on to be said."""
     base = arrived or started
     out = {"hub_start_ms": round((started - base) * 1000)}
-    for name in ("guarded", "picked", "locked", "context", "warmed", "sent", "first_token", "first_text_token"):
+    for name in ("guarded", "picked", "locked", "context", "warmed", "sent", "intro", "first_token", "first_text_token"):
         if name in turn.marks:
             out[f"{name}_ms"] = round((turn.marks[name] - base) * 1000)
     if turn.first_said_at:
@@ -664,13 +667,18 @@ class ClaudeSession:
     async def _read(self, result, on_step, on_say=None, mine=None):
         """Reads the turn for the user message whose uuid is mine. The CLI echoes each message it
         takes from stdin (--replay-user-messages); everything before that echo belongs to a turn
-        it ran on its own and is kept apart, so a late result is never read as this turn's."""
+        it ran on its own and is kept apart, so a late result is never read as this turn's.
+
+        Only the final message is said: the sentences of a message are held until it ends, said
+        when it ends the turn, and dropped when a tool call follows them, so nothing written
+        before or between tool calls is ever spoken."""
         acked = mine is None
         texts = []
         splitter = sentences.Splitter()
         partial = False
 
         muted = []
+        held = []
 
         async def say(lines):
             for line in lines:
@@ -682,6 +690,19 @@ class ClaudeSession:
                 result.first_said_at = result.first_said_at or time.time()
                 if on_say:
                     await on_say(line)
+
+        def hold(lines):
+            held.extend(line for line in lines if line)
+
+        def drop():
+            hold(splitter.flush())
+            held.clear()
+
+        async def release():
+            hold(splitter.flush())
+            lines = list(held)
+            held.clear()
+            await say(lines)
 
         while True:
             line = await self.proc.stdout.readline()
@@ -720,11 +741,15 @@ class ClaudeSession:
                     result.mark("first_token")
                     if delta.get("type") == "text_delta" and delta.get("text"):
                         result.mark("first_text_token")
-                        # Each sentence is said aloud the moment it ends, while he writes on.
-                        await say(splitter.feed(delta["text"]))
+                        hold(splitter.feed(delta["text"]))
+                elif step == "content_block_start" and (inner.get("content_block") or {}).get("type") == "tool_use":
+                    # Words written before a tool call were said before the work: never spoken.
+                    drop()
                 elif step == "content_block_start" or step == "content_block_stop":
-                    # A tool about to run cuts the sentence it interrupts loose at once.
-                    await say(splitter.flush())
+                    hold(splitter.flush())
+                elif step == "message_delta" and ((inner.get("delta") or {}).get("stop_reason") or "tool_use") != "tool_use":
+                    # The message ends the turn: its words are the answer, said now.
+                    await release()
             elif kind == "assistant":
                 if event.get("parent_tool_use_id"):
                     continue
@@ -739,13 +764,12 @@ class ClaudeSession:
                         if not result.first_text:
                             result.first_text, result.first_text_at = block["text"].strip(), time.time()
                         if partial:
-                            await say(splitter.flush())
+                            hold(splitter.flush())
                         else:
-                            # A CLI without partial messages hands over whole blocks: their
-                            # sentences are said once the block is done.
-                            await say(sentences.split(block["text"]))
+                            # A CLI without partial messages hands over whole blocks.
+                            hold(sentences.split(block["text"]))
                     elif block.get("type") == "tool_use":
-                        await say(splitter.flush())
+                        drop()
                         name = block.get("name", "tool")
                         arguments = block.get("input") or {}
                         label = step_label(name, arguments)
@@ -754,7 +778,7 @@ class ClaudeSession:
                         if on_step:
                             await on_step(label)
             elif kind == "result":
-                await say(splitter.flush())
+                await release()
                 result.cost = float(event.get("total_cost_usd") or 0.0)
                 self.spent = usage.record_claude(self.spent, event)
                 final = str(event.get("result") or "").strip()
@@ -1114,6 +1138,8 @@ async def keep_warm():
     await asyncio.to_thread(t3link.mcp_servers)
     if threads.enabled():
         threads.quick_pick.prepare()
+    if intro.enabled():
+        intro.prepare()
     if laned(MAIN):
         lanes = lanes_for(MAIN)
         async with lock(MAIN):
@@ -1765,9 +1791,12 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
         if on_step:
             await on_step(label)
 
+    gate = kwargs.get("intro_gate")
     try:
         return await _ask(conv, text, origin, images, stepped, **kwargs)
     finally:
+        if gate is not None:
+            gate.cancel()
         busy_turns.end(shown)
         inflight[conv] -= 1
         if inflight[conv] <= 0:
@@ -1788,6 +1817,17 @@ def wants_beat(text):
     except Exception:
         return False
     return bool(found.get("actions")) and not found.get("question")
+
+
+def intro_first(gate, on_say):
+    """on_say for a turn with an intro: the first line of the answer drops an intro still unsaid,
+    so the intro never plays after the answer has begun."""
+
+    async def said(line):
+        gate.answer_first()
+        await on_say(line)
+
+    return said
 
 
 def shows_drawings(origin):
@@ -1833,8 +1873,12 @@ _background = set()
 
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
-               thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None):
+               thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None):
     started = time.time()
+    if intro_gate is not None:
+        intro_gate.start()
+        if on_say is not None:
+            on_say = intro_first(intro_gate, on_say)
     persona = personas.of(persona)
     # Milim's brain is her own: her session, charter and history (hub/personas.py). Diablo's
     # calls stay exactly as they were, so only hers carry the persona.
@@ -1904,7 +1948,22 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             refresh_panels(turn)
             usage_log(turn, conv, origin, started, decision, arrived=arrived)
             return turn
-    if chosen == "claude" and on_brain is not None:
+    if intro_gate is not None and chosen == "claude" and (await looking).restricted:
+        # A locked desk refuses most tools: an intro naming the work would promise what the turn
+        # will not do, so the beat stands in as before.
+        intro_gate.cancel()
+        intro_gate = None
+    if intro_gate is not None and chosen == "claude":
+        # The full brain has the turn: the intro line goes out the moment it is written, and the
+        # cached beat plays only when it is not in time.
+        intro_gate.beat = wants_beat(text)
+        try:
+            await intro_gate.open()
+        except Exception:
+            logger.exception("the intro could not start")
+    elif intro_gate is not None:
+        intro_gate.cancel()
+    if chosen == "claude" and on_brain is not None and intro_gate is None:
         # No plain command and no direct answer: the full brain has the turn, and the ears can
         # say a beat while he works, but only for an order: "At once." answering a question or a
         # "nah, it's fine" reads as a non sequitur.
@@ -1986,6 +2045,11 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             remembered = facts_note(conv, chosen, said, session, seeded, beside, persona)
             kept = [remembered.text] if remembered is not None and remembered.text else []
             notes = ([handover] if handover else []) + ([retrieved] if retrieved else []) + kept + list(notes or []) or None
+            if intro_gate is not None:
+                await intro_gate.settle()
+                told = intro_gate.note()
+                if told:
+                    notes = list(notes or []) + [told]
             message = prefix(origin, notes) + "\n" + text
             pre["context"] = time.time()
             if notes:
@@ -2057,6 +2121,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         learn.facts_seen(remembered, turn.session_id)
     learn.after_turn(conv, said, turn, machine, started=started)
     refresh_panels(turn)
+    if intro_gate is not None:
+        if intro_gate.said_epoch:
+            turn.marks.setdefault("intro", intro_gate.said_epoch)
+        turn.intro = intro_gate.timing()
     for name, at in pre.items():
         turn.marks.setdefault(name, at)
     usage_log(turn, conv, origin, started, decision, extra, arrived=arrived)
