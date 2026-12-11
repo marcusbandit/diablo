@@ -318,21 +318,18 @@ class TestFreeTierIsNeverKept(DeskCase):
             self.assertEqual(self.speaker._fetch("Hi.", {"tts_provider": "none", "tts.order": "fish,piper"}), b"piper")
         kokoro.assert_not_called()
 
-    def test_a_statusless_failure_on_a_foreign_run_is_said_in_english(self):
-        calls = []
-
-        def speak(text, *args, **kwargs):
-            calls.append(args[2] if len(args) > 2 else kwargs.get("language"))
-            if calls[-1] == "ja":
-                raise fishaudio.Error("the speech stream ended with no audio")
-            return pcm(0.1), [("x", 0.0, 0.1)]
-
-        with mock.patch.object(fishaudio, "speak", side_effect=speak), \
-                mock.patch("voice.hubclient.report_usage"), \
-                mock.patch("hub.pronunciation.spoken", return_value=[("ja", "サクラ")]):
-            wav = self.speaker._fish("サクラ", {"fish.api_key": KEY, "fish.voice_id": "f"})
+    def test_a_mixed_reply_goes_to_fish_whole_in_one_request(self):
+        client = FakeClient(FakeStream(lines=fish_events("Very good, sir.")))
+        line = "Very good, sir, the build on wakaranai is next. かしこまりました。"
+        with mock.patch.object(fishaudio, "_client", return_value=client), \
+                mock.patch("hub.pronunciation.PATH", Path("/nonexistent.toml")), \
+                mock.patch("voice.hubclient.report_usage"):
+            wav = self.speaker._fish(line, {"fish.api_key": KEY, "fish.voice_id": "f"})
         self.assertIsNotNone(wav)
-        self.assertEqual(calls, ["ja", "en"])
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(client.calls[0]["json"]["text"],
+                         "Very good, sir, the build on わからない is next. かしこまりました。")
+        self.assertEqual(client.calls[0]["json"]["language"], "en")
 
 
 class TestPhraseBank(unittest.TestCase):
@@ -394,6 +391,21 @@ class TestHubSpeech(HubCase):
         self.assertEqual(fish.calls[0]["json"]["prosody"], {"speed": 1.22})
         rows = db.usage_totals(0)
         self.assertEqual(rows["fish"]["failed"], 1)
+
+    def test_a_mixed_reply_is_one_fish_request_with_kana_in_place(self):
+        settings.set_setting("fish.api_key", KEY)
+        settings.set_setting("tts.order", "fish")
+        client = FakeClient(FakeStream(lines=fish_events("Very good, sir.")))
+        line = "Very good, sir, the build on wakaranai is next. かしこまりました。"
+        with mock.patch.object(fishaudio, "_client", return_value=client), \
+                mock.patch("hub.pronunciation.PATH", Path("/nonexistent.toml")), \
+                mock.patch("hub.speechjoin.speak") as joined:
+            audio = hub_tts.speak(line, origin="phone")
+        self.assertTrue(audio.startswith(b"RIFF"))
+        joined.assert_not_called()
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(client.calls[0]["json"]["text"],
+                         "Very good, sir, the build on わからない is next. かしこまりました。")
 
     def test_a_402_marks_fish_out_and_the_next_line_skips_it(self):
         settings.set_setting("tts_provider", "cartesia")

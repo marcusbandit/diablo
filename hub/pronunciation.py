@@ -7,7 +7,8 @@ a repo value: ~/.config/diablo/pronunciation.toml on the hub, one table per lang
 edit needs no restart; a missing or broken file changes nothing.
 
 Cartesia takes one language per request and no tag inside the transcript, so a reply is cut into
-runs by language here; hub/speechjoin.py says them as one line (docs/speech-switch.md).
+runs by language here; hub/speechjoin.py says them as one line (docs/speech-switch.md). Fish reads
+mixed languages in one request and gets the reply whole from `whole`.
 
 `spoken` is what the voice is sent: the runs with the readings from hub/saying.py swapped in,
 romaji in an English reply turned into kana (hub/romaji.py), and every stretch of Japanese script
@@ -154,3 +155,11 @@ def spoken(text, language="en", path=None):
             parts.append([code, said[at:]])
     text = "" if text is None else str(text)
     return _merged(parts, text, language)
+
+
+def whole(text, language="en", path=None):
+    """The reply as one transcript for a voice that reads mixed languages in one request (Fish
+    S3 Pro): `spoken` joined back together, so readings and kana for known romaji stay in place
+    and nothing is cut into runs."""
+    said = "".join(run for _, run in spoken(text, language, path)).strip()
+    return said or saying.for_speech("" if text is None else str(text)).strip()
