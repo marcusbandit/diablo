@@ -99,8 +99,8 @@ class TestBrainCommand(BotCase):
         self.assertEqual(len(changed), 3)
 
     def test_model_follows_the_current_backend(self):
-        bot.apply_brain(["opencode", "fireworks-ai/glm"])
-        self.assertEqual(settings.get("brain.opencode.model"), "fireworks-ai/glm")
+        bot.apply_brain(["api", "fireworks-ai/glm"])
+        self.assertEqual(settings.get("llm_model"), "fireworks-ai/glm")
 
 
 def _context():

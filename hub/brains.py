@@ -22,7 +22,7 @@ from . import boot, diagram, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
 
-BACKENDS = ("claude", "opencode", "api")
+BACKENDS = ("claude", "api")
 MAIN = "main"
 IDLE_SECONDS = 900
 TURN_SECONDS = 900
@@ -126,8 +126,6 @@ def backend():
 def model_for(name):
     if name == "claude":
         return str(settings.get("brain.claude.model") or "claude-sonnet-5-5")
-    if name == "opencode":
-        return str(settings.get("brain.opencode.model") or "fireworks-ai/accounts/fireworks/models/glm-5p3-flash")
     return str(settings.get("llm_model") or "")
 
 
@@ -1214,106 +1212,6 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
     return result
 
 
-def write_opencode_config(conv, persona=None):
-    config = {"$schema": "https://opencode.ai/config.json", "mcp": {}}
-    for name, server in mcp_config(conv, persona=persona)["mcpServers"].items():
-        if server["type"] == "stdio":
-            config["mcp"][name] = {
-                "type": "local",
-                "command": [server["command"], *server["args"]],
-                "environment": server.get("env") or {},
-                "enabled": True,
-            }
-        else:
-            config["mcp"][name] = {
-                "type": "remote",
-                "url": server["url"],
-                "headers": server.get("headers") or {},
-                "enabled": True,
-            }
-    write_private(home() / "opencode.json", json.dumps(config, indent=2))
-    (home() / "AGENTS.md").write_text(charter.charter(persona) + "\n")
-
-
-async def run_opencode(conv, text, on_step, persona=None):
-    binary = executable("opencode")
-    model = model_for("opencode")
-    result = Turn(backend="opencode", model=model)
-    if not binary:
-        result.error = "opencode is not installed on this machine"
-        return result
-    write_opencode_config(conv, persona)
-    argv = [binary, "run", "--format", "json", "--auto", "-m", model]
-    own = personas.brain_key(conv, persona)
-    stored = settings.get(session_key("opencode", own))
-    if stored:
-        argv += ["-s", stored]
-    argv.append(text)
-    env = dict(os.environ)
-    key = settings.get("llm_api_key")
-    if key and "fireworks" in str(settings.get("llm_base_url")):
-        env.setdefault("FIREWORKS_API_KEY", key)
-    openrouter = settings.get("provider.openrouter.api_key")
-    if openrouter:
-        env.setdefault("OPENROUTER_API_KEY", openrouter)
-    proc = await asyncio.create_subprocess_exec(
-        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        cwd=str(home()), env=env, limit=READ_LIMIT, start_new_session=True,
-    )
-    _running[conv] = asyncio.current_task()
-    texts = {}
-    order = []
-    try:
-        async def read():
-            while True:
-                line = await proc.stdout.readline()
-                if not line:
-                    return
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                sid = event.get("sessionID")
-                if sid and not result.session_id:
-                    result.session_id = sid
-                    settings.set_setting(session_key("opencode", own), sid)
-                part = event.get("part") or {}
-                if event.get("type") == "text":
-                    message_id = part.get("messageID", "")
-                    if message_id not in texts:
-                        order.append(message_id)
-                        texts[message_id] = ""
-                    texts[message_id] += part.get("text", "")
-                elif event.get("type") == "tool_use":
-                    name = part.get("tool", "tool")
-                    arguments = (part.get("state") or {}).get("input") or {}
-                    label = step_label(name, arguments)
-                    result.steps.append(label)
-                    collect_object(result, name, arguments)
-                    if on_step:
-                        await on_step(label)
-                elif event.get("type") == "step_finish":
-                    result.cost += float(part.get("cost") or 0.0)
-                elif event.get("type") == "error":
-                    result.error = str(event.get("error") or part)[:400]
-        await asyncio.wait_for(read(), timeout=TURN_SECONDS)
-        await proc.wait()
-    except asyncio.TimeoutError:
-        proc.kill()
-        result.error = f"the turn ran past {TURN_SECONDS // 60} minutes and was stopped"
-    except asyncio.CancelledError:
-        proc.kill()
-        result.error = "stopped"
-    finally:
-        _running.pop(conv, None)
-    if order:
-        result.text = texts[order[-1]].strip()
-    if proc.returncode not in (0, None) and not result.text and not result.error:
-        tail = (await proc.stderr.read()).decode(errors="replace").strip().splitlines()[-2:]
-        result.error = f"opencode exited with code {proc.returncode}: {' '.join(tail)[:300]}"
-    return result
-
-
 async def run_api(conv, text, origin, brain=None, label="", persona=None):
     result = Turn(backend="api", model=label or model_for("api"))
     ctx = {"origin": origin, "host_line": host_line(), "chat": None if conv in (MAIN,) else conv, "guard_conv": conv,
@@ -1934,8 +1832,6 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     waiting_mail, mail_ids = await asyncio.to_thread(mail_note, conv, machine, guard)
     if waiting_mail:
         notes = list(notes or []) + [waiting_mail]
-    if guard.restricted and chosen == "opencode":
-        chosen = "api"
     picked = await picking if picking is not None else None
     if picked is not None:
         pre["picked"] = started + picked.ms / 1000 if picked.ms else time.time()
@@ -1999,8 +1895,6 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 turn = await run_claude(conv, message, images, on_step, decision,
                                         **({"session": session} if session and (laned(conv) or mine) else {}),
                                         **({"on_say": on_say} if on_say else {}), **mine)
-            elif chosen == "opencode":
-                turn = await run_opencode(conv, message, on_step, **mine)
             else:
                 turn = await run_api(conv, text, origin, **mine)
             fallback = None
@@ -2066,17 +1960,16 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
 
 
 def upcoming_session(conv, chosen, session, persona=None):
-    """The claude or opencode session id the turn is about to run in, empty for a fresh one."""
+    """The claude session id the turn is about to run in, empty for a fresh one."""
     if session is not None:
         return session.session_id if session.used else ""
     key = personas.brain_key(conv, persona)
-    if chosen == "claude":
-        current = _sessions.get(key)
-        if current is not None and current.used and current.session_id:
-            return current.session_id
-    if chosen in ("claude", "opencode"):
-        return settings.get(session_key(chosen, key)) or ""
-    return ""
+    if chosen != "claude":
+        return ""
+    current = _sessions.get(key)
+    if current is not None and current.used and current.session_id:
+        return current.session_id
+    return settings.get(session_key(chosen, key)) or ""
 
 
 def facts_note(conv, chosen, said, session, seeded, beside, persona=None):
@@ -2096,7 +1989,6 @@ def describe():
     lines = [f"brain: {chosen} ({model_for(chosen)}{', effort ' + effort() if chosen == 'claude' else ''})"]
     if chosen == "claude":
         lines.append(f"router: {'on' if route.enabled() else 'off (shadow log only)'}, ceiling {route._setting_tier('route.max_tier', 'chat')}")
-    for name in ("claude", "opencode"):
-        lines.append(f"{name}: {'installed' if executable(name) else 'not installed'}")
+    lines.append(f"claude: {'installed' if executable('claude') else 'not installed'}")
     lines.append(f"fallback: {'api' if fallback_allowed() else 'off'}")
     return "\n".join(lines)

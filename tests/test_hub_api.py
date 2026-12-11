@@ -313,12 +313,13 @@ class TestSwitchboard(ApiCase):
         self.assertIn("claude exited with code 1", response.json()["reply"])
 
     def test_brain_switch(self):
-        response = self.client.put("/v1/brain", headers=HEADERS, json={"backend": "opencode", "model": "fireworks-ai/x"})
+        response = self.client.put("/v1/brain", headers=HEADERS, json={"backend": "api", "model": "fireworks-ai/x"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["backend"], "opencode")
+        self.assertEqual(response.json()["backend"], "api")
         self.assertEqual(response.json()["model"], "fireworks-ai/x")
-        response = self.client.put("/v1/brain", headers=HEADERS, json={"backend": "gpt"})
-        self.assertEqual(response.status_code, 400)
+        for gone in ("gpt", "opencode"):
+            response = self.client.put("/v1/brain", headers=HEADERS, json={"backend": gone})
+            self.assertEqual(response.status_code, 400)
 
 
 class TestEventPing(unittest.TestCase):

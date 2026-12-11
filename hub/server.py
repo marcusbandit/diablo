@@ -2364,7 +2364,7 @@ async def write_brain(body: BrainIn, _: None = Depends(require_token)):
             raise HTTPException(status_code=400, detail=f"backend must be one of {', '.join(brains.BACKENDS)}")
         app_settings.set_setting("brain.backend", body.backend)
     if body.model:
-        key = {"claude": "brain.claude.model", "opencode": "brain.opencode.model"}.get(brains.backend(), "llm_model")
+        key = "brain.claude.model" if brains.backend() == "claude" else "llm_model"
         app_settings.set_setting(key, body.model)
     if body.effort:
         app_settings.set_setting("brain.claude.effort", body.effort)

@@ -8,9 +8,8 @@ voice/window.py, through four MCP tools: `desktop_front`, `read_window`, `find_o
 Install: `deploy/ears-install.sh` links `deploy/diablo-hands` into ~/.local/bin with its zsh and
 bash completions. The launcher runs `/usr/bin/python3 -P -m voice.hands` with the repo on
 `PYTHONPATH`: AT-SPI comes from python-gobject, which the system Python has and the voice venv
-does not. The module imports nothing outside the standard library at load, so the healer's smoke
-import under the venv still passes, and without gobject `ui` says so in `hint` while OCR keeps
-working.
+does not. The module imports nothing outside the standard library at load, so it still imports under
+the venv, and without gobject `ui` says so in `hint` while OCR keeps working.
 
 ## The contract
 

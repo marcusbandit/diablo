@@ -16,8 +16,6 @@ Either one saying locked counts as locked. hyprctl saying false counts as unlock
 The hub arms a small state file per conversation at the start of every turn. Three places read it
 and refuse what is not allowed: the diablo MCP server, the api agent's tool loop, and a Claude
 PreToolUse hook (`python -m hub.lockguard hook <conv>`) that sees every tool, Bash included.
-On the opencode backend a restricted turn runs on the api brain instead, since opencode's own
-tools and its remote t3 servers pass none of these.
 """
 
 import hashlib
