@@ -11,6 +11,7 @@ enum class FaceMood { RESTING, LISTENING, THINKING, SPEAKING, TROUBLE }
  * His face the way the desktop orb builds it (presence/Orb.qml): the horns, his eyes and his mouth,
  * each one of Marcus's drawings, boiling, blinking and glancing. While he speaks the mouth follows
  * the loudness of his voice; otherwise it rests and drifts after his eyes when he glances aside.
+ * At rest he is asleep, the one whole drawing that boils slowly and never blinks, as on the desk.
  * Every face on the phone steps one of these, so they all move alike.
  */
 class FaceRig(private val random: Random = Random.Default) {
@@ -25,6 +26,9 @@ class FaceRig(private val random: Random = Random.Default) {
   var take = 1
     private set
   var shift = 0f
+    private set
+  /** A whole drawing shown instead of the horns, eyes and mouth, or null while he is assembled. */
+  var whole: String? = null
     private set
 
   private var phase: FaceMood? = null
@@ -41,7 +45,7 @@ class FaceRig(private val random: Random = Random.Default) {
   private var glideAt = 0L
 
   /** Moves him on to `now` and says when he next changes. `level` is his voice's loudness, null when it is not measured. */
-  fun step(now: Long, p: FaceMood, level: Float?, slow: Boolean = false): Long {
+  fun step(now: Long, p: FaceMood, level: Float?): Long {
     if (p != phase) {
       phase = p
       glance = null
@@ -51,11 +55,19 @@ class FaceRig(private val random: Random = Random.Default) {
       band = -1
       glide(0f, now, animate = false)
     }
-    val look = LOOKS.getValue(p)
+    whole = WHOLE[p]
     if (now >= nextBoil) {
       frame = other(frame, FRAMES)
-      nextBoil = now + if (slow) SLOW_BOIL_MS else BOIL_MS
+      nextBoil = now + if (whole != null) SLOW_BOIL_MS else BOIL_MS
     }
+    if (whole != null) {
+      eyes = "neutral"
+      mouth = "rest"
+      glance = null
+      shift = 0f
+      return max(nextBoil, now + 1)
+    }
+    val look = LOOKS.getValue(p)
     if (now >= nextBlink) {
       blinkUntil = now + BLINK_SHUT_MS
       nextBlink = now + gap(BLINK_MS, BLINK_SPREAD)
@@ -144,12 +156,13 @@ class FaceRig(private val random: Random = Random.Default) {
     const val SHIFT = 0.025f
 
     private val LOOKS = mapOf(
-      FaceMood.RESTING to Look("neutral", listOf("glance_left", "glance_right", "relaxed", "happy")),
       FaceMood.LISTENING to Look("wide", listOf("expectant", "glance_left", "glance_right")),
       FaceMood.THINKING to Look("thinking", listOf("glance_left", "glance_right", "judging")),
       FaceMood.SPEAKING to Look("neutral", listOf("happy", "relaxed")),
       FaceMood.TROUBLE to Look("sorry", emptyList()),
     )
+
+    private val WHOLE = mapOf(FaceMood.RESTING to "asleep")
 
     private val SHAPES = listOf(
       listOf("rest"),
