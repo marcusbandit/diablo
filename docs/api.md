@@ -303,6 +303,23 @@ A reply points at one earlier line, the way a chat app quotes one (hub/replies.p
 Sending both is a 400. Clients decide how to show superseded messages; the desktop app folds old
 replies into the new one as versions and greys out a withdrawn branch.
 
+A line that answers a question asked aloud says so (hub/answerwindow.py, 2026-12-11):
+
+- `"answering": {"question", "said", "persona", "age_s", "options"}` is sent by the desk ears with a
+  line heard in the window they reopen after a question: the question, the reply it was said in,
+  who asked it, the seconds since it was said to the end, and optionally the names offered. Older
+  than `answer.window_s` (120) it is ignored. The line then runs no quick path: no Jev, desktop
+  act, light change, boot, workout card or new thread command, and no beat. It goes to the persona
+  who asked unless a name opens it, the intro line acknowledges it as the answer, and the brain's
+  bracket names the question, with any name it seems to say by sound but not by spelling
+  ("auto" is most likely "Ado"). His line keeps the question in `meta.answers_aloud`. A line that
+  opens with a name ("Diablo, next song") keeps its commands; the intro and the brain still see the
+  question.
+- A line that answers an open ask_user question (`questions.match`) runs no quick path either,
+  whatever the client: no Jev, desktop act, light change or beat on the answer turn. A spoken line
+  that names one option by sound picks it by rule (hub/answering.py `by_sound`); a typed one never
+  does.
+
 ### Where a line came from
 
 Every line he sends through `POST /v1/chat` (and every Telegram line) is stored with

@@ -1886,8 +1886,13 @@ _background = set()
 
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
-               thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None):
+               thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
+               answers=None):
+    """answers: the line answers a question (an ask_user pick, or an answerwindow.Asked for a line heard
+    in the window the ears reopen after a question asked aloud). Such a line runs no quick path: Jev is
+    not asked, and no desktop act, light change or boot fires on it, unless a name opens it."""
     started = time.time()
+    quiet = bool(answers) and getattr(answers, "quiet", True)
     if intro_gate is not None:
         intro_gate.start()
         if on_say is not None:
@@ -1913,13 +1918,14 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         roomish = lit or route.features(text)["home"] > 0
         lamps = await asyncio.to_thread(lamps_now) if roomish else None
         card, labels = context.card(events, lamps)
-        asked = jev.desktop_questions(desktop) if desktop and not images and not machine else None
+        asked = jev.desktop_questions(desktop) if desktop and not images and not machine and not quiet else None
         if asked and spoken(origin):
             card = (card + "\n\n" if card else "") + jev.desktop_note(desktop)
-        queue_check = jev.after_question(running_said[conv]) if busy(conv) and spoken(origin) and parallel_ok() else None
+        queue_check = jev.after_question(running_said[conv]) if busy(conv) and spoken(origin) and parallel_ok() and \
+            not quiet else None
         if queue_check:
             asked = {**(asked or {}), **queue_check}
-        answer = await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, asked)
+        answer = None if quiet else await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, asked)
         event, needs_context = pick_event(conv, text, events, labels, answer)
         decision = pick_tier(conv, text, images, origin, answer,
                              recent_light=bool(event and event.get("device")), needs_context=needs_context,
@@ -1932,6 +1938,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             asked = None
         if decision is not None and decision.handoff and not tour:
             notes = [handoff_note(decision.handoff)] + list(notes or [])
+        if quiet and decision is not None and decision.direct:
+            logger.info("%s: %r answers a question, no %s", conv, text[:80], decision.direct.get("kind"))
+            decision.direct = None
     if decision is not None and decision.direct and decision.direct.get("kind") == "boot" and not tour:
         turn = await run_boot(conv, text, origin)
         if picking is not None:
@@ -1969,7 +1978,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if intro_gate is not None and chosen == "claude":
         # The full brain has the turn: the intro line goes out the moment it is written, and the
         # cached beat plays only when it is not in time.
-        intro_gate.beat = wants_beat(text)
+        intro_gate.beat = wants_beat(text) and not quiet
         try:
             await intro_gate.open()
         except Exception:
@@ -1981,7 +1990,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         # say a beat while he works, but only for an order: "At once." answering a question or a
         # "nah, it's fine" reads as a non sequitur.
         try:
-            await on_brain(beat=wants_beat(text))
+            await on_brain(beat=wants_beat(text) and not quiet)
         except Exception:
             logger.exception("the brain hook failed")
     guard = await looking
