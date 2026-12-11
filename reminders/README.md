@@ -144,10 +144,6 @@ reminders, and leaves diablo-hub alone. Running it again updates in place.
 
 Logs: `journalctl --user -u diablo-reminders`.
 
-Note: the diablo repo's `deploy/diablo-remind.service` belongs to the older
-voice announcer `remind.py` in that repo. It is not installed on diablo-pi and
-this unit has a different name, so the two do not clash.
-
 ## Wiring the tools into Diablo
 
 The hub carries the tools itself, as the reminders module in `hub/modules/reminders.py`. It runs
