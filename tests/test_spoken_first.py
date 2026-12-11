@@ -39,17 +39,17 @@ class StreamCase(unittest.TestCase):
                                         json={"text": "launch it", "source": source, "stream": stream})
         return response, asked
 
-    def test_the_first_line_streams_before_the_answer_and_the_chat_keeps_both(self):
-        response, _ = self.stream("On it, launching that.", "Done, the thread is running.")
+    def test_the_answer_streams_and_the_chat_keeps_only_the_answer(self):
+        response, _ = self.stream("Done, the thread is running.", "Done, the thread is running. It runs in the background.")
         self.assertEqual(response.status_code, 200)
         self.assertIn("ndjson", response.headers["content-type"])
         lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
         self.assertEqual(lines[0], {"persona": lines[-1]["done"]["persona"]}, "the stream names who speaks before the first line")
-        self.assertEqual(lines[1], {"say": "On it, launching that."})
+        self.assertEqual(lines[1], {"say": "Done, the thread is running."})
         done = lines[-1]["done"]
-        self.assertEqual(done["spoken_first"], "On it, launching that.")
-        self.assertEqual(done["rest"], "Done, the thread is running.")
-        self.assertEqual(done["reply"], "On it, launching that.\n\nDone, the thread is running.")
+        self.assertEqual(done["spoken_first"], "Done, the thread is running.")
+        self.assertEqual(done["rest"], "It runs in the background.")
+        self.assertEqual(done["reply"], "Done, the thread is running. It runs in the background.")
         self.assertEqual(db.get_message(done["id"])["text"], done["reply"])
 
     def test_an_answer_that_was_the_first_line_is_not_said_twice(self):
@@ -71,14 +71,6 @@ class StreamCase(unittest.TestCase):
         self.assertEqual(json.loads(response.text.splitlines()[-1]), {"error": {"status": 404, "detail": "no such section"}})
 
 
-class TestSplit(unittest.TestCase):
-    def test_split(self):
-        self.assertEqual(server.spoken_split("", "Done."), ("Done.", "Done."))
-        self.assertEqual(server.spoken_split("On it.", ""), ("On it.", ""))
-        self.assertEqual(server.spoken_split("On it.", "On it. Done."), ("On it. Done.", "Done."))
-        self.assertEqual(server.spoken_split("On it.", "Done."), ("On it.\n\nDone.", "Done."))
-
-
 class FakeOut:
     def __init__(self, events):
         self.lines = [(json.dumps(e) + "\n").encode() for e in events]
@@ -88,7 +80,7 @@ class FakeOut:
 
 
 class TestReader(unittest.TestCase):
-    def test_every_text_block_is_handed_over_sentence_by_sentence(self):
+    def test_only_the_text_after_the_last_tool_call_is_handed_over(self):
         events = [
             {"type": "assistant", "message": {"content": [{"type": "text", "text": "Checking the weather."}]}},
             {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {"query": "weather"}}]}},
@@ -104,17 +96,20 @@ class TestReader(unittest.TestCase):
 
         with mock.patch.object(brains.usage, "record_claude", return_value={}):
             asyncio.run(session._read(result, None, on_say))
-        self.assertEqual(heard, [("Checking the weather.", 0), ("Sunny.", 1)])
+        self.assertEqual(heard, [("Sunny.", 1)])
         self.assertEqual(result.first_text, "Checking the weather.")
         self.assertGreater(result.first_text_at, 0)
         self.assertEqual(result.text, "Sunny.")
 
 
 class TestCharter(unittest.TestCase):
-    def test_the_charter_asks_spoken_turns_to_open_with_substance(self):
+    def test_the_charter_says_only_the_final_message_is_spoken(self):
         text = charter.charter()
-        self.assertIn("open with substance", text)
-        self.assertIn("every sentence you write is spoken the moment it ends", text)
+        self.assertIn("the hub has already said a short line aloud that acknowledges his request", text)
+        self.assertIn("Only your final message, the one after your last tool call, is spoken", text)
+        self.assertIn("write nothing before a tool call, never acknowledge", text)
+        self.assertNotIn("first say in one short line what you are checking", text)
+        self.assertNotIn("beat of acknowledgement", text)
         self.assertNotIn("\u2014", text)
         self.assertNotIn("\u2013", text)
 

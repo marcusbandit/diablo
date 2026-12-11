@@ -1,0 +1,239 @@
+"""The intro line: the first thing he hears after a spoken turn, written by a fast model.
+
+The moment a spoken line reaches the hub, Haiku writes one short sentence that names what he
+asked for ("Of course, adding that to the settings page now."). It runs beside everything else
+the turn does, the main brain included, and the ears say it the moment it is in. The main brain
+gets its exact words in the turn's bracket, so it never acknowledges a second time, and only its
+final words after the work are spoken (brains.ClaudeSession._read with final_only).
+
+Gate holds one turn's intro. brains._ask starts it on arrival, opens it once the full brain has
+the turn (a direct light change or a desktop act stays silent and cancels it), and waits on it
+just before the main brain's message goes out, at most until the budget runs out. An intro not
+written within voice.intro_budget_ms is dropped and the ears' cached beat plays instead. A
+main line that is ready before the intro drops it too, so two acknowledgements never play.
+
+Settings: voice.intro (on/off), voice.intro_budget_ms (ms from the line's arrival).
+"""
+
+import asyncio
+import logging
+import random
+import re
+import time
+
+from . import personas, settings, threads
+
+logger = logging.getLogger("diablo.hub.intro")
+
+MODEL = "claude-haiku-5-5"
+EFFORT = "medium"
+BUDGET_MS = 2000
+SIR_SHARE = 0.25
+MAX_CHARS = 160
+HEARD_CHARS = 600
+
+RULES = (
+    "You write the first thing said aloud the moment Marcus stops speaking, while the real work on his words "
+    "starts elsewhere. You get his words, a speech to text transcript that may mishear a word; read it as the "
+    "nearest thing that makes sense. Reply with one short spoken sentence, twelve words at most, that shows you "
+    "understood and names what he asked for, such as \"Of course, adding that to the settings page now.\" or "
+    "\"Certainly, I will look into why the build failed.\" For a question, say what you are finding out: "
+    "\"Let me check tomorrow's weather.\" For small talk or thanks, a warm short reply that leaves room for more. "
+    "Never answer the question, never state a fact, a number or a result, never say it is done, and never ask "
+    "him anything: the real answer follows. No em dashes or en dashes, no quotes, no markdown, no emoji, no "
+    "lists. Answer in the language he used. Japanese words go in kana or kanji, never romaji. Reply with the "
+    "sentence and nothing else."
+)
+
+VOICES = {
+    personas.DIABLO: (
+        "You speak as Diablo, his refined, courteous demon butler: unhurried, quietly delighted to serve, with "
+        "a faint smugness. Never call him my lord. "
+    ),
+    personas.MILIM: (
+        "You speak as Milim, his cheerful, quick and warm second assistant. Sir and my lord are the butler's "
+        "words, never yours. "
+    ),
+}
+
+SIR = "(You may address him as sir in this line.)"
+NO_SIR = "(Do not call him sir in this line.)"
+
+_quick = {}
+
+
+def enabled():
+    return str(settings.get("voice.intro") or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def budget_s():
+    try:
+        ms = float(settings.get("voice.intro_budget_ms") or BUDGET_MS)
+    except (TypeError, ValueError):
+        ms = BUDGET_MS
+    return min(max(ms, 300.0), 10000.0) / 1000
+
+
+def quick(persona):
+    persona = personas.valid(persona) or personas.DIABLO
+    if persona not in _quick:
+        _quick[persona] = threads.Quick(VOICES[persona] + RULES, spare=True, model=MODEL, effort=EFFORT)
+    return _quick[persona]
+
+
+def prepare():
+    """Spawns a waiting process per persona, so the first spoken line pays only the model time."""
+    for persona in personas.PERSONAS:
+        try:
+            quick(persona).prepare()
+        except RuntimeError:
+            pass
+
+
+def prompt(text, persona, sir=None):
+    """The user message: his words, and for Diablo whether this line may say sir, so it stays rare."""
+    persona = personas.valid(persona) or personas.DIABLO
+    if sir is None:
+        sir = random.random() < SIR_SHARE
+    note = "" if persona != personas.DIABLO else ("\n" + (SIR if sir else NO_SIR))
+    return f"His words: {threads.clip(text, HEARD_CHARS)}{note}"
+
+
+def tidy(text):
+    """One plain spoken sentence, or "" when the model gave nothing usable."""
+    text = re.sub(r"[*_#>`|]+", "", str(text or ""))
+    text = re.sub("\\s*[" + chr(8212) + chr(8211) + "]\\s*", ", ", text)
+    text = " ".join(text.split()).strip().strip('"').strip()
+    if not text or text.endswith("?"):
+        return ""
+    if len(text) > MAX_CHARS:
+        cut = re.match(r"^(.{10,}?[.!])\s", text[:MAX_CHARS] + " ")
+        text = cut.group(1) if cut else ""
+    return text
+
+
+async def write(text, persona):
+    try:
+        return tidy(await quick(persona).ask(prompt(text, persona)))
+    except Exception as error:
+        logger.warning("the intro line failed: %s", str(error)[:200])
+        return ""
+
+
+class Gate:
+    """One spoken turn's intro: written at once, said only while nothing else has been said.
+
+    say(line) puts the intro on the turn's stream and brain(beat, wait) tells the ears the full
+    brain has the turn: beat True asks for the cached beat, wait is how many seconds the intro may
+    still take to come. state goes pending, then spoken (the
+    intro went out), dropped (it came too late, failed, or the answer came first) or cancelled
+    (the turn never reached the brain)."""
+
+    def __init__(self, text, persona, say, brain, beat=False, budget=None, writer=None, clock=time.monotonic):
+        self.text = text
+        self.persona = persona
+        self.say = say
+        self.brain = brain
+        self.beat = beat
+        self.budget = budget_s() if budget is None else budget
+        self.writer = writer or write
+        self.clock = clock
+        self.state = "pending"
+        self.said = ""
+        self.why = ""
+        self.started = None
+        self.said_epoch = None
+        self.waited = None
+        self.task = None
+        self.watcher = None
+        self.settled = asyncio.Event()
+
+    def start(self):
+        if self.task is None:
+            self.started = self.clock()
+            self.task = asyncio.create_task(self.writer(self.text, self.persona))
+        return self
+
+    def left(self):
+        return max(0.0, self.started + self.budget - self.clock()) if self.started is not None else self.budget
+
+    async def open(self):
+        """The full brain has the turn: no beat for now, and the intro goes out the moment it is in."""
+        self.start()
+        if self.watcher is None and self.state == "pending":
+            await self.brain(False, round(self.left(), 2))
+            self.watcher = asyncio.create_task(self._watch())
+
+    async def _watch(self):
+        try:
+            line = await asyncio.wait_for(asyncio.shield(self.task), self.left())
+        except asyncio.TimeoutError:
+            line, why = "", "too slow"
+        except Exception:
+            line, why = "", "failed"
+        else:
+            why = "" if line else "empty"
+        if self.state != "pending":
+            return
+        if line:
+            self.state, self.said, self.said_epoch = "spoken", line, time.time()
+            try:
+                await self.say(line)
+            finally:
+                self.settled.set()
+            return
+        self._drop(why)
+        try:
+            await self.brain(self.beat, None)
+        except Exception:
+            logger.exception("the beat hook failed")
+
+    def _drop(self, why):
+        # The model call is left to finish on its own: cancelled while its process is still being
+        # spawned, that process would never be killed.
+        self.state, self.why = "dropped", why
+        self.settled.set()
+
+    def cancel(self):
+        """The turn never reached the brain: nothing is said."""
+        if self.state == "pending":
+            self._drop("no brain")
+            self.state = "cancelled"
+        if self.watcher is not None and not self.watcher.done():
+            self.watcher.cancel()
+
+    def answer_first(self):
+        """A line of the answer is about to be said: an intro not out yet would come after it, so it goes."""
+        if self.state == "pending":
+            self._drop("answer first")
+
+    async def settle(self):
+        """Waits until the intro is out or dropped, at most until the budget runs out. The time
+        waited is kept, so the cost to the main brain shows in the timing."""
+        if self.state != "pending" or self.watcher is None:
+            return self.state
+        began = self.clock()
+        try:
+            await asyncio.wait_for(self.settled.wait(), self.left() + 0.05)
+        except asyncio.TimeoutError:
+            pass
+        self.waited = self.clock() - began
+        return self.state
+
+    def note(self):
+        """The line for the main brain's bracket, or None when the turn has no gate open."""
+        if self.state == "spoken":
+            return (f"(Already said aloud for you the moment he stopped speaking: \"{self.said}\" That is your "
+                    "acknowledgement, and he has heard it. Do not acknowledge again, repeat or rephrase it, or "
+                    "say what you are about to do. Only your final words are spoken, once the work is done.)")
+        if self.state == "dropped" and self.beat and self.why != "answer first":
+            return ("(A short acknowledgement was already played for this line. Do not acknowledge again or say "
+                    "what you are about to do. Only your final words are spoken, once the work is done.)")
+        return None
+
+    def timing(self):
+        """{intro_state, intro_wait_ms}: how the intro went and how long the main brain waited on it."""
+        out = {"intro_state": self.state if self.state != "dropped" else f"dropped: {self.why}"}
+        if self.waited is not None:
+            out["intro_wait_ms"] = round(self.waited * 1000)
+        return out

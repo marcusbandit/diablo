@@ -69,7 +69,8 @@ class Burst:
         """work(say) runs the hub call; each line it hands to say is a first line, spoken
         ahead of the answer only while the job is alone in its burst. say.working() says a tool
         has started: the reply being spoken ends once the lines in hand are said, and the lines
-        written after the work make a reply of their own."""
+        written after the work make a reply of their own. say.expect(seconds) says a first line
+        is on its way, so settle waits that long for it before the job goes to the background."""
         now = self.clock()
         job = {"done": threading.Event(), "words": "", "tl": tl, "said": said, "dropped": False, "early": [],
                "working": None, "started": now, "finished": None, "n": next(self._serial), "stirred": threading.Event()}
@@ -86,7 +87,13 @@ class Burst:
                 job["working"] = time.monotonic()
             job["stirred"].set()
 
+        def expect(seconds):
+            with self.lock:
+                job["expect"] = time.monotonic() + max(float(seconds or 0), 0.0)
+            job["stirred"].set()
+
         say.working = working
+        say.expect = expect
 
         def go():
             try:
@@ -129,7 +136,7 @@ class Burst:
         instead of after the whole wait."""
         deadline = time.monotonic() + wait
         while not job["done"].is_set():
-            left = deadline - time.monotonic()
+            left = max(deadline, job.get("expect") or 0.0) - time.monotonic()
             if left <= 0:
                 return False
             with self.lock:
