@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from hub import personas
+from hub import fishaudio, personas, voices
 
 ROOT = Path.home() / ".local/share/diablo/phrases"
 
@@ -122,17 +122,26 @@ def _file(voice_id, index, bank="ack"):
     return bank_dir(voice_id) / f"{bank}-{index:02d}.wav"
 
 
+def _active(cfg):
+    """(provider, folder name) of the voice the bank is made in: the first set up cloud voice of
+    tts.order. Fish voices get a fish- prefix, so a switch never mixes two voices in one folder."""
+    name = voices.cloud(cfg.get)
+    voice_id = voices.voice_id(cfg.get, name) if name else ""
+    if not voice_id:
+        return None, ""
+    return name, f"fish-{voice_id}" if name == "fish" else voice_id
+
+
 def _enabled(cfg):
-    voice_id = str(cfg.get("tts_voice_id") or "").strip()
-    provider = str(cfg.get("tts_provider") or "none")
-    return voice_id if voice_id and provider != "none" else ""
+    return _active(cfg)[1]
 
 
 def ensure(cfg, speaker, log=None):
     """Fetch any missing line for the current voice. Returns how many were fetched."""
-    voice_id = _enabled(cfg)
+    provider, voice_id = _active(cfg)
     if not voice_id:
         return 0
+    one = getattr(speaker, "_cloud_one", None)
     folder = bank_dir(voice_id)
     folder.mkdir(parents=True, exist_ok=True)
     fetched = 0
@@ -142,8 +151,8 @@ def ensure(cfg, speaker, log=None):
             if target.exists():
                 continue
             try:
-                wav = speaker._cloud_wav(text, cfg)
-            except (httpx.HTTPError, OSError, ValueError):
+                wav = one(provider, text, cfg) if one else speaker._cloud_wav(text, cfg)
+            except (httpx.HTTPError, fishaudio.Error, OSError, ValueError):
                 continue
             if not wav:
                 continue
@@ -153,7 +162,8 @@ def ensure(cfg, speaker, log=None):
             fetched += 1
     manifest = {
         "voice_id": voice_id,
-        "tts_model": cfg.get("tts_model"),
+        "provider": provider,
+        "tts_model": fishaudio.model(cfg.get) if provider == "fish" else cfg.get("tts_model"),
         "name": cfg.get("tts_voice_name") or "",
         "lines": ACKS,
         "banks": BANKS,

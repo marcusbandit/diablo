@@ -33,6 +33,7 @@ NAMES = {DIABLO: "Diablo", MILIM: "Milim"}
 
 # The settings key that holds each voice. Diablo keeps the key every client already reads.
 VOICE_KEYS = {DIABLO: "tts_voice_id", MILIM: "milim.voice_id"}
+FISH_KEYS = {DIABLO: "fish.voice_id", MILIM: "milim.fish_voice_id"}
 
 KOKORO_KEYS = {DIABLO: "kokoro.voice", MILIM: "milim.kokoro_voice"}
 KOKORO_DEFAULTS = {DIABLO: "bm_george", MILIM: "af_heart"}
@@ -163,11 +164,19 @@ def kokoro_voice(settings, persona, japanese=False):
     return str(settings.get(keys[persona]) or "").strip() or defaults[persona]
 
 
+def fish_voice(settings, persona):
+    """The persona's Fish Audio voice. Milim falls back to Diablo's while hers is unset."""
+    persona = valid(persona) or DIABLO
+    own = str(settings.get(FISH_KEYS[persona]) or "").strip()
+    return own or str(settings.get(FISH_KEYS[DIABLO]) or "").strip()
+
+
 def voiced(settings, persona):
-    """A copy of the settings with tts_voice_id set to this persona's voice, for code that reads
-    tts_voice_id directly (the phrase bank, lip sync)."""
+    """A copy of the settings with tts_voice_id and fish.voice_id set to this persona's voices,
+    for code that reads them directly (the phrase bank, lip sync)."""
     out = dict(settings)
     out[VOICE_KEYS[DIABLO]] = voice(settings, persona)
+    out[FISH_KEYS[DIABLO]] = fish_voice(settings, persona)
     return out
 
 

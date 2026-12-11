@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import db, settings
+from . import db, fishaudio, settings
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +27,9 @@ TIMEOUT = 10
 DAYS = 14
 KEEP_DAYS = 400
 NEAR = 0.8
-SERVICES = ("claude", "openrouter", "fireworks", "groq", "cartesia")
+SERVICES = ("claude", "openrouter", "fireworks", "groq", "cartesia", "fish")
 LOCAL = ("kokoro",)
-UNITS = ("calls", "tokens", "seconds", "characters")
+UNITS = ("calls", "tokens", "seconds", "characters", "bytes")
 GROQ_PRICE_HOUR = {"whisper-large-v3-turbo": 0.04, "whisper-large-v3": 0.111}
 GROQ_MIN_SECONDS = 10
 STT_ONLY = ("elevenlabs",)
@@ -57,7 +57,7 @@ _guard = threading.Lock()
 
 def service_for(base_url):
     host = (urlparse(str(base_url or "")).hostname or "").lower()
-    for name in ("fireworks", "openrouter", "groq", "cartesia", "elevenlabs", "anthropic", "openai"):
+    for name in ("fireworks", "openrouter", "groq", "cartesia", "fish", "elevenlabs", "anthropic", "openai"):
         if name in host:
             return name
     return host or "unknown"
@@ -73,7 +73,7 @@ def record(service, model="", unit="calls", units=1, tokens_in=0, tokens_out=0, 
         clear_out(service)
 
 
-OUT_TRACKED = ("cartesia",)
+OUT_TRACKED = ("cartesia", "fish")
 
 
 def credit_error(status, body=""):
@@ -194,6 +194,23 @@ def record_transcription(base_url, model, data, filename="", headers=None, ok=Tr
 
 def record_speech(model, text, ok=True, origin="hub"):
     record("cartesia", model or "sonic-latest", "characters", len(str(text or "")), origin=origin, ok=ok)
+
+
+def record_fish(model, text, ok=True, origin="hub"):
+    """One Fish Audio line, counted the way Fish bills it: UTF-8 bytes of the text, priced at the
+    S3 Pro list price."""
+    units = fishaudio.bytes_of(text)
+    record("fish", model or fishaudio.MODEL, "bytes", units, cost=fishaudio.cost(units) if ok else None,
+           origin=origin, ok=ok)
+
+
+def call_cost(service, model, unit, units):
+    """The list price of one call reported from outside the hub, or None when there is none."""
+    if unit == "seconds":
+        return transcription_cost(service, model, units)
+    if service == "fish" and unit == "bytes":
+        return fishaudio.cost(units)
+    return None
 
 
 def record_claude(previous, result_event):
@@ -377,7 +394,15 @@ def _fetch_cartesia():
             "since": start.timestamp()}
 
 
-FETCHERS = {"openrouter": _fetch_openrouter, "fireworks": _fetch_fireworks, "cartesia": _fetch_cartesia}
+def _fetch_fish():
+    key = fishaudio.key(settings.get, keyring=False)
+    if not key:
+        return None
+    return fishaudio.account(key, timeout=TIMEOUT)
+
+
+FETCHERS = {"openrouter": _fetch_openrouter, "fireworks": _fetch_fireworks, "cartesia": _fetch_cartesia,
+            "fish": _fetch_fish}
 
 
 def _why(error):
@@ -675,8 +700,51 @@ def _cartesia(now, wait=False):
     }
 
 
-HISTORY_FIELD = {"claude": "cost", "openrouter": "calls", "fireworks": "tokens", "groq": "units", "cartesia": "units"}
-HISTORY_UNIT = {"claude": "usd", "openrouter": "calls", "fireworks": "tokens", "groq": "seconds", "cartesia": "characters"}
+def _fish(now, wait=False):
+    entry = provider("fish", wait) or {}
+    data = entry.get("data") or {}
+    wallet, own = data.get("wallet"), data.get("key")
+    limits, balance = [], None
+    week = db.usage_totals(now - 7 * 86400).get("fish") or {}
+    spent_week = float(week.get("cost") or 0)
+    rate = spent_week / 7 / 86400 if spent_week > 0 else None
+    if wallet:
+        credit, topped = float(wallet.get("credit") or 0), float(wallet.get("topped_up") or 0)
+        balance = {"label": "Credit left", "value": round(credit, 4), "unit": "usd"}
+        if topped > 0:
+            limits.append(_limit("API credit used", round(max(0.0, topped - credit), 4), round(topped, 4), "usd",
+                                 period=f"credits-{topped:.2f}", rate=rate))
+    if own and own.get("limit"):
+        reset = own.get("reset") or "never"
+        limits.append(_limit(f"Key spend limit, {reset}" if reset != "never" else "Key spend limit",
+                             round(float(own.get("spent") or 0), 4), float(own["limit"]), "usd", rate=rate,
+                             period=f"key-{_reset_period(reset, now)}" if reset != "never" else f"key-{own['limit']:.2f}"))
+    on = bool(fishaudio.key(settings.get, keyring=False))
+    out = out_state("fish")
+    if wallet and (float(wallet.get("credit") or 0) <= 0 or wallet.get("status") in ("empty", "zero")) and on:
+        out = out or {"at": entry.get("read") or now, "origin": "balance"}
+    if wallet:
+        note = "Credit from Fish Audio's wallet, bytes counted by us at the S3 Pro list price of $15 per million."
+    elif own:
+        note = ("Bytes counted by us at the S3 Pro list price of $15 per million. This key may not read the wallet, "
+                "so the limit is the key's own spend limit when it has one.")
+    else:
+        note = "Bytes counted by us at the S3 Pro list price of $15 per million."
+    if out:
+        note += " The last call was refused for want of credit."
+    return {
+        "id": "fish", "name": "Fish Audio", "does": "his voice first, at the desk, on the phone and in voice notes",
+        "source": "both" if (wallet or own) else "ours", "unit": "bytes", "source_note": note,
+        "cost_kind": "estimate", "limits": limits, "balance": balance, "status": _status(limits, on, bool(out)),
+        "checked": entry.get("read"), "provider": {"wallet": wallet, "key": own} if (wallet or own) else None,
+        "error": entry.get("error", ""), "out": out, "falls_back": True,
+    }
+
+
+HISTORY_FIELD = {"claude": "cost", "openrouter": "calls", "fireworks": "tokens", "groq": "units", "cartesia": "units",
+                 "fish": "units"}
+HISTORY_UNIT = {"claude": "usd", "openrouter": "calls", "fireworks": "tokens", "groq": "seconds", "cartesia": "characters",
+                "fish": "bytes"}
 
 
 def report(since=None, now=None, wait=False):
@@ -689,7 +757,8 @@ def report(since=None, now=None, wait=False):
     this_month = db.usage_totals(month.timestamp())
     days = db.usage_days(start.timestamp())
     models = db.usage_models(month.timestamp())
-    services = [_claude(now), _openrouter(wait, now), _fireworks(wait, now), _groq(now), _cartesia(now, wait)]
+    services = [_claude(now), _openrouter(wait, now), _fireworks(wait, now), _groq(now), _cartesia(now, wait),
+                _fish(now, wait)]
     for service in services:
         sid, unit = service["id"], service["unit"]
         service.setdefault("balance", None)

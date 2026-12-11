@@ -97,7 +97,9 @@ def sample(text=SAMPLE, fetch=None, face=None, folder=None):
     cfg = None
     if fetch is None:
         cfg = _settings()
-    voice = "" if cfg is None else f"{cfg.get('tts_provider')}:{cfg.get('tts_voice_id')}:{cfg.get('speech_rate')}"
+    from . import phrases
+
+    voice = "" if cfg is None else f"{phrases._enabled(cfg)}:{cfg.get('speech_rate')}"
     # the aligner's own code is in the key, so a change to it never leaves the tuner on old cues
     aligner = hashlib.sha1(Path(mouth.__file__).read_bytes()).hexdigest()
     key = hashlib.sha1(f"{voice}\n{aligner}\n{text}".encode()).hexdigest()[:16]

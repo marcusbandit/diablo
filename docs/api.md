@@ -943,7 +943,7 @@ the desktop app shows usage since it opened. No key ever appears in it. Provider
 for `ttl` seconds (five minutes), so polling it costs no provider call.
 
 `{"services": [...], "free": [{name, why}], "generated", "since", "ttl"}`. `services` holds one
-entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `cartesia`.
+entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `cartesia`, `fish`.
 
 | field | means |
 | --- | --- |
@@ -963,7 +963,7 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 
 `POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure"}` records one call made outside
 the hub, like the voice at the desk: `service` is one of the ids above, `unit` one of `calls`,
-`tokens`, `seconds` or `characters`. `failure` `"credits"` says the provider refused the call because
+`tokens`, `seconds`, `characters` or `bytes` (Fish Audio, priced at its list price). `failure` `"credits"` says the provider refused the call because
 the plan ran out, which marks the service out (above) and wakes the spend watch.
 
 Cartesia's month runs from the plan's renewal day, `usage.cartesia.renews_day` (the calendar month
@@ -972,6 +972,11 @@ when it is empty), against `usage.cartesia.monthly_credits`. With an admin key i
 hub counts one credit per character of every line that went through, at the desk, on the phone, in
 voice notes and in Milim's voice. While Cartesia is out, the hub and the desk skip it for ten minutes
 at a time: the phone and Telegram get text, the desk falls back to piper when it is installed.
+
+Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro list price. Its limit is the
+wallet's credit against what was topped up when the key may read the wallet, else the key's own spend
+limit; `balance` is the credit left. An empty wallet or a 402 marks it out, and his voice moves to the
+next one in `tts.order` (`falls_back: true`).
 
 The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
 Marcus once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at

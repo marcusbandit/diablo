@@ -562,7 +562,7 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await message.reply_text(VOICE_UNSUPPORTED_TEXT)
             return
         answering, left_open = await take_answer(message, text)
-        if settings.get("tts_provider") in ("", "none"):
+        if not tts.available():
             await answer(update, context, text, meta={"voice": True, "language": language}, answering=answering,
                          left_open=left_open or "")
             return
@@ -605,7 +605,7 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def _speaks():
-    return str(settings.get("speaking_mode") or "off").strip().lower() in ("on", "1", "true", "yes") and settings.get("tts_provider") not in ("", "none")
+    return str(settings.get("speaking_mode") or "off").strip().lower() in ("on", "1", "true", "yes") and tts.available()
 
 
 async def push(text):
