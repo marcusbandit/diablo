@@ -613,7 +613,7 @@ class TestBeatFor(unittest.TestCase):
         with mock.patch.object(ears.phrases, "pick", return_value=("At once.", b"wav")) as pick:
             self.assertEqual(ears.beat_for(speaker, {}, tl)(), "At once.")
             self.assertTrue(speaker.done.wait(2))
-        pick.assert_called_with({"tts_voice_id": ""}, "beat")
+        pick.assert_called_with({"tts_voice_id": "", "fish.voice_id": "4ded85577e3243dcae310903d0ae75cc"}, "beat")
         self.assertEqual(speaker.played, [b"wav"])
         self.assertIn("beat_audio", tl.points)
 
@@ -638,7 +638,7 @@ class TestBeatBank(unittest.TestCase):
         self.assertTrue(4 <= len(phrases.BEAT) <= 6)
         self.assertTrue(all(len(line.split()) <= 4 for line in phrases.BEAT))
         fetched = []
-        speaker = mock.Mock(_cloud_wav=lambda text, cfg: fetched.append(text) or b"RIFF")
+        speaker = mock.Mock(_cloud_one=lambda name, text, cfg: fetched.append(text) or b"RIFF")
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(phrases, "ROOT", Path(folder)):
             phrases.ensure({"tts_voice_id": "voice-a", "tts_provider": "cartesia"}, speaker)
             self.assertTrue(set(phrases.BEAT) <= set(fetched))

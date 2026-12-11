@@ -1,4 +1,4 @@
-from . import db, localenv
+from . import db, fishaudio, localenv
 
 DEFAULTS = {
     "llm_base_url": "https://api.fireworks.ai/inference/v1",
@@ -31,6 +31,12 @@ DEFAULTS = {
     "kokoro.ja_voice": "jm_kumo",
     "milim.kokoro_voice": "af_heart",
     "milim.kokoro_ja_voice": "jf_alpha",
+    "tts.order": "fish,cartesia,openai,kokoro,piper",
+    "fish.api_key": "",
+    "fish.model": fishaudio.MODEL,
+    "fish.voice_id": fishaudio.VOICE,
+    "milim.fish_voice_id": fishaudio.MILIM_VOICE,
+    "fish.latency": "balanced",
     "speech_rate": "1.0",
     "ack_base_url": "",
     "ack_api_key": "",

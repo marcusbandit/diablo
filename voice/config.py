@@ -13,6 +13,7 @@ DEFAULTS = {
     "sample_rate": 16000,
     "silero_path": "~/.local/share/diablo/silero_vad.onnx",
     "piper_dir": "~/.local/share/diablo/piper",
+    "fish_api_key": "",
     "min_speech_s": 0.4,
     "silence_tail_s": 1.2,
     "max_utterance_s": 20.0,

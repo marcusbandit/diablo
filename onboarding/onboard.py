@@ -1,15 +1,20 @@
 import argparse
 import getpass
+import io
 import os
 import pathlib
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 import urllib.request
+import wave
 
 import httpx
+
+from hub import fishaudio, speechjoin
 
 CONFIG_PATH = pathlib.Path.home() / ".config/diablo/config.toml"
 PIPER_DIR = pathlib.Path.home() / ".local/share/diablo/piper"
@@ -193,6 +198,109 @@ def choose_tts(old):
     return values
 
 
+FISH_KEYS_URL = "https://fish.audio/app/api-keys/"
+FISH_VOICE = fishaudio.VOICE
+
+FISH_TEXT = {
+    "heading": "Fish Audio voice",
+    "payoff": "Fish Audio S3 Pro gives Diablo a natural, expressive voice. First sound arrives in about a tenth of a second.",
+    "sample": "Playing a short voice sample.",
+    "no_sample": "Could not play the sample.",
+    "cost": "It costs about 15 dollars per million characters of English, roughly a third of Cartesia. It needs the internet, and without it he uses the voice on this computer.",
+    "where": "Sign in at fish.audio, open API Keys, click Create API key, and copy it.",
+    "opening": "Opening that page in your browser.",
+    "ask": "Paste your Fish Audio API key, or press Enter to skip",
+    "skipped": "He keeps his current voice for now. You can run onboarding again later to add Fish Audio.",
+    "testing": "Testing your key with a short spoken line.",
+    "test_line": "At your service, sir. I trust this voice is to your liking.",
+    "worked": "Your key works. First sound arrived in {ms} milliseconds.",
+    "balance": "You have {credit} dollars in credit left.",
+    "no_credit": "Your account has no credit yet, so he uses the free tier for now. Add credit under API Billing to lift its limits.",
+    "failed": "That key did not work ({why}). Paste it again, or press Enter to skip",
+}
+
+
+def play_audio(data):
+    """Plays wav or mp3 bytes through the desktop's speakers. False when nothing could play them."""
+    with tempfile.TemporaryDirectory() as folder:
+        source = pathlib.Path(folder) / "in"
+        source.write_bytes(data)
+        target = pathlib.Path(folder) / "out.wav"
+        if data[:4] == b"RIFF":
+            target = source
+        elif not shutil.which("ffmpeg") or subprocess.run(
+                ["ffmpeg", "-loglevel", "error", "-y", "-i", str(source), str(target)], capture_output=True).returncode:
+            return False
+        for player in (["pw-play"], ["paplay"], ["aplay", "-q"]):
+            if shutil.which(player[0]) and subprocess.run([*player, str(target)], capture_output=True).returncode == 0:
+                return True
+    return False
+
+
+def fish_sample(voice):
+    """The voice's own sample clip from the Fish voice library, which needs no key, or None."""
+    try:
+        found = httpx.get(f"{fishaudio.BASE}/model/{voice}", timeout=15).json()
+        url = (found.get("samples") or [{}])[0].get("audio")
+        return httpx.get(url, timeout=30).content if url else None
+    except (httpx.HTTPError, ValueError, AttributeError, IndexError):
+        return None
+
+
+def choose_fish(old):
+    """Fish Audio, step by step: what it gives him, what it costs, where the key is, then a
+    spoken test line with the key. Every step can be skipped; settings come back empty then."""
+    text = FISH_TEXT
+    heading(text["heading"])
+    print(text["payoff"])
+    print(text["sample"])
+    sample = fish_sample(FISH_VOICE)
+    if not sample or not play_audio(sample):
+        print(text["no_sample"])
+    print(text["cost"])
+    print(text["where"])
+    if shutil.which("xdg-open"):
+        print(text["opening"])
+        subprocess.run(["xdg-open", FISH_KEYS_URL], capture_output=True)
+    prompt = text["ask"]
+    while True:
+        key = ask_secret(prompt, old.get("_fish_api_key", ""))
+        if not key:
+            print(text["skipped"])
+            return {}
+        print(text["testing"])
+        stats = {}
+        try:
+            pcm, _ = fishaudio.speak(text["test_line"], key, FISH_VOICE, stats=stats)
+        except fishaudio.Error as error:
+            if error.credits:
+                print(text["no_credit"])
+                return {"fish.api_key": key, "fish.voice_id": FISH_VOICE, "fish.model": fishaudio.MODEL}
+            prompt = text["failed"].format(why=error.status or type(error).__name__)
+            continue
+        except httpx.HTTPError as error:
+            prompt = text["failed"].format(why=getattr(error, "status", None) or type(error).__name__)
+            continue
+        wav = io.BytesIO()
+        with wave.open(wav, "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(speechjoin.RATE)
+            handle.writeframes(pcm)
+        play_audio(wav.getvalue())
+        print(text["worked"].format(ms=round((stats.get("first_audio_s") or 0) * 1000)))
+        credit = None
+        try:
+            credit = fishaudio.balance(key)["credit"]
+        except (httpx.HTTPError, ValueError, KeyError):
+            pass
+        if credit is not None and credit > 0:
+            print(text["balance"].format(credit=f"{credit:.2f}"))
+        elif fishaudio.free(stats.get("model")) or credit is not None:
+            print(text["no_credit"])
+        return {"fish.api_key": key, "fish.voice_id": FISH_VOICE, "fish.model": fishaudio.MODEL}
+
+
 def pick_cartesia_voice(api_key, existing):
     if existing:
         reuse = ask(f"keep voice {existing}? enter to keep, type a name to change", "")
@@ -356,6 +464,7 @@ def main():
     hub_url = ask("hub url", old.get("hub_url", "http://diablo-pi:8755"))
     llm = choose_provider(old)
     transcription = choose_transcription(llm)
+    fish = choose_fish(old)
     tts = choose_tts(old)
     telegram = ask_secret("telegram bot token (create a bot with @BotFather first)", old.get("_telegram", ""))
 
@@ -366,6 +475,7 @@ def main():
         "gate_model": llm["gate"],
         **transcription,
         **tts,
+        **fish,
         "telegram_bot_token": telegram,
     }
 

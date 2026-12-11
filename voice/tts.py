@@ -13,7 +13,7 @@ import httpx
 
 from . import captions, chime, eyes, hubclient, interrupt, kokoro, mouth, ownsound, playback
 from . import state as vstate
-from hub import personas, pronunciation, saying, speechjoin
+from hub import fishaudio, personas, pronunciation, saying, speechjoin, voices
 
 log = logging.getLogger("diablo.tts")
 
@@ -58,6 +58,7 @@ class TimedWav(bytes):
     [(word, start, end)] in seconds from the clip start, or None."""
 
     words = None
+    model = None
 
 
 def _wav(pcm, rate):
@@ -75,6 +76,7 @@ cartesia_events = speechjoin.cartesia_events
 CARTESIA_RATE = speechjoin.RATE
 OUT_SKIP_S = 600
 _out = {"until": 0.0}
+_fish_out = {"until": 0.0}
 
 
 def refused_for_credits(error):
@@ -137,12 +139,32 @@ class Speaker:
         return False
 
     def _cloud_wav(self, text, cfg):
-        provider = cfg.get("tts_provider") or "none"
-        if provider == "cartesia" and time.monotonic() < _out["until"]:
-            return None
-        if provider == "cartesia":
+        """The line in the first cloud voice of tts.order that says it (hub/voices.py), or None.
+        A voice that fails hands the line to the next; the last one's failure is raised."""
+        names = voices.order(cfg.get, local=False)
+        for index, name in enumerate(names):
+            try:
+                wav = self._cloud_one(name, text, cfg)
+            except (httpx.HTTPError, fishaudio.Error, OSError, ValueError) as error:
+                if index == len(names) - 1:
+                    raise
+                log.warning("%s could not say the line (%s), the next voice takes it", name,
+                            getattr(error, "status", None) or type(error).__name__)
+                continue
+            if wav is not None:
+                return wav
+        return None
+
+    def _cloud_one(self, name, text, cfg):
+        if name == "fish":
+            if time.monotonic() < _fish_out["until"]:
+                return None
+            return self._fish(text, cfg)
+        if name == "cartesia":
+            if time.monotonic() < _out["until"]:
+                return None
             return self._cartesia(text, cfg)
-        if provider == "openai":
+        if name == "openai":
             response = httpx.post(
                 "https://api.openai.com/v1/audio/speech",
                 headers={"Authorization": f"Bearer {cfg.get('tts_api_key', '')}"},
@@ -255,6 +277,63 @@ class Speaker:
         log.info("kokoro said %d chars in %.2f s (%s)", sum(sent), time.monotonic() - started, voice)
         wav = TimedWav(_wav(pcm, kokoro.RATE))
         wav.words = words
+        return wav
+
+    def _fish(self, text, cfg):
+        """One line from Fish Audio's streaming endpoint with the time of every word, read whole
+        like Cartesia's. Japanese readings and listed words go out as runs of their own language
+        and are set into the line (hub/speechjoin.py), as on the Cartesia path."""
+        get = cfg.get
+        api_key = fishaudio.key(get)
+        name = fishaudio.model(get)
+        voice = str(get("fish.voice_id") or "").strip() or personas.fish_voice(cfg, self.persona)
+        lag = fishaudio.latency(get)
+        base = str(get("utterance_language") or "en")
+        runs = [(code, run) for code, run in pronunciation.spoken(text, base) if run.strip()]
+        if not runs:
+            runs = [(base, saying.for_speech(text))]
+        rate = float(get("speech_rate") or 1.0)
+        sent, refused, timing = [], [], {}
+
+        def fetch(transcript, language):
+            stats = {}
+            try:
+                said = fishaudio.speak(transcript, api_key, voice, language,
+                                       rate if language.startswith("en") else 1.0, lag, name, stats=stats)
+                sent.append((transcript, stats.get("model") or name, True))
+            except fishaudio.Error as error:
+                sent.append((transcript, name, False))
+                if error.credits:
+                    refused.append(language)
+                if language == base or (error.status is not None and error.status not in (400, 422)):
+                    raise
+                raise speechjoin.Refused(f"{language}: {error.status}") from error
+            if language == base and "first_audio_s" not in timing:
+                timing.update(stats)
+            return said
+
+        ok = False
+        try:
+            on_paid = fishaudio.tiers(name)[0] == name
+            pcm, words = speechjoin.speak(runs, base, fetch, voice=["fish", name, voice, rate],
+                                          cache=speechjoin.clips() if on_paid else None)
+            ok = True
+        finally:
+            if refused:
+                _fish_out["until"] = time.monotonic() + OUT_SKIP_S
+            by_model = {}
+            for transcript, used, said in sent:
+                by_model.setdefault((used, said), []).append(fishaudio.bytes_of(transcript))
+            for (used, good), sizes in by_model.items():
+                hubclient.report_usage(cfg, "fish", used, "bytes", sum(sizes), "desk", ok=good,
+                                       failure="credits" if refused and not good else "")
+        if timing:
+            log.info("fish (%s) said %d bytes, first audio %.0f ms, whole line %.0f ms", timing.get("model"),
+                     sum(fishaudio.bytes_of(t) for t, _, _ in sent), (timing.get("first_audio_s") or 0) * 1000,
+                     (timing.get("total_s") or 0) * 1000)
+        wav = TimedWav(_wav(pcm, speechjoin.RATE))
+        wav.words = words
+        wav.model = timing.get("model") or name
         return wav
 
     def _piper_wav(self, text, cfg):
@@ -403,19 +482,20 @@ class Speaker:
                 pass
 
     def _fetch(self, text, cfg):
-        """Text to WAV bytes: Cartesia, then Kokoro on this box, then Piper. None when nothing can
-        speak. Cartesia is skipped for OUT_SKIP_S once it refuses for credits (refused_for_credits),
-        so every line in that time goes straight to Kokoro."""
+        """Text to WAV bytes from the voices of tts.order in turn (hub/voices.py): with the
+        default order Fish once a key is set, then Cartesia, then Kokoro when the order names it,
+        with Piper always last. A voice out of credits is skipped for OUT_SKIP_S. None when nothing can
+        speak."""
         text = interrupt.scrub(text)
         if not text:
             return None
         try:
             wav = self._cloud_wav(text, cfg)
-        except (httpx.HTTPError, OSError, ValueError) as error:
+        except (httpx.HTTPError, fishaudio.Error, OSError, ValueError) as error:
             log.warning("the cloud voice failed (%s), the local voice takes this line",
-                        getattr(getattr(error, "response", None), "status_code", None) or type(error).__name__)
+                        getattr(error, "status", None) or type(error).__name__)
             wav = None
-        if wav is None:
+        if wav is None and "kokoro" in voices.wanted(cfg.get):
             wav = self._kokoro_wav(text, cfg)
         if wav is None:
             wav = self._piper_wav(text, cfg)

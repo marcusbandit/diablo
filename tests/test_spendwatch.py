@@ -242,7 +242,7 @@ class TestCartesia(unittest.TestCase):
 
     def test_speech_skips_cartesia_while_it_is_out(self):
         usage.mark_out("cartesia", "phone")
-        with mock.patch.object(tts, "_cartesia_runs") as runs:
+        with mock.patch.object(tts, "_cartesia") as runs:
             with self.assertRaises(RuntimeError):
                 tts.speak("Hello there.")
         runs.assert_not_called()

@@ -102,8 +102,10 @@ def check(services, now, told):
             if key not in told:
                 renews = next((l.get("resets_at") for l in service.get("limits") or [] if l.get("resets_at")), None)
                 until = f" until it renews on {_day(renews)}" if renews else ""
+                after = (" His voice switches to the next one in his list." if service.get("falls_back")
+                         else f" Spoken replies come as text{until}.")
                 found.append({"key": key, "keys": [key], "service": sid, "out": True,
-                              "line": f"{name} is out of credits and refused a call. Spoken replies come as text{until}.",
+                              "line": f"{name} is out of credits and refused a call.{after}",
                               "spoken": ""})
             continue
         for limit in service.get("limits") or []:

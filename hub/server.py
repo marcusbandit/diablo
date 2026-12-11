@@ -547,14 +547,14 @@ class SpeechIn(BaseModel):
 @app.post("/v1/speech")
 async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     """The reply in the voice of the persona that gave it, the one the desk speaks with
-    (tts_provider, and tts_voice_id or milim.voice_id), as a wav. The phone plays this instead of
+    (the first set up voice in tts.order, hub/voices.py), as a wav. The phone plays this instead of
     whatever voice Android would pick."""
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     if len(text) > SPEECH_MAX_CHARS:
         raise HTTPException(status_code=413, detail="text too long")
-    if app_settings.get("tts_provider") not in ("cartesia", "openai"):
+    if not tts.available():
         raise HTTPException(status_code=503, detail="no voice set up")
     try:
         audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona)
@@ -1907,7 +1907,7 @@ def usage_add(body: UsageIn, _: None = Depends(require_token)):
         raise HTTPException(status_code=400, detail="unknown service or unit")
     if not 0 <= body.units <= 1_000_000:
         raise HTTPException(status_code=400, detail="units out of range")
-    cost = usage.transcription_cost(body.service, body.model, body.units) if body.unit == "seconds" and body.ok else None
+    cost = usage.call_cost(body.service, body.model, body.unit, body.units) if body.ok else None
     usage.record(body.service, body.model, body.unit, body.units, cost=cost, origin=body.origin or "client", ok=body.ok)
     if body.failure == "credits" and body.service in usage.OUT_TRACKED:
         usage.mark_out(body.service, body.origin or "client")
