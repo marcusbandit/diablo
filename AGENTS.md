@@ -9,7 +9,7 @@ phone numbers, Tailscale IPs, the tailnet name, LAN addresses, MAC addresses, ho
 places, or real mail, chats and health data, in code, tests, docs, screenshots, issues or PRs.
 Per-box values live in `~/.config/diablo/local.env` (read by `hub/localenv.py`, the deploy
 scripts, the systemd units and the phone build) and `~/.config/diablo/config.toml` (voice);
-`scripts/setup-local.sh` writes them and `deploy/local.env.example` lists every key. Tests use
+`diablo setup` (deploy/setup/, docs/setup.md) writes them and `deploy/local.env.example` lists every key. Tests use
 `example.com`, `100.64.0.x` and made-up names. Run `gitleaks git --staged` before each commit.
 
 ## What the product is
@@ -23,7 +23,7 @@ Diablo is a voice assistant and Telegram bot. He listens on a microphone, wakes 
 - `nvim/`: the Neovim plugin, `:Diablo` and `<leader>dd` hand the core a task about the file or selection, `<leader>do` opens the agent in a split; docs/local-brain.md.
 - `tui/`: the rust terminal front end (ratatui) on the core api. Bare `diablo` prefers it and falls back to the python curses one (pool/repl.py) when the binary is missing.
 - `deploy/`: systemd units, the tmux stage, desktop control.
-- `onboarding/`: interactive setup for both sides.
+- `deploy/setup/`: `diablo setup`, the setup wizard and first-run onboarding for every machine, standard library only. Its questions for local.env come from the sections and comments of `deploy/local.env.example`; every line it shows lives in deploy/setup/strings.py. docs/setup.md.
 - `app/`: Diablo's app being rebuilt (#91), one Expo codebase for the phone and the browser, installed side by side as `com.marcusrosado.diablo.next`. What every screen is for: docs/app-map.md; approved pictures: docs/app/design/; colours, type and motion: app/src/tokens.ts. Build and verify on the emulator through app/scripts/.
 - `phone/`: the current phone app (Expo), replaced by `app/` at the cutover in #91.
 - `watch/`: Diablo on a Wear OS watch, a native Kotlin and Compose for Wear OS app under the phone app's id: talk, recent messages, questions and reminders, a tile and a complication. Same hub API and pairing; it reaches the tailnet through the phone's Bluetooth proxy. docs/watch.md. Build and verify on the round emulator through watch/scripts/.

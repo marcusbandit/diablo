@@ -21,6 +21,8 @@ whole screen as your hands-on agent. Subcommands when you want a specific blade:
                         one session in your current directory, he reads, edits, runs and
                         checks with his own tools while you watch, /new and /brain inside
   diablo messages       login (telegram, once), check, read <chat>; his eyes on your chats
+  diablo setup          set this machine up, step by step; diablo setup <step> for one step,
+                        diablo setup status for where things stand, diablo setup steps lists them
 """
 
 import json
@@ -979,6 +981,15 @@ def agent(resume=None):
     )
 
 
+def setup():
+    root = str(Path(__file__).resolve().parent.parent)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from deploy.setup.wizard import main as wizard
+
+    return wizard(args[1:])
+
+
 def main():
     global args
     args = sys.argv[1:]
@@ -1003,6 +1014,8 @@ def main():
             sys.exit(test())
         if args and args[0] == "messages":
             sys.exit(messages())
+        if args and args[0] == "setup":
+            sys.exit(setup())
     except KeyboardInterrupt:
         print("\nstopped.")
         sys.exit(130)

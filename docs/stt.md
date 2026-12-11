@@ -82,7 +82,7 @@ A new tier, such as a smaller model on nemurenai, is settings only: add its name
 voice/stt_server.py, run by deploy/diablo-stt.service from .venv-stt. OpenAI compatible
 `POST /v1/audio/transcriptions` and `GET /v1/health` on the tailnet address, port 8757, behind
 the bearer token in ~/.config/diablo-stt/token. The hub needs that token as
-`transcription.local.api_key`; onboarding (onboarding/onboard.py), run on a box with an NVIDIA GPU,
+`transcription.local.api_key`; the setup's voice step (`diablo setup voice`), run on a box with an NVIDIA GPU,
 installs the service and sends the hub this box's tailnet URL and the token; on any other box it
 leaves the setting alone. A refused key logs a warning every 10 minutes while notes fall back to Groq.
 

@@ -1,0 +1,97 @@
+#compdef diablo
+
+_diablo_setup_steps() {
+  local -a steps
+  steps=(
+    'welcome:your name, time zone, language and what this machine does'
+    'network:Tailscale, the home network and the other machines'
+    'hub:the hub on this machine: code, packages, token, service'
+    'brain:Claude Code or an API key, checked with a first reply'
+    'talk:the web app and its pairing, and a Telegram bot'
+    'voice:microphone, ears, wake words and his voice at the desk'
+    'phone:install the app and pair it by QR'
+    'orb:the orb on the screen'
+    'hue:pair a Hue bridge'
+    'mail:mail accounts through himalaya'
+    'reminders:durable reminders on the hub'
+    'camera:the room camera and vision'
+    't3:which machines run T3 Code'
+    'standby:a standby hub'
+    'values:every other setting from local.env.example'
+    'status:where each step stands'
+    'steps:list the steps'
+  )
+  _describe -t steps 'setup step' steps
+}
+
+_diablo() {
+  local -a commands
+  commands=(
+    'setup:set this machine up, or one step of it'
+    'train:pick a voice and train it, or agent for his own'
+    'reset:delete a voice profile'
+    'rename:rename a voice profile'
+    'test:live ranking of who the microphone hears'
+    'tasks:his task board'
+    'talk:him in this terminal'
+    'agent:him as your hands-on agent in this directory'
+    'messages:his eyes on your chats'
+    '-c:resume the newest session of this folder'
+    '-r:pick a session to resume'
+  )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 'diablo command' commands
+    return
+  fi
+  case $words[2] in
+    setup)
+      if [[ $words[CURRENT-1] == (--answers|--home) ]]; then
+        _files
+      elif [[ $PREFIX == -* ]]; then
+        local -a flags
+        flags=(
+          '--answers:a JSON file of answers by question id'
+          '--yes:take every default without asking'
+          '--dry-run:show what would happen without running anything'
+          '--home:act as if this directory were the home directory'
+          '--help:show the usage'
+        )
+        _describe -t flags 'setup flag' flags
+      else
+        _diablo_setup_steps
+      fi
+      ;;
+    train)
+      (( CURRENT == 3 )) && _values 'what to train' voice agent
+      ;;
+    reset|rename|test)
+      (( CURRENT == 3 )) && _values 'what' voice
+      ;;
+    tasks)
+      if (( CURRENT == 3 )); then
+        local -a sub
+        sub=(
+          'list:every task, oldest first'
+          'show:one task, every field'
+          'add:give the workers a new task'
+          'tell:push more information into a running task'
+          'cancel:mark a task canceled'
+          'retry:dispatch a task again'
+          'help:how the task board works'
+        )
+        _describe -t sub 'tasks command' sub
+      else
+        _values 'flag' --json --limit
+      fi
+      ;;
+    messages)
+      if (( CURRENT == 3 )); then
+        _values 'messages command' login check read
+      elif (( CURRENT == 4 )) && [[ $words[3] == (login|check) ]]; then
+        _values 'messenger' telegram discord
+      fi
+      ;;
+  esac
+}
+
+_diablo "$@"
