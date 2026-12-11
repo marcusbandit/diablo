@@ -1,4 +1,4 @@
-DIABLO_LOCAL_ENV="${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}"
+DIABLO_LOCAL_ENV="${DIABLO_LOCAL_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/diablo/local.env}"
 
 diablo_setting() {
   _value="$(printenv "$1" 2>/dev/null || true)"

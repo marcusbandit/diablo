@@ -54,8 +54,10 @@ done
 
 repo="$(diablo_repo)"
 case "$repo" in /*) ;; *) echo "install-units: DIABLO_REPO_DIR must be an absolute path" >&2; exit 1 ;; esac
-case "$repo" in *"#"*) echo "install-units: the checkout path may not hold a #" >&2; exit 1 ;; esac
 login="$(id -un)"
+for value in "$repo" "$HOME" "$login"; do
+  case "$value" in *[\#\&\\]*) echo "install-units: $value holds #, & or \\, which the units cannot take" >&2; exit 1 ;; esac
+done
 
 for name in $names; do
   if [ ! -f "$here/deploy/$name" ]; then

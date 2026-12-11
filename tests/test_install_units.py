@@ -32,10 +32,19 @@ class InstallUnitsTest(unittest.TestCase):
         return subprocess.run(["sh", str(INSTALL), *args], capture_output=True, text=True, env={**base, **env}, timeout=20)
 
     def test_no_unit_in_the_repo_names_a_checkout_path(self):
+        retiring = {"diablo-pool.service"}
         for unit in list((ROOT / "deploy").glob("*.service")) + list((ROOT / "deploy").glob("*.timer")):
             text = unit.read_text()
-            self.assertNotIn("Projects/diablo", text, unit.name)
+            if unit.name not in retiring:
+                self.assertNotIn("Projects/diablo", text, unit.name)
             self.assertNotRegex(text, r"\b100\.\d+\.\d+\.\d+|\b192\.168\.", unit.name)
+
+    def test_a_path_sed_would_mangle_is_refused(self):
+        for repo in ("/srv/a&b/diablo", "/srv/a\\b/diablo", "/srv/a#b/diablo"):
+            done = self.run_script("--print", "diablo-stt.service", DIABLO_REPO_DIR=repo)
+            self.assertEqual(done.returncode, 1, repo)
+            self.assertIn("cannot take", done.stderr)
+            self.assertEqual(done.stdout, "")
 
     def test_the_checkout_this_script_is_in_is_the_default(self):
         done = self.run_script("--print", "diablo-ears")

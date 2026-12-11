@@ -72,7 +72,7 @@ start_round() {
   if [ "$mode" = "continue" ]; then
     local notes
     notes="$(inbox_lines "$id")"
-    round_prompt="$PERSONA The task '$name' is already underway. While it ran, more information arrived from Marcus: $notes The transcript so far is at $out_file (opencode json events, oldest first). Read its end, fold the new information in, continue the work, and report concisely."
+    round_prompt="$PERSONA The task '$name' is already underway. While it ran, more information arrived from the one who asked: $notes The transcript so far is at $out_file (opencode json events, oldest first). Read its end, fold the new information in, continue the work, and report concisely."
     echo "$(date +%H:%M:%S) continuation round: $name ($id)"
   else
     round_prompt="$PERSONA Do this work yourself with tools, then report concisely: $prompt Never end with an ANSWER line, a plain report is all Raphael needs."
