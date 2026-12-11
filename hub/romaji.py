@@ -3,11 +3,15 @@
 The owner asked on 2026-12-08 that the voice tell romaji from English by itself: "sugoi desu ne"
 goes to the TTS as すごい です ね in Japanese, while English words and English-made names stay
 English. A word is romaji when it parses as strict Hepburn syllables (`to_kana`), is not an
-English word (romaji_english.txt, the English words that happen to parse) and is not a name: a
-capital inside a sentence, or a capitalised word in romaji_names.txt. Both lists are built by
-scripts/build-romaji-english.py. An English-looking word turns Japanese only as the noun of a
-Japanese phrase, followed by a particle and then Japanese ("Kobe ni ikimasu"); "Go to Kobe" stays
-English. An English-looking particle at the end of a phrase stays English when English follows.
+English word (romaji_english.txt, the English words that happen to parse), is not a name (a
+capital inside a sentence, or a capitalised word in romaji_names.txt) and is a Japanese word: its
+kana, or the dictionary form a conjugation comes from, is in romaji_japanese.txt (common JMdict
+words). Parsing as romaji is not enough: on 2026-12-11 "monorepo" came out as ものれぽ. A word
+that only looks Japanese stays English. The English lists are built by
+scripts/build-romaji-english.py, the Japanese one by scripts/build-romaji-japanese.py. Any other
+word turns Japanese only as the noun of a Japanese phrase, followed by a particle and then
+Japanese ("Kobe ni ikimasu", "Tanaka-san desu"); "Go to Kobe" stays English. An English-looking
+particle at the end of a phrase stays English when English follows.
 
 Overrides are box values in ~/.config/diablo/local.env: DIABLO_SAY_ENGLISH lists words that always
 stay English, DIABLO_SAY_JAPANESE words that are always romaji, both split by commas. A word with
@@ -22,6 +26,7 @@ from . import localenv
 
 ENGLISH_PATH = Path(__file__).resolve().parent / "romaji_english.txt"
 NAMES_PATH = Path(__file__).resolve().parent / "romaji_names.txt"
+JAPANESE_PATH = Path(__file__).resolve().parent / "romaji_japanese.txt"
 
 _ROWS = {
     "": "あいうえお", "k": "かきくけこ", "g": "がぎぐげご", "s": "さ.すせそ", "z": "ざ.ずぜぞ",
@@ -157,6 +162,116 @@ def names():
     return _words(NAMES_PATH)
 
 
+@lru_cache(maxsize=1)
+def japanese():
+    """{folded kana reading: inflection classes} of the common Japanese words."""
+    found = {}
+    try:
+        lines = JAPANESE_PATH.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        reading, _, kinds = line.partition(" ")
+        found.setdefault(_fold(reading), set()).update(filter(None, kinds.split(",")))
+    return found
+
+
+_O_ROW = set("おこごそぞとどのほぼぽもよろをょ")
+_U_ROW = set("うくぐすずつづぬふぶぷむゆるゅ")
+
+
+def _fold(kana):
+    """The kana with long vowels cut short, so arigato finds ありがとう and Tokyo とうきょう."""
+    out = []
+    for char in kana:
+        last = out[-1] if out else ""
+        if char == "う" and (last in _O_ROW or last in _U_ROW) or char == "お" and last in _O_ROW:
+            continue
+        out.append(char)
+    return "".join(out)
+
+
+_GODAN = {"く": "かきけこ", "ぐ": "がぎげご", "す": "さしせそ", "つ": "たちてと", "ぬ": "なにねの",
+          "ぶ": "ばびべぼ", "む": "まみめも", "る": "らりれろ", "う": "わいえお"}
+_TE = {"く": "い", "ぐ": "い", "す": "し", "つ": "っ", "る": "っ", "う": "っ", "ぬ": "ん", "ぶ": "ん", "む": "ん"}
+_POLITE = ("ます", "ました", "ません", "ませんでした", "ましょう", "たい")
+
+
+def _rules():
+    """(ending of a conjugated form, ending of the form it comes from, classes that form may have,
+    the class the conjugated form itself has, so it can be taken back further)."""
+    rules = []
+    for ending, kind in (("ない", "i"), ("なかった", None), ("た", None), ("て", None), ("れば", None),
+                         ("よう", None), ("ろ", None), ("られる", "1"), ("させる", "1")):
+        rules.append((ending, "る", {"1"}, kind))
+    for ending in _POLITE:
+        rules.append((ending, "る", {"1"}, "i" if ending == "たい" else None))
+    for base, (a, i, e, o) in _GODAN.items():
+        rules += [(a + "ない", base, {"5", "5ks"}, "i"), (e + "る", base, {"5", "5ks"}, "1"),
+                  (e + "ば", base, {"5", "5ks"}, None), (o + "う", base, {"5", "5ks"}, None),
+                  (a + "れる", base, {"5", "5ks"}, "1"), (a + "せる", base, {"5", "5ks"}, "1"),
+                  (e, base, {"5", "5ks"}, None)]
+        for ending in _POLITE:
+            rules.append((i + ending, base, {"5", "5ks"}, "i" if ending == "たい" else None))
+        voiced = "だ" if base in "ぐぬぶむ" else "た"
+        for ending in (_TE[base] + voiced, _TE[base] + ("で" if voiced == "だ" else "て")):
+            rules.append((ending, base, {"5"}, None))
+    rules += [("った", "く", {"5ks"}, None), ("って", "く", {"5ks"}, None)]
+    for ending in _POLITE:
+        rules.append(("い" + ending, "る", {"5aru"}, "i" if ending == "たい" else None))
+    for ending, kind in (("しない", "i"), ("した", None), ("して", None), ("すれば", None), ("しよう", None),
+                         ("される", "1"), ("させる", "1"), ("し" + "たい", "i")):
+        rules.append((ending, "する", {"S"}, kind))
+    for ending in _POLITE[:5]:
+        rules.append(("し" + ending, "する", {"S"}, None))
+    for ending, kind in (("こない", "i"), ("きた", None), ("きて", None), ("くれば", None), ("こよう", None),
+                         ("こられる", "1"), ("きます", None), ("きました", None), ("きません", None),
+                         ("きたい", "i")):
+        rules.append((ending, "くる", {"k"}, kind))
+    for ending, kind in (("かった", None), ("くて", None), ("く", None), ("ければ", None), ("くない", "i"),
+                         ("そう", None), ("さ", None)):
+        rules.append((ending, "い", {"i"}, kind))
+    return sorted(rules, key=lambda rule: len(rule[0]), reverse=True)
+
+
+_RULES = _rules()
+
+
+def _known(kana, kinds=None):
+    words = japanese()
+    found = words.get(_fold(kana))
+    if found is not None and (kinds is None or found & kinds):
+        return True
+    return bool(kinds and "S" in kinds and kana.endswith("する") and "s" in words.get(_fold(kana[:-2]), ()))
+
+
+def is_japanese(word):
+    """True when the romaji word is a common Japanese word, as written or conjugated."""
+    kana = to_kana(word)
+    if not kana:
+        return False
+    if _known(kana):
+        return True
+    seen, todo = set(), [(kana, None, 0)]
+    while todo:
+        form, kind, depth = todo.pop()
+        for ending, base, kinds, own in _RULES:
+            if not form.endswith(ending) or len(form) == len(ending) and base not in ("する", "くる"):
+                continue
+            if kind is not None and own != kind:
+                continue
+            stem = form[:len(form) - len(ending)] + base
+            if _known(stem, kinds):
+                return True
+            for next_kind in kinds:
+                if depth < 2 and (stem, next_kind) not in seen:
+                    seen.add((stem, next_kind))
+                    todo.append((stem, next_kind, depth + 1))
+    return False
+
+
 @lru_cache(maxsize=8)
 def _listed(raw):
     return frozenset(part.strip().lower() for part in str(raw or "").split(",") if part.strip())
@@ -184,7 +299,7 @@ def _kind(word, opens):
             return "E"
     if lower in PARTICLES:
         return "P" if lower in english() else "J"
-    if lower in english():
+    if lower in english() or not is_japanese(lower):
         return "E"
     return "J"
 
@@ -251,8 +366,8 @@ def _japanese_spans(chain, tail):
 
 def for_speech(text):
     """The text with every romaji word or phrase in hiragana; English is left as written. Without
-    the English word list nothing is changed, so a broken install never speaks English as kana."""
-    if not text or not english():
+    the word lists nothing is changed, so a broken install never speaks English as kana."""
+    if not text or not english() or not japanese():
         return text
     text = str(text)
     swaps = []
