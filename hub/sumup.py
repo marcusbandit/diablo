@@ -4,7 +4,7 @@ The written reply is never cut. When it runs past what the ears will say in one 
 here and Haiku writes what Diablo says instead: a varied line that the answer ran long, the gist in
 a few plain sentences, and a closing question offering to read the whole thing or open the chat.
 When some of the reply was already said aloud while it streamed, the sum-up covers only the rest.
-Nothing is stored here. docs/api.md, Spoken sum-up.
+Nothing is stored here. docs/api.md, POST /v1/voice/sum-up; docs/ears.md.
 """
 
 import asyncio

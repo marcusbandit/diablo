@@ -1543,12 +1543,18 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         line = sum_up(cfg, whole, " ".join(first), found.get("persona") or CALLED["persona"], tl)
         if line:
             LONG.update(text=whole, at=time.monotonic())
-            asking(line)
+            # The window opens after the offer however it ends, and however the line is split to say.
+            asking(sentences_of(line)[-1])
             return line
-    return said_aloud("" if capped else reply, say, left)
+    return said_aloud(REST_IN_CHAT if capped else reply, say, left)
 
 
 LONG = {"text": "", "at": 0.0}
+REST_IN_CHAT = "The rest is in the chat."
+
+
+def sentences_of(line):
+    return [part for part in re.split(r"(?<=[.!?])\s+", str(line or "").strip()) if part] or [""]
 
 
 def sum_up(cfg, text, said="", persona="", tl=None):
@@ -1569,11 +1575,13 @@ def sum_up(cfg, text, said="", persona="", tl=None):
     return line
 
 
-# Answers to "shall I read it all, or open the chat?", short lines only.
-READ_ALL = re.compile(r"\b(?:read|say)\b(?:\W+\w+){0,4}?\W+(?:out|all|it|everything|whole|entire|full)\b"
-                      r"|^\W*(?:read|go on|go ahead|continue)\W*(?:please)?\W*$", re.I)
-OPEN_CHAT = re.compile(r"\b(?:open|show|pull up|bring up)\b(?:\W+\w+){0,3}?\W+(?:chat|history)\b"
-                       r"|^\W*(?:just\W+)?(?:open|show)\W+it(?:\W+up)?\W*(?:please)?\W*$", re.I)
+# Answers to "shall I read it all, or open the chat?": whole short lines only, so a request that only
+# shares a word ("read my mail", "open the browser history") still goes to the hub.
+_POLITE = r"(?:(?:yes|yeah|yep|sure|ok(?:ay)?|please|just|go ahead and|you can|can you|could you)\W+)*"
+_END = r"(?:\W+(?:please|then|thanks?|thank you|sir|" + NAME_WORDS + r"))*\W*$"
+READ_ALL = re.compile(r"^\W*" + _POLITE + r"(?:(?:read|say)(?:\W+(?:me|it|that|the|whole|entire|thing|all|of|everything|out|in|full|loud|aloud)){1,5}"
+                      r"|read|go on|continue|the whole thing|all of it|read it)" + _END, re.I)
+OPEN_CHAT = re.compile(r"^\W*" + _POLITE + r"(?:open|show|pull up|bring up)(?:\W+(?:me|it|up|the|chat|history|for)){1,5}" + _END, re.I)
 LONG_MAX_WORDS = 10
 
 
@@ -1584,11 +1592,17 @@ def long_choice(text):
     words = " ".join(str(text or "").split())
     if not words or len(words.split()) > LONG_MAX_WORDS:
         return ""
-    if OPEN_CHAT.search(words):
+    if OPEN_CHAT.match(words):
         return "open"
-    if READ_ALL.search(words):
+    if READ_ALL.match(words):
         return "read"
     return ""
+
+
+def heard_line(text):
+    """Any line that does not answer the offer after a sum-up ends the offer."""
+    if not long_choice(text):
+        LONG.update(text="", at=0.0)
 
 
 def open_chat(cfg):
@@ -2069,6 +2083,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             chime.play("never")
         return False
     log.info("heard: %s", text)
+    heard_line(text)
     answering = interviewing()
     if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.

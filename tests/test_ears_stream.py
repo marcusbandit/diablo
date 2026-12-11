@@ -450,8 +450,34 @@ class TestLongReply(unittest.TestCase):
             self.assertEqual(ears.long_choice(line), "read", line)
         for line in ("Just open the chat.", "Open the chat for me.", "Show me the history."):
             self.assertEqual(ears.long_choice(line), "open", line)
-        for line in ("What was the second point again?", "Turn the lights off."):
+        for line in ("What was the second point again?", "Turn the lights off.", "Read all my unread mail.",
+                     "Read out my calendar for today.", "What did you say it was?", "Say it again, the second point.",
+                     "Open the browser history.", "Show me my Discord chat."):
             self.assertEqual(ears.long_choice(line), "", line)
+
+    def test_a_capped_stream_whose_sum_up_fails_still_points_at_the_chat(self):
+        line = "This is one sentence of a long answer that goes on for quite a while indeed."
+        lines = [line] * 20
+        with mock.patch.object(ears, "ask", side_effect=asked(lines, {"reply": " ".join(lines), "spoken_first": line,
+                                                                      "rest": "", "backend": "claude"})), \
+                mock.patch.object(ears, "sum_up", return_value=""):
+            words = ears.answer_words({}, "tell me", [], None, {}, timeline.Timeline(), lambda _: None)
+        self.assertEqual(words, "The rest is in the chat.")
+
+    def test_the_window_opens_after_the_offer_even_without_a_question_mark(self):
+        ears.ASKED["text"] = ""
+        with mock.patch.object(ears, "ask", side_effect=asked([], {"reply": "Word. " * 300, "backend": "claude"})), \
+                mock.patch.object(ears, "sum_up", return_value="It ran long. The gist. I can read it all or open the chat."):
+            ears.answer_words({}, "tell me", [], None, {}, timeline.Timeline(), lambda _: None)
+        ears.LAST_LINE["text"] = "I can read it all or open the chat."
+        self.assertTrue(ears.asked_question())
+
+    def test_any_other_line_ends_the_offer(self):
+        ears.LONG.update(text="The whole answer.", at=time.monotonic())
+        ears.heard_line("Read it out.")
+        self.assertEqual(ears.LONG["text"], "The whole answer.")
+        ears.heard_line("Volume 30.")
+        self.assertEqual(ears.LONG["text"], "")
 
     def test_the_offer_goes_stale_and_a_new_turn_drops_it(self):
         ears.LONG.update(text="The whole answer.", at=time.monotonic() - ears.LONG_KEEP_S - 1)
