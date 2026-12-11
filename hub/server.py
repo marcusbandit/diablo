@@ -676,7 +676,7 @@ def pair(body: PairIn, request: Request):
         raise HTTPException(status_code=403, detail="that code is wrong, used or expired")
     token, device_id, name = paired
     publish({"kind": "devices"})
-    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name()}
+    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name(), "hubs": devices.hubs()}
 
 
 @app.post("/v1/pair/ask")
@@ -709,7 +709,7 @@ def pair_tailnet(body: DoorIn, request: Request, tailscale_user_login: Optional[
         raise HTTPException(status_code=429, detail="too many new browsers this hour; try again later")
     token, device_id, name = admitted
     publish({"kind": "devices"})
-    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name()}
+    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name(), "hubs": devices.hubs()}
 
 
 @app.get("/", include_in_schema=False)
@@ -720,7 +720,7 @@ def root():
 @app.get("/v1/whoami")
 def whoami(caller: dict = Depends(require_token)):
     device = caller.get("device")
-    return {"master": caller["master"], "device": {"id": device["id"], "name": device["name"]} if device else None, "hub": devices.hub_name()}
+    return {"master": caller["master"], "device": {"id": device["id"], "name": device["name"]} if device else None, "hub": devices.hub_name(), "hubs": devices.hubs()}
 
 
 @app.get("/v1/devices")

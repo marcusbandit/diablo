@@ -18,7 +18,7 @@ class Store(context: Context) {
         get() = prefs.getString("device_name", "") ?: ""
         set(value) = prefs.edit().putString("device_name", value).apply()
 
-    /** A hub a pairing link named, tried before the built in ones. */
+    /** A hub a pairing link named. */
     var pairedHub: String?
         get() = prefs.getString("paired_hub", null)
         set(value) = prefs.edit().putString("paired_hub", value).apply()
@@ -36,14 +36,16 @@ class Store(context: Context) {
         get() = prefs.getInt("waiting", 0)
         set(value) = prefs.edit().putInt("waiting", value).apply()
 
+    var named: List<String>
+        get() = (prefs.getString("hubs", "") ?: "").split(",").filter { it.isNotEmpty() }
+        set(value) = prefs.edit().putString("hubs", value.joinToString(",")).apply()
+
     val paired get() = token != null
 
-    fun hubs(): List<String> {
-        val built = BuildConfig.HUBS.split(",").map { it.trim().trimEnd('/') }.filter { it.isNotEmpty() }
-        return (listOfNotNull(pairedHub) + built).distinct()
-    }
+    fun hubs(): List<String> = (named + listOfNotNull(pairedHub)).distinct()
 
     fun forget() {
+        named = hubs()
         prefs.edit().remove("token").remove("device_id").remove("device_name").remove("paired_hub").apply()
     }
 }

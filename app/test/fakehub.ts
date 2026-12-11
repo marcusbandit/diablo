@@ -53,6 +53,12 @@ export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
 export class FakeHub {
   server: Server<undefined>;
   role: "primary" | "standby" = "primary";
+  /** A standby that mirrors: health answers 503, and only its status says which hub it mirrors. */
+  mirroring = false;
+  primary: string | null = null;
+  /** The hubs pairing and whoami name; null is a hub from before it named them. */
+  hubs: string[] | null = null;
+  whoamiAsked = 0;
   /** Answers 502 to everything, and closes streams, while true. */
   down = false;
   /** The next chat calls answer with these statuses, one each, instead of running. */
@@ -260,13 +266,15 @@ export class FakeHub {
     const url = new URL(req.url);
     const path = url.pathname;
     if (this.down) return new Response("down", { status: 502 });
+    if (path === "/v1/standby/status") return this.json({ role: this.role, state: this.mirroring ? "mirror" : "active", ...(this.primary ? { primary: this.primary } : {}) });
+    if (this.mirroring) return this.json({ detail: "standby hub, mirror" }, 503);
     if (path === "/v1/health") return this.json({ ok: true, role: this.role });
     if (path === "/v1/pair" && req.method === "POST") {
       const body = (await req.json()) as { code: string; name: string };
       if (body.code !== CODE) return this.json({ detail: "that code is wrong, used or expired" }, 403);
       const token = `tok-${this.nextDevice}`;
       this.tokens.add(token);
-      return this.json({ token, device: { id: this.nextDevice++, name: body.name }, hub: "fake" });
+      return this.json({ token, device: { id: this.nextDevice++, name: body.name }, hub: "fake", ...(this.hubs ? { hubs: this.hubs } : {}) });
     }
     const token = req.headers.get("X-Diablo-Token") ?? url.searchParams.get("token");
     if (!token || !this.tokens.has(token)) return this.json({ detail: "forbidden" }, 403);
@@ -282,6 +290,10 @@ export class FakeHub {
         cancel: () => void this.streams.delete(held),
       });
       return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+    }
+    if (path === "/v1/whoami") {
+      this.whoamiAsked += 1;
+      return this.json({ master: false, device: { id: 1, name: "Test phone" }, hub: "fake", ...(this.hubs ? { hubs: this.hubs } : {}) });
     }
     if (path === "/v1/sections") return this.json({ sections: this.sections });
     const msgs = path.match(/^\/v1\/sections\/([^/]+)\/messages$/);

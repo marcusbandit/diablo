@@ -5,7 +5,7 @@ import { memoryDisk, memorySecrets, type Disk, type Secrets } from "../src/engin
 import { Engine, MAIN } from "../src/engine/engine";
 import { sse } from "../src/engine/hub";
 import { verdict } from "../src/engine/outbox";
-import { readPairing } from "../src/engine/pair";
+import { hubList, readPairing } from "../src/engine/pair";
 import type { HubEvent } from "../src/engine/wire";
 import { mood } from "../src/mood";
 import { CODE, FakeHub, question, section, task, until } from "./fakehub";
@@ -24,12 +24,13 @@ function fakeHub(): FakeHub {
   return hub;
 }
 
-function engine(bases: string[], opts: { disk?: Disk; secrets?: Secrets } = {}): Engine {
+function engine(bases: string[], opts: { disk?: Disk; secrets?: Secrets; learn?: boolean } = {}): Engine {
   const e = new Engine({
     disk: opts.disk ?? memoryDisk(),
     secrets: opts.secrets ?? memorySecrets("tok-known"),
     fetch: (input, init) => fetch(input, init),
     hubs: bases,
+    learnHubs: opts.learn ?? false,
     deviceName: "Test phone",
     source: "phone",
     pollMs: 60_000,
@@ -43,6 +44,104 @@ function engine(bases: string[], opts: { disk?: Disk; secrets?: Secrets } = {}):
 }
 
 const texts = (e: Engine, section = MAIN) => (e.state.conversations[section] ?? []).map((l) => `${l.state}:${l.text}`);
+
+describe("hubs learned from pairing", () => {
+  const paired = (hub: string) => memoryDisk({ meta: JSON.stringify({ device: { id: 1, name: "Test phone", hub }, hubs: [] }) });
+
+  test("a fresh install knows no hub, shows pairing, and a bare code asks for the link", async () => {
+    const e = engine([], { secrets: memorySecrets(null), learn: true });
+    await e.start();
+    await until(() => e.state.link === "unpaired");
+    expect(e.state.hubs).toEqual([]);
+    await e.pairFrom(CODE);
+    expect(e.state.pairing.error).toBe("This phone knows no hub yet. Paste the whole pairing link.");
+  });
+
+  test("pairing keeps the hubs the hub names, and the standby takes over when the first is down", async () => {
+    const pi = fakeHub();
+    const standby = fakeHub();
+    standby.role = "standby";
+    standby.tokens.add("tok-1");
+    pi.hubs = standby.hubs = [pi.base, standby.base];
+    const e = engine([], { secrets: memorySecrets(null), learn: true });
+    await e.start();
+    await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(pi.base)}&code=${CODE}`);
+    await until(() => e.state.link === "online");
+    expect(e.state.hubs).toEqual([pi.base, standby.base]);
+    pi.down = true;
+    e.kick();
+    await until(() => e.state.hub === standby.base && e.state.link === "online");
+  });
+
+  test("a hub from before it named its hubs leaves the phone on the hub that paired it", async () => {
+    const hub = fakeHub();
+    const e = engine([], { secrets: memorySecrets(null), learn: true });
+    await e.start();
+    await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(hub.base)}&code=${CODE}`);
+    await until(() => e.state.link === "online");
+    expect(e.state.hubs).toEqual([hub.base]);
+  });
+
+  test("a phone paired before keeps its hub after the update and learns the rest once", async () => {
+    const pi = fakeHub();
+    const standby = fakeHub();
+    pi.hubs = [pi.base, standby.base];
+    const e = engine([], { disk: paired(pi.base), learn: true });
+    await e.start();
+    await until(() => e.state.link === "online" && e.state.hubs.length === 2);
+    expect(e.state.hubs).toEqual([pi.base, standby.base]);
+    e.kick();
+    await until(() => e.state.link === "online");
+    e.kick();
+    await until(() => e.state.link === "online");
+    expect(pi.whoamiAsked).toBe(1);
+  });
+
+  test("a phone that only knows a mirroring standby finds the hub it mirrors", async () => {
+    const pi = fakeHub();
+    const standby = fakeHub();
+    standby.role = "standby";
+    standby.mirroring = true;
+    standby.primary = pi.base;
+    pi.hubs = [pi.base, standby.base];
+    const e = engine([], { disk: paired(standby.base), learn: true });
+    await e.start();
+    await until(() => e.state.link === "online");
+    expect(e.state.hub).toBe(pi.base);
+    await until(() => e.state.hubs.length === 2);
+    expect(e.state.hubs).toEqual([pi.base, standby.base]);
+  });
+
+  test("an unpaired phone keeps its hubs, so a typed code pairs again", async () => {
+    const hub = fakeHub();
+    const secrets = memorySecrets(null);
+    const e = engine([], { secrets, learn: true });
+    await e.start();
+    await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(hub.base)}&code=${CODE}`);
+    await until(() => e.state.link === "online");
+    await e.unpair();
+    expect(e.state.hubs).toEqual([hub.base]);
+    await e.pairFrom(CODE);
+    await until(() => e.state.link === "online");
+    expect(await secrets.get()).toBe("tok-2");
+  });
+
+  test("the browser stays on its own origin whatever the hub names", async () => {
+    const hub = fakeHub();
+    hub.hubs = ["http://198.51.100.7:8755"];
+    const e = engine([hub.base], { secrets: memorySecrets(null) });
+    await e.start();
+    await e.pairFrom(CODE);
+    await until(() => e.state.link === "online");
+    expect(e.state.hubs).toEqual([hub.base]);
+    expect(hub.whoamiAsked).toBe(0);
+  });
+
+  test("only a hub's address is kept from what a hub names", () => {
+    expect(hubList(["http://198.51.100.7:8755/", "http://198.51.100.7:8755", "javascript:alert(1)", 7, "https://hub.example.com/app", "https://hub.example.com"])).toEqual(["http://198.51.100.7:8755", "https://hub.example.com"]);
+    expect(hubList("http://198.51.100.7:8755")).toEqual([]);
+  });
+});
 
 describe("the outbox", () => {
   test("a line written offline waits, then goes once the hub is back", async () => {
@@ -323,7 +422,7 @@ describe("the link", () => {
     const hub = fakeHub();
     const e = engine([], { secrets: memorySecrets(null) });
     await e.start();
-    await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(hub.base)}&code=${CODE}`);
+    await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(hub.base)}&code=${CODE}`, true);
     expect(e.state.pairing.confirm).toEqual({ host: hub.base, code: CODE });
     expect(e.state.device).toBeNull();
     await e.confirmHost(true);
@@ -399,7 +498,7 @@ describe("the link", () => {
     const pi = fakeHub();
     const e = engine([pi.base], { secrets: memorySecrets(null) });
     await e.start();
-    await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(other.base)}&code=${CODE}`);
+    await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(other.base)}&code=${CODE}`, true);
     await e.confirmHost(true);
     await until(() => e.state.hub === other.base);
     await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(pi.base)}&code=${CODE}`);
@@ -407,6 +506,16 @@ describe("the link", () => {
     e.kick();
     await until(() => e.state.link === "online");
     expect(e.state.hub).toBe(pi.base);
+  });
+
+  test("a link pasted into the pairing field pairs without asking", async () => {
+    const hub = fakeHub();
+    const e = engine([], { secrets: memorySecrets(null) });
+    await e.start();
+    await e.pairFrom(`${hub.base}/app/pair.html?code=${CODE.replace("-", "")}`);
+    expect(e.state.pairing.confirm).toBeNull();
+    await until(() => e.state.link === "online");
+    expect(e.state.hub).toBe(hub.base);
   });
 
   test("a dropped stream comes back", async () => {

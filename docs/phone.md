@@ -74,6 +74,11 @@ The token lives in expo-secure-store (the Android keystore), never in SQLite. Pa
 revokes the phone's previous device. Unpair in settings revokes the device on the hub and forgets
 the token; when the hub does not hear it, settings says to revoke it with `/devices`.
 
+The pair reply and `GET /v1/whoami` also name the hubs that serve the phone (`hubs`,
+docs/api.md). This app still builds its list in (Hubs, above). The app that replaces it, `app/`,
+builds in nothing and keeps the hubs pairing names (docs/app-map.md, How it reaches the hub), so
+its public release APKs carry no address.
+
 The APK is signed with the machine's own debug key (`~/.android/debug.keystore`, or
 `$DIABLO_DEBUG_KEYSTORE`), the key the Kotlin app was built with, so 0.6.0 installs over 0.5.x.
 

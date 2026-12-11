@@ -7,7 +7,7 @@ import socket
 import time
 import urllib.parse
 
-from . import db
+from . import db, standby
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,15 @@ def pretty(code):
 def public_url():
     url = os.environ.get("DIABLO_HUB_URL") or str(get_config().get("hub_url") or "") or DEFAULT_URL
     return url.rstrip("/")
+
+
+def hubs():
+    out = []
+    for url in (standby.primary_url() or public_url(), os.environ.get("DIABLO_STANDBY_URL", "")):
+        url = str(url or "").strip().rstrip("/")
+        if url and url not in out:
+            out.append(url)
+    return out
 
 
 def hub_name():

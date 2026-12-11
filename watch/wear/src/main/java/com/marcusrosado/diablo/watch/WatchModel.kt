@@ -80,6 +80,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
 
     private var job: Job? = null
     private var linkJob: Job? = null
+    @Volatile private var hubsLearned = false
     private val bridge = PhoneBridge(app)
 
     fun dim(on: Boolean) {
@@ -127,6 +128,8 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                     val q = async { hub.questions() }
                     val t = async { runCatching { hub.tasks() }.getOrDefault(emptyList()) }
                     val r = async { runCatching { hub.reminders() }.getOrDefault(emptyList()) }
+                    val h = async { hubsLearned || runCatching { hub.learnHubs() }.isSuccess }
+                    hubsLearned = h.await()
                     Triple(l.await(), q.await() + t.await(), r.await())
                 }
                 lines = l.reversed()

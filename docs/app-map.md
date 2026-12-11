@@ -23,7 +23,7 @@ Everything else is a room.
 | Home | On a phone, the conversation itself, the way chat apps open (#257): a slim top bar with the menu, his name with the live line, the listening pill (one tap turns the phone's ears for his names on or off; filled while they hear, hollow when off, ringed in attention when on but stopped, read back from the ears every 1.5 s) and his face; above the field, an update, Claude's sign-in, a pairing to confirm and a pill with how many asks need you. Split, the left half is the overview, the listening pill in its header: the first asks answered in place, then a panel per room at a glance: Reminders (the soonest large with a live countdown, two more under it), Groceries (how many to buy, the first three), Work (what waits on you first, then what runs, and how many finished) and Next trip (the nearest flight as a small boarding pass, only when there is one), then the rest of the sections and Settings. | App start, back from anywhere |
 | Drawer | On a phone, the menu or a swipe to the right: who he is and what he is doing, Needs you with its count, then Work, Reminders, Groceries, Workout, Taste, Next trip and What I know, each with what it holds right now, and Settings at the bottom. Back, a swipe back or a tap on the page closes it. | The menu on Home |
 | Voice | Full screen, four dots: still while he rests, stretching with your voice in blue while he listens, hopping in orange while he thinks, stretching with his voice in green while he speaks. What he heard under them, then his reply. He listens again by himself after each reply; the mic button sends at once or listens again, the cross or back ends it. The same talk loop as the assistant, in his own voice from the hub. | The voice button in any composer while it is empty |
-| Welcome | First launch: what he does, voice, the drawer, then pairing with a typed code. Every step can wait; Settings, Show introduction opens it again with a close button. | First launch, Settings |
+| Welcome | First launch: what he does, voice, the drawer, then pairing with a typed code or a pasted pairing link. Every step can wait; Settings, Show introduction opens it again with a close button. | First launch, Settings |
 | Work | Every task card: waiting, running, and finished lately with Put away. | The drawer, the overview's Work panel |
 | Talk | The conversation: his words on the canvas with Markdown, steps and blocks, yours in a soft grey bubble, an ask in an orange outline. While he works a bubble at the end says what he is doing right now, and it goes when he is done. "Got it, after this step." under a line sent meanwhile. One rounded composer: the field on top, the plus at lower left, voice at lower right while empty and Send once there is something to send; Enter on a phone makes a new line. The plus attaches photos and files, up to 8 of 20 MB, shown above the field until sent and in your bubble after. Words and files not sent yet wait in their conversation. A drag to the right on a line, or Reply in the menu a long press opens (with Copy), quotes it above the field, the cross or back takes it away; the sent bubble shows the quote, and a tap on it scrolls to the original and marks it. | Home on a phone, the right half when split |
 | Needs you | Every open ask, answered in place; a Done tab for history. | The drawer, the pill above the field, the overview |
@@ -81,9 +81,14 @@ thinking, green speaking, pink trouble. The voice dots use the same colours.
 `app/src/engine/` is the app's link to Diablo and knows nothing about the screen. Screens draw
 from its store at once, offline too; the network only adds.
 
-- The first hub that answers health, in order: any hub a pairing link named, the Pi, then the
-  standby. Addresses come from the box's `~/.config/diablo/local.env` at build time, or the page's
-  own origin in the browser.
+- The first hub that answers health, in order: the hubs the hub named when the phone paired (the
+  Pi, then the standby), then the hub that paired it. No build carries an address. The pair reply
+  names them (`hubs`, docs/api.md), and `GET /v1/whoami`, asked once a run of each hub that
+  answers, keeps the list current, so a phone paired before the list existed learns it from the
+  hub it paired with. A standby that answers 503 while it mirrors still names the hub it mirrors
+  (`GET /v1/standby/status`), which is tried next. Unpairing keeps the list. A development build
+  adds Metro's `EXPO_PUBLIC_DIABLO_HUBS` (left out of release builds); the browser uses the page's
+  own origin and keeps nothing a hub names.
 - A round runs on start, on every return to the front, after a dropped event stream and once a
   minute; the event stream does the rest. Away from the front there is no stream and no round.
 - Every line goes into the outbox on disk first, then leaves in the order he wrote it, with a
@@ -91,8 +96,9 @@ from its store at once, offline too; the network only adds.
   unpaired; anything else marks that line failed and the next one goes.
 - The phone keeps the store in SQLite and the token in the keystore; the browser keeps both in
   its own storage (`platform.ts`, `platform.web.ts`).
-- `diablo-next://pair?host=..&code=..` pairs. A link naming a hub the app does not know waits
-  for a yes.
+- `diablo-next://pair?host=..&code=..` pairs. A link opened from elsewhere that names a hub the
+  app does not know waits for a yes; a link pasted into the pairing field pairs at once. A phone
+  that knows no hub shows pairing, and a bare code there asks for the whole link.
 
 ## Postures
 

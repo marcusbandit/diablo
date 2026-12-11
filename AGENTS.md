@@ -107,14 +107,18 @@ when it is a GitHub release with the APK attached. Make every release the same w
 2. The merge publishes it. `.github/workflows/app-release.yml` runs on every push to main that
    touches app/: when the version is new it builds the release APK on GitHub, signed with the
    phone's key from the repo secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,
-   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; the hub addresses come from `DIABLO_HUB_URL` and
-   `DIABLO_STANDBY_URL`), checks it against the last release's signature and publishes
-   `app-vX.Y.Z`, so no box needs to be on. A versionCode not raised past the last release fails the
+   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), checks its signature against the repo variable
+   `DIABLO_RELEASE_CERT` (the SHA-256 of the phone's signing certificate) or, without it, against
+   the last `app-v*` release's APK fetched through the API, drafts included, and publishes
+   `app-vX.Y.Z`, so no box needs to be on. The APK carries no hub address: the app learns its
+   hubs when it pairs (docs/app-map.md), so a public release shows nothing of the network.
+   Earlier releases may be drafts: the version check reads git tags, and the hub offers drafts
+   its token can read, so a hidden release still updates the phone. A versionCode not raised past the last release fails the
    run. Run by hand (Actions, app release, Run workflow) on main it publishes a new version the same
    way, and for a released version only builds and keeps the APK as an artifact. The fallback, from an up to date main checkout on the desktop box, is
    `app/scripts/release.sh`. It refuses a commit not on origin/main, a version or versionCode not higher than the last
    `app-v*` tag's, and an APK signed with another key than the phone's install (the desktop box's debug
-   key, `DIABLO_RELEASE_CERT` in local.env), then builds the release APK and publishes it as
+   key, `DIABLO_RELEASE_CERT` in local.env, else the last release's APK), then builds the release APK and publishes it as
    `app-vX.Y.Z` with `diablo-next-X.Y.Z.apk` attached. `--dry-run` checks without publishing.
 3. The phone picks it up on its next check; Settings, Check for updates, asks at once. Hand an
    APK to the phone yourself only to install the updater for the first time or when the app

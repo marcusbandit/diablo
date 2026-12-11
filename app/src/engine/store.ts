@@ -90,12 +90,12 @@ export class Store {
     this.dirty.add("meta");
   }
 
-  /** Hubs he paired with that the build did not know, newest first. */
-  get extraHubs(): string[] {
+  /** The hubs the paired hub named, in its order. */
+  get hubs(): string[] {
     return this.meta.hubs;
   }
 
-  setExtraHubs(list: string[]): void {
+  setHubs(list: string[]): void {
     this.meta.hubs = list;
     this.dirty.add("meta");
   }
