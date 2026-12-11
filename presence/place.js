@@ -57,43 +57,46 @@ function cardRect(face, card, screen, edge, gap, flip) {
 
 // A rounded rect's outline as an SVG path, with G2 corners: each corner eases into its arc
 // along a curve whose bend grows steadily (Figma's corner smoothing), instead of a circle that
-// meets the straight edge with a kink. `sharp` names one corner left square ("tl", "tr", "bl",
-// "br"), or "" for none. The path is inset by `inset` on every side, half a stroke for a crisp
-// line.
-function g2Path(w, h, radius, sharp, inset, smoothing) {
+// meets the straight edge with a kink. `tail` names one corner ("tl", "tr", "bl", "br") drawn
+// with a much smaller radius, like a speech bubble's tail, or "" for none. The path is inset by
+// `inset` on every side, half a stroke for a crisp line.
+function g2Path(w, h, radius, tail, inset, smoothing, tailShare) {
     inset = inset || 0;
-    smoothing = smoothing === undefined ? 0.6 : smoothing;
+    smoothing = smoothing === undefined ? 1 : smoothing;
+    tailShare = tailShare === undefined ? 0.3 : tailShare;
     const x0 = inset, y0 = inset, x1 = w - inset, y1 = h - inset;
     const room = Math.max(0, Math.min(x1 - x0, y1 - y0) / 2);
-    const R = Math.min(radius, room);
-    const p = Math.min((1 + smoothing) * R, room);
-    const s = R > 0 ? Math.min(smoothing, p / R - 1) : 0;
     const rad = d => d * Math.PI / 180;
-    const arcDeg = 90 * (1 - s);
-    const arc = Math.sin(rad(arcDeg / 2)) * R * Math.SQRT2;
-    const alpha = (90 - arcDeg) / 2;
-    const p3p4 = R * Math.tan(rad(alpha / 2));
-    const beta = 45 * s;
-    const c = p3p4 * Math.cos(rad(beta));
-    const d = c * Math.tan(rad(beta));
-    const b = (p - arc - c - d) / 3;
-    const a = 2 * b;
     const n = v => Math.round(v * 1000) / 1000;
-    const k = R > 0 ? p : 0;
-    const round = name => sharp !== name && R > 0;
+    const corner = wanted => {
+        const R = Math.min(wanted, room);
+        const p = Math.min((1 + smoothing) * R, room);
+        const s = R > 0 ? Math.min(smoothing, p / R - 1) : 0;
+        const arcDeg = 90 * (1 - s);
+        const arc = Math.sin(rad(arcDeg / 2)) * R * Math.SQRT2;
+        const alpha = (90 - arcDeg) / 2;
+        const p3p4 = R * Math.tan(rad(alpha / 2));
+        const beta = 45 * s;
+        const c = p3p4 * Math.cos(rad(beta));
+        const d = c * Math.tan(rad(beta));
+        const b = (p - arc - c - d) / 3;
+        return { R, k: R > 0 ? p : 0, a: 2 * b, b, c, d, arc };
+    };
+    const full = corner(radius), small = corner(radius * tailShare);
+    const of = name => tail === name ? small : full;
     // Each corner as relative steps, from where it leaves one edge to where it joins the next.
-    const turn = (ux, uy, vx, vy) => [
-        `c ${n(a * ux)} ${n(a * uy)} ${n((a + b) * ux)} ${n((a + b) * uy)} ${n((a + b + c) * ux + d * vx)} ${n((a + b + c) * uy + d * vy)}`,
-        `a ${n(R)} ${n(R)} 0 0 1 ${n(arc * (ux + vx))} ${n(arc * (uy + vy))}`,
-        `c ${n(d * ux + c * vx)} ${n(d * uy + c * vy)} ${n(d * ux + (b + c) * vx)} ${n(d * uy + (b + c) * vy)} ${n(d * ux + (a + b + c) * vx)} ${n(d * uy + (a + b + c) * vy)}`,
-    ].join(" ");
-    const tl = round("tl"), tr = round("tr"), br = round("br"), bl = round("bl");
+    const turn = (g, ux, uy, vx, vy) => !(g.R > 0) ? "" : [
+        `c ${n(g.a * ux)} ${n(g.a * uy)} ${n((g.a + g.b) * ux)} ${n((g.a + g.b) * uy)} ${n((g.a + g.b + g.c) * ux + g.d * vx)} ${n((g.a + g.b + g.c) * uy + g.d * vy)}`,
+        n(g.arc) === 0 ? "" : `a ${n(g.R)} ${n(g.R)} 0 0 1 ${n(g.arc * (ux + vx))} ${n(g.arc * (uy + vy))}`,
+        `c ${n(g.d * ux + g.c * vx)} ${n(g.d * uy + g.c * vy)} ${n(g.d * ux + (g.b + g.c) * vx)} ${n(g.d * uy + (g.b + g.c) * vy)} ${n(g.d * ux + (g.a + g.b + g.c) * vx)} ${n(g.d * uy + (g.a + g.b + g.c) * vy)}`,
+    ].filter(step => step !== "").join(" ");
+    const tl = of("tl"), tr = of("tr"), br = of("br"), bl = of("bl");
     return [
-        `M ${n(x0 + (tl ? k : 0))} ${n(y0)}`,
-        `L ${n(x1 - (tr ? k : 0))} ${n(y0)}`, tr ? turn(1, 0, 0, 1) : "",
-        `L ${n(x1)} ${n(y1 - (br ? k : 0))}`, br ? turn(0, 1, -1, 0) : "",
-        `L ${n(x0 + (bl ? k : 0))} ${n(y1)}`, bl ? turn(-1, 0, 0, -1) : "",
-        `L ${n(x0)} ${n(y0 + (tl ? k : 0))}`, tl ? turn(0, -1, 1, 0) : "",
+        `M ${n(x0 + tl.k)} ${n(y0)}`,
+        `L ${n(x1 - tr.k)} ${n(y0)}`, turn(tr, 1, 0, 0, 1),
+        `L ${n(x1)} ${n(y1 - br.k)}`, turn(br, 0, 1, -1, 0),
+        `L ${n(x0 + bl.k)} ${n(y1)}`, turn(bl, -1, 0, 0, -1),
+        `L ${n(x0)} ${n(y0 + tl.k)}`, turn(tl, 0, -1, 1, 0),
         "Z",
     ].filter(part => part !== "").join(" ");
 }

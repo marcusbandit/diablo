@@ -20,8 +20,8 @@ Rectangle {
     property real lipsyncDelay: 0
     property var commands: null            // Commands.qml, for the code blocks he can run
     property bool labelled: false
-    // The corner nearest his face, left square like a speech bubble's tail: "tl", "tr", "bl",
-    // "br", or "" for a card not next to him. The others are G2 curves.
+    // The corner nearest his face, only slightly rounded like a speech bubble's tail: "tl",
+    // "tr", "bl", "br", or "" for a card not next to him. Every corner is a G2 curve.
     property string tail: ""
     readonly property bool tagged: card.labelled && !!card.info.item?.id
     signal dismiss(string id)
