@@ -45,12 +45,16 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
     from hub import selftest
 
     monkeypatch.setattr(selftest, "STATE", tmp_path / "selftest.json")
+    from hub import spendwatch
+
+    monkeypatch.setattr(spendwatch, "STATE", tmp_path / "spendwatch.json")
 
 
 @pytest.fixture(autouse=True)
 def no_haiku_in_tests(monkeypatch):
     monkeypatch.setenv("DIABLO_AUTOSHIP", "0")
     monkeypatch.setenv("DIABLO_SELFTEST", "0")
+    monkeypatch.setenv("DIABLO_SPENDWATCH", "0")
     from hub import threads
 
     async def offline(self, text):

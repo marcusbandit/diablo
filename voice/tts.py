@@ -73,6 +73,24 @@ def _wav(pcm, rate):
 cartesia_events = speechjoin.cartesia_events
 
 CARTESIA_RATE = speechjoin.RATE
+OUT_SKIP_S = 600
+_out = {"until": 0.0}
+
+
+def refused_for_credits(error):
+    """True when Cartesia refused a line because the plan's credits ran out (hub/usage.py has the twin)."""
+    answer = getattr(error, "response", None)
+    status = getattr(answer, "status_code", None)
+    if status == 402:
+        return True
+    if status not in (403, 429):
+        return False
+    try:
+        answer.read()
+        text = answer.text.lower()
+    except Exception:
+        return False
+    return any(w in text for w in ("credit", "overage"))
 
 
 def _spawn_player(path):
@@ -119,6 +137,8 @@ class Speaker:
 
     def _cloud_wav(self, text, cfg):
         provider = cfg.get("tts_provider") or "none"
+        if provider == "cartesia" and time.monotonic() < _out["until"]:
+            return None
         if provider == "cartesia":
             return self._cartesia(text, cfg)
         if provider == "openai":
@@ -150,6 +170,7 @@ class Speaker:
         voice = cfg.get("tts_voice_id") or ""
         rate = float(cfg.get("speech_rate") or 1.0)
         sent = []
+        refused = []
 
         def fetch(transcript, language):
             sent.append(len(transcript))
@@ -165,7 +186,12 @@ class Speaker:
             try:
                 with httpx.stream("POST", "https://api.cartesia.ai/tts/sse", headers=headers, json=body,
                                   timeout=60) as response:
-                    response.raise_for_status()
+                    try:
+                        response.raise_for_status()
+                    except httpx.HTTPStatusError as error:
+                        if refused_for_credits(error):
+                            refused.append(language)
+                        raise
                     return cartesia_events(response.iter_lines())
             except (httpx.HTTPStatusError, ValueError) as error:
                 status = getattr(getattr(error, "response", None), "status_code", None)
@@ -179,7 +205,10 @@ class Speaker:
                                           cache=speechjoin.clips())
             ok = True
         finally:
-            hubclient.report_usage(cfg, "cartesia", model, "characters", sum(sent) or len(text), "desk", ok=ok)
+            if refused:
+                _out["until"] = time.monotonic() + OUT_SKIP_S
+            hubclient.report_usage(cfg, "cartesia", model, "characters", sum(sent), "desk", ok=ok,
+                                   failure="credits" if refused else "")
         wav = TimedWav(_wav(pcm, CARTESIA_RATE))
         wav.words = words
         return wav

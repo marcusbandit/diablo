@@ -955,14 +955,29 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `cost_kind` | what `cost` is: `provider` spend, `api value` (Claude Code: what the turns would cost on the API, covered by the plan), `estimate` (list price) or `credits` |
 | `provider` | the provider's own figures, or null: OpenRouter `{today, week, month, total}` in USD; Fireworks `{today, month, today_tokens, month_tokens, models}` from its bill |
 | `balance` | `{label, value, unit}` or null, like OpenRouter's credit left |
-| `limits` | `[{label, used, max, unit, fraction, resets_at, note}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set |
+| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one |
+| `out` | `{at, origin}` while the service refuses calls for want of credits (Cartesia), else null |
 | `history`, `history_unit` | the last 14 days, oldest first, `[{day, value, calls}]` |
 | `models` | this month's model mix through the hub, `[{model, calls, units, tokens, cost}]` |
 | `checked`, `error` | when the provider was last read, and why the last read failed if it did |
 
-`POST /v1/usage {"service", "model", "unit", "units", "origin", "ok"}` records one call made outside
+`POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure"}` records one call made outside
 the hub, like the voice at the desk: `service` is one of the ids above, `unit` one of `calls`,
-`tokens`, `seconds` or `characters`.
+`tokens`, `seconds` or `characters`. `failure` `"credits"` says the provider refused the call because
+the plan ran out, which marks the service out (above) and wakes the spend watch.
+
+Cartesia's month runs from the plan's renewal day, `usage.cartesia.renews_day` (the calendar month
+when it is empty), against `usage.cartesia.monthly_credits`. With an admin key in
+`usage.cartesia.admin_key` the credits come from Cartesia's own `GET /usage/credits`; without one the
+hub counts one credit per character of every line that went through, at the desk, on the phone, in
+voice notes and in Milim's voice. While Cartesia is out, the hub and the desk skip it for ten minutes
+at a time: the phone and Telegram get text, the desk falls back to piper when it is installed.
+
+The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
+Marcus once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at
+90%), when it is used up, and when the pace so far runs it out before it renews (credits that never
+renew: within a week), with the projected run-out day. One app message per pass, and one spoken line
+at the desk when he is there. `usage.watch` `off` stops it.
 
 The Usage section's panel (module `usage`) shows the same numbers with the block kinds below.
 

@@ -270,6 +270,33 @@ class TestCartesiaStream(unittest.TestCase):
             self.assertEqual(handle.getframerate(), tts.CARTESIA_RATE)
 
 
+class TestDeskOutOfCredits(unittest.TestCase):
+    def test_a_402_tells_the_hub_and_the_desk_skips_cartesia_for_a_while(self):
+        import httpx
+
+        def refuse(method, url, **kwargs):
+            answer = httpx.Response(402, json={"error": "credits"}, request=httpx.Request(method, url))
+
+            class Stream:
+                def __enter__(self):
+                    return answer
+
+                def __exit__(self, *exc):
+                    return False
+
+            return Stream()
+
+        speaker = tts.Speaker({}, None, spawn=lambda path: None)
+        self.addCleanup(tts._out.update, {"until": 0.0})
+        with mock.patch("httpx.stream", side_effect=refuse) as stream, \
+                mock.patch("voice.hubclient.report_usage") as usage:
+            with self.assertRaises(httpx.HTTPStatusError):
+                speaker._cloud_wav("Hi.", {"tts_provider": "cartesia", "tts_voice_id": "v"})
+            self.assertEqual(usage.call_args.kwargs["failure"], "credits")
+            self.assertIsNone(speaker._cloud_wav("Hi again.", {"tts_provider": "cartesia", "tts_voice_id": "v"}))
+        self.assertEqual(stream.call_count, 1)
+
+
 class TestDeskJapaneseRuns(unittest.TestCase):
     def test_a_reading_is_set_into_the_line_and_the_word_times_follow_it(self):
         voice = fakevoice.Voice()

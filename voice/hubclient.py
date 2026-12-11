@@ -118,9 +118,12 @@ def report_timing(cfg, body):
     threading.Thread(target=send, name="timing-report", daemon=True).start()
 
 
-def report_usage(cfg, service, model, unit, units, origin, ok=True):
-    """Tells the hub about one paid call made here, on a thread so speech never waits on it."""
+def report_usage(cfg, service, model, unit, units, origin, ok=True, failure=""):
+    """Tells the hub about one paid call made here, on a thread so speech never waits on it. failure
+    "credits" says the provider refused it for want of credits, so the hub can tell Marcus."""
     body = {"service": service, "model": model, "unit": unit, "units": units, "origin": origin, "ok": ok}
+    if failure:
+        body["failure"] = failure
 
     def send():
         try:

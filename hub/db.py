@@ -1434,8 +1434,8 @@ def add_usage(ts, service, model, unit, units, tokens_in, tokens_out, cost, orig
 def usage_totals(since, until=None):
     query = (
         "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
-        " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed"
-        " FROM usage_calls WHERE ts >= ?"
+        " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
+        " SUM(units * ok) AS units_ok FROM usage_calls WHERE ts >= ?"
     )
     args = [since]
     if until is not None:
