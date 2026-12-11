@@ -53,6 +53,8 @@ translating it. Measured on 2026-12-11 on his real turns and on English, Japanes
 
 `stt_language = "auto"` splits the clip at pauses and detects each part among `stt_languages`;
 `ja` pins Japanese. A gvoice without the parameter ignores it and uses the dictation's language.
+The setting covers gvoice only: a clip that falls back to the hub, and every clip from a box with
+`stt_via = "hub"`, is still detected by Groq or diablo-stt on its own.
 
 ## hub/stt.py
 

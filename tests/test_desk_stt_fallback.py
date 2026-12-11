@@ -69,6 +69,25 @@ class DeskFallbackTest(unittest.TestCase):
         self.run_it()
         self.assertEqual(self.gets[0]["params"], {"lang": "ja"})
 
+    def test_a_list_and_capitals_are_read_as_codes(self):
+        self.cfg.update(stt_language="AUTO", stt_languages=["EN", " ja", "english"])
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "auto", "langs": "en,ja"})
+
+    def test_an_unknown_language_falls_back_to_english(self):
+        self.cfg["stt_language"] = "english"
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "en"})
+
+    def test_the_settings_survive_load_config(self):
+        from voice import config
+        path = Path(self.tmp.name) / ".config" / "diablo" / "config.toml"
+        path.parent.mkdir(parents=True)
+        path.write_text('stt_language = "auto"\nstt_languages = "en,ja"\n')
+        with mock.patch.dict("os.environ", {"HOME": self.tmp.name}):
+            cfg = config.load_config()
+        self.assertEqual(stt.language_params(cfg), {"lang": "auto", "langs": "en,ja"})
+
     def test_local_has_a_short_read_timeout(self):
         self.run_it()
         self.assertEqual(self.gets[0]["timeout"].read, stt.LOCAL_TIMEOUT_S)

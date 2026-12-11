@@ -24,6 +24,7 @@ BACKOFF_MAX_S = 300.0
 BUSY = (409, 503)
 LANGUAGE = "en"
 LANGUAGES = "en,ja"
+CODE = re.compile(r"^(?:auto|[a-z]{2,3})$")
 _down = {"until": 0.0, "fails": 0}
 _down_lock = threading.Lock()
 
@@ -106,9 +107,13 @@ def language_params(cfg):
     Japanese he says in kana and kanji; auto splits the clip at pauses and detects each part
     among stt_languages."""
     language = str(cfg.get("stt_language") or LANGUAGE).strip().lower()
+    if not CODE.match(language):
+        language = LANGUAGE
     params = {"lang": language}
     if language == "auto":
-        params["langs"] = str(cfg.get("stt_languages") or LANGUAGES).replace(" ", "")
+        langs = cfg.get("stt_languages") or LANGUAGES
+        langs = [str(l).strip().lower() for l in (langs if isinstance(langs, (list, tuple)) else str(langs).split(","))]
+        params["langs"] = ",".join(l for l in langs if CODE.match(l) and l != "auto") or LANGUAGES
     return params
 
 
