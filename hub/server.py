@@ -72,10 +72,19 @@ class ActIn(BaseModel):
 
 
 class MealIn(BaseModel):
-    text: str
+    text: str = ""
     minutes_ago: Optional[int] = None
     source: Optional[str] = None
     client_id: Optional[str] = None
+    # Foods he confirmed in the app, each {name, grams, base}; base is the item it was corrected from.
+    items: Optional[list[dict]] = None
+    what: Optional[str] = None
+    # The stored photo's id from POST /v1/files, when the foods came from a photo.
+    photo: Optional[str] = None
+
+
+class MealPhotoIn(BaseModel):
+    file: str
 
 
 class ChatIn(BaseModel):
@@ -1727,14 +1736,27 @@ def creatine_state(days: int = 30, _: None = Depends(require_token)):
 
 @app.post("/v1/meals")
 def meals_log(body: MealIn, _: None = Depends(require_token)):
+    source = (body.source or "desktop")[:20]
     try:
-        meal = modules.meals.log(body.text, source=(body.source or "desktop")[:20], ago_min=body.minutes_ago,
-                                      client_id=body.client_id)
+        if body.items:
+            meal = modules.meals.log_items(body.items, source=source, ago_min=body.minutes_ago,
+                                           client_id=body.client_id, what=body.what, photo=body.photo)
+        else:
+            meal = modules.meals.log(body.text, source=source, ago_min=body.minutes_ago, client_id=body.client_id)
     except modules.meals.MealError as error:
         raise HTTPException(status_code=400, detail=str(error))
     publish({"kind": "panel", "modules": [modules.meals.ID, "today"]})
     state = modules.meals.card_state()
-    return {"meal": meal, "today_kcal": state["today_kcal"], "now": state["now"]}
+    return {"meal": meal, "today_kcal": state["today_kcal"], "today": state["today"], "now": state["now"]}
+
+
+@app.post("/v1/meals/photo")
+def meals_photo(body: MealPhotoIn, _: None = Depends(require_token)):
+    """What is on a stored food photo, as a draft he corrects and confirms; nothing is logged here."""
+    try:
+        return {"draft": modules.meals.recognise(body.file)}
+    except modules.meals.MealError as error:
+        raise HTTPException(status_code=422, detail=str(error))
 
 
 @app.get("/v1/activity")

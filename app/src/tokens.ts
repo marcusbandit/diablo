@@ -59,6 +59,13 @@ export const group = {
   core: "#9887ef",
 } as const;
 
+/** The three macros in the Meals room's day bar, from the same checked steps as the training groups. */
+export const macro = {
+  protein_g: group.push,
+  carbs_g: group.legs,
+  fat_g: group.core,
+} as const;
+
 /** Who is speaking: each assistant's stripe and name colour in the conversation. The desktop cards
  * (presence/Style.qml) and the watch (Theme.kt) hold the same values; tests/presence/speakers.test.mjs
  * checks them. */
