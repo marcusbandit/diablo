@@ -214,7 +214,7 @@ def act(action, args):
     except (TypeError, ValueError):
         raise ActFailed("That tap did not say which request it answers.")
     try:
-        return mailbox.queue_decision(approval_id, action, by="marcus in the app")
+        return mailbox.queue_decision(approval_id, action, by="owner in the app")
     except (LookupError, ValueError) as error:
         raise ActFailed(str(error))
 

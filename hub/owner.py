@@ -94,14 +94,19 @@ def locale():
     return localenv.get("DIABLO_LOCALE").strip() or DEFAULT_LOCALE
 
 
+def language_list():
+    found = [word.strip() for word in localenv.get("DIABLO_OWNER_LANGUAGES").split(",") if word.strip()]
+    return found or DEFAULT_LANGUAGES.split(",")
+
+
 def languages():
     """The languages he speaks, as a sentence part: English, Japanese and Danish."""
-    found = [word.strip() for word in (localenv.get("DIABLO_OWNER_LANGUAGES") or DEFAULT_LANGUAGES).split(",") if word.strip()]
+    found = language_list()
     return found[0] if len(found) == 1 else ", ".join(found[:-1]) + " and " + found[-1]
 
 
 def first_language():
-    return (localenv.get("DIABLO_OWNER_LANGUAGES") or DEFAULT_LANGUAGES).split(",")[0].strip() or "English"
+    return language_list()[0]
 
 
 def tokens():

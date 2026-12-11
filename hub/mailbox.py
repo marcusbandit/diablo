@@ -300,7 +300,16 @@ def conn():
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode=WAL")
         _conn.executescript(SCHEMA_SQL)
+        _rename_old_labels(_conn)
     return _conn
+
+
+def _rename_old_labels(db):
+    """Mail sorted before the category and the kind that named people were renamed gets the new names:
+    every stored value outside today's lists was one of those two."""
+    db.execute(f"UPDATE mails SET category = 'peer' WHERE category NOT IN ({', '.join('?' * len(CATEGORIES))})", CATEGORIES)
+    db.execute(f"UPDATE mails SET kind = 'for_owner' WHERE kind NOT IN ({', '.join('?' * len(KINDS))})", KINDS)
+    db.commit()
 
 
 def reset_for_tests():
@@ -1534,7 +1543,7 @@ def standing_scope(row):
     return None
 
 
-async def decide(approval_id, decision, by="marcus"):
+async def decide(approval_id, decision, by="owner"):
     """The owner taps a button. Returns what to show him."""
     row = approval(approval_id)
     try:
@@ -1589,7 +1598,7 @@ def deciding(approval_id):
     return rows[0]["decision"] if rows else None
 
 
-def queue_decision(approval_id, decision, by="marcus"):
+def queue_decision(approval_id, decision, by="owner"):
     """A tap from the app runs on a worker thread; record it and let the mail loop carry it out within seconds."""
     row = approval(approval_id)
     if row is None:
