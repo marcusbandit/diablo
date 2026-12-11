@@ -45,7 +45,7 @@ class FaceRig(private val random: Random = Random.Default) {
   private var glideAt = 0L
 
   /** Moves him on to `now` and says when he next changes. `level` is his voice's loudness, null when it is not measured. */
-  fun step(now: Long, p: FaceMood, level: Float?): Long {
+  fun step(now: Long, p: FaceMood, level: Float?, slow: Boolean = false): Long {
     if (p != phase) {
       phase = p
       glance = null
@@ -53,12 +53,13 @@ class FaceRig(private val random: Random = Random.Default) {
       nextBlink = now + gap(BLINK_MS, BLINK_SPREAD)
       nextMouth = 0L
       band = -1
+      nextBoil = min(nextBoil, now + BOIL_MS)
       glide(0f, now, animate = false)
     }
     whole = WHOLE[p]
     if (now >= nextBoil) {
       frame = other(frame, FRAMES)
-      nextBoil = now + if (whole != null) SLOW_BOIL_MS else BOIL_MS
+      nextBoil = now + if (whole != null || slow) SLOW_BOIL_MS else BOIL_MS
     }
     if (whole != null) {
       eyes = "neutral"

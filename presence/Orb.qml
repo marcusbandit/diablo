@@ -568,6 +568,8 @@ Item {
     Component.onCompleted: {
         orb.syncMoons();
         orb.noteUsage(true);
+        if (!orb.awake)
+            stillClock.start();
     }
 
     // The moons as a model, so one that ends fades out where it was and a new one fades in,

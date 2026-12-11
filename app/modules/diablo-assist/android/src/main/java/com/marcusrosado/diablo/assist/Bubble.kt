@@ -12,7 +12,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -37,6 +36,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import com.marcusrosado.diablo.face.BobClock
 import com.marcusrosado.diablo.face.FaceRig
 import com.marcusrosado.diablo.face.OrbLook
 import com.marcusrosado.diablo.face.OrbMotion
@@ -656,7 +656,6 @@ object Bubble {
         field = value
         stir()
       }
-    private val box = RectF()
 
     init {
       contentDescription = "Diablo"
@@ -665,7 +664,7 @@ object Bubble {
 
     /** When something last happened to him; long at rest, his orb holds still and only his face moves. */
     private var stirred = SystemClock.uptimeMillis()
-    private var heldAt = -1f
+    private val clock = BobClock()
 
     fun stir() {
       stirred = SystemClock.uptimeMillis()
@@ -720,8 +719,7 @@ object Bubble {
       val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !moving && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
       val still = settled && now - stirred >= IDLE_MS
       val live = (now - born) / 1000f
-      if (!still) heldAt = -1f else if (heldAt < 0f) heldAt = live
-      val t = if (still) heldAt else live
+      val t = clock.at(live, still)
       pressed += (pressTarget - pressed) * 0.35f
 
       val unit = ORB * density / OrbLook.DISC_AWAKE
@@ -731,7 +729,7 @@ object Bubble {
       val y = height / 2f + bob
       canvas.save()
       canvas.scale(s, s, x, y)
-      val next = rig.step(now, mood, voiceFor(phase))
+      val next = rig.step(now, mood, voiceFor(phase), slow = still)
       art.draw(canvas, rig, motion, mood, Talk.persona, x, y, unit)
       canvas.restore()
       if (!still) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
