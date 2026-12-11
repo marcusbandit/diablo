@@ -371,25 +371,46 @@ def between_names(audio, db):
 
 # Wakes from everyday use, kept to learn from: the name he really said, and misfires.
 LIVE_KINDS = {"pos": "live-pos", "neg": "live-neg"}
+# Per name and label: 2000 two second clips are about 130 MB, so the four folders stay near 500 MB.
 LIVE_KEEP = 2000
 
 
-def keep_live(audio, label, at=None, word=None):
-    """Saves the 2 s the detector fired on as "pos" or "neg". Returns the path or None."""
+def keep_live(audio, label, at=None, word=None, info=None):
+    """Saves the 2 s the detector fired on as "pos" or "neg", with what is known about the wake
+    (its score, the voice check, how the turn ended) beside it. Returns the path or None."""
+    name = word_of(word).name
     folder = word_of(word).samples / LIVE_KINDS[label]
-    path = folder / f"{int((at or time.time()) * 1000)}.wav"
+    at = at or time.time()
+    path = folder / f"{int(at * 1000)}.wav"
     try:
         # Written aside and moved in whole: a learning may be reading the folder right now.
         part = path.with_suffix(".part")
         write_wav(part, audio)
         part.replace(path)
-        old = sorted(folder.glob("*.wav"))
-        for stale in old[: max(len(old) - LIVE_KEEP, 0)]:
-            stale.unlink(missing_ok=True)
     except (OSError, ValueError) as error:
         log.warning("live wake not kept: %s", error)
         return None
+    about = {k: round(v, 3) if isinstance(v, float) else v for k, v in (info or {}).items() if v is not None}
+    about.update(at=round(at, 3), word=name, label=label, seconds=round(len(audio) / RATE, 2))
+    try:
+        path.with_suffix(".json").write_text(json.dumps(about))
+    except OSError as error:
+        log.warning("live wake kept without its notes: %s", error)
+    try:
+        old = sorted(folder.glob("*.wav"))
+        for stale in old[: max(len(old) - LIVE_KEEP, 0)]:
+            stale.unlink(missing_ok=True)
+            stale.with_suffix(".json").unlink(missing_ok=True)
+    except OSError as error:
+        log.warning("old live wakes not pruned: %s", error)
     return path
+
+
+def newest_live(word=None):
+    """The stamp of the newest real call kept for a name, 0 when none, so a page can tell a new
+    one arrived even when pruning holds the count still."""
+    folder = word_of(word).samples / LIVE_KINDS["pos"]
+    return max((int(p.stem) for p in folder.glob("*.wav") if p.stem.isdigit()), default=0)
 
 
 def live_counts(since=0.0, word=None):

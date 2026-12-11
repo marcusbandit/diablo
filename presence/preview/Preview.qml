@@ -154,6 +154,8 @@ Window {
         "panel-hub": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "calm" } },
         "panel-hub-away": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "away" } },
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },
+        "panel-voice-recordings": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice" } },
+        "panel-voice-training": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice", keys: [Qt.Key_PageDown] } },
         "panel-voice-waiting": { mood: "speaking", panel: { view: "settings", page: "voice", short: true } },
         "panel-training": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-learning": { mood: "listening", panel: { view: "settings", page: "voice" } },
@@ -472,6 +474,13 @@ Window {
         commands: win.sampleRuns
         Component.onCompleted: if (win.s.panel?.query)
             historySearch(win.s.panel.query)
+    }
+
+    // Keys pressed on the panel before the shot, such as Page Down to scroll a page.
+    Timer {
+        interval: 1500
+        running: (win.s.panel?.keys ?? []).length > 0
+        onTriggered: win.s.panel.keys.forEach(key => previewPanel.pageKey({ key: key, accepted: false }))
     }
 
     Timer {
