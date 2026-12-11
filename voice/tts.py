@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, chime, eyes, hubclient, interrupt, kokoro, mouth, ownsound, playback
+from . import captions, chime, clips, eyes, hubclient, interrupt, kokoro, mouth, ownsound, playback
 from . import state as vstate
 from hub import fishaudio, personas, pronunciation, saying, speechjoin, voices
 
@@ -51,6 +51,8 @@ GAP_SECONDS = (1.5, 2.5)
 # Jev tags the eyes while the speech is fetched and is usually back first (about 0.3 s against
 # 0.5 s). Once the audio is in, he waits at most this much longer, then speaks with neutral eyes.
 EYES_WAIT = 0.3
+
+CLIP_PAUSE_S = 0.6
 
 
 class TimedWav(bytes):
@@ -111,7 +113,7 @@ class Speaker:
     """
 
     def __init__(self, cfg, capture, clock=time.monotonic, sleep=time.sleep, gap=None, spawn=None, hold=None,
-                 output=None, local=None):
+                 output=None, local=None, clips_wait=None):
         self.capture = capture
         self.cfg = cfg
         self._holder = hold
@@ -124,6 +126,8 @@ class Speaker:
         self._spawn = spawn or _spawn_player
         self._output = output if output is not None else (None if spawn else playback.Output())
         self._local = local if local is not None else (None if spawn else kokoro.ENGINE)
+        self._clips_wait = clips_wait if clips_wait is not None else (
+            None if spawn or output is not None else clips.wait_quiet)
         # Breath between sentences of one reply; the turn gap is for separate replies.
         self.pause = 0.25
         self._killed = threading.Event()
@@ -391,6 +395,15 @@ class Speaker:
             self._sleep(min(remaining, 0.05))
             remaining = self._clear_at - self._clock()
 
+    def _wait_for_clips(self):
+        """Blocks while a clip plays outside the ears, so he never talks over a sample he started."""
+        if self._clips_wait is None:
+            return
+        try:
+            self._clips_wait(stop=self._killed.is_set)
+        except Exception:
+            log.exception("could not check for clips playing, speaking anyway")
+
     def _latency(self):
         """Seconds from starting the player to the first sound reaching the speakers, so the
         mouth opens with the sound and not before it (setting mouth_latency_ms)."""
@@ -545,7 +558,7 @@ class Speaker:
             log.exception("holding other sound failed, speaking anyway")
             return None
 
-    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None):
+    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None, pause=None):
         """Plays WAV byte strings back to back inside one turn.
 
         The mic is muted from the first clip to the last, a short pause sits
@@ -561,6 +574,7 @@ class Speaker:
         with self._turn:
             self._wait_for_turn()
             self._killed.clear()
+            self._wait_for_clips()
             began = False
             first_line = None
             try:
@@ -573,7 +587,7 @@ class Speaker:
                     if self._killed.is_set() or vstate.is_muted():
                         break
                     if began:
-                        self._sleep(self.pause)
+                        self._sleep(self.pause if pause is None else pause)
                     else:
                         self.capture.begin_playback()
                         self.speaking = True
@@ -653,6 +667,16 @@ class Speaker:
         if vstate.is_deaf() or not wav:
             return ("unspoken", 0.0, 0.0)
         return self._speak([wav], interruptible, on_heard=on_heard)
+
+    def play_clips(self, wavs, pause=CLIP_PAUSE_S):
+        """Plays clips handed to the ears (voice samples, sounds) back to back as one utterance, in
+        line with his replies: a reply asked for meanwhile waits until the last clip is over, and
+        the clips wait for a reply already playing. His name cuts them off."""
+        from . import state as vstate
+        wavs = [wav for wav in wavs if wav]
+        if vstate.is_deaf() or not wavs:
+            return ("unspoken", 0.0, 0.0)
+        return self._speak(wavs, True, pause=pause)
 
     def say_stream(self, parts, cfg, interruptible=False, on_heard=None, on_done=None, cancel=None, on_ready=None):
         """Speaks lines as they arrive from parts, an iterable that may still be waiting on the

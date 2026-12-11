@@ -19,6 +19,9 @@
                                      "milim"), with the question window after it unless ask is false (a
                                      new mail); interview true keeps Jev's desktop commands out of his
                                      answers; 409 with why when he is busy
+    POST /v1/ears/clip               {"paths": [...]} plays audio files on this box in order, through
+                                     his own speaker queue, so a reply waits until the last clip is
+                                     over (voice/clips.py); answers at once with their seconds
 
 POSTs need the header X-Diablo-Ears: 1. A web page cannot send a custom header to another
 origin without a preflight, which this server never answers. Requests whose Host is not
@@ -133,7 +136,7 @@ class Controller:
     """Glue between the HTTP handlers and the service loop."""
 
     def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None,
-                 on_offer=None, busy=None):
+                 on_offer=None, busy=None, on_clip=None):
         self.live = live
         self.loop_busy = busy or (lambda: "")
         self.start_session = start_session
@@ -146,6 +149,7 @@ class Controller:
         self.waiting = None
         self.on_wait = on_wait
         self.on_offer = on_offer
+        self.on_clip = on_clip
         # Why a setup asked for during a turn could not start, until the next press.
         self.failed = ""
         self.lock = threading.Lock()
@@ -340,6 +344,23 @@ class Controller:
         ok, why = self.on_offer(text, **extra)
         return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
 
+    def clip(self, body):
+        paths = body.get("paths")
+        if isinstance(paths, str):
+            paths = [paths]
+        if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p.strip() for p in paths):
+            return 400, {"error": "paths is a list of audio files"}
+        if len(paths) > CLIPS_MAX:
+            return 400, {"error": f"at most {CLIPS_MAX} clips at once"}
+        if self.on_clip is None:
+            return 503, {"error": "the ears play no clips"}
+        with self.lock:
+            setup = self.waiting is not None or (self.session is not None and self.session.active)
+        if setup:
+            return 409, {"ok": False, "why": "a voice setup is running"}
+        ok, why, seconds = self.on_clip([p.strip() for p in paths])
+        return (200, {"ok": True, "seconds": round(seconds, 2)}) if ok else (409, {"ok": False, "why": why})
+
     def playing(self):
         """True while a clip plays back, so its own "Diablo" never wakes him."""
         return time.monotonic() < self.playing_until
@@ -397,6 +418,7 @@ class Controller:
                              daemon=True).start()
 
 
+CLIPS_MAX = 20
 AUTO_LEARN_AFTER = 20
 AUTO_LEARN_EVERY_S = 6 * 3600
 AUTO_LEARN_FILE = Path.home() / ".local/state/diablo/autolearn.json"
@@ -514,6 +536,8 @@ def handler_for(controller):
                     return self._send(*controller.duck(body))
                 if path == "/v1/ears/say":
                     return self._send(*controller.say(body))
+                if path == "/v1/ears/clip":
+                    return self._send(*controller.clip(body))
             except Exception as error:
                 log.exception("request failed")
                 return self._send(500, {"error": str(error)})

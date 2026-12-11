@@ -1,6 +1,9 @@
 import json
 import logging
 import os
+import shlex
+import socket
+import subprocess
 import sys
 import time
 import uuid
@@ -118,6 +121,18 @@ EXTRA = [
                 "number": {"type": "string", "description": "for dial: the phone number, digits with an optional leading +"},
             },
             "required": ["action"],
+        },
+    },
+    {
+        "name": "play_at_desk",
+        "description": "Play audio files on Marcus's desk speakers, such as Fish voice samples you generated: files on this box (wav, mp3, ogg, opus or flac), played in the order given through the ears' own speaker queue. Your spoken reply waits until the last clip has played, so it never talks over them, and his name cuts them off. It answers at once with their total length. Never play sound on the desk with pw-play, paplay, aplay or mpv over ssh; use this.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "files": {"type": "array", "items": {"type": "string"},
+                          "description": "absolute paths of the clips on this box, in the order to play them (at most 20)"},
+            },
+            "required": ["files"],
         },
     },
     {
@@ -615,6 +630,69 @@ def desk_call(arguments):
     if action in ("mute", "unmute"):
         return "muted" if got.get("muted") else "unmuted"
     return {"answer": "answered", "decline": "declined", "hangup": "hung up"}[action]
+
+
+CLIP_TYPES = (".wav", ".mp3", ".ogg", ".oga", ".opus", ".flac", ".m4a", ".aac")
+CLIPS_MAX = 20
+CLIPS_MAX_BYTES = 100 * 1024 * 1024
+DESK_CLIPS = ".cache/diablo/clips"
+
+
+def play_at_desk(arguments, run=None):
+    """Copies clips from this box to the desktop box and hands them to the ears (voice.quiet clip),
+    which play them through the same speaker queue as his replies."""
+    from . import desktop
+
+    files = arguments.get("files")
+    if isinstance(files, str):
+        files = [files]
+    if not isinstance(files, list) or not files:
+        return "give files, the clips to play"
+    if len(files) > CLIPS_MAX:
+        return f"at most {CLIPS_MAX} clips at once"
+    paths = []
+    for raw in files:
+        path = os.path.abspath(os.path.expanduser(str(raw)))
+        if not os.path.isfile(path):
+            return f"no file {path}"
+        if not path.lower().endswith(CLIP_TYPES):
+            return f"{os.path.basename(path)} is not an audio file this can play"
+        paths.append(path)
+    if sum(os.path.getsize(p) for p in paths) > CLIPS_MAX_BYTES:
+        return "the clips are over 100 MB together"
+    run = run or subprocess.run
+    host = desktop.desktop_host()
+    if socket.gethostname() == host:
+        targets = paths
+    else:
+        folder = f"{DESK_CLIPS}/{uuid.uuid4().hex[:12]}"
+        targets = [f"{folder}/{i:02d}-{os.path.basename(p)}" for i, p in enumerate(paths)]
+        ssh = ["-o", "ConnectTimeout=8", "-o", "BatchMode=yes"]
+        try:
+            made = run(["ssh", *ssh, host, f"mkdir -p {shlex.quote(folder)}"], capture_output=True, text=True, timeout=20)
+            if made.returncode != 0:
+                return f"could not reach {host}: {(made.stderr or '').strip()[-200:]}"
+            for path, target in zip(paths, targets):
+                sent = run(["scp", "-q", *ssh, path, f"{host}:{target}"], capture_output=True, text=True, timeout=120)
+                if sent.returncode != 0:
+                    return f"could not copy {os.path.basename(path)} to {host}: {(sent.stderr or '').strip()[-200:]}"
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return f"could not copy the clips to {host}: {error}"
+        targets = [f"~/{t}" for t in targets]
+    try:
+        done = desktop.desktop_run(["python3", "-m", "voice.quiet", "clip", *targets], timeout=40, run=run)
+    except desktop.Unreachable as error:
+        return str(error)
+    line = desktop.last_json(done.stdout)
+    try:
+        got = json.loads(line) if line else {}
+    except ValueError:
+        got = {}
+    if not got.get("ok"):
+        return f"not played: {got.get('why') or (done.stderr or 'the desk said nothing').strip()[-200:]}"
+    seconds = float(got.get("seconds") or 0)
+    count = f"{len(paths)} clips" if len(paths) > 1 else "the clip"
+    return f"playing {count} at the desk, {seconds:.1f} s in all; your spoken reply waits until they are over"
 
 
 def window_verb(verb, arguments):
@@ -1170,6 +1248,8 @@ def call(name, arguments):
                                      os.environ.get("DIABLO_CONVERSATION") or "main")
     if name == "desk_call":
         return desk_call(arguments)
+    if name == "play_at_desk":
+        return play_at_desk(arguments)
     if name in ("focus_window", "stage_window"):
         return window_verb(name.split("_")[0], arguments)
     if name in HANDS_COMMANDS:

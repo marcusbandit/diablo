@@ -35,7 +35,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, clips, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -957,6 +957,33 @@ def offer(text, ask=True, interview=False, persona=None):
     PENDING.start(lambda say: text, tl, "")
     log.info("offer: %s", text[:120])
     return True, ""
+
+
+def play_clips(paths):
+    """Clips handed to the ears (POST /v1/ears/clip): loaded now, then played on a thread through the
+    Speaker, so they take turns with his replies. (ok, why, seconds)."""
+    speaker = SPEAKER["speaker"]
+    if speaker is None:
+        return False, "the ears are still starting", 0.0
+    if vstate.is_deaf():
+        return False, "he is muted", 0.0
+    wavs = []
+    try:
+        for path in paths:
+            wavs.append(clips.load(path))
+    except (OSError, ValueError) as error:
+        return False, str(error), 0.0
+    for path in paths:
+        try:
+            clips.drop_if_inbox(path)
+        except OSError:
+            pass
+    from .tts import CLIP_PAUSE_S
+
+    seconds = sum(mouth.seconds(wav) for wav in wavs) + CLIP_PAUSE_S * (len(wavs) - 1)
+    log.info("playing %d clips, %.1f s, in line with his replies", len(wavs), seconds)
+    threading.Thread(target=speaker.play_clips, args=(wavs,), daemon=True, name="clips").start()
+    return True, "", seconds
 
 
 def say_ready(mic, speaker, cfg, detector, tap):
@@ -2695,7 +2722,7 @@ def run():
         dictation = DictationWatch(cfg)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
-                                         on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy)
+                                         on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy, on_clip=play_clips)
         try:
             ears_api.serve(controller)
         except OSError as error:

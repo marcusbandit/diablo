@@ -15,6 +15,26 @@ says it (hub/voices.py). The default order is `fish,cartesia,openai,kokoro,piper
   cloud voice. Fish voices are kept apart from Cartesia ones (`fish-<voice id>` folders), so a
   switch never mixes two voices.
 
+## Clips at the desk never sit under a reply
+
+A sound Diablo plays on the desk, such as a voice sample, is his own, and he never talks over it
+(voice/clips.py). On 2026-12-11 he played samples with `nohup pw-play` over ssh, ended his turn, and
+the reply came out on top of the third clip.
+
+- The proper way is the hub's `play_at_desk` tool. It copies the files from the hub's box to
+  `~/.cache/diablo/clips/` on the desktop box and runs `python3 -m voice.quiet clip FILE...`, which
+  posts them to the ears (`POST /v1/ears/clip`). The ears load them and play them through the same
+  Speaker as every reply, back to back with 0.6 s between, so a reply asked for meanwhile waits until
+  the last clip is over. His name cuts them off. The tool answers at once with their length.
+- The safety net: before every line, the instant acknowledgement included, the Speaker looks for a
+  clip player running outside the ears' own process tree: pw-play, pw-cat, paplay, aplay, ffplay,
+  mpv playing sound only, or a shell whose command plays them in turn. It waits until none has run
+  for 1.2 s, so the gap between two clips of a loop does not let the reply in, for at most 3
+  minutes. A player still going at the cap is not waited for again. The ears' own chimes, a
+  pw-play carrying `application.name = "Diablo"`, Spotify, the browser and an mpv playing a video
+  are never waited for; the duck turns those down instead. With nothing playing the check costs a
+  scan of /proc and no wait.
+
 ## Fish Audio
 
 hub/fishaudio.py, model S3 Pro (`fish.model`, default `s3-pro`). One request per line on the
