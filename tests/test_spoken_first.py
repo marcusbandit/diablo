@@ -105,7 +105,7 @@ class TestReader(unittest.TestCase):
 class TestCharter(unittest.TestCase):
     def test_the_charter_says_only_the_final_message_is_spoken(self):
         text = charter.charter()
-        self.assertIn("the hub has already said a short line aloud that acknowledges his request", text)
+        self.assertIn("the hub acknowledges his request aloud for you the moment he stops speaking", text)
         self.assertIn("Only your final message, the one after your last tool call, is spoken", text)
         self.assertIn("write nothing before a tool call, never acknowledge", text)
         self.assertNotIn("first say in one short line what you are checking", text)

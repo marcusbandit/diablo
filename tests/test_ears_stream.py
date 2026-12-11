@@ -571,6 +571,9 @@ class TestBeat(unittest.TestCase):
                                 lambda s: seen.append(("expect", s)))
         self.assertEqual(found, {"reply": "It passed."})
         self.assertEqual(seen, [("expect", 1.8), "Of course, checking the build."])
+        seen.clear()
+        ears.read_lines(iter(lines), seen.append, None, None, None, None, lambda line: seen.append(("intro", line)))
+        self.assertEqual(seen, [("intro", "Of course, checking the build.")], "the intro is timed apart from the answer")
 
     def test_after_beat(self):
         self.assertEqual(phrases.after_beat("On it."), "")

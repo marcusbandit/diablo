@@ -4,10 +4,11 @@ The moment a spoken line reaches the hub, Haiku writes one short sentence that n
 asked for ("Of course, adding that to the settings page now."). It runs beside everything else
 the turn does, the main brain included, and the ears say it the moment it is in. The main brain
 gets its exact words in the turn's bracket, so it never acknowledges a second time, and only its
-final words after the work are spoken (brains.ClaudeSession._read with final_only).
+final words after the work are spoken (brains.ClaudeSession._read holds every message's words
+until it knows no tool call follows them, on every turn).
 
 Gate holds one turn's intro. brains._ask starts it on arrival, opens it once the full brain has
-the turn (a direct light change or a desktop act stays silent and cancels it), and waits on it
+the turn (a direct light change, a desktop act or a locked desk cancels it), and waits on it
 just before the main brain's message goes out, at most until the budget runs out. An intro not
 written within voice.intro_budget_ms is dropped and the ears' cached beat plays instead. A
 main line that is ready before the intro drops it too, so two acknowledgements never play.
@@ -62,6 +63,14 @@ NO_SIR = "(Do not call him sir in this line.)"
 _quick = {}
 
 
+class Warm(threads.Quick):
+    """threads.Quick, kept warm whenever the intro is on, whatever threads.enabled says."""
+
+    def prepare(self):
+        if self.spare is None and enabled() and threads.executable():
+            self.spare = asyncio.create_task(self._spawn())
+
+
 def enabled():
     return str(settings.get("voice.intro") or "on").strip().lower() not in ("0", "off", "false", "no")
 
@@ -77,7 +86,7 @@ def budget_s():
 def quick(persona):
     persona = personas.valid(persona) or personas.DIABLO
     if persona not in _quick:
-        _quick[persona] = threads.Quick(VOICES[persona] + RULES, spare=True, model=MODEL, effort=EFFORT)
+        _quick[persona] = Warm(VOICES[persona] + RULES, spare=True, model=MODEL, effort=EFFORT)
     return _quick[persona]
 
 
@@ -227,8 +236,8 @@ class Gate:
                     "acknowledgement, and he has heard it. Do not acknowledge again, repeat or rephrase it, or "
                     "say what you are about to do. Only your final words are spoken, once the work is done.)")
         if self.state == "dropped" and self.beat and self.why != "answer first":
-            return ("(A short acknowledgement was already played for this line. Do not acknowledge again or say "
-                    "what you are about to do. Only your final words are spoken, once the work is done.)")
+            return ("(His ears were asked to play a short acknowledgement for this line. Do not acknowledge again "
+                    "or say what you are about to do. Only your final words are spoken, once the work is done.)")
         return None
 
     def timing(self):

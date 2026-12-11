@@ -71,7 +71,7 @@ class TestGate(unittest.TestCase):
         self.assertEqual(calls.said, [])
         self.assertEqual([beat for beat, _ in calls.brain], [False, True])
         self.assertLess(g.waited, 0.5, "the main brain waits no longer than the budget")
-        self.assertIn("acknowledgement was already played", g.note())
+        self.assertIn("asked to play a short acknowledgement", g.note())
 
     def test_a_failed_intro_on_a_question_plays_nothing_and_tells_nothing(self):
         calls = Calls()

@@ -1138,7 +1138,7 @@ async def keep_warm():
     await asyncio.to_thread(t3link.mcp_servers)
     if threads.enabled():
         threads.quick_pick.prepare()
-    if threads.enabled() and intro.enabled():
+    if intro.enabled():
         intro.prepare()
     if laned(MAIN):
         lanes = lanes_for(MAIN)
@@ -1948,6 +1948,11 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             refresh_panels(turn)
             usage_log(turn, conv, origin, started, decision, arrived=arrived)
             return turn
+    if intro_gate is not None and chosen == "claude" and (await looking).restricted:
+        # A locked desk refuses most tools: an intro naming the work would promise what the turn
+        # will not do, so the beat stands in as before.
+        intro_gate.cancel()
+        intro_gate = None
     if intro_gate is not None and chosen == "claude":
         # The full brain has the turn: the intro line goes out the moment it is written, and the
         # cached beat plays only when it is not in time.

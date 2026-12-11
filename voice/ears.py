@@ -726,7 +726,7 @@ def transcribe(audio, cfg, tl=None, fallback=False):
 
 
 def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None,
-        on_expect=None):
+        on_expect=None, on_intro=None):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -771,13 +771,13 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
             response.read()
             found = response.json()
             return found if isinstance(found, dict) else {}
-        return read_lines(response.iter_lines(), on_say, on_brain, on_work, on_persona, on_expect)
+        return read_lines(response.iter_lines(), on_say, on_brain, on_work, on_persona, on_expect, on_intro)
 
 
-def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_expect=None):
+def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_expect=None, on_intro=None):
     """The streamed answer: each {"say"} line goes to on_say, {"brain"} to on_brain (only when it
     asks for the beat), its intro_s to on_expect, {"step"} to on_work, {"persona"} to on_persona,
-    and {"done"} is the answer."""
+    and {"done"} is the answer. The intro line goes to on_intro when given, else to on_say."""
     for line in lines:
         if not line.strip():
             continue
@@ -786,7 +786,10 @@ def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_e
             continue
         if "say" in item:
             if on_say is not None and str(item["say"] or "").strip():
-                on_say(str(item["say"]))
+                if item.get("intro") and on_intro is not None:
+                    on_intro(str(item["say"]))
+                else:
+                    on_say(str(item["say"]))
         elif "brain" in item:
             if on_expect is not None and item.get("intro_s"):
                 on_expect(item["intro_s"])
@@ -1489,9 +1492,13 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             beat.append(said)
             tl.note(beat=said)
 
-    def heard_first(line):
-        tl.mark("ack_back")
-        tl.mark("first_sentence")
+    def heard_first(line, intro=False):
+        if intro:
+            # The intro line is timed on its own, so first_sentence still times the answer.
+            tl.mark("intro_back")
+        else:
+            tl.mark("ack_back")
+            tl.mark("first_sentence")
         heard.append(line)
         words = spoken(line.strip())
         if words and beat and len(heard) == 1:
@@ -1518,6 +1525,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
                     **({"on_work": on_work} if on_say is not None and on_work is not None else {}),
                     **({"on_expect": on_expect} if on_say is not None and on_expect is not None else {}),
+                    **({"on_intro": lambda line: heard_first(line, intro=True)} if on_say is not None else {}),
                     **({"on_persona": heard_persona} if on_say is not None else {}))
     except (httpx.HTTPError, ValueError) as error:
         log.warning("hub chat failed: %s", error)

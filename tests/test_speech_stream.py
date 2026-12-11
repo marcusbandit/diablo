@@ -423,7 +423,7 @@ class TestIntroLine(BrainLineCase):
         brain = [line for line in lines if "brain" in line]
         self.assertEqual([line["beat"] for line in brain], [False, True], "the beat plays once the intro is late")
         self.assertFalse(any(line.get("intro") for line in lines))
-        self.assertIn("A short acknowledgement was already played", self.sent[0])
+        self.assertIn("asked to play a short acknowledgement", self.sent[0])
         done = lines[-1]["done"]
         self.assertNotIn("intro", done)
         self.assertEqual(done["timing"]["intro_state"], "dropped: too slow")
@@ -441,6 +441,15 @@ class TestIntroLine(BrainLineCase):
             lines = self.lines("Dim the lights.", jev=DIM)
         self.assertFalse(any("brain" in line or line.get("intro") for line in lines))
         self.assertEqual(lines[-1]["done"]["backend"], "direct")
+
+    def test_a_locked_desk_gets_the_beat_and_no_intro(self):
+        locked = brains.lockguard.Guard(kind="voice", screen="locked", restricted=True, origin="voice")
+        with self.writing("Of course, reading your mail now."), \
+                mock.patch.object(brains.lockguard, "for_turn", return_value=locked):
+            lines = self.lines("Check my mail and tell me what is urgent.")
+        self.assertEqual([line["beat"] for line in lines if "brain" in line], [True])
+        self.assertFalse(any(line.get("intro") for line in lines))
+        self.assertNotIn("Already said aloud", self.sent[0])
 
     def test_typed_turns_get_no_intro(self):
         with self.writing("Of course."):
