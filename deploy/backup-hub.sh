@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+. "$(dirname "$0")/env.sh"
 
-REMOTE=diablo-pi
+REMOTE=$(diablo_host DIABLO_PI hub)
 SNAP=/tmp/diablo-snapshot.db
 BACKUP_DIR="$HOME/.local/share/diablo/hub-backups"
 

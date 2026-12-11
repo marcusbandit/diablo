@@ -939,7 +939,8 @@ def test():
     return 0
 
 
-VOICE_PYTHON = Path.home() / "Projects/diablo/.venv-voice/bin/python"
+REPO = Path(os.environ.get("DIABLO_REPO_DIR") or Path(__file__).resolve().parent.parent).expanduser()
+VOICE_PYTHON = REPO / ".venv-voice/bin/python"
 
 
 def messages():
@@ -950,7 +951,7 @@ def messages():
         return 1
     import subprocess
 
-    return subprocess.call([str(VOICE_PYTHON), "-m", "voice.messages", *sub], cwd=str(Path.home() / "Projects/diablo"))
+    return subprocess.call([str(VOICE_PYTHON), "-m", "voice.messages", *sub], cwd=str(REPO))
 
 
 def talk():
@@ -975,7 +976,7 @@ def agent(resume=None):
     if resume:
         env["DIABLO_AGENT_RESUME"] = resume
     return subprocess.call(
-        [sys.executable, "-m", "pool.repl"], cwd=str(Path.home() / "Projects/diablo"), env=env
+        [sys.executable, "-m", "pool.repl"], cwd=str(REPO), env=env
     )
 
 

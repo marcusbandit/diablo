@@ -6,14 +6,15 @@
 # Status files live in ~/.local/state/diablo/tasks for the board and the voice loop.
 
 STATE="$HOME/.local/state/diablo"
-cd "$HOME/Projects/diablo" || exit 1
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO" || exit 1
 exec > >(tee -a "$STATE/workers-color.log") 2>&1
 mkdir -p "$STATE/tasks"
 FIFO="$STATE/think.in"
 MODEL="fireworks-ai/accounts/fireworks/models/glm-5p3-flash"
 OC="$HOME/.npm-global/bin/opencode"
-VENVPY="$HOME/Projects/diablo/.venv-voice/bin/python"
-LANGOK="$HOME/Projects/diablo/deploy/lang_ok.py"
+VENVPY="$REPO/.venv-voice/bin/python"
+LANGOK="$REPO/deploy/lang_ok.py"
 ROUND_TIMEOUT="${DIABLO_ROUND_TIMEOUT:-600}"
 MAX_WORKERS="${DIABLO_MAX_WORKERS:-4}"
 
@@ -130,7 +131,7 @@ reap() {
       fi
       printf '%s' "$result" > "$STATE/tasks/$tid.clean"
       printf 'TASKDISPATCH:%s|%s|%s\n' "$tid" "${NAMES[$pid]}" "$result" > "$STATE/fast.in"
-      "$VENVPY" "$HOME/Projects/diablo/deploy/task-notify.py" "$tid" "${NAMES[$pid]}" < "$STATE/tasks/$tid.clean" >/dev/null 2>&1 || true
+      "$VENVPY" "$REPO/deploy/task-notify.py" "$tid" "${NAMES[$pid]}" < "$STATE/tasks/$tid.clean" >/dev/null 2>&1 || true
       unset "PIDS[$pid]"
       unset "NAMES[$pid]"
       unset "PROMPTS[$pid]"

@@ -3,8 +3,8 @@ Description=Diablo reminder scheduler
 After=network-online.target
 
 [Service]
-WorkingDirectory=%h/Projects/diablo
-ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m remind run
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/.venv-voice/bin/python -m remind run
 Restart=always
 RestartSec=3
 

@@ -78,8 +78,8 @@ After `LLM_IDLE` seconds without a request the server lets the model go, and loa
 the next one, so the unit can stay enabled without holding the memory.
 
 ```bash
-ln -sf ~/Projects/diablo/deploy/diablo-llm.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now diablo-llm
+deploy/install-units.sh --enable diablo-llm.service
+systemctl --user start diablo-llm
 ```
 
 llama.cpp is built from source with Vulkan, so an integrated Radeon does the work:
@@ -105,7 +105,7 @@ printf 'FROM gpt-oss:20b\nPARAMETER num_ctx 32768\n' > Modelfile && ollama creat
 `nvim/` is a plugin. With lazy.nvim:
 
 ```lua
-return { dir = "~/Projects/diablo/nvim", name = "diablo", config = function() require("diablo").setup() end }
+return { dir = "<your checkout>/nvim", name = "diablo", config = function() require("diablo").setup() end }
 ```
 
 - `<leader>dd` in normal mode: a task about this file, with the cursor line.
