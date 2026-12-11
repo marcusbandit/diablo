@@ -768,7 +768,7 @@ def transcribe(audio, cfg, tl=None, fallback=False):
 
 
 def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None,
-        on_expect=None, on_intro=None, client_id=None):
+        on_expect=None, on_intro=None, client_id=None, answering=None):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -791,6 +791,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     called = named or CALLED["persona"]
     if called:
         body["persona"] = called
+    if answering:
+        body["answering"] = answering_body(answering)
     recent = commands.recent_lines()
     if recent:
         # What he just had Diablo do by voice: "down to 40" after three quieters is the volume.
@@ -1204,9 +1206,10 @@ def card_line(text, tl):
     return words
 
 
-def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None):
+def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None, answer=False):
     """Lines the ears handle on their own: "never mind" while he thinks, "type ...", and
-    "dictate". The words to say, or None when the line is not one of them."""
+    "dictate". The words to say, or None when the line is not one of them. answer: the line answers
+    a question he was just asked, so only an answer to the offer to read a long reply counts."""
     choice = long_choice(text)
     if choice:
         whole = LONG["text"]
@@ -1219,6 +1222,8 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None)
         tl.note(act="open the chat", outcome="opened History" if opened else "opening History failed")
         (feedback.done if opened else feedback.failed)()
         return ""
+    if answer:
+        return None
     if PENDING.size() and CANCEL.match(text):
         dropped = cancel_thinking(settings.get())
         thinking_changed()
@@ -1525,7 +1530,8 @@ def speaks_direct(cfg):
     return str(cfg.get("ears.speak_direct") or "0").strip().lower() in ("1", "on", "true", "yes")
 
 
-def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_brain=None, on_work=None, on_expect=None):
+def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_brain=None, on_work=None, on_expect=None,
+                 answering=None):
     """The words to say for one heard line, after running any desktop act. Empty: say nothing.
 
     With on_say, each sentence he writes goes there as soon as the hub has it, and the words
@@ -1533,7 +1539,8 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     once the hub says Claude has the turn and gives the text of the beat it started, or "";
     a first line that only acknowledges is then not said again. on_work() runs each time a tool
     starts, which ends the reply being spoken once its lines are said. on_expect(seconds) runs when
-    the hub says its intro line is on its way."""
+    the hub says its intro line is on its way. answering is the question the line answers
+    (answer_window), sent along so the hub reads the line as that answer."""
     tl = tl or timeline.Timeline()
     named = personas.named(text)
     if named:
@@ -1585,6 +1592,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     tl.note(client_id=client_id)
     try:
         found = ask(cfg, text, context, shot, desktop, client_id=client_id,
+                    **({"answering": answering} if answering else {}),
                     on_say=heard_first if on_say is not None else None,
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
                     **({"on_work": on_work} if on_say is not None and on_work is not None else {}),
@@ -1981,7 +1989,11 @@ def question_follow_s(cfg):
         return QUESTION_FOLLOW_S
 
 
-ASKED = {"text": ""}
+ASKED = {"text": "", "raw": ""}
+# The question the open window was reopened for: what he was asked, the reply it was said in, who
+# asked it and when the window opened. The line heard in that window is his answer to it, and only
+# that line: a quick path never fires on it unless a name opens it (hub/answerwindow.py).
+OPEN_QUESTION = {"question": "", "said": "", "persona": None, "at": 0.0}
 
 
 def _plain(text):
@@ -1991,6 +2003,34 @@ def _plain(text):
 def asking(say):
     """Keeps the ask_user question the hub sent to be read aloud, so the window opens after it."""
     ASKED["text"] = _plain(say)
+    ASKED["raw"] = " ".join(str(say or "").split())
+
+
+def hold_question(asked=""):
+    """Keeps the question the window opens for: the ask_user question when there was one, else every
+    sentence of the reply that asked him something, and the reply itself for the names in it."""
+    now = time.monotonic()
+    said = " ".join(line for at, line in REPLY_LINES if now - at <= QUESTION_KEEP_S)
+    if asked and asked not in said:
+        said = f"{said} {asked}".strip()
+    question = asked or " ".join(part for part in sentences_of(said) if asks(part))
+    OPEN_QUESTION.update(question=question, said=said, persona=ADDRESSED["persona"], at=now)
+
+
+def answer_window(window):
+    """The question a follow-up turn answers, or None when the turn was not a window opened after a
+    question. Taken once: the next turn, whatever it is, starts with none."""
+    found = dict(OPEN_QUESTION)
+    OPEN_QUESTION.update(question="", said="", persona=None, at=0.0)
+    if not window or not found["question"]:
+        return None
+    return found
+
+
+def answering_body(found):
+    """The question as the hub's /v1/chat takes it in `answering`."""
+    return {"question": found["question"][:400], "said": found["said"][-1500:], "persona": found["persona"],
+            "age_s": round(max(0.0, time.monotonic() - found["at"]), 1)}
 
 
 def asked_question():
@@ -2050,7 +2090,8 @@ def follow_up(cfg):
         return 0.0
     REPLIED.clear()
     question = asked_question()
-    ASKED["text"] = ""
+    raw = ASKED["raw"]
+    ASKED.update(text="", raw="")
     if SETUP_ASKED.is_set() or not (question or asked_back()):
         new_reply()
         return 0.0
@@ -2060,8 +2101,11 @@ def follow_up(cfg):
     if not question and (PENDING.thinking() or PENDING.has_speech()):
         # More is on its way: the question is kept, so the window opens after that is said.
         return 0.0
+    window = question_follow_s(cfg) if follow_up_s(cfg) else 0.0
+    if window:
+        hold_question(raw if question else "")
     new_reply()
-    return question_follow_s(cfg) if follow_up_s(cfg) else 0.0
+    return window
 
 
 def again(result, cfg):
@@ -2091,6 +2135,9 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     # A background answer spoken since may have left the speaker in the other voice.
     tl.note(persona=address(ADDRESSED["persona"]))
     CALLED["persona"] = None if window else ADDRESSED["persona"]
+    answer_to = answer_window(window)
+    if answer_to is not None:
+        tl.note(answering=answer_to["question"][:200])
     set_state("listening", holding=False)
     if window:
         tl.note(follow_up=True)
@@ -2123,8 +2170,9 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             after = time.monotonic() + chime.seconds("listen") * 0.6
         heard = record(mic, cfg, after, vad, start_audio=lead,
                        probe=lambda clip: transcribe(clip, cfg), hold=set_holding, tl=tl,
-                       early=lambda words: early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(),
-                                                      loop=in_loop),
+                       early=None if answer_to is not None else
+                       lambda words: early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(),
+                                                loop=in_loop),
                        judge=own_voice(cfg, tap, slack), **({"no_speech_s": window} if window else {}))
         audio, spoke = heard
     if not spoke:
@@ -2175,6 +2223,9 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     log.info("heard: %s", text)
     heard_line(text)
     answering = interviewing()
+    # A line in the window after a question is his answer to it: no card, goodbye, mode word or quick
+    # path fires on it. Only a name that opens it makes it a request like any other.
+    quiet = answer_to is not None and not personas.named(text)
     if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.
         log.info("misfire, he says: %s", text)
@@ -2182,10 +2233,10 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         chime.play("never")
         set_state("asleep")
         return False
-    carded = None if answering else card_line(text, tl)
+    carded = None if answering or quiet else card_line(text, tl)
     if carded is not None:
         return say_answer(mic, speaker, carded, cfg, detector, tap, tl)
-    if not answering and dismissed(text):
+    if not answering and not quiet and dismissed(text):
         sent = dismiss(cfg, speaker, tl)
         return STOP if in_loop else sent
     toured = tour_line(mic, speaker, cfg, detector, tap, tl, text)
@@ -2202,10 +2253,10 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             tl.note(persona=address(named[-1]))
         tl.note(outcome="name again" if in_loop else "name alone, listening")
         return True
-    if commands.loop_intent(text) == "start":
+    if not quiet and commands.loop_intent(text) == "start":
         tl.note(outcome="speech control on")
         return LOOP
-    local = local_line(mic, settings, vad, text, tl, speaker, since=heard.until, tap=tap)
+    local = local_line(mic, settings, vad, text, tl, speaker, since=heard.until, tap=tap, answer=quiet)
     if local is not None:
         return say_answer(mic, speaker, local, cfg, detector, tap, tl)
     if heard.early is not None:
@@ -2214,7 +2265,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     context, shot = seen.get()
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, seen.desktop, tl, say,
                                                           beat_for(speaker, cfg, tl), say.working,
-                                                          getattr(say, "expect", None)), tl, text)
+                                                          getattr(say, "expect", None), answering=answer_to),
+                                 tl, text)
     if words is None:
         return False
     return say_answer(mic, speaker, words, cfg, detector, tap, tl)

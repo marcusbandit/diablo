@@ -23,7 +23,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from . import questions, settings, threads
+from . import answerwindow, questions, settings, threads
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ SYSTEM = """You decide whether Marcus's newest line answers an open question tha
 {"verdict": "pick", "options": [N]} when he chooses an option, by its number, its label, or a paraphrase of it (N counts from 1);
 {"verdict": "own"} when he gives a real answer to the question in his own words that is none of the options;
 {"verdict": "no"} when the line does not answer the question: he asks for time or says he is still thinking, he asks about the options or the question, or he talks about something else.
+His line is a speech to text transcript that often mishears names: a word that sounds like an option's label ("auto" for Ado) names that option.
 When you are unsure, say no."""
 
 DEFER_RE = re.compile(
@@ -85,11 +86,30 @@ def names_an_option(question, words):
     return bool(label_words.intersection(words))
 
 
+def by_sound(question, text):
+    """The one option a short line names by a word that sounds like its label though speech to text
+    spelled it otherwise ("I like the auto better" for Ado), or None. Never on a no or a question."""
+    words = questions._words(text)
+    if not words or len(words) > questions.REPLY_WORDS + 4 or NOT_RE.search(" ".join(words)):
+        return None
+    if str(text).strip().endswith("?"):
+        return None
+    labels = [str(o.get("label") or "") for o in question.get("options") or []]
+    named = {index for index, label in enumerate(labels) if answerwindow.heard_as(text, answerwindow.names_in(label))}
+    return named.pop() if len(named) == 1 else None
+
+
+NOT_RE = re.compile(r"\b(not|no|never|don'?t|dont|neither|nor|ikke|nej)\b")
+
+
 def by_rule(question, text):
     """The verdict the rules alone can give, or None when the line needs the model."""
     choices, always = questions.parse_answer(question, text)
     if choices is not None:
         return Verdict("pick", choices, always)
+    heard = by_sound(question, text)
+    if heard is not None:
+        return Verdict("pick", [heard])
     words = questions._words(text)
     if not words:
         return Verdict("other")
