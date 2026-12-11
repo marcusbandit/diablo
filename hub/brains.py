@@ -1830,9 +1830,13 @@ def wants_beat(text):
 
 def intro_first(gate, on_say):
     """on_say for a turn with an intro: the first line of the answer drops an intro still unsaid,
-    so the intro never plays after the answer has begun."""
+    so the intro never plays after the answer has begun, and a line that only repeats the intro's
+    answer is not said again."""
 
     async def said(line):
+        if gate.repeats(line):
+            # The intro already answered with these words; the chat keeps them, the voice says them once.
+            return
         gate.answer_first()
         await on_say(line)
 

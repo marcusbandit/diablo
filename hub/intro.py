@@ -13,6 +13,10 @@ just before the main brain's message goes out, at most until the budget runs out
 written within voice.intro_budget_ms is dropped and the ears' cached beat plays instead. A
 main line that is ready before the intro drops it too, so two acknowledgements never play.
 
+A plain general knowledge question ("is Tokyo on the east or the west coast?") is answered by the
+intro itself, never stalled with "let me check"; the main brain then repeats those exact words for
+the chat, and Gate.repeats keeps them from being said a second time.
+
 Settings: voice.intro (on/off), voice.intro_budget_ms (ms from the line's arrival).
 """
 
@@ -22,7 +26,7 @@ import random
 import re
 import time
 
-from . import japanese, personas, settings, threads
+from . import japanese, personas, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -38,10 +42,14 @@ RULES = (
     "starts elsewhere. You get his words, a speech to text transcript that may mishear a word; read it as the "
     "nearest thing that makes sense. Reply with one short spoken sentence, twelve words at most, that shows you "
     "understood and names what he asked for, such as \"Of course, adding that to the settings page now.\" or "
-    "\"Certainly, I will look into why the build failed.\" For a question, say what you are finding out: "
-    "\"Let me check tomorrow's weather.\" For small talk or thanks, a warm short reply that leaves room for more. "
-    "Never answer the question, never state a fact, a number or a result, never say it is done, and never ask "
-    "him anything: the real answer follows. No em dashes or en dashes, no quotes, no markdown, no emoji, no "
+    "\"Certainly, I will look into why the build failed.\" A plain question of settled general knowledge that "
+    "needs nothing about him, his things, today or the news, and that you know for certain, you answer outright "
+    "in that sentence, with no preamble: \"Tokyo is on the east coast, on Tokyo Bay.\" Never say you will check "
+    "such a question. Any other question, one about his day, his data, the weather, the time, prices, anything "
+    "recent or anything you are unsure of, you say what you are finding out: \"Let me check tomorrow's weather.\" "
+    "and never guess at it. For small talk or thanks, a warm short reply that leaves room for more. Outside "
+    "such a general knowledge answer, never state a fact, a number or a result, never say a task is done, and "
+    "never ask him anything: the real work follows. No em dashes or en dashes, no quotes, no markdown, no emoji, no "
     "lists. Answer in English, or in the language he used. He is learning Japanese from close to nothing: use a "
     "Japanese word only when the note under his words allows it, one simple word, in kana or kanji, never romaji "
     "and never a Japanese sentence. Reply with the sentence and nothing else."
@@ -246,13 +254,23 @@ class Gate:
     def note(self):
         """The line for the main brain's bracket, or None when the turn has no gate open."""
         if self.state == "spoken":
-            return (f"(Already said aloud for you the moment he stopped speaking: \"{self.said}\" That is your "
-                    "acknowledgement, and he has heard it. Do not acknowledge again, repeat or rephrase it, or "
-                    "say what you are about to do. Only your final words are spoken, once the work is done.)")
+            return (f"(Already said aloud for you the moment he stopped speaking: \"{self.said}\" He has heard it. "
+                    "If it only acknowledged his line, that is your acknowledgement. Do not acknowledge again, repeat "
+                    "or rephrase that acknowledgement, or say what you are about to do. If it already answered his question and the "
+                    "answer is right, reply with exactly those words and nothing more; they are not said twice. "
+                    "If that answer is wrong, open with the correction. Only your final words are spoken, once "
+                    "the work is done.)")
         if self.state == "dropped" and self.beat and self.why != "answer first":
             return ("(His ears were asked to play a short acknowledgement for this line. Do not acknowledge again "
                     "or say what you are about to do. Only your final words are spoken, once the work is done.)")
         return None
+
+    def repeats(self, line):
+        """True when line is the intro already said, word for word, so it is not said twice."""
+        if self.state != "spoken" or not sentences.key(line):
+            return False
+        said = {sentences.key(part) for part in sentences.split(self.said)} | {sentences.key(self.said)}
+        return sentences.key(line) in said
 
     def timing(self):
         """{intro_state, intro_wait_ms}: how the intro went and how long the main brain waited on it."""

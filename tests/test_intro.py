@@ -134,6 +134,61 @@ class TestGate(unittest.TestCase):
         self.assertLess(g.timing()["intro_wait_ms"], 100)
 
 
+class TestAnswered(unittest.TestCase):
+    def test_an_intro_that_answered_is_not_said_twice(self):
+        calls = Calls()
+
+        async def run():
+            g = gate(calls, line="Tokyo is on the east coast, on Tokyo Bay.").start()
+            await g.open()
+            await g.settle()
+            return g
+
+        g = asyncio.run(run())
+        self.assertTrue(g.repeats("Tokyo is on the east coast, on Tokyo Bay."))
+        self.assertTrue(g.repeats("tokyo is on the east coast on tokyo bay"))
+        self.assertFalse(g.repeats("It sits on the Pacific side of Honshu."))
+        self.assertIn("reply with exactly those words", g.note())
+
+    def test_each_sentence_of_a_longer_intro_is_matched(self):
+        calls = Calls()
+
+        async def run():
+            g = gate(calls, line="Mt. Fuji is 3,776 meters tall. It is in Japan.").start()
+            await g.open()
+            await g.settle()
+            return g
+
+        g = asyncio.run(run())
+        self.assertTrue(g.repeats("It is in Japan."))
+        self.assertTrue(g.repeats("Fuji is 3,776 meters tall."))
+
+    def test_nothing_repeats_an_intro_never_said(self):
+        calls = Calls()
+        g = gate(calls, line="Tokyo is on the east coast.")
+        self.assertFalse(g.repeats("Tokyo is on the east coast."))
+
+    def test_the_streamed_answer_skips_the_line_the_intro_said(self):
+        from hub import brains
+
+        calls = Calls()
+        said = []
+
+        async def on_say(line):
+            said.append(line)
+
+        async def run():
+            g = gate(calls, line="Tokyo is on the east coast.").start()
+            await g.open()
+            await g.settle()
+            say = brains.intro_first(g, on_say)
+            await say("Tokyo is on the east coast.")
+            await say("It sits on Tokyo Bay.")
+
+        asyncio.run(run())
+        self.assertEqual(said, ["It sits on Tokyo Bay."])
+
+
 class TestWords(unittest.TestCase):
     def test_tidy_keeps_one_plain_sentence(self):
         self.assertEqual(intro.tidy('"Of course \u2014 adding it now."'), "Of course, adding it now.")
@@ -152,7 +207,8 @@ class TestWords(unittest.TestCase):
     def test_the_prompts_carry_the_voice_rules(self):
         for persona in personas.PERSONAS:
             system = intro.quick(persona).system
-            for rule in ("No em dashes or en dashes", "kana or kanji, never romaji", "Never answer the question",
+            for rule in ("No em dashes or en dashes", "kana or kanji, never romaji", "you answer outright",
+                         "Never say you will check such a question", "never guess", "never state a fact, a number or a result",
                          "twelve words at most"):
                 self.assertIn(rule, system)
             self.assertNotIn("\u2014", system)
