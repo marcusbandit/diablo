@@ -1,0 +1,69 @@
+.pragma library
+// What the orb shows and for how long, per persona: each eye look, mouth shape and whole-mood
+// face, with the time it was on screen and how many times it came up. Pure, so
+// tests/presence/faceuse.test.mjs runs the same code in node (it drops the pragma line above).
+// shell.qml keeps the running total in face-usage.json; `diablo-ears faces` reads it.
+
+const PARTS = ["eyes", "mouths", "faces"];
+
+function empty() {
+    return { version: 1, since: 0, updated: 0, personas: {} };
+}
+
+// What is on screen this instant: eyes and a mouth on the assembled face, or one whole-mood face.
+function shown(visible, assembled, eyes, mouth, face) {
+    if (!visible)
+        return { eyes: "", mouths: "", faces: "" };
+    return assembled ? { eyes: eyes || "", mouths: mouth || "", faces: "" } : { eyes: "", mouths: "", faces: face || "" };
+}
+
+function who(persona) {
+    return persona === "milim" ? "milim" : "diablo";
+}
+
+function slot(tally, persona, part, name) {
+    const p = tally.personas[who(persona)] = tally.personas[who(persona)] || { eyes: {}, mouths: {}, faces: {} };
+    p[part] = p[part] || {};
+    return p[part][name] = p[part][name] || { ms: 0, shows: 0 };
+}
+
+// The time since the last change goes to what was showing then.
+function credit(tally, persona, was, ms) {
+    if (!(ms > 0) || !was)
+        return;
+    for (const part of PARTS) {
+        if (was[part])
+            slot(tally, persona, part, was[part]).ms += Math.round(ms);
+    }
+}
+
+// A drawing that just came up, or came up under the other persona, counts as one more showing.
+function count(tally, persona, was, now) {
+    for (const part of PARTS) {
+        if (now[part] && now[part] !== (was || {})[part])
+            slot(tally, persona, part, now[part]).shows += 1;
+    }
+}
+
+function isEmpty(tally) {
+    return Object.keys(tally.personas).length === 0;
+}
+
+// The saved total plus what came in since, stamped with when the count began and was last saved.
+function merge(base, delta, now) {
+    const out = (base && base.personas) ? JSON.parse(JSON.stringify(base)) : empty();
+    out.version = 1;
+    out.since = out.since || now;
+    out.updated = now;
+    for (const persona of Object.keys(delta.personas)) {
+        for (const part of PARTS) {
+            const names = delta.personas[persona][part] || {};
+            for (const name of Object.keys(names)) {
+                const s = slot(out, persona, part, name);
+                s.ms += names[name].ms;
+                s.shows += names[name].shows;
+            }
+        }
+    }
+    return out;
+}

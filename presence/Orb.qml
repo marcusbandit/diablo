@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
+import "faceuse.js" as FaceUse
 
 // Diablo himself: his hand-drawn face (assets/faces, four frames a mood, boiling like a
 // cartoon) on a small dark disc, tinted and haloed by what he is doing. Every animation runs
@@ -163,6 +164,32 @@ Item {
     // Who: the horns, drawn over his face in the persona's colour while he is awake.
     readonly property color hornHue: style.speakerColor(persona === "milim" ? "milim" : "diablo")
     readonly property bool hornsShown: orb.assembled && (orb.awake || orb.hovered)
+
+    // What he shows and for how long, per persona, for shell.qml to keep (faceuse.js).
+    readonly property var showing: FaceUse.shown(orb.visible, orb.assembled, orb.shownEyes, orb.shownMouth, orb.face)
+    property var usage: FaceUse.empty()
+    property var usageWas: ({})
+    property string usagePersona: ""
+    property real usageAt: 0
+    onShowingChanged: orb.noteUsage(true)
+    onPersonaChanged: orb.noteUsage(true)
+    function noteUsage(change) {
+        const now = Date.now();
+        if (orb.usageAt > 0)
+            FaceUse.credit(orb.usage, orb.usagePersona, orb.usageWas, now - orb.usageAt);
+        if (change) {
+            FaceUse.count(orb.usage, orb.persona, orb.usagePersona === orb.persona ? orb.usageWas : {}, orb.showing);
+            orb.usageWas = orb.showing;
+            orb.usagePersona = orb.persona;
+        }
+        orb.usageAt = now;
+    }
+    function takeUsage() {
+        orb.noteUsage(false);
+        const out = orb.usage;
+        orb.usage = FaceUse.empty();
+        return out;
+    }
 
     implicitWidth: 72
     implicitHeight: 72
