@@ -55,7 +55,7 @@ say which key to set. The hub URLs come from `DIABLO_HUB_URL` and `DIABLO_STANDB
 | `diablo-presence.service` | `deploy/install-units.sh --enable --restart diablo-presence.service` | `DIABLO_HUB_URL` (unless config.toml has `hub_url`) |
 | `diablo-backup.service`, `diablo-backup.timer` | `deploy/install-units.sh --enable diablo-backup.service diablo-backup.timer` | `DIABLO_PI` or a `hub` entry in `DIABLO_FLEET` |
 | `diablo-llm.service` | `deploy/install-units.sh --enable diablo-llm.service` | nothing; its model lives in `~/.config/diablo/llm.env` (docs/local-brain.md) |
-| `diablo-stagehand.service`, `diablo-fast.service`, `diablo-pool.service`, `diablo-remind.service` | `deploy/install-units.sh` | the older worker loop, kept for a box that still runs it |
+| `diablo-stagehand.service`, `diablo-fast.service`, `diablo-pool.service` | `deploy/install-units.sh` | the older worker loop, kept for a box that still runs it |
 
 The ears also need `~/.config/diablo/config.toml` with `hub_token`. diablo-stt listens on this
 box's `tailscale ip -4` unless `DIABLO_STT_BIND` names another address, on port 8757 unless
