@@ -22,13 +22,15 @@ import time
 
 import httpx
 
-from . import speechjoin
+from . import personas, speechjoin
 
 BASE = "https://api.fish.audio"
 MODEL = "s3-pro"
-VOICE = "4ded85577e3243dcae310903d0ae75cc"
-MILIM_VOICE = "91f2fedea8bc4465a6c668b2776be809"
+VOICE = personas.FISH_DEFAULTS[personas.DIABLO]
+MILIM_VOICE = personas.FISH_DEFAULTS[personas.MILIM]
 PRICE_PER_BYTE = 15.0 / 1_000_000
+FREE = ("s3-pro-free", "s2.1-pro-free")
+PAID_RETRY_S = 600
 LATENCIES = ("low", "normal", "balanced")
 KEYRING = ("service", "diablo", "account", "fish-audio")
 KEY_SETTINGS = ("fish.api_key", "fish_api_key")
@@ -38,6 +40,7 @@ _keyring = {"at": 0.0, "value": ""}
 _keyring_lock = threading.Lock()
 _shared = {}
 _shared_lock = threading.Lock()
+_paid = {"refused_until": 0.0}
 
 
 def _client():
@@ -62,8 +65,12 @@ def bytes_of(text):
     return len(str(text or "").encode("utf-8"))
 
 
-def cost(units):
-    return round(float(units or 0) * PRICE_PER_BYTE, 6)
+def free(name):
+    return str(name or "").endswith("-free")
+
+
+def cost(units, name=MODEL):
+    return 0.0 if free(name) else round(float(units or 0) * PRICE_PER_BYTE, 6)
 
 
 def _from_keyring():
@@ -71,18 +78,28 @@ def _from_keyring():
     if os.environ.get("DIABLO_KEYRING", "").strip().lower() in ("off", "0", "no", "false"):
         return ""
     with _keyring_lock:
-        if time.monotonic() - _keyring["at"] < KEYRING_TTL and _keyring["at"]:
+        if _keyring["at"]:
+            if time.monotonic() - _keyring["at"] > KEYRING_TTL and not _keyring.get("busy"):
+                _keyring["busy"] = True
+                threading.Thread(target=_read_keyring, name="fish-keyring", daemon=True).start()
             return _keyring["value"]
-        value = ""
-        tool = shutil.which("secret-tool")
-        if tool:
-            try:
-                found = subprocess.run([tool, "lookup", *KEYRING], capture_output=True, text=True, timeout=3)
-                value = found.stdout.strip() if found.returncode == 0 else ""
-            except (OSError, subprocess.SubprocessError):
-                value = ""
-        _keyring.update(at=time.monotonic(), value=value)
-        return value
+    return _read_keyring()
+
+
+def _read_keyring():
+    """Asks secret-tool for the key. The first ask waits; later ones run on a thread, so a line
+    never waits on a locked keyring."""
+    value = ""
+    tool = shutil.which("secret-tool")
+    if tool:
+        try:
+            found = subprocess.run([tool, "lookup", *KEYRING], capture_output=True, text=True, timeout=3)
+            value = found.stdout.strip() if found.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            value = ""
+    with _keyring_lock:
+        _keyring.update(at=time.monotonic(), value=value, busy=False)
+    return value
 
 
 def key(get, keyring=True):
@@ -222,6 +239,46 @@ def account(api_key, timeout=10):
             raise
         out["key"] = spend(api_key, timeout)
     return out
+
+
+def tiers(name, now=None):
+    """The models to ask, in order: the paid one unless it refused for want of credit in the last
+    PAID_RETRY_S, then the free tier (s3-pro-free, then s2.1-pro-free). Once the account has credit
+    the next retry of the paid model works and the free tier is left again."""
+    if free(name):
+        return [name]
+    paid = [] if (now or time.monotonic()) < _paid["refused_until"] else [name]
+    return paid + [model for model in FREE if model != name]
+
+
+def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MODEL, timeout=60, client=None,
+          stats=None, now=None):
+    """say() on the models of tiers(name): a credit refusal or a fair-use 429 moves to the next. stats
+    gets the model that spoke. Raises the last refusal, its credits flag set when the paid model was
+    refused for want of credit, when none of them would say the line."""
+    last, refused = None, False
+    for model in tiers(name, now):
+        try:
+            said = say(text, api_key, voice, language, speed, "balanced" if free(model) and lag == "low" else lag,
+                       model, timeout, client, stats)
+        except Error as error:
+            last = error
+            if model == name and error.credits:
+                refused = True
+                _paid["refused_until"] = time.monotonic() + PAID_RETRY_S
+                continue
+            if free(model) and (error.credits or error.status == 429):
+                continue
+            raise
+        if model == name:
+            _paid["refused_until"] = 0.0
+        if stats is not None:
+            stats["model"] = model
+        return said
+    if last is None:
+        raise Error("no fish model to ask")
+    last.credits = last.credits or refused
+    raise last
 
 
 def balance(api_key, timeout=10):

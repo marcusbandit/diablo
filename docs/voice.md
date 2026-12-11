@@ -8,7 +8,8 @@ says it (hub/voices.py). The default order is `fish,cartesia,openai,kokoro,piper
   OpenAI when `tts_provider` names it. With no Fish key the order is what it was before Fish.
 - A voice that fails hands the line to the next one. One that refuses for want of credits (a 402)
   is skipped for ten minutes at a time, on the desk and on the hub, and the hub tells Marcus once.
-- The desk ends with its local voices: Kokoro when it is installed, then Piper, always last. The
+- On the desk the local voices always come after the cloud ones, whatever their place in
+  `tts.order`: Kokoro when it is installed, then Piper, always last. The
   hub has no local voice, so when every cloud voice fails the phone and Telegram get text.
 - The acknowledgement bank (voice/phrases.py) and the lip sync tuner are made in the first set up
   cloud voice. Fish voices are kept apart from Cartesia ones (`fish-<voice id>` folders), so a
@@ -31,6 +32,11 @@ free of another dependency.
 | `fish.model` | `s3-pro` | the Fish model |
 | `fish.latency` | `balanced` | `low`, `balanced` or `normal` (best quality) |
 | `tts.order` | `fish,cartesia,openai,kokoro,piper` | the order voices are tried in |
+
+When the paid model refuses a line for want of credit (a 402), the line goes to Fish's free tier,
+`s3-pro-free`, then `s2.1-pro-free` (fair use, no `low` latency), before any other voice. The paid
+model is asked again every ten minutes, so the voice goes back to it by itself once the account has
+credit. Free lines are logged under their own model at no cost.
 
 The key is looked up in that order: the hub setting, `fish_api_key` in
 `~/.config/diablo/config.toml`, the `FISH_API_KEY` environment variable, then the desktop keyring:
@@ -59,5 +65,5 @@ the wallet). Those are the limits the spend watch warns on. An empty wallet or a
 
 `.venv-voice/bin/python -m onboarding.onboard` has a Fish Audio step: it plays the voice's sample,
 says what it costs, opens the API keys page, takes the key, says a test line with it and shows the
-time to first sound and the credit left. Enter skips it. An account with no API credit answers every
-line with a 402, the free tier included; add credit under API Billing.
+time to first sound and the credit left. Enter skips it. A key on an account with no API credit is
+kept, and he speaks on the free tier until credit is added under API Billing.

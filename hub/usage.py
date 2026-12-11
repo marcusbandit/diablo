@@ -200,8 +200,8 @@ def record_fish(model, text, ok=True, origin="hub"):
     """One Fish Audio line, counted the way Fish bills it: UTF-8 bytes of the text, priced at the
     S3 Pro list price."""
     units = fishaudio.bytes_of(text)
-    record("fish", model or fishaudio.MODEL, "bytes", units, cost=fishaudio.cost(units) if ok else None,
-           origin=origin, ok=ok)
+    model = model or fishaudio.MODEL
+    record("fish", model, "bytes", units, cost=fishaudio.cost(units, model) if ok else None, origin=origin, ok=ok)
 
 
 def call_cost(service, model, unit, units):
@@ -209,7 +209,7 @@ def call_cost(service, model, unit, units):
     if unit == "seconds":
         return transcription_cost(service, model, units)
     if service == "fish" and unit == "bytes":
-        return fishaudio.cost(units)
+        return fishaudio.cost(units, model)
     return None
 
 
@@ -719,7 +719,7 @@ def _fish(now, wait=False):
         limits.append(_limit(f"Key spend limit, {reset}" if reset != "never" else "Key spend limit",
                              round(float(own.get("spent") or 0), 4), float(own["limit"]), "usd", rate=rate,
                              period=f"key-{_reset_period(reset, now)}" if reset != "never" else f"key-{own['limit']:.2f}"))
-    on = bool(fishaudio.key(settings.get, keyring=False))
+    on = bool(fishaudio.key(settings.get, keyring=False)) or bool(week.get("calls"))
     out = out_state("fish")
     if wallet and (float(wallet.get("credit") or 0) <= 0 or wallet.get("status") in ("empty", "zero")) and on:
         out = out or {"at": entry.get("read") or now, "origin": "balance"}
@@ -737,8 +737,15 @@ def _fish(now, wait=False):
         "source": "both" if (wallet or own) else "ours", "unit": "bytes", "source_note": note,
         "cost_kind": "estimate", "limits": limits, "balance": balance, "status": _status(limits, on, bool(out)),
         "checked": entry.get("read"), "provider": {"wallet": wallet, "key": own} if (wallet or own) else None,
-        "error": entry.get("error", ""), "out": out, "falls_back": True,
+        "error": entry.get("error", ""), "out": out, "falls_back": _fish_has_backup(),
     }
+
+
+def _fish_has_backup():
+    """True when a cloud voice besides Fish is set up on the hub, so his voice goes on when Fish is out."""
+    from . import voices
+
+    return any(name != "fish" for name in voices.order(settings.get, local=False, keyring=False))
 
 
 HISTORY_FIELD = {"claude": "cost", "openrouter": "calls", "fireworks": "tokens", "groq": "units", "cartesia": "units",

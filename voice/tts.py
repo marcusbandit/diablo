@@ -275,6 +275,8 @@ class Speaker:
                 hubclient.report_usage(cfg, "kokoro", kokoro.MODEL, "characters", sum(sent), "desk", ok=ok)
         log.info("kokoro said %d chars in %.2f s (%s)", sum(sent), time.monotonic() - started, voice)
         wav = TimedWav(_wav(pcm, kokoro.RATE))
+        wav.words = words
+        return wav
 
     def _fish(self, text, cfg):
         """One line from Fish Audio's streaming endpoint with the time of every word, read whole
@@ -283,7 +285,7 @@ class Speaker:
         get = cfg.get
         api_key = fishaudio.key(get)
         name = fishaudio.model(get)
-        voice = str(get("fish.voice_id") or "").strip()
+        voice = str(get("fish.voice_id") or "").strip() or personas.fish_voice(cfg, self.persona)
         lag = fishaudio.latency(get)
         base = str(get("utterance_language") or "en")
         runs = [(code, run) for code, run in pronunciation.spoken(text, base) if run.strip()]
@@ -293,12 +295,13 @@ class Speaker:
         sent, refused, timing = [], [], {}
 
         def fetch(transcript, language):
-            sent.append(transcript)
             stats = {}
             try:
-                said = fishaudio.say(transcript, api_key, voice, language, rate if language.startswith("en") else 1.0,
-                                     lag, name, stats=stats)
+                said = fishaudio.speak(transcript, api_key, voice, language,
+                                       rate if language.startswith("en") else 1.0, lag, name, stats=stats)
+                sent.append((transcript, stats.get("model") or name, True))
             except fishaudio.Error as error:
+                sent.append((transcript, name, False))
                 if error.credits:
                     refused.append(language)
                 if language == base or error.status not in (400, 422):
@@ -316,12 +319,15 @@ class Speaker:
         finally:
             if refused:
                 _fish_out["until"] = time.monotonic() + OUT_SKIP_S
-            if sent:
-                hubclient.report_usage(cfg, "fish", name, "bytes", sum(fishaudio.bytes_of(t) for t in sent), "desk",
-                                       ok=ok, failure="credits" if refused else "")
+            by_model = {}
+            for transcript, used, said in sent:
+                by_model.setdefault((used, said and ok), []).append(fishaudio.bytes_of(transcript))
+            for (used, good), sizes in by_model.items():
+                hubclient.report_usage(cfg, "fish", used, "bytes", sum(sizes), "desk", ok=good,
+                                       failure="credits" if refused and not good else "")
         if timing:
-            log.info("fish said %d bytes, first audio %.0f ms, whole line %.0f ms",
-                     sum(fishaudio.bytes_of(t) for t in sent), (timing.get("first_audio_s") or 0) * 1000,
+            log.info("fish (%s) said %d bytes, first audio %.0f ms, whole line %.0f ms", timing.get("model"),
+                     sum(fishaudio.bytes_of(t) for t, _, _ in sent), (timing.get("first_audio_s") or 0) * 1000,
                      (timing.get("total_s") or 0) * 1000)
         wav = TimedWav(_wav(pcm, speechjoin.RATE))
         wav.words = words

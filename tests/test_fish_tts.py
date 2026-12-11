@@ -124,6 +124,40 @@ class TestFishStream(unittest.TestCase):
         self.assertAlmostEqual(fishaudio.cost(1_000_000), 15.0)
 
 
+class TestFreeTier(unittest.TestCase):
+    def setUp(self):
+        fishaudio._paid["refused_until"] = 0.0
+        self.addCleanup(fishaudio._paid.update, {"refused_until": 0.0})
+
+    def test_no_credit_falls_to_the_free_model_and_retries_paid_later(self):
+        client = FakeClient(FakeStream(402, body={"message": "insufficient balance"}), FakeStream(lines=fish_events()))
+        stats = {}
+        fishaudio.speak("Hi there.", KEY, "v", client=client, stats=stats)
+        self.assertEqual([c["headers"]["model"] for c in client.calls], ["s3-pro", "s3-pro-free"])
+        self.assertEqual(stats["model"], "s3-pro-free")
+        self.assertEqual(fishaudio.tiers("s3-pro"), ["s3-pro-free", "s2.1-pro-free"])
+        later = time.monotonic() + fishaudio.PAID_RETRY_S + 1
+        self.assertEqual(fishaudio.tiers("s3-pro", now=later)[0], "s3-pro")
+
+    def test_a_free_tier_at_its_limit_hands_on_to_the_older_free_model(self):
+        fishaudio._paid["refused_until"] = time.monotonic() + 60
+        client = FakeClient(FakeStream(429, body={"message": "fair use"}), FakeStream(lines=fish_events()))
+        stats = {}
+        fishaudio.speak("Hi there.", KEY, "v", lag="low", client=client, stats=stats)
+        self.assertEqual(stats["model"], "s2.1-pro-free")
+        self.assertEqual(client.calls[1]["json"]["latency"], "balanced")
+
+    def test_when_every_model_refuses_the_error_says_credits(self):
+        client = FakeClient(FakeStream(402, body={"message": "insufficient balance"}))
+        with self.assertRaises(fishaudio.Error) as caught:
+            fishaudio.speak("Hi.", KEY, "v", client=client)
+        self.assertTrue(caught.exception.credits)
+        self.assertEqual(len(client.calls), 3)
+
+    def test_free_lines_cost_nothing(self):
+        self.assertEqual(fishaudio.cost(1000, "s3-pro-free"), 0.0)
+
+
 class TestKey(unittest.TestCase):
     def test_the_hub_setting_wins_then_config_then_the_environment(self):
         self.assertEqual(fishaudio.key({"fish.api_key": "a", "fish_api_key": "b"}.get), "a")
@@ -160,6 +194,8 @@ class TestOrder(unittest.TestCase):
 
 class DeskCase(unittest.TestCase):
     def setUp(self):
+        fishaudio._paid["refused_until"] = 0.0
+        self.addCleanup(fishaudio._paid.update, {"refused_until": 0.0})
         tts._out.update(until=0.0)
         tts._fish_out.update(until=0.0)
         self.addCleanup(tts._out.update, {"until": 0.0})
@@ -204,7 +240,7 @@ class TestDeskFish(DeskCase):
             second = self.speaker._cloud_wav("Hi again.", cfg)
         self.assertIsNotNone(first)
         self.assertIsNotNone(second)
-        self.assertEqual(len(fish.calls), 1)
+        self.assertEqual([c["headers"]["model"] for c in fish.calls], ["s3-pro", "s3-pro-free", "s2.1-pro-free"])
         self.assertEqual(stream.call_count, 2)
         fish_reports = [c for c in report.call_args_list if c.args[1] == "fish"]
         self.assertEqual(fish_reports[0].kwargs["failure"], "credits")
@@ -223,6 +259,19 @@ class TestDeskFish(DeskCase):
         cfg = {"fish.voice_id": "his", "milim.fish_voice_id": "hers"}
         self.assertEqual(personas.voiced(cfg, personas.MILIM)["fish.voice_id"], "hers")
         self.assertEqual(personas.voiced({"fish.voice_id": "his"}, personas.MILIM)["fish.voice_id"], "his")
+
+
+class TestKokoroStillSpeaks(DeskCase):
+    def test_with_no_cloud_voice_the_desk_speaks_in_kokoro(self):
+        made = tts.TimedWav(b"kokoro")
+        with mock.patch.object(self.speaker, "_kokoro_wav", return_value=made), \
+                mock.patch.object(self.speaker, "_piper_wav") as piper:
+            self.assertIs(self.speaker._fetch("Hi.", {"tts_provider": "none"}), made)
+        piper.assert_not_called()
+
+    def test_a_desk_without_hub_settings_still_has_his_fish_voice(self):
+        self.assertEqual(personas.fish_voice({}, personas.DIABLO), fishaudio.VOICE)
+        self.assertEqual(personas.fish_voice({}, personas.MILIM), fishaudio.MILIM_VOICE)
 
 
 class TestPhraseBank(unittest.TestCase):
@@ -248,6 +297,8 @@ class TestPhraseBank(unittest.TestCase):
 
 class HubCase(unittest.TestCase):
     def setUp(self):
+        fishaudio._paid["refused_until"] = 0.0
+        self.addCleanup(fishaudio._paid.update, {"refused_until": 0.0})
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
@@ -285,7 +336,7 @@ class TestHubSpeech(HubCase):
             hub_tts.speak("Hi.", origin="phone")
             self.assertTrue(usage.is_out("fish"))
             hub_tts.speak("Hi again.", origin="phone")
-        self.assertEqual(len(fish.calls), 1)
+        self.assertEqual(len(fish.calls), 3)
 
     def test_no_voice_set_up_says_so(self):
         self.assertFalse(hub_tts.available())
@@ -294,13 +345,13 @@ class TestHubSpeech(HubCase):
 
 
 class TestFishUsage(HubCase):
-    def test_lines_count_bytes_and_their_list_price(self):
+    def test_lines_count_bytes_and_their_list_price_and_desk_use_counts_as_on(self):
         usage.record_fish("s3-pro", "Good evening, sir.", origin="desk")
         fish = self.service("fish")
         self.assertEqual(fish["today"]["units"], len("Good evening, sir."))
         self.assertEqual(fish["today"]["unit"], "bytes")
         self.assertAlmostEqual(fish["today"]["cost"], fishaudio.cost(len("Good evening, sir.")), places=6)
-        self.assertEqual(fish["status"], "off")
+        self.assertEqual(fish["status"], "ok")
 
     def test_the_wallet_gives_the_balance_and_the_credit_limit(self):
         settings.set_setting("fish.api_key", KEY)
@@ -314,11 +365,19 @@ class TestFishUsage(HubCase):
 
     def test_an_empty_wallet_is_out_and_the_watch_says_the_next_voice_takes_over(self):
         settings.set_setting("fish.api_key", KEY)
+        settings.set_setting("tts_provider", "cartesia")
         with mock.patch.dict(usage.FETCHERS, {"fish": lambda: {"wallet": {"credit": 0.0, "topped_up": 10.0, "status": "empty"}}}):
             fish = self.service("fish", wait=True)
         self.assertEqual(fish["status"], "out")
         found = spendwatch.check([fish], time.time(), set())
         self.assertIn("next one in his list", found[0]["line"])
+
+    def test_with_no_other_cloud_voice_the_watch_says_replies_come_as_text(self):
+        settings.set_setting("fish.api_key", KEY)
+        with mock.patch.dict(usage.FETCHERS, {"fish": lambda: {"wallet": {"credit": 0.0, "topped_up": 5.0}}}):
+            fish = self.service("fish", wait=True)
+        found = spendwatch.check([fish], time.time(), set())
+        self.assertIn("as text", found[0]["line"])
 
     def test_a_scoped_key_falls_back_to_its_own_spend_limit(self):
         settings.set_setting("fish.api_key", KEY)

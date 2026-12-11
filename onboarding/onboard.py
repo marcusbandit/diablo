@@ -206,7 +206,7 @@ FISH_TEXT = {
     "payoff": "Fish Audio S3 Pro gives Diablo a natural, expressive voice. First sound arrives in about a tenth of a second.",
     "sample": "Playing a short voice sample.",
     "no_sample": "Could not play the sample.",
-    "cost": "It costs about 15 dollars per million characters, roughly a third of Cartesia. It needs the internet, and without it he uses the voice on this computer.",
+    "cost": "It costs about 15 dollars per million characters of English, roughly a third of Cartesia. It needs the internet, and without it he uses the voice on this computer.",
     "where": "Sign in at fish.audio, open API Keys, click Create API key, and copy it.",
     "opening": "Opening that page in your browser.",
     "ask": "Paste your Fish Audio API key, or press Enter to skip",
@@ -215,7 +215,7 @@ FISH_TEXT = {
     "test_line": "At your service, sir. I trust this voice is to your liking.",
     "worked": "Your key works. First sound arrived in {ms} milliseconds.",
     "balance": "You have {credit} dollars in credit left.",
-    "no_credit": "Your account has no credit yet. Add credit under API Billing, or he will keep using his other voice.",
+    "no_credit": "Your account has no credit yet, so he uses the free tier for now. Add credit under API Billing to lift its limits.",
     "failed": "That key did not work ({why}). Paste it again, or press Enter to skip",
 }
 
@@ -271,8 +271,14 @@ def choose_fish(old):
         print(text["testing"])
         stats = {}
         try:
-            pcm, _ = fishaudio.say(text["test_line"], key, FISH_VOICE, stats=stats)
-        except (fishaudio.Error, httpx.HTTPError) as error:
+            pcm, _ = fishaudio.speak(text["test_line"], key, FISH_VOICE, stats=stats)
+        except fishaudio.Error as error:
+            if error.credits:
+                print(text["no_credit"])
+                return {"fish.api_key": key, "fish.voice_id": FISH_VOICE, "fish.model": fishaudio.MODEL}
+            prompt = text["failed"].format(why=error.status or type(error).__name__)
+            continue
+        except httpx.HTTPError as error:
             prompt = text["failed"].format(why=getattr(error, "status", None) or type(error).__name__)
             continue
         wav = io.BytesIO()
@@ -283,6 +289,8 @@ def choose_fish(old):
             handle.writeframes(pcm)
         play_audio(wav.getvalue())
         print(text["worked"].format(ms=round((stats.get("first_audio_s") or 0) * 1000)))
+        if fishaudio.free(stats.get("model")):
+            print(text["no_credit"])
         try:
             credit = fishaudio.balance(key)["credit"]
             print(text["balance"].format(credit=f"{credit:.2f}") if credit > 0 else text["no_credit"])

@@ -128,10 +128,10 @@ def _fish(text, language="en", origin="voice note", persona=personas.DIABLO):
     get = settings.get
     name = fishaudio.model(get)
     speed = float(get("speech_rate") or 1.0) if language.startswith("en") else 1.0
-    ok = False
+    ok, stats = False, {}
     try:
-        said = fishaudio.say(text, fishaudio.key(get, keyring=False), personas.fish_voice(settings, persona),
-                             language, speed, fishaudio.latency(get), name)
+        said = fishaudio.speak(text, fishaudio.key(get, keyring=False), personas.fish_voice(settings, persona),
+                               language, speed, fishaudio.latency(get), name, stats=stats)
         ok = True
         return said
     except fishaudio.Error as error:
@@ -139,7 +139,7 @@ def _fish(text, language="en", origin="voice note", persona=personas.DIABLO):
             usage.mark_out("fish", origin)
         raise
     finally:
-        usage.record_fish(name, text, ok=ok, origin=origin)
+        usage.record_fish(stats.get("model") or name, text, ok=ok, origin=origin)
 
 
 def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia"):
@@ -171,10 +171,6 @@ def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia"):
                  settings.get("speech_rate") or 1.0]
     pcm, _ = speechjoin.speak(runs, language, fetch, voice=voice, cache=speechjoin.clips())
     return _wav_of(pcm)
-
-
-def _cartesia_runs(text, language, origin, persona=personas.DIABLO):
-    return _runs(text, language, origin, persona, "cartesia")
 
 
 def available():

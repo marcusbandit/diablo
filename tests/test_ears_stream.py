@@ -613,7 +613,7 @@ class TestBeatFor(unittest.TestCase):
         with mock.patch.object(ears.phrases, "pick", return_value=("At once.", b"wav")) as pick:
             self.assertEqual(ears.beat_for(speaker, {}, tl)(), "At once.")
             self.assertTrue(speaker.done.wait(2))
-        pick.assert_called_with({"tts_voice_id": "", "fish.voice_id": ""}, "beat")
+        pick.assert_called_with({"tts_voice_id": "", "fish.voice_id": "4ded85577e3243dcae310903d0ae75cc"}, "beat")
         self.assertEqual(speaker.played, [b"wav"])
         self.assertIn("beat_audio", tl.points)
 
