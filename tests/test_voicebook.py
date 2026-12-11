@@ -20,7 +20,7 @@ PLAY = "e9b134e4c0b547a3894793be502314f1"
 NEW = "0123456789abcdef0123456789abcdef"
 
 CATALOGUE = [
-    {"id": HIM, "name": "Kenjiro Tsuda", "gender": "male", "moods": ["sexiest", "dramatic"], "speed": 1.26},
+    {"id": HIM, "name": "Deep villain", "gender": "male", "moods": ["sexiest", "dramatic"], "speed": 1.22},
     {"id": CALM, "name": "British butler", "gender": "male", "moods": ["formal", "calm"], "speed": 0.98},
     {"id": HER, "name": "British lady", "gender": "female", "moods": ["formal", "calm"], "speed": 1.15},
     {"id": PLAY, "name": "Jasphina", "gender": "female", "moods": ["playful"], "speed": 1.06},
@@ -57,7 +57,7 @@ class Catalogue(unittest.TestCase):
 
     def test_the_default_is_kenjiro_tsuda_for_diablo(self):
         self.assertEqual(voicebook.speaking(personas.DIABLO),
-                         {"persona": "diablo", "id": HIM, "name": "Kenjiro Tsuda", "speed": "1.26"})
+                         {"persona": "diablo", "id": HIM, "name": "Deep villain", "speed": "1.22"})
 
     def test_a_pick_is_spoken_once_then_the_default_returns(self):
         self.assertIn("British butler", voicebook.choose({"mood": "calm"}, personas.DIABLO))
@@ -72,26 +72,58 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(voicebook.speaking(personas.DIABLO)["id"], HIM)
         self.assertEqual(voicebook.speaking(personas.MILIM)["id"], PLAY)
 
+    def test_a_pick_in_a_spoken_turn_is_for_that_turns_reply_only(self):
+        voicebook.choose({"mood": "calm"}, personas.DIABLO, turn=7)
+        self.assertEqual(voicebook.speaking(personas.DIABLO, turn=8)["id"], HIM)
+        self.assertEqual(voicebook.take(personas.DIABLO, turn=8)["id"], HIM)
+        self.assertEqual(voicebook.take(personas.DIABLO, turn=7)["id"], CALM)
+        self.assertEqual(voicebook.speaking(personas.DIABLO, turn=7)["id"], HIM)
+
+    def test_a_pick_from_a_typed_turn_waits_for_the_next_spoken_reply(self):
+        voicebook.choose({"mood": "calm"}, personas.DIABLO)
+        self.assertEqual(voicebook.take(personas.DIABLO, turn=9)["id"], CALM)
+
+    def test_the_catalogue_is_read_again_when_it_changes(self):
+        self.assertEqual(len(voicebook.load()), 4)
+        voicebook.save(CATALOGUE[:1], self.path)
+        os.utime(self.path, ns=(1, 2))
+        self.assertEqual(len(voicebook.load()), 1)
+
+    def test_an_unreachable_fish_still_adds_the_voice(self):
+        def measure(vid):
+            raise OSError("unreachable")
+        voicebook.add({"fish_id": NEW, "gender": "male"}, personas.DIABLO, info=lambda vid: {}, measure=measure)
+        self.assertNotIn("speed", voicebook.entry_for(voicebook.load(), NEW))
+
+    def test_a_locked_desk_may_pick_but_not_keep(self):
+        from hub import lockguard
+        self.assertTrue(lockguard.allowed("choose_voice", {"mood": "calm"}))
+        self.assertFalse(lockguard.allowed("choose_voice", {"mood": "calm", "keep": True}))
+
     def test_an_old_pick_lapses(self):
         voicebook.pick(personas.DIABLO, {"id": CALM}, now=1000.0)
         self.assertIsNone(voicebook.pending(personas.DIABLO, now=1000.0 + voicebook.PICK_TTL_S + 1))
 
-    def test_keep_writes_the_plain_setting(self):
+    def test_keep_writes_the_plain_setting_and_moves_the_pace(self):
+        settings.set_setting("fish.speed", "1.342")
         self.assertIn("default", voicebook.choose({"voice": "British butler", "keep": True}, personas.DIABLO))
         self.assertEqual(settings.get("fish.voice_id"), CALM)
+        self.assertEqual((settings.get("fish.base_speed"), settings.get("fish.speed")), ("0.98", "1.08"))
+        self.assertAlmostEqual(voicebook.multiplier(personas.DIABLO), 1.1, places=2)
+        self.assertEqual(personas.voiced(settings.get_all(), personas.DIABLO)["fish.speed"], "1.08")
         self.assertEqual(voicebook.speaking(personas.DIABLO)["id"], CALM)
         self.assertNotIn("once", voicebook.speaking(personas.DIABLO))
 
     def test_no_mood_lists_only_her_voices(self):
         listed = voicebook.choose({}, personas.MILIM)
         self.assertIn("Jasphina", listed)
-        self.assertNotIn("Kenjiro", listed)
+        self.assertNotIn("Deep villain", listed)
 
     def test_an_unknown_mood_says_so_and_lists(self):
         self.assertIn("no male voice fits", voicebook.choose({"mood": "sleepy"}, personas.DIABLO))
 
     def test_the_pace_follows_the_personas_multiplier(self):
-        settings.set_setting("fish.speed", "1.386")
+        settings.set_setting("fish.speed", "1.342")
         voicebook.choose({"mood": "calm"}, personas.DIABLO)
         self.assertEqual(voicebook.speaking(personas.DIABLO)["speed"], "1.08")
 
@@ -147,16 +179,16 @@ class Desk(unittest.TestCase):
         speaker.settle()
         self.assertEqual(speaker.voiced({"fish.voice_id": HIM})["fish.voice_id"], HIM)
 
-    def test_a_default_from_the_hub_outlives_a_new_turn(self):
+    def test_a_new_turn_goes_back_to_the_settings_copy(self):
         speaker = tts.Speaker({}, None, spawn=lambda *a: None)
         speaker.use_voice({"persona": "diablo", "id": CALM, "speed": "0.98"})
         speaker.settle()
-        self.assertEqual(speaker.voiced({})["fish.voice_id"], CALM)
+        self.assertEqual(speaker.voiced({"fish.voice_id": HER})["fish.voice_id"], HER)
 
     def test_the_stream_hands_the_voice_to_the_speaker(self):
         speaker = tts.Speaker({}, None, spawn=lambda *a: None)
         lines = [json.dumps(line) for line in (
-            {"persona": "diablo", "voice": {"persona": "diablo", "id": HIM, "speed": "1.26"}},
+            {"persona": "diablo", "voice": {"persona": "diablo", "id": HIM, "speed": "1.22"}},
             {"voice": {"persona": "diablo", "id": CALM, "speed": "0.98", "once": True}},
             {"say": "Right."},
             {"done": {"reply": "Right.", "voice": {"persona": "diablo", "id": CALM, "speed": "0.98", "once": True}}},

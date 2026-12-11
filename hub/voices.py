@@ -60,7 +60,7 @@ def paced(get, speed, persona=None):
     out = {"speech_rate": f"{speed:.2f}"}
     if "fish" in wanted(get):
         persona = personas.valid(persona) or personas.DIABLO
-        base = float(personas.FISH_SPEED_DEFAULTS[persona])
+        base = personas.fish_base(SimpleNamespace(get=get), persona)
         out[personas.FISH_SPEED_KEYS[persona]] = f"{max(0.5, min(2.0, base * speed)):.2f}"
     return out
 
@@ -70,7 +70,7 @@ def pace(get, persona=None):
     its calibrated default while Fish is in the order, else speech_rate."""
     if "fish" in wanted(get):
         persona = personas.valid(persona) or personas.DIABLO
-        base = float(personas.FISH_SPEED_DEFAULTS[persona])
+        base = personas.fish_base(SimpleNamespace(get=get), persona)
         return round(fishaudio.speed({"fish.speed": personas.fish_speed(SimpleNamespace(get=get), persona)}.get) / base, 2)
     try:
         return float(get("speech_rate") or 1.0)

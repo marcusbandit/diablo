@@ -191,7 +191,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "choose_voice",
-            "description": "Pick the voice your next spoken reply goes out in, from the catalogue of Fish voices: male ones are Diablo's, female ones Milim's, and you only pick from your own. Name a mood (sexiest, calm, dramatic, playful, formal and the others listed) or a voice's name or id; \"default\" goes back to the usual voice. Call it before you write the reply; the reply right after is spoken in that voice and the one after goes back to your default. keep true makes it your default from then on, only when Marcus asks for that. With no mood or voice it lists your voices and their moods.",
+            "description": "Pick the voice your next spoken reply goes out in, from the catalogue of Fish voices: male ones are Diablo's, female ones Milim's, and you only pick from your own. Name a mood (sexiest, calm, dramatic, playful, formal and the others listed) or a voice's name or id; \"default\" goes back to the usual voice. On a spoken turn call it before you write the reply, and that reply is said in the voice; on a typed turn it is for his next spoken reply within 15 minutes. The reply after goes back to your default. keep true makes it your default from then on, only when Marcus asks for that. With no mood or voice it lists your voices and their moods.",
             "parameters": {
                 "type": "object",
                 "properties": {

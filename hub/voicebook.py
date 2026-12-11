@@ -26,7 +26,7 @@ from . import fishaudio, personas, settings
 GENDERS = {personas.DIABLO: "male", personas.MILIM: "female"}
 MOODS = ("sexiest", "calm", "dramatic", "playful", "formal", "warm", "mysterious", "menacing", "soft", "cheerful")
 PICK_KEYS = {personas.DIABLO: "voice.pick.diablo", personas.MILIM: "voice.pick.milim"}
-PICK_TTL_S = 3600
+PICK_TTL_S = 900
 VIBES_CHANCE = 0.15
 FISH_ID = re.compile(r"^[0-9a-f]{32}$")
 PACE_WPM = 200.0
@@ -78,10 +78,22 @@ def clean(entry):
     return out
 
 
+_cache = {}
+
+
 def load(where=None):
-    """The catalogue's entries; empty when the file is missing or unreadable."""
+    """The catalogue's entries; empty when the file is missing or unreadable. Read again only when
+    the file changed, since every spoken turn asks."""
+    target = where or path()
     try:
-        with open(where or path(), encoding="utf-8") as handle:
+        stamp = os.stat(target).st_mtime_ns
+    except OSError:
+        return []
+    kept = _cache.get(target)
+    if kept and kept[0] == stamp:
+        return [dict(entry) for entry in kept[1]]
+    try:
+        with open(target, encoding="utf-8") as handle:
             raw = json.load(handle)
     except (OSError, ValueError):
         return []
@@ -92,7 +104,8 @@ def load(where=None):
         if entry is not None and entry["id"] not in seen:
             seen.add(entry["id"])
             entries.append(entry)
-    return entries
+    _cache[target] = (stamp, entries)
+    return [dict(entry) for entry in entries]
 
 
 def save(entries, where=None):
@@ -154,7 +167,7 @@ def multiplier(persona, get=settings.get):
     """How much faster than normal the persona speaks now: her Fish pace over its calibrated default,
     what set_speech_rate moves."""
     persona = personas.valid(persona) or personas.DIABLO
-    base = float(personas.FISH_SPEED_DEFAULTS[persona])
+    base = personas.fish_base(_Get(get), persona)
     try:
         return float(personas.fish_speed(_Get(get), persona)) / base
     except (TypeError, ValueError):
@@ -179,15 +192,18 @@ def spec(persona, voice_id, get=settings.get, entries=None):
     return {"persona": persona, "id": voice_id, "name": entry["name"] if entry else "", "speed": f"{speed:.2f}"}
 
 
-def pick(persona, entry, now=None, mood=""):
-    """The persona's next spoken reply goes out in this voice."""
+def pick(persona, entry, now=None, mood="", turn=None):
+    """The persona's next spoken reply goes out in this voice. turn, the message a spoken turn answers,
+    binds the pick to that turn's reply, so a turn running beside it never takes it; a pick from a
+    typed turn is for whichever spoken reply comes next."""
     persona = personas.valid(persona) or personas.DIABLO
     settings.set_setting(PICK_KEYS[persona], json.dumps({"id": entry["id"], "at": now or time.time(),
-                                                         "mood": str(mood or "")}))
+                                                         "mood": str(mood or ""), "turn": turn}))
 
 
-def pending(persona, get=settings.get, now=None):
-    """The voice id picked for the persona's next spoken reply, or None when none is waiting."""
+def pending(persona, get=settings.get, now=None, turn=None):
+    """The voice id picked for the persona's next spoken reply, or None when none is waiting or it
+    belongs to another turn."""
     persona = personas.valid(persona) or personas.DIABLO
     try:
         found = json.loads(get(PICK_KEYS[persona]) or "{}")
@@ -197,6 +213,8 @@ def pending(persona, get=settings.get, now=None):
         return None
     if (now or time.time()) - float(found.get("at") or 0) > PICK_TTL_S:
         return None
+    if found.get("turn") is not None and turn is not None and found["turn"] != turn:
+        return None
     return found["id"]
 
 
@@ -205,19 +223,19 @@ def clear(persona):
     settings.set_setting(PICK_KEYS[persona], "")
 
 
-def speaking(persona, get=settings.get, now=None, entries=None):
+def speaking(persona, get=settings.get, now=None, entries=None, turn=None):
     """The spec the persona's reply speaks in now: a waiting pick, marked once, else her default."""
-    picked = pending(persona, get, now)
+    picked = pending(persona, get, now, turn)
     found = spec(persona, picked or default_id(persona, get), get, entries)
     if picked:
         found["once"] = True
     return found
 
 
-def take(persona, get=settings.get, now=None):
-    """speaking() for a spoken reply that is done: a waiting pick is used up."""
-    found = speaking(persona, get, now)
-    if pending(persona, get, now):
+def take(persona, get=settings.get, now=None, turn=None):
+    """speaking() for a spoken reply that is done: a waiting pick it may take is used up."""
+    found = speaking(persona, get, now, turn=turn)
+    if found.get("once"):
         clear(persona)
     return found
 
@@ -262,7 +280,19 @@ def listing(persona, get=settings.get, entries=None):
     return f"{gender_of(persona).capitalize()} voices:\n" + "\n".join(lines)
 
 
-def choose(arguments, persona, get=settings.get, entries=None, rng=random):
+def keep(persona, entry, get=settings.get):
+    """Makes the entry the persona's default: her plain voice setting, and her pace moved so she
+    speaks the new voice as much faster than normal as she spoke the old one."""
+    persona = personas.valid(persona) or personas.DIABLO
+    times = multiplier(persona, get)
+    settings.set_setting(personas.FISH_KEYS[persona], entry["id"])
+    if entry.get("speed"):
+        settings.set_setting(personas.FISH_BASE_KEYS[persona], f"{entry['speed']:.2f}")
+        settings.set_setting(personas.FISH_SPEED_KEYS[persona],
+                             f"{max(fishaudio.SPEEDS[0], min(fishaudio.SPEEDS[1], entry['speed'] * times)):.2f}")
+
+
+def choose(arguments, persona, get=settings.get, entries=None, rng=random, turn=None):
     """choose_voice: with mood or voice, the persona's next spoken reply goes out in that voice; keep
     also makes it her default. With neither, the catalogue of her gender."""
     persona = personas.valid(persona) or personas.DIABLO
@@ -277,10 +307,10 @@ def choose(arguments, persona, get=settings.get, entries=None, rng=random):
     if entry is None:
         return f"no {gender_of(persona)} voice fits {wanted!r}. " + listing(persona, get, entries)
     if arguments.get("keep"):
-        settings.set_setting(personas.FISH_KEYS[persona], entry["id"])
+        keep(persona, entry, get)
         clear(persona)
         return f"{entry['name']} is now the default voice, from the next spoken reply on"
-    pick(persona, entry, mood=str(arguments.get("mood") or ""))
+    pick(persona, entry, mood=str(arguments.get("mood") or ""), turn=turn)
     return f"the next spoken reply goes out in {entry['name']} ({', '.join(entry['moods'])})"
 
 
@@ -357,7 +387,7 @@ def add(arguments, persona, get=settings.get, info=None, measure=None, where=Non
     if not entry.get("speed") and (measure is not None or key):
         try:
             speed = (measure or (lambda vid: calibrate(vid, key)))(voice_id)
-        except ValueError:
+        except Exception:
             speed = None
         if speed:
             entry["speed"] = speed

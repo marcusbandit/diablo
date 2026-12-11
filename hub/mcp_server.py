@@ -1205,7 +1205,8 @@ def call(name, arguments):
     if name in memory.TOOLS:
         return memory.tool(name, arguments, source=turn_message(), write=write_fact, persona=os.environ.get("DIABLO_PERSONA"))
     if name == "choose_voice":
-        return voicebook.choose(arguments, os.environ.get("DIABLO_PERSONA"))
+        spoken = bool(lockguard.armed(conv).get("spoken"))
+        return voicebook.choose(arguments, os.environ.get("DIABLO_PERSONA"), turn=turn_message() if spoken else None)
     if name == "catalogue_voice":
         return voicebook.add(arguments, os.environ.get("DIABLO_PERSONA"))
     if name in SHARED:

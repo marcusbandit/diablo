@@ -332,6 +332,8 @@ def allowed(name, arguments=None):
         return False
     if short in LATER_TURNS and isinstance(arguments, dict) and arguments.get("task"):
         return False
+    if short == "choose_voice" and isinstance(arguments, dict) and arguments.get("keep"):
+        return False
     if short == "show_on_screen" and isinstance(arguments, dict):
         blocks = arguments.get("code")
         return not any(isinstance(block, dict) and block.get("run") for block in blocks) if isinstance(blocks, list) else not blocks

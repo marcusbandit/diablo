@@ -148,10 +148,10 @@ class Speaker:
             log.info("%s speaks in %s from here on", persona, spec.get("name") or voice[:8])
 
     def settle(self):
-        """A voice picked for one reply ends once a new turn or an offer starts: the persona goes back
-        to her default until the hub names a voice again."""
-        for persona in list(self._once):
-            self.voices.pop(persona, None)
+        """The voices the hub named hold for its turn only: once a new turn or an offer starts, each
+        persona goes back to the settings copy until the hub names a voice again, so a voice picked for
+        one reply ends and a default changed in the app is not held back."""
+        self.voices.clear()
         self._once.clear()
 
     def voiced(self, cfg):

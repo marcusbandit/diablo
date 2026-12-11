@@ -125,6 +125,8 @@ class ChatIn(BaseModel):
 
 
 LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
+# The message a chat turn answers, so a voice picked in that turn is said in its own reply only.
+TURN_MESSAGE = contextvars.ContextVar("turn_message", default=None)
 
 
 async def line_origin(body, caller, source, attached):
@@ -764,14 +766,14 @@ async def chat_lines(body, caller):
     """The turn as ndjson lines. The turn runs as its own task, so a client that hangs up
     early leaves it to finish and be filed like any other."""
     lines = asyncio.Queue()
-    voiced = {"persona": None, "id": None}
+    voiced = {"persona": None, "id": None, "turn": None}
 
     async def voice_first():
         """A voice picked during the turn goes out before the next line, so that line is said in it."""
         if voiced["persona"] is None:
             return
         try:
-            found = await asyncio.to_thread(voicebook.speaking, voiced["persona"])
+            found = await asyncio.to_thread(voicebook.speaking, voiced["persona"], turn=voiced["turn"])
         except Exception:
             logger.exception("the voice for the reply could not be read")
             return
@@ -798,7 +800,8 @@ async def chat_lines(body, caller):
     def on_persona(persona):
         line = {"persona": persona}
         try:
-            line["voice"] = voicebook.speaking(persona)
+            voiced["turn"] = TURN_MESSAGE.get()
+            line["voice"] = voicebook.speaking(persona, turn=voiced["turn"])
             voiced.update(persona=persona, id=line["voice"]["id"])
         except Exception:
             logger.exception("the voice for the reply could not be read")
@@ -977,6 +980,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if left_open:
         notes = list(notes or []) + [left_open]
     persona = personas.spoke(persona)
+    TURN_MESSAGE.set(user_id)
     if on_persona is not None:
         on_persona(persona)
     seen, images = client_context(body)
@@ -1078,7 +1082,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         out["say"] = questions.spoken_text(asked[-1])
     if source == "voice":
         try:
-            out["voice"] = await asyncio.to_thread(voicebook.take, persona)
+            out["voice"] = await asyncio.to_thread(voicebook.take, persona, turn=user_id)
         except Exception:
             logger.exception("the voice for the reply could not be read")
     if answering is not None:

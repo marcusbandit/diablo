@@ -2,11 +2,11 @@
   "voices": [
     {
       "id": "678035d6b95945398596c1137bbde937",
-      "name": "Kenjiro Tsuda",
+      "name": "Deep villain",
       "gender": "male",
       "moods": ["sexiest", "dramatic", "mysterious"],
       "language": "ja, reads English with a Japanese accent",
-      "speed": 1.26
+      "speed": 1.22
     },
     {
       "id": "4ded85577e3243dcae310903d0ae75cc",

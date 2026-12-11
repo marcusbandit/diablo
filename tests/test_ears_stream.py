@@ -614,7 +614,7 @@ class TestBeatFor(unittest.TestCase):
             self.assertEqual(ears.beat_for(speaker, {}, tl)(), "At once.")
             self.assertTrue(speaker.done.wait(2))
         pick.assert_called_with({"tts_voice_id": "", "fish.voice_id": "678035d6b95945398596c1137bbde937",
-                                  "fish.speed": "1.26"}, "beat")
+                                  "fish.speed": "1.22"}, "beat")
         self.assertEqual(speaker.played, [b"wav"])
         self.assertIn("beat_audio", tl.points)
 

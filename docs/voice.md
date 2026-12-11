@@ -27,11 +27,11 @@ free of another dependency.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `fish.api_key` | empty | the key; also `fish_api_key` in config.toml, `FISH_API_KEY`, or the keyring |
-| `fish.voice_id` | `678035d6b95945398596c1137bbde937` | Diablo's default Fish voice, Kenjiro Tsuda, deep and dramatic |
+| `fish.voice_id` | `678035d6b95945398596c1137bbde937` | Diablo's default Fish voice, deep and dramatic, Japanese |
 | `milim.fish_voice_id` | `91f2fedea8bc4465a6c668b2776be809` | Milim's Fish voice; falls back to his while empty |
 | `fish.model` | `s3-pro` | the Fish model |
 | `fish.latency` | `balanced` | `low`, `balanced` or `normal` (best quality) |
-| `fish.speed` | `1.26` | Diablo's Fish pace, `prosody.speed`, 0.5 to 2.0 |
+| `fish.speed` | `1.22` | Diablo's Fish pace, `prosody.speed`, 0.5 to 2.0 |
 | `milim.fish_speed` | `1.15` | Milim's Fish pace |
 | `fish.volume` | `0` | Fish's loudness in decibels, `prosody.volume` |
 | `tts.order` | `fish,cartesia,openai,kokoro,piper` | the order voices are tried in |
@@ -73,8 +73,9 @@ pace is calibrated on whole replies, never on the acknowledgement bank. Playback
 of 3.0 s at 24 kHz plays for 3.005 s on the desk's stream, and the stream opens at each clip's own
 rate.
 
-Kenjiro Tsuda, `678035d6`, Diablo's default since 2026-12-11, reads slowly: 181 words a minute at
-1.0 against the British voice's 233 by the catalogue's method (below), so his calibrated pace is 1.26.
+The deep Japanese voice `678035d6`, Diablo's default since 2026-12-11, reads slowly: 181 words a minute at
+1.0 against the British voice's 233 by the catalogue's method (below), which gives 1.26. His live pace was
+set to 1.22 for this voice, and the default and the catalogue follow that.
 
 When he is asked to speak slower or faster, `set_speech_rate` takes a multiplier of the normal
 pace, 1.0 being normal. It writes `speech_rate` as given, for the other voices, and, while Fish is in
@@ -136,10 +137,14 @@ and its calibrated pace. A missing file leaves each persona in her plain setting
 
 - `choose_voice` (mood, voice or neither): the persona's next spoken reply goes out in a voice of her
   gender that the mood, name or id names; a mood several voices share picks one of them. The pick is
-  stored as `voice.pick.diablo` or `voice.pick.milim` and the spoken reply that ends after it uses
-  it up, so only that reply is said in it. A pick nothing speaks within an hour lapses. `keep` writes
-  it to the plain setting, `fish.voice_id` or `milim.fish_voice_id`, so it is the default from then
-  on. With neither, it lists her voices.
+  stored as `voice.pick.diablo` or `voice.pick.milim`. Picked on a spoken turn, it is bound to that
+  turn's message, so only that turn's reply is said in it, never a turn running beside it; picked on
+  a typed turn, it is for the next spoken reply. A pick nothing speaks within 15 minutes lapses.
+  `keep` writes it to the plain setting, `fish.voice_id` or `milim.fish_voice_id`, and moves her
+  pace with it: `fish.base_speed` (`milim.fish_base_speed`) takes the voice's calibrated pace, and
+  her Fish pace becomes that pace times her multiplier, so the phone, the acknowledgement bank and
+  `set_speech_rate` follow the new voice too. A locked desk may pick but not keep. With neither, it
+  lists her voices.
 - `catalogue_voice` (fish_id, gender, moods, name, language, remove): adds or changes a voice by its
   Fish id or link. Name and languages default to what Fish says about the voice, the gender to Fish's
   own tag, then to the speaking persona's. The pace is measured on adding: the new voice and the
@@ -147,7 +152,8 @@ and its calibrated pace. A missing file leaves each persona in her plain setting
   scaled by how much faster the new one reads. Measuring both the same way cancels the method's
   bias; it puts Milim's British voice at 1.12 against the 1.15 measured above.
 - The pace a catalogue voice speaks at is its calibrated pace times the persona's multiplier, her
-  Fish pace over its default, so `set_speech_rate` moves every voice of hers alike.
+  Fish pace over the calibrated pace of her default voice, so `set_speech_rate` moves every voice of
+  hers alike.
 - Vibes: with `voice.vibes` on, a spoken turn carries a `[voice vibes]` note about one time in
   `voice.vibes_chance`, listing her moods; the brain picks a voice if one fits, or leaves it.
 
@@ -155,5 +161,6 @@ How the voice reaches the desk: the hub sends it with the turn. The `{"persona"}
 `/v1/chat` answer carries `voice` (`persona`, `id`, `name`, `speed`, and `once` for a pick), a pick
 made during the turn goes out as its own `{"voice"}` line before the next spoken line, and the done
 answer carries the voice the rest is said in. The speaker (voice/tts.py) says that persona's lines in
-it from then on; a voice marked once ends when the next turn or offer starts. So a change of voice,
+it for the rest of the turn; when the next turn or an offer starts it goes back to its settings copy
+until the hub names a voice again. So a change of voice,
 a pick or a new default, is heard on the very next spoken reply.
