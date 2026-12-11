@@ -11,8 +11,10 @@ import { Group, Line, SettingsPage } from "../../src/ui/SettingsRows";
 import { UpdateOffer } from "../../src/ui/Update";
 import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
-import { useEars, usePhoneLines } from "../../src/useSettings";
+import { useEars, useFocused, usePhoneLines } from "../../src/useSettings";
 import { updates, useUpdate } from "../../src/useUpdate";
+
+const back = () => (router.canGoBack() ? router.back() : router.replace("/settings"));
 
 /** One category of Settings, opened from its row on the first page. */
 export default function SettingsCategory() {
@@ -27,7 +29,7 @@ export default function SettingsCategory() {
 function Voice() {
   const ears = useEars();
   return (
-    <SettingsPage title={S.settings.voice} label={S.settings.title}>
+    <SettingsPage title={S.settings.voice} label={S.settings.title} onBack={back}>
       <Group>
         <Line
           label={S.settings.wake}
@@ -45,7 +47,7 @@ function Voice() {
 function Phone() {
   const lines = usePhoneLines();
   return (
-    <SettingsPage title={S.settings.phone} label={S.settings.title}>
+    <SettingsPage title={S.settings.phone} label={S.settings.title} onBack={back}>
       <Group>
         <Line label={S.trip.settings} value={lines.trips} onPress={() => router.push("/trip")} />
         <Line label={S.calls.settings} value={lines.calls} onPress={() => router.push("/calls")} />
@@ -62,7 +64,7 @@ function Hub() {
     void engine.refreshClaude();
   }, []);
   return (
-    <SettingsPage title={S.settings.hub} label={S.settings.title}>
+    <SettingsPage title={S.settings.hub} label={S.settings.title} onBack={back}>
       {claude ? (
         <Group>
           <Line label={S.settings.claude} value={claude.needed ? S.settings.claudeNeeded : S.settings.claudeFine} warn={claude.needed} onPress={() => router.push("/claude")} />
@@ -81,7 +83,7 @@ function App() {
   const status =
     u.phase === "checking" && !u.release ? S.settings.checking : u.phase === "current" ? S.settings.current : u.phase === "offline" ? S.settings.offline : null;
   return (
-    <SettingsPage title={S.settings.app} label={S.settings.title}>
+    <SettingsPage title={S.settings.app} label={S.settings.title} onBack={back}>
       <Group>
         <Line label={S.settings.version} value={installed ? S.settings.build(installed.name, installed.code) : S.settings.web} />
         {installed && u.release ? (
@@ -110,7 +112,7 @@ function clock(ms: number): string {
 
 /** How busy the hub's box was at the last check, when it last answered, and when it did not. */
 function HubStatus({ watch, online }: { watch: HubWatch; online: boolean }) {
-  const now = useNow(true, 5000) * 1000;
+  const now = useNow(useFocused(), 5000) * 1000;
   const h = S.hubStatus;
   const snap = watch.snapshot;
   const away = online ? null : cause(watch, now);

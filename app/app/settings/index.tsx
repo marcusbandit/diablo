@@ -11,7 +11,7 @@ import { Group, Line, SettingsPage } from "../../src/ui/SettingsRows";
 import { UpdateOffer } from "../../src/ui/Update";
 import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
-import { hubLine, useBody, useEars } from "../../src/useSettings";
+import { hubLine, useBody, useEars, useFocused } from "../../src/useSettings";
 import { useUpdate } from "../../src/useUpdate";
 
 const open = (page: string) => () => router.push(`/settings/${page}`);
@@ -22,8 +22,8 @@ export default function Settings() {
   const u = useUpdate();
   const ears = useEars();
   const body = useBody();
-  const now = useNow(true, 5000) * 1000;
-  const hub = hubLine(s.hubWatch, s.link === "online", !!s.claude?.needed, now);
+  const now = useNow(useFocused(), 5000) * 1000;
+  const hub = hubLine(s.hubWatch, s.link, !!s.claude?.needed, now);
   useEffect(() => {
     void engine.refreshClaude();
   }, []);

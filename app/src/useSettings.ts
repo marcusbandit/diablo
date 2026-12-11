@@ -1,10 +1,11 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { AppState, PermissionsAndroid, Platform } from "react-native";
 
 import { assist } from "../modules/diablo-assist";
 import { health, type HealthStatus } from "../modules/diablo-health";
 import { phone } from "../modules/diablo-phone";
+import type { LinkState } from "./engine/engine";
 import type { HubWatch } from "./engine/hubload";
 import { span } from "./engine/hubload";
 import { S } from "./strings";
@@ -32,14 +33,17 @@ function useFresh<T>(read: () => T): T {
 export function useEars() {
   const [ears, setEars] = useState(assist.status());
   const read = useCallback(() => setEars(assist.status()), []);
-  useEffect(() => {
-    const sub = AppState.addEventListener("change", (x) => x === "active" && read());
-    const tick = setInterval(read, 2000);
-    return () => {
-      sub.remove();
-      clearInterval(tick);
-    };
-  }, [read]);
+  useFocusEffect(
+    useCallback(() => {
+      read();
+      const sub = AppState.addEventListener("change", (x) => x === "active" && read());
+      const tick = setInterval(read, 2000);
+      return () => {
+        sub.remove();
+        clearInterval(tick);
+      };
+    }, [read]),
+  );
   const toggle = async () => {
     if (!ears.wake) {
       if (Platform.OS === "android" && Number(Platform.Version) >= 33) {
@@ -92,11 +96,24 @@ export function usePhoneLines() {
   };
 }
 
+/** Whether the page is in front, so a page under another stops its clocks. */
+export function useFocused(): boolean {
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
+  return focused;
+}
+
 /** The hub in one line for its row: Claude signed out first, then how long it has been away, then how busy it is. */
-export function hubLine(watch: HubWatch, online: boolean, claudeNeeded: boolean, now: number): { value: string | null; warn: boolean } {
+export function hubLine(watch: HubWatch, link: LinkState, claudeNeeded: boolean, now: number): { value: string | null; warn: boolean } {
   const h = S.hubStatus;
   if (claudeNeeded) return { value: S.settings.claudeNeeded, warn: true };
-  if (!online) return { value: watch.okAt != null ? h.ago(span(now - watch.okAt)) : h.never, warn: true };
+  if (link === "starting" || link === "unpaired") return { value: null, warn: false };
+  if (link !== "online") return { value: watch.okAt != null ? h.ago(span(now - watch.okAt)) : h.never, warn: true };
   const level = watch.snapshot?.level;
   return { value: level ? (h.level[level] ?? level) : null, warn: level === "overloaded" };
 }
