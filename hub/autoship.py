@@ -227,7 +227,8 @@ def requirements_changed(stage, root):
 
 
 def installer(python):
-    uv = shutil.which("uv")
+    home = Path.home()
+    uv = shutil.which("uv") or shutil.which("uv", path=os.pathsep.join(str(home / d) for d in (".local/bin", ".cargo/bin")))
     if uv:
         return [uv, "pip", "install", "-q", "--python", python, "-r"]
     if subprocess.run([python, "-m", "pip", "--version"], capture_output=True).returncode == 0:

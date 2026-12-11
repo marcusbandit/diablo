@@ -19,6 +19,7 @@ Rectangle {
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
     property real lipsyncDelay: 0
     property var commands: null            // Commands.qml, for the code blocks he can run
+    property var readings: null            // Furigana.qml, the readings over any kanji
     property bool labelled: false
     // The corner nearest his face, only slightly rounded like a speech bubble's tail: "tl",
     // "tr", "bl", "br", or "" for a card not next to him. Every corner is a G2 curve.
@@ -212,15 +213,14 @@ Rectangle {
             }
         }
 
-        Text {
+        Ruby {
             width: parent.width
             visible: card.said !== ""
             text: card.said
+            readings: card.readings
             color: card.style.quiet
-            font.family: card.style.family
-            font.pixelSize: card.style.caption
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
+            family: card.style.family
+            size: card.style.caption
         }
 
         Rectangle {
@@ -238,6 +238,7 @@ Rectangle {
             height: implicitHeight
             visible: card.voiced
             style: card.style
+            readings: card.readings
             lines: card.info.said ?? []
             until: card.info.until ?? 0
             delay: card.lipsyncDelay
@@ -246,16 +247,15 @@ Rectangle {
         Repeater {
             model: card.voiced ? [] : (card.info.lines ?? [])
 
-            Text {
+            Ruby {
                 required property string modelData
 
                 width: column.width
                 text: modelData
+                readings: card.readings
                 color: card.style.text
-                font.family: card.style.family
-                font.pixelSize: card.style.body
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
+                family: card.style.family
+                size: card.style.body
             }
         }
 

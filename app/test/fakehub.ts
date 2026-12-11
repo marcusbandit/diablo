@@ -128,6 +128,24 @@ export class FakeHub {
   trip: Trip | null = null;
   /** What he remembers: invented facts. */
   facts: MemoryFact[] = [];
+  settings = new Map<string, string>();
+  readings: Record<string, string> = { 今日: "きょう", 天気: "てんき", 大丈夫: "だいじょうぶ", 行: "い", 食: "た", 疲: "つか", 様: "さま", 日本語: "にほんご", 勉強: "べんきょう", 先生: "せんせい", 明日: "あした", 雨: "あめ" };
+  readerMissing = false;
+  furiganaMissing = false;
+  furiganaAsked: string[][] = [];
+
+  ruby(text: string): [string, string][] {
+    const words = Object.keys(this.readings).sort((a, b) => b.length - a.length);
+    const out: [string, string][] = [];
+    for (let i = 0; i < text.length; ) {
+      const w = words.find((x) => text.startsWith(x, i));
+      if (w) {
+        out.push([w, this.readings[w]]);
+        i += w.length;
+      } else i++;
+    }
+    return out;
+  }
   private nextId = 1;
   private nextDevice = 1;
   private streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -442,6 +460,23 @@ export class FakeHub {
       this.claude = { ...this.claude, signing_in: false, url: "", token: true };
       this.setClaudeNeeded(false);
       return this.json(this.claude);
+    }
+    if (path === "/v1/furigana" && req.method === "POST") {
+      if (this.furiganaMissing) return this.json({ detail: "Not Found" }, 404);
+      const { texts } = (await req.json()) as { texts: string[] };
+      this.furiganaAsked.push(texts);
+      if (this.readerMissing) return this.json({ ok: false, ruby: texts.map(() => []) });
+      return this.json({ ok: true, ruby: texts.map((t) => this.ruby(t)) });
+    }
+    const setting = path.match(/^\/v1\/settings\/([^/]+)$/);
+    if (setting) {
+      const key = decodeURIComponent(setting[1]);
+      if (req.method === "PUT") {
+        const { value } = (await req.json()) as { value: string };
+        this.settings.set(key, value);
+        return this.json({ ok: true });
+      }
+      return this.json({ key, value: this.settings.get(key) ?? null });
     }
     if (path === "/v1/busy") return this.json({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
     if (path === "/v1/load") {
@@ -943,6 +978,13 @@ export function seedDays(hub: FakeHub, now = Date.now() / 1000) {
 }
 
 /** A long reply with everything Markdown gives him, and a few short lines after it. Invented. */
+export function seedJapanese(hub: FakeHub) {
+  hub.say("How do I say the weather is nice?", "diablo", "user");
+  hub.say("今日はいい天気ですね。\n\nThat is how you say the weather is nice today, sir.\n\n大丈夫、すぐに行きます。 means no trouble, I am coming right away. Try `天気` in a sentence.", "diablo", "assistant");
+  hub.say("明日は雨ですか", "diablo", "user");
+  hub.say("明日は雨です。 Take an umbrella, sir.", "diablo", "assistant");
+}
+
 export function seedLong(hub: FakeHub) {
   hub.say("Plan the shelf for me, and what it costs", "diablo", "user");
   hub.say(

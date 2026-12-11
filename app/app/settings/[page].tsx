@@ -1,5 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Switch, Text, View } from "react-native";
 
 import { assist } from "../../modules/diablo-assist";
@@ -57,9 +57,32 @@ function Phone() {
   );
 }
 
+const COACH = "japanese.coach";
+
+function useCoach() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const online = useEngine((x) => x.link === "online");
+  useEffect(() => {
+    if (!online) return;
+    let live = true;
+    void engine.setting(COACH).then((v) => live && v !== undefined && setOn(v === "on"));
+    return () => {
+      live = false;
+    };
+  }, [online]);
+  const toggle = useCallback(() => {
+    if (on == null) return;
+    const next = !on;
+    setOn(next);
+    void engine.setSetting(COACH, next ? "on" : "off").then((ok) => !ok && setOn(!next));
+  }, [on]);
+  return { on, toggle };
+}
+
 function Hub() {
   const s = useEngine((x) => x);
   const claude = s.claude;
+  const coach = useCoach();
   useEffect(() => {
     void engine.refreshClaude();
   }, []);
@@ -68,6 +91,15 @@ function Hub() {
       {claude ? (
         <Group>
           <Line label={S.settings.claude} value={claude.needed ? S.settings.claudeNeeded : S.settings.claudeFine} warn={claude.needed} onPress={() => router.push("/claude")} />
+        </Group>
+      ) : null}
+      {coach.on != null ? (
+        <Group>
+          <Line
+            label={S.settings.coach}
+            right={<Switch value={coach.on} onValueChange={coach.toggle} trackColor={{ false: color.press, true: state.listening }} thumbColor={coach.on ? color.text : color.sub} accessibilityLabel={S.settings.coach} />}
+            onPress={coach.toggle}
+          />
         </Group>
       ) : null}
       <HubStatus watch={s.hubWatch} online={s.link === "online"} />

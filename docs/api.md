@@ -365,6 +365,22 @@ or takes over 12 s). An exercise the library lacks comes back under its usual na
 and its group, never as his words; logging it with that `group` and `timed` adds it. Answers are kept
 ten minutes per text. A standby serving the phone answers it too.
 
+## Furigana
+
+`POST /v1/furigana {"texts": ["今日はいい天気ですね", "Lights off"]}` answers
+`{"ok": true, "ruby": [[["今日", "きょう"], ["天気", "てんき"]], []]}`: for each text, the readings to
+draw small above its kanji, as `[base, reading]` pairs in the order the bases occur. A base is a run of
+kanji, so the kana a word already shows get nothing (食べました gives `["食", "た"]`, お疲れ様 gives
+`["疲", "つか"], ["様", "さま"]`), or the whole word when its reading cannot be lined up with it. The
+reading is hiragana. Text without kanji gets `[]`. At most 40 texts, each read up to 8000 characters.
+hub/furigana.py reads them with Sudachi (sudachipy and sudachidict_core); a hub without it answers
+`ok` false and empty lists, and clients draw plain text.
+
+Clients ask only for texts that have a kanji, batch them, keep the answer per text, and walk the pairs
+along the text as they draw it: at each place, the next pair whose base starts there becomes a ruby
+piece, and the walk carries across the spans of one message. The app, the phone app and the desktop
+presence draw them natively.
+
 ## Questions
 
 Diablo asks Marcus a question with choices through the `ask_user` tool, the way a form does:

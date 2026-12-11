@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, context, db, events, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, character, charter, claudeauth, coach, context, db, events, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -1810,9 +1810,13 @@ def spoken(origin):
 
 
 def japanese_note(said):
-    """The turn's [japanese] note (hub/japanese.py), or "" when the level cannot be read."""
+    """The turn's [japanese coach] note while coach mode is on (hub/coach.py), else its chance
+    [japanese] note (hub/japanese.py), or "" when the level cannot be read."""
+    put = None if standby.is_standby() else settings.set_setting
     try:
-        return japanese.note(said, put=None if standby.is_standby() else settings.set_setting)
+        if coach.coaching():
+            return coach.note(said, put=put)
+        return japanese.note(said, put=put)
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""

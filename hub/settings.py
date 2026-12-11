@@ -77,6 +77,7 @@ DEFAULTS = {
     "japanese.mix": "on",
     "japanese.level": "0",
     "japanese.days_per_level": "21",
+    "japanese.coach": "off",
     "ears.silence_s": "2.0",
     "ears.silence_open_s": "4.5",
     "ears.silence_long_s": "4.5",

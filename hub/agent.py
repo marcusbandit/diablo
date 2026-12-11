@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, questions, settings, voicebook, voices
+from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, questions, settings, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -232,6 +232,34 @@ TOOLS = [
                     "step": {"type": "string", "enum": ["up", "down"]},
                     "level": {"type": "integer", "minimum": 0, "maximum": 5},
                 },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "japanese_coach",
+            "description": "Coach mode, Marcus's Japanese listening practice. action on or off when he says coach mode on or off (on also tells you the words due again, and you start practising in the same reply); status says whether it is on, his level and the words due. While it is on, after each practice exchange call mark with every Japanese word you checked: right true when he understood it (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning. Missed words come back the next day, words he gets right come back later and later.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["on", "off", "status", "mark"]},
+                    "marks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "word": {"type": "string", "description": "the word as written, in kana or kanji"},
+                                "reading": {"type": "string"},
+                                "meaning": {"type": "string"},
+                                "right": {"type": "boolean"},
+                                "how": {"type": "string", "enum": ["heard", "said"]},
+                            },
+                            "required": ["word", "right"],
+                        },
+                    },
+                },
+                "required": ["action"],
             },
         },
     },
@@ -794,6 +822,8 @@ def _call_tool(name, arguments, ctx=None):
         return voicebook.add(arguments, (ctx or {}).get("persona"))
     if name == "japanese_level":
         return japanese.tool(arguments)
+    if name == "japanese_coach":
+        return coach.tool(arguments)
     if name == "set_voice":
         db.set_setting("tts_voice_id", arguments.get("voice_id", ""))
         return "voice changed"

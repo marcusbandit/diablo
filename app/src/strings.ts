@@ -477,6 +477,7 @@ export const S = {
     claudeFine: "Signed in",
     claudeNeeded: "Signed out",
     claudeOpen: "Sign in again",
+    coach: "Japanese practice",
     wake: "Wake by name",
     wakeOn: "Turn on",
     wakeStop: "Turn off",

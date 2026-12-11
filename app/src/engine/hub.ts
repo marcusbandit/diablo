@@ -194,6 +194,25 @@ export class Hub {
     return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
   }
 
+  async furigana(texts: string[]): Promise<[string, string][][]> {
+    try {
+      const out = await this.call<{ ok?: boolean; ruby?: [string, string][][] }>("POST", "/v1/furigana", { texts });
+      return texts.map((_, i) => (out.ok !== false && Array.isArray(out.ruby?.[i]) ? out.ruby[i] : []));
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return texts.map(() => []);
+      throw error;
+    }
+  }
+
+  async setting(key: string): Promise<string | null> {
+    const out = await this.call<{ value?: unknown }>("GET", `/v1/settings/${enc(key)}`);
+    return typeof out.value === "string" ? out.value : out.value == null ? null : String(out.value);
+  }
+
+  async setSetting(key: string, value: string): Promise<void> {
+    await this.call("PUT", `/v1/settings/${enc(key)}`, { value });
+  }
+
   /** How busy the hub's box is. Cheap: no turn, no model call. */
   load(): Promise<LoadSnapshot> {
     return this.call("GET", "/v1/load", undefined, { timeoutMs: 5000 });

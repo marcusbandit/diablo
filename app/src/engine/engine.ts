@@ -521,6 +521,23 @@ export class Engine {
     return this.hub.upload(name, type, bytes);
   }
 
+  async furigana(texts: string[]): Promise<[string, string][][]> {
+    if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
+    return this.hub.furigana(texts);
+  }
+
+  async setting(key: string): Promise<string | null | undefined> {
+    const hub = this.hub;
+    if (!hub || !this.token) return undefined;
+    return hub.setting(key).catch(() => undefined);
+  }
+
+  async setSetting(key: string, value: string): Promise<boolean> {
+    const hub = this.hub;
+    if (!hub || !this.token) return false;
+    return hub.setSetting(key, value).then(() => true, () => false);
+  }
+
   /** What the room camera is doing, or null while no hub answers. */
   async camera(): Promise<CameraStatus | null> {
     return (await this.hub?.camera().catch(() => null)) ?? null;

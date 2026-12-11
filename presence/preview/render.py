@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Renders presence/preview/Preview.qml offscreen, one PNG per scene: no compositor, no window,
 nothing real read. Panel scenes get a fake ears API (scripts/fakeears.py) to talk to, and the
-History scenes a fake hub (scripts/fakehub.py).
+History scenes a fake hub (scripts/fakehub.py), the furigana scenes one that reads kanji from a
+fixed word list (rubyhub.py).
 
     python3 presence/preview/render.py OUT_DIR [scene...]
 
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCENES = ["orb-listening", "orb-thinking", "orb-speaking", "orb-milim-listening", "orb-milim-thinking", "orb-milim-speaking", "orb-control", "orb-trouble", "act-speaking", "act-surprised", "act-sorry", "act-delighted", "moons-0", "moons-1", "moons-3", "moons-9",
           "live-working", "live-thinking", "live-long", "live-receipt", "needs-count", "needs-awake", "needs-hover", "needs-hover-flip", "card-below", "card-mail", "call-incoming", "call-incoming-number", "call-dialing", "call-active", "call-muted", "card-above", "card-right-edge",
           "two-cards", "card-diablo", "card-milim", "cards-switch", "card-long-reply", "card-code", "card-code-plain", "card-run", "panel-run", "panel-code", "card-captions", "card-captions-link", "panel-captions", "panel-captions-link", "panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk", "panel-screen", "panel-screen-desk", "panel-voice-failed", "panel-hub-desk", "panel-training-desk", "panel-hub", "panel-hub-away", "panel-voice", "panel-voice-recordings", "panel-voice-training", "panel-voice-waiting", "panel-training", "panel-learning", "panel-now", "panel-tasks", "panel-tasks-calm", "panel-tasks-empty", "panel-list", "panel-list-desk", "panel-list-wide", "panel-list-long", "panel-history", "panel-history-search",
+          "card-ruby", "card-ruby-captions", "panel-now-ruby", "panel-history-ruby",
           "marks-all", "marks-spotlight", "marks-steps", "diagram-early", "diagram-last", "diagram-labelled", "choices-early", "choices-all", "choices-four", "choices-hover", "choices-clicked",
           "timeline-early", "timeline-mid", "timeline-all"]
 EARS = {"panel-settings": "trained", "panel-settings-desk": "trained", "panel-own": "trained", "panel-own-desk": "trained", "panel-training-desk": "names", "panel-voice-failed": "failed", "panel-screen": "trained", "panel-screen-desk": "trained", "panel-voice": "trained", "panel-voice-recordings": "trained", "panel-voice-training": "trained", "panel-voice-waiting": "waiting", "panel-training": "names", "panel-learning": "learning", "panel-now": "trained"}
@@ -114,7 +116,11 @@ def main():
     failed = 0
     for scene in sys.argv[2:] or SCENES:
         fakes = []
-        if scene.startswith("panel-history") or scene in ("panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk"):
+        if "ruby" in scene:
+            fakes.append(subprocess.Popen([sys.executable, str(ROOT / "presence/preview/rubyhub.py"), str(HUB_PORT)],
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            wait_for_port(HUB_PORT)
+        elif scene.startswith("panel-history") or scene in ("panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk"):
             fakes.append(subprocess.Popen([sys.executable, str(ROOT / "scripts/fakehub.py"), str(HUB_PORT)],
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             wait_for_port(HUB_PORT)

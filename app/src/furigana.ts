@@ -1,0 +1,149 @@
+export type Pair = [string, string];
+export type Piece = { text: string } | { base: string; ruby: string };
+
+const KANJI = /[㐀-䶿一-鿿豈-﫿々]/;
+
+export const isKanji = (c: string) => KANJI.test(c);
+export const hasKanji = (text: string) => KANJI.test(text);
+
+export function segments(text: string, pairs: Pair[], cursor = 0): { pieces: Piece[]; cursor: number } {
+  const pieces: Piece[] = [];
+  let plain = "";
+  const flush = () => {
+    if (plain) pieces.push({ text: plain });
+    plain = "";
+  };
+  let i = 0;
+  while (i < text.length) {
+    let hit = -1;
+    if (cursor < pairs.length && pairs[cursor][0] && text.startsWith(pairs[cursor][0], i)) hit = cursor;
+    else if (isKanji(text[i])) {
+      for (let k = cursor; k < pairs.length; k++) {
+        if (pairs[k][0] && text.startsWith(pairs[k][0], i)) {
+          hit = k;
+          break;
+        }
+      }
+    }
+    if (hit >= 0) {
+      flush();
+      const [base, ruby] = pairs[hit];
+      pieces.push({ base, ruby });
+      cursor = hit + 1;
+      i += base.length;
+      continue;
+    }
+    plain += text[i];
+    i++;
+  }
+  flush();
+  return { pieces, cursor };
+}
+
+export function walk(lists: { text: string; code?: boolean }[][], pairs: Pair[] | null): (Piece[] | null)[][] {
+  let cursor = 0;
+  return lists.map((spans) =>
+    spans.map((s) => {
+      if (!pairs?.length || s.code || !hasKanji(s.text)) return null;
+      const out = segments(s.text, pairs, cursor);
+      cursor = out.cursor;
+      return out.pieces.some((p) => "base" in p) ? out.pieces : null;
+    }),
+  );
+}
+
+export const hasRuby = (pieces: Piece[]) => pieces.some((p) => "base" in p);
+
+export type FetchReadings = (texts: string[]) => Promise<Pair[][]>;
+
+export const MAX_TEXTS = 40;
+export const MAX_CHARS = 8000;
+
+type Clock = { now: () => number; later: (run: () => void, ms: number) => unknown };
+
+const realClock: Clock = { now: () => Date.now(), later: (run, ms) => setTimeout(run, ms) };
+
+export class Readings {
+  private known = new Map<string, Pair[]>();
+  private queued = new Set<string>();
+  private asking = new Set<string>();
+  private listeners = new Set<() => void>();
+  private timer = false;
+  private quietUntil = 0;
+  version = 0;
+  available: boolean | null = null;
+
+  constructor(
+    private readonly fetchFn: FetchReadings,
+    private readonly delayMs = 50,
+    private readonly retryMs = 30_000,
+    private readonly clock: Clock = realClock,
+  ) {}
+
+  get(text: string): Pair[] | undefined {
+    return this.known.get(text);
+  }
+
+  pending(text: string): boolean {
+    return this.queued.has(text) || this.asking.has(text);
+  }
+
+  want(text: string): void {
+    if (this.known.has(text) || this.queued.has(text) || this.asking.has(text)) return;
+    if (!hasKanji(text) || text.length > MAX_CHARS) {
+      this.known.set(text, []);
+      return;
+    }
+    this.queued.add(text);
+    this.schedule();
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  private schedule() {
+    if (this.timer || !this.queued.size) return;
+    this.timer = true;
+    const wait = Math.max(this.delayMs, this.quietUntil - this.clock.now());
+    this.clock.later(() => {
+      this.timer = false;
+      void this.flush();
+    }, wait);
+  }
+
+  private async flush() {
+    if (this.clock.now() < this.quietUntil) return this.schedule();
+    const texts = [...this.queued];
+    this.queued.clear();
+    for (const t of texts) this.asking.add(t);
+    const batches: string[][] = [];
+    for (let k = 0; k < texts.length; k += MAX_TEXTS) batches.push(texts.slice(k, k + MAX_TEXTS));
+    let changed = false;
+    for (const batch of batches) {
+      try {
+        const ruby = await this.fetchFn(batch);
+        batch.forEach((t, k) => {
+          const pairs = (Array.isArray(ruby[k]) ? ruby[k] : []).filter((p): p is Pair => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string" && p[0].length > 0);
+          this.known.set(t, pairs);
+          this.asking.delete(t);
+          if (pairs.length) this.available = true;
+        });
+        if (ruby.every((r) => !Array.isArray(r) || !r.length) && this.available == null) this.available = false;
+        changed = true;
+      } catch {
+        for (const t of batch) {
+          this.asking.delete(t);
+          this.queued.add(t);
+        }
+        this.quietUntil = this.clock.now() + this.retryMs;
+      }
+    }
+    if (changed) {
+      this.version++;
+      for (const l of this.listeners) l();
+    }
+    this.schedule();
+  }
+}

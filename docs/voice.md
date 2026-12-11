@@ -213,3 +213,22 @@ often at a higher level, naming where in the reply the word could go, and always
 Japanese himself, so the reply answers in kind. Without the note the reply stays English. The intro
 line gets the same treatment: now and then it may open with one simple word such as すぐに.
 `japanese.mix` off stops both.
+
+## Coach mode
+
+Coach mode is his listening practice (hub/coach.py). He turns it on and off by saying so, which calls
+the `japanese_coach` tool, or with the switch on the app's settings, which writes `japanese.coach`
+(`on` or `off`). While it is on, every turn of his carries a `[japanese coach]` note in place of the
+chance `[japanese]` note: his level, what a practice line may hold at that level, and the words due
+again. Diablo or Milim then say a short line of simple Japanese, in kana or kanji, ask what it meant,
+check the meaning he says back in English, give it when he missed it, correct his own Japanese gently,
+and mark each word with the tool. It runs whatever `japanese.mix` says.
+
+Each word has a row in `japanese_words` (reading, meaning, box, when it is due, how often and when he
+last got it right and wrong) and each try a row in `japanese_tries`. A word he gets right moves up a
+box and comes back after 1, 2, 4, 8, 16, 32 and then 64 days; a missed word drops to the first box and
+comes back after 20 hours, so it is there the next day. The note offers the due words lowest box
+first, and a new word when none is due.
+
+Every kanji a reply shows, in the app, the phone app and the desktop cards, carries its reading in
+small hiragana above it (`POST /v1/furigana`, docs/api.md).
