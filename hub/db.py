@@ -412,6 +412,22 @@ def set_message_origin(message_id, origin):
         _conn.commit()
 
 
+def answers_to(question_id):
+    """The stored messages whose meta says they answer this question."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT id, meta FROM messages WHERE json_extract(meta, '$.answers') = ?", (str(question_id),)
+        ).fetchall()
+    return [{"id": row["id"], "meta": json.loads(row["meta"]) if row["meta"] else {}} for row in rows]
+
+
+def set_message_meta(message_id, meta):
+    """Replaces one message's meta."""
+    with _lock:
+        _conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (json.dumps(meta), message_id))
+        _conn.commit()
+
+
 def by_client_id(client_id, section):
     """The stored user message and reply for a phone message id, or None for each."""
     with _lock:

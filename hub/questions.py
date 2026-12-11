@@ -625,6 +625,7 @@ def reopen(question, now=None):
         if rule is not None and rule.get("source") == f"question {current['id']}":
             standing.revoke(rule["id"], now)
     current.pop("answer", None)
+    forget_answer(current["id"])
     state = "expired" if is_stale(current, now) else "pending"
     return _change(current, state, now, expect="answered") or get(question["id"], now)
 
@@ -675,6 +676,34 @@ def choice_block(question):
     if answer.get("always"):
         block["always"] = True
     return block
+
+
+def forget_answer(question_id):
+    """A message that answered a question that went back to pending no longer says what he picked."""
+    try:
+        for message in db.answers_to(question_id):
+            meta = message["meta"]
+            objects = meta.get("objects") or []
+            kept = [o for o in objects if not (isinstance(o, dict) and o.get("kind") == "choice"
+                                                and o.get("question_id") == question_id)]
+            if len(kept) != len(objects):
+                meta["objects"] = kept
+                db.set_message_meta(message["id"], meta)
+    except Exception:
+        logger.exception("could not take the choice block off the answers to %s", question_id)
+
+
+def attach_answer(message_id, question):
+    """Marks a stored message as the answer to a question, with its choice block."""
+    stored = db.get_message(message_id)
+    if stored is None or not question:
+        return
+    meta = dict(stored.get("meta") or {})
+    added = answer_meta(question)
+    meta["answers"] = added["answers"]
+    meta["objects"] = [o for o in meta.get("objects") or [] if not (isinstance(o, dict) and o.get("kind") == "choice")] \
+        + added["objects"]
+    db.set_message_meta(message_id, meta)
 
 
 def answer_meta(question):

@@ -142,6 +142,23 @@ class TestStore(StoreCase):
         self.assertEqual(questions.reopen(answered)["state"], "pending")
         self.assertNotIn("answer", questions.get(q["id"]))
 
+    def test_reopen_takes_the_choice_block_off_the_answer(self):
+        q = questions.ask("main", SHIP)
+        answered = questions.choose(q, [0])
+        said = db.add_message("telegram", "user", "Ship tonight", {"note": "kept", **questions.answer_meta(answered)})
+        self.assertEqual(db.get_message(said)["meta"]["objects"][0]["kind"], "choice")
+        questions.reopen(answered)
+        meta = db.get_message(said)["meta"]
+        self.assertEqual((meta["objects"], meta["note"]), ([], "kept"))
+
+    def test_attach_answer_marks_an_already_stored_line(self):
+        q = questions.ask("main", SHIP)
+        said = db.add_message("api", "user", "ship tonight", {"chat": "scratch"})
+        questions.attach_answer(said, questions.choose(q, [0]))
+        meta = db.get_message(said)["meta"]
+        self.assertEqual((meta["answers"], meta["chat"]), (q["id"], "scratch"))
+        self.assertEqual([o["label"] for o in meta["objects"][0]["passed"]], ["Wait for morning", "Skip it"])
+
 
 class TestChoose(StoreCase):
     def test_answers_are_checked_against_the_question(self):

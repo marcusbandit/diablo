@@ -31,7 +31,9 @@ Scope {
     readonly property string repo: `${Quickshell.shellDir}/..`
     // A question's option cards (hub/choices.py) take the pointer: a click answers with that option,
     // the same as a tap in the app. Every other mark lets the pointer through.
-    readonly property string question: pointing.show?.item?.kind === "choices" ? (pointing.show.item.source?.question ?? "") : ""
+    // A question that takes several picks is left to the apps, since one click here would settle it.
+    readonly property string question: pointing.hubUrl !== "" && pointing.show?.item?.kind === "choices"
+        && pointing.show.item.source?.multi !== true ? (pointing.show.item.source?.question ?? "") : ""
     property var choiceCards: []
     property int hot: 0
     property int chosen: 0
@@ -134,9 +136,12 @@ Scope {
                 all = all.concat(JSON.parse(row.json));
         }
         pointing.drawn = Mk.bounds(all);
-        pointing.choiceCards = pointing.question ? all.filter(m => m.kind === "choice" && m.num > 0) : [];
-        if (pointing.choiceCards.length === 0)
+        const cards = pointing.question ? all.filter(m => m.kind === "choice" && m.num > 0) : [];
+        // Only a changed set of cards rebuilds the hit boxes, and that drops the hover with them.
+        if (JSON.stringify(cards) !== JSON.stringify(pointing.choiceCards)) {
+            pointing.choiceCards = cards;
             pointing.hot = 0;
+        }
         if (pointing.chosenFor !== pointing.question) {
             pointing.chosen = 0;
             pointing.chosenFor = "";
@@ -281,7 +286,18 @@ Scope {
             WlrLayershell.namespace: "diablo-marks"
             // Only the option cards on this monitor take the pointer; everywhere else it passes through.
             mask: Region {
-                item: hits.cards.length > 0 ? hits : null
+                Region {
+                    item: hits.model && hits.count > 0 ? hits.itemAt(0) : null
+                }
+                Region {
+                    item: hits.model && hits.count > 1 ? hits.itemAt(1) : null
+                }
+                Region {
+                    item: hits.model && hits.count > 2 ? hits.itemAt(2) : null
+                }
+                Region {
+                    item: hits.model && hits.count > 3 ? hits.itemAt(3) : null
+                }
             }
 
             anchors {
@@ -316,38 +332,28 @@ Scope {
                 }
             }
 
-            // The cards' hit boxes on this monitor, inside one item whose bounds are the mask.
-            Item {
+            // One hit box per card on this monitor (at most four); each is its own piece of the mask.
+            Repeater {
                 id: hits
 
-                readonly property var cards: Mk.toLocal(pointing.choiceCards, overlay.area)
-                readonly property var span: hits.cards.length > 0 ? Mk.bounds(hits.cards, 0) : null
+                model: Mk.toLocal(pointing.choiceCards, overlay.area)
 
-                x: hits.span ? hits.span.x : 0
-                y: hits.span ? hits.span.y : 0
-                width: hits.span ? hits.span.w : 0
-                height: hits.span ? hits.span.h : 0
+                MouseArea {
+                    required property var modelData
 
-                Repeater {
-                    model: hits.cards
-
-                    MouseArea {
-                        required property var modelData
-
-                        x: modelData.box.x - hits.x
-                        y: modelData.box.y - hits.y
-                        width: modelData.box.w
-                        height: modelData.box.h
-                        hoverEnabled: true
-                        cursorShape: pointing.chosenFor ? Qt.ArrowCursor : Qt.PointingHandCursor
-                        onContainsMouseChanged: {
-                            if (containsMouse)
-                                pointing.hot = modelData.num;
-                            else if (pointing.hot === modelData.num)
-                                pointing.hot = 0;
-                        }
-                        onClicked: pointing.pick(modelData.num)
+                    x: modelData.box.x
+                    y: modelData.box.y
+                    width: modelData.box.w
+                    height: modelData.box.h
+                    hoverEnabled: true
+                    cursorShape: pointing.chosenFor ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    onContainsMouseChanged: {
+                        if (containsMouse)
+                            pointing.hot = modelData.num;
+                        else if (pointing.hot === modelData.num)
+                            pointing.hot = 0;
                     }
+                    onClicked: pointing.pick(modelData.num)
                 }
             }
         }

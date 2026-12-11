@@ -372,8 +372,9 @@ to date, so a client that fetches the message later sees the current state.
   "recommended"?}`. `passed` holds the options he did not take; `text` his own words. Each client
   draws it as it likes or not at all.
 - The option cards hub/choices.py draws over his desktop take the pointer: a click on one posts
-  `{"choices": [n], "source": "desktop"}` to the answer endpoint above. The rest of the overlay
-  lets clicks through.
+  `{"choices": [n], "source": "desktop"}` to the answer endpoint above. Only the cards take clicks;
+  a question that takes several picks stays look-only there, since one click would settle it.
+  An answer turn that fails and puts the question back also takes the choice block off its message.
 - A spoken turn (`source` `voice`) that asked a question carries `say` in the response: the question
   with its options numbered, for the ears to read aloud after the reply.
 - `GET /v1/questions?state=pending` lists questions, newest first, each with `message` (the reply

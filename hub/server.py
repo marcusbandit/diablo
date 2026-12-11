@@ -1993,6 +1993,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
         answered = await asyncio.to_thread(answering_mod.record, found, verdict, text, "web")
         if answered is not None:
             said, hint = questions.answer_line(answered), answered.get("threads") or None
+            questions.attach_answer(user_id, answered)
     if found is not None and answered is None:
         left_open = answering_mod.still_open_note(found, verdict)
 

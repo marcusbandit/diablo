@@ -175,6 +175,14 @@ class TestRaces(unittest.TestCase):
         self.assertFalse(choices.send(beats, self.sent.append))
         self.assertEqual(self.sent, [])
 
+    def test_a_question_with_several_picks_tells_the_overlay(self):
+        beats = choices.plan(QUESTION, SCREEN)
+        self.assertTrue(choices.send(beats, self.sent.append, dict(QUESTION, multi=True)))
+        self.assertTrue(self.sent[0]["marks"]["item"]["source"]["multi"])
+        self.sent.clear()
+        choices.send(beats, self.sent.append, QUESTION)
+        self.assertNotIn("multi", self.sent[0]["marks"]["item"]["source"])
+
 
 class TestOriginTravels(unittest.TestCase):
     def test_ask_through_hub_sends_its_turn_origin(self):
