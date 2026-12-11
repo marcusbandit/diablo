@@ -1,4 +1,6 @@
+import importlib
 import json
+import pkgutil
 import sys
 import tempfile
 import time
@@ -479,6 +481,12 @@ class TestPanelsApi(ModuleCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(ids[0], "today")
         self.assertEqual(ids[-1], "selftest")
+        on_disk = set()
+        for info in pkgutil.iter_modules(modules.__path__):
+            module = importlib.import_module(f"hub.modules.{info.name}")
+            if hasattr(module, "ID"):
+                on_disk.add(module.ID)
+        self.assertEqual(set(ids), on_disk)
 
 
 class TestReminders(ModuleCase):
