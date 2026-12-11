@@ -12,7 +12,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -656,8 +655,6 @@ object Bubble {
         field = value
         stir()
       }
-    private val box = RectF()
-
     init {
       contentDescription = "Diablo"
       setOnTouchListener { v, e -> Bubble.touch(v, e) }
@@ -876,7 +873,7 @@ object Bubble {
       disc.color = blend(GLASS, Color.argb(230, 0x7a, 0x2a, 0x34), hot)
       disc.alpha = (disc.alpha * up).toInt()
       canvas.drawCircle(x, y, r, disc)
-      edge.color = blend(EDGE, STATE.getValue(Talk.Phase.TROUBLE), hot)
+      edge.color = blend(EDGE, TROUBLE, hot)
       edge.alpha = (Color.alpha(edge.color) * up).toInt()
       edge.strokeWidth = (1f + 1.2f * hot) * density
       canvas.drawCircle(x, y, r, edge)
@@ -912,11 +909,5 @@ object Bubble {
   private val INK = Color.rgb(242, 244, 246)
   private val DIM = Color.argb(190, 242, 244, 246)
 
-  private val STATE = mapOf(
-    Talk.Phase.RESTING to Color.rgb(0x8d, 0x96, 0xa0),
-    Talk.Phase.LISTENING to Color.rgb(0x7f, 0xb3, 0xd4),
-    Talk.Phase.THINKING to Color.rgb(0xe0, 0x91, 0x5a),
-    Talk.Phase.SPEAKING to Color.rgb(0x6f, 0xc4, 0x9a),
-    Talk.Phase.TROUBLE to Color.rgb(0xf2, 0x9b, 0xa8),
-  )
+  private val TROUBLE = Color.rgb(0xf2, 0x9b, 0xa8)
 }
