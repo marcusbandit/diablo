@@ -10,6 +10,9 @@ asks selfrestart for the restart, which tells Marcus in one line which PR he res
 The standby follows the primary: when the primary's /v1/health reports a revision the standby does
 not run, and the standby is not serving, it fetches that commit the same way and restarts.
 
+The repo it follows is DIABLO_REPO in local.env, never a setting a device could write. Without it
+autoship is off and says so once in the log.
+
 `autoship.enabled` set to off stops both. Anything that fails leaves the running code in place, and
 Marcus hears about it once per commit.
 """
@@ -29,13 +32,10 @@ from pathlib import Path
 
 import httpx
 
-from . import brains, releases, selfrestart, settings, standby
+from . import brains, localenv, releases, selfrestart, settings, standby
 
 logger = logging.getLogger(__name__)
 
-# The hub ships from the public repo; releases.REPO is the private archive that keeps the old
-# desktop app's releases, so the two must never share a name.
-REPO = "marcusbandit/diablo"
 BRANCH = "main"
 ROOT = Path(__file__).resolve().parent.parent
 SHIPPED = ("hub/", "web/", "packages/")
@@ -65,10 +65,27 @@ class ShipError(Exception):
 
 # What the standby failed on. Its settings live in the mirrored database, which the next pull replaces.
 _standby_failed = {"sha": None}
+_said = {"unconfigured": False}
+
+
+def repo():
+    """The GitHub repo this hub follows, owner/name, or empty when none is set."""
+    return localenv.github_repo()
+
+
+def configured():
+    """Whether there is a repo to follow. Without one autoship is off, said once in the log."""
+    if repo():
+        _said["unconfigured"] = False
+        return True
+    if not _said["unconfigured"]:
+        _said["unconfigured"] = True
+        logger.warning("autoship is off: no repo to follow. Set DIABLO_REPO=owner/name in %s to turn it on", localenv.PATH)
+    return False
 
 
 def enabled():
-    return selfrestart.truthy(settings.get(ENABLED_KEY) or "on")
+    return bool(repo()) and selfrestart.truthy(settings.get(ENABLED_KEY) or "on")
 
 
 def interval():
@@ -109,8 +126,15 @@ def headers():
     return out
 
 
+def api(path):
+    name = repo()
+    if not name:
+        raise ValueError("autoship has no repo to follow")
+    return f"https://api.github.com/repos/{name}/{path}"
+
+
 def gh(path, **params):
-    r = httpx.get(f"https://api.github.com/repos/{REPO}/{path}", params=params or None, headers=headers(), timeout=20)
+    r = httpx.get(api(path), params=params or None, headers=headers(), timeout=20)
     r.raise_for_status()
     return r.json()
 
@@ -143,7 +167,7 @@ def changed(base, sha):
 
 
 def tarball(sha):
-    r = httpx.get(f"https://api.github.com/repos/{REPO}/tarball/{sha}", headers=headers(), timeout=120, follow_redirects=True)
+    r = httpx.get(api(f"tarball/{sha}"), headers=headers(), timeout=120, follow_redirects=True)
     r.raise_for_status()
     return r.content
 
@@ -367,6 +391,8 @@ async def wait_until_safe():
 
 async def step(deliver=None):
     """One look at main on the primary. Returns what happened, for the log and the tests."""
+    if not configured():
+        return "unconfigured"
     if not enabled():
         return "off"
     top = await asyncio.to_thread(head)
@@ -425,6 +451,8 @@ def primary_revision():
 
 async def standby_step():
     """One look at the primary from the standby: follow its revision while the standby is idle."""
+    if not configured():
+        return "unconfigured"
     if not enabled() or standby.serving():
         return "idle"
     try:

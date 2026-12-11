@@ -28,6 +28,7 @@ ask() {
   if [[ -n "$guess" ]]; then
     read -r -p "$prompt [$guess]: " answer || true
     answer=${answer:-$guess}
+    [[ "$answer" == "-" ]] && answer=""
   else
     read -r -p "$prompt (Enter skips): " answer || true
   fi
@@ -42,7 +43,9 @@ if command -v tailscale >/dev/null 2>&1; then
 fi
 dev=$(ip -4 route show default 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="dev") {print $(i+1); exit}}')
 [[ -n "$dev" ]] && subnet=$(ip -4 route show scope link dev "$dev" 2>/dev/null | awk '$1 ~ /^(10|172|192)\./ {print $1; exit}')
-echo "  tailscale ip: ${ip4:-none}  tailnet: ${tailnet:-none}  lan: ${subnet:-none}"
+origin=$(git -C "$(dirname "$0")" remote get-url origin 2>/dev/null | sed -E 's#^(https?://|ssh://)?(git@)?(www\.)?github\.com[:/]##; s#\.git$##; s#/$##' || true)
+[[ "$origin" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || origin=""
+echo "  tailscale ip: ${ip4:-none}  tailnet: ${tailnet:-none}  lan: ${subnet:-none}  repo: ${origin:-none}"
 echo
 
 echo "Hubs"
@@ -51,6 +54,9 @@ ask DIABLO_STANDBY_URL "Standby hub URL" "http://nemurenai:8755"
 ask DIABLO_HUB_BIND "Address a hub on this box binds to" "$ip4"
 put DIABLO_TAILNET "$tailnet"
 put DIABLO_HOME_SUBNET "$subnet"
+echo
+echo "Updates"
+ask DIABLO_REPO "GitHub repo whose main the hub pulls and restarts into, owner/name (- for none, no autoship)" "$origin"
 echo
 echo "Optional"
 ask DIABLO_DESKTOP_HOST "Tailnet host name of the desktop box, for \"boot my PC\""

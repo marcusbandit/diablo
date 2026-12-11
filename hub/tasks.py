@@ -10,7 +10,7 @@ import secrets
 import threading
 import time
 
-from . import db, events
+from . import db, events, localenv
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,6 @@ MOST = 50
 STEP_CHARS = 120
 RESULT_CHARS = 200
 TITLE_CHARS = 120
-SELF_REPO = "github.com/marcusbandit/diablo"
 QUEUED = {"queued", "pending", "requested"}
 REWATCH_S = 300
 REWATCH_GRACE_S = 120
@@ -433,11 +432,13 @@ def latest_step(items):
 
 
 def kind_of_project(project):
-    """self_improvement for the diablo repo, partner for anything else."""
+    """self_improvement for the repo the hub follows (DIABLO_REPO), partner for anything else.
+    A project with no repo of its own counts as it when its checkout folder is named diablo."""
     project = project or {}
     repo = str(((project.get("repositoryIdentity") or {}).get("canonicalKey")) or "").lower()
     root = str(project.get("workspaceRoot") or "").rstrip("/")
-    if repo == SELF_REPO or repo.endswith("/marcusbandit/diablo"):
+    own = localenv.github_repo().lower()
+    if own and (repo == f"github.com/{own}" or repo.endswith(f"/{own}")):
         return "self_improvement"
     if not repo and root.rsplit("/", 1)[-1] == "diablo":
         return "self_improvement"
