@@ -543,6 +543,12 @@ Item {
                         on: settings.proactive?.checkins?.creatine ?? false
                         onToggled: on => settings.proactiveSet({ checkins: { creatine: on } })
                     }
+
+                    SwitchRow {
+                        label: "Nudge you to sleep when you read late"
+                        on: settings.proactive?.bedtime?.reading ?? false
+                        onToggled: on => settings.proactiveSet({ bedtime: on })
+                    }
                 }
             }
 

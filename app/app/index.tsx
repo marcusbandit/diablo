@@ -16,7 +16,7 @@ import { liveLine } from "../src/live";
 import { mood } from "../src/mood";
 import { useChosenPersona } from "../src/persona";
 import { BarButton, Face, WorkLine } from "../src/MoodBlock";
-import { assistIntro, callsIntro, healthIntro, tripIntro, welcome } from "../src/platform";
+import { assistIntro, bedtimeIntro, callsIntro, healthIntro, tripIntro, welcome } from "../src/platform";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
@@ -42,6 +42,8 @@ let healthOpened = false;
 let tripOpened = false;
 /** Whether the calls introduction was opened in this run of the app. */
 let callsOpened = false;
+/** Whether the bedtime introduction was opened in this run of the app. */
+let bedtimeOpened = false;
 
 /** The top of the conversation: the menu, his name with what he is doing, and his face. */
 function Top({ onMenu }: { onMenu: () => void }) {
@@ -238,6 +240,23 @@ export default function Home() {
       if (phone.callStatus().contacts) return;
       callsOpened = true;
       router.push("/calls");
+    }).catch(() => undefined);
+  }, [link]);
+
+  // Bedtime opens once by itself, last of all, for the same reason. Skipped, Settings keeps the way back.
+  useEffect(() => {
+    if (link !== "online" || !phone.available || introOpened || healthOpened || tripOpened || callsOpened || bedtimeOpened) return;
+    void Promise.all([assistIntro.seen(), healthIntro.seen(), tripIntro.seen(), callsIntro.seen(), bedtimeIntro.seen(), health.status()]).then(([assistSeen, healthSeen, tripSeen, callsSeen, seen, st]) => {
+      const a = assist.status();
+      const assistPending = assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay);
+      const healthPending = health.available && st.sdk !== "missing" && st.granted.length === 0;
+      const tripPending = !phone.tripStatus().access;
+      const callsPending = !phone.callStatus().contacts;
+      if (bedtimeOpened || callsOpened || tripOpened || healthOpened || introOpened || seen) return;
+      if ((assistPending && !assistSeen) || (healthPending && !healthSeen) || (tripPending && !tripSeen) || (callsPending && !callsSeen)) return;
+      if (phone.usageAccess() && phone.tripStatus().access) return;
+      bedtimeOpened = true;
+      router.push("/bedtime");
     }).catch(() => undefined);
   }, [link]);
 

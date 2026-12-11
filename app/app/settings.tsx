@@ -101,6 +101,14 @@ export default function Settings() {
     }, []),
   );
   const callsLine = !calls.contacts ? S.calls.off : calls.calls ? S.calls.on : S.calls.dialerOnly;
+  const [usage, setUsage] = useState(() => phone.usageAccess());
+  useFocusEffect(
+    useCallback(() => {
+      setUsage(phone.usageAccess());
+      const sub = AppState.addEventListener("change", (x) => x === "active" && setUsage(phone.usageAccess()));
+      return () => sub.remove();
+    }, []),
+  );
 
   const hearing = ears.wake ? (S.settings.hearing[ears.hearing] ?? S.settings.hearing.starting) : undefined;
   const earsTrouble = ears.wake && ears.hearing !== "listening" && ears.hearing !== "paused";
@@ -141,6 +149,7 @@ export default function Settings() {
           <Group title={S.settings.phone}>
             <Line label={S.trip.settings} value={tripLine} onPress={() => router.push("/trip")} />
             <Line label={S.calls.settings} value={callsLine} onPress={() => router.push("/calls")} />
+            <Line label={S.bedtime.settings} value={usage && trips.access ? S.bedtime.on : S.bedtime.off} onPress={() => router.push("/bedtime")} />
           </Group>
         ) : null}
         <HubStatus watch={s.hubWatch} online={s.link === "online"} />

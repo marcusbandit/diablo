@@ -360,6 +360,22 @@ export const S = {
     off: "Off",
   },
 
+  /** Bedtime: Milim's nudge when he reads in bed past lights out, its introduction and its line in Settings. */
+  bedtime: {
+    label: "Bedtime",
+    ask: "Let me see your open app so I can send you to sleep.",
+    done: "I'll nudge you to sleep when you read too late.",
+    sample: { name: "Milim", time: "03:32", line: "Good chapter? Finish this one, then get some sleep." },
+    allow: "Allow usage access",
+    next_: "Done",
+    later: "Later",
+    then: "then",
+    clicks: ["Diablo next", "Permit usage access"],
+    settings: "Bedtime nudge",
+    on: "On",
+    off: "Off",
+  },
+
   /** The hook audit in Settings, Debug. */
   hooks: {
     label: "Debug",

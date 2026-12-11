@@ -56,6 +56,8 @@ object Intents {
     return when (val op = spec.optString("op", "activity")) {
       "media_key" -> mediaKey(context, spec.optString("key"))
       "call" -> Calls.call(context, spec)
+      "front" -> Front.read(context)
+      "notify" -> Front.nudge(context, spec.optString("title").ifBlank { "Diablo" }, spec.optString("text"))
       "broadcast" -> {
         val intent = build(spec)
         if (intent.`package` == null && intent.component == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

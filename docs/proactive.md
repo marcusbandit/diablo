@@ -137,3 +137,31 @@ also waits while food came up in the last `checkins.meal_talk_min` (90) minutes:
 Milim, or a desk, app or Telegram reply that ran meal_status, meal_log, meal_remove or health_status. A T3 wait is urgent and only
 holds for a running turn or the ears being awake, as before. Reminders are their own service and are
 not gated. Every line is a fixed template, so the gate lives in code, not in a prompt. The state lives in `~/.local/state/diablo/checkins.json` on the hub.
+
+## Bedtime reading
+
+Marcus asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
+time ... I enjoy your presence everywhere, so why not just use that presence." hub/bedtime.py runs
+beside the check-ins, on the main hub only, and looks every 30 seconds.
+
+- Lights out comes from his reminders: the daily one whose text says lights out (`remind list`), the
+  latest in the night when there are several, so the nudge follows the schedule when he moves it.
+  Without one, `bedtime.lights_out` (03:15) holds the time.
+- From lights out until 11:00, and never inside `bedtime.never` (11:00-02:00), the hub asks his phone
+  which app is in front and since when: a phone command of op `front`, which Diablo next answers from
+  Android's usage events. Every `bedtime.poll_min` (3) minutes while the screen was on at the last look,
+  every `bedtime.idle_min` (10) while it was off or the phone did not answer.
+- A reader is a manga, manhwa or webtoon app (`READERS`, `READER_RE`), or a browser while
+  `bedtime.browsers` is on: which site a browser shows cannot be read without accessibility access.
+- Once a reader has been in front with the screen on for `bedtime.after_min` (15) minutes, counted
+  from lights out, Milim sends one push to his phone (op `notify`, the Bedtime channel), and the same
+  line lands in the main conversation as hers. One more may follow `bedtime.again_min` (20) minutes
+  later while he still reads, and that is all for the night. The night's nudges live in
+  `~/.local/state/diablo/bedtime.json`, so a restart never sends a third.
+
+The switch is Nudge you to sleep when you read late under On his own (`bedtime.reading`, on), read and
+written through `GET` and `POST /v1/proactive` (`{"bedtime": true}`). `bedtime_last` says what the last
+look decided. The phone needs Usage access, and notification access, which keeps its line to the hub open at night;
+the app's Bedtime introduction asks for whichever is missing (Settings, Bedtime nudge). A nudge the phone
+claimed counts even when its answer comes late, and one it refuses (notifications off) ends that night's nudges.
+
