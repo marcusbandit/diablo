@@ -15,7 +15,7 @@ diablo_setting() {
 }
 
 diablo_fleet_host() {
-  diablo_setting DIABLO_FLEET | tr ';' '\n' | awk -v role="$1" '$2 == role { print $1; exit }'
+  diablo_setting DIABLO_FLEET | tr ';' '\n' | awk -v role="$1" '{ for (i = 2; i <= NF; i++) if ($i == role) { print $1; exit } }'
 }
 
 diablo_host() {

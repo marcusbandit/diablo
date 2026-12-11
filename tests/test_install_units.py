@@ -121,6 +121,11 @@ class EnvShTest(unittest.TestCase):
         self.assertEqual(self.host("DIABLO_PI", "hub").stdout, "box-hub")
         self.assertEqual(self.host("DIABLO_STANDBY", "standby").stdout, "box-standby")
 
+    def test_a_role_counts_wherever_it_stands_in_the_entry(self):
+        self.local_env.write_text('DIABLO_FLEET="box-one t3 hub; box-two desktop standby wake=00:00:5e:00:53:01"\n')
+        self.assertEqual(self.host("DIABLO_PI", "hub").stdout, "box-one")
+        self.assertEqual(self.host("DIABLO_STANDBY", "standby").stdout, "box-two")
+
     def test_the_old_key_wins_over_the_fleet(self):
         self.local_env.write_text("DIABLO_FLEET=box-hub hub\nDIABLO_PI=pibox\n")
         self.assertEqual(self.host("DIABLO_PI", "hub").stdout, "pibox")
