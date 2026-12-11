@@ -94,9 +94,15 @@ def _targets(args, need):
     return [slot]
 
 
+def _one(targets):
+    return targets[0] if len(targets) == 1 else targets
+
+
 def act(action, args):
     result = _act(action, args)
     _cache.clear()
+    if isinstance(result, hue.Result) and result.failed():
+        raise ActFailed(str(result))
     text = str(result).lower()
     if ": refused" in text or any(text.startswith(word) for word in FAILED):
         raise ActFailed(result)
@@ -118,12 +124,12 @@ def _act(action, args):
         value = args.get("hex")
         if not isinstance(value, str) or not HEX_RE.match(value):
             raise ValueError("hex must look like #rrggbb")
-        return ", ".join(hue.hue_light("on", target, color=value) for target in _targets(args, "color"))
+        return hue.hue_light("on", _one(_targets(args, "color")), color=value)
     if action == "temperature":
         kelvin = args.get("kelvin")
         if isinstance(kelvin, bool) or not isinstance(kelvin, (int, float)) or not KELVIN_MIN <= kelvin <= KELVIN_MAX:
             raise ValueError(f"kelvin must be a number from {KELVIN_MIN} to {KELVIN_MAX}")
-        return ", ".join(hue.hue_light("on", target, temperature=kelvin) for target in _targets(args, "ct"))
+        return hue.hue_light("on", _one(_targets(args, "ct")), temperature=kelvin)
     if action == "scene" and args.get("id") is not None:
         scene_id = args.get("id")
         if not isinstance(scene_id, str) or not SCENE_ID_RE.match(scene_id):

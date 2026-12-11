@@ -163,6 +163,94 @@ class TestHueLight(HueCase):
         self.assertEqual(result, "corner lamp: sent, but the bridge gave no read-back")
 
 
+    def test_a_newer_change_during_the_check_is_not_undone(self):
+        bridge = Bridge(room(), deaf=["5"])
+        later = []
+
+        def meanwhile(seconds):
+            if not later:
+                later.append(hue.hue_light("on", "corner", verify=False))
+
+        with mock.patch.object(hue.time, "sleep", side_effect=meanwhile):
+            result = self.run_with(bridge, "off", "corner")
+        self.assertEqual(result, "corner lamp: off")
+        self.assertEqual(later, ["corner lamp: on"])
+        self.assertEqual([patch["on"] for _, patch in bridge.puts], [False, True])
+        self.assertTrue(bridge.lights["5"]["state"]["on"])
+
+    def test_a_write_that_fails_on_one_lamp_still_switches_and_checks_the_rest(self):
+        bridge = Bridge(room())
+        def put(url, json=None, timeout=None):
+            if "/lights/4/" in url:
+                raise hue.httpx.ConnectTimeout("slow")
+            return bridge.put(url, json=json)
+        with mock.patch.object(hue.httpx, "get", side_effect=bridge.get), \
+                mock.patch.object(hue.httpx, "put", side_effect=put):
+            result = hue.hue_light("off", "all")
+        self.assertEqual(result, "ceiling panel: off, wood lamp: the bridge did not answer, corner lamp: off")
+        self.assertEqual(result.missed, {"right"})
+        self.assertFalse(result.failed())
+
+    def test_a_bridge_that_is_down_says_so_once(self):
+        with mock.patch.object(hue.httpx, "get", side_effect=hue.httpx.ConnectError("down")):
+            result = hue.hue_light("off", "all")
+        self.assertEqual(result, "the bridge did not answer, sir")
+        self.assertTrue(result.failed())
+
+    def test_a_refused_retry_is_called_refused(self):
+        bridge = Bridge(room(), deaf=["5"])
+        def put(url, json=None, timeout=None):
+            if bridge.puts:
+                return Reply([{"error": {"type": 201}}])
+            return bridge.put(url, json=json)
+        with mock.patch.object(hue.httpx, "get", side_effect=bridge.get), \
+                mock.patch.object(hue.httpx, "put", side_effect=put):
+            self.assertEqual(hue.hue_light("off", "corner"), "corner lamp: refused")
+
+    def test_a_lost_second_read_keeps_what_the_first_one_saw(self):
+        bridge = Bridge(room(), deaf=["5"], deaf_times=2)
+        reads = []
+        def get(url, timeout=None):
+            if url.endswith("/lights"):
+                reads.append(url)
+                if len(reads) == 2:
+                    raise hue.httpx.ConnectError("gone")
+            return bridge.get(url)
+        with mock.patch.object(hue.httpx, "get", side_effect=get), \
+                mock.patch.object(hue.httpx, "put", side_effect=bridge.put):
+            result = hue.hue_light("off", "corner")
+        self.assertEqual(result, "corner lamp: still on, and gave no read-back after a second try")
+
+    def test_several_lamps_by_name_are_changed_and_checked_together(self):
+        bridge = Bridge(room())
+        sleeps = []
+        with mock.patch.object(hue.time, "sleep", side_effect=sleeps.append):
+            result = self.run_with(bridge, "on", ["up", "right"], color="#00ff00")
+        self.assertEqual(result, "ceiling panel: on, color #00ff00, wood lamp: on, color #00ff00")
+        self.assertEqual(len(sleeps), 1)
+
+
+class TestPanelTap(HueCase):
+    def tap(self, bridge, action, args):
+        from hub.modules import lights
+        lights._cache.clear()
+        with mock.patch.object(hue.httpx, "get", side_effect=bridge.get), \
+                mock.patch.object(hue.httpx, "put", side_effect=bridge.put):
+            return lights.act(action, args)
+
+    def test_a_tap_on_a_lamp_that_cannot_be_reached_fails(self):
+        from hub.modules.common import ActFailed
+        bridge = Bridge(room(_4={"reachable": False}))
+        with self.assertRaises(ActFailed) as failed:
+            self.tap(bridge, "toggle", {"lamp": "wood"})
+        self.assertIn("not reachable", str(failed.exception))
+
+    def test_all_off_with_one_lamp_away_still_counts_and_names_it(self):
+        bridge = Bridge(room(_4={"reachable": False}))
+        result = self.tap(bridge, "scene", {"name": "off"})
+        self.assertIn("corner lamp: off", result)
+        self.assertIn("wood lamp: not reachable", result)
+
 class TestScenes(HueCase):
     def test_only_the_rooms_group_scenes_are_listed_with_colours_when_known(self):
         with mock.patch.object(hue.httpx, "get", return_value=Reply(SCENES)):
