@@ -14,17 +14,17 @@ Four artifacts, three languages, one shared session format (plain json, one file
 
 - hub: runs on homehub (always-on Pi, Ubuntu 24.04, aarch64, Python 3.12). Telegram bot plus memory and settings HTTP API. Works standalone, never depends on banditbox.
 - voice: runs on banditbox (Arch, RTX 3090, PipeWire, Python 3.12 venv). Mic to action loop. Reuses the existing gvoice daemon for STT instead of a second whisper stack.
-- onboarding: runs on banditbox. One interactive command sets up both sides.
+- setup: `diablo setup` runs on each machine and sets up what that machine does (hub, standby, desktop); docs/setup.md.
 
 No comments in code. No em dashes anywhere. Sentence case in UI strings.
 
 ## Providers
 
-The brain is any OpenAI-compatible chat completions endpoint. Nothing in the repo names a provider as fixed; onboarding offers presets (fireworks, groq, openai, openrouter, together, mistral, deepseek, custom base url) and the model is swappable on the fly. STT for telegram voice notes is an ordered list of OpenAI-compatible audio transcriptions endpoints: diablo-stt on banditbox's GPU first, Groq when banditbox is off or unhealthy (docs/stt.md). TTS is Cartesia or OpenAI, with local piper as the always-present fallback on banditbox.
+The brain is any OpenAI-compatible chat completions endpoint. Nothing in the repo names a provider as fixed; the setup's brain step takes any base url, model and key, and the model is swappable on the fly. STT for telegram voice notes is an ordered list of OpenAI-compatible audio transcriptions endpoints: diablo-stt on the desktop's GPU first, Groq when the desktop is off or unhealthy (docs/stt.md). TTS is Cartesia or OpenAI, with local piper as the always-present fallback on the desktop.
 
 ## Where settings and keys live
 
-All provider settings and keys live in the hub's sqlite settings table, written through the API during onboarding, never committed to the repo. Both agents read them fresh: the hub agent on every call, the voice agent on every utterance, so a model or voice change applies on the next turn with no restart. Telegram can swap the model at runtime with /model.
+All provider settings and keys live in the hub's sqlite settings table, written through the API during setup, never committed to the repo. Both agents read them fresh: the hub agent on every call, the voice agent on every utterance, so a model or voice change applies on the next turn with no restart. Telegram can swap the model at runtime with /model.
 
 Settings keys: llm_base_url, llm_api_key, llm_model, gate_model, transcription_base_url, transcription_api_key, transcription_model (the cloud backend), transcription.backends (ordered names, default local,cloud), transcription.<name>.base_url, .model, .api_key, .health, .timeout, tts_provider (cartesia|openai|none), tts_api_key, tts_model, tts_voice_id, telegram_bot_token. Brains are named by rank, the demonic ladder: imp, fiend, baron, viscount, marquis, duke, lord. Each rank.<name> setting holds a brain string, "provider|model-id" or a plain model id on the default provider; an unset rank falls back to llm_*. The quick tongue runs at rank imp, the workers at rank baron, Diablo's own default brain is rank marquis, Raphael at rank duke, and rank lord is reserved for the day a frontier brain arrives: the brainiest brain rides the top rank, and Raphael outranks Diablo always. Providers are registered as provider.<name>.base_url and provider.<name>.api_key, any OpenAI shaped endpoint.
 
@@ -81,7 +81,7 @@ TTS scrubber: every spoken text passes interrupt.scrub before synthesis: laughte
 Language: the gate detects the transcript language on every utterance. Replies are spoken in the language Marcus used; Cartesia speed is the configured speech_rate (1.2) for English and 1.0 for every other language. The same rule applies to telegram voice notes via the transcription language.
 
 Gates:
-1. Engagement gate, always: the wake word, nothing else, as described under Engagement above. Without his name in the words nothing is ever transcribed into action; with no llm_api_key configured, drop everything and log: the room stays silent until onboarding pushes a key.
+1. Engagement gate, always: the wake word, nothing else, as described under Engagement above. Without his name in the words nothing is ever transcribed into action; with no llm_api_key configured, drop everything and log: the room stays silent until setup pushes a key.
 2. Speaker gate, phase 2, not built: voice_match true plus profile -> speaker embedding similarity before transcription. Config keys reserved.
 
 Agent: settings-driven chat completions, tools run_shell(command, timeout), save_fact, recall_facts, now(). System prompt: Diablo persona for spoken output, address user as sir, max 2 short sentences unless asked for detail, no markdown, confirm actions with lines like "Right away, sir" or "Done, sir", perform actions through tools rather than describing them.
@@ -96,22 +96,9 @@ Memory: every gated utterance and reply goes to hub POST /v1/messages source "vo
 
 Logging: ~/.local/state/diablo/voice.log rotating INFO, each gate decision with durations. Run: python -m voice.
 
-## Onboarding
+## Setup
 
-Interactive, idempotent, safe to rerun: python -m onboarding.onboard. Flags: --skip-hub.
-
-1. Deps check: nvidia-smi, pactl, ssh homehub.
-2. Brain provider: preset menu or custom base url, api key asked with getpass, model with a per-provider default, gate model defaults to the same.
-3. Transcription: groq key, model whisper-large-v3-turbo.
-4. Voice: cartesia (lists voices from the api to pick by name) or openai or none. Prints a spend-cap reminder for the key.
-5. Telegram bot token via BotFather. hub_token generated once and reused; deploy/rotate-hub-token.sh replaces it everywhere it lives.
-6. Mic: shows the system default source, accepts a substring override.
-7. Write ~/.config/diablo/config.toml, chmod 600.
-8. Unless --skip-hub: run deploy/hub-install.sh, then push all settings to the hub via the API.
-9. Piper download if missing. 10. Install the ears with deploy/ears-install.sh.
-11. Install the diablo-pool, diablo-fast and diablo-stagehand user units and enable them; the closing print lists where to talk to him (voice, diablo talk, telegram).
-
-On rerun, existing values are the defaults; api keys are re-entered.
+`diablo setup` (deploy/setup/, docs/setup.md) is the one setup command and the first-run onboarding: Python standard library only, so it runs before any venv exists. It asks which roles the machine plays (hub, standby, desktop) and walks the steps in turn: welcome, network, hub, brain, talk, voice, phone, then the add-ons (orb, hue, mail, reminders, camera, t3, standby) and every other key of deploy/local.env.example. Each step shows what it gives before it asks, checks its result at once, and can be skipped and picked up later with `diablo setup <step>`; ~/.config/diablo/setup-state.json remembers what ran. Settings that live on the hub (brain, voice, telegram, hue) are written through the settings API with the hub token. On a rerun, existing values are the defaults and secrets are kept unless replaced.
 
 Phase 2, deferred until Marcus bothers: speaker enrollment recording plus an ECAPA onnx embedding via PUT /v1/profile, the voice_match gate. Not urgent: the echo cancellation already keeps speaker audio (video, media) from opening the gate.
 

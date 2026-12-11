@@ -25,9 +25,15 @@ Design notes live in `docs/` and `SPEC.md`. Rules for coding agents are in `AGEN
 
 Nothing about the people or machines that run Diablo is written in this repo. Each box keeps
 its own addresses, accounts and places in `~/.config/diablo/local.env` (hub, deploy scripts,
-systemd units, the phone build) and `~/.config/diablo/config.toml` (the voice side). On a fresh
-clone run `scripts/setup-local.sh`: it finds what the box can tell it (Tailscale IP, tailnet,
-home subnet) and asks for the rest. `deploy/local.env.example` lists every key.
+systemd units, the phone build) and `~/.config/diablo/config.toml` (the voice side).
+
+On a fresh clone run `deploy/diablo setup` (or `scripts/setup-local.sh`, which runs the same):
+it asks what the machine does (hub, standby, desktop), finds what the box can tell it (Tailscale
+IP, tailnet, home subnet, time zone), sets up the hub, the brain, the web app, voice and the
+add-ons one step at a time, and asks for the rest. Every step can wait: `diablo setup <step>`
+picks one up later and `diablo setup status` shows what is left. `deploy/local.env.example`
+lists every key; a key added there shows up in the setup by itself. docs/setup.md has the
+details.
 
 ## Working on it
 

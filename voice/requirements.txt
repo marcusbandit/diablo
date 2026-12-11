@@ -1,0 +1,10 @@
+-r ../requirements.txt
+numpy
+onnxruntime
+sounddevice
+langdetect
+pykakasi
+resemblyzer
+torch
+transformers
+pillow
