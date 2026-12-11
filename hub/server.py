@@ -22,7 +22,7 @@ from . import replies
 from . import pairask
 from . import voicebook
 from . import talk
-from . import agent, answerwindow, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, answerwindow, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -2384,6 +2384,18 @@ def list_facts(q: Optional[str] = None, limit: int = 20, scope: str = "kept", _:
         raise HTTPException(status_code=400, detail="scope must be kept, let_go or all")
     return {"facts": [memory.public(f) for f in db.get_facts(q=q, limit=memory.clamp(limit), scope=scope)],
             "counts": db.fact_counts()}
+
+
+class FuriganaIn(BaseModel):
+    texts: list[str] = []
+
+
+@app.post("/v1/furigana")
+def furigana_readings(body: FuriganaIn, _: None = Depends(require_token)):
+    """The readings to draw above the kanji of each text, as [base, reading] pairs in order."""
+    if len(body.texts) > furigana.MAX_TEXTS:
+        raise HTTPException(status_code=400, detail=f"at most {furigana.MAX_TEXTS} texts")
+    return {"ok": furigana.available(), "ruby": [furigana.readings(text) for text in body.texts]}
 
 
 @app.get("/v1/settings")

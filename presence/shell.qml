@@ -882,6 +882,13 @@ ShellRoot {
         }
     }
 
+    Furigana {
+        id: furigana
+
+        hubUrl: root.hubUrl
+        hubToken: root.hubToken
+    }
+
     Pointing {
         id: pointing
 
@@ -1303,6 +1310,7 @@ ShellRoot {
             facesDir: `${Quickshell.shellDir}/../assets/faces`
             hubUrl: root.hubUrl
             hubToken: root.hubToken
+            readings: furigana
             tasks: root.hubTasks
             hubLoad: root.hubLoad
             focus: root.panelOpen
@@ -1405,6 +1413,7 @@ ShellRoot {
                         lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
                         commands: cardCommands
+                        readings: furigana
                         // The card nearest his face points its square corner at him.
                         tail: index === (cards.spot.below ? 0 : cardModel.count - 1) ? cards.spot.corner : ""
                         // A card after the first grows out of the stack the same way.

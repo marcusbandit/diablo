@@ -23,6 +23,7 @@ SHARED = (
     "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
     "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
     "ask_user", "cancel_question", "now", "room_camera", "choose_voice", "catalogue_voice", "japanese_level",
+    "japanese_coach",
 )
 # Loaded into the prompt up front instead of behind the claude CLI's tool search, so a quick turn
 # answers without a round trip to load them: what quick questions, small errands and handing work
@@ -30,7 +31,7 @@ SHARED = (
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
-    "room_camera", "desk_call", "choose_voice",
+    "room_camera", "desk_call", "choose_voice", "japanese_coach",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [

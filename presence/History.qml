@@ -9,6 +9,7 @@ Item {
     required property var style
     property string hubUrl: ""
     property string hubToken: ""
+    property var readings: null
     property bool active: false
 
     property string query: ""
@@ -467,7 +468,10 @@ Item {
             required property string day
             readonly property bool mine: line.role === "user"
             readonly property bool firstOfDay: line.index === rows.count - 1 || rows.get(line.index + 1).day !== line.day
-            readonly property bool long: message.implicitHeight > 330
+            property bool selecting: false
+            readonly property bool ruled: rubyBody.lit && !history.query && !line.selecting
+            readonly property real bodyHeight: line.ruled ? rubyBody.implicitHeight : message.implicitHeight
+            readonly property bool long: line.bodyHeight > 330
             property bool open: false
 
             width: list.width
@@ -526,6 +530,8 @@ Item {
 
                     HoverHandler {
                         id: hover
+
+                        onHoveredChanged: if (!hovered && !message.selectedText) line.selecting = false
                     }
 
                     Rectangle {
@@ -604,13 +610,34 @@ Item {
 
                         Item {
                             width: parent.width
-                            height: line.long && !line.open ? 300 : message.implicitHeight
+                            height: line.long && !line.open ? 300 : line.bodyHeight
                             clip: true
+
+                            Ruby {
+                                id: rubyBody
+
+                                width: parent.width
+                                visible: line.ruled
+                                plain: false
+                                markdown: !line.mine
+                                text: line.body
+                                readings: history.readings
+                                color: line.mine ? history.style.strong : history.style.text
+                                linkColor: history.style.listening
+                                family: history.style.family
+                                size: 19
+
+                                TapHandler {
+                                    acceptedButtons: Qt.LeftButton
+                                    onLongPressed: line.selecting = true
+                                }
+                            }
 
                             TextEdit {
                                 id: message
 
                                 width: parent.width
+                                visible: !line.ruled
                                 readOnly: true
                                 selectByMouse: true
                                 wrapMode: TextEdit.Wrap

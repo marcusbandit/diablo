@@ -134,7 +134,7 @@ def test_a_hub_that_does_not_import_leaves_the_live_code_alone(root):
 
 
 def test_changed_requirements_without_an_installer_need_a_manual_ship(root, monkeypatch):
-    monkeypatch.setattr(autoship.shutil, "which", lambda name: None)
+    monkeypatch.setattr(autoship.shutil, "which", lambda name, path=None: None)
     no_pip = sys.executable  # replaced below by a python that has no pip module
     monkeypatch.setattr(autoship.subprocess, "run", _no_pip(autoship.subprocess.run))
     newer = {**GOOD, "hub/requirements.txt": "httpx\nnewthing\n"}

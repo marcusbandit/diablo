@@ -303,6 +303,31 @@ came back) shows its whole text at once, and so does a voiced card with no line 
 `scripts/presence-shots.sh card-captions panel-captions` draws both mid-sentence, and
 `card-captions-link` and `panel-captions-link` draw them saying a link wider than the line.
 
+### Furigana over kanji
+
+Any kanji in a card, the central card's Now view, the read-along captions or a History row gets
+its hiragana reading drawn small above it. The hub reads them on `POST /v1/furigana` (`{texts}`
+in, per text `[base, reading]` pairs in the order the bases occur). `Furigana.qml`, one for the
+whole presence, asks for every text with a kanji in it that shows up within 50 ms in one request
+(at most 40 texts), keeps each answer for as long as the presence runs, and leaves the hub alone
+for 10 minutes when it has no reader or is too old to know the path (404), and for 30 s when it
+cannot be reached. A text waits 250 ms after it last changed before it is asked about, so one
+still growing is asked once. Kana-only and English text is never sent.
+
+Qt's rich text has no ruby, so `Ruby.qml` lays a text with readings out by hand: rows of pieces
+that wrap at its width, a word of Latin text or one Japanese character each, with a ruby base
+kept whole, the punctuation that may not start a row held to the piece before it and an opening
+bracket to the piece after. Every row of such a text keeps room for a reading, so its lines stay
+evenly spaced; a text with no readings, and every text until they arrive, is the same plain
+`Text` as before. The reading is 55% of the text's size, in its colour at lower emphasis, and a
+reading wider than its base may reach over the plain text on both sides of it before the base
+is spaced out. History's replies keep their Markdown: headings, lists, quotes, code, bold,
+italic and links (clickable) carry over into the laid out text; a search still shows the plain
+lit text. The lining up and the wrapping are pure (`presence/furigana.js`,
+`node --test tests/presence/furigana.test.mjs`). `scripts/presence-shots.sh card-ruby
+card-ruby-captions panel-now-ruby panel-history-ruby` draws them against `preview/rubyhub.py`,
+a stand-in hub that reads kanji from a fixed word list.
+
 Cards and the central card read at desk distance on the 5120 by 1440 monitor: body text is
 `Style.body` (18 px), captions `Style.caption` (15 px), a card's big figure `Style.display`
 (40 px), and a card is `Style.cardWidth` (400 px) wide. The orb's pill, the live line and the

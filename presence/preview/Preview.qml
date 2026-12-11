@@ -42,6 +42,15 @@ Window {
         ];
     }
     readonly property var linkText: ["Checking whether the last step went through. The page is up, and the link example.com/someone/a-rather-long-project-name/pulls/42 is on your clipboard."]
+    readonly property var rubyText: ["Good evening, sir. 今日はいい天気ですね。大丈夫、すぐに行きます。 Shall I put the kettle on?", "The lights stay as they are."]
+    function rubyLines(grabS) {
+        const now = win.t0 + grabS;
+        return [
+            { text: "Good evening, sir.", at: now - 4, words: [[0, 0.3], [0.3, 0.6], [0.6, 1.0]] },
+            { text: "今日はいい天気ですね。 大丈夫、すぐに行きます。", at: now - 1.2, words: [[0, 0.5], [0.5, 9]] },
+            { text: "Shall I put the kettle on?", at: now + 6, words: [[0, 0.2], [0.2, 0.3], [0.3, 0.5], [0.5, 0.6], [0.6, 0.9], [0.9, 1.0]] }
+        ];
+    }
     readonly property var replyText: ["Good evening, sir. The build finished and every test passed on the first try. Shall I open the pull request?"]
 
     readonly property bool panelScene: scene.startsWith("panel")
@@ -51,6 +60,13 @@ Window {
     height: s.screen?.[1] ?? (panelScene ? 860 : marksScene ? 800 : 560)
     visible: true
     color: "#2a2f36"
+
+    Furigana {
+        id: furigana
+
+        hubUrl: win.hub
+        hubToken: "preview-token"
+    }
 
     Style {
         id: theme
@@ -160,6 +176,10 @@ Window {
         "panel-training": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-learning": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-history": { mood: "asleep", panel: { view: "history" } },
+        "panel-history-ruby": { mood: "asleep", screen: [1280, 1300], panel: { view: "history" } },
+        "panel-now-ruby": { mood: "asleep", panel: { view: "now", card: { title: "Diablo", persona: "diablo", lines: win.rubyText } } },
+        "card-ruby": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: win.rubyText }] },
+        "card-ruby-captions": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: [win.rubyText[0]], said: win.rubyLines(2) }] },
         "panel-history-search": { mood: "asleep", panel: { view: "history", query: "basil" } },
         "panel-tasks": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "all" } },
         "panel-tasks-calm": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "calm" } },
@@ -444,6 +464,7 @@ Window {
                     info: modelData
                     labelled: win.s.labelled === true
                     commands: win.sampleRuns
+                    readings: furigana
                     tail: index === (cards.spot.below ? 0 : (win.s.cards ?? []).length - 1) ? cards.spot.corner : ""
                 }
             }
@@ -469,6 +490,7 @@ Window {
         facesDir: win.faces
         hubUrl: win.hub
         hubToken: "preview-token"
+        readings: furigana
         tasks: win.sampleTasks(win.s.panel?.tasks ?? "none")
         hubLoad: win.sampleLoad(win.s.panel?.hub ?? "")
         commands: win.sampleRuns

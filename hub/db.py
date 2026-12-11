@@ -223,6 +223,27 @@ CREATE TABLE IF NOT EXISTS tastes (
     updated REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS tastes_key ON tastes (person_key, category, item_key, context_key);
+CREATE TABLE IF NOT EXISTS japanese_words (
+    word TEXT PRIMARY KEY,
+    reading TEXT NOT NULL DEFAULT '',
+    meaning TEXT NOT NULL DEFAULT '',
+    box INTEGER NOT NULL DEFAULT 0,
+    due REAL NOT NULL,
+    right_count INTEGER NOT NULL DEFAULT 0,
+    wrong_count INTEGER NOT NULL DEFAULT 0,
+    last_right REAL,
+    last_wrong REAL,
+    added REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS japanese_words_due ON japanese_words (due);
+CREATE TABLE IF NOT EXISTS japanese_tries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    word TEXT NOT NULL,
+    at REAL NOT NULL,
+    right INTEGER NOT NULL,
+    how TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS japanese_tries_word ON japanese_tries (word, at);
 """
 
 
@@ -1775,3 +1796,48 @@ def untagged_count(after, main_sources=()):
             " AND (meta IS NULL OR json_extract(meta, '$.threads') IS NULL)",
             (*main_sources, after),
         ).fetchone()[0]
+
+
+def japanese_word(word):
+    with _lock:
+        row = _conn.execute("SELECT * FROM japanese_words WHERE word = ?", (word,)).fetchone()
+    return dict(row) if row else None
+
+
+def japanese_try(word, reading, meaning, right, how, box, due, now):
+    """Records one try at a word, adding the word the first time, and sets when it is due again."""
+    with _lock:
+        _conn.execute(
+            "INSERT INTO japanese_words (word, reading, meaning, box, due, added) VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(word) DO UPDATE SET"
+            " reading = CASE WHEN excluded.reading != '' THEN excluded.reading ELSE reading END,"
+            " meaning = CASE WHEN excluded.meaning != '' THEN excluded.meaning ELSE meaning END,"
+            " box = excluded.box, due = excluded.due",
+            (word, reading, meaning, box, due, now),
+        )
+        column = "right" if right else "wrong"
+        _conn.execute(
+            f"UPDATE japanese_words SET {column}_count = {column}_count + 1, last_{column} = ? WHERE word = ?",
+            (now, word),
+        )
+        _conn.execute("INSERT INTO japanese_tries (word, at, right, how) VALUES (?, ?, ?, ?)",
+                      (word, now, 1 if right else 0, how))
+        _conn.commit()
+        row = _conn.execute("SELECT * FROM japanese_words WHERE word = ?", (word,)).fetchone()
+    return dict(row)
+
+
+def japanese_due(now, limit):
+    with _lock:
+        rows = _conn.execute(
+            "SELECT * FROM japanese_words WHERE due <= ? ORDER BY box, due LIMIT ?", (now, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def japanese_counts(now):
+    with _lock:
+        row = _conn.execute(
+            "SELECT COUNT(*) AS words, COALESCE(SUM(due <= ?), 0) AS due FROM japanese_words", (now,),
+        ).fetchone()
+    return {"words": row["words"], "due": row["due"]}

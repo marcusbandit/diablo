@@ -167,12 +167,9 @@ def describe(value):
     return f"Japanese level {whole} of {MAX}: {LEVELS[whole]}"
 
 
-def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None):
-    """The [japanese] note for a turn of his, or "". His own Japanese raises the level and always
-    gets a note; otherwise one comes by chance, with a place in the reply for it. put None reads
-    without writing, as the standby does."""
-    if not mixing(get):
-        return ""
+def track(text, get=settings.get, put=settings.set_setting, now=None):
+    """(level as a number, the Japanese he used) for a turn of his: stamps a level never stamped and
+    raises it by STEP when he used Japanese. put None reads without writing."""
     now = time.time() if now is None else now
     used = words_in(text)
     with _lock:
@@ -183,6 +180,16 @@ def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None)
             current = min(float(MAX), current + STEP)
             if put is not None:
                 store(current, put, now)
+    return current, used
+
+
+def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None):
+    """The [japanese] note for a turn of his, or "". His own Japanese raises the level and always
+    gets a note; otherwise one comes by chance, with a place in the reply for it. put None reads
+    without writing, as the standby does."""
+    if not mixing(get):
+        return ""
+    current, used = track(text, get, put, now)
     if used:
         return (f"[japanese, level {int(current)} of {MAX}: he used some Japanese himself ("
                 + ", ".join(used[:4]) + "). Answer in kind at his level, " + LEVELS[int(current)]
