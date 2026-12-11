@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions, settings, voicebook, voices
+from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, questions, settings, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -218,6 +218,20 @@ TOOLS = [
                     "remove": {"type": "boolean"},
                 },
                 "required": ["fish_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "japanese_level",
+            "description": "Marcus's Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say. 0 is single words he already knows, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "step": {"type": "string", "enum": ["up", "down"]},
+                    "level": {"type": "integer", "minimum": 0, "maximum": 5},
+                },
             },
         },
     },
@@ -778,6 +792,8 @@ def _call_tool(name, arguments, ctx=None):
         return voicebook.choose(arguments, (ctx or {}).get("persona"))
     if name == "catalogue_voice":
         return voicebook.add(arguments, (ctx or {}).get("persona"))
+    if name == "japanese_level":
+        return japanese.tool(arguments)
     if name == "set_voice":
         db.set_setting("tts_voice_id", arguments.get("voice_id", ""))
         return "voice changed"
