@@ -22,6 +22,8 @@ LOCAL_CONNECT_S = 1.0
 BACKOFF_START_S = 30.0
 BACKOFF_MAX_S = 300.0
 BUSY = (409, 503)
+LANGUAGE = "en"
+LANGUAGES = "en,ja"
 _down = {"until": 0.0, "fails": 0}
 _down_lock = threading.Lock()
 
@@ -97,6 +99,19 @@ def local_timeout(path, cfg):
     return base + seconds / 10.0
 
 
+def language_params(cfg):
+    """What gvoice is told about language for an ears clip. The ears never inherit the
+    dictation's language: Marcus can set his dictation to Japanese or to auto, and then
+    English turns came back as Japanese. stt_language is en by default, which still writes
+    Japanese he says in kana and kanji; auto splits the clip at pauses and detects each part
+    among stt_languages."""
+    language = str(cfg.get("stt_language") or LANGUAGE).strip().lower()
+    params = {"lang": language}
+    if language == "auto":
+        params["langs"] = str(cfg.get("stt_languages") or LANGUAGES).replace(" ", "")
+    return params
+
+
 def _gvoice(path, cfg):
     token = Path(cfg["gvoice_token_path"]).read_text().strip()
     base = cfg["gvoice_base"].rstrip("/")
@@ -104,7 +119,8 @@ def _gvoice(path, cfg):
     last_error = None
     for attempt in range(3):
         try:
-            response = httpx.get(f"{base}/file/{path}", headers={"X-Gvoice-Token": token}, timeout=timeout)
+            response = httpx.get(f"{base}/file/{path}", params=language_params(cfg),
+                                 headers={"X-Gvoice-Token": token}, timeout=timeout)
             if response.status_code in BUSY:
                 raise Busy(f"daemon busy: {response.status_code}")
             response.raise_for_status()

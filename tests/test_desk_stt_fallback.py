@@ -33,8 +33,8 @@ class DeskFallbackTest(unittest.TestCase):
         self.local = lambda url: answer(200, url, {"text": " from the gpu "})
         self.hub = lambda url: answer(200, url, {"text": " from groq ", "backend": "cloud"})
 
-    def get(self, url, headers=None, timeout=None):
-        self.gets.append({"url": url, "timeout": timeout})
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.gets.append({"url": url, "params": params, "timeout": timeout})
         return self.local(url)
 
     def post(self, url, headers=None, content=None, timeout=None):
@@ -54,6 +54,20 @@ class DeskFallbackTest(unittest.TestCase):
             self.assertEqual(self.run_it(), ("from the gpu", "local"))
         self.assertEqual(self.posts, [])
         self.assertIn("stt served by local", logs.output[0])
+
+    def test_the_ears_ask_for_english_whatever_the_dictation_is_set_to(self):
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "en"})
+
+    def test_auto_names_the_languages_it_may_pick(self):
+        self.cfg.update(stt_language="auto", stt_languages="en, ja")
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "auto", "langs": "en,ja"})
+
+    def test_a_pinned_language_is_passed_through(self):
+        self.cfg["stt_language"] = "ja"
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "ja"})
 
     def test_local_has_a_short_read_timeout(self):
         self.run_it()
