@@ -692,6 +692,9 @@ class FakeSpeaker:
         self.stopped.set()
         return True
 
+    def cut_clips(self):
+        return False
+
 
 class FiringDetector:
     """Fires on the given block index, like Marcus saying the name over the reply."""

@@ -36,7 +36,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -999,6 +999,28 @@ def offer(text, ask=True, interview=False, persona=None):
     PENDING.start(lambda say: text, tl, "")
     log.info("offer: %s", text[:120])
     return True, ""
+
+
+def play_clips(paths):
+    """Clips handed to the ears (POST /v1/ears/clip): loaded now, then played on a thread through the
+    Speaker ahead of any reply asked for meanwhile, until his name cuts them. (ok, why, seconds)."""
+    speaker = SPEAKER["speaker"]
+    if speaker is None:
+        return False, "the ears are still starting", 0.0
+    if vstate.is_deaf():
+        return False, "he is muted", 0.0
+    wavs = []
+    try:
+        for path in paths:
+            wavs.append(clips.load(path))
+    except (OSError, ValueError) as error:
+        return False, str(error), 0.0
+    from .tts import CLIP_PAUSE_S
+
+    seconds = sum(mouth.seconds(wav) for wav in wavs) + CLIP_PAUSE_S * (len(wavs) - 1)
+    log.info("playing %d clips, %.1f s, in line with his replies", len(wavs), seconds)
+    threading.Thread(target=speaker.play_clips, args=(wavs,), daemon=True, name="clips").start()
+    return True, "", seconds
 
 
 def say_ready(mic, speaker, cfg, detector, tap):
@@ -2709,6 +2731,7 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
             tl.mark(marks[1])
             tl.note(cut_off=True, cut_over=mute.over or None)
         cancel.set()
+        speaker.cut_clips()
         # Repeat the stop until playback is gone: one stop can land between the clip
         # starting and the speaker marking itself as speaking.
         until = time.monotonic() + 3.0
@@ -2807,7 +2830,7 @@ def run():
         dictation = DictationWatch(cfg)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
-                                         on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy)
+                                         on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy, on_clip=play_clips)
         try:
             ears_api.serve(controller)
         except OSError as error:
@@ -2985,6 +3008,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             detector.reset()
             continue
         log.info("wake %s %.3f, voice %s", word, score, f"{voice:.3f}" if voice is not None else "unchecked")
+        speaker.cut_clips()
         # The fire lands `run` blocks after the name ended; the clock starts at the name.
         tl = timeline.Timeline("wake", start=stamp - max(run - 1, 0) * len(block) / wake.RATE)
         tl.mark("name", at=tl.t0)
