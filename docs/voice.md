@@ -104,9 +104,16 @@ The voices were picked by scoring Fish library voices against each persona's Car
 the same speaker encoder the ears use (resemblyzer), on the Cartesia voice's own sample and phrase
 bank. Any Fish voice id works; the library is at fish.audio.
 
-Danish and Japanese words keep the pronunciation lexicon's behaviour: each listed word or kana run
-goes out as its own request with its language (`language` sets Fish's normalisation and alignment),
-and is set into the line said in English, as on the Cartesia path.
+Fish S3 Pro reads English and Japanese mixed in one request, so a reply goes to Fish whole, never
+cut into runs (Marcus asked for this on 2026-12-11). Readings from hub/saying.py and kana for known
+romaji words such as wakaranai are swapped in place (`pronunciation.whole`), kana and kanji stay as
+written, and `language` is the reply's language. Sending `en`, `ja` or no language read a mixed line
+the same way, so the reply's language stays, which also keeps the persona's pace. The free
+fallback, s2.1-pro-free, reads a mixed line the same way. Words the lexicon lists under another
+language, such as a Danish place name, ride in the same request and Fish reads them as it can.
+Only Cartesia,
+which takes one language per request, still cuts a reply into runs and joins them
+(hub/speechjoin.py).
 
 ### Usage
 

@@ -312,60 +312,36 @@ class Speaker:
 
     def _fish(self, text, cfg):
         """One line from Fish Audio's streaming endpoint with the time of every word, read whole
-        like Cartesia's. Japanese readings and listed words go out as runs of their own language
-        and are set into the line (hub/speechjoin.py), as on the Cartesia path."""
+        like Cartesia's. S3 Pro reads English and Japanese mixed, so the whole reply goes out in
+        one request with readings and kana in place (hub/pronunciation.py `whole`), never cut
+        into runs."""
         get = cfg.get
         api_key = fishaudio.key(get)
         name = fishaudio.model(get)
         voice = str(get("fish.voice_id") or "").strip() or personas.fish_voice(cfg, self.persona)
         lag = fishaudio.latency(get)
         base = str(get("utterance_language") or "en")
-        runs = [(code, run) for code, run in pronunciation.spoken(text, base) if run.strip()]
-        if not runs:
-            runs = [(base, saying.for_speech(text))]
+        transcript = pronunciation.whole(text, base)
         rate, loud = fishaudio.speed(get), fishaudio.volume(get)
-        sent, refused, timing = [], [], {}
-
-        def fetch(transcript, language):
-            stats = {}
-            try:
-                said = fishaudio.speak(transcript, api_key, voice, language,
-                                       rate if language.startswith("en") else 1.0, lag, name, stats=stats,
-                                       volume=loud)
-                sent.append((transcript, stats.get("model") or name, True))
-            except fishaudio.Error as error:
-                sent.append((transcript, name, False))
-                if error.credits:
-                    refused.append(language)
-                if language == base or (error.status is not None and error.status not in (400, 422)):
-                    raise
-                raise speechjoin.Refused(f"{language}: {error.status}") from error
-            if language == base and "first_audio_s" not in timing:
-                timing.update(stats)
-            return said
-
-        ok = False
+        stats = {}
         try:
-            on_paid = fishaudio.tiers(name)[0] == name
-            pcm, words = speechjoin.speak(runs, base, fetch, voice=["fish", name, voice, rate, loud],
-                                          cache=speechjoin.clips() if on_paid else None)
-            ok = True
-        finally:
-            if refused:
+            pcm, words = fishaudio.speak(transcript, api_key, voice, base,
+                                         rate if base.startswith("en") else 1.0, lag, name, stats=stats,
+                                         volume=loud)
+        except fishaudio.Error as error:
+            if error.credits:
                 _fish_out["until"] = time.monotonic() + OUT_SKIP_S
-            by_model = {}
-            for transcript, used, said in sent:
-                by_model.setdefault((used, said), []).append(fishaudio.bytes_of(transcript))
-            for (used, good), sizes in by_model.items():
-                hubclient.report_usage(cfg, "fish", used, "bytes", sum(sizes), "desk", ok=good,
-                                       failure="credits" if refused and not good else "")
-        if timing:
-            log.info("fish (%s) said %d bytes, first audio %.0f ms, whole line %.0f ms", timing.get("model"),
-                     sum(fishaudio.bytes_of(t) for t, _, _ in sent), (timing.get("first_audio_s") or 0) * 1000,
-                     (timing.get("total_s") or 0) * 1000)
+            hubclient.report_usage(cfg, "fish", name, "bytes", fishaudio.bytes_of(transcript), "desk", ok=False,
+                                   failure="credits" if error.credits else "")
+            raise
+        used = stats.get("model") or name
+        hubclient.report_usage(cfg, "fish", used, "bytes", fishaudio.bytes_of(transcript), "desk", ok=True)
+        log.info("fish (%s) said %d bytes in one request, first audio %.0f ms, whole line %.0f ms", used,
+                 fishaudio.bytes_of(transcript), (stats.get("first_audio_s") or 0) * 1000,
+                 (stats.get("total_s") or 0) * 1000)
         wav = TimedWav(_wav(pcm, speechjoin.RATE))
         wav.words = words
-        wav.model = timing.get("model") or name
+        wav.model = used
         return wav
 
     def _piper_wav(self, text, cfg):
