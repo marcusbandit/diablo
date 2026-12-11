@@ -371,21 +371,29 @@ def between_names(audio, db):
 
 # Wakes from everyday use, kept to learn from: the name he really said, and misfires.
 LIVE_KINDS = {"pos": "live-pos", "neg": "live-neg"}
+# Per name and label: 2000 two second clips are about 130 MB, so the four folders stay near 500 MB.
 LIVE_KEEP = 2000
 
 
-def keep_live(audio, label, at=None, word=None):
-    """Saves the 2 s the detector fired on as "pos" or "neg". Returns the path or None."""
+def keep_live(audio, label, at=None, word=None, info=None):
+    """Saves the 2 s the detector fired on as "pos" or "neg", with what is known about the wake
+    (its score, the voice check, how the turn ended) beside it. Returns the path or None."""
+    name = word_of(word).name
     folder = word_of(word).samples / LIVE_KINDS[label]
-    path = folder / f"{int((at or time.time()) * 1000)}.wav"
+    at = at or time.time()
+    path = folder / f"{int(at * 1000)}.wav"
     try:
         # Written aside and moved in whole: a learning may be reading the folder right now.
         part = path.with_suffix(".part")
         write_wav(part, audio)
         part.replace(path)
+        about = {k: round(v, 3) if isinstance(v, float) else v for k, v in (info or {}).items() if v is not None}
+        about.update(at=round(at, 3), word=name, label=label, seconds=round(len(audio) / RATE, 2))
+        path.with_suffix(".json").write_text(json.dumps(about))
         old = sorted(folder.glob("*.wav"))
         for stale in old[: max(len(old) - LIVE_KEEP, 0)]:
             stale.unlink(missing_ok=True)
+            stale.with_suffix(".json").unlink(missing_ok=True)
     except (OSError, ValueError) as error:
         log.warning("live wake not kept: %s", error)
         return None

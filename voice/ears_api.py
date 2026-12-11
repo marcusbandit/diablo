@@ -9,8 +9,14 @@
     POST /v1/ears/train/done         ends the name step and keeps every name it heard
     POST /v1/ears/train/stop         stops it, or the start still waiting; takes saved are kept
     POST /v1/ears/listen             {"on": bool} turns listening for the name on or off
+    GET  /v1/ears/clips?word=        a name's recordings, newest first: "activation", every real
+                                     call from everyday use with its score, and "training", the
+                                     takes from the guided setup (voice/wakeclips.py)
+    POST /v1/ears/clips/delete       {"word", "group", "id"} deletes one of those recordings
     POST /v1/ears/play               {"kind": "wake", "id"} or {"kind": "talk", "clip", "end_s"}
-                                     plays back what woke him, through the speakers
+                                     plays back what woke him, through the speakers;
+                                     {"kind": "activation" or "training", "word", "id"} one of a
+                                     name's recordings
     POST /v1/ears/duck               {"on", "level"} the setting for turning other sound down
                                      while he talks; {"keep_up": bool} keeps it up for this
                                      conversation (voice/duck.py)
@@ -33,9 +39,10 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import chime, duck, wake
+from . import chime, duck, wake, wakeclips
 
 log = logging.getLogger("diablo.ears.api")
 
@@ -356,10 +363,33 @@ class Controller:
             audio, error = self._talk_piece(body)
             if error:
                 return 404, {"error": error}
+        elif kind in wakeclips.GROUPS:
+            path = wakeclips.path(body.get("word") or "diablo", kind, body.get("id"))
+            if path is None:
+                return 404, {"error": "That recording is gone."}
+            audio = wake.read_wav(path)
         else:
-            return 400, {"error": "kind must be wake or talk"}
+            return 400, {"error": "kind must be wake, talk, activation or training"}
         self._play(audio)
         return 200, {"ok": True, "seconds": round(len(audio) / wake.RATE, 2)}
+
+    @staticmethod
+    def clips(query):
+        word = str((query.get("word") or ["diablo"])[0]).strip().lower()
+        if word not in wake.WORDS:
+            return 400, {"error": f"No name {word!r}."}
+        return 200, {"word": word, **wakeclips.all_listed(word)}
+
+    @staticmethod
+    def delete_clip(body):
+        word = str(body.get("word") or "diablo").strip().lower()
+        group = str(body.get("group") or "")
+        if word not in wake.WORDS or group not in wakeclips.GROUPS:
+            return 400, {"error": "word must be a name he wakes on and group activation or training"}
+        if not wakeclips.delete(word, group, body.get("id")):
+            return 404, {"error": "That recording is gone."}
+        log.info("deleted %s recording %s of %s", group, body.get("id"), word)
+        return 200, {"ok": True}
 
     @staticmethod
     def _talk_piece(body):
@@ -477,9 +507,15 @@ def handler_for(controller):
         def do_GET(self):
             if not self._local():
                 return self._send(403, {"error": "local only"})
-            path = self.path.split("?")[0]
+            path, _, query = self.path.partition("?")
             if path == "/v1/ears/live":
                 return self._send(200, controller.levels())
+            if path == "/v1/ears/clips":
+                try:
+                    return self._send(*controller.clips(parse_qs(query)))
+                except Exception as error:
+                    log.exception("listing the recordings failed")
+                    return self._send(500, {"error": str(error)})
             if path != "/v1/ears":
                 return self._send(404, {"error": "not found"})
             try:
@@ -510,6 +546,8 @@ def handler_for(controller):
                     return self._send(*controller.listen(body))
                 if path == "/v1/ears/play":
                     return self._send(*controller.play(body))
+                if path == "/v1/ears/clips/delete":
+                    return self._send(*controller.delete_clip(body))
                 if path == "/v1/ears/duck":
                     return self._send(*controller.duck(body))
                 if path == "/v1/ears/say":

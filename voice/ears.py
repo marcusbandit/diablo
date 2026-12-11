@@ -2723,12 +2723,14 @@ def timed_turn(tl, *args, **kwargs):
 AUTOLEARN_CHECK_S = 60.0
 
 
-def keep_wake(clip, label, word=None):
+def keep_wake(clip, label, word=None, info=None, heard_at=None):
     """A wake kept to learn from, so every call and every misfire teaches the next learning of
-    the name that fired."""
+    the name that fired. info is what is known about it (score, voice, outcome), heard_at when the
+    name was heard (epoch seconds). The file is stamped when it is saved, so a wake that ends
+    after a learning read the folder still counts as new."""
     if label is None or clip is None:
         return None
-    path = wake.keep_live(clip, label, word=word)
+    path = wake.keep_live(clip, label, word=word, info={**(info or {}), "heard_at": heard_at})
     if path is not None:
         log.info("wake kept as %s", "his call" if label == "pos" else "a misfire")
     return path
@@ -2833,6 +2835,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         word = detector.word
         backlog = mic.backlog()
         heard_clip = np.concatenate(history)
+        heard_at = time.time() - (time.monotonic() - stamp)
         clip = ears_api.keep_clip(heard_clip)
         checks = {"read": read_at, "clip": time.monotonic()}
         # The fire comes a few blocks after the word ends (the patience). What he said in
@@ -2855,7 +2858,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             # The name came out of the speakers: a video, a voice note, his own voice.
             log.info("wake %.3f refused, the speakers said it", score)
             live.wake(score, None, "echo", clip, word)
-            keep_wake(heard_clip, "neg", word)
+            keep_wake(heard_clip, "neg", word, {"score": round(score, 3), "outcome": "echo"}, heard_at)
             detector.reset()
             continue
         checks["echo"] = time.monotonic()
@@ -2885,7 +2888,9 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             try:
                 result = timed_turn(tl, mic, settings, speaker, vad, detector, tap, woke_at, lead)
             finally:
-                keep_wake(heard_clip, wake_label(tl.info), word)
+                keep_wake(heard_clip, wake_label(tl.info), word,
+                          {"score": round(score, 3), "voice": round(voice, 3) if voice is not None else None,
+                           "outcome": tl.info.get("outcome") or "answered"}, heard_at)
             while True:
                 looping = result == LOOP
                 go, window = again(result, settings.get())

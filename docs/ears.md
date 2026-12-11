@@ -634,7 +634,15 @@ came after it (`ears.wake_label`):
 - A request refused by the voice check, or speech to text that failed: kept as neither.
 
 A wake refused because the speakers said the name is a misfire as well. The newest 2000 of
-each are kept. Training puts each in as the detector heard it plus copies at other levels over
+each are kept per name, about 130 MB a folder. Beside each clip a `.json` notes the name that
+fired, when it was heard, the detector score, the voice check and how the turn ended; training
+reads only the `.wav`.
+
+The Your voice page lists each name's recordings in two groups (`voice/wakeclips.py`,
+`GET /v1/ears/clips`): Activation recordings, every real call from `live-pos` with its score,
+and Training recordings, the setup takes in `pos`. Each plays back through the speakers
+(`POST /v1/ears/play`, the detector ignores its own name while it plays) and deletes on a
+second press (`POST /v1/ears/clips/delete`). Misfires train but are not listed. Training puts each in as the detector heard it plus copies at other levels over
 other noise: calls as the name, misfires as the hardest negatives. Misfires never set the
 threshold, since their label is only a guess from what followed.
 
