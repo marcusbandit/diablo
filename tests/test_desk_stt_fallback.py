@@ -33,8 +33,8 @@ class DeskFallbackTest(unittest.TestCase):
         self.local = lambda url: answer(200, url, {"text": " from the gpu "})
         self.hub = lambda url: answer(200, url, {"text": " from groq ", "backend": "cloud"})
 
-    def get(self, url, headers=None, timeout=None):
-        self.gets.append({"url": url, "timeout": timeout})
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.gets.append({"url": url, "params": params, "timeout": timeout})
         return self.local(url)
 
     def post(self, url, headers=None, content=None, timeout=None):
@@ -54,6 +54,39 @@ class DeskFallbackTest(unittest.TestCase):
             self.assertEqual(self.run_it(), ("from the gpu", "local"))
         self.assertEqual(self.posts, [])
         self.assertIn("stt served by local", logs.output[0])
+
+    def test_the_ears_ask_for_english_whatever_the_dictation_is_set_to(self):
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "en"})
+
+    def test_auto_names_the_languages_it_may_pick(self):
+        self.cfg.update(stt_language="auto", stt_languages="en, ja")
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "auto", "langs": "en,ja"})
+
+    def test_a_pinned_language_is_passed_through(self):
+        self.cfg["stt_language"] = "ja"
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "ja"})
+
+    def test_a_list_and_capitals_are_read_as_codes(self):
+        self.cfg.update(stt_language="AUTO", stt_languages=["EN", " ja", "english"])
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "auto", "langs": "en,ja"})
+
+    def test_an_unknown_language_falls_back_to_english(self):
+        self.cfg["stt_language"] = "english"
+        self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "en"})
+
+    def test_the_settings_survive_load_config(self):
+        from voice import config
+        path = Path(self.tmp.name) / ".config" / "diablo" / "config.toml"
+        path.parent.mkdir(parents=True)
+        path.write_text('stt_language = "auto"\nstt_languages = "en,ja"\n')
+        with mock.patch.dict("os.environ", {"HOME": self.tmp.name}):
+            cfg = config.load_config()
+        self.assertEqual(stt.language_params(cfg), {"lang": "auto", "langs": "en,ja"})
 
     def test_local_has_a_short_read_timeout(self):
         self.run_it()

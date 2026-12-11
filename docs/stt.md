@@ -33,6 +33,29 @@ Each request logs one line from `diablo.stt`: `stt served by local in 0.24s`, or
 `stt served by hub cloud in 0.62s, local failed (ConnectError: ...)`. The turn's timeline in
 turns.jsonl carries `stt_via` (`local` or `hub cloud`), and `diablo-ears timings` prints it.
 
+## Language
+
+The ears never take the dictation's language. Every clip they send gvoice carries its own,
+`GET /file/<wav>?lang=en` by default (`stt_language` in config.toml), so Marcus setting his
+dictation to Japanese or to auto no longer turns his English turns into Japanese. On 2026-12-11
+gvoice decoded in Japanese from 12:15 to 13:36, and English requests came back as invented
+Japanese sentences.
+
+English pinned still writes the Japanese he says in kana and kanji. large-v3-turbo was trained
+without the translate task, so pinned to English it writes Japanese speech as Japanese instead of
+translating it. Measured on 2026-12-11 on his real turns and on English, Japanese and mixed clips:
+
+| setting | his English (50 clips) | Japanese and mixed | median time |
+| --- | --- | --- | --- |
+| `en`, the default | unchanged | Japanese stretches in kana and kanji, English around them kept | 0.23 s |
+| `auto` with `stt_languages = "en,ja"` | 2 of 50 differ, punctuation only | drops a short English tail after Japanese, garbles accented Japanese | 0.50 s |
+| large-v3 pinned to `en` | | translates the Japanese into English | about twice turbo's |
+
+`stt_language = "auto"` splits the clip at pauses and detects each part among `stt_languages`;
+`ja` pins Japanese. A gvoice without the parameter ignores it and uses the dictation's language.
+The setting covers gvoice only: a clip that falls back to the hub, and every clip from a box with
+`stt_via = "hub"`, is still detected by Groq or diablo-stt on its own.
+
 ## hub/stt.py
 
 `transcription.backends` lists backend names in order, `local,cloud` by default. Each name reads
