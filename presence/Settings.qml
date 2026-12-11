@@ -6,7 +6,7 @@ import QtQuick.Effects
 // its settings in boxed groups. Your voice comes first: Diablo's name and Milim's, each in that
 // persona's colour with how well it knows you, the voice setup, and the ears' own switches and
 // meters. It talks to the ears' control panel (voice/ears_api.py) on this machine and to the hub
-// for what he offers on his own (/v1/proactive).
+// for what they offer unprompted (/v1/proactive).
 Item {
     id: settings
 
@@ -33,7 +33,7 @@ Item {
     readonly property var words: ({
         railVoice: "Your voice", railOwn: "Unprompted", railScreen: "On screen", railHub: "Hub status",
         listening: "Listen for their names", hearsName: "Hears a name", duck: "Lower other sound while you talk to them",
-        inStep: "In step with the voice", offset: "{ms} ms {when} the voice", tuneMouth: "Tune the mouth",
+        inStep: "In step with the voice", offset: "{ms} ms {when} the voice", after: "after", before: "before", tuneMouth: "Tune the mouth",
         groupListening: "Listening", groupDuck: "Other sound", groupMusic: "Music", groupMail: "Mail",
         groupCheckins: "Check-ins", groupMouth: "Mouth", groupLoad: "Load", groupOutages: "Recent outages",
         statQuiet: "Quiet room", statNoise: "Over noise", statFalse: "False wakes in {hours} h", statRecordings: "Recordings",
@@ -464,7 +464,7 @@ Item {
                 }
             }
 
-            // ---- On their own ----
+            // ---- Unprompted ----
             Flow {
                 width: pane.width
                 visible: settings.section === "own" && settings.proactive !== null
@@ -583,7 +583,7 @@ Item {
                     ButtonRow {
                         first: true
                         label: settings.mouthDelayMs === 0 ? settings.words.inStep
-                            : settings.words.offset.replace("{ms}", Math.abs(settings.mouthDelayMs)).replace("{when}", settings.mouthDelayMs > 0 ? "after" : "before")
+                            : settings.words.offset.replace("{ms}", Math.abs(settings.mouthDelayMs)).replace("{when}", settings.mouthDelayMs > 0 ? settings.words.after : settings.words.before)
                         button: settings.words.tuneMouth
                         onPressed: settings.tuneMouthRequested()
                     }
