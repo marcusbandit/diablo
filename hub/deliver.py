@@ -198,7 +198,8 @@ async def answer_action(question, choices, text="", source="fleet", client_id=No
     base = {"section": sections.MAIN_ID, "answers": answered["id"]}
     if client_id is not None:
         base["client_id"] = client_id
-    user_id = db.add_message(source, "user", questions.shown_text(answered), dict(base, origin=origin) if origin else base)
+    asked = dict(base, objects=questions.answer_meta(answered)["objects"])
+    user_id = db.add_message(source, "user", questions.shown_text(answered), dict(asked, origin=origin) if origin else asked)
     objects = []
     try:
         said = await run_action(answered)

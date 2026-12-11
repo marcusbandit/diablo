@@ -365,6 +365,15 @@ to date, so a client that fetches the message later sees the current state.
   its number while a question is pending answers it the same way: "2", "number two", "the second
   one", "go with 2", or the label itself. Anything longer than a few words is an ordinary message.
   The response carries `answered: <id>` when it did.
+- Every message that answers a question, however it came (a tap, a click on the desktop cards, a
+  typed or spoken line, Telegram, an action question), carries one block in `meta.objects`:
+  `{"kind": "choice", "question_id", "header", "question", "picked": [option], "passed": [option],
+  "text", "source", "at", "always"?}`, where an option is `{"index", "label", "description"?,
+  "recommended"?}`. `passed` holds the options he did not take; `text` his own words. Each client
+  draws it as it likes or not at all.
+- The option cards hub/choices.py draws over his desktop take the pointer: a click on one posts
+  `{"choices": [n], "source": "desktop"}` to the answer endpoint above. The rest of the overlay
+  lets clicks through.
 - A spoken turn (`source` `voice`) that asked a question carries `say` in the response: the question
   with its options numbered, for the ears to read aloud after the reply.
 - `GET /v1/questions?state=pending` lists questions, newest first, each with `message` (the reply

@@ -936,7 +936,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     else:
         meta_in = {"section": section["id"], "client_id": body.client_id, "persona": persona}
         if answering is not None:
-            meta_in["answers"] = answering["id"]
+            meta_in.update(questions.answer_meta(answering))
         if edited is not None:
             meta_in["edits"] = edited["id"]
         if attached:
@@ -1234,7 +1234,7 @@ async def new_thread_turn(conv, text, body, caller, source, section):
     where = {"kind": "turn", "section": section["id"], "source": source}
     meta_in = {"section": section["id"], "client_id": body.client_id}
     if found is not None:
-        meta_in["answers"] = found["id"]
+        meta_in.update(questions.answer_meta(found))
     user_id = db.add_message(source, "user", text, with_origin(meta_in))
     publish(dict(where, state="doing", step="new T3 thread", tool="T3"))
     try:

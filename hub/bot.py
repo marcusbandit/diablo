@@ -187,7 +187,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
     if answering is None and left_open is None and not images:
         answering, left_open = await take_answer(message, text)
     if answering is not None:
-        meta = dict(meta or {}, answers=answering["id"])
+        meta = dict(meta or {}, **questions.answer_meta(answering))
     persona = personas.spoke(questions.answer_persona(answering, text))
     came = origins.telegram(voice=bool((meta or {}).get("voice")), images=len(images or []))
     said_id = db.add_message("telegram", "user", text, dict(meta or {}, persona=persona, origin=came))
@@ -568,7 +568,7 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             return
         persona = personas.spoke(questions.answer_persona(answering, text))
         heard = {"voice": True, "language": language, "persona": persona, "origin": origins.telegram(voice=True),
-                 **({"answers": answering["id"]} if answering else {})}
+                 **questions.answer_meta(answering)}
         said_id = db.add_message("telegram", "user", text, heard)
         await context.bot.send_chat_action(message.chat_id, ChatAction.RECORD_VOICE)
         said = questions.answer_line(answering) if answering else text

@@ -341,6 +341,14 @@ class TestServer(ServerCase):
         said = db.get_message(response.json()["user_id"])
         self.assertEqual(said["text"], "Wait for morning")
         self.assertEqual(said["meta"]["answers"], block["id"])
+        choice = said["meta"]["objects"][0]
+        self.assertEqual(choice["kind"], "choice")
+        self.assertEqual(choice["question_id"], block["id"])
+        self.assertEqual([o["label"] for o in choice["picked"]], ["Wait for morning"])
+        self.assertEqual([o["index"] for o in choice["passed"]], [0, 2])
+        self.assertTrue(choice["picked"][0]["recommended"])
+        self.assertNotIn("recommended", choice["passed"][0])
+        self.assertEqual(choice["source"], "desktop")
         card = db.get_message(first["id"])["meta"]["objects"][0]
         self.assertEqual(card["state"], "answered")
         again, _ = self.answer(block["id"], choices=[0])
@@ -353,8 +361,12 @@ class TestServer(ServerCase):
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
             response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "1", "source": "phone"})
         self.assertEqual(ask.call_args.args[1], f"[answer to question {block['id']}: Ship tonight]")
-        self.assertEqual(db.get_message(response.json()["user_id"])["text"], "1")
+        said = db.get_message(response.json()["user_id"])
+        self.assertEqual(said["text"], "1")
         self.assertEqual(response.json()["answered"], block["id"])
+        choice = said["meta"]["objects"][0]
+        self.assertEqual(([o["label"] for o in choice["picked"]], [o["label"] for o in choice["passed"]]),
+                         (["Ship tonight"], ["Wait for morning", "Skip it"]))
 
     def test_a_locked_banditbox_only_answers_harmless_questions(self):
         locked = lockguard.Guard(kind="desktop", screen="locked", restricted=True)

@@ -645,6 +645,45 @@ def answer_line(question):
     return f"[answer to question {question['id']}, in his own words: {text}]"
 
 
+def choice_block(question):
+    """The block an answer message carries: the question, the options he picked, the ones he passed
+    on and his own words. Each client draws it as it likes; clients skip kinds they do not know."""
+    answer = question.get("answer") or {}
+    chosen = set(answer.get("choices") or [])
+    recommended = question.get("recommended")
+
+    def option(index, raw):
+        out = {"index": index, "label": raw.get("label") or ""}
+        if raw.get("description"):
+            out["description"] = raw["description"]
+        if recommended == index:
+            out["recommended"] = True
+        return out
+
+    options = [option(i, o) for i, o in enumerate(question.get("options") or []) if isinstance(o, dict)]
+    block = {
+        "kind": "choice",
+        "question_id": question["id"],
+        "header": question.get("header") or "Question",
+        "question": question.get("question") or "",
+        "picked": [o for o in options if o["index"] in chosen],
+        "passed": [o for o in options if o["index"] not in chosen],
+        "text": answer.get("text") or "",
+        "source": answer.get("source") or "",
+        "at": answer.get("at"),
+    }
+    if answer.get("always"):
+        block["always"] = True
+    return block
+
+
+def answer_meta(question):
+    """What a message that answers a question adds to its meta: the link and the choice block."""
+    if not question:
+        return {}
+    return {"answers": question["id"], "objects": [choice_block(question)]}
+
+
 def shown_text(question):
     """What the chat shows as his message for a tapped answer."""
     answer = question.get("answer") or {}

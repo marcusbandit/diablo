@@ -365,6 +365,8 @@ Window {
             z: 1
             style: theme
             stagger: 300
+            hot: win.scene === "choices-hover" ? 2 : 0
+            chosen: win.scene === "choices-clicked" ? 3 : 0
             marks: Mk.toLocal(Mk.cleanMarks(modelData.marks), { x: 0, y: 0, w: win.width, h: win.height })
         }
     }
