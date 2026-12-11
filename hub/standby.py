@@ -20,6 +20,8 @@ PROBE_S = 10
 FAIL_AFTER = 6
 BACK_AFTER = 2
 SNAPSHOT_S = 60
+SNAPSHOT_CHUNK = 256 * 1024
+SIZE_HEADER = "X-Snapshot-Size"
 DRAIN_WAIT_S = 600
 ID_GAP = 1_000_000
 RECAP_MESSAGES = 6
@@ -132,10 +134,21 @@ def etag():
     return '"' + ".".join(parts) + '"'
 
 
-def snapshot():
+def snapshot(stop=None):
     target = os.path.join(tempfile.gettempdir(), f"diablo-snapshot-{uuid.uuid4().hex}.db")
-    db.snapshot_to(target)
+    try:
+        db.snapshot_to(target, stop)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(target)
+        raise
     return target
+
+
+async def snapshot_chunks(path):
+    with open(path, "rb") as handle:
+        while chunk := handle.read(SNAPSHOT_CHUNK):
+            yield chunk
 
 
 def _line(message):
@@ -265,6 +278,9 @@ async def pull(client, force=False):
     if response.status_code == 304:
         return False
     response.raise_for_status()
+    expected = response.headers.get(SIZE_HEADER)
+    if expected is not None and len(response.content) != int(expected):
+        raise ValueError(f"snapshot cut short, {len(response.content)} of {expected} bytes")
     incoming = db.path() + ".incoming"
     with open(incoming, "wb") as handle:
         handle.write(response.content)

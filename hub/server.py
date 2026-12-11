@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+import sqlite3
 import time
 from typing import Optional, Union
 from urllib.parse import quote
@@ -22,7 +23,7 @@ from . import replies
 from . import pairask
 from . import voicebook
 from . import talk
-from . import agent, answerwindow, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -467,7 +468,7 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
         finally:
             _subs.discard(q)
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return StreamingResponse(closing.cut(gen()), media_type="text/event-stream")
 
 
 @app.get("/v1/health")
@@ -649,7 +650,7 @@ async def camera_stream(fps: Optional[float] = None, _: dict = Depends(require_t
     frames, out = await camera.stream(fps)
     if frames is None:
         return JSONResponse(status_code=503, content=out, headers={"Cache-Control": "no-store"})
-    return StreamingResponse(frames, media_type=camera.MEDIA, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    return StreamingResponse(closing.cut(frames), media_type=camera.MEDIA, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @app.get("/v1/camera/vision")
@@ -667,9 +668,20 @@ async def standby_snapshot(request: Request, _: None = Depends(require_token)):
     tag = standby.etag()
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers={"ETag": tag})
-    target = await asyncio.to_thread(standby.snapshot)
-    return FileResponse(
-        target, media_type="application/vnd.sqlite3", headers={"ETag": tag},
+    restarting = JSONResponse({"detail": "restarting"}, status_code=503, headers={"Retry-After": "60"})
+    if closing.closing():
+        return restarting
+    try:
+        target = await asyncio.to_thread(standby.snapshot, closing.closing)
+    except sqlite3.OperationalError:
+        if closing.closing():
+            return restarting
+        raise
+    # Sent in chunks with its size alongside, so a restart can stop it part way and the standby
+    # knows to throw the short copy away.
+    return StreamingResponse(
+        closing.cut(standby.snapshot_chunks(target)), media_type="application/vnd.sqlite3",
+        headers={"ETag": tag, standby.SIZE_HEADER: str(os.path.getsize(target))},
         background=BackgroundTask(os.unlink, target),
     )
 
@@ -3027,7 +3039,7 @@ async def phone_events():
         finally:
             _phone_streams.discard(stream)
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return StreamingResponse(closing.cut(gen()), media_type="text/event-stream")
 
 
 @app.on_event("shutdown")
@@ -3058,6 +3070,7 @@ async def on_startup():
         await asyncio.to_thread(split_personas)
     await asyncio.to_thread(brains.ensure_skills)
     events.bind(asyncio.get_running_loop())
+    closing.install()
     load.start()
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)

@@ -273,10 +273,14 @@ def path():
     return _path
 
 
-def snapshot_to(target):
-    """A consistent copy of the whole database at target, which must not exist."""
+def snapshot_to(target, stop=None):
+    """A consistent copy of the whole database at target, which must not exist.
+
+    When stop() turns true the copy is abandoned with sqlite3.OperationalError."""
     reader = sqlite3.connect(_path, timeout=15)
     try:
+        if stop is not None:
+            reader.set_progress_handler(lambda: 1 if stop() else 0, 1000)
         reader.execute("VACUUM INTO ?", (target,))
     finally:
         reader.close()
