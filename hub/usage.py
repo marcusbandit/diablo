@@ -38,7 +38,7 @@ FIREWORKS = "https://api.fireworks.ai/v1"
 CARTESIA = "https://api.cartesia.ai"
 CARTESIA_VERSION = "2026-08-14"
 OUT_SKIP_S = 600
-CREDIT_WORDS = ("credit", "quota", "overage", "insufficient", "balance")
+CREDIT_WORDS = ("credit", "overage")
 WINDOWS = {
     "five_hour": "5 hour window", "seven_day": "This week", "seven_day_opus": "This week, Opus",
     "seven_day_sonnet": "This week, Sonnet", "seven_day_oauth_apps": "This week, apps",
@@ -509,7 +509,18 @@ def _claude(now):
     }
 
 
-def _openrouter(wait=False):
+def _reset_period(reset, now):
+    moment = datetime.datetime.fromtimestamp(now)
+    if reset == "daily":
+        return moment.strftime("%Y-%m-%d")
+    if reset == "weekly":
+        year, week, _ = moment.isocalendar()
+        return f"{year}-W{week:02d}"
+    return moment.strftime("%Y-%m")
+
+
+def _openrouter(wait=False, now=None):
+    now = now or time.time()
     entry = provider("openrouter", wait) or {}
     data = entry.get("data")
     limits, balance, out = [], None, False
@@ -526,10 +537,12 @@ def _openrouter(wait=False):
         if data.get("limit"):
             limits.append(_limit(f"Key limit{', ' + data['limit_reset'] if data.get('limit_reset') else ''}",
                                  round(float(data["limit"]) - float(data.get("limit_remaining") or 0), 4),
-                                 float(data["limit"]), "usd", pace=False))
+                                 float(data["limit"]), "usd", pace=False,
+                                 period=f"key-{_reset_period(data.get('limit_reset'), now)}"))
         free = data.get("free_requests")
         if free and free.get("limit"):
-            limits.append(_limit("Free model requests today", free.get("used"), free.get("limit"), "requests"))
+            limits.append(_limit("Free model requests today", free.get("used"), free.get("limit"), "requests",
+                                 period=_reset_period("daily", now), pace=False))
     return {
         "id": "openrouter", "name": "OpenRouter", "does": "Jev, who reads each line before the brain",
         "source": "both", "unit": "calls",
@@ -542,12 +555,12 @@ def _openrouter(wait=False):
     }
 
 
-def _fireworks(wait=False):
+def _fireworks(wait=False, now=None):
     entry = provider("fireworks", wait) or {}
     data = entry.get("data")
     limits = []
     if data and data.get("spend_cap"):
-        start, end = billing_period(time.time())
+        start, end = billing_period(now or time.time())
         limits.append(_limit("Monthly spend cap", round(data["spend_used"] or data["month"]["cost"], 4), data["spend_cap"],
                              "usd", resets=end.timestamp(), starts=start.timestamp(), period=start.strftime("%Y-%m")))
     on = bool(_flag("llm_api_key")) and service_for(settings.get("llm_base_url")) == "fireworks"
@@ -639,6 +652,8 @@ def _cartesia(now, wait=False):
                              period=start.strftime("%Y-%m-%d")))
     on = _flag("tts_provider") == "cartesia" and bool(_flag("tts_api_key"))
     out = out_state("cartesia")
+    if out and float(out["at"]) < start.timestamp():
+        out = None
     renews = f", the plan renews on {end.strftime('%a %d %b')}" if day else ""
     if theirs:
         note = f"Credits from Cartesia's usage API since the plan renewed{renews}."
@@ -655,6 +670,7 @@ def _cartesia(now, wait=False):
         "cost_kind": "credits", "limits": limits, "status": _status(limits, on, bool(out)),
         "checked": entry.get("read") if theirs else None, "provider": {"credits": theirs["credits"]} if theirs else None,
         "error": entry.get("error", ""), "out": out, "period_start": start.timestamp(),
+        "span": "since the plan renewed" if day else "this month",
     }
 
 
@@ -672,7 +688,7 @@ def report(since=None, now=None, wait=False):
     this_month = db.usage_totals(month.timestamp())
     days = db.usage_days(start.timestamp())
     models = db.usage_models(month.timestamp())
-    services = [_claude(now), _openrouter(wait), _fireworks(wait), _groq(now), _cartesia(now, wait)]
+    services = [_claude(now), _openrouter(wait, now), _fireworks(wait, now), _groq(now), _cartesia(now, wait)]
     for service in services:
         sid, unit = service["id"], service["unit"]
         service.setdefault("balance", None)
@@ -742,5 +758,6 @@ def summary():
     lines = []
     for service in report()["services"]:
         figure, words = headline(service)
-        lines.append(f"{service['name']} ({service['does']}): {figure} this month, {words}. {service['source_note']}")
+        lines.append(f"{service['name']} ({service['does']}): {figure} {service.get('span') or 'this month'}, {words}. "
+                     f"{service['source_note']}")
     return "\n".join(lines)

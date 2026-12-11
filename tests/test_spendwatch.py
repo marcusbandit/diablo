@@ -221,12 +221,24 @@ class TestCartesia(unittest.TestCase):
         self.assertTrue(usage.credit_error(402))
         self.assertTrue(usage.credit_error(429, '{"error": "You have used all your credits"}'))
         self.assertFalse(usage.credit_error(429, '{"error": "rate limit exceeded"}'))
+        self.assertFalse(usage.credit_error(403, '{"error": "insufficient permissions"}'))
         self.assertFalse(usage.credit_error(500, "credit"))
         usage.mark_out("cartesia", "desk")
         self.assertTrue(usage.is_out("cartesia"))
         self.assertEqual(self.cartesia()["status"], "out")
         usage.record_speech("sonic-latest", "hello")
         self.assertFalse(usage.is_out("cartesia"))
+
+    def test_an_out_mark_from_before_the_renewal_is_stale(self):
+        db.set_setting("usage.cartesia.renews_day", str(dt.date.today().day))
+        db.set_setting("usage.out.cartesia", '{"at": %f, "origin": "desk"}' % (time.time() - 40 * DAY))
+        cartesia = self.cartesia()
+        self.assertIsNone(cartesia["out"])
+        self.assertNotEqual(cartesia["status"], "out")
+
+    def test_a_daily_key_limit_warns_again_the_next_day(self):
+        self.assertNotEqual(usage._reset_period("daily", at(2026, 12, 3)), usage._reset_period("daily", at(2026, 12, 10)))
+        self.assertEqual(usage._reset_period("monthly", at(2026, 12, 3)), "2026-12")
 
     def test_speech_skips_cartesia_while_it_is_out(self):
         usage.mark_out("cartesia", "phone")

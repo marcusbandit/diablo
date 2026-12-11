@@ -90,7 +90,7 @@ def refused_for_credits(error):
         text = answer.text.lower()
     except Exception:
         return False
-    return any(w in text for w in ("credit", "quota", "overage", "insufficient", "balance"))
+    return any(w in text for w in ("credit", "overage"))
 
 
 def _spawn_player(path):
