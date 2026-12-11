@@ -18,7 +18,7 @@ VOICE = devices.KINDS["voice"]
 TYPED = "telegram"
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
-PARENT = ("Marcus asked that Diablo always talk to him like a parent talking to their child: warm, gentle, "
+PARENT = ("Robin asked that Diablo always talk to him like a parent talking to their child: warm, gentle, "
           "simple words, in place of the formal butler voice.")
 MEMORY = "/srv/brain/.claude/projects/x/memory/talk-like-a-parent.md"
 

@@ -5,9 +5,14 @@ from pathlib import Path
 # Tests never read this box's own values: no local.env, a made-up tailnet and home subnet.
 os.environ["DIABLO_LOCAL_ENV"] = "/nonexistent/diablo-local.env"
 os.environ["DIABLO_TAILNET"] = "tailnet.example.ts.net"
-os.environ["DIABLO_HOME_SUBNET"] = "192.168.1.0/24"
-os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@example.com"
-os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
+os.environ["DIABLO_HOME_SUBNET"] = "192.0.2.0/24"
+os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=robin@example.com,work=work@example.com"
+os.environ["DIABLO_PEER_AGENTS"] = "agent@example.com=Example Agent=Alex Example"
+os.environ["DIABLO_OWNER_NAME"] = "Robin"
+os.environ["DIABLO_OWNER_FULL_NAME"] = "Robin Example"
+os.environ["DIABLO_FLEET"] = (
+    "box-standby standby t3; box-desktop desktop t3 wake=00:00:5e:00:53:01; box-hub hub t3; box-laptop laptop t3"
+)
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.
 os.environ["DIABLO_SPEECH_CACHE"] = "off"
 

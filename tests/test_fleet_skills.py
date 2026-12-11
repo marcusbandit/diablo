@@ -47,19 +47,19 @@ class TestPhoneAndFleetSkills(unittest.TestCase):
 
     def test_power_is_an_act_with_a_plain_line(self):
         with mock.patch("voice.skills.httpx.post", return_value=FakeResponse({"ok": True, "detail": "magic packet sent"})) as post:
-            kind, ok, text = skills.run("fleet_power", {"host": "banditbox", "action": "wake"}, {})
+            kind, ok, text = skills.run("fleet_power", {"host": "box-desktop", "action": "wake"}, {})
         self.assertEqual((kind, ok), ("act", True))
-        self.assertEqual(text, "wake sent to banditbox: magic packet sent")
-        self.assertEqual(post.call_args.kwargs["json"], {"host": "banditbox", "action": "wake"})
+        self.assertEqual(text, "wake sent to box-desktop: magic packet sent")
+        self.assertEqual(post.call_args.kwargs["json"], {"host": "box-desktop", "action": "wake"})
 
     def test_power_refuses_nonsense_before_asking(self):
         with mock.patch("voice.skills.httpx.post") as post:
-            self.assertFalse(skills.run("fleet_power", {"host": "banditbox", "action": "explode"}, {})[1])
+            self.assertFalse(skills.run("fleet_power", {"host": "box-desktop", "action": "explode"}, {})[1])
             self.assertFalse(skills.run("fleet_power", {"action": "wake"}, {})[1])
             post.assert_not_called()
 
     def test_where_tolerates_a_missing_seat(self):
-        state = {"devices": [{"name": "banditbox", "online": True, "self": True}, {"name": "homehub", "online": True}]}
+        state = {"devices": [{"name": "box-desktop", "online": True, "self": True}, {"name": "box-home", "online": True}]}
 
         def get(url, **kwargs):
             if url.endswith("/api/seat"):
@@ -71,7 +71,7 @@ class TestPhoneAndFleetSkills(unittest.TestCase):
         self.assertEqual((kind, ok), ("tell", True))
         self.assertEqual(
             text,
-            "The fleet viewer does not report where Diablo attends. banditbox is this very machine. Online: homehub.",
+            "The fleet viewer does not report where Diablo attends. box-desktop is this very machine. Online: box-home.",
         )
 
 

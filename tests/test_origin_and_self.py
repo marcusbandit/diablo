@@ -45,9 +45,9 @@ class TestOriginFor(unittest.TestCase):
         self.assertEqual(devices.origin_for({"master": True}, ""), "fleet app")
 
     def test_paired_device_names_client_and_device(self):
-        caller = {"master": False, "device": {"name": "banditbox desktop"}}
-        self.assertEqual(devices.origin_for(caller, "desktop"), "desktop app on banditbox desktop")
-        self.assertEqual(devices.origin_for(caller, "web"), "web app on banditbox desktop")
+        caller = {"master": False, "device": {"name": "box-desktop desktop"}}
+        self.assertEqual(devices.origin_for(caller, "desktop"), "desktop app on box-desktop desktop")
+        self.assertEqual(devices.origin_for(caller, "web"), "web app on box-desktop desktop")
 
     def test_only_real_clients_have_kinds(self):
         self.assertEqual(sorted(devices.KINDS), ["assist", "desktop", "launcher", "phone", "voice", "watch", "web"])
@@ -55,8 +55,8 @@ class TestOriginFor(unittest.TestCase):
 
 class TestChatOrigin(OriginCase):
     def test_paired_desktop_says_client_and_device(self):
-        origin = self.chat(self.pair("banditbox desktop"), source="desktop")
-        self.assertEqual(origin, "desktop app on banditbox desktop")
+        origin = self.chat(self.pair("box-desktop desktop"), source="desktop")
+        self.assertEqual(origin, "desktop app on box-desktop desktop")
 
     def test_section_follows_the_device(self):
         from hub import sections
@@ -64,8 +64,8 @@ class TestChatOrigin(OriginCase):
         with mock.patch.object(server.sections, "live", return_value={**section, "id": "workout", "name": "Workout"}), \
                 mock.patch.object(server.sections, "note_for", return_value="note"), \
                 mock.patch.object(server.sections, "conv_for", return_value="sec-workout"):
-            origin = self.chat(self.pair("banditbox desktop"), source="desktop", section="workout")
-        self.assertEqual(origin, "desktop app on banditbox desktop, section Workout")
+            origin = self.chat(self.pair("box-desktop desktop"), source="desktop", section="workout")
+        self.assertEqual(origin, "desktop app on box-desktop desktop, section Workout")
 
     def test_machine_token_is_unchanged(self):
         self.assertEqual(self.chat(HEADERS, source="phone"), "phone app")
@@ -73,18 +73,18 @@ class TestChatOrigin(OriginCase):
 
 class TestHostLine(unittest.TestCase):
     def test_primary_names_the_host(self):
-        with mock.patch.object(brains.socket, "gethostname", return_value="diablo-pi"), \
+        with mock.patch.object(brains.socket, "gethostname", return_value="box-hub"), \
                 mock.patch.object(brains.standby, "is_standby", return_value=False):
-            head = brains.prefix("desktop app on banditbox desktop", ["a note"])
+            head = brains.prefix("desktop app on box-desktop desktop", ["a note"])
         lines = head.split("\n")
-        self.assertTrue(lines[0].startswith("[desktop app on banditbox desktop, "))
-        self.assertEqual(lines[1], "[running on diablo-pi]")
+        self.assertTrue(lines[0].startswith("[desktop app on box-desktop desktop, "))
+        self.assertEqual(lines[1], "[running on box-hub]")
         self.assertEqual(lines[2], "a note")
 
     def test_standby_is_marked(self):
-        with mock.patch.object(brains.socket, "gethostname", return_value="nemurenai"), \
+        with mock.patch.object(brains.socket, "gethostname", return_value="box-standby"), \
                 mock.patch.object(brains.standby, "is_standby", return_value=True):
-            self.assertEqual(brains.host_line(), "[running on nemurenai, standby]")
+            self.assertEqual(brains.host_line(), "[running on box-standby, standby]")
 
     def test_charter_is_untouched_by_the_host(self):
         first = brains.charter.charter()
@@ -130,10 +130,10 @@ class TestApiHostLine(unittest.TestCase):
             return "ok", []
 
         with mock.patch.object(brains.agent, "run_agent", fake), \
-                mock.patch.object(brains.socket, "gethostname", return_value="nemurenai"), \
+                mock.patch.object(brains.socket, "gethostname", return_value="box-standby"), \
                 mock.patch.object(brains.standby, "is_standby", return_value=True):
             asyncio.run(brains.run_api("main", "hi", "telegram"))
-        self.assertEqual(seen["host_line"], "[running on nemurenai, standby]")
+        self.assertEqual(seen["host_line"], "[running on box-standby, standby]")
 
     def test_agent_prompt_carries_the_line(self):
         source = (Path(brains.__file__).parent / "agent.py").read_text()

@@ -30,10 +30,10 @@ CASES = [
     ("what's 12 times 12", "study_math", "voice"),
     ("explain eigenvalues to me", "study_math", "standard"),
     ("prove that the square root of two is irrational", "study_math", "chat"),
-    ("is banditbox online", "dev_system", "voice"),
+    ("is box-desktop online", "dev_system", "voice"),
     ("restart the hub service", "dev_system", "voice"),
     ("fix the crash in banditshell", "dev_system", "chat"),
-    ("build me a script that backs up the vault to nemurenai every night and then pings me on telegram", "dev_system", "chat"),
+    ("build me a script that backs up the vault to box-standby every night and then pings me on telegram", "dev_system", "chat"),
     ("research the best budget mechanical keyboards", "research", "standard"),
     ("sammenlign de bedste elbiler til under 300000 kroner grundigt", "research", "chat"),
     ("order a pizza", "purchase", "standard"),
@@ -66,7 +66,7 @@ def test_both_stages(text, subject, tier):
 
 def test_deep_is_reached_when_the_ceiling_allows_it(fake_settings):
     fake_settings["route.max_tier"] = "deep"
-    text = "build me a script that backs up the vault to nemurenai every night and then pings me on telegram"
+    text = "build me a script that backs up the vault to box-standby every night and then pings me on telegram"
     assert route.route(text, handoff=False).tier == "deep"
 
 

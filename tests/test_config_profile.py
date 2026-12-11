@@ -1,0 +1,123 @@
+import hashlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from hub import charter, fleet, hue, owner, peers
+
+ROOT = Path(__file__).resolve().parent.parent
+FLEET = "box-standby standby t3; box-desktop desktop t3 wake=00:00:5e:00:53:01; box-hub hub t3; box-laptop laptop t3"
+PROFILE = {
+    "DIABLO_LOCAL_ENV": "/nonexistent/diablo-local.env",
+    "DIABLO_OWNER_NAME": "Robin",
+    "DIABLO_OWNER_FULL_NAME": "Robin Example",
+    "DIABLO_OWNER_TITLE": "boss",
+    "DIABLO_TIMEZONE": "America/Toronto",
+    "DIABLO_CURRENCY": "CAD",
+    "DIABLO_FLEET": FLEET,
+    "DIABLO_PEER_AGENTS": "agent@example.com=Example Agent=Alex Example",
+}
+
+
+def test_fleet_reads_roles_t3_and_wake():
+    found = fleet.parse("box-a hub desktop t3 wake=00:00:5e:00:53:02; box-b; box-b standby; box-c laptop gpu")
+    assert [box.host for box in found] == ["box-a", "box-b", "box-c"]
+    assert found[0].roles == ("hub", "desktop") and found[0].t3 and found[0].mac == "00:00:5e:00:53:02"
+    assert found[1].roles == ("other",) and not found[1].t3
+    assert found[2].roles == ("laptop",)
+
+
+def test_fleet_asks_by_role(monkeypatch):
+    monkeypatch.setenv("DIABLO_FLEET", FLEET)
+    assert fleet.by_role("desktop") == "box-desktop"
+    assert fleet.by_role("build") == ""
+    assert fleet.t3_hosts() == ["box-standby", "box-desktop", "box-hub", "box-laptop"]
+    assert fleet.work_host() == "box-standby"
+    assert fleet.main_hub() == "box-hub"
+    assert fleet.mac("box-desktop") == "00:00:5e:00:53:01"
+
+
+def test_fleet_falls_back_to_the_older_keys(monkeypatch):
+    monkeypatch.delenv("DIABLO_FLEET", raising=False)
+    monkeypatch.setenv("DIABLO_DESKTOP_HOST", "old-desk")
+    monkeypatch.setenv("DIABLO_WOL_MAC", "00:00:5e:00:53:03")
+    monkeypatch.setenv("DIABLO_LAPTOPS", "old-lap")
+    monkeypatch.setenv("DIABLO_FLEET_EXTRA", "old-extra")
+    assert fleet.hosts() == ["old-desk", "old-lap", "old-extra"]
+    assert fleet.by_role("desktop") == "old-desk" and fleet.mac("old-desk") == "00:00:5e:00:53:03"
+
+
+def test_an_empty_fleet_names_no_box(monkeypatch):
+    for key in ("DIABLO_FLEET", "DIABLO_DESKTOP_HOST", "DIABLO_LAPTOPS", "DIABLO_FLEET_EXTRA"):
+        monkeypatch.delenv(key, raising=False)
+    assert fleet.hosts() == [] and fleet.by_role("desktop") == "" and fleet.work_host() == ""
+    assert fleet.main_hub() == "the main hub"
+    assert "set DIABLO_FLEET" in fleet.fleet_run("box-x", "true")
+
+
+def test_owner_without_a_name_stays_readable(monkeypatch):
+    monkeypatch.delenv("DIABLO_OWNER_NAME", raising=False)
+    monkeypatch.delenv("DIABLO_OWNER_FULL_NAME", raising=False)
+    assert owner.called() == "your owner" and owner.cap() == "Your owner" and owner.card() == "You"
+    assert owner.alt() == "" and owner.full_name() == "your owner" and owner.mail_name() == ""
+    assert owner.fill("Serve {owner}. {Owner} decides.") == "Serve your owner. Your owner decides."
+
+
+def test_owner_profile_fills_tokens(monkeypatch):
+    for key, value in PROFILE.items():
+        monkeypatch.setenv(key, value)
+    assert owner.fill("{owner} {owner_full} {Title} {money} {city}") == "Robin Robin Example Boss dollars Toronto"
+    assert owner.zone().key == "America/Toronto"
+    monkeypatch.setenv("DIABLO_TIMEZONE", "Nowhere/Never")
+    assert owner.zone_name() == owner.DEFAULT_ZONE
+
+
+def test_peers_come_from_config(monkeypatch):
+    monkeypatch.setenv("DIABLO_PEER_AGENTS", "Agent@Example.com=Example Agent=Alex Example; other@example.com")
+    assert peers.addresses() == "agent@example.com,other@example.com"
+    assert peers.names() == "agent@example.com=Example Agent"
+    assert peers.section_id() == "example-agent" and peers.title() == "Example Agent"
+    assert peers.person_of("agent@example.com") == "Alex Example"
+    assert peers.tags() == ("[Agent]", "[For Alex Example]")
+    text = peers.protocol("agent@example.com")
+    assert "Example Agent (Alex Example's agent)" in text and "{" not in text
+
+
+def test_no_peers_means_a_generic_panel(monkeypatch):
+    monkeypatch.delenv("DIABLO_PEER_AGENTS", raising=False)
+    monkeypatch.delenv("DIABLO_MAIL_AGENT", raising=False)
+    assert peers.peers() == [] and peers.section_id() == "agents" and peers.title() == "Agents"
+    assert peers.tags() == ("[Agent]",)
+
+
+def test_hue_names_parse_display_names_and_nicknames(monkeypatch):
+    monkeypatch.setenv("DIABLO_HUE_NAMES", "left=desk lamp,desk; up=ceiling light")
+    words = hue.lamp_words()
+    assert words == {"left": ["desk lamp", "desk"], "up": ["ceiling light"]}
+
+
+def test_hue_names_default_to_the_three_lamps():
+    assert hue.NAMES == {"left": "corner lamp", "up": "ceiling panel", "right": "wood lamp"}
+    assert hue.TARGETS["ceiling panel"] == "up" and hue.TARGETS["surimu"] == "up"
+
+
+def test_the_charter_renders_from_config_with_no_tokens_left(monkeypatch):
+    for key, value in PROFILE.items():
+        monkeypatch.setenv(key, value)
+    text = charter.render(charter.OPENING + "\n\n" + charter.BODY)
+    assert "serving Robin" in text and "t3-box-standby" in text and "box-desktop" in text
+    assert "{owner}" not in text and "{desktop}" not in text and "{t3_boxes}" not in text
+
+
+def _render(env):
+    code = "import hashlib; from hub import charter; print(hashlib.sha256((charter.charter() + charter.charter('milim')).encode()).hexdigest())"
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def test_the_charter_is_byte_identical_across_restarts():
+    env = {**os.environ, **PROFILE, "DIABLO_PERSONA_MD": str(ROOT / "PERSONA.md")}
+    first, second = _render(env), _render(env)
+    assert first == second and first != hashlib.sha256(b"").hexdigest()
+    assert _render({**env, "DIABLO_OWNER_NAME": "Sam"}) != first

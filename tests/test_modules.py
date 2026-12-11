@@ -197,7 +197,7 @@ class TestWorkoutRead(ModuleCase):
                       lambda: (self.state / "overview.json").write_text("{")):
             setup()
             for text in strings(workout.panel({})):
-                for word in ("pushup", "banditbox", ".json", "syncs", "Syncthing"):
+                for word in ("pushup", "box-desktop", ".json", "syncs", "Syncthing"):
                     self.assertNotIn(word.lower(), text.lower(), text)
 
     def test_the_log_button_takes_its_size_and_exercise_from_the_last_set(self):

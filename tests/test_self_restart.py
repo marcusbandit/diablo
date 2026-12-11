@@ -116,8 +116,8 @@ class TestSafety(RestartCase):
         self.assertTrue(selfrestart.assess("main")["safe"])
 
     def test_thread_waiting_on_a_question_blocks_and_running_thread_only_listed(self):
-        db.add_watch("t-run", "nemurenai", "Build", "main")
-        db.add_watch("t-ask", "banditbox", "Review", "main")
+        db.add_watch("t-run", "box-standby", "Build", "main")
+        db.add_watch("t-ask", "box-desktop", "Review", "main")
         db.set_watch("t-ask", "asking")
         verdict = selfrestart.assess("main")
         self.assertFalse(verdict["safe"])
@@ -128,7 +128,7 @@ class TestSafety(RestartCase):
         self.assertIn("approval or question", status["t-ask"])
 
     def test_running_thread_alone_does_not_block(self):
-        db.add_watch("t-run", "nemurenai", "Build", "main")
+        db.add_watch("t-run", "box-standby", "Build", "main")
         verdict = selfrestart.assess("main")
         self.assertTrue(verdict["safe"])
         self.assertEqual([t["thread_id"] for t in verdict["threads"]], ["t-run"])
@@ -296,7 +296,7 @@ class TestPerform(RestartCase):
 
 
 class TestAnnounce(RestartCase):
-    def test_tells_marcus_once_after_a_restart(self):
+    def test_tells_owner_once_after_a_restart(self):
         settings.set_setting(selfrestart.ANNOUNCE_KEY, json.dumps({"conv": "main", "reason": "new charter", "at": time.time()}))
         sent, asked = [], []
 
@@ -366,8 +366,8 @@ class TestWatchesSurviveARestart(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = str(Path(tmp) / "diablo.db")
             db.init(path)
-            db.add_watch("thread-1", "nemurenai", "Build the thing", "main")
-            db.add_watch("thread-2", "banditbox", "Review", "web-3")
+            db.add_watch("thread-1", "box-standby", "Build the thing", "main")
+            db.add_watch("thread-2", "box-desktop", "Review", "web-3")
             db.set_watch("thread-2", "asking")
             db.init(path)
             kept = {w["thread_id"]: w["state"] for w in db.open_watches()}
@@ -436,11 +436,11 @@ class TestTool(unittest.TestCase):
         text = mcp_server.restart_text({
             "safe": False, "restarting": False,
             "reasons": ["the ears are speaking, so he is speaking"],
-            "threads": [{"thread_id": "t1", "title": "Build", "environment": "nemurenai", "status": "running"}],
+            "threads": [{"thread_id": "t1", "title": "Build", "environment": "box-standby", "status": "running"}],
         })
         self.assertIn("Not restarting", text)
         self.assertIn("speaking", text)
-        self.assertIn("t1 on nemurenai", text)
+        self.assertIn("t1 on box-standby", text)
 
     def test_scheduled_and_dry_run_wording(self):
         self.assertIn("scheduled", mcp_server.restart_text({"safe": True, "restarting": True, "threads": []}))
