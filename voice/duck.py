@@ -10,19 +10,24 @@ is what holds on a box whose ALSA default goes through the PulseAudio plugin, wh
 once showed up as "ALSA plug-in [python3.12]" and was turned down as he spoke (2026-11-16).
 Children do not count: the ears start real apps, and those are turned down like any other.
 
-When it ends, each stream gets the exact volume it had, but only where nobody moved it since:
-a volume he changed while it was down stays where he put it. That happens the moment the
-exchange ends, with no linger, and the sound hold (voice/speakers.py) plays what it paused
-only after that, through before_resume() and on_release: "There shall never be a moment where
-video is playing that was playing before, where there is no audio" (Marcus, 2026-11-22).
+It turns a stream down through its PipeWire soft volume, never the volume pactl and the
+mixer show (see PipeWire). WirePlumber saves the mixer volume per app and gives it to the app's
+next stream; it never sees the soft one, so no ducked level can stick to an app. Turning down
+with pactl once did: a chat app and the browser were saved near silent and started that way
+for good (2026-12-11).
 
-WirePlumber remembers each app's last volume. A stream that closes while turned down leaves
-its app saved at the low level, and the app's next stream would start quiet (pw-play was left
-at 0.000064 that way on 2026-11-11). Such an app is an orphan here: the next stream of it that
-starts at the low level gets the old volume back, which also mends the saved one.
+When it ends, each stream's soft volume goes back to the stream's own volume, which is exact by
+construction, and a volume he changed while it was down already won, since a mixer write beats
+the soft one. That happens the moment the exchange ends, with no linger, and the sound hold
+(voice/speakers.py) plays what it paused only after that, through before_resume() and
+on_release: "There shall never be a moment where video is playing that was playing before,
+where there is no audio" (Marcus, 2026-11-22). The hold's own dims go through dim() and lift()
+here, the same way.
 
-What is turned down, and the orphans, are written to ~/.local/state/diablo/ducked.json, so a
-crash gives everything back on the next start and a stop gives it back on the way out.
+What is turned down is written to ~/.local/state/diablo/ducked.json, so a crash gives
+everything back on the next start and a stop gives it back on the way out. On start and every
+CHECK_S seconds with no conversation on, check() lifts any stream whose soft volume still sits
+below its own.
 
 Settings, in ~/.config/diablo/duck.json, edited from the central card's Settings:
     {"on": true, "level": 20}
@@ -46,12 +51,12 @@ STATE_FILE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/stat
 DEFAULTS = {"on": True, "level": 20}
 LEVELS = (10, 15, 20, 30)
 POLL_S = 0.25
-IDLE_POLL_S = 2.0
 SLACK = 700
 DUCK_STEPS, DUCK_SECONDS = 3, 0.09
 RESTORE_STEPS, RESTORE_SECONDS = 6, 0.3
 SUSPEND_IDLE_S = 600.0
-ORPHAN_DAYS = 14
+CHECK_S = 30.0
+LEGACY_DAYS = 14
 OWN = ("diablo", "pw-play")
 ALL = "all"
 
@@ -87,8 +92,20 @@ def save_settings(changes, path=None):
     return settings(path)
 
 
-class Pactl:
-    """The sink inputs, read and set through pactl."""
+class PipeWire:
+    """The playback streams, read with pw-dump and turned down through their soft volume.
+
+    A stream has two volumes. channelVolumes is the one pactl, pavucontrol and the app itself
+    set, and WirePlumber saves it per app. softVolumes is the gain PipeWire applies, which a
+    channelVolumes write overrides, and which WirePlumber never saves. Ducking writes only the
+    soft volume, so his saved app volumes never see a ducked level, a stream that closes while
+    down leaves nothing behind, and giving back means setting the soft volume to the channel
+    volume, which nobody but him or the app changed. Volumes here are in pactl units, 65536 for
+    100% on its cubic scale, the same as the hold's ops; index is the pactl sink-input index,
+    which is the node's object.serial."""
+
+    def __init__(self):
+        self.ids = {}
 
     @staticmethod
     def _run(cmd):
@@ -99,31 +116,66 @@ class Pactl:
         return done.stdout if done.returncode == 0 else None
 
     def streams(self):
-        """The sink inputs, or None when pactl did not answer: an empty list would read as every
-        stream gone."""
-        out = self._run(["pactl", "-f", "json", "list", "sink-inputs"])
+        """The playback streams, or None when pw-dump did not answer: an empty list would read
+        as every stream gone."""
+        out = self._run(["pw-dump"])
         if out is None:
             return None
         try:
             raw = json.loads(out or "[]")
         except ValueError:
             return None
-        out = []
-        for item in raw if isinstance(raw, list) else []:
-            props = item.get("properties") or {}
-            out.append({
-                "index": item.get("index"),
+        streams, ids = [], {}
+        for obj in raw if isinstance(raw, list) else []:
+            if not isinstance(obj, dict) or obj.get("type") != "PipeWire:Interface:Node":
+                continue
+            info = obj.get("info") or {}
+            props = info.get("props") or {}
+            if props.get("media.class") != "Stream/Output/Audio":
+                continue
+            index = _pid(props.get("object.serial"))
+            if index is None:
+                continue
+            params = next((p for p in (info.get("params") or {}).get("Props") or []
+                           if isinstance(p, dict) and p.get("channelVolumes")), {})
+            ids[index] = obj.get("id")
+            soft = params.get("softVolumes")
+            streams.append({
+                "index": index,
                 "app": str(props.get("application.name") or ""),
                 "binary": str(props.get("application.process.binary") or ""),
                 "node": str(props.get("node.name") or ""),
                 "pid": _pid(props.get("application.process.id")),
                 "title": str(props.get("media.name") or ""),
-                "volume": [int(ch.get("value", 0)) for ch in (item.get("volume") or {}).values()],
+                "volume": [units(v) for v in params.get("channelVolumes") or []],
+                "soft": [units(v) for v in soft] if soft else None,
             })
-        return out
+        self.ids = ids
+        return streams
 
     def set_volume(self, index, values):
+        """The mixer volume, through pactl. Only recover() uses it, for a ducked.json written
+        before the duck moved to the soft volume."""
         self._run(["pactl", "set-sink-input-volume", str(index), *[str(int(round(v))) for v in values]])
+
+    def set_soft(self, index, values):
+        node = self.ids.get(index)
+        if node is None or not values:
+            return
+        gains = ", ".join(f"{linear(v):.10f}" for v in values)
+        self._run(["pw-cli", "set-param", str(node), "Props", f"{{ softVolumes: [ {gains} ] }}"])
+
+
+def units(gain):
+    """A linear gain in pactl units (65536 is 100% on pactl's cubic scale)."""
+    try:
+        return int(round(max(0.0, float(gain)) ** (1 / 3) * 65536))
+    except (TypeError, ValueError):
+        return 0
+
+
+def linear(value):
+    return max(0.0, float(value) / 65536) ** 3
 
 
 def _pid(value):
@@ -193,7 +245,7 @@ class Ducker:
     """One per ears process. update() follows the ears' state; the thread does the rest."""
 
     def __init__(self, backend=None, config_file=None, state_file=None, clock=time.monotonic, wall=time.time):
-        self.backend = backend or Pactl()
+        self.backend = backend or PipeWire()
         self.config_file = config_file or CONFIG_FILE
         self.state_file = Path(state_file or STATE_FILE)
         self.clock, self.wall = clock, wall
@@ -207,13 +259,12 @@ class Ducker:
         self.ended = False
         self.suspended = False
         self.suspended_at = 0.0
+        self.checked_at = None
         self.held = {}
-        self.apps = {}
-        self.orphans = {}
+        self.legacy = {}
         self.foreign = lambda: set()
         self.exempt = lambda: []
         self.on_release = lambda: None
-        self.first = None
         self.his = set()
         self.spared = set()
         self.resumed = set()
@@ -238,7 +289,7 @@ class Ducker:
 
     def update(self, active):
         """The ears' state writer calls this, so it never waits on the lock the thread holds
-        while pactl runs."""
+        while pw-cli runs."""
         active = bool(active)
         if active == self.active:
             return
@@ -285,6 +336,43 @@ class Ducker:
     def quiet(self):
         """True when the ears run the duck and no conversation is on."""
         return self.started and not self._wanted()
+
+    def dim(self, ops):
+        """The sound hold's dims, [{"stream", "from", "to"}], made the same way as the duck's:
+        on the soft volume, so WirePlumber never saves them either."""
+        moves = [(op["stream"], op["from"], op["to"]) for op in ops if op.get("stream") is not None
+                 and op.get("from") and op.get("to")]
+        if not moves:
+            return
+        with self.lock:
+            if self.backend.streams() is None:
+                return
+            self._ramp(moves, DUCK_STEPS, DUCK_SECONDS)
+
+    def lift(self, ops):
+        """The sound hold gives its dims back: each stream's soft volume goes back to its own
+        volume, the exact one, whoever moved it since. A stream the duck took over meanwhile
+        stays the duck's, which gives it back when the conversation ends."""
+        with self.lock:
+            streams = self.backend.streams()
+            if streams is None:
+                return
+            live = {s["index"]: s for s in streams}
+            moves = []
+            for op in ops:
+                stream = live.get(op.get("stream"))
+                if stream is None or stream["index"] in self.held or not stream["volume"]:
+                    continue
+                soft = stream.get("soft")
+                if soft and len(soft) == len(stream["volume"]):
+                    if not any(v - x > SLACK for x, v in zip(soft, stream["volume"])):
+                        continue
+                    start = soft
+                else:
+                    start = op.get("to") if len(op.get("to") or []) == len(stream["volume"]) else stream["volume"]
+                moves.append((stream["index"], start, stream["volume"]))
+            if moves:
+                self._ramp(moves, RESTORE_STEPS, RESTORE_SECONDS)
 
     def before_resume(self, names=(), streams=()):
         """The sound hold calls this right before it plays what it paused, and waits for it, so
@@ -349,7 +437,7 @@ class Ducker:
                 log.exception("duck tick failed")
             ended, self.ended = self.ended, False
             fast = self.engaged or self.held or self._wanted()
-            wait = POLL_S if fast else (IDLE_POLL_S if self.orphans else 30.0)
+            wait = POLL_S if fast else (2.0 if self.legacy else CHECK_S)
         if ended:
             try:
                 self.on_release()
@@ -371,15 +459,15 @@ class Ducker:
             self.suspended = False
         if wanted and not self.engaged:
             self.engaged = True
-            self.first = None
             self.his = set()
             self.spared = set()
             self.resumed = set()
             self.cfg = settings(self.config_file)
         if wanted and self.cfg["on"] and not self.suspended:
             self._sweep()
-        elif self.orphans:
-            self._heal()
+        elif not wanted and not self.held and (self.checked_at is None or self.clock() - self.checked_at >= (2.0 if self.legacy else CHECK_S)):
+            self.checked_at = self.clock()
+            self.check()
 
     def _sweep(self):
         streams = self.backend.streams()
@@ -388,36 +476,34 @@ class Ducker:
         live = {s["index"]: s for s in streams}
         changed = False
         for index in [i for i in self.held if i not in live]:
-            entry = self.held.pop(index)
-            if not any(e["app"] == entry["app"] for e in self.held.values()):
-                self.orphans[entry["app"]] = {"from": entry["from"], "to": entry["to"], "at": self.wall()}
+            self.held.pop(index)
             changed = True
-        if self.first is None:
-            self.first = max((s["index"] for s in streams), default=-1)
+        for index, entry in list(self.held.items()):
+            if not near(live[index]["volume"], entry["from"]):
+                # He, or the app, set the stream's own volume: that write already beats the
+                # soft one, so the stream plays at his level and stays his until the end.
+                self.held.pop(index)
+                self.his.add(index)
+                self.backend.set_soft(index, live[index]["volume"])
+                changed = True
+        for index, entry in self.held.items():
+            # Any Props write on the stream, even one that keeps its volume or only sets mute,
+            # puts its own volume back in charge, and the soft volume reads the same after it.
+            # So the duck says its level again on every look.
+            self.backend.set_soft(index, entry["to"])
         foreign = self.foreign() or set()
         exempt = [m for m in self.exempt() or [] if m]
         moves = []
         for stream in streams:
             index, volume = stream["index"], stream["volume"]
-            if own(stream):
-                changed = self._mend(stream) or changed
-                continue
-            if index in self.held or index in self.his or index in foreign or not volume:
+            if own(stream) or index in self.held or index in self.his or index in foreign or not volume:
                 continue
             names = (stream["app"].lower(), stream["binary"].lower())
             if any(m in n for m in exempt for n in names if n) or self.spared.intersection(n for n in names if n):
                 continue
-            key = app_key(stream)
-            known = self.apps.get(key) or self.orphans.get(key)
-            if index > self.first and known and near(volume, known["to"]) and len(known["from"]) == len(volume):
-                start, low = known["from"], volume
-            else:
-                start, low = volume, lowered(volume, self.cfg["level"])
-            self.held[index] = {"app": key, "name": stream["app"] or stream["binary"], "from": start, "to": low}
-            self.apps.setdefault(key, {"from": start, "to": low})
-            self.orphans.pop(key, None)
-            if low != volume:
-                moves.append((index, volume, low))
+            low = lowered(volume, self.cfg["level"])
+            self.held[index] = {"app": app_key(stream), "name": stream["app"] or stream["binary"], "from": volume, "to": low}
+            moves.append((index, volume, low))
             changed = True
         if changed:
             self._save()
@@ -426,7 +512,7 @@ class Ducker:
             log.info("turned down %s", ", ".join(self.held[i]["name"] or str(i) for i, _, _ in moves))
 
     def _relevel(self):
-        """A new level while turned down: the streams move to it from their old volume, except
+        """A new level while turned down: the streams move to it from their own volume, except
         one he moved meanwhile, which is his and left where he put it."""
         streams = self.backend.streams()
         if streams is None:
@@ -437,145 +523,164 @@ class Ducker:
             stream = live.get(index)
             if stream is None:
                 continue
-            if not near(stream["volume"], entry["to"]):
+            if not near(stream["volume"], entry["from"]):
                 self.held.pop(index)
                 self.his.add(index)
                 continue
             low = lowered(entry["from"], self.cfg["level"])
             if low != entry["to"]:
-                moves.append((index, stream["volume"], low))
+                moves.append((index, entry["to"], low))
                 entry["to"] = low
-        for key, known in self.apps.items():
-            known["to"] = lowered(known["from"], self.cfg["level"])
         if moves:
             self._save()
             self._ramp(moves, DUCK_STEPS, DUCK_SECONDS)
 
     def _give_back(self, glide=True, only=None):
-        """Everything held comes back, or only the streams only(index, live stream) picks."""
+        """Everything held comes back, or only the streams only(index, live stream) picks. Each
+        stream's soft volume goes back to its own volume as it is now, which nobody but him or
+        the app sets, so it is exact. A stream that closed meanwhile needs nothing: no ducked
+        level was ever saved for its app."""
         if not self.held:
-            self.apps.clear()
             return
         streams = self.backend.streams()
         if streams is None:
             return
         live = {s["index"]: s for s in streams}
-        before = dict(self.held)
-        picked = [i for i in before if only is None or only(i, live.get(i))]
+        picked = [i for i in list(self.held) if only is None or only(i, live.get(i))]
         moves, given = [], []
         for index in picked:
             entry = self.held.pop(index)
             stream = live.get(index)
-            if stream is None:
-                if not any(e["app"] == entry["app"] and i in live for i, e in before.items()):
-                    self.orphans[entry["app"]] = {"from": entry["from"], "to": entry["to"], "at": self.wall()}
+            if stream is None or not stream["volume"]:
                 continue
-            if near(stream["volume"], entry["to"]):
-                moves.append((index, stream["volume"], entry["from"]))
-                given.append(entry["name"] or str(index))
-        if only is None:
-            self.apps.clear()
+            start = entry["to"] if len(entry["to"]) == len(stream["volume"]) else stream["volume"]
+            moves.append((index, start, stream["volume"]))
+            given.append(entry["name"] or str(index))
         if moves:
             if glide:
                 self._ramp(moves, RESTORE_STEPS, RESTORE_SECONDS)
             else:
                 for index, _, end in moves:
-                    self.backend.set_volume(index, end)
+                    self.backend.set_soft(index, end)
             log.info("gave back %s", ", ".join(given))
         self._save()
 
-    def _heal(self):
-        """An orphan app's next stream starts at the low level WirePlumber saved: lift it back."""
-        cutoff = self.wall() - ORPHAN_DAYS * 86400
-        stale = [k for k, o in self.orphans.items() if o.get("at", 0) < cutoff]
-        for key in stale:
-            self.orphans.pop(key)
+    def check(self):
+        """The safety net, on start and every CHECK_S while no conversation is on: a stream whose
+        soft volume sits below its own volume was left turned down by a run that died, or by a
+        path nothing gave back, and gets its own volume again. Diablo's own streams and what the
+        sound hold dims right now are left alone."""
         streams = self.backend.streams()
         if streams is None:
-            if stale:
-                self._save()
-            return
-        healed, mended = [], False
+            return []
+        foreign = self.foreign() or set()
+        lifted = []
         for stream in streams:
-            key = app_key(stream)
-            orphan = self.orphans.get(key)
-            if orphan is None:
+            soft, volume = stream.get("soft"), stream["volume"]
+            if own(stream) or stream["index"] in self.held or stream["index"] in foreign or not soft or len(soft) != len(volume):
                 continue
-            if own(stream):
-                mended = self._mend(stream) or mended
-                continue
-            if len(stream["volume"]) != len(orphan["from"]):
-                continue
-            if near(stream["volume"], orphan["to"]):
-                self.backend.set_volume(stream["index"], orphan["from"])
-                healed.append(key)
-            self.orphans.pop(key, None)
-        if healed:
-            log.info("gave back the saved volume of %s", ", ".join(healed))
-        if healed or mended or stale:
-            self._save()
-
-    def _mend(self, stream):
-        """His own stream starting at the low level an earlier run left saved for its name gets
-        its volume back, and that orphan goes. An orphan his stream does not match may belong to
-        another app of the same name, so it stays for that app."""
-        key = app_key(stream)
-        orphan = self.orphans.get(key)
-        if orphan is None or len(stream["volume"]) != len(orphan["from"]) or not near(stream["volume"], orphan["to"]):
-            return False
-        self.orphans.pop(key)
-        self.backend.set_volume(stream["index"], orphan["from"])
-        log.info("gave back the volume of his own %s", stream["app"] or stream["binary"] or stream["index"])
-        return True
+            if any(v - s > SLACK for s, v in zip(soft, volume)):
+                self.backend.set_soft(stream["index"], volume)
+                lifted.append(stream["app"] or stream["binary"] or str(stream["index"]))
+        if lifted:
+            log.warning("lifted %s, left turned down", ", ".join(lifted))
+        if self.legacy:
+            before = len(self.legacy)
+            self._mend_legacy(streams)
+            if len(self.legacy) != before:
+                self._save()
+        return lifted
 
     def _ramp(self, moves, steps, seconds):
         for step in range(1, steps + 1):
             t = step / steps
             for index, start, end in moves:
-                self.backend.set_volume(index, [a + (b - a) * t for a, b in zip(start, end)])
+                self.backend.set_soft(index, [a + (b - a) * t for a, b in zip(start, end)])
             if step < steps and seconds:
                 time.sleep(seconds / steps)
 
     def _save(self):
         try:
-            if not self.held and not self.orphans:
+            if not self.held and not self.legacy:
                 self.state_file.unlink(missing_ok=True)
                 return
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.state_file.with_suffix(".tmp")
             tmp.write_text(json.dumps({
                 "at": self.wall(),
+                "soft": True,
                 "held": [dict(entry, index=index) for index, entry in self.held.items()],
-                "orphans": self.orphans,
+                "legacy": self.legacy,
             }))
             tmp.replace(self.state_file)
         except OSError as error:
             log.warning("ducked.json not written: %s", error)
 
     def recover(self):
-        """What a run that died left turned down goes back up; what closed meanwhile is an orphan."""
+        """What a run that died left turned down goes back up. A file from before the duck moved
+        to the soft volume held streams whose own volume it had lowered: those get the volume
+        it wrote down for them, where nobody moved it since."""
         try:
             saved = json.loads(self.state_file.read_text())
         except (OSError, ValueError):
-            return
-        if not isinstance(saved, dict):
-            return
-        held = {}
-        for entry in saved.get("held") or []:
-            try:
-                held[int(entry["index"])] = {"app": str(entry["app"]), "name": str(entry.get("name") or ""),
-                                             "from": [int(v) for v in entry["from"]], "to": [int(v) for v in entry["to"]]}
-            except (KeyError, TypeError, ValueError):
-                continue
-        orphans = saved.get("orphans") if isinstance(saved.get("orphans"), dict) else {}
-        self.orphans = {str(k): v for k, v in orphans.items() if isinstance(v, dict) and "from" in v and "to" in v}
-        self.held = held
-        if held:
-            log.info("giving back %d left turned down by the last run", len(held))
-        self._give_back(glide=False)
-        if self.orphans:
-            self._heal()
+            saved = None
+        if isinstance(saved, dict):
+            held = {}
+            for entry in saved.get("held") or []:
+                try:
+                    held[int(entry["index"])] = {"app": str(entry["app"]), "name": str(entry.get("name") or ""),
+                                                 "from": [int(v) for v in entry["from"]], "to": [int(v) for v in entry["to"]]}
+                except (KeyError, TypeError, ValueError):
+                    continue
+            if held:
+                log.info("giving back %d left turned down by the last run", len(held))
+            if saved.get("soft"):
+                self.held = held
+                self._give_back(glide=False)
+            else:
+                self._legacy(held, saved.get("orphans"))
+            legacy = saved.get("legacy") if isinstance(saved.get("legacy"), dict) else {}
+            for key, entry in legacy.items():
+                self.legacy.setdefault(str(key), entry)
         self._save()
+        self.checked_at = self.clock()
+        self.check()
 
+    def _legacy(self, held, orphans):
+        """A ducked.json from before the soft volume: the old duck lowered the mixer volume, which
+        WirePlumber saved for the app. Streams still live and still down get the volume it wrote
+        down; an app whose stream closed while down (an orphan) is kept in self.legacy, and its
+        next stream that starts at the low level is lifted the same way, which mends the saved
+        volume too."""
+        streams = self.backend.streams()
+        live = {s["index"]: s for s in streams or []}
+        for index, entry in held.items():
+            stream = live.get(index)
+            if stream is not None and near(stream["volume"], entry["to"]):
+                self._set_mixer(index, entry["from"])
+            elif stream is None:
+                self.legacy[entry["app"]] = {"from": entry["from"], "to": entry["to"], "at": self.wall()}
+        for key, orphan in (orphans if isinstance(orphans, dict) else {}).items():
+            if isinstance(orphan, dict) and "from" in orphan and "to" in orphan:
+                self.legacy[str(key)] = {"from": orphan["from"], "to": orphan["to"], "at": orphan.get("at", self.wall())}
+        if streams is not None:
+            self._mend_legacy(streams)
+
+    def _mend_legacy(self, streams):
+        cutoff = self.wall() - LEGACY_DAYS * 86400
+        for key in [k for k, o in self.legacy.items() if o.get("at", 0) < cutoff]:
+            self.legacy.pop(key)
+        for stream in streams:
+            orphan = self.legacy.get(app_key(stream))
+            if orphan is None or len(stream["volume"]) != len(orphan["from"]):
+                continue
+            if near(stream["volume"], orphan["to"]):
+                self._set_mixer(stream["index"], orphan["from"])
+                log.info("gave back the saved volume of %s", app_key(stream))
+            self.legacy.pop(app_key(stream), None)
+
+    def _set_mixer(self, index, values):
+        if hasattr(self.backend, "set_volume"):
+            self.backend.set_volume(index, values)
 
 DUCK = Ducker()

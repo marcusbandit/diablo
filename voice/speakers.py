@@ -366,12 +366,14 @@ class SoundHold:
             self.resumes = paused_sound(self.ops, sources)
             if self.ops:
                 _save_held(self.ops)
-            media.apply(self.ops)
+            media.apply(others(self.ops))
+            duck.DUCK.dim(dims(self.ops))
         except Exception as error:
             log.warning("gvoice hold failed: %s", error)
             taken, self.ops = self.ops, []
             try:
-                media.undo(taken)
+                duck.DUCK.lift(dims(taken))
+                media.undo(others(taken))
             except Exception:
                 pass
             HELD_FILE.unlink(missing_ok=True)
@@ -394,7 +396,11 @@ class SoundHold:
             hush.__exit__(None, None, None)
         if ops:
             try:
-                self.media.undo(ops)
+                duck.DUCK.lift(dims(ops))
+            except Exception as error:
+                log.warning("giving the dims back failed: %s", error)
+            try:
+                self.media.undo(others(ops))
             except Exception as error:
                 log.warning("gvoice release failed: %s", error)
             log.info("gave back %d", len(ops))
@@ -413,6 +419,16 @@ def paused_sound(ops, sources):
             names += [n for n in src.get("names") or [] if n]
             streams += [s["index"] for s in src.get("streams") or [] if s.get("index") is not None]
     return names, streams
+
+
+def dims(ops):
+    """The hold's dims. The duck makes them on the soft volume (duck.Ducker.dim), never gvoice
+    through pactl, so WirePlumber never saves a dimmed level for the app."""
+    return [op for op in ops if op.get("op") == "dim"]
+
+
+def others(ops):
+    return [op for op in ops if op.get("op") != "dim"]
 
 
 def leave_to_duck(ops, ducked):
@@ -506,9 +522,16 @@ class Hold:
         HELD_FILE.unlink(missing_ok=True)
         if age > RECOVER_WITHIN:
             ops = [op for op in ops if op.get("op") != "pause"]
-        if media is not None and ops:
+        if ops:
             log.info("giving back %d left over from the last run", len(ops))
             try:
+                duck.DUCK.lift(dims(ops))
+            except Exception as error:
+                log.warning("giving the dims back failed: %s", error)
+        if media is not None and ops:
+            try:
+                # The dims go to gvoice too: a file from before the hold dimmed through the soft
+                # volume lowered the mixer volume, and gvoice gives that back where it still is.
                 media.undo(ops)
             except Exception as error:
                 log.warning("gvoice recover failed: %s", error)
