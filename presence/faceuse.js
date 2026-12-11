@@ -27,22 +27,34 @@ function slot(tally, persona, part, name) {
     return p[part][name] = p[part][name] || { ms: 0, shows: 0 };
 }
 
+// The longest stretch one credit may cover. shell.qml takes the tally every minute, so a longer
+// gap is time the orb never saw (a suspend, a clock jump).
+const MAX_CREDIT_MS = 70000;
+
 // The time since the last change goes to what was showing then.
 function credit(tally, persona, was, ms) {
     if (!(ms > 0) || !was)
         return;
     for (const part of PARTS) {
         if (was[part])
-            slot(tally, persona, part, was[part]).ms += Math.round(ms);
+            slot(tally, persona, part, was[part]).ms += Math.round(Math.min(ms, MAX_CREDIT_MS));
     }
 }
 
 // A drawing that just came up, or came up under the other persona, counts as one more showing.
+// A blink counts once for the closed eyes, and the look it opens back onto is not counted again.
 function count(tally, persona, was, now) {
+    const before = was || {};
     for (const part of PARTS) {
-        if (now[part] && now[part] !== (was || {})[part])
+        const prev = part === "eyes" && before.eyes === "closed" ? before.open : before[part];
+        if (now[part] && now[part] !== prev)
             slot(tally, persona, part, now[part]).shows += 1;
     }
+}
+
+// What was showing, carrying the last open look through a blink.
+function remember(was, now) {
+    return Object.assign({}, now, { open: now.eyes === "closed" ? (was || {}).open || "" : now.eyes });
 }
 
 function isEmpty(tally) {

@@ -2,12 +2,13 @@
 (presence/faceuse.js) that diablo-presence adds to ~/.local/state/diablo/face-usage.json every
 minute. `diablo-ears faces` prints it, every drawing listed, the ones never shown included."""
 import json
+import os
 import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 FACES = REPO / "assets/faces"
-USAGE_FILE = Path.home() / ".local/state/diablo/face-usage.json"
+USAGE_FILE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "diablo/face-usage.json"
 PARTS = {"eyes": "eye looks", "mouths": "mouth shapes", "faces": "whole moods"}
 PERSONAS = ["diablo", "milim"]
 WHOLE = ["asleep", "resting", "wink"]
@@ -23,13 +24,14 @@ def drawings(faces=FACES):
 
 def load(path=USAGE_FILE):
     try:
-        return json.loads(Path(path).read_text())
+        usage = json.loads(Path(path).read_text())
     except (OSError, ValueError):
-        return {"since": 0, "updated": 0, "personas": {}}
+        usage = None
+    return usage if isinstance(usage, dict) and isinstance(usage.get("personas"), dict) else {"since": 0, "updated": 0, "personas": {}}
 
 
 def rows(usage, persona, part, names):
-    """(name, seconds, shows, share of the part's time) for every drawing, most shown first."""
+    """(name, seconds, shows, share of the part's time) for every drawing, longest on screen first."""
     seen = ((usage.get("personas") or {}).get(persona) or {}).get(part) or {}
     total = sum(v.get("ms", 0) for v in seen.values()) or 1
     out = [(name, seen.get(name, {}).get("ms", 0) / 1000, seen.get(name, {}).get("shows", 0),

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/faceuse.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const use = new Function(`${source}; return { empty, shown, credit, count, isEmpty, merge };`)();
+const use = new Function(`${source}; return { empty, shown, credit, count, remember, isEmpty, merge };`)();
 
 test("an assembled face shows eyes and a mouth, a whole mood only its face, a hidden orb nothing", () => {
     assert.deepEqual(use.shown(true, true, "wide", "rest", "listening"), { eyes: "wide", mouths: "rest", faces: "" });
@@ -44,4 +44,23 @@ test("merging adds to the saved total and keeps when the count began", () => {
     assert.equal(next.updated, 200);
     assert.equal(use.isEmpty(use.empty()), true);
     assert.equal(use.merge(null, use.empty(), 5).since, 5);
+});
+
+test("a blink counts once for the closed eyes and the look it opens onto is not counted again", () => {
+    const t = use.empty();
+    let was = {};
+    for (const eyes of ["wide", "closed", "wide", "closed", "wide", "thinking"]) {
+        const now = use.shown(true, true, eyes, "rest", "thinking");
+        use.count(t, "diablo", was, now);
+        was = use.remember(was, now);
+    }
+    assert.equal(t.personas.diablo.eyes.wide.shows, 1);
+    assert.equal(t.personas.diablo.eyes.closed.shows, 2);
+    assert.equal(t.personas.diablo.eyes.thinking.shows, 1);
+});
+
+test("a gap longer than the orb could have seen is capped", () => {
+    const t = use.empty();
+    use.credit(t, "diablo", use.shown(true, true, "proud", "rest", "proud"), 8 * 3600 * 1000);
+    assert.equal(t.personas.diablo.eyes.proud.ms, 70000);
 });

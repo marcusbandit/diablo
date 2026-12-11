@@ -9,7 +9,7 @@ USAGE = {"since": 100, "updated": 200, "personas": {
     "milim": {"mouths": {"open": {"ms": 800, "shows": 5}}}}}
 
 
-def test_rows_list_every_drawing_most_shown_first_with_never_shown_ones_last():
+def test_rows_list_every_drawing_longest_on_screen_first_with_never_shown_ones_last():
     rows = faceuse.rows(USAGE, "diablo", "eyes", ["wide", "neutral", "bored"])
     assert [r[0] for r in rows] == ["neutral", "wide", "bored"]
     assert rows[0][1:] == (15.0, 9, 0.75)
@@ -32,8 +32,9 @@ def test_whole_moods_are_only_the_ones_the_orb_shows_whole():
 def test_a_missing_or_broken_file_reads_as_nothing_counted(tmp_path):
     assert faceuse.load(tmp_path / "none.json")["personas"] == {}
     bad = tmp_path / "bad.json"
-    bad.write_text("{")
-    assert faceuse.load(bad)["personas"] == {}
+    for broken in ("{", "null", "[]", '{"personas": 3}'):
+        bad.write_text(broken)
+        assert faceuse.load(bad)["personas"] == {}
 
 
 def test_json_lists_both_personas(monkeypatch, capsys, tmp_path):

@@ -712,12 +712,18 @@ ShellRoot {
 
         path: root.stateDir + "/face-usage.json"
         printErrors: false
-        onLoaded: root.faceUsage = root.parse(faceUsageFile.text(), FaceUse.empty())
+        onLoaded: {
+            const saved = root.parse(faceUsageFile.text(), null);
+            root.faceUsage = saved && typeof saved === "object" && saved.personas ? saved : FaceUse.empty();
+        }
         onLoadFailed: root.faceUsage = FaceUse.empty()
     }
 
-    function keepFaceUsage(delta: var) {
-        if (root.faceUsage === null || root.testRun || FaceUse.isEmpty(delta))
+    function keepFaceUsage(take: var) {
+        if (root.faceUsage === null || root.testRun)
+            return;
+        const delta = take();
+        if (FaceUse.isEmpty(delta))
             return;
         root.faceUsage = FaceUse.merge(root.faceUsage, delta, Date.now() / 1000);
         faceUsageFile.setText(JSON.stringify(root.faceUsage));
@@ -1130,7 +1136,8 @@ ShellRoot {
                     interval: 60000
                     repeat: true
                     running: !root.testRun
-                    onTriggered: root.keepFaceUsage(orb.takeUsage())
+                    onTriggered: root.keepFaceUsage(orb.takeUsage)
+                    Component.onDestruction: root.keepFaceUsage(orb.takeUsage)
                 }
             }
 
