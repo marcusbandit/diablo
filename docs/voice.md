@@ -164,3 +164,18 @@ answer carries the voice the rest is said in. The speaker (voice/tts.py) says th
 it for the rest of the turn; when the next turn or an offer starts it goes back to its settings copy
 until the hub names a voice again. So a change of voice,
 a pick or a new default, is heard on the very next spoken reply.
+
+## How much Japanese he speaks
+
+Marcus is learning Japanese from close to nothing, so Diablo and Milim use it at his level
+(hub/japanese.py). The level runs from 0, single words he already knows such as はい or 大丈夫,
+to 5, short replies in simple Japanese. It is one number for both personas, in the settings
+`japanese.level` and `japanese.level_at`. It rises one level every `japanese.days_per_level` days
+(21) up to level 2 on its own, and a little each time he writes or speaks Japanese himself, up to 5.
+He moves it by asking for more or less Japanese, which calls the `japanese_level` tool.
+
+Not every reply carries Japanese. A turn gets a `[japanese]` note in its bracket by chance, more
+often at a higher level, naming where in the reply the word could go, and always when he used
+Japanese himself, so the reply answers in kind. Without the note the reply stays English. The intro
+line gets the same treatment: now and then it may open with one simple word such as すぐに.
+`japanese.mix` off stops both.

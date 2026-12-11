@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, context, db, events, hue, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, character, charter, claudeauth, context, db, events, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -1809,6 +1809,15 @@ def spoken(origin):
     return character.spoken(origin)
 
 
+def japanese_note(said):
+    """The turn's [japanese] note (hub/japanese.py), or "" when the level cannot be read."""
+    try:
+        return japanese.note(said)
+    except Exception:
+        logger.exception("could not read the Japanese level")
+        return ""
+
+
 def wants_beat(text):
     """Whether a spoken line is an order an acknowledgement fits: it asks for something done, and
     it is not a question."""
@@ -1984,6 +1993,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     vibes = voicebook.vibes_line(persona) if spoken(origin) and not machine else ""
     if vibes:
         notes = list(notes or []) + [vibes]
+    nihongo = "" if machine or standby.is_standby() else await asyncio.to_thread(japanese_note, said)
+    if nihongo:
+        notes = list(notes or []) + [nihongo]
     if decision is not None and decision.background:
         if guard.restricted:
             logger.info("%s: no background run for %r while the desk is locked", conv, said[:80])
