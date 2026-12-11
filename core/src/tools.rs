@@ -249,10 +249,11 @@ fn repo_dir() -> Option<PathBuf> {
         .ok()
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join(".config/diablo/local.env")))
+        .or_else(|| dirs::config_dir().map(|config| config.join("diablo/local.env")))
         .and_then(|path| std::fs::read_to_string(path).ok());
     let exe = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok());
     repo_dir_from(std::env::var("DIABLO_REPO_DIR").ok(), local_env, exe)
+        .or_else(|| repo_dir_from(None, None, Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")))))
 }
 
 fn relaunch_tui() -> String {
