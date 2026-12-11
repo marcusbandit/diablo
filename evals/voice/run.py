@@ -35,7 +35,7 @@ from .scenarios import scenarios as SCENARIOS
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = Path(__file__).resolve().parent / "runs"
-HOST = "diablo-pi"
+HOST = "hubbox"
 ISOLATION = (
     "--strict-mcp-config",
     "--setting-sources", "project",

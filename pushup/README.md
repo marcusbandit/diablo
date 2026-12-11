@@ -214,17 +214,17 @@ Links `pushup` into `~/.local/bin`, installs zsh and bash completion, and enable
     pushup stretches off stretch cards out of both modes; on brings them back
     pushup check         what it sees: Discord call, lock, players and what it would pause
     pushup intro         the first-run walkthrough again
-    pushup sync          write the overview for nemurenai now, and show what came in
+    pushup sync          write the overview for the hubs now, and show what came in
 
 Settings live in `~/.config/pushup/config.toml`. History is in `~/.local/state/pushup/log.jsonl`:
 sets carry `exercise`, `reps` (the goal) and `did`, training sessions carry `activity`, `minutes`,
 `effort` and `source`.
 
-## Sync with nemurenai
+## Sync with the hubs
 
 The log and an `overview.json` (today, the week on the body, four weeks by muscle group, the
-challenge) go to nemurenai over Syncthing, for the Diablo app. Training the app drops in
-`~/.local/state/pushup-inbox/` on nemurenai comes back and counts here like anything logged on
+challenge) go to the hubs' boxes over Syncthing, for the Diablo app. Training the app drops in
+`~/.local/state/pushup-inbox/` on the standby comes back and counts here like anything logged on
 this box: sessions from Health Connect make the cards steer around tired muscles and can turn a
 day into a rest day. Formats and the folder setup are in [docs/sync.md](docs/sync.md).
 

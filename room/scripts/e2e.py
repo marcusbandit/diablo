@@ -5,8 +5,13 @@ Walks focus -> cinema -> intermission, takes a lamp over by hand, checks room le
 alone, gives it back, then puts every lamp back the way it found it. About 40 seconds.
 
 usage: python3 scripts/e2e.py
+
+The lamps it watches are picked from the bridge: one that cinema turns off by its archetype,
+one colour lamp and one white lamp. ROOM_E2E_DARK, ROOM_E2E_COLOR and ROOM_E2E_WHITE name
+them instead, by their names in the Hue app.
 """
 
+import fnmatch
 import json
 import os
 import subprocess
@@ -53,6 +58,23 @@ def settle(bridge, name, want, tol=3, wait=4.0):
         time.sleep(0.4)
 
 
+def pick(lights):
+    off = config.DEFAULTS["scenes"]["cinema"]["off"]
+
+    def dark(d):
+        return any(fnmatch.fnmatchcase(d.get("metadata", {}).get("archetype", ""), p) for p in off)
+
+    def chosen(key, test):
+        name = os.environ.get(key)
+        if name:
+            return name
+        return next((d["metadata"]["name"] for d in lights if test(d)), None)
+
+    return (chosen("ROOM_E2E_DARK", dark),
+            chosen("ROOM_E2E_COLOR", lambda d: "color" in d and not dark(d)),
+            chosen("ROOM_E2E_WHITE", lambda d: "color" not in d and not dark(d)))
+
+
 def status():
     try:
         return json.loads((tmp / "state" / "status.json").read_text())
@@ -66,6 +88,11 @@ def main():
     before = bridge.lights()
     (tmp / "before.json").write_text(json.dumps(before))
     print(f"saved {len(before)} lamps to {tmp / 'before.json'}")
+    dark_lamp, color_lamp, white_lamp = pick(before)
+    if not (dark_lamp and color_lamp and white_lamp):
+        print("needs a lamp cinema turns off, a colour lamp and a white lamp; set ROOM_E2E_DARK, ROOM_E2E_COLOR and ROOM_E2E_WHITE")
+        return 2
+    print(f"watching {dark_lamp!r} (dark in cinema), {color_lamp!r} (colour) and {white_lamp!r} (white)")
     desktop(cls="com.t3tools.T3Code", title="T3 Code")
     proc = subprocess.Popen([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
                              "from room import daemon; daemon.main()", str(ROOT)], env=env,
@@ -87,14 +114,14 @@ def main():
         s = status()
         check("state is cinema", s.get("state") == "cinema", s.get("reason", ""))
         ls = by_name(bridge)
-        check("panel off", not ls["Hue Surimu panel"]["on"]["on"])
-        wood = ls["Wood lamp"]
+        check(f"{dark_lamp} off", not ls[dark_lamp]["on"]["on"])
+        lit = ls[color_lamp]
         amber = color.hex_to_xy("#ff7a2e")
-        xy = wood["color"]["xy"]
-        check("wood lamp low amber", wood["on"]["on"] and wood["dimming"]["brightness"] < 12
-              and abs(xy["x"] - amber[0]) < 0.04, f"(bri {wood['dimming']['brightness']}, xy {xy})")
-        bri = settle(bridge, "The corner", 4, tol=1.5)
-        check("corner at 4 %", abs(bri - 4) < 1.5, f"(is {bri})")
+        xy = lit["color"]["xy"]
+        check(f"{color_lamp} low amber", lit["on"]["on"] and lit["dimming"]["brightness"] < 12
+              and abs(xy["x"] - amber[0]) < 0.04, f"(bri {lit['dimming']['brightness']}, xy {xy})")
+        bri = settle(bridge, white_lamp, 4, tol=1.5)
+        check(f"{white_lamp} at 4 %", abs(bri - 4) < 1.5, f"(is {bri})")
 
         print("intermission: paused")
         desktop(cls="zen", title="x - YouTube", fullscreen=True, players=[{**YT, "status": "Paused"}])
@@ -102,16 +129,15 @@ def main():
         s = status()
         check("state is intermission", s.get("state") == "intermission", s.get("reason", ""))
         ls = by_name(bridge)
-        check("panel back on at 30 %", ls["Hue Surimu panel"]["on"]["on"]
-              and abs(ls["Hue Surimu panel"]["dimming"]["brightness"] - 30) < 3)
+        check(f"{dark_lamp} back on at 30 %", ls[dark_lamp]["on"]["on"]
+              and abs(ls[dark_lamp]["dimming"]["brightness"] - 30) < 3)
 
-        print("hand change: Wood lamp set to 60 % from outside")
-        wood_id = ls["Wood lamp"]["id"]
-        bridge.put_light(wood_id, {"dimming": {"brightness": 60}})
+        print(f"hand change: {color_lamp} set to 60 % from outside")
+        bridge.put_light(ls[color_lamp]["id"], {"dimming": {"brightness": 60}})
         time.sleep(2.0)
         s = status()
         held = [lamp for lamp in s.get("lamps", []) if lamp["held"]]
-        check("Wood lamp held", [lamp["name"] for lamp in held] == ["Wood lamp"], str([lamp["held_what"] for lamp in held]))
+        check(f"{color_lamp} held", [lamp["name"] for lamp in held] == [color_lamp], str([lamp["held_what"] for lamp in held]))
 
         print("everyday: Discord focused; the held lamp must stay at 60 %")
         desktop(cls="vesktop", title="Discord")
@@ -119,16 +145,16 @@ def main():
         s = status()
         check("state is everyday", s.get("state") == "everyday")
         ls = by_name(bridge)
-        check("wood lamp still 60 %", abs(ls["Wood lamp"]["dimming"]["brightness"] - 60) < 2,
-              f"(is {ls['Wood lamp']['dimming']['brightness']})")
-        check("panel at everyday 70 %", abs(ls["Hue Surimu panel"]["dimming"]["brightness"] - min(70, cap)) < 3)
+        check(f"{color_lamp} still 60 %", abs(ls[color_lamp]["dimming"]["brightness"] - 60) < 2,
+              f"(is {ls[color_lamp]['dimming']['brightness']})")
+        check(f"{dark_lamp} at everyday 70 %", abs(ls[dark_lamp]["dimming"]["brightness"] - min(70, cap)) < 3)
 
         print("resume: room takes the lamp back")
         (tmp / "state" / "clear-holds").touch()
         time.sleep(2.5)
         ls = by_name(bridge)
-        check("wood lamp back to everyday", abs(ls["Wood lamp"]["dimming"]["brightness"] - min(70, cap)) < 3,
-              f"(is {ls['Wood lamp']['dimming']['brightness']})")
+        check(f"{color_lamp} back to everyday", abs(ls[color_lamp]["dimming"]["brightness"] - min(70, cap)) < 3,
+              f"(is {ls[color_lamp]['dimming']['brightness']})")
     finally:
         proc.terminate()
         proc.wait(5)
