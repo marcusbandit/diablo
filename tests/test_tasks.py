@@ -8,6 +8,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
+import pytest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -18,6 +20,13 @@ from hub import agent, brains, charter, db, devices, events, lockguard, mcp_serv
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
+
+
+@pytest.fixture(autouse=True)
+def follows_diablo(monkeypatch):
+    monkeypatch.setenv("DIABLO_REPO", "marcusbandit/diablo")
+
+
 DIABLO = {"id": "p1", "title": "Diablo", "workspaceRoot": "/home/user/Projects/diablo",
           "repositoryIdentity": {"canonicalKey": "github.com/marcusbandit/diablo"}}
 ANIBEAM = {"id": "p2", "title": "AniBeam", "workspaceRoot": "/home/user/Projects/anibeam",
@@ -218,7 +227,9 @@ class TestKind(unittest.TestCase):
         with mock.patch.dict("os.environ", {"DIABLO_REPO": "someone/fork"}):
             self.assertEqual(tasks.kind_of_project(fork), "self_improvement")
             self.assertEqual(tasks.kind_of_project(DIABLO), "partner")
-        self.assertEqual(tasks.kind_of_project(fork), "partner")
+        with mock.patch.dict("os.environ", {"DIABLO_REPO": ""}):
+            self.assertEqual(tasks.kind_of_project(fork), "partner")
+            self.assertEqual(tasks.kind_of_project(DIABLO), "partner")
 
 
 def fake_t3(project, run_status="completed", active=None, completed=None, pending=0, prs=None, items=None, started=None,

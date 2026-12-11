@@ -268,10 +268,6 @@ class TestApkOnItsWay(ApiCase):
         self.assertEqual(r.headers["content-length"], "4")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestFeedRepo(unittest.TestCase):
     def test_a_feed_with_no_repo_set_never_asks_github(self):
         feed = releases.Feed(lambda: "", releases.APP_PREFIX)
@@ -292,3 +288,7 @@ class TestFeedRepo(unittest.TestCase):
         with mock.patch.dict("os.environ", {"DIABLO_REPO": "", "DIABLO_ARCHIVE_REPO": ""}):
             self.assertEqual(releases.APP.repo, "")
             self.assertEqual(releases.DESKTOP.repo, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

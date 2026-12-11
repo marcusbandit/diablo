@@ -381,16 +381,16 @@ def test_a_repo_is_read_as_owner_and_name():
     assert localenv.github_repo("git@github.com:you/diablo.git") == "you/diablo"
     assert localenv.github_repo("") == ""
     assert localenv.github_repo("not a repo") == ""
+    assert localenv.github_repo("../..") == ""
 
 
 def test_the_configured_repo_is_the_one_fetched(root, monkeypatch):
     urls = []
     monkeypatch.setattr(autoship.httpx, "get", lambda url, **kw: urls.append(url) or Answer({"sha": SHA, "commit": {"message": "x"}}))
     assert autoship.head()["sha"] == SHA
-    settings.set_setting(autoship.REPO_KEY, "https://github.com/someone/fork.git")
+    settings.set_setting("autoship.repo", "someone/fork")
     autoship.head()
-    assert urls == ["https://api.github.com/repos/you/diablo/commits/main",
-                    "https://api.github.com/repos/someone/fork/commits/main"]
+    assert urls == ["https://api.github.com/repos/you/diablo/commits/main"] * 2
 
 
 def test_with_no_web_build_the_hub_ships_and_the_live_web_app_stays(root):

@@ -10,7 +10,7 @@ asks selfrestart for the restart, which tells Marcus in one line which PR he res
 The standby follows the primary: when the primary's /v1/health reports a revision the standby does
 not run, and the standby is not serving, it fetches that commit the same way and restarts.
 
-The repo it follows is the autoship.repo setting, else DIABLO_REPO in local.env. With neither set
+The repo it follows is DIABLO_REPO in local.env, never a setting a device could write. Without it
 autoship is off and says so once in the log.
 
 `autoship.enabled` set to off stops both. Anything that fails leaves the running code in place, and
@@ -45,7 +45,6 @@ KEEP_BACKUPS = 5
 SHORT = 7
 
 ENABLED_KEY = "autoship.enabled"
-REPO_KEY = "autoship.repo"
 INTERVAL_KEY = "autoship.interval_s"
 SEEN_KEY = "autoship.seen"
 FAILED_KEY = "autoship.failed"
@@ -71,7 +70,7 @@ _said = {"unconfigured": False}
 
 def repo():
     """The GitHub repo this hub follows, owner/name, or empty when none is set."""
-    return localenv.github_repo(settings.get(REPO_KEY) or None)
+    return localenv.github_repo()
 
 
 def configured():

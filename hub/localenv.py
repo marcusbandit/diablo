@@ -52,7 +52,7 @@ def github_repo(value=None):
     text = str(get("DIABLO_REPO") if value is None else value).strip()
     text = re.sub(r"^(?:https?://|ssh://)?(?:git@)?(?:www\.)?github\.com[:/]", "", text)
     text = text.removesuffix(".git").strip("/")
-    return text if re.fullmatch(r"[\w.-]+/[\w.-]+", text) else ""
+    return text if re.fullmatch(r"[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*", text) else ""
 
 
 def _run(argv):

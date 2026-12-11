@@ -433,14 +433,14 @@ def latest_step(items):
 
 def kind_of_project(project):
     """self_improvement for the repo the hub follows (DIABLO_REPO), partner for anything else.
-    With no repo set, or none on the project, a checkout folder named diablo counts as it."""
+    A project with no repo of its own counts as it when its checkout folder is named diablo."""
     project = project or {}
     repo = str(((project.get("repositoryIdentity") or {}).get("canonicalKey")) or "").lower()
     root = str(project.get("workspaceRoot") or "").rstrip("/")
     own = localenv.github_repo().lower()
     if own and (repo == f"github.com/{own}" or repo.endswith(f"/{own}")):
         return "self_improvement"
-    if (not repo or not own) and root.rsplit("/", 1)[-1] == "diablo":
+    if not repo and root.rsplit("/", 1)[-1] == "diablo":
         return "self_improvement"
     return "partner"
 

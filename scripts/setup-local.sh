@@ -28,6 +28,7 @@ ask() {
   if [[ -n "$guess" ]]; then
     read -r -p "$prompt [$guess]: " answer || true
     answer=${answer:-$guess}
+    [[ "$answer" == "-" ]] && answer=""
   else
     read -r -p "$prompt (Enter skips): " answer || true
   fi
@@ -55,7 +56,7 @@ put DIABLO_TAILNET "$tailnet"
 put DIABLO_HOME_SUBNET "$subnet"
 echo
 echo "Updates"
-ask DIABLO_REPO "GitHub repo whose main the hub pulls and restarts into, owner/name (Enter skips: no autoship)" "$origin"
+ask DIABLO_REPO "GitHub repo whose main the hub pulls and restarts into, owner/name (- for none, no autoship)" "$origin"
 echo
 echo "Optional"
 ask DIABLO_DESKTOP_HOST "Tailnet host name of the desktop box, for \"boot my PC\""
