@@ -44,7 +44,7 @@ the standby. Settings says which route is in use.
 
 No hub address is built in. The watch keeps the hubs the hub names when it pairs (`hubs` in the
 pair reply, docs/api.md), then the hub the pairing link named; a watch paired before the list
-existed learns it from `GET /v1/whoami` once a run. Unpairing keeps the list. A watch that knows
+existed learns it from `GET /v1/whoami` once a run, which only adds hubs. Unpairing keeps the list. A watch that knows
 no hub yet pairs through the phone, whose link names the hub; the approval path needs a hub the
 watch learned before.
 

@@ -837,15 +837,14 @@ export class Engine {
   private async learnHubs(hub: Hub) {
     if (!this.o.learnHubs || this.hubsFrom === hub.base) return;
     this.hubsFrom = hub.base;
-    let named: string[];
-    try {
-      named = hubList((await hub.whoami()).hubs);
-    } catch {
+    const named = await hub.whoami().then((me) => hubList(me.hubs), () => null);
+    if (named === null || this.hub?.base !== hub.base) {
       if (this.hubsFrom === hub.base) this.hubsFrom = null;
       return;
     }
-    if (!named.length || this.hub !== hub || named.join(" ") === this.store.hubs.join(" ")) return;
-    this.store.setHubs(named);
+    const hubs = unique([...named, ...this.store.hubs]);
+    if (hubs.join(" ") === this.store.hubs.join(" ")) return;
+    this.store.setHubs(hubs);
     this.saveSoon();
     this.set({ hubs: this.hubs() });
   }

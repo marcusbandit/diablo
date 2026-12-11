@@ -85,8 +85,8 @@ from its store at once, offline too; the network only adds.
 - The first hub that answers health, in order: the hubs the hub named when the phone paired (the
   Pi, then the standby), then the hub that paired it. No build carries an address. The pair reply
   names them (`hubs`, docs/api.md), and `GET /v1/whoami`, asked once a run of each hub that
-  answers, keeps the list current, so a phone paired before the list existed learns it from the
-  hub it paired with. A standby that answers 503 while it mirrors still names the hub it mirrors
+  answers, adds any hub the phone did not know, so a phone paired before the list existed learns
+  it from the hub it paired with. Only pairing again replaces the list. A standby that answers 503 while it mirrors still names the hub it mirrors
   (`GET /v1/standby/status`), which is tried next. Unpairing keeps the list. A development build
   adds Metro's `EXPO_PUBLIC_DIABLO_HUBS` (left out of release builds); the browser uses the page's
   own origin and keeps nothing a hub names.

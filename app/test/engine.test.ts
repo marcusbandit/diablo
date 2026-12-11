@@ -97,6 +97,31 @@ describe("hubs learned from pairing", () => {
     expect(pi.whoamiAsked).toBe(1);
   });
 
+  test("a hub that answers slowly still teaches the phone its hubs while the next round runs", async () => {
+    const pi = fakeHub();
+    const standby = fakeHub();
+    pi.hubs = [pi.base, standby.base];
+    pi.whoamiMs = 300;
+    const e = engine([], { disk: paired(pi.base), learn: true });
+    await e.start();
+    await until(() => e.state.link === "online" && pi.whoamiAsked === 1);
+    e.kick();
+    await until(() => e.state.hubs.length === 2);
+    expect(e.state.hubs).toEqual([pi.base, standby.base]);
+  });
+
+  test("a hub that names fewer hubs adds to what the phone knows and drops none", async () => {
+    const pi = fakeHub();
+    const standby = "http://198.51.100.9:8755";
+    const other = "http://198.51.100.10:8755";
+    pi.hubs = [pi.base, other];
+    const disk = memoryDisk({ meta: JSON.stringify({ device: { id: 1, name: "Test phone", hub: pi.base }, hubs: [pi.base, standby] }) });
+    const e = engine([], { disk, learn: true });
+    await e.start();
+    await until(() => e.state.link === "online" && e.state.hubs.length === 3);
+    expect(e.state.hubs).toEqual([pi.base, other, standby]);
+  });
+
   test("a phone that only knows a mirroring standby finds the hub it mirrors", async () => {
     const pi = fakeHub();
     const standby = fakeHub();

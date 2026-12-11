@@ -127,7 +127,7 @@ class Hub(context: Context) {
     }
 
     fun learnHubs() {
-        named(json("GET", "/v1/whoami")).takeIf { it.isNotEmpty() }?.let { store.named = it }
+        store.named = (named(json("GET", "/v1/whoami")) + store.named).distinct()
     }
 
     private fun named(out: JSONObject): List<String> {

@@ -59,6 +59,7 @@ export class FakeHub {
   /** The hubs pairing and whoami name; null is a hub from before it named them. */
   hubs: string[] | null = null;
   whoamiAsked = 0;
+  whoamiMs = 0;
   /** Answers 502 to everything, and closes streams, while true. */
   down = false;
   /** The next chat calls answer with these statuses, one each, instead of running. */
@@ -293,6 +294,7 @@ export class FakeHub {
     }
     if (path === "/v1/whoami") {
       this.whoamiAsked += 1;
+      if (this.whoamiMs) await Bun.sleep(this.whoamiMs);
       return this.json({ master: false, device: { id: 1, name: "Test phone" }, hub: "fake", ...(this.hubs ? { hubs: this.hubs } : {}) });
     }
     if (path === "/v1/sections") return this.json({ sections: this.sections });
