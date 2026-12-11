@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions, settings, voices
+from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions, settings, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -184,6 +184,40 @@ TOOLS = [
                 "type": "object",
                 "properties": {"speed": {"type": "number"}},
                 "required": ["speed"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "choose_voice",
+            "description": "Pick the voice your next spoken reply goes out in, from the catalogue of Fish voices: male ones are Diablo's, female ones Milim's, and you only pick from your own. Name a mood (sexiest, calm, dramatic, playful, formal and the others listed) or a voice's name or id; \"default\" goes back to the usual voice. Call it before you write the reply; the reply right after is spoken in that voice and the one after goes back to your default. keep true makes it your default from then on, only when Marcus asks for that. With no mood or voice it lists your voices and their moods.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "mood": {"type": "string", "description": "a mood tag, such as sexiest, calm, dramatic, playful or formal"},
+                    "voice": {"type": "string", "description": "a voice's name or Fish id from the catalogue, or default"},
+                    "keep": {"type": "boolean", "description": "make it the default voice from now on"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "catalogue_voice",
+            "description": "Add a Fish Audio voice to the voice catalogue by its id, the 32 hex characters at the end of its fish.audio page (a whole link works too), when Marcus hands you one, or change its gender and moods. gender is male for Diablo's voices and female for Milim's; it defaults to what Fish tags the voice with. moods are short tags like sexiest, calm, dramatic, playful, formal. Its name and languages come from Fish and its pace is measured to 200 words a minute. remove true takes a voice out.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fish_id": {"type": "string"},
+                    "gender": {"type": "string", "enum": ["male", "female"]},
+                    "moods": {"type": "array", "items": {"type": "string"}},
+                    "name": {"type": "string"},
+                    "language": {"type": "string", "description": "language notes, such as \"ja, reads English with an accent\""},
+                    "remove": {"type": "boolean"},
+                },
+                "required": ["fish_id"],
             },
         },
     },
@@ -740,6 +774,10 @@ def _call_tool(name, arguments, ctx=None):
         for key, value in written.items():
             db.set_setting(key, value)
         return f"speech rate now {written['speech_rate']}x of normal"
+    if name == "choose_voice":
+        return voicebook.choose(arguments, (ctx or {}).get("persona"))
+    if name == "catalogue_voice":
+        return voicebook.add(arguments, (ctx or {}).get("persona"))
     if name == "set_voice":
         db.set_setting("tts_voice_id", arguments.get("voice_id", ""))
         return "voice changed"

@@ -130,6 +130,33 @@ class Speaker:
         # Who is speaking, Diablo or Milim: every line is fetched in that persona's voice, the
         # one the hub's settings name for them (hub/personas.py).
         self.persona = personas.DIABLO
+        # The Fish voice and pace the hub last named for each persona (hub/voicebook.py), which beat
+        # the settings copy: a voice picked for a reply is said in on that very reply.
+        self.voices = {}
+        self._once = set()
+
+    def use_voice(self, spec):
+        persona = personas.valid(spec.get("persona"))
+        voice = str(spec.get("id") or "").strip()
+        if persona and voice:
+            self.voices[persona] = {"fish.voice_id": voice, **({"fish.speed": str(spec["speed"])}
+                                                                if spec.get("speed") else {})}
+            if spec.get("once"):
+                self._once.add(persona)
+            else:
+                self._once.discard(persona)
+            log.info("%s speaks in %s from here on", persona, spec.get("name") or voice[:8])
+
+    def settle(self):
+        """A voice picked for one reply ends once a new turn or an offer starts: the persona goes back
+        to her default until the hub names a voice again."""
+        for persona in list(self._once):
+            self.voices.pop(persona, None)
+        self._once.clear()
+
+    def voiced(self, cfg):
+        """The settings narrowed to the speaking persona, with the voice the hub named for her."""
+        return {**personas.voiced(cfg or {}, self.persona), **self.voices.get(self.persona, {})}
 
     def stop_now(self):
         """Kills whatever is playing this instant. Nothing happens when he is silent."""
@@ -611,7 +638,7 @@ class Speaker:
         eyes only when they are already in, so the first line of a reply never waits on them."""
         spoken = interrupt.scrub(text)
         looks = eyes.tag_soon(spoken)  # beside the speech fetch, so the reply does not wait for it
-        wav = self._fetch(text, personas.voiced(cfg or {}, self.persona))
+        wav = self._fetch(text, self.voiced(cfg))
         if not wav:
             return None
         wait = 0.0 if self._killed.is_set() else eyes_wait

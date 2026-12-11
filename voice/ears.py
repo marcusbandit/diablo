@@ -742,6 +742,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     named = personas.named(text)
     if named:
         address(named)
+    if SPEAKER["speaker"] is not None:
+        SPEAKER["speaker"].settle()
     body = {"text": text, "section": "", "source": "voice", "client_id": f"ears-{uuid.uuid4()}",
             "host": socket.gethostname()}
     called = named or CALLED["persona"]
@@ -770,6 +772,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
         if "ndjson" not in response.headers.get("content-type", ""):
             response.read()
             found = response.json()
+            if isinstance(found, dict):
+                hear_voice(found.get("voice"))
             return found if isinstance(found, dict) else {}
         return read_lines(response.iter_lines(), on_say, on_brain, on_work, on_persona, on_expect, on_intro)
 
@@ -801,8 +805,13 @@ def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_e
         elif "persona" in item:
             if on_persona is not None:
                 on_persona(item["persona"])
+            hear_voice(item.get("voice"))
+        elif "voice" in item:
+            hear_voice(item["voice"])
         elif "done" in item:
             found = item["done"]
+            if isinstance(found, dict):
+                hear_voice(found.get("voice"))
             return found if isinstance(found, dict) else {}
         elif "error" in item:
             raise ValueError(f"hub chat failed: {item['error']}")
@@ -816,6 +825,14 @@ PENDING = burst.Burst()
 ADDRESSED = {"persona": personas.DIABLO}
 SPEAKER = {"speaker": None}
 CALLED = {"persona": None}
+
+
+def hear_voice(spec):
+    """The hub names the Fish voice a reply goes out in (hub/voicebook.py): the speaker says that
+    persona's lines in it from now on, without waiting for the settings copy to refresh."""
+    speaker = SPEAKER["speaker"]
+    if speaker is not None and isinstance(spec, dict):
+        speaker.use_voice(spec)
 
 
 def address(persona):
@@ -926,6 +943,8 @@ def offer(text, ask=True, interview=False, persona=None):
         asking(text)
     if interview:
         INTERVIEW["until"] = time.monotonic() + INTERVIEW_S
+    if SPEAKER["speaker"] is not None:
+        SPEAKER["speaker"].settle()
     tl = timeline.Timeline("offer")
     voice = personas.valid(persona)
     if voice:

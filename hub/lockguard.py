@@ -48,7 +48,7 @@ SAFE_HOUSE = {
     "hue_light", "phone_status", "fleet_where", "emit_object", "recall_facts",
     "t3_where", "list_devices", "watch_t3_thread", "workout_stats", "workout_exercises",
     "list_reminders", "add_reminder", "now", "update_task", "ask_user", "cancel_question",
-    "show_on_screen", "open_settings", "keep_sound_up", "guests", "grocery_add", "grocery_list",
+    "show_on_screen", "open_settings", "keep_sound_up", "guests", "choose_voice", "grocery_add", "grocery_list",
     "meal_log", "meal_status", "food_delivery_options", "pizza_size", "taste_add", "taste_list", "purchase_search", "purchase_status", "health_status", "health_query", "on_screen", "phone_trip", "phone_hooks",
 }
 LATER_TURNS = {"add_reminder"}

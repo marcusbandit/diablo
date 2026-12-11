@@ -27,14 +27,16 @@ free of another dependency.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `fish.api_key` | empty | the key; also `fish_api_key` in config.toml, `FISH_API_KEY`, or the keyring |
-| `fish.voice_id` | `4ded85577e3243dcae310903d0ae75cc` | Diablo's Fish voice, a calm, measured British male |
+| `fish.voice_id` | `678035d6b95945398596c1137bbde937` | Diablo's default Fish voice, Kenjiro Tsuda, deep and dramatic |
 | `milim.fish_voice_id` | `91f2fedea8bc4465a6c668b2776be809` | Milim's Fish voice; falls back to his while empty |
 | `fish.model` | `s3-pro` | the Fish model |
 | `fish.latency` | `balanced` | `low`, `balanced` or `normal` (best quality) |
-| `fish.speed` | `0.98` | Diablo's Fish pace, `prosody.speed`, 0.5 to 2.0 |
+| `fish.speed` | `1.26` | Diablo's Fish pace, `prosody.speed`, 0.5 to 2.0 |
 | `milim.fish_speed` | `1.15` | Milim's Fish pace |
 | `fish.volume` | `0` | Fish's loudness in decibels, `prosody.volume` |
 | `tts.order` | `fish,cartesia,openai,kokoro,piper` | the order voices are tried in |
+| `voice.vibes` | `on` | now and then a spoken turn invites a mood voice that fits the reply |
+| `voice.vibes_chance` | `0.15` | how often, 0 to 1 |
 
 When the paid model refuses a line for want of credit (a 402), the line goes to Fish's free tier,
 `s3-pro-free`, then `s2.1-pro-free` (fair use, no `low` latency), before any other voice. The paid
@@ -63,13 +65,16 @@ that duration:
 
 | Voice | At 1.2 (the old `speech_rate`) | Calibrated |
 | --- | --- | --- |
-| Diablo, `4ded8557` | 241 wpm | 0.98 gives 200 wpm |
+| Diablo then, `4ded8557` | 241 wpm | 0.98 gives 200 wpm |
 | Milim, `91f2fedea` | 209 wpm | 1.15 gives 202 wpm |
 
 S3 Pro follows `prosody.speed` almost linearly. Short lines read faster than whole replies, so the
 pace is calibrated on whole replies, never on the acknowledgement bank. Playback adds nothing: a clip
 of 3.0 s at 24 kHz plays for 3.005 s on the desk's stream, and the stream opens at each clip's own
 rate.
+
+Kenjiro Tsuda, `678035d6`, Diablo's default since 2026-12-11, reads slowly: 181 words a minute at
+1.0 against the British voice's 233 by the catalogue's method (below), so his calibrated pace is 1.26.
 
 When he is asked to speak slower or faster, `set_speech_rate` takes a multiplier of the normal
 pace, 1.0 being normal. It writes `speech_rate` as given, for the other voices, and, while Fish is in
@@ -116,3 +121,39 @@ the wallet). Those are the limits the spend watch warns on. Fish is marked out o
 says what it costs, opens the API keys page, takes the key, says a test line with it and shows the
 time to first sound and the credit left. Enter skips it. A key on an account with no API credit is
 kept, and he speaks on the free tier until credit is added under API Billing.
+
+## The voice catalogue
+
+hub/voicebook.py keeps a catalogue of Fish voices sorted by gender and mood, so a reply's voice is
+chosen on purpose instead of being one setting the desk rereads once a minute. Male voices are
+Diablo's, female ones Milim's; neither picks from the other's.
+
+The catalogue is a JSON file outside the repo, `~/.config/diablo/voices.json` on the hub's box (the
+Pi and the standby; `DIABLO_VOICES` names another path). deploy/voices.example.json shows the shape:
+each voice has its Fish id, a name, a gender, mood tags (`sexiest`, `calm`, `dramatic`, `playful`,
+`formal`, `warm`, `mysterious`, `menacing`, `soft`, `cheerful`, or any other word), language notes
+and its calibrated pace. A missing file leaves each persona in her plain setting's voice.
+
+- `choose_voice` (mood, voice or neither): the persona's next spoken reply goes out in a voice of her
+  gender that the mood, name or id names; a mood several voices share picks one of them. The pick is
+  stored as `voice.pick.diablo` or `voice.pick.milim` and the spoken reply that ends after it uses
+  it up, so only that reply is said in it. A pick nothing speaks within an hour lapses. `keep` writes
+  it to the plain setting, `fish.voice_id` or `milim.fish_voice_id`, so it is the default from then
+  on. With neither, it lists her voices.
+- `catalogue_voice` (fish_id, gender, moods, name, language, remove): adds or changes a voice by its
+  Fish id or link. Name and languages default to what Fish says about the voice, the gender to Fish's
+  own tag, then to the speaking persona's. The pace is measured on adding: the new voice and the
+  British voice, whose pace is known (0.98), read the same passage at 1.0, and the known pace is
+  scaled by how much faster the new one reads. Measuring both the same way cancels the method's
+  bias; it puts Milim's British voice at 1.12 against the 1.15 measured above.
+- The pace a catalogue voice speaks at is its calibrated pace times the persona's multiplier, her
+  Fish pace over its default, so `set_speech_rate` moves every voice of hers alike.
+- Vibes: with `voice.vibes` on, a spoken turn carries a `[voice vibes]` note about one time in
+  `voice.vibes_chance`, listing her moods; the brain picks a voice if one fits, or leaves it.
+
+How the voice reaches the desk: the hub sends it with the turn. The `{"persona"}` line of a streamed
+`/v1/chat` answer carries `voice` (`persona`, `id`, `name`, `speed`, and `once` for a pick), a pick
+made during the turn goes out as its own `{"voice"}` line before the next spoken line, and the done
+answer carries the voice the rest is said in. The speaker (voice/tts.py) says that persona's lines in
+it from then on; a voice marked once ends when the next turn or offer starts. So a change of voice,
+a pick or a new default, is heard on the very next spoken reply.
