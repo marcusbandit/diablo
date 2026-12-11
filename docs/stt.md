@@ -8,10 +8,10 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | Ears, wake then request (voice/ears.py) | the same, with the same fallback | the same |
 | Ears end-of-turn checks and early reads | the gvoice daemon only | large-v3-turbo |
 | Dictation checks (voice/dictation.py) | the gvoice daemon only | the same |
-| gvoice dictation itself | in process on banditbox | the same, two copies |
-| Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on banditbox, or Groq when it is not up |
-| Wake word (voice/wake.py) | in process on banditbox | openWakeWord features and diablo.onnx, no transcript |
-| Telegram voice notes (hub/bot.py, hub/stt.py) | diablo-stt on banditbox, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
+| gvoice dictation itself | in process on box-desktop | the same, two copies |
+| Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on box-desktop, or Groq when it is not up |
+| Wake word (voice/wake.py) | in process on box-desktop | openWakeWord features and diablo.onnx, no transcript |
+| Telegram voice notes (hub/bot.py, hub/stt.py) | diablo-stt on box-desktop, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
 | Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 4.5 s of real quiet, a tap, or 8 minutes (app/modules/diablo-assist Endpoint.kt), then the hub, `POST /v1/stt` with `X-Stt-For: phone`; Android's on-device recognizer hears the same audio only to show the words live | ElevenLabs Scribe v3 (`transcription.phone.backends`), then the desk's order |
 | Phone and desktop app screens | they send text | none |
 
@@ -43,14 +43,14 @@ turn a backend off by leaving its name out of `transcription.backends`, and its 
 `off`.
 
 A backend with health on is asked `GET <base_url>/health` first, 0.8 s timeout, answer cached for
-5 s, so a sleeping banditbox costs under a second. A request that fails on the network, times out, has its key refused or gets a 502 to 504 marks that
+5 s, so a sleeping box-desktop costs under a second. A request that fails on the network, times out, has its key refused or gets a 502 to 504 marks that
 backend down, and so does a second failure in a row of any other kind, so one bad clip does not.
 The wait starts at 5 s and doubles with every failure in a row, up to 5 minutes, and a served
 request resets it, per backend and URL. An empty transcript lets the next backend try the clip, and
 empty comes back only when every backend heard nothing. Each request logs one line,
 `stt served by local (large-v3-turbo) in 0.32s`, naming the model the server says it ran, with what was skipped. `GET /v1/health` names the
 active backend and `GET /v1/stt` (token) gives the detail, both from the cached health, refreshed
-in the background so neither waits on a sleeping banditbox; `healthy` is null until the first
+in the background so neither waits on a sleeping box-desktop; `healthy` is null until the first
 check. The POST connects within 2 s, so a box that fell asleep inside the cache window is skipped
 quickly.
 
@@ -74,10 +74,10 @@ forms replaced by the right one, whole words in any case. The phone reads the sa
 `GET /v1/hearing`, biases its live recognizer towards the right forms and fixes what it shows.
 Names of real people belong in this setting on the hub, never in the repo.
 
-A new tier, such as a smaller model on nemurenai, is settings only: add its name to
+A new tier, such as a smaller model on box-standby, is settings only: add its name to
 `transcription.backends` and set its keys.
 
-## diablo-stt on banditbox
+## diablo-stt on box-desktop
 
 voice/stt_server.py, run by deploy/diablo-stt.service from .venv-stt. OpenAI compatible
 `POST /v1/audio/transcriptions` and `GET /v1/health` on the tailnet address, port 8757, behind
@@ -97,8 +97,8 @@ Install or update: `deploy/stt-install.sh`.
 
 ## Ears on another box
 
-A laptop runs the same diablo-ears as banditbox, with `stt_via = "hub"` and the hub's machine token in
+A laptop runs the same diablo-ears as box-desktop, with `stt_via = "hub"` and the hub's machine token in
 ~/.config/diablo/config.toml. The wake word, the recording, the reply and any desktop act stay on that
-box; only the clip goes to the hub, which hands it to diablo-stt on banditbox the way it does a voice
-note, so a sleeping banditbox costs a Groq call, not a failed turn. The turn names the box (`host`),
+box; only the clip goes to the hub, which hands it to diablo-stt on box-desktop the way it does a voice
+note, so a sleeping box-desktop costs a Groq call, not a failed turn. The turn names the box (`host`),
 so the brain knows where he was heard and the lock guard checks that box's screen.

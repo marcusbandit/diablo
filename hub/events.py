@@ -57,7 +57,7 @@ PLAIN = {
     "focus_window": "your desktop", "stage_window": "your desktop",
     "hue_light": "lights", "lights": "lights", "room_camera": "camera", "notify": "your app", "phone_status": "your phone",
     "fleet_power": "the fleet", "fleet_where": "the fleet", "fleet_run": "the fleet", "fleet_fetch": "the fleet",
-    "fleet_put": "the fleet", "wake_banditbox": "banditbox", "list_devices": "devices", "pair_device": "devices",
+    "fleet_put": "the fleet", "wake_desktop": "your desktop", "list_devices": "devices", "pair_device": "devices",
     "revoke_device": "devices", "save_fact": "memory", "recall_facts": "memory", "forget_fact": "memory", "confirm_fact": "memory", "brain_log": "the vault",
     "brain_read": "the vault", "brain_search": "the vault", "add_reminder": "reminders",
     "list_reminders": "reminders", "cancel_reminder": "reminders", "workout_log": "the workout log",
@@ -82,13 +82,13 @@ SSH_ARGS = {"-o", "-i", "-p", "-l", "-F", "-J", "-L", "-R", "-D", "-E", "-b", "-
 
 
 def plain_step(label):
-    """A tool step's label in a word or two Marcus would use: lights, mail, T3, ssh nemurenai."""
+    """A tool step's label in a word or two the owner would use: lights, mail, T3, ssh and the box."""
     name, _, detail = str(label or "").partition(": ")
     name, _, host = name.partition(" on ")
     name = name.strip()
     if name.startswith("t3_"):
         return f"T3 on {host}" if host else "T3"
-    if "mail" in name or "jorbis" in name:
+    if "mail" in name:
         return "mail"
     if name in ("Bash", "run_shell"):
         words = detail.split()

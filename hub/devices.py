@@ -7,7 +7,7 @@ import socket
 import time
 import urllib.parse
 
-from . import db
+from . import db, fleet, localenv
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -18,7 +18,6 @@ CODE_TTL_S = 600
 MAX_FAILURES = 20
 GLOBAL_FAILURES = 200
 TOUCH_EVERY_S = 60
-DEFAULT_URL = "http://diablo-pi:8755"
 PLACEHOLDERS = {"", "CHANGE_ME", "..."}
 
 _failures = {}
@@ -38,8 +37,13 @@ def pretty(code):
 
 
 def public_url():
-    url = os.environ.get("DIABLO_HUB_URL") or str(get_config().get("hub_url") or "") or DEFAULT_URL
+    url = os.environ.get("DIABLO_HUB_URL") or str(get_config().get("hub_url") or "") or default_url()
     return url.rstrip("/")
+
+
+def default_url():
+    """The hub box's short tailnet name, else this box's, on the hub port."""
+    return f"http://{fleet.by_role('hub') or socket.gethostname()}:{localenv.port('DIABLO_HUB_PORT', 8755)}"
 
 
 def hub_name():
@@ -85,7 +89,8 @@ KINDS = {
     "watch": "watch app",
     # The ears speak the reply, so the brain should answer in a few plain spoken sentences.
     # The words are a Whisper transcript, so the brain must read them as heard speech.
-    "voice": "spoken aloud at his desk on banditbox, transcribed by Whisper, the reply is spoken aloud",
+    "voice": "spoken aloud at his desk" + (f" on {fleet.by_role('desktop')}" if fleet.by_role("desktop") else "")
+             + ", transcribed by Whisper, the reply is spoken aloud",
 }
 
 
@@ -100,7 +105,7 @@ def clean_host(host):
 def desk_host():
     from . import lockguard
 
-    return clean_host(lockguard.host()) or "banditbox"
+    return clean_host(lockguard.host())
 
 
 def voice_kind(host=""):

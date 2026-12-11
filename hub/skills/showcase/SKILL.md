@@ -1,6 +1,6 @@
 ---
 name: showcase
-description: Load this when Marcus asks you to show him what you can do, to demo yourself or give him a tour, or says yes after you offered to show him. Also when he only asks what you can do, so you answer in a line and offer the tour. Runs a short live tour of your abilities on his real desktop, pointing at his own screen, without touching anything.
+description: Load this when {owner} asks you to show him what you can do, to demo yourself or give him a tour, or says yes after you offered to show him. Also when he only asks what you can do, so you answer in a line and offer the tour. Runs a short live tour of your abilities on his real desktop, pointing at his own screen, without touching anything.
 ---
 
 # Showing what you can do

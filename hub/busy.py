@@ -40,7 +40,7 @@ def words(label):
         return f"launching on {host}" if host else "launching on T3"
     if name.startswith("t3_"):
         return f"T3 on {host}" if host else "checking T3"
-    if "mail" in name or "jorbis" in name:
+    if "mail" in name:
         return "checking mail"
     if name in WORDS:
         return WORDS[name]

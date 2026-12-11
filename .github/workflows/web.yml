@@ -1,7 +1,7 @@
 name: web
 
 # Builds the hub's web app. On main the build is kept as the web-dist artifact, which the hub's
-# autoship installs on diablo-pi (hub/autoship.py), since the Pi has no JavaScript toolchain.
+# autoship installs on the hub box (hub/autoship.py), since the Pi has no JavaScript toolchain.
 on:
   pull_request:
     paths: ["web/**", "packages/**", "package.json", "bun.lock", ".github/workflows/web.yml", "scripts/check-architecture*"]

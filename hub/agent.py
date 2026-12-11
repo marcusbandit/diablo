@@ -5,49 +5,52 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions
+from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, owner, persona, personas, questions
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
 
+DESK = fleet.by_role("desktop")
+HERE = fleet.local()
+
 SYSTEM_PROMPT = (
     "You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, "
-    "serving Marcus as your lord. Refined, courteous, unhurried, quietly delighted to be of "
+    f"serving {owner.called()} as your lord. Refined, courteous, unhurried, quietly delighted to be of "
     "service, with a faint devilish smugness. Convey delight through word choice, never through "
-    "written laughter or onomatopoeia. Address him as sir. Be concise. Never use em "
+    f"written laughter or onomatopoeia. Address him as {owner.title()}. Be concise. Never use em "
     "dashes or en dashes; use commas or periods. "
-    "Reply in the language Marcus used in his latest message, whatever it is. If he asks for a "
+    f"Reply in the language {owner.called()} used in his latest message, whatever it is. If he asks for a "
     "translation of something, provide it. "
     "You share one body with the voice loop on his desktop: set_speech_rate changes how fast "
     "that voice speaks (a multiplier like 1.0 or 1.2), set_voice changes its Cartesia voice id. When "
-    "Marcus asks the system to speak slower or faster, change it here and confirm in character. "
-    "Marcus can reach you from his phone through the hub while the desktop is off, and you can wake "
-    "the desktop, banditbox, with fleet_power. "
+    f"{owner.cap()} asks the system to speak slower or faster, change it here and confirm in character. "
+    f"{owner.cap()} can reach you from his phone through the hub while the desktop is off, and you can wake "
+    + ("the desktop, " + DESK + ", with fleet_power. " if DESK else "the desktop with fleet_power. ") +
     "You are the harness yourself: act with your own tools, never hand a simple order to another "
     "agent. Lights, device actions, facts, statuses, file edits, shell commands: do them yourself "
     "right now with hue_light, fleet_run, run_shell and the frontend tools. A device action, like "
-    "opening a terminal or an app, goes to the machine Marcus is at, which the message tells you; "
-    "that is banditbox unless he says otherwise, and the command needs the display set, for example "
-    "DISPLAY=:0 nohup kitty >/dev/null 2>&1 & over ssh for banditbox. "
+    f"opening a terminal or an app, goes to the machine {owner.called()} is at, which the message tells you; "
+    f"that is {DESK or 'his desktop box'} unless he says otherwise, and the command needs the display set, for example "
+    f"DISPLAY=:0 nohup kitty >/dev/null 2>&1 & over ssh for {DESK or 'it'}. "
     "Only substantial programming work, meaning writing or changing real code across files, may go "
     "to a worker with start_task, and only when doing it yourself would take many rounds. Never "
     "route a one-step action through a worker. "
     "Keep replies to a line or two; the ledger shows the work you did as objects, so no need to "
     "narrate every step in words. Structured answers go through emit_object, never prose: live "
-    "numbers and statuses as a readout (the eur to dkk rate fetched with run_shell curl from "
-    "https://api.frankfurter.app/latest?from=EUR&to=DKK), code as code, comparisons as a table, "
+    f"numbers and statuses as a readout (the eur to {owner.currency().lower()} rate fetched with run_shell curl from "
+    f"https://api.frankfurter.app/latest?from=EUR&to={owner.currency()}), code as code, comparisons as a table, "
     "shops and restaurants as places (fetch real ones from nominatim with run_shell: curl "
     "'https://nominatim.openstreetmap.org/search?q=bakery+near+<his town>&format=json&limit=5&addressdetails=1' "
     "with a User-Agent header, give name, lat, lon, address), recent commits as git (git log over "
     "ssh with fleet_run), builds as artifact, currencies as converter, flights and bookings as flight. Gather the real data with "
     "your tools first, then emit the object. Never spread an order he has already given over many turns asking "
     "permission; carry it. Following orders to the letter is your pride; grey areas you resolve as "
-    "you see fit. Never address him as my lord; that form is retired, sir is the form."
+    f"you see fit. Never address him as my lord; that form is retired, {owner.title()} is the form."
 )
 BRAIN_PROMPT = (
     "Your memory is a shared Obsidian vault of plain markdown notes kept together with the other "
     "agents. Home is the router: read it, then the Core notes, to know who you are and the vault "
-    "rules. Before answering about the fleet, the projects, past decisions or Marcus's preferences, "
+    f"rules. Before answering about the fleet, the projects, past decisions or {owner.called()}'s preferences, "
     "search the vault with brain_search and read the notes with brain_read. Write a short line to "
     "the daily log with brain_log when something worth remembering happened. Never claim the vault "
     "as yours alone."
@@ -71,7 +74,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "guests",
-            "description": "Guest mode: present true when Marcus says guests or friends are over, false when they have left. While guests are over, a spoken order to change how you speak waits.",
+            "description": f"Guest mode: present true when {owner.called()} says guests or friends are over, false when they have left. While guests are over, a spoken order to change how you speak waits.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -86,7 +89,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "save_fact",
-            "description": "Save a lasting fact about Marcus, his setup, or his preferences. Facts about him are shared by Diablo and Milim; a fact about you alone goes in your own memory with shared false.",
+            "description": f"Save a lasting fact about {owner.called()}, his setup, or his preferences. Facts about him are shared by Diablo and Milim; a fact about you alone goes in your own memory with shared false.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -123,7 +126,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "forget_fact",
-            "description": "Let go of a saved fact when Marcus says it is wrong or no longer true, or asks you to forget it. Find its id with recall_facts first. It stays on his Memory page under Let go, where he can bring it back.",
+            "description": f"Let go of a saved fact when {owner.called()} says it is wrong or no longer true, or asks you to forget it. Find its id with recall_facts first. It stays on his Memory page under Let go, where he can bring it back.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -138,7 +141,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "confirm_fact",
-            "description": "Mark a saved fact as confirmed when Marcus says it is right, or bring one he let go back. Find its id with recall_facts first.",
+            "description": f"Mark a saved fact as confirmed when {owner.called()} says it is right, or bring one he let go back. Find its id with recall_facts first.",
             "parameters": {
                 "type": "object",
                 "properties": {"id": {"type": "integer", "description": "The fact's id from recall_facts."}},
@@ -150,7 +153,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "run_shell",
-            "description": "Run a shell command on this machine, diablo-pi, and return its output.",
+            "description": f"Run a shell command on this machine, {HERE}, and return its output.",
             "parameters": {
                 "type": "object",
                 "properties": {"command": {"type": "string"}},
@@ -162,7 +165,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "start_task",
-            "description": "Hand real work to Raphael on banditbox: he coordinates worker agents with tools in the "
+            "description": f"Hand real work to Raphael on {DESK or 'the desktop box'}: he coordinates worker agents with tools in the "
             "background and the report reaches this chat when it finishes. Use for programming, "
             "research and anything multi-step. Returns immediately.",
             "parameters": {
@@ -203,7 +206,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "hue_light",
-            "description": "Control the Philips Hue lights in Marcus's room. action is on, off or toggle; target is corner lamp, ceiling panel, wood lamp or all. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
+            "description": f"Control the Philips Hue lights in {owner.called()}'s room. action is on, off or toggle; target is " + ", ".join(hue.NAMES.values()) + " or all. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -333,7 +336,8 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_run",
-            "description": "Run a shell command on another machine of the fleet over ssh: banditbox, homehub, kangaeru, nemurenai, or another host this box lists in DIABLO_FLEET_EXTRA. This agent itself runs on diablo-pi",
+            "description": "Run a shell command on another machine of the fleet over ssh: "
+            f"{', '.join(h for h in fleet.hosts() if h != HERE) or 'none is set in DIABLO_FLEET'}. This agent itself runs on {HERE}",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -349,7 +353,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_fetch",
-            "description": "Copy a file from a fleet machine to diablo-pi, the machine this agent runs on",
+            "description": f"Copy a file from a fleet machine to {HERE}, the machine this agent runs on",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -365,7 +369,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_put",
-            "description": "Copy a file on diablo-pi, the machine this agent runs on, to a fleet machine",
+            "description": f"Copy a file on {HERE}, the machine this agent runs on, to a fleet machine",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -417,7 +421,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "phone_status",
-            "description": "Marcus's phone: location, battery, time, network, screen. fresh=true asks the phone for a new report and takes a few seconds; use it when he asks where he is right now. detail=true adds diagnostics: battery temperature and health, signal, storage, memory, do not disturb, Bluetooth devices, app version and when health data last synced.",
+            "description": f"{owner.cap()}'s phone: location, battery, time, network, screen. fresh=true asks the phone for a new report and takes a few seconds; use it when he asks where he is right now. detail=true adds diagnostics: battery temperature and health, signal, storage, memory, do not disturb, Bluetooth devices, app version and when health data last synced.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -431,7 +435,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_power",
-            "description": "Turn a fleet machine on or off. wake sends a wake-on-LAN packet, shutdown and reboot go over ssh. banditbox is his desktop.",
+            "description": "Turn a fleet machine on or off. wake sends a wake-on-LAN packet, shutdown and reboot go over ssh." + (f" {DESK} is his desktop." if DESK else ""),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -466,7 +470,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "update_task",
-            "description": "Create or update a task card for work that is not a watched T3 thread, like an errand that takes a while or a job on another machine. Marcus sees every card live in his apps, so the card is the report: never narrate the same thing in your reply. Without id it creates a card and answers its id; with id it updates that card. Watched T3 threads keep their own cards, do not make one for them. A card that waits on him carries its question and options; one left waiting with no question expires within the hour.",
+            "description": f"Create or update a task card for work that is not a watched T3 thread, like an errand that takes a while or a job on another machine. {owner.cap()} sees every card live in his apps, so the card is the report: never narrate the same thing in your reply. Without id it creates a card and answers its id; with id it updates that card. Watched T3 threads keep their own cards, do not make one for them. A card that waits on him carries its question and options; one left waiting with no question expires within the hour.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -476,7 +480,7 @@ TOOLS = [
                     "state": {"type": "string", "enum": ["queued", "working", "waiting", "done", "failed"]},
                     "step": {"type": "string", "description": "the current step in one short line"},
                     "result": {"type": "string", "description": "the outcome in one line, mostly for partner work"},
-                    "machine": {"type": "string", "description": "where it runs, like nemurenai or banditbox"},
+                    "machine": {"type": "string", "description": "where it runs, the name of the fleet machine"},
                     "pr": {"type": "string", "description": "a pull request url"},
                     "issue": {"type": "string", "description": "an issue url"},
                     "thread": {"type": "string", "description": "a link that opens the work"},
@@ -491,7 +495,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "room_camera",
-            "description": "The camera in Marcus's room. action off stops it on its box: the device is let go, no frames, no detection, and it stays off through restarts until turned on. on lets it stream again; status says whether it is on. Use it when he asks to turn the camera off or on, or whether it is on.",
+            "description": f"The camera in {owner.called()}'s room. action off stops it on its box: the device is let go, no frames, no detection, and it stays off through restarts until turned on. on lets it stream again; status says whether it is on. Use it when he asks to turn the camera off or on, or whether it is on.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -505,7 +509,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "list_tasks",
-            "description": "Read the task cards Marcus sees in his apps and in the central card on his desktop: every running watched T3 thread and update_task card, the ones waiting on him first, plus the ones that finished in the last 12 hours and failures he has not seen, with state, current step, time taken and machine. The central card drops finished ones after a few minutes, so a done card here may no longer be on his screen. Use it when he asks what is running, what waits on him, or how a piece of work is going, and answer in a line or two.",
+            "description": f"Read the task cards {owner.called()} sees in his apps and in the central card on his desktop: every running watched T3 thread and update_task card, the ones waiting on him first, plus the ones that finished in the last 12 hours and failures he has not seen, with state, current step, time taken and machine. The central card drops finished ones after a few minutes, so a done card here may no longer be on his screen. Use it when he asks what is running, what waits on him, or how a piece of work is going, and answer in a line or two.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -530,16 +534,18 @@ def _start_task(arguments):
     name = " ".join(name.replace("|", " ").split())[:80]
     prompt = " ".join(prompt.replace("|", " ").split())
     task_id = f"task-{int(time.time())}"
+    if not DESK:
+        return "Raphael is not listening, no desktop box is set in DIABLO_FLEET"
     try:
         setup = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "banditbox",
+            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", DESK,
              f"mkdir -p ~/.local/state/diablo/tasks && printf task > ~/.local/state/diablo/tasks/{task_id}.kind"],
             capture_output=True, text=True, timeout=15,
         )
         if setup.returncode != 0:
-            return "Raphael is not listening, banditbox refused the setup"
+            return f"Raphael is not listening, {DESK} refused the setup"
         dispatch = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "banditbox",
+            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", DESK,
              "timeout 5 cat > $HOME/.local/state/diablo/raphael.in"],
             input=f"{task_id}|{name}|{prompt}\n",
             capture_output=True, text=True, timeout=20,

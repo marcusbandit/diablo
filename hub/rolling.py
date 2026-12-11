@@ -1,6 +1,6 @@
 """One rolling conversation: what every brain turn carries of what was just said.
 
-Marcus talks to one Diablo across voice, the apps, the phone and Telegram, and jumps between
+The owner talks to one Diablo across voice, the apps, the phone and Telegram, and jumps between
 subjects. Every turn's bracket holds the recent conversation in order, across every subject,
 client and section, so a line about B right after A still sees A.
 
@@ -31,7 +31,7 @@ import logging
 import re
 import time
 
-from . import context, db, personas, settings, standby, threads
+from . import context, db, owner, personas, settings, standby, threads
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ POINTER = (90, 90, 70)
 POINTER_HEAD = "What {other} just handled in {their} own conversation, as pointers, not turns of yours:"
 SUMMARY_KEYS = {personas.DIABLO: "memory.summary", personas.MILIM: "memory.summary.milim"}
 
-SUMMARY_SYSTEM = """You keep a short rolling summary of the conversation between Marcus and his assistant {name}, for {name} to read before each turn. You get the current summary and the turns that just left {name}'s recent window, oldest first. Reply with the new summary and nothing else: plain sentences, at most 600 characters, newest matters most. Keep what may come up again: open requests and questions, decisions, names, numbers, places, what was done. Drop small talk and anything finished that will not come up again. No headings, no lists, no quotes around it."""
+SUMMARY_SYSTEM = owner.fill("""You keep a short rolling summary of the conversation between {owner} and his assistant {name}, for {name} to read before each turn. You get the current summary and the turns that just left {name}'s recent window, oldest first. Reply with the new summary and nothing else: plain sentences, at most 600 characters, newest matters most. Keep what may come up again: open requests and questions, decisions, names, numbers, places, what was done. Drop small talk and anything finished that will not come up again. No headings, no lists, no quotes around it.""")
 
 
 def enabled():

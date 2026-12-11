@@ -1,6 +1,6 @@
 """Words the speech voice says wrong in Latin letters, rewritten just before they go to the TTS.
 
-Marcus asked on 2026-11-23 that his machines with Japanese names reach the TTS in katakana, so the
+The owner asked on 2026-11-23 that his machines with Japanese names reach the TTS in katakana, so the
 voice says them as Japanese words instead of an English guess. Only the text sent to speech
 changes; chat, cards and logs keep the plain names. The words are box values, not repo values:
 DIABLO_SAY_AS in ~/.config/diablo/local.env, as word=reading pairs split by commas.

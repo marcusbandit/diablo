@@ -5,7 +5,7 @@ import os
 import signal
 import time
 
-from . import brains, db, devices, events, settings, t3link
+from . import brains, db, devices, events, fleet, owner, settings, t3link
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ _scheduled = {"conv": None, "task": None}
 
 
 def report_ears(state, detail="", host=""):
-    """banditbox's ears fill the one slot the safety check has always read; ears on any other box
+    """The desktop box's ears fill the one slot the safety check has always read; ears on any other box
     get their own, which only counts while it is fresh, so a laptop that went to sleep never blocks."""
     entry = dict(state=str(state or "").strip().lower() or None, detail=str(detail or "")[:120], at=time.time())
     host = devices.clean_host(host)
@@ -94,7 +94,8 @@ def under_systemd():
 
 def desktop_down():
     try:
-        return not t3link.is_up("banditbox")
+        desk = fleet.by_role("desktop")
+        return bool(desk) and not t3link.is_up(desk)
     except Exception:
         return False
 
@@ -260,13 +261,13 @@ async def perform(conv, reason, handover=True):
 def announce_text(note):
     return (
         f"[restart event] You restarted yourself a moment ago because: {note['reason']}. The session resumed and the "
-        "watched T3 threads are still registered. Tell Marcus in one short line that you restarted and why. "
+        f"watched T3 threads are still registered. Tell {owner.called()} in one short line that you restarted and why. "
         "Do not restart again."
     )
 
 
 async def announce(deliver):
-    """After a self restart, tell Marcus in one line, once."""
+    """After a self restart, tell the owner in one line, once."""
     try:
         note = json.loads(settings.get(ANNOUNCE_KEY) or "null")
     except ValueError:

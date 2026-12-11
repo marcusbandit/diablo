@@ -1,4 +1,4 @@
-"""Taste: what Marcus and the people around him like and dislike, kept so both voices can use it.
+"""Taste: what the owner and the people around him like and dislike, kept so both voices can use it.
 
 An entry is a person, a category (food, clothing, style, places, sites, music, other, or a free
 one), an item, an optional context the stance holds in ("potato" disliked "on pizza" while potato
@@ -15,7 +15,7 @@ one (in Danish or English) is left out, or flagged when he wants to come to like
 import re
 import time
 
-from .. import db
+from .. import db, owner
 from .common import ActFailed
 
 ID = "taste"
@@ -23,7 +23,7 @@ TITLE = "Taste"
 WRITES = ("taste_add", "taste_update", "taste_remove")
 CACHES = ()
 
-OWNER = "Marcus"
+OWNER = owner.card()
 STANCES = ("love", "like", "neutral", "dislike", "hate", "avoid")
 CATEGORIES = ("food", "clothing", "style", "places", "sites", "music", "other")
 CERTAINTIES = ("high", "medium", "low")
@@ -89,9 +89,9 @@ TOOLS = [
     {
         "name": "taste_add",
         "description": (
-            "Log what Marcus or someone he knows likes or dislikes, one or several entries at once. Call it whenever "
+            f"Log what {owner.called()} or someone he knows likes or dislikes, one or several entries at once. Call it whenever "
             "he states a like or dislike (\"I hate mushrooms\", \"Alex loves sushi\", \"no potato on pizza\"), for food, "
-            "clothing, style, places, sites, music or anything else. person is left out for Marcus himself; anyone "
+            f"clothing, style, places, sites, music or anything else. person is left out for {owner.called()} himself; anyone "
             "else is logged at low certainty, since it is second hand. context scopes a stance: potato disliked "
             "on pizza, liked on its own. aspiration toward when he wants to come to like it, away when he wants to "
             "move away from it. Saying the same item again replaces it. Confirm in a few words."
@@ -124,7 +124,7 @@ TOOLS = [
     {
         "name": "taste_list",
         "description": (
-            "Read the taste profile: what Marcus and his people like and dislike, by person and category, with "
+            f"Read the taste profile: what {owner.called()} and his people like and dislike, by person and category, with "
             "contexts, notes, aspirations and certainty. Read it before recommending food, places, clothes, sites, "
             "music or gifts, and before asking him what he likes. Filter by person, category and words in the item."
         ),
@@ -185,7 +185,7 @@ def key_of(text):
 
 def person_of(name):
     shown = _flat(name, 40)
-    if not shown or key_of(shown) in ("me", "him", "marcus", "owner", "i", "self"):
+    if not shown or key_of(shown) in ("me", "him", "owner", "i", "self", key_of(OWNER)):
         return OWNER
     return shown[:1].upper() + shown[1:]
 

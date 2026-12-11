@@ -16,9 +16,9 @@ LAPTOP = devices.origin_for(None, "voice", "laptop-one")
 
 
 class OriginTest(unittest.TestCase):
-    def test_banditbox_or_no_host_is_his_desk(self):
+    def test_desktop_or_no_host_is_his_desk(self):
         self.assertEqual(devices.origin_for(None, "voice"), devices.KINDS["voice"])
-        self.assertEqual(devices.origin_for(None, "voice", "banditbox"), devices.KINDS["voice"])
+        self.assertEqual(devices.origin_for(None, "voice", "box-desktop"), devices.KINDS["voice"])
 
     def test_another_box_is_named(self):
         self.assertTrue(LAPTOP.startswith("spoken aloud on laptop-one, "))
@@ -35,7 +35,7 @@ class LockTest(unittest.TestCase):
     def setUp(self):
         lockguard._cache.update(at=0.0, screen="")
         lockguard._elsewhere.clear()
-        for name, value in (("enabled", lambda: True), ("host", lambda: "banditbox")):
+        for name, value in (("enabled", lambda: True), ("host", lambda: "box-desktop")):
             patch = mock.patch.object(lockguard, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -43,7 +43,7 @@ class LockTest(unittest.TestCase):
     def test_a_spoken_turn_from_another_box_is_still_voice(self):
         self.assertEqual(lockguard.kind_of(LAPTOP), "voice")
         self.assertEqual(lockguard.host_of(LAPTOP), "laptop-one")
-        self.assertEqual(lockguard.host_of(devices.KINDS["voice"]), "banditbox")
+        self.assertEqual(lockguard.host_of(devices.KINDS["voice"]), "box-desktop")
 
     def test_the_laptop_screen_is_the_one_asked(self):
         asked = []

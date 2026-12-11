@@ -4,15 +4,27 @@ import math
 
 import httpx
 
-from . import settings
+from . import localenv, settings
 
 log = logging.getLogger("diablo.hue")
 
-TARGETS = {
-    "left": "left", "corner": "left", "corner lamp": "left", "the corner": "left",
-    "up": "up", "panel": "up", "ceiling": "up", "surimu": "up", "room": "up",
-    "right": "right", "wood": "right", "wood lamp": "right",
-}
+DEFAULT_NAMES = "left=corner lamp,corner,the corner; up=ceiling panel,panel,ceiling,surimu,room; right=wood lamp,wood"
+
+
+def lamp_words():
+    """DIABLO_HUE_NAMES as {slot: [name, nickname...]}, the first name being the one Diablo says."""
+    out = {}
+    for entry in (localenv.get("DIABLO_HUE_NAMES") or DEFAULT_NAMES).split(";"):
+        slot, _, words = entry.partition("=")
+        slot = slot.strip().lower()
+        words = [word.strip().lower() for word in words.split(",") if word.strip()]
+        if slot:
+            out[slot] = words or [slot]
+    return out
+
+
+NAMES = {slot: words[0] for slot, words in lamp_words().items()}
+TARGETS = {word: slot for slot, words in lamp_words().items() for word in (slot, *words)}
 
 COLOR_NAMES = {
     "red": (255, 0, 0), "orange": (255, 128, 0), "yellow": (255, 200, 0),
@@ -73,7 +85,6 @@ def hue_light(action="on", target="all", brightness=None, color=None, temperatur
     lamps = json.loads(settings.get("hue_lamps") or "{}")
     if not ip or not key or not lamps:
         return "no hue bridge configured"
-    names = {"left": "corner lamp", "up": "ceiling panel", "right": "wood lamp"}
     wanted = str(target or "all").lower().strip()
     if wanted in ("all", "everything", "the room"):
         ids = list(lamps.values())
@@ -81,9 +92,9 @@ def hue_light(action="on", target="all", brightness=None, color=None, temperatur
     else:
         slot = TARGETS.get(wanted)
         if slot is None or slot not in lamps:
-            return f"unknown light {target}; known: corner lamp, ceiling panel, wood lamp"
+            return f"unknown light {target}; known: {', '.join(NAMES.values())}"
         ids = [lamps[slot]]
-        label = names.get(slot, slot)
+        label = NAMES.get(slot, slot)
     if action not in ("on", "off", "toggle"):
         return "action must be on, off or toggle"
     if brightness is not None:
@@ -216,9 +227,8 @@ def lamp_states():
         return []
     if not isinstance(every, dict):
         return []
-    names = {"left": "corner lamp", "up": "ceiling panel", "right": "wood lamp"}
     out = []
-    for slot in ("left", "up", "right"):
+    for slot in NAMES:
         info = every.get(str(lamps.get(slot)))
         if not isinstance(info, dict):
             continue
@@ -228,7 +238,7 @@ def lamp_states():
         low, high = _kelvin(span.get("max")), _kelvin(span.get("min"))
         out.append({
             "id": slot,
-            "name": names.get(slot, slot),
+            "name": NAMES[slot],
             "on": bool(state.get("on")),
             "color": _hex_from_xy(state.get("xy") or []),
             "bri": state.get("bri"),

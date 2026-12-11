@@ -1,4 +1,4 @@
-"""What Diablo has put on Marcus's desktop: one numbered record per thing drawn, kept as history.
+"""What Diablo has put on the owner's desktop: one numbered record per thing drawn, kept as history.
 
 Every `screen` event the hub publishes passes through observe() on its way out (hub/events.py),
 whoever sent it: draw_diagram, show_timeline, point_on_screen and show_on_screen through their

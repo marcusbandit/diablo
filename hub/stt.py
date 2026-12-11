@@ -4,7 +4,7 @@ transcription.backends is an ordered list of names, local first. Each name reads
 transcription.<name>.base_url, .model, .api_key, .health and .timeout from settings; the
 name cloud falls back to the older transcription_base_url, _model and _api_key keys. A
 backend with health on is asked GET <base_url>/health first, with a short timeout and the
-answer cached for a few seconds, so a sleeping banditbox costs under a second. A backend
+answer cached for a few seconds, so a sleeping desktop costs under a second. A backend
 that fails a request is marked down for the same few seconds and the next one in the list
 takes the request.
 

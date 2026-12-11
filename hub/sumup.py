@@ -12,7 +12,7 @@ import logging
 import re
 import time
 
-from . import personas, threads
+from . import owner, personas, threads
 
 logger = logging.getLogger("diablo.hub.sumup")
 
@@ -21,7 +21,7 @@ MAX_CHARS = 12000
 SAID_CHARS = 3000
 
 RULES = (
-    "Marcus asked something out loud and the written answer came out too long to read aloud. "
+    f"{owner.cap()} asked something out loud and the written answer came out too long to read aloud. "
     "You get that answer, and sometimes the part already said aloud. Write what is said to him instead, "
     "as one short spoken passage in three parts. First, one short opening line saying the answer turned out "
     "longer than expected; vary the wording every time, such as that it ran long, dragged on, got long-winded "

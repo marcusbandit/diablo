@@ -8,7 +8,7 @@ original up again and hands the brain its full text, so the excerpt is only ever
 import datetime
 import time
 
-from . import context, db, personas
+from . import context, db, owner, personas
 
 EXCERPT_CHARS = 160
 FULL_CHARS = 4000
@@ -128,7 +128,7 @@ def note(message, persona, now=None):
     where = message.get("source") or "unknown"
     if meta.get("section") and meta["section"] != "diablo":
         where += f", section {meta['section']}"
-    head = (f"(Marcus is replying to {_who(message, persona)}, message #{message['id']}, sent "
+    head = (f"({owner.cap()} is replying to {_who(message, persona)}, message #{message['id']}, sent "
             f"{_when(message.get('ts'), now)}, from {where}.")
     parts = [head, f" It said, in full: \"{text}\"." if text else " It held no words."]
     shown = _shown(meta)

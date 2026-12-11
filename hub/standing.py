@@ -1,4 +1,4 @@
-"""Standing approvals: a yes Marcus gave once, for one kind of action on one target, that holds.
+"""Standing approvals: a yes the owner gave once, for one kind of action on one target, that holds.
 
 When he answers an approval "Always", the hub records a rule scoped as tightly as the approval
 itself: the kind of action and its key target, and for some kinds one more detail. There is no

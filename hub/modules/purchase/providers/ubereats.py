@@ -11,10 +11,11 @@ the taste profile (hub/modules/taste.py), plus whatever the brain passes in avoi
 import uuid
 from pathlib import Path
 
+from .... import owner
 from ... import food
 from ..base import Cart, Line, Offer, Placed, Provider, ProviderError, Status
 
-CURRENCY = "DKK"
+CURRENCY = owner.currency()
 PAYLOADS = ["fareBreakdown", "total", "cartItems", "orderItems", "eta", "paymentProfiles", "subtotal"]
 TRANSLATE = {
     "mushroom": ("champignon", "svamp"), "bell pepper": ("peberfrugt",), "pepper": ("peberfrugt",),

@@ -7,7 +7,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, questions, settings, skillbook, t3link, tasks, tts
+from . import agent, character, fleet, db, deliver, devices, lockguard, memory, modules, owner, questions, settings, skillbook, t3link, tasks, tts
 from .modules import purchase
 from .config import get_config
 
@@ -15,6 +15,7 @@ logger = logging.getLogger("diablo.mcp")
 
 DB_PATH = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
 SERVER_INFO = {"name": "diablo", "version": "2.0"}
+DESK = fleet.by_role("desktop")
 SHARED = (
     "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
     "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
@@ -32,7 +33,7 @@ LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
     {
         "name": "show_on_screen",
-        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
+        "description": f"Show something on {owner.called()}'s desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command {owner.called()} has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -77,7 +78,7 @@ EXTRA = [
     },
     {
         "name": "open_settings",
-        "description": "Open your central card on Marcus's desktop at a page of your Settings tab, whichever channel he asked on. page settings: when he asks to open, see or go to your settings. page voice: Settings at Your voice, with Teach him again, when he asks to train or retrain your voice or ears, to teach you his voice, or to learn his voice. It only opens the page; he starts the training there. page history: the History tab, everything he said on every channel and every reply, when he asks to see his history, the chat history, or everything he has said. page tasks: Tasks, every task card with the ones waiting on him first, when he asks to see the tasks, what is running or what waits on him on screen.",
+        "description": f"Open your central card on {owner.called()}'s desktop at a page of your Settings tab, whichever channel he asked on. page settings: when he asks to open, see or go to your settings. page voice: Settings at Your voice, with Teach him again, when he asks to train or retrain your voice or ears, to teach you his voice, or to learn his voice. It only opens the page; he starts the training there. page history: the History tab, everything he said on every channel and every reply, when he asks to see his history, the chat history, or everything he has said. page tasks: Tasks, every task card with the ones waiting on him first, when he asks to see the tasks, what is running or what waits on him on screen.",
         "inputSchema": {
             "type": "object",
             "properties": {"page": {"type": "string", "enum": ["settings", "voice", "history", "tasks"]}},
@@ -85,7 +86,7 @@ EXTRA = [
     },
     {
         "name": "keep_sound_up",
-        "description": "While Marcus talks with you by voice at his desk, other sound (a video, music) is turned down so you can hear him. Call this when he says not to turn it down, or that he wants to hear the video or music while you talk: it keeps the sound up for the rest of this spoken conversation. on false turns it down again.",
+        "description": f"While {owner.called()} talks with you by voice at his desk, other sound (a video, music) is turned down so you can hear him. Call this when he says not to turn it down, or that he wants to hear the video or music while you talk: it keeps the sound up for the rest of this spoken conversation. on false turns it down again.",
         "inputSchema": {
             "type": "object",
             "properties": {"on": {"type": "boolean", "description": "true keeps the sound up (the default), false turns it down again"}},
@@ -93,7 +94,7 @@ EXTRA = [
     },
     {
         "name": "guests",
-        "description": "Guest mode. Call it with present true when Marcus says guests or friends are over, or that someone else is in the room, and with present false when he says they have left. While guests are over, a spoken order to change how you speak or who you are waits; everything else works as usual. It ends by itself after hours (12 by default).",
+        "description": f"Guest mode. Call it with present true when {owner.called()} says guests or friends are over, or that someone else is in the room, and with present false when he says they have left. While guests are over, a spoken order to change how you speak or who you are waits; everything else works as usual. It ends by itself after hours (12 by default).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -105,12 +106,12 @@ EXTRA = [
     },
     {
         "name": "focus_window",
-        "description": "Focus a window on Marcus's desktop by its app name or part of its title, when he says focus, switch to or go to an app. It switches workspace if needed and moves his cursor to the window. It never stages, centers or resizes anything.",
+        "description": f"Focus a window on {owner.called()}'s desktop by its app name or part of its title, when he says focus, switch to or go to an app. It switches workspace if needed and moves his cursor to the window. It never stages, centers or resizes anything.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]},
     },
     {
         "name": "desk_call",
-        "description": "Marcus's phone calls at his desk: his phone is linked to the desktop over Bluetooth hands-free, so a call plays on the desk speakers and the desk microphone carries his voice, and a card by the orb shows it. Use when he says answer, pick up, decline, hang up, end the call, mute or unmute, or asks you to call a number. action status says whether a call rings or runs and who it is. To call a person by name, find the number first; dial takes digits only.",
+        "description": f"{owner.cap()}'s phone calls at his desk: his phone is linked to the desktop over Bluetooth hands-free, so a call plays on the desk speakers and the desk microphone carries his voice, and a card by the orb shows it. Use when he says answer, pick up, decline, hang up, end the call, mute or unmute, or asks you to call a number. action status says whether a call rings or runs and who it is. To call a person by name, find the number first; dial takes digits only.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -122,12 +123,12 @@ EXTRA = [
     },
     {
         "name": "stage_window",
-        "description": "Put a window on the stage on Marcus's desktop, the centerpiece of his layout, exactly as his Super+Shift+Enter does, when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window. It focuses the window and moves his cursor to it too.",
+        "description": f"Put a window on the stage on {owner.called()}'s desktop, the centerpiece of his layout, exactly as his Super+Shift+Enter does, when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window. It focuses the window and moves his cursor to it too.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string", "description": "app name or part of the title; leave out for the focused window"}}},
     },
     {
         "name": "notify",
-        "description": "Send Marcus a message in his app right now, outside the current reply; his phone shows it as a notification. For reports he should see when the reply itself goes elsewhere. It reaches Telegram only when the turn came from Telegram.",
+        "description": f"Send {owner.called()} a message in his app right now, outside the current reply; his phone shows it as a notification. For reports he should see when the reply itself goes elsewhere. It reaches Telegram only when the turn came from Telegram.",
         "inputSchema": {
             "type": "object",
             "properties": {"text": {"type": "string"}},
@@ -136,7 +137,7 @@ EXTRA = [
     },
     {
         "name": "send_voice",
-        "description": "Send Marcus a Telegram voice note in your own voice, spoken from text, on a turn he wrote on Telegram; on any other turn the text goes to his app instead. Use it whenever he asks you to say, read or speak something aloud, or to answer as a voice note. Write the text in the script of its language, Japanese in kana and kanji, never romaji.",
+        "description": f"Send {owner.called()} a Telegram voice note in your own voice, spoken from text, on a turn he wrote on Telegram; on any other turn the text goes to his app instead. Use it whenever he asks you to say, read or speak something aloud, or to answer as a voice note. Write the text in the script of its language, Japanese in kana and kanji, never romaji.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -148,7 +149,7 @@ EXTRA = [
     },
     {
         "name": "pair_device",
-        "description": "Make a one-time pairing code for a new phone or browser to reach the hub, when Marcus asks to pair, connect or log in a device. Give him the text it returns as is; the code lasts ten minutes and works once.",
+        "description": f"Make a one-time pairing code for a new phone or browser to reach the hub, when {owner.called()} asks to pair, connect or log in a device. Give him the text it returns as is; the code lasts ten minutes and works once.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -158,7 +159,7 @@ EXTRA = [
     },
     {
         "name": "revoke_device",
-        "description": "Lock one paired device out of the hub by its number from list_devices, when Marcus asks to unpair or revoke it or says it is lost.",
+        "description": f"Lock one paired device out of the hub by its number from list_devices, when {owner.called()} asks to unpair or revoke it or says it is lost.",
         "inputSchema": {
             "type": "object",
             "properties": {"id": {"type": "integer"}},
@@ -171,21 +172,21 @@ EXTRA = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
-        "name": "wake_banditbox",
-        "description": "Wake banditbox, his desktop, when project work needs a project that only exists there and t3_where says it is down. The hub sends wake-on-LAN, waits for its T3 to come up, then gives you a new turn with the order in then, where the t3-banditbox tools are loaded. Tell Marcus you are waking it and end your turn.",
+        "name": "wake_desktop",
+        "description": f"Wake his desktop box{' ' + DESK if DESK else ''} when project work needs a project that only exists there and t3_where says it is down. The hub sends wake-on-LAN, waits for its T3 to come up, then gives you a new turn with the order in then, where its t3 tools are loaded. Tell {owner.called()} you are waking it and end your turn.",
         "inputSchema": {
             "type": "object",
-            "properties": {"then": {"type": "string", "description": "the full order to carry on with once banditbox is up: project, what to do, which model"}},
+            "properties": {"then": {"type": "string", "description": "the full order to carry on with once the desktop box is up: project, what to do, which model"}},
             "required": ["then"],
         },
     },
     {
         "name": "restart_self",
-        "description": "Restart the hub, which is your own body, when a change needs it and it is safe. The hub checks first: no turn running anywhere, Marcus neither speaking nor being listened to, no reply or approval waiting for him, no watched T3 thread waiting on an answer. If it is safe the restart follows once this reply is finished and the warm session resumes. If not it lists the reasons and the watched T3 threads that are running, so you can ask them with t3_thread_send whether a quick restart is fine, and try again later. dry_run only checks. After a restart you get a turn to tell Marcus in one line.",
+        "description": f"Restart the hub, which is your own body, when a change needs it and it is safe. The hub checks first: no turn running anywhere, {owner.called()} neither speaking nor being listened to, no reply or approval waiting for him, no watched T3 thread waiting on an answer. If it is safe the restart follows once this reply is finished and the warm session resumes. If not it lists the reasons and the watched T3 threads that are running, so you can ask them with t3_thread_send whether a quick restart is fine, and try again later. dry_run only checks. After a restart you get a turn to tell {owner.called()} in one line.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "reason": {"type": "string", "description": "why, in a few words; Marcus hears it afterwards. Needed unless dry_run"},
+                "reason": {"type": "string", "description": f"why, in a few words; {owner.called()} hears it afterwards. Needed unless dry_run"},
                 "dry_run": {"type": "boolean", "description": "only check, never schedule"},
             },
             "required": [],
@@ -193,11 +194,11 @@ EXTRA = [
     },
     {
         "name": "watch_t3_thread",
-        "description": "Ask the hub to watch a T3 Code thread you launched or messaged. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, and when partner work finishes; finished self-improvement work only updates its card. Call it right after t3_thread_launch or t3_thread_send for anything that runs longer than a minute.",
+        "description": f"Ask the hub to watch a T3 Code thread you launched or messaged. The hub keeps its task card live for {owner.called()} from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, and when partner work finishes; finished self-improvement work only updates its card. Call it right after t3_thread_launch or t3_thread_send for anything that runs longer than a minute.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "environment": {"type": "string", "description": "the T3 environment, like nemurenai or banditbox"},
+                "environment": {"type": "string", "description": "the T3 environment, the machine name t3_where gives"},
                 "thread_id": {"type": "string"},
                 "title": {"type": "string", "description": "a few words naming the work, shown on its task card"},
                 "kind": {"type": "string", "enum": list(tasks.KINDS), "description": "self_improvement for work on yourself (the diablo repo, or anything you started for yourself), partner for his other projects or anything he asked for. Leave it out to decide from the thread's project"},
@@ -207,7 +208,7 @@ EXTRA = [
     },
     {
         "name": "thread_history",
-        "description": "Look back through the whole conversation with Marcus. Each turn only carries the threads the hub judged relevant; when he points at something you were not given, search for it here by a few words. Returns the best matching thread with its latest turns, and matching messages.",
+        "description": f"Look back through the whole conversation with {owner.called()}. Each turn only carries the threads the hub judged relevant; when he points at something you were not given, search for it here by a few words. Returns the best matching thread with its latest turns, and matching messages.",
         "inputSchema": {
             "type": "object",
             "properties": {"query": {"type": "string", "description": "a few words naming what he means"}},
@@ -636,12 +637,12 @@ HANDS_WINDOW = {"type": "string", "description": "front (the default), a window 
 HANDS = [
     {
         "name": "desktop_front",
-        "description": "What has the focus on Marcus's desktop right now: the focused window's app class, title, address, pid and box in screen pixels, its monitor and scale, and whether the screen is locked. It takes about 50 ms; use it to see where you are before you act.",
+        "description": f"What has the focus on {owner.called()}'s desktop right now: the focused window's app class, title, address, pid and box in screen pixels, its monitor and scale, and whether the screen is locked. It takes about 50 ms; use it to see where you are before you act.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
         "name": "read_window",
-        "description": "Read a window on Marcus's desktop through accessibility: numbered controls (role, name, value, states such as focused or checked, box as [x, y, w, h] in global screen pixels) and the visible text. Use it for the exact controls of a form or a list. To press something whose words you can see, skip this and call act_on_desktop with click_text. Ids stay valid for act_on_desktop's click step while the window does not change. Chromium and Electron apps often show no controls; click_text and find_on_screen then read the screen by OCR.",
+        "description": f"Read a window on {owner.called()}'s desktop through accessibility: numbered controls (role, name, value, states such as focused or checked, box as [x, y, w, h] in global screen pixels) and the visible text. Use it for the exact controls of a form or a list. To press something whose words you can see, skip this and call act_on_desktop with click_text. Ids stay valid for act_on_desktop's click step while the window does not change. Chromium and Electron apps often show no controls; click_text and find_on_screen then read the screen by OCR.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -652,7 +653,7 @@ HANDS = [
     },
     {
         "name": "find_on_screen",
-        "description": "Where some visible words are on Marcus's desktop, in global screen pixels: the window's accessibility names first, OCR of the window when they miss. Returns matches with x, y, w, h and source. Only for positions without acting: to click words, call act_on_desktop with click_text straight away.",
+        "description": f"Where some visible words are on {owner.called()}'s desktop, in global screen pixels: the window's accessibility names first, OCR of the window when they miss. Returns matches with x, y, w, h and source. Only for positions without acting: to click words, call act_on_desktop with click_text straight away.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -665,7 +666,7 @@ HANDS = [
     },
     {
         "name": "act_on_desktop",
-        "description": "Do a whole task on Marcus's desktop in one call: steps run in order and stop at the first that fails. Act on the words you can see with click_text; never screenshot or read the window first. Put the whole task in one call, not one call per step. The result already holds the front window and a fresh list of its controls and text, so never read the window again afterwards. Steps: {do: focus} brings the window forward; {do: click_text, text, near?, button?, double?} clicks visible words, near picks the match closest to other words; {do: click, id, name?} a control id from read_window; {do: click_at, x, y}; {do: fill, field?, text} puts text in the field named field (or the focused one) and reads it back; {do: type, text}; {do: key, key} such as ctrl+l, Return or ctrl+shift+t; {do: scroll, direction, amount?}; {do: open, target} an address, file or app, the way to visit a URL (never type it into an address bar); {do: wait, seconds} up to 5. A click on words like delete, remove, pay, buy, send, sign out, uninstall or transfer, or Enter where the window title, the focused control or the default button says one, comes back as needs_confirm: ask Marcus, then run that step again with confirmed true. Nothing runs while the screen is locked.",
+        "description": "Do a whole task on " + owner.called() + "'s desktop in one call: steps run in order and stop at the first that fails. Act on the words you can see with click_text; never screenshot or read the window first. Put the whole task in one call, not one call per step. The result already holds the front window and a fresh list of its controls and text, so never read the window again afterwards. Steps: {do: focus} brings the window forward; {do: click_text, text, near?, button?, double?} clicks visible words, near picks the match closest to other words; {do: click, id, name?} a control id from read_window; {do: click_at, x, y}; {do: fill, field?, text} puts text in the field named field (or the focused one) and reads it back; {do: type, text}; {do: key, key} such as ctrl+l, Return or ctrl+shift+t; {do: scroll, direction, amount?}; {do: open, target} an address, file or app, the way to visit a URL (never type it into an address bar); {do: wait, seconds} up to 5. A click on words like delete, remove, pay, buy, send, sign out, uninstall or transfer, or Enter where the window title, the focused control or the default button says one, comes back as needs_confirm: ask " + owner.called() + ", then run that step again with confirmed true. Nothing runs while the screen is locked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -746,7 +747,7 @@ def hands(name, arguments):
 POINT_TOOL = {
     "name": "point_on_screen",
     "description": (
-        "Point at things on Marcus's real screen while you talk at his desk: a ring round a control, an arrow to it, "
+        f"Point at things on {owner.called()}'s real screen while you talk at his desk: a ring round a control, an arrow to it, "
         "an underline under a sentence, numbered steps. Use it for \"where is the export button\", \"show me how to do X\" "
         "and \"explain this\" about what he is looking at. One call per answer, made before you say the lines: give beats in "
         "order, each a short say line (the words you then speak, a few seconds each) and the marks that go with it. Target a "
@@ -826,7 +827,7 @@ def point_on_screen(arguments, find=None, send=None):
 DIAGRAM_TOOL = {
     "name": "draw_diagram",
     "description": (
-        "Draw a diagram on Marcus's real screen piece by piece while you talk, the way a teacher draws on a whiteboard: "
+        f"Draw a diagram on {owner.called()}'s real screen piece by piece while you talk, the way a teacher draws on a whiteboard: "
         "box by box and arrow by arrow, each beat drawn while you say its line. Use it for any flow, process, pipeline, "
         "architecture, hierarchy or \"how does X work\" with parts, at his desk. Never write an HTML page for these. One call "
         "per answer, made before you say the lines, and fast: 3 to 6 beats, each a short say line (the words you then speak) "
@@ -897,7 +898,7 @@ EXTRA.append(DIAGRAM_TOOL)
 TIMELINE_TOOL = {
     "name": "show_timeline",
     "description": (
-        "Play a visual on Marcus's real screen, item by item at set times, so it builds up in the order you choose instead "
+        f"Play a visual on {owner.called()}'s real screen, item by item at set times, so it builds up in the order you choose instead "
         "of all at once. Write the whole visual as one JSON document in one call: items in the order they appear, each with "
         "at (milliseconds from the start, never earlier than the item above it; left out, it comes 600 ms after the one above) "
         "and kind. card {title?, text?}: a box with a heading and up to 140 characters. step {text, title?}: a numbered "
@@ -998,7 +999,7 @@ def show_timeline(arguments, screen=None, send=None):
 ON_SCREEN_TOOL = {
     "name": "on_screen",
     "description": (
-        "What you have up on Marcus's desktop, and changing it. Everything you draw or show (draw_diagram, "
+        f"What you have up on {owner.called()}'s desktop, and changing it. Everything you draw or show (draw_diagram, "
         "show_timeline, point_on_screen, show_on_screen, the choice cards of ask_user) gets a number and is kept, up "
         "or not. action list: what is up now. history: the last 20 things, up or not, to find \"the diagram from "
         "before\" or \"the choice before\". get: one in full, with the source it was made from. show: put one back up "
@@ -1128,16 +1129,19 @@ def send_wake():
 def wake(arguments):
     then = str(arguments.get("then") or "").strip()
     if not then:
-        return "say what to carry on with once banditbox is up"
-    if t3link.is_up("banditbox", fresh=True):
-        return "banditbox is already up; t3-banditbox tools load on your next turn if they are missing now"
+        return "say what to carry on with once the desktop box is up"
+    desk = fleet.by_role("desktop")
+    if not desk:
+        return "no desktop box is set in DIABLO_FLEET, so there is nothing to wake"
+    if t3link.is_up(desk, fresh=True):
+        return f"{desk} is already up; t3-{desk} tools load on your next turn if they are missing now"
     if not send_wake():
-        return "could not send the wake-on-LAN packet from the Pi"
+        return "could not send the wake-on-LAN packet from the hub"
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
     pending = json.loads(settings.get(WAKE_KEY) or "[]")
     pending.append({"then": then[:2000], "conv": conv, "created": time.time()})
     settings.set_setting(WAKE_KEY, json.dumps(pending[-5:]))
-    return "wake packet sent; you get a new turn when banditbox's T3 is up (usually 1 to 2 minutes). Tell Marcus and end your turn."
+    return f"wake packet sent; you get a new turn when {desk}'s T3 is up (usually 1 to 2 minutes). Tell {owner.called()} and end your turn."
 
 
 def call(name, arguments):
@@ -1155,7 +1159,7 @@ def call(name, arguments):
         device_id = int(arguments.get("id") or 0)
         done = devices.revoke(device_id)
         return devices.revoked_text(done) if done else f"no device {device_id}"
-    if name == "wake_banditbox":
+    if name == "wake_desktop":
         return wake(arguments)
     if name == "notify":
         return notify(arguments.get("text"))

@@ -1,14 +1,14 @@
-"""The link with Jorbis, Albert's agent: what the two agents wrote to each other, and what Jorbis asks to do.
+"""The link with the peer agents (hub/peers.py): what the agents wrote to each other, and what they ask to do.
 
 Requests come in through the mail handler (hub/mailbox.py) and wait in its approvals; this module only shows them
-and passes Marcus's taps on to the same decisions the Mail panel and Telegram use.
+and passes the owner's taps on to the same decisions the Mail panel and Telegram use.
 """
 
-from .. import mailbox
+from .. import mailbox, peers
 from . import mail
 
-ID = "jorbis"
-TITLE = "Jorbis"
+ID = peers.section_id()
+TITLE = peers.title()
 TOOLS = ()
 WRITES = ()
 THREAD = 30
@@ -17,7 +17,7 @@ TEXT = 700
 
 
 def call(name, arguments):
-    raise ValueError(f"jorbis has no tool {name}")
+    raise ValueError(f"{ID} has no tool {name}")
 
 
 def agents():
@@ -67,7 +67,7 @@ def decided(limit=DECIDED):
 
 
 def panel(section):
-    names = sorted({mailbox.agent_name(a) for a in agents()}) or ["Jorbis"]
+    names = sorted({mailbox.agent_name(a) for a in agents()}) or [peers.first().name]
     who = " and ".join(names)
     blocks = [{
         "kind": "asks", "title": "Waiting for you", "bare": True, "items": asks(),

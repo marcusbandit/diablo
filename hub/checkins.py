@@ -1,6 +1,6 @@
 """Spoken check-ins: Diablo and Milim speak up at his desk on their own, one short line at a time.
 
-Marcus asked on 2026-12-09: "I'd love for you to audibly ask me things from now on. Have you eaten
+The owner asked on 2026-12-09: "I'd love for you to audibly ask me things from now on. Have you eaten
 today, this thing on GitHub happened, something in T3 needs your input. Make yourself useful
 without me having to call for you."
 
@@ -18,10 +18,10 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             and its options; "option one" answers it in T3 with t3_pending_request.
     creatine
             Diablo asks once a day whether he took his creatine, checkins.creatine_buffer_min minutes after
-            the desktop's ears first report on that day (days start at 05:00 in Copenhagen, so a late night
+            the desktop's ears first report on that day (days start at 05:00 in the owner's time zone, so a late night
             counts for the day before). A no brings one reminder checkins.creatine_remind_min minutes later.
             Every answer is appended to CREATINE_LOG. Before asking he reads today's meal log and the
-            turns of both personas since the day started: creatine in a meal, a line where Marcus says he
+            turns of both personas since the day started: creatine in a meal, a line where the owner says he
             took it, or a yes to a creatine question from either of them settles the day (creatine_evidence).
 
 Every line passes one gate (blockers): the switch is on, he is at the desk with the screen unlocked
@@ -49,9 +49,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
-
-from . import personas, proactive, settings
+from . import owner, personas, proactive, settings
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +58,7 @@ TALK_TOPIC = {"meal": "meal", "creatine": "creatine"}
 PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "t3": personas.DIABLO, "creatine": personas.DIABLO}
 STATE = Path(os.environ.get("DIABLO_CHECKINS_STATE") or Path.home() / ".local" / "state" / "diablo" / "checkins.json")
 CREATINE_LOG = Path(os.environ.get("DIABLO_CREATINE_LOG") or Path.home() / ".local" / "state" / "diablo" / "creatine.jsonl")
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
 DAY_STARTS_H = 5
 
 TICK_S = 15
@@ -238,14 +236,14 @@ def meal_due(last_meal, record, cfg, now):
 
 
 def creatine_day(now):
-    """The day a moment belongs to for the creatine ask: Copenhagen's date, with the day starting at
+    """The day a moment belongs to for the creatine ask: the owner's local date, with the day starting at
     DAY_STARTS_H, so 01:30 still counts for the day before."""
-    return (dt.datetime.fromtimestamp(now, COPENHAGEN) - dt.timedelta(hours=DAY_STARTS_H)).date().isoformat()
+    return (dt.datetime.fromtimestamp(now, ZONE) - dt.timedelta(hours=DAY_STARTS_H)).date().isoformat()
 
 
 def creatine_day_start(now):
     day = dt.date.fromisoformat(creatine_day(now))
-    return dt.datetime.combine(day, dt.time(DAY_STARTS_H), COPENHAGEN).timestamp()
+    return dt.datetime.combine(day, dt.time(DAY_STARTS_H), ZONE).timestamp()
 
 
 def creatine_named(text):

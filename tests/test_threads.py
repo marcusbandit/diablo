@@ -105,7 +105,7 @@ class TestPick(Case):
         self.assertEqual(result.attach, [self.ttml])
 
     def test_t3_threads_and_plain_about_are_not_commands(self):
-        for line in ("start a new thread on banditbox to fix the login bug", "tell me about the new project",
+        for line in ("start a new thread on box-desktop to fix the login bug", "tell me about the new project",
                      "I was thinking about the whole thing", "launch another thread for the docs"):
             self.assertIsNone(threads.command(line), line)
         self.assertEqual(threads.command("Diablo, new chat about the bus app")[0], "new")

@@ -5,19 +5,19 @@ the phone app, that keeps working when the desktop is off. This repository holds
 
 | Path | What it is | Runs on |
 |---|---|---|
-| `hub/` | The brain's home: FastAPI service, Telegram bot, memory, routing (Jev first, word tree as backup), T3 Code orchestration, sections | diablo-pi, always on; standby on nemurenai |
+| `hub/` | The brain's home: FastAPI service, Telegram bot, memory, routing (Jev first, word tree as backup), T3 Code orchestration, sections | box-hub, always on; standby on box-standby |
 | `app/` | Diablo's app being rebuilt (#91): one Expo codebase for the phone and the browser | Android, browser |
 | `phone/` | The current phone app (Expo), replaced by `app/` at the cutover | Android |
-| `presence/` | Diablo on the screen: the orb beside the cursor and his answer cards (Quickshell, QML) | banditbox |
-| `voice/` | Microphone, wake word, speech to text, speech. `diablo-ears` (docs/ears.md) is the voice turn that boots at login | banditbox |
-| `core/`, `tui/`, `pool/` | The desktop agent and its terminal front end | banditbox |
-| `mail/` | Mail watchers beside the hub | diablo-pi |
-| `reminders/` | Durable reminders: the `remind` CLI and its scheduler unit, sent on Telegram | diablo-pi |
-| `pushup/` | Push-up breaks and the training log, the source of the workout data | banditbox |
-| `room/` | The Hue lamps follow what the desktop is doing | banditbox |
+| `presence/` | Diablo on the screen: the orb beside the cursor and his answer cards (Quickshell, QML) | box-desktop |
+| `voice/` | Microphone, wake word, speech to text, speech. `diablo-ears` (docs/ears.md) is the voice turn that boots at login | box-desktop |
+| `core/`, `tui/`, `pool/` | The desktop agent and its terminal front end | box-desktop |
+| `mail/` | Mail watchers beside the hub | box-hub |
+| `reminders/` | Durable reminders: the `remind` CLI and its scheduler unit, sent on Telegram | box-hub |
+| `pushup/` | Push-up breaks and the training log, the source of the workout data | box-desktop |
+| `room/` | The Hue lamps follow what the desktop is doing | box-desktop |
 | `deploy/` | systemd units, install and ship scripts | |
 | `design/` | Design tokens, the brand and his face sources | |
-| `web/` | The hub's web app, served at `/app` | diablo-pi |
+| `web/` | The hub's web app, served at `/app` | box-hub |
 
 Design notes live in `docs/` and `SPEC.md`. Rules for coding agents are in `AGENTS.md`.
 

@@ -1,4 +1,4 @@
-""""New thread" for T3 Code, worked out from what Marcus is looking at, with no model turn.
+""""New thread" for T3 Code, worked out from what the owner is looking at, with no model turn.
 
     "new thread"                with a T3 Code window focused: that window's project
     "new thread in AniBeam"     the T3 project of that name, on whichever box has it

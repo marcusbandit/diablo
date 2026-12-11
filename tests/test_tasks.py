@@ -60,7 +60,7 @@ class TestMigration(unittest.TestCase):
 
 class TestSave(DbCase):
     def test_create_fills_every_field_and_publishes(self):
-        task = tasks.save("t1", {"title": "Timer app", "kind": "partner", "machine": "nemurenai"}, now=100)
+        task = tasks.save("t1", {"title": "Timer app", "kind": "partner", "machine": "box-standby"}, now=100)
         self.assertEqual(set(task), {"id", "title", "kind", "machine", "state", "step", "started_at", "finished_at",
                                      "seen_at", "updated_at", "links", "result", "source", "ask"})
         self.assertIsNone(task["ask"])
@@ -202,8 +202,8 @@ class TestKind(unittest.TestCase):
 
     def test_an_unreadable_project_is_not_asked_again_at_once(self):
         with mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")) as call:
-            self.assertIsNone(tasks.resolve_kind("nemurenai", "p9"))
-            self.assertIsNone(tasks.resolve_kind("nemurenai", "p9"))
+            self.assertIsNone(tasks.resolve_kind("box-standby", "p9"))
+            self.assertIsNone(tasks.resolve_kind("box-standby", "p9"))
         self.assertEqual(call.call_count, 1)
 
     def test_diablo_is_self_improvement_and_the_rest_partner(self):
@@ -249,40 +249,40 @@ class TestWatchLoop(DbCase):
         return delivered, ask
 
     def test_finished_self_improvement_updates_the_card_only(self):
-        db.add_watch("t1", "nemurenai", "Settings page", "main")
+        db.add_watch("t1", "box-standby", "Settings page", "main")
         pr = [{"number": 156, "url": "https://github.com/marcusbandit/diablo/pull/156", "state": "open"}]
         delivered, ask = self.run_loop(fake_t3(DIABLO, completed=time.time() + 5, prs=pr))
         self.assertEqual(delivered, [])
         ask.assert_not_called()
         task = db.get_task("t1")
-        self.assertEqual((task["state"], task["kind"], task["machine"], task["title"]), ("done", "self_improvement", "nemurenai", "Settings page"))
+        self.assertEqual((task["state"], task["kind"], task["machine"], task["title"]), ("done", "self_improvement", "box-standby", "Settings page"))
         self.assertEqual(task["links"]["pr_number"], 156)
         self.assertEqual(task["links"]["thread"], "t3code://threads/env-1/t1")
         self.assertEqual(db.open_watches(), [])
 
     def test_finished_partner_work_gets_a_turn(self):
-        db.add_watch("t2", "nemurenai", "Timer app", "main")
+        db.add_watch("t2", "box-standby", "Timer app", "main")
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, completed=time.time() + 5))
         self.assertEqual(delivered, ["Done, sir."])
         self.assertIn("[t3 event]", ask.call_args.args[1])
         self.assertIn("one short line", ask.call_args.args[1])
 
     def test_failed_self_improvement_gets_a_turn(self):
-        db.add_watch("t3", "nemurenai", "Fix", "main")
+        db.add_watch("t3", "box-standby", "Fix", "main")
         delivered, ask = self.run_loop(fake_t3(DIABLO, run_status="failed", completed=time.time() + 5))
         self.assertEqual(delivered, ["Done, sir."])
         self.assertIn("what failed", ask.call_args.args[1])
         self.assertEqual(db.get_task("t3")["state"], "failed")
 
     def test_waiting_self_improvement_gets_a_turn(self):
-        db.add_watch("t4", "nemurenai", "Fix", "main")
+        db.add_watch("t4", "box-standby", "Fix", "main")
         delivered, ask = self.run_loop(fake_t3(DIABLO, run_status="running", active="r", pending=1))
         self.assertEqual(delivered, ["Done, sir."])
         self.assertIn("what it asks", ask.call_args.args[1])
         self.assertEqual(db.get_task("t4")["state"], "waiting")
 
     def test_running_thread_shows_its_latest_step_and_no_turn(self):
-        db.add_watch("t5", "banditbox", "Tasks", "main")
+        db.add_watch("t5", "box-desktop", "Tasks", "main")
         items = [{"type": "assistant_message", "text": "Writing the tests now."}]
         delivered, ask = self.run_loop(fake_t3(DIABLO, run_status="running", active="r", items=items))
         ask.assert_not_called()
@@ -290,7 +290,7 @@ class TestWatchLoop(DbCase):
         self.assertEqual((task["state"], task["step"]), ("working", "Writing the tests now."))
 
     def test_the_step_comes_from_the_last_page(self):
-        db.add_watch("t10", "banditbox", "Paged", "main")
+        db.add_watch("t10", "box-desktop", "Paged", "main")
 
         def pages(arguments):
             if arguments["afterPosition"] < 30:
@@ -301,7 +301,7 @@ class TestWatchLoop(DbCase):
         self.assertEqual(db.get_task("t10")["step"], "Newest words.")
 
     def test_a_rewatched_thread_is_not_done_from_its_old_run(self):
-        db.add_watch("t11", "nemurenai", "Second round", "main")
+        db.add_watch("t11", "box-standby", "Second round", "main")
         tasks.save("t11", {"title": "Second round", "kind": "partner", "state": "working", "step": "Starting"})
         old = time.time() - 3600
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, completed=old + 600, started=old))
@@ -309,14 +309,14 @@ class TestWatchLoop(DbCase):
         ask.assert_not_called()
 
     def test_a_waiting_step_does_not_outlive_the_wait(self):
-        db.add_watch("t12", "nemurenai", "Asks", "main")
+        db.add_watch("t12", "box-standby", "Asks", "main")
         self.run_loop(fake_t3(DIABLO, run_status="running", active="r", pending=1))
         self.assertEqual(db.get_task("t12")["step"], "Waits on 1 request from you")
         self.run_loop(fake_t3(DIABLO, run_status="running", active="r"))
         self.assertEqual(db.get_task("t12")["step"], "Carrying on")
 
     def test_stopped_partner_work_is_not_called_done(self):
-        db.add_watch("t13", "nemurenai", "Halted", "main")
+        db.add_watch("t13", "box-standby", "Halted", "main")
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, run_status="interrupted", completed=time.time() + 5))
         self.assertIn("stopped before it finished", ask.call_args.args[1])
         self.assertEqual(db.get_task("t13")["step"], "Stopped")
@@ -385,7 +385,7 @@ class TestWatchLoop(DbCase):
         self.assertNotIn("t3_pending_request", [c.args[1] for c in calls.call_args_list])
 
     def test_an_explicit_kind_beats_the_project(self):
-        db.add_watch("t6", "nemurenai", "For himself", "main")
+        db.add_watch("t6", "box-standby", "For himself", "main")
         tasks.save("t6", {"title": "For himself", "kind": "self_improvement"})
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, completed=time.time() + 5))
         self.assertEqual(delivered, [])
@@ -394,7 +394,7 @@ class TestWatchLoop(DbCase):
 
 class TestT3ThreadsKeepCards(DbCase):
     def test_the_fast_read_updates_the_card_too(self):
-        db.add_watch("t7", "nemurenai", "Quick", "main")
+        db.add_watch("t7", "box-standby", "Quick", "main")
         call = fake_t3(ANIBEAM, run_status="running", active="r")
         with mock.patch.object(t3threads.t3link, "call_tool", side_effect=call):
             row = asyncio.run(t3threads.one(db.open_watches()[0]))
@@ -528,15 +528,15 @@ class TestMcpTools(DbCase):
 
     def test_watch_takes_the_kind_from_the_project(self):
         with mock.patch("hub.t3link.call_tool", side_effect=fake_t3(DIABLO, run_status="running", active="r")):
-            reply = mcp_server.call("watch_t3_thread", {"environment": "nemurenai", "thread_id": "t8", "title": "Self"})
+            reply = mcp_server.call("watch_t3_thread", {"environment": "box-standby", "thread_id": "t8", "title": "Self"})
         self.assertIn("task card (self_improvement)", reply)
         task = db.get_task("t8")
         self.assertEqual((task["kind"], task["kind_source"], task["state"], task["source"]), ("self_improvement", "project", "working", "t3:t8"))
 
     def test_watch_kind_argument_wins_and_an_unreadable_thread_guesses_partner(self):
         with mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")):
-            mcp_server.call("watch_t3_thread", {"environment": "nemurenai", "thread_id": "a", "kind": "self_improvement"})
-            mcp_server.call("watch_t3_thread", {"environment": "nemurenai", "thread_id": "b"})
+            mcp_server.call("watch_t3_thread", {"environment": "box-standby", "thread_id": "a", "kind": "self_improvement"})
+            mcp_server.call("watch_t3_thread", {"environment": "box-standby", "thread_id": "b"})
         self.assertEqual((db.get_task("a")["kind"], db.get_task("a")["kind_source"]), ("self_improvement", "arg"))
         self.assertEqual((db.get_task("b")["kind"], db.get_task("b")["kind_source"]), ("partner", "guess"))
 
@@ -545,7 +545,7 @@ class TestMcpTools(DbCase):
         response.json.return_value = {"task": {"id": "t9", "kind": "partner", "state": "working"}}
         with mock.patch.object(mcp_server.httpx, "post", return_value=response) as post, \
                 mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")):
-            mcp_server.call("watch_t3_thread", {"environment": "nemurenai", "thread_id": "t9", "kind": "partner"})
+            mcp_server.call("watch_t3_thread", {"environment": "box-standby", "thread_id": "t9", "kind": "partner"})
         self.assertTrue(post.call_args.args[0].endswith("/v1/tasks"))
         self.assertEqual(post.call_args.kwargs["json"]["id"], "t9")
 
@@ -553,7 +553,7 @@ class TestMcpTools(DbCase):
         response = mock.Mock(status_code=403, text="forbidden")
         with mock.patch.object(mcp_server.httpx, "post", return_value=response), \
                 mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")):
-            reply = mcp_server.call("watch_t3_thread", {"environment": "nemurenai", "thread_id": "t14", "kind": "partner"})
+            reply = mcp_server.call("watch_t3_thread", {"environment": "box-standby", "thread_id": "t14", "kind": "partner"})
             update = mcp_server.handle({"method": "tools/call", "params": {"name": "update_task", "arguments": {"title": "x"}}})
         self.assertIn("refused the task card (403)", reply)
         self.assertIsNone(db.get_task("t14"))
@@ -561,7 +561,7 @@ class TestMcpTools(DbCase):
         self.assertEqual(db.list_tasks(), [])
 
     def test_update_task_creates_then_updates(self):
-        reply = mcp_server.call("update_task", {"title": "Back up the vault", "machine": "nemurenai"})
+        reply = mcp_server.call("update_task", {"title": "Back up the vault", "machine": "box-standby"})
         task_id = reply.split()[1]
         self.assertTrue(task_id.startswith("task-"))
         mcp_server.call("update_task", {"id": task_id, "state": "done", "result": "Backed up, 2 GB",
@@ -587,8 +587,8 @@ class TestMcpTools(DbCase):
         tasks.save("q", {"title": "Book a table", "state": "waiting", "started_at": now - 30}, now)
         reply = agent._call_tool("list_tasks", {})
         lines = reply.splitlines()
-        self.assertEqual(lines[0], "1 waiting on Marcus")
-        self.assertTrue(lines[1].startswith("waiting: Book a table, waits on Marcus, for "), lines[1])
+        self.assertEqual(lines[0], "1 waiting on Robin")
+        self.assertTrue(lines[1].startswith("waiting: Book a table, waits on Robin, for "), lines[1])
         self.assertIn("working: Ship the card, Running tests, for 2 min, on desk [w]", lines[2])
         self.assertEqual(agent._call_tool("list_tasks", {"state": "failed"}), "no failed tasks")
         self.assertIn("state is one of", agent._call_tool("list_tasks", {"state": "nope"}))
@@ -731,7 +731,7 @@ class TestCharter(unittest.TestCase):
         self.assertNotIn(chr(0x2013), text)
 
     def test_event_prompt_asks_for_one_line(self):
-        w = {"title": "x", "thread_id": "t", "env": "nemurenai"}
+        w = {"title": "x", "thread_id": "t", "env": "box-standby"}
         for state in ("waiting", "failed", "done"):
             text = watch.event_text(w, "something", state)
             self.assertTrue(text.startswith("[t3 event]"))
@@ -800,7 +800,7 @@ class TestSettle(DbCase):
         self.assertEqual(calls, [("box-a", "s4", "settle")])
         self.assertEqual(self.state("s4"), "settled")
 
-    def test_partner_work_waits_so_marcus_can_read_it(self):
+    def test_partner_work_waits_so_owner_can_read_it(self):
         db.add_watch("s6", "box-a", "Research", "main")
         calls, spy = self.settle_calls(fake_t3(ANIBEAM, completed=time.time() + 5))
         self.run_loop(spy)
@@ -818,7 +818,7 @@ class TestSettle(DbCase):
             t3settle.recheck(read, now=time.time() + t3settle.RECHECK_S + 1)
         read.assert_not_called()
 
-    def test_a_thread_marcus_took_up_again_is_left_to_him(self):
+    def test_a_thread_owner_took_up_again_is_left_to_him(self):
         db.add_watch("s8", "box-a", "Mine now", "main")
         pr = [{"number": 10, "url": "https://github.com/marcusbandit/diablo/pull/10", "state": "open"}]
         self.run_loop(fake_t3(DIABLO, completed=time.time() + 5, prs=pr))

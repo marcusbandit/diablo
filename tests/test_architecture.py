@@ -1,4 +1,4 @@
-"""hub/ runs alone on diablo-pi: it never imports the desktop side of the repo.
+"""hub/ runs alone on box-hub: it never imports the desktop side of the repo.
 
 The TypeScript layers are checked by scripts/check-architecture.mjs.
 """

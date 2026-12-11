@@ -14,7 +14,7 @@ from hub import agent, brains, charter, db, devices, mcp_server, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
-PAGE = "<h1>Fleet</h1><table><tr><td>banditbox</td><td>up</td></tr></table>"
+PAGE = "<h1>Fleet</h1><table><tr><td>box-desktop</td><td>up</td></tr></table>"
 
 
 def page(**extra):

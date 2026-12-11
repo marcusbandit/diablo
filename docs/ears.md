@@ -430,7 +430,7 @@ song the print abstains, so nothing changes there.
 
 ## He never answers the speakers
 
-The mic hears the room, and banditbox has no echo canceller, so `voice/speakers.py` listens
+The mic hears the room, and box-desktop has no echo canceller, so `voice/speakers.py` listens
 to the default sink's monitor, the exact audio going out, through `parec`.
 
 - A second wake detector runs on that audio. A mic wake within 1.5 s of the speakers

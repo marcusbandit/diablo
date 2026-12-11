@@ -1,4 +1,4 @@
-"""Food delivery: what Marcus can order right now on Uber Eats, read only, with his calories left.
+"""Food delivery: what the owner can order right now on Uber Eats, read only, with his calories left.
 
 Uber Eats' own web endpoints answer without a login: a delivery location in the uev2.loc cookie and
 a browser User-Agent are enough to search the stores that deliver there, see which are open, and
@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .. import localenv, settings
+from .. import localenv, owner, settings
 from . import pizza, taste
 
 log_ = logging.getLogger(__name__)
@@ -107,14 +107,14 @@ TOOLS = [
     {
         "name": "food_delivery_options",
         "description": (
-            "What Marcus can order for delivery right now on Uber Eats, with his calories left today. Call it "
+            f"What {owner.called()} can order for delivery right now on Uber Eats, with his calories left today. Call it "
             "whenever he asks what to eat, what to order, what is for dinner, or says he is hungry and wants "
             "takeaway: \"what should I order tonight\" is food_delivery_options with no arguments. It returns "
             "how many kcal he has left for a slight deficit (from meal_status and what his phone says he burned) "
             "and dishes from restaurants open and delivering to him now, cheapest first by the total he would pay "
             "(dish, delivery fee and an estimated service fee), with descriptions. His budget is tight: rank by "
             "total cost first, then by fit to his calories left. Answer with one to three concrete dishes: the "
-            "total in kroner, the restaurant, the dish and your rough kcal estimate. Lean picks (poke, grilled "
+            f"total in {owner.money_word()}, the restaurant, the dish and your rough kcal estimate. Lean picks (poke, grilled "
             "chicken, sushi, salads over pizza, burgers and fries) when they cost about the same, unless he asks "
             "for something else. Spoken, keep it to a short line or two. query narrows it to a dish or cuisine he named (\"sushi\", "
             "\"thai\"). where is home (the default) or phone for where his phone is now. It only reads; to "
@@ -157,6 +157,11 @@ TOOLS = [
         },
     },
 ]
+
+
+def _accept_language():
+    tag = owner.locale()
+    return f"{tag},{tag.split('-')[0]};q=0.9,en;q=0.8"
 
 
 def _flat(text, limit=None):
@@ -293,7 +298,7 @@ def post(endpoint, body, lat, lon):
         f"{BASE}{endpoint}?localeCode={LOCALE}",
         data=json.dumps(body).encode(),
         headers={"x-csrf-token": "x", "content-type": "application/json", "user-agent": AGENT,
-                 "accept-language": "da-DK,da;q=0.9,en;q=0.8", "cookie": _cookie(lat, lon)},
+                 "accept-language": _accept_language(), "cookie": _cookie(lat, lon)},
     )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
@@ -612,7 +617,7 @@ def dish_line(index, dish):
         about.append(f"{low} min" if low == high or high is None else f"{low} to {high} min")
     if store.get("rating"):
         about.append(f"rated {store['rating']:g}")
-    line = f"{index}. {dish['total']} kr total: {dish['title']} at {store['name']} ({', '.join(bits + about)})"
+    line = f"{index}. {dish['total']} {owner.unit()} total: {dish['title']} at {store['name']} ({', '.join(bits + about)})"
     line += f": {dish['desc']}" if dish["desc"] else ""
     line += f" [taste: he {dish['flag']}]" if dish.get("flag") else ""
     size = pizza_line(dish, store)
@@ -648,14 +653,14 @@ def options(query=None, choice=None, stores=DEFAULT_STORES, now=None):
         lines.append(f"Nothing on Uber Eats is open and delivering to {label}{asked} right now"
                      + (" that he would eat." if left_out else "."))
         return "\n".join(lines)
-    lines.append(f"Open on Uber Eats and delivering to {label} now{asked}, cheapest first by the total in kr: the dish, "
+    lines.append(f"Open on Uber Eats and delivering to {label} now{asked}, cheapest first by the total in {owner.unit()}: the dish, "
                  f"the delivery fee and Uber's service fee, estimated at {rates['food.service_pct']}% "
-                 f"({rates['food.service_min_kr']} to {rates['food.service_max_kr']} kr) since only the checkout "
+                 f"({rates['food.service_min_kr']} to {rates['food.service_max_kr']} {owner.unit()}) since only the checkout "
                  "knows it."
-                 + (f" He has Uber One: no delivery fee from {rates['food.uber_one_min_kr']} kr of food." if member else "")
+                 + (f" He has Uber One: no delivery fee from {rates['food.uber_one_min_kr']} {owner.unit()} of food." if member else "")
                  + " Calories are for you to estimate from each dish:")
     lines.extend(dish_line(index, dish) for index, dish in enumerate(listed, 1))
-    lines.append("Suggest one to three of the cheapest dishes that fit what is left: the total in kroner, the "
+    lines.append(f"Suggest one to three of the cheapest dishes that fit what is left: the total in {owner.money_word()}, the "
                  "restaurant, the dish and rough kcal.")
     return "\n".join(lines)
 

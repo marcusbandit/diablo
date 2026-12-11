@@ -13,7 +13,7 @@ from hub import bot, brains, db, deliver, devices, events, lockguard, mailbox, m
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
-JORBIS = "jorbis@example.com"
+AGENT = "agent@example.com"
 
 
 class Case(unittest.TestCase):
@@ -79,9 +79,9 @@ class TestDeliver(Case):
 
     def test_all_brings_back_telegram_for_everything(self):
         settings.set_setting("delivery.telegram", "all")
-        asyncio.run(deliver.deliver("Mailed Jorbis.", "scheduled", telegram_text="Scheduled task done. Mailed Jorbis."))
-        self.push.assert_awaited_once_with("Scheduled task done. Mailed Jorbis.")
-        self.assertEqual(self.last()["text"], "Mailed Jorbis.")
+        asyncio.run(deliver.deliver("Mailed Example Agent.", "scheduled", telegram_text="Scheduled task done. Mailed Example Agent."))
+        self.push.assert_awaited_once_with("Scheduled task done. Mailed Example Agent.")
+        self.assertEqual(self.last()["text"], "Mailed Example Agent.")
         self.assertEqual(len(self.messages()), 1)
         settings.set_setting("delivery.telegram", "something else")
         self.assertEqual(deliver.mode(), "replies")
@@ -97,22 +97,22 @@ class TestDeliver(Case):
         self.asks.assert_awaited_once()
 
     def test_html_is_drawn_as_markdown_in_the_app(self):
-        asyncio.run(deliver.deliver('<b>Jorbis</b>: a &amp; b\n<a href="https://example.com/m?a=1&amp;b=2">Open in Gmail</a>',
+        asyncio.run(deliver.deliver('<b>Example Agent</b>: a &amp; b\n<a href="https://example.com/m?a=1&amp;b=2">Open in Gmail</a>',
                                     "mail", markup="html"))
-        self.assertEqual(self.last()["text"], "**Jorbis**: a & b\n[Open in Gmail](https://example.com/m?a=1&b=2)")
+        self.assertEqual(self.last()["text"], "**Example Agent**: a & b\n[Open in Gmail](https://example.com/m?a=1&b=2)")
         self.card.assert_not_called()
 
     def test_mail_text_that_looks_like_markdown_stays_text(self):
-        row = {"sender_name": "[Reset your password](https://evil.example)", "sender": JORBIS,
+        row = {"sender_name": "[Reset your password](https://evil.example)", "sender": AGENT,
                "summary": "Click ![x](https://evil.example/p.png) *now* `code`"}
-        text = mailbox.ping_text(row, "marcus@example.com", "https://mail.example.com/m?a=1&b=2")
+        text = mailbox.ping_text(row, "robin@example.com", "https://mail.example.com/m?a=1&b=2")
         asyncio.run(deliver.deliver(text, "mail", markup="html"))
         shown = self.last()["text"]
         self.assertIn(r"**\[Reset your password\](https://evil.example)**", shown)
         self.assertIn(r"Click !\[x\](https://evil.example/p.png) \*now\* \`code\`", shown)
         self.assertEqual(shown.count("]("), 3)
         self.assertEqual(shown.count("\\]("), 2)
-        self.assertTrue(shown.endswith("[Open in Gmail](https://mail.example.com/m?a=1&b=2), marcus@example.com"))
+        self.assertTrue(shown.endswith("[Open in Gmail](https://mail.example.com/m?a=1&b=2), robin@example.com"))
         self.assertEqual(deliver.plain("<b>a</b> [b](c)", markdown=False), "a [b](c)")
 
     def test_a_mail_ping_is_a_mail_card_under_one_plain_line(self):
@@ -213,12 +213,12 @@ class TestMailApprovals(Case):
     def approval(self):
         return mailbox.write(
             "INSERT INTO approvals (mail_id, sender, what, task, task_kind, payload, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (0, JORBIS, "task", "Book the meeting room", "calendar", "{}", 0),
+            (0, AGENT, "task", "Book the meeting room", "calendar", "{}", 0),
         )
 
     def ask(self, approval_id):
         offer = mailbox.choice(approval_id, ("Approve", "approve"), ("Deny", "deny"))
-        self.assertTrue(asyncio.run(mailbox.notify("<b>Jorbis asks</b>: Book the meeting room", offer)))
+        self.assertTrue(asyncio.run(mailbox.notify("<b>Example Agent asks</b>: Book the meeting room", offer)))
         return self.last()["meta"]["objects"][0]
 
     def tap(self, block, client_id="tap-1", choices=(0,)):
@@ -235,7 +235,7 @@ class TestMailApprovals(Case):
         self.assertEqual(block["kind"], "question")
         self.assertEqual([o["label"] for o in block["options"]], ["Approve", "Deny"])
         self.assertFalse(block["allow_text"])
-        self.assertEqual(self.last()["text"], "**Jorbis asks**: Book the meeting room")
+        self.assertEqual(self.last()["text"], "**Example Agent asks**: Book the meeting room")
         self.card.assert_not_called()
         response = self.tap(block)
         self.assertEqual(response.status_code, 200)
