@@ -1137,6 +1137,13 @@ def meals(since=None, until=None, limit=None):
     return [_meal(row) for row in rows]
 
 
+def update_meal(meal_id, kcal, detail):
+    with _lock:
+        cur = _conn.execute("UPDATE meals SET kcal = ?, detail = ? WHERE id = ?", (kcal, json.dumps(detail or {}), meal_id))
+        _conn.commit()
+        return cur.rowcount > 0
+
+
 def remove_meal(meal_id):
     with _lock:
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))

@@ -723,11 +723,25 @@ stored object and `message` the reply it came in. The den draws it as a small bo
 "today_kcal", "now", "asked_at", "ate_at"}`, where `asked_at` is when Milim last asked aloud whether he
 has eaten, which the desktop's meal card counts as a card shown, and `ate_at` when he last told her yes
 without saying what, which it counts as a meal (both null when never). The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
-`POST /v1/meals` logs one: `{"text", "minutes_ago"?, "source"?}` (source defaults to `desktop`) and
-answers `{"meal": {id, ts, what, kcal, items, text, source}, "today_kcal", "now"}`. The hub asks Opus
-for the calories and a short `what`, and back-dates the meal when the text says when he ate. An empty
-text is a 400. The desktop meal card (meals/) reads and writes through these two; the brain has the
-same log through `meal_log`, `meal_status` and `meal_remove`.
+It also carries `today`: `{kcal, meals, nutrients, with_nutrients, without_nutrients, without_kcal,
+estimated: true}`, the day's nutrients summed over the meals that have them.
+`POST /v1/meals` logs one: `{"text", "minutes_ago"?, "source"?, "client_id"?}` (source defaults to
+`desktop`) and answers `{"meal": {id, ts, what, kcal, items, nutrients, estimated, photo, text, source},
+"today_kcal", "today", "now"}`. The hub asks Opus for each food with its grams, kcal and nutrients
+(`protein_g`, `carbs_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `sugar_g`, `salt_g`, `calcium_mg`,
+`iron_mg`, `potassium_mg`, `vitamin_c_mg`; an item keeps them under `n`, the meal's sum is `nutrients`),
+and back-dates the meal when the text says when he ate. Every number is an estimate: `estimated` is
+true on every estimated meal. A meal from before nutrients has `nutrients` null. An empty text is a 400.
+With `items` instead of text (`[{name, grams, base?}]`, plus `what`? and `photo`?) it logs foods he
+confirmed: an item whose name matches its `base` keeps the base's numbers per gram, any other is
+estimated again; no named item is a 400.
+`POST /v1/meals/photo` `{"file"}` takes a photo stored with `POST /v1/files` and answers
+`{"draft": {what, seen, items, kcal, nutrients, estimated, photo, model}}`, what Claude sees on the
+plate, without logging anything; no food, or a file that is not a photo, is a 422 with the reason.
+docs/meals.md has the design. The app's Meals room logs, corrects (act `edit`, `{id, items, what?}`) and
+re-estimates an old meal (act `reestimate`, `{id}`) through `/v1/act`, and reads the `meals` block of the
+meals section's panel. The desktop meal card (meals/) reads and writes through `/v1/meals`; the brain has
+the same log through `meal_log`, `meal_status` and `meal_remove`.
 
 `food_delivery_options` (hub/modules/food.py) answers "what should I order?" from Uber Eats, read
 only. It needs no login: Uber Eats' web endpoints (`getSearchFeedV1`, `getStoreV1` under

@@ -1,0 +1,82 @@
+import { describe, expect, test } from "bun:test";
+
+import { amount, byDay, canSave, editAct, itemsArg, lineFood, lineOf, logItemsAct, readDraft, readMeals, scale, split, totals } from "../src/meals";
+
+const rice = { name: "Rice", grams: 200, kcal: 260, n: { protein_g: 5, carbs_g: 56, fat_g: 0.6 } };
+
+describe("the hub's meals block", () => {
+  test("is read with its day sums and meals, and odd values are dropped", () => {
+    const m = readMeals([
+      { kind: "stats" },
+      {
+        kind: "meals",
+        day_start: 1000,
+        now: 2000,
+        today: { kcal: 650, meals: 2, nutrients: { protein_g: 20, fat_g: -1, junk: 3 }, with_nutrients: 1, without_nutrients: 1 },
+        meals: [
+          { id: 1, ts: 1500, what: "Pasta", kcal: 650, items: [{ name: "Pasta", grams: 250, kcal: 500, n: { protein_g: 18 } }, { name: "" }], nutrients: { protein_g: 20 }, estimated: true, photo: "a".repeat(24) },
+          { id: 2, ts: 900, what: "Toast", kcal: null, items: [], nutrients: null },
+          { id: "x" },
+        ],
+      },
+    ]);
+    expect(m?.today).toEqual({ kcal: 650, meals: 2, nutrients: { protein_g: 20 }, withNutrients: 1, withoutNutrients: 1 });
+    expect(m?.meals.map((x) => x.id)).toEqual([1, 2]);
+    expect(m?.meals[0].items).toEqual([{ name: "Pasta", grams: 250, kcal: 500, n: { protein_g: 18 } }]);
+    expect(m?.meals[1]).toMatchObject({ kcal: null, nutrients: null, estimated: false, photo: null });
+    expect(readMeals([{ kind: "stats" }])).toBeNull();
+    expect(readMeals(null)).toBeNull();
+  });
+
+  test("a photo draft needs at least one food", () => {
+    expect(readDraft({ what: "Rice", seen: "a bowl", photo: "p", items: [rice] })?.items).toHaveLength(1);
+    expect(readDraft({ photo: "p", items: [] })).toBeNull();
+    expect(readDraft({ items: [rice] })).toBeNull();
+  });
+});
+
+describe("correcting the foods", () => {
+  test("a weight change keeps the numbers per gram", () => {
+    expect(scale(rice, 300)).toEqual({ name: "Rice", grams: 300, kcal: 390, n: { protein_g: 7.5, carbs_g: 84, fat_g: 0.9 } });
+    const line = { ...lineOf(rice), grams: "100" };
+    expect(lineFood(line).kcal).toBe(130);
+  });
+
+  test("a renamed or new food is unknown until the hub estimates it", () => {
+    expect(lineFood({ ...lineOf(rice), name: "Couscous" }).kcal).toBeNull();
+    expect(lineFood({ ...lineOf(rice), name: " rice " }).kcal).toBe(260);
+    expect(lineFood({ ...lineOf(null), name: "Apple", grams: "180" })).toEqual({ name: "Apple", grams: 180, kcal: null, n: null });
+  });
+
+  test("totals add what is known and count what is not", () => {
+    const t = totals([rice, scale(rice, 100), { name: "Apple", grams: 180, kcal: null, n: null }]);
+    expect(t).toEqual({ kcal: 390, n: { protein_g: 7.5, carbs_g: 84, fat_g: 0.9 }, unknown: 1 });
+  });
+
+  test("only named lines go to the hub, each with the food it started as", () => {
+    const lines = [{ ...lineOf(rice), grams: "250" }, { ...lineOf(null), name: "Apple", grams: "x" }, lineOf(null)];
+    expect(itemsArg(lines)).toEqual([{ name: "Rice", grams: 250, base: rice }, { name: "Apple", grams: null }]);
+    expect(canSave([lineOf(null)])).toBe(false);
+    expect(logItemsAct(lines, " Lunch ", "p", "c1")).toEqual({ module: "meals", action: "log", args: { items: itemsArg(lines), what: "Lunch", client_id: "c1", photo: "p" } });
+    expect(editAct(4, lines, "").args).toEqual({ id: 4, items: itemsArg(lines), what: "" });
+  });
+});
+
+describe("showing the day", () => {
+  test("the macro split is by energy", () => {
+    const s = split({ protein_g: 25, carbs_g: 25, fat_g: 0 });
+    expect(s).toEqual({ protein_g: 0.5, carbs_g: 0.5, fat_g: 0 });
+    expect(split({})).toBeNull();
+  });
+
+  test("amounts read short", () => {
+    expect([amount(123.4), amount(2.44), amount(0), amount(undefined)]).toEqual(["123", "2.4", "0", ""]);
+  });
+
+  test("meals group by the day they count for", () => {
+    const day = 100_000;
+    const meal = (id: number, ts: number) => ({ id, ts, what: "", kcal: 1, items: [], nutrients: null, estimated: true, photo: null });
+    const days = byDay([meal(1, day + 10), meal(2, day), meal(3, day - 1), meal(4, day - 86400), meal(5, day - 86401)], day);
+    expect(days.map((d) => [d.offset, d.meals.map((m) => m.id)])).toEqual([[0, [1, 2]], [1, [3, 4]], [2, [5]]]);
+  });
+});
