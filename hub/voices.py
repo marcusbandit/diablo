@@ -7,7 +7,7 @@ order is what it always was. A voice out of credits is skipped by the caller for
 voice that fails hands the line to the next one.
 """
 
-from . import fishaudio
+from . import fishaudio, personas
 
 DEFAULT_ORDER = ("fish", "cartesia", "openai", "kokoro", "piper")
 CLOUD = ("fish", "cartesia", "openai")
@@ -47,6 +47,15 @@ def cloud(get, keyring=True):
     sync tuner are made in."""
     found = order(get, local=False, keyring=keyring)
     return found[0] if found else None
+
+
+def rate_key(get, keyring=True, persona=None):
+    """The setting that sets how fast the persona speaks now: her Fish pace (fish.speed,
+    milim.fish_speed) while Fish is the voice in front, speech_rate for the others. Fish reads
+    faster than Cartesia at the same multiplier, so the two keep their own pace."""
+    if cloud(get, keyring) != "fish":
+        return "speech_rate"
+    return personas.FISH_SPEED_KEYS[personas.valid(persona) or personas.DIABLO]
 
 
 def voice_id(get, name):

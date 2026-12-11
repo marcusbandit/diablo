@@ -124,12 +124,17 @@ def _file(voice_id, index, bank="ack"):
 
 def _active(cfg):
     """(provider, folder name) of the voice the bank is made in: the first set up cloud voice of
-    tts.order. Fish voices get a fish- prefix, so a switch never mixes two voices in one folder."""
+    tts.order. Fish voices get a fish- prefix and their pace and loudness, so a switch of either
+    never mixes two deliveries in one folder."""
     name = voices.cloud(cfg.get)
     voice_id = voices.voice_id(cfg.get, name) if name else ""
     if not voice_id:
         return None, ""
-    return name, f"fish-{voice_id}" if name == "fish" else voice_id
+    if name != "fish":
+        return name, voice_id
+    folder = f"fish-{voice_id}-{fishaudio.speed(cfg.get):g}x"
+    loud = fishaudio.volume(cfg.get)
+    return name, folder + (f"{loud:+g}db" if loud else "")
 
 
 def _enabled(cfg):

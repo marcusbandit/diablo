@@ -4,6 +4,8 @@ import subprocess
 import time
 from datetime import datetime
 
+from hub import fishaudio, voices
+
 from . import activity, apps, desktop, fleet, hue, hubclient
 from . import state as vstate
 from .llm import chat, LLMError
@@ -449,7 +451,8 @@ def _execute(name, args, cfg):
             speed = max(0.5, min(2.0, float(args.get("speed", 1.0))))
         except (TypeError, ValueError):
             return "invalid speed"
-        hubclient.set_setting(cfg, "speech_rate", f"{speed:.2f}")
+        live = {**cfg, **(hubclient.get_settings(cfg) or {})}
+        hubclient.set_setting(cfg, voices.rate_key(live.get), f"{speed:.2f}")
         return f"speech rate now {speed:.2f}x"
     if name == "set_voice":
         hubclient.set_setting(cfg, "tts_voice_id", args.get("voice_id", ""))
@@ -504,7 +507,7 @@ def run_agent(transcript, cfg, ack=""):
     context = hubclient.get_context(cfg)
     system = SYSTEM.format(
         voice_id=(cfg.get("tts_voice_id") or "unset")[:8] + "...",
-        speed=cfg.get("speech_rate") or "normal",
+        speed=(fishaudio.speed(cfg.get) if voices.cloud(cfg.get) == "fish" else cfg.get("speech_rate")) or "normal",
         brain=cfg.get("llm_model") or "unset",
     )
     facts = [f["text"] for f in context["facts"]]

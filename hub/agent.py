@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions
+from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions, settings, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -737,7 +737,8 @@ def _call_tool(name, arguments, ctx=None):
             speed = max(0.5, min(2.0, float(arguments.get("speed", 1.0))))
         except (TypeError, ValueError):
             return "invalid speed"
-        db.set_setting("speech_rate", f"{speed:.2f}")
+        db.set_setting(voices.rate_key(settings.get, keyring=False, persona=(ctx or {}).get("persona")),
+                       f"{speed:.2f}")
         return f"speech rate now {speed:.2f}x"
     if name == "set_voice":
         db.set_setting("tts_voice_id", arguments.get("voice_id", ""))

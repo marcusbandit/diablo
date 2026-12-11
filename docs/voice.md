@@ -31,6 +31,9 @@ free of another dependency.
 | `milim.fish_voice_id` | `91f2fedea8bc4465a6c668b2776be809` | Milim's Fish voice; falls back to his while empty |
 | `fish.model` | `s3-pro` | the Fish model |
 | `fish.latency` | `balanced` | `low`, `balanced` or `normal` (best quality) |
+| `fish.speed` | `0.98` | Diablo's Fish pace, `prosody.speed`, 0.5 to 2.0 |
+| `milim.fish_speed` | `1.15` | Milim's Fish pace |
+| `fish.volume` | `0` | Fish's loudness in decibels, `prosody.volume` |
 | `tts.order` | `fish,cartesia,openai,kokoro,piper` | the order voices are tried in |
 
 When the paid model refuses a line for want of credit (a 402), the line goes to Fish's free tier,
@@ -45,6 +48,47 @@ The key is looked up in that order: the hub setting, `fish_api_key` in
 ```bash
 secret-tool store --label "Diablo Fish Audio" service diablo account fish-audio
 ```
+
+### Pace
+
+Each Fish voice has its own pace, `fish.speed` for Diablo and `milim.fish_speed` for Milim, instead
+of sharing `speech_rate` with Cartesia, Kokoro and Piper: the same multiplier reads much faster on
+Fish, and the two Fish voices read at different natural speeds. Both are calibrated so a spoken reply
+runs at about 200 words a minute.
+
+Measured on 2026-12-11 through the desk's own fetch path: the test passage and three typical replies,
+each cut into sentences the way the ears cut a reply, every sentence fetched as the speaker fetches
+it, joined with the speaker's 0.25 s breath and trimmed of the silence at both ends. Words divided by
+that duration:
+
+| Voice | At 1.2 (the old `speech_rate`) | Calibrated |
+| --- | --- | --- |
+| Diablo, `4ded8557` | 241 wpm | 0.98 gives 200 wpm |
+| Milim, `91f2fedea` | 209 wpm | 1.15 gives 202 wpm |
+
+S3 Pro follows `prosody.speed` almost linearly. Short lines read faster than whole replies, so the
+pace is calibrated on whole replies, never on the acknowledgement bank. Playback adds nothing: a clip
+of 3.0 s at 24 kHz plays for 3.005 s on the desk's stream, and the stream opens at each clip's own
+rate.
+
+When he is asked to speak slower or faster, `set_speech_rate` changes the speaking persona's Fish
+pace while Fish is the voice in front, and `speech_rate` otherwise. The acknowledgement bank folder
+carries the pace (`fish-<voice>-0.98x`), so a change records the bank again.
+
+### Changing the voice
+
+The voice and model are plain hub settings, no code change needed. Set them in the hub's Settings
+API or in the hub's settings table:
+
+```bash
+curl -X PUT "$HUB/v1/settings/fish.voice_id" -H "X-Diablo-Token: $TOKEN" \
+  -H "Content-Type: application/json" -d '{"value": "<reference id>"}'
+```
+
+`fish.voice_id` is the Fish reference id, the 32 hex characters at the end of a voice's page on
+fish.audio. `milim.fish_voice_id`, `fish.model`, `fish.speed`, `milim.fish_speed` and `fish.volume` work the
+same way. The hub reads them for
+every line and the desk picks them up within a minute, with no restart.
 
 The voices were picked by scoring Fish library voices against each persona's Cartesia voice with
 the same speaker encoder the ears use (resemblyzer), on the Cartesia voice's own sample and phrase
