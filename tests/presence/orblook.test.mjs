@@ -50,6 +50,6 @@ test("the disc, the face, the ring and the gap are the desktop's sizes", () => {
 
 test("both bob the same height once a period", () => {
     assert.match(orb, new RegExp(`orb\\.bobAt \\* ${number("BOB")} /`));
-    const quarters = [...orb.matchAll(/property: "bobAt";[^}]*duration: (\d+)/g)].map(([, ms]) => Number(ms));
-    assert.equal(quarters.reduce((a, b) => a + b, 0) / 1000, number("BOB_PERIOD_S"));
+    assert.match(orb, new RegExp(`property real bobPeriod: ${number("BOB_PERIOD_S")}\\b`));
+    assert.match(orb, /bobAt: Math\.sin\(/);
 });

@@ -728,7 +728,7 @@ object Bubble {
       val y = height / 2f + bob
       canvas.save()
       canvas.scale(s, s, x, y)
-      val next = rig.step(now, mood, voiceFor(phase))
+      val next = rig.step(now, mood, voiceFor(phase), slow = still)
       art.draw(canvas, rig, motion, mood, Talk.persona, x, y, unit)
       canvas.restore()
       if (!still) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)

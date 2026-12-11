@@ -188,7 +188,7 @@ internal class OrbView(context: Context, private val disc: Float, private val bo
     if (!still) heldAt = -1f else if (heldAt < 0f) heldAt = live
     val unit = disc * density / OrbLook.DISC_AWAKE
     val bob = if (bobs) OrbLook.bob(if (still) heldAt else live) * density else 0f
-    val next = rig.step(now, mood, voiceFor(phase))
+    val next = rig.step(now, mood, voiceFor(phase), slow = still)
     art.draw(canvas, rig, motion, mood, Talk.persona, width / 2f, height / 2f + bob, unit)
     if (!isShown) return
     if (!still && (bobs || moving)) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)

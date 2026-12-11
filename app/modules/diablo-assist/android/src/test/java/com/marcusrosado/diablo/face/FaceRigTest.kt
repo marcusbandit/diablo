@@ -124,4 +124,19 @@ class FaceRigTest {
     assertEquals(null, rig.whole)
     assertEquals("wide", rig.eyes)
   }
+
+  @Test
+  fun aStillFaceInTroubleBoilsSlowly() {
+    val rig = FaceRig(Random(9))
+    var changes = 0
+    var frame = rig.frame
+    var t = 0L
+    while (t <= 7_000) {
+      rig.step(t, FaceMood.TROUBLE, null, slow = true)
+      if (rig.frame != frame) changes++
+      frame = rig.frame
+      t += 16
+    }
+    assertTrue("boiled $changes times in 7 s", changes in 9..11)
+  }
 }
