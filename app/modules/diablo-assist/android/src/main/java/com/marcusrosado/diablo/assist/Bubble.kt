@@ -36,6 +36,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import com.marcusrosado.diablo.face.BobClock
 import com.marcusrosado.diablo.face.FaceRig
 import com.marcusrosado.diablo.face.OrbLook
 import com.marcusrosado.diablo.face.OrbMotion
@@ -655,6 +656,7 @@ object Bubble {
         field = value
         stir()
       }
+
     init {
       contentDescription = "Diablo"
       setOnTouchListener { v, e -> Bubble.touch(v, e) }
@@ -662,7 +664,7 @@ object Bubble {
 
     /** When something last happened to him; long at rest, his orb holds still and only his face moves. */
     private var stirred = SystemClock.uptimeMillis()
-    private var heldAt = -1f
+    private val clock = BobClock()
 
     fun stir() {
       stirred = SystemClock.uptimeMillis()
@@ -717,8 +719,7 @@ object Bubble {
       val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !moving && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
       val still = settled && now - stirred >= IDLE_MS
       val live = (now - born) / 1000f
-      if (!still) heldAt = -1f else if (heldAt < 0f) heldAt = live
-      val t = if (still) heldAt else live
+      val t = clock.at(live, still)
       pressed += (pressTarget - pressed) * 0.35f
 
       val unit = ORB * density / OrbLook.DISC_AWAKE

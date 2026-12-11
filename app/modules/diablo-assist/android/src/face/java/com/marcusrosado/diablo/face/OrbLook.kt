@@ -213,3 +213,21 @@ class OrbMotion {
     const val SPEAK_MS = 520L
   }
 }
+
+/** The bob's own clock: it stops while he holds still and picks up where it stopped, so he never jumps. */
+class BobClock {
+  private var paused = 0f
+  private var since = -1f
+
+  fun at(live: Float, still: Boolean): Float {
+    if (still) {
+      if (since < 0f) since = live
+      return since - paused
+    }
+    if (since >= 0f) {
+      paused += live - since
+      since = -1f
+    }
+    return live - paused
+  }
+}

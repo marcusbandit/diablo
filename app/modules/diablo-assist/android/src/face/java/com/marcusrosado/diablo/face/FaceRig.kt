@@ -53,6 +53,7 @@ class FaceRig(private val random: Random = Random.Default) {
       nextBlink = now + gap(BLINK_MS, BLINK_SPREAD)
       nextMouth = 0L
       band = -1
+      nextBoil = min(nextBoil, now + BOIL_MS)
       glide(0f, now, animate = false)
     }
     whole = WHOLE[p]

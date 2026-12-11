@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.view.View
 import androidx.core.content.res.ResourcesCompat
 import com.marcusrosado.diablo.face.FaceMood
+import com.marcusrosado.diablo.face.BobClock
 import com.marcusrosado.diablo.face.FaceRig
 import com.marcusrosado.diablo.face.OrbLook
 import com.marcusrosado.diablo.face.OrbMotion
@@ -170,7 +171,7 @@ internal class OrbView(context: Context, private val disc: Float, private val bo
   private val density = resources.displayMetrics.density
   private val born = SystemClock.uptimeMillis()
   private var stirred = born
-  private var heldAt = -1f
+  private val clock = BobClock()
 
   var phase = Talk.Phase.RESTING
     set(value) {
@@ -185,10 +186,9 @@ internal class OrbView(context: Context, private val disc: Float, private val bo
     val moving = motion.step(now, mood)
     val still = !OrbLook.awake(mood) && !moving && now - stirred >= STILL_MS
     val live = (now - born) / 1000f
-    if (!still) heldAt = -1f else if (heldAt < 0f) heldAt = live
     val unit = disc * density / OrbLook.DISC_AWAKE
-    val bob = if (bobs) OrbLook.bob(if (still) heldAt else live) * density else 0f
-    val next = rig.step(now, mood, voiceFor(phase), slow = still)
+    val bob = if (bobs) OrbLook.bob(clock.at(live, still)) * density else 0f
+    val next = rig.step(now, mood, voiceFor(phase))
     art.draw(canvas, rig, motion, mood, Talk.persona, width / 2f, height / 2f + bob, unit)
     if (!isShown) return
     if (!still && (bobs || moving)) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
