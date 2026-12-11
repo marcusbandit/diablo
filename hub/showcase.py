@@ -5,6 +5,8 @@ a yes to that offer within OFFER_SECONDS starts the tour."""
 import re
 import time
 
+from . import owner
+
 OFFER_SECONDS = 120
 
 SHOW = re.compile(
@@ -27,7 +29,7 @@ YES = re.compile(
 
 SHOW_NOTE = "(He asked you to show him what you can do: run the showcase skill now, the whole tour.)"
 ASK_NOTE = ("(He asked what you can do. The tour is the answer, so do not list anything: reply with one short "
-            "spoken sentence that offers to show him, for example \"Easier shown than told, sir: shall I give you the "
+            f"spoken sentence that offers to show him, for example \"Easier shown than told, {owner.title()}: shall I give you the "
             "thirty second tour?\" No ask_user, no numbered choices, no tour yet. He answers by voice without your name.)")
 
 _offered = {}

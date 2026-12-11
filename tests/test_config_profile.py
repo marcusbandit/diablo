@@ -121,3 +121,67 @@ def test_the_charter_is_byte_identical_across_restarts():
     first, second = _render(env), _render(env)
     assert first == second and first != hashlib.sha256(b"").hexdigest()
     assert _render({**env, "DIABLO_OWNER_NAME": "Sam"}) != first
+
+
+def test_waking_the_desktop_follows_the_fleet(monkeypatch):
+    from hub import boot, settings
+
+    monkeypatch.setattr(settings, "get", lambda key: None)
+    monkeypatch.setenv("DIABLO_FLEET", "box-hub hub; box-desktop desktop t3 wake=00:00:5e:00:53:04")
+    monkeypatch.delenv("DIABLO_DESKTOP_HOST", raising=False)
+    monkeypatch.delenv("DIABLO_WOL_MAC", raising=False)
+    assert (boot.host(), boot.mac()) == ("box-desktop", "00:00:5e:00:53:04")
+    monkeypatch.setenv("DIABLO_FLEET", "box-hub hub; box-laptop laptop t3")
+    assert ",".join(fleet.with_role("laptop")) == "box-laptop"
+
+
+def test_the_older_keys_still_give_t3_boxes_and_paired_ones_count(monkeypatch, tmp_path):
+    from hub import settings, t3link
+
+    monkeypatch.delenv("DIABLO_FLEET", raising=False)
+    monkeypatch.setenv("DIABLO_DESKTOP_HOST", "old-desk")
+    assert fleet.t3_hosts() == ["old-desk"]
+    monkeypatch.delenv("DIABLO_DESKTOP_HOST")
+    monkeypatch.setattr(settings, "get", lambda key: None)
+    store = tmp_path / "t3.json"
+    store.write_text('{"box-a": {"url": "https://box-a.example.ts.net"}, "box-b": {}}')
+    monkeypatch.setenv("DIABLO_T3_TOKENS", str(store))
+    assert t3link.environments() == ["box-a", "box-b"]
+
+
+def test_empty_languages_fall_back_to_the_default(monkeypatch):
+    monkeypatch.setenv("DIABLO_OWNER_LANGUAGES", " , ")
+    assert owner.languages() == "English, Japanese and Danish" and owner.first_language() == "English"
+
+
+def test_the_owners_taste_keeps_one_key_and_adopts_rows_under_his_name(monkeypatch, tmp_path):
+    from hub import db
+    from hub.modules import taste
+
+    db.init(str(tmp_path / "diablo.db"))
+    db.put_taste({"person": "Robin", "person_key": "robin", "category": "food", "item": "Olives", "item_key": "olives",
+                  "context": "", "context_key": "", "stance": "hate", "note": "", "certainty": "high", "source": "said",
+                  "aspiration": "", "created": 1, "updated": 1})
+    entry, _ = taste.add({"item": "sushi", "stance": "love"}, now=2)[0]
+    assert entry["person_key"] == taste.OWNER_KEY
+    rows = taste.entries(taste.OWNER, "food")
+    assert [(row["item"], row["person_key"], row["person"]) for row in rows] == [
+        ("Sushi", "owner", taste.OWNER), ("Olives", "owner", taste.OWNER)]
+
+
+def test_mail_sorted_under_the_old_labels_gets_the_new_ones(monkeypatch, tmp_path):
+    import sqlite3
+
+    from hub import mailbox
+
+    path = tmp_path / "mail.db"
+    monkeypatch.setenv("DIABLO_MAIL_DB", str(path))
+    mailbox.reset_for_tests()
+    mailbox.conn()
+    mailbox.write("INSERT INTO mails (account, uid, sender, subject, category, kind, received) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                  ("gmail", 1, "agent@example.com", "hi", "old-peer-label", "for_someone", 1.0))
+    mailbox.reset_for_tests()
+    mailbox.conn()
+    row = sqlite3.connect(path).execute("SELECT category, kind FROM mails").fetchone()
+    mailbox.reset_for_tests()
+    assert row == ("peer", "for_owner")

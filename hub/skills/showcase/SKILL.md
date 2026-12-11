@@ -9,7 +9,7 @@ description: Load this when {owner} asks you to show him what you can do, to dem
 
 "What can you do?", "what are you capable of": the tour is the answer, so do not list your
 abilities first. Reply with one short spoken sentence that offers to show him ("Easier shown
-than told, sir: shall I give you the thirty second tour?"), in plain words: never `ask_user`,
+than told, {title}: shall I give you the thirty second tour?"), in plain words: never `ask_user`,
 never numbered choices. Nothing on screen yet. He answers by voice right after, without your name.
 A yes ("yes", "go on", "show me", "sure") starts the tour below.
 
@@ -34,7 +34,7 @@ Spoken at his desk it runs on his real screen; from Telegram or the app, see the
 4. A picture: read `example.html` from the explain-3d skill folder and show it as is with
    `show_on_screen`, size large, title "Explained in 3D". Say "Ask how something works and I
    draw it for you."
-5. Close in one line: "That is the short tour, sir. Ask for any of it."
+5. Close in one line: "That is the short tour, {title}. Ask for any of it."
 
 Write the spoken lines in that order, one short sentence each, so the beats and your voice
 line up. Use no other tools.

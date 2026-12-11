@@ -20,6 +20,8 @@ Only re at the top: hub/route.py imports this on the ears' side too.
 
 import re
 
+from . import owner
+
 KIND = "new_thread"
 TITLE = "New thread"
 MORE = "More projects"
@@ -44,7 +46,7 @@ _COMMAND = re.compile(
     r"(?:\s+(?:please|for\s+me|now|thanks))*$"
 )
 _FILLER = set("""the a an in on for one project repo app please thanks it that this option number
-choice pick go with i'll ill take let's lets do say choose yes ok okay sure sir""".split())
+choice pick go with i'll ill take let's lets do say choose yes ok okay sure sir""".split()) | set(owner.title().lower().split())
 
 _projects = {"at": 0.0, "rows": None}
 

@@ -30,7 +30,7 @@ HOME_LIMIT = 20
 
 S = {
     "list": "Groceries",
-    "empty": "Nothing to buy, sir.",
+    "empty": f"Nothing to buy, {owner.title()}.",
     "home": "At home",
     "bought": "Bought",
     "remove": "Remove",

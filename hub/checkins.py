@@ -91,7 +91,7 @@ LINES = {
     "review": "{who} requested your review on {repo}, {title}.",
     "issue": "{who} opened an issue on {repo}, {title}.",
     "ci": "{workflow} failed on {branch} in {repo}.",
-    "t3": ("{title} in T3 waits on you, sir; will you look yourself, or shall I read it out?",
+    "t3": ("{title} in T3 waits on you, " + owner.title() + "; will you look yourself, or shall I read it out?",
            "Pardon me, {title} in T3 needs your answer; will you look yourself, or shall I read it here?"),
     "t3_look": "Very well, I will leave it for you in T3.",
     "t3_gone": "That one is already settled.",
@@ -105,7 +105,7 @@ LINES = {
     "t3_which": "Which shall it be?",
     "t3_done": "All settled; I answered {labels}.",
     "t3_failed": "My apologies, that did not go through; it is still waiting in T3.",
-    "creatine": "Sir, did you remember to take your creatine today?",
+    "creatine": owner.fill("{Title}, did you remember to take your creatine today?"),
     "creatine_again": "A reminder, as promised: your creatine. Have you taken it now?",
     "creatine_yes": "Very good.",
     "creatine_no": "Then I shall remind you in {when}.",
@@ -544,7 +544,7 @@ CREATINE_NO_KEYS = {"no", "nope", "nah", "not", "haven't", "havent", "didn't", "
 CREATINE_WORDS = CREATINE_YES_KEYS | CREATINE_NO_KEYS | {
     "i", "i've", "ive", "i'll", "it", "my", "creatine", "just", "this", "morning", "earlier", "today", "of", "course",
     "sir", "thanks", "thank", "you", "have", "did", "will", "take", "now", "yet", "to", "do", "oops", "soon", "later",
-    "so", "the", "go", "ago", "a", "while", "endnu", "and", "okay", "ok"}
+    "so", "the", "go", "ago", "a", "while", "endnu", "and", "okay", "ok", *owner.title().lower().split()}
 CREATINE_I_DID = (("i", "did"), ("i", "have"), ("i", "do"))
 CREATINE_RE = re.compile(r"\b(?:creatine|kreatin)\b", re.IGNORECASE)
 CREATINE_WORD = r"(?:creatine|kreatin)"

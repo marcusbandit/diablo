@@ -45,7 +45,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import fleet, settings
+from . import fleet, owner, settings
 
 TIERS = ("fast", "voice", "standard", "chat", "deep")
 TIER_DEFAULTS = {
@@ -658,7 +658,7 @@ def apply_jev(decision, answer, images=False, recent_light=False, needs_context=
 BOOT_VERB = (r"(?:boot|wake|start|turn on|power on|switch on|fire up|tænd(?: for)?|start(?:e)?|væk(?:ke)?|boot(?:e)?)"
              r"(?: up| op)?")
 BOOT_NOUNS = r"pc|computer|desktop|machine|pc'en|pcen|computeren|maskinen|desktoppen"
-BOOT_TAIL = r"(?:\s+(?:up|on|op|now|please|sir|nu|tak|for mig))*"
+BOOT_TAIL = r"(?:\s+(?:up|on|op|now|please|sir|nu|tak|for mig|" + re.escape(owner.title().lower()) + r"))*"
 BOOT_ASK = r"(?:(?:hey\s+)?(?:diablo|m(?:i|ee|e|y)l{1,2}(?:i|y|ee)m{1,2}),?\s+|please\s+|can you\s+|could you\s+|kan du\s+|vil du\s+|gider du\s+)*"
 BOOT_WORDS = 10
 

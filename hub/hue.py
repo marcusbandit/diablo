@@ -4,7 +4,7 @@ import math
 
 import httpx
 
-from . import localenv, settings
+from . import localenv, owner, settings
 
 log = logging.getLogger("diablo.hue")
 
@@ -113,7 +113,7 @@ def hue_light(action="on", target="all", brightness=None, color=None, temperatur
             info = httpx.get(f"http://{ip}/api/{key}/lights/{light_id}", timeout=5).json()
         except (httpx.HTTPError, ValueError) as error:
             log.warning("hue read failed: %s", error)
-            return "the bridge did not answer, sir"
+            return f"the bridge did not answer, {owner.title()}"
         state = info.get("state", {})
         control = info.get("capabilities", {}).get("control", {})
         patch = {}
@@ -151,7 +151,7 @@ def hue_light(action="on", target="all", brightness=None, color=None, temperatur
             body = response.json()
         except (httpx.HTTPError, ValueError) as error:
             log.warning("hue write failed: %s", error)
-            return "the bridge did not answer, sir"
+            return f"the bridge did not answer, {owner.title()}"
         if any(isinstance(item, dict) and "error" in item for item in body):
             outcomes.append(f"{label}: refused")
         else:
@@ -313,7 +313,7 @@ def recall_scene(scene_id, group=None, name=None):
     if group is None:
         listed = _read_scenes()
         if listed is None:
-            return "the bridge did not answer, sir"
+            return f"the bridge did not answer, {owner.title()}"
         scene = next((item for item in listed if item["id"] == scene_id), None)
         if scene is None:
             return f"unknown scene {scene_id}"
@@ -325,7 +325,7 @@ def recall_scene(scene_id, group=None, name=None):
         body = response.json()
     except (httpx.HTTPError, ValueError) as error:
         log.warning("hue scene write failed: %s", error)
-        return "the bridge did not answer, sir"
+        return f"the bridge did not answer, {owner.title()}"
     if any(isinstance(item, dict) and "error" in item for item in body):
         return f"{name}: refused"
     return f"{name}: scene on"

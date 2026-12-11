@@ -43,7 +43,7 @@ DEFER_RE = re.compile(
     r"|thinking( about)?|think about|hold on|hang on|wait|not (yet|sure yet)|i'?ll (think|get back|decide|let you know)"
     r"|in a (moment|minute|bit)|vent|et (øjeblik|sekund)|lad mig (tænke|se)|jeg skal (lige )?tænke)\b")
 DEFER_REST = set("""to about this that it the a please sir diablo milim ok okay just so i me let need more bit think
-first yeah yes actually on for now still hmm hmmm um umm uh er well one sec moment""".split())
+first yeah yes actually on for now still hmm hmmm um umm uh er well one sec moment""".split()) | set(owner.title().lower().split())
 CLARIFY_RE = re.compile(
     r"\b(mean|meaning|means|difference|differ|explain|tell me more|more about|what is|what's|whats|what are"
     r"|what does|how does|which is|hvad betyder|forskel)\b")

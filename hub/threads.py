@@ -61,10 +61,10 @@ done have has had i me my you your he she it its we our they them this that thes
 how why when where can could would should will shall may might must not no yes yeah yep ok okay sure please just
 also too very really quite bit little more less some any all both other one two now again still let lets make get
 go going want need like know think say said tell diablo sir hey hi hello thanks thank up down out over off about
-into than only own same such well right good great nice cool fine perfect stop wait hmm uh um oh ah""".split())
+into than only own same such well right good great nice cool fine perfect stop wait hmm uh um oh ah""".split()) | set(owner.title().lower().split())
 FOLLOW_ONLY = set("""yes yeah yep yup no nope nah ok okay sure please do it that this go ahead again more less the a
 bit little other one and then too thanks thank you cool nice great perfect fine stop wait hmm both same sir diablo
-right correct exactly true false indeed absolutely definitely do so lets let's ja nej jo tak gerne""".split())
+right correct exactly true false indeed absolutely definitely do so lets let's ja nej jo tak gerne""".split()) | set(owner.title().lower().split())
 # Only an order that opens the line counts, and never "thread", which in this hub means a T3 thread.
 NEW_RE = re.compile(r"^\W*(?:(?:hey|ok|okay)\s+)?(?:diablo\W+)?(?:let'?s\s+|please\s+)?(?:(?:start|open|make|begin)\s+)?(?:a\s+)?(?:new|fresh|separate) (?:chat|topic|conversation)\b(?:\s+(?:about|on|for|called|named)\b)?\s*(?P<title>[^.?!\n]*)", re.I)
 BACK_RE = re.compile(r"\b(?:back to|return to|go back to|switch back to|continue with) (?:the |our |my |that )?(?P<what>[^.?!,\n]+?)\s+(?:thing|chat|topic|stuff|conversation)\b", re.I)

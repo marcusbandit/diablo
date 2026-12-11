@@ -60,16 +60,16 @@ NAMES_SAID = 3
 LINES = {
     "one": ("Mail from {who}: {summary}.",
             "A message from {who} just arrived: {summary}.",
-            "You have mail from {who}, sir: {summary}."),
+            owner.fill("You have mail from {who}, {title}: {summary}.")),
     "code": ("A verification code from {who} just arrived.",
              "{who} sent a login code.",
-             "Your code from {who} is ready, sir."),
+             owner.fill("Your code from {who} is ready, {title}.")),
     "two": ("Two mails just arrived, from {first} and {second}.",
             "Two new mails came in, from {first} and {second}.",
             "You have two mails waiting, from {first} and {second}."),
     "many": ("{count} mails just arrived, including {names}.",
              "{count} new mails are waiting, among them {names}.",
-             "{count} mails came in, sir, including {names}."),
+             owner.fill("{count} mails came in, {title}, including {names}.")),
 }
 CODE_LABEL = "Code"
 COUNTS = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"}

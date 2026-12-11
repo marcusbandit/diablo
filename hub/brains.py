@@ -1346,7 +1346,7 @@ def gemini_brain():
 
 
 OPENROUTER = "https://openrouter.ai/api/v1"
-SIGN_IN_NOTE = "Claude needs signing in again from the app, sir. Gemini is answering for now."
+SIGN_IN_NOTE = f"Claude needs signing in again from the app, {owner.title()}. Gemini is answering for now."
 
 
 async def run_fallback(conv, text, origin, failed, **mine):
@@ -1405,8 +1405,8 @@ def run_desktop(conv, text, act):
     did = act["did"]
     context.record(conv, text, did, via="direct")
     line = did[0].upper() + did[1:]
-    context.answered(text, f"{line}, sir.", did, "direct")
-    return Turn(text=f"{line}, sir.", backend="direct", model="desktop", did=did, act=act)
+    context.answered(text, f"{line}, {owner.title()}.", did, "direct")
+    return Turn(text=f"{line}, {owner.title()}.", backend="direct", model="desktop", did=did, act=act)
 
 
 def _pct(lamp):
@@ -1623,17 +1623,17 @@ async def run_direct(conv, text, decision, recent=None):
         if len(problems) < len(targeted):
             line = did[0].upper() + did[1:]
             did = f"{did}, except: {missed}"
-            reply = f"{line}, except: {missed}, sir."
+            reply = f"{line}, except: {missed}, {owner.title()}."
         else:
             did = f"tried to change the lights, but {missed}"
-            reply = f"That did not take, sir: {missed}."
+            reply = f"That did not take, {owner.title()}: {missed}."
         context.record(conv, text, did, device=slot, before=lamps, action=keep, via="direct")
         context.answered(text, reply, did, "direct")
         return Turn(text=reply, backend=DIRECT_FAILED, model="hue", did=did)
     context.record(conv, text, did, device=slot, before=lamps, action=keep, via="direct")
     line = did[0].upper() + did[1:]
-    context.answered(text, f"{line}, sir.", did, "direct")
-    return Turn(text=f"{line}, sir.", backend="direct", model="hue", did=did)
+    context.answered(text, f"{line}, {owner.title()}.", did, "direct")
+    return Turn(text=f"{line}, {owner.title()}.", backend="direct", model="hue", did=did)
 
 
 DIRECT_FAILED = "direct-failed"
@@ -1660,13 +1660,13 @@ async def confirm_boot(conv, origin, said=""):
 
 
 BOOT_REPLIES = {
-    "up": ("checked the desktop: already up, sent nothing", "Your PC is already up, sir.", "direct"),
-    "no_host": ("could not boot the desktop: no host set", "I do not know which machine your PC is, sir. "
-                "DIABLO_DESKTOP_HOST is missing on the Pi.", DIRECT_FAILED),
-    "no_packet": ("could not send the wake packet to the desktop", "I could not send the wake packet to your PC, sir. "
+    "up": ("checked the desktop: already up, sent nothing", f"Your PC is already up, {owner.title()}.", "direct"),
+    "no_host": ("could not boot the desktop: no host set", f"I do not know which machine your PC is, {owner.title()}. "
+                "No box has the desktop role in DIABLO_FLEET on the hub.", DIRECT_FAILED),
+    "no_packet": ("could not send the wake packet to the desktop", f"I could not send the wake packet to your PC, {owner.title()}. "
                   "The MAC or wakeonlan is missing on the Pi.", DIRECT_FAILED),
-    "sent": ("sent the wake packet to the desktop", "Waking your PC, sir. I will say when it answers.", "direct"),
-    "waking": ("the desktop is already waking, sent nothing", "Already waking your PC, sir. I will say when it answers.",
+    "sent": ("sent the wake packet to the desktop", f"Waking your PC, {owner.title()}. I will say when it answers.", "direct"),
+    "waking": ("the desktop is already waking, sent nothing", f"Already waking your PC, {owner.title()}. I will say when it answers.",
                "direct"),
 }
 

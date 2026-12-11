@@ -42,8 +42,13 @@ the ssh alias, then its roles, `t3` when the box runs T3 Code, and `wake=MAC` fo
 | `other` | Anything else; also what a box with no role gets. |
 
 One alias may carry several roles (`box-a hub desktop t3`). The T3 environments, the lock host,
-the box `wake_desktop` wakes, the default Whisper and fleet viewer addresses, the device kinds on
-the network panel and the charter's machine lines all come from it.
+the box `wake_desktop` and "boot my PC" wake and its MAC, the laptops on the app's line badges, the
+default Whisper and fleet viewer addresses, the device kinds on the network panel and the
+charter's machine lines all come from it.
+
+Without `DIABLO_FLEET` the older keys below name the desktop and the laptops, both taken to run
+T3, and the T3 environments fall back to the boxes Diablo already holds a T3 token for. Set
+`DIABLO_FLEET` on the hub boxes before this ships, so the standby and the hub are known too.
 
 | Key | Default | What it does |
 |---|---|---|

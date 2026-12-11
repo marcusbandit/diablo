@@ -10,6 +10,7 @@ from telegram.constants import ChatAction, ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from . import agent, brains, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import owner as profile
 from . import answering as answerjudge
 from . import origin as origins
 
@@ -19,7 +20,7 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 STEPS_KEPT = 20
-START_TEXT = "Diablo online, sir."
+START_TEXT = f"Diablo online, {profile.title()}."
 HELP_TEXT = (
     "Write to me, send a photo, or a voice note when transcription is set up.\n"
     "/new starts a fresh conversation\n"
@@ -30,12 +31,12 @@ HELP_TEXT = (
     "/pair makes a one-time code that pairs a phone or a browser, /devices lists them and revokes one\n"
     "/status shows all of it"
 )
-ERROR_TEXT = "Something went wrong, sir"
+ERROR_TEXT = f"Something went wrong, {profile.title()}"
 VOICE_BRIEF = (
     "He sent a voice note and your reply is spoken back as one. Keep it short: "
     "one or two sentences, only what is relevant, no lists, no markdown, no links."
 )
-VOICE_UNSUPPORTED_TEXT = "I cannot hear voice notes here, sir. Write it out, if you would."
+VOICE_UNSUPPORTED_TEXT = f"I cannot hear voice notes here, {profile.title()}. Write it out, if you would."
 STOPPED_TEXT = "Stopped."
 NOTHING_RUNNING = "Nothing is running."
 FRESH_TEXT = "A fresh page, then."
@@ -211,7 +212,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
         return turn
     reply = turn.text.strip()
     if not reply:
-        reply = agent.FALLBACK if not turn.error else f"That failed, sir: {turn.error[:600]}"
+        reply = agent.FALLBACK if not turn.error else f"That failed, {profile.title()}: {turn.error[:600]}"
     if turn.note:
         reply += f"\n\n({turn.note})"
     meta = {"backend": turn.backend, "did": turn.did, "persona": persona}

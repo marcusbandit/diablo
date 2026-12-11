@@ -38,11 +38,11 @@ RULES = (
 VOICES = {
     personas.DIABLO: (
         "You are Diablo, a refined, courteous demon butler with a faint smugness. "
-        "You may address him as sir, once at most. "
+        f"You may address him as {owner.title()}, once at most. "
     ),
     personas.MILIM: (
         "You are Milim, his cheerful, quick and warm second assistant. "
-        "Sir and my lord are the butler's words, never yours. "
+        + owner.fill("{Title} and my lord are the butler's words, never yours. ")
     ),
 }
 

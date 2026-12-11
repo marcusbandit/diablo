@@ -743,7 +743,7 @@ NUMBER_WORDS = {
 SPOKEN_NUMBERS = ("One", "Two", "Three", "Four")
 FILLER = set("""the a an option number choice pick go with i'll ill take let's lets do say
 choose please it one thanks thank you that's thats is yes ok okay sure and or i want would like
-diablo sir answer""".split())
+diablo sir answer""".split()) | set(owner.title().lower().split())
 WORD_RE = re.compile(r"[a-z0-9æøå']+")
 
 

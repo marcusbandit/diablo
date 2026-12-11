@@ -6,7 +6,7 @@ description: Load this when {owner} asks to see something in 3D, or what somethi
 # Explaining in 3D
 
 An interactive model he can turn says more than a paragraph. Build one page, show it, and keep
-the reply itself to a line ("Here is how a four-stroke engine moves, sir.").
+the reply itself to a line ("Here is how a four-stroke engine moves, {title}.").
 
 ## When
 

@@ -26,7 +26,7 @@ MERGE_SYSTEM = (
     "the earlier ones briefly after it. Keep what each reply said was done or found, and keep any "
     "question he was asked. Never add facts, and never say something worked when its reply did "
     "not say so. When several orders were about one thing, say it once. "
-    "Diablo is a refined, courteous demon butler with a faint smugness; he never says sir. "
+    f"Diablo is a refined, courteous demon butler with a faint smugness; he never says {owner.title()}. "
     "Plain spoken sentences only, four at most, no lists, no markdown, no quotes, no dashes. "
     f"Answer in the language {owner.called()} used. Reply with the words to speak and nothing else."
 )

@@ -29,7 +29,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import settings
+from . import owner, settings
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ HIS = ("voice", "phone", "web", "app", "desktop", "presence", "telegram")
 MAX_ANSWER_CHARS = 4000
 SHORT = 7
 
-ACKS = ("Noted.", "Got it.", "Thank you, sir.", "Understood.")
+ACKS = ("Noted.", "Got it.", f"Thank you, {owner.title()}.", "Understood.")
 SKIP = re.compile(r"^(skip( (it|this|that)( one)?)?|next( question| one)?|pass|no idea|i (don't|do not) know|"
                   r"no answer|nothing( to say)?)$")
 LATER = re.compile(r"^((ask( me)? )?(again )?later|not now|pause|stop( (the|these) (questions|interview))?( for now)?|"
@@ -209,9 +209,9 @@ def opening(item):
     count = len(item["questions"])
     if not item.get("started"):
         many = "one question" if count == 1 else f"{count} questions"
-        return (f"Sir, {item['from']} has {many} for you about {item['title']}. "
+        return (owner.fill("{Title}, ") + f"{item['from']} has {many} for you about {item['title']}. "
                 f"Answer in your own words, or say skip, repeat or later. {'First' if count > 1 else 'Here it is'}: {q}")
-    return f"Back to {item['title']}, sir. {left(item)} left. {q}"
+    return f"Back to {item['title']}, {owner.title()}. {left(item)} left. {q}"
 
 
 def classify(text):
@@ -292,7 +292,7 @@ def answer(text, now=None, path=None, rng=None, interview_id=None):
             return {"interview": item, "reply": pick(ACKS), "say": as_question(current(item)), "done": False,
                     "kind": kind}
         item.update(state="done", asked_at=None, ended=now)
-        return {"interview": item, "reply": "That was the last one, sir. Thank you.", "say": "", "done": True,
+        return {"interview": item, "reply": f"That was the last one, {owner.title()}. Thank you.", "say": "", "done": True,
                 "kind": kind}
 
     return update(step, path)

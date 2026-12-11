@@ -60,7 +60,7 @@ SHELL_TIMEOUT = 30
 RUN_BUDGET_S = 300
 OUTPUT_LIMIT = 4000
 FALLBACK = (
-    "Forgive me, sir. My thoughts refused to arrange themselves into words. "
+    f"Forgive me, {owner.title()}. My thoughts refused to arrange themselves into words. "
     "Ask me again and I shall not fumble the reply."
 )
 FINAL_NUDGE = (

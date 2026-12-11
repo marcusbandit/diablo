@@ -1979,7 +1979,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
             candidates = [w["name"] or w["id"] for w in workspaces]
             return {
                 "needs_clarification": True,
-                "question": "which one, sir: " + ", ".join(candidates) + "?",
+                "question": f"which one, {owner.title()}: " + ", ".join(candidates) + "?",
                 "candidates": [w["id"] for w in workspaces],
                 "routing": routing,
             }
