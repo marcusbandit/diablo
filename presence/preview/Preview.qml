@@ -96,6 +96,11 @@ Window {
         "orb-listening": { mood: "listening", at: [240, 180], cards: [] },
         "orb-thinking": { mood: "thinking", at: [240, 180], cards: [] },
         "orb-speaking": { mood: "speaking", at: [240, 180], cards: [] },
+        "orb-milim-listening": { mood: "listening", persona: "milim", at: [240, 180], cards: [] },
+        "orb-milim-thinking": { mood: "thinking", persona: "milim", at: [240, 180], cards: [] },
+        "orb-milim-speaking": { mood: "speaking", persona: "milim", at: [240, 180], cards: [] },
+        "orb-control": { mood: "listening", control: true, at: [240, 180], cards: [] },
+        "orb-trouble": { mood: "untrained", at: [240, 180], cards: [] },
         "act-speaking": { mood: "speaking", at: [240, 180], cards: [], track: true },
         "act-surprised": { mood: "asleep", moment: "surprised", at: [240, 180], cards: [] },
         "act-sorry": { mood: "asleep", moment: "sorry", at: [240, 180], cards: [] },
@@ -263,6 +268,8 @@ Window {
             style: theme
             facesDir: win.faces
             mood: win.s.mood
+            persona: win.s.persona ?? "diablo"
+            control: !!win.s.control
             moment: win.s.moment ?? ""
             presenting: (win.cardsUp || win.panelScene) && !win.awake
             thinkingBehind: (win.s.moons ?? []).length > 0
@@ -291,13 +298,15 @@ Window {
             radius: 15
             color: Qt.rgba(0.06, 0.07, 0.08, 0.92)
             border.width: 1
-            border.color: theme.line
+            border.color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0.6)
 
+            // As shell.qml writes it: who is on, in her or his colour, then what he is doing.
             Text {
                 id: label
 
                 anchors.centerIn: parent
-                text: win.s.pill ?? win.s.mood
+                textFormat: Text.StyledText
+                text: `<b><font color="${orb.hornHue}">${orb.persona === "milim" ? "Milim" : "Diablo"}</font></b><font color="${theme.faint}"> · </font>${win.s.pill ?? (win.s.control ? "speech control" : win.s.mood === "untrained" ? "trouble" : win.s.mood)}`
                 color: theme.text
                 font.pixelSize: theme.normal
             }

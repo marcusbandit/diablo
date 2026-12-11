@@ -212,9 +212,10 @@ class HubReport:
         hubclient.report_ears(self.cfg, "off")
 
 
-# Modes that outlast one state: speech control, dictation, answers thinking in the background.
-# Every write carries them, so the on-screen orb (presence/) never loses the ring mid-reply.
-STICKY = {"loop": False, "dictation": False, "thinking": 0, "moment": None}
+# Modes that outlast one state: speech control, dictation, answers thinking in the background,
+# and who is on (the persona addressed or speaking). Every write carries them, so the on-screen
+# orb (presence/) never loses the ring mid-reply and always shows whose horns are up.
+STICKY = {"loop": False, "dictation": False, "thinking": 0, "moment": None, "persona": "diablo"}
 
 
 _state_lock = threading.Lock()
@@ -816,7 +817,14 @@ def address(persona):
     speaker = SPEAKER["speaker"]
     if speaker is not None:
         speaker.persona = persona
+    show_persona(persona)
     return persona
+
+
+def show_persona(persona):
+    """Tells the on-screen orb who is on, so his horns take that persona's colour."""
+    if STICKY["persona"] != persona:
+        set_state(_last_state or "asleep", persona=persona)
 
 
 def speaking_as(tl):
@@ -832,6 +840,8 @@ def voice_of(tl):
     speaker = SPEAKER["speaker"]
     if persona and speaker is not None:
         speaker.persona = persona
+    if persona:
+        show_persona(persona)
 
 # "Never mind", "cancel that", "stop thinking": drops what Diablo is still thinking on.
 CANCEL = re.compile(r"^\W*(?:" + NAME_WORDS + r"\W+)?(?:never\s*mind|cancel(?:\s+(?:that|it|this))?|forget\s+(?:it|that)|stop\s+thinking)\W*$", re.I)

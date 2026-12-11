@@ -1090,6 +1090,7 @@ ShellRoot {
                     mood: root.awake ? (root.ears.state ?? "asleep") : "asleep"
                     control: !!root.ears.loop
                     dictating: !!root.ears.dictation
+                    persona: root.ears.persona ?? "diablo"
                     thinkingBehind: root.busy
                     moons: root.moons
                     hovered: needsYou.hovered
@@ -1134,7 +1135,11 @@ ShellRoot {
                     color: theme.text
                     font.family: theme.family
                     font.pixelSize: theme.normal
-                    text: root.moment !== "" ? root.moment
+                    textFormat: Text.StyledText
+                    // Who is on first, in her or his colour, then what he is doing.
+                    readonly property string who: orb.persona === "milim" ? "Milim" : "Diablo"
+                    text: `<b><font color="${orb.hornHue}">${label.who}</font></b><font color="${theme.faint}"> · </font>${label.doing.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`
+                    readonly property string doing: root.moment !== "" ? root.moment
                         : orb.dictating ? "dictating"
                         : orb.mood === "thinking" && root.ears.step ? root.ears.step
                         : orb.mood === "thinking" ? "thinking"

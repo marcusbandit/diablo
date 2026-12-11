@@ -19,7 +19,7 @@ QtObject {
     readonly property color speaking: "#6fc49a"
     readonly property color control: "#a98fe0"
     readonly property color dictating: "#d8c48c"
-    readonly property color trouble: "#f29ba8"
+    readonly property color trouble: "#ff6b4a"
 
     // Who is speaking, the same two colours as the app's `speaker` in app/src/tokens.ts and the
     // watch's Theme.kt; tests/presence/speakers.test.mjs keeps the three equal.
