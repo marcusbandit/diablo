@@ -116,14 +116,17 @@ jobs:
           echo "signed with SHA-256 $cert"
           want=$(printf '%s' "$RELEASE_CERT" | tr -d ' :' | tr 'A-F' 'a-f')
           from="the DIABLO_RELEASE_CERT variable"
-          if [ -z "$want" ] && [ -n "$LAST" ]; then
-            ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq ".[] | select(.tag_name == \"app-v$LAST\") | .assets[] | select(.name | endswith(\".apk\")) | .id")
-            asset=$(printf '%s\n' "$ids" | sed -n 1p)
-            [ -n "$asset" ] || { echo "::error::app-v$LAST has no APK, published or draft, and the DIABLO_RELEASE_CERT repo variable is not set, so the signature cannot be checked. Set it to the SHA-256 of the phone's signing certificate"; exit 1; }
-            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/last.apk"
-            want=$(certof "$RUNNER_TEMP/last.apk")
-            from="app-v$LAST"
+          if [ -z "$want" ]; then
+            apks='.[] | select(.tag_name | test("^app-v[0-9]+\\.[0-9]+\\.[0-9]+$")) | .tag_name[5:] as $v | first(.assets[] | select((.name | endswith(".apk")) and ((.state // "uploaded") == "uploaded"))) | "\($v) \(.id)"'
+            newest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "$apks" | sort -V | tail -1)
+            if [ -n "$newest" ]; then
+              gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/${newest#* }" > "$RUNNER_TEMP/last.apk"
+              want=$(certof "$RUNNER_TEMP/last.apk")
+              from="app-v${newest%% *}"
+            elif [ -n "$LAST" ]; then
+              echo "::error::no app-v release has an APK, published or draft, and the DIABLO_RELEASE_CERT repo variable is not set, so the signature cannot be checked. Set it to the SHA-256 of the phone's signing certificate"
+              exit 1
+            fi
           fi
           if [ -n "$want" ]; then
             [ "$cert" = "$want" ] || { echo "::error::the APK is signed with ${cert:0:8}, $from with ${want:0:8}; Android would refuse the update"; exit 1; }

@@ -59,14 +59,14 @@ certof() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/.*certificat
 cert=$(certof "$apk") || die "apksigner cannot verify $apk"
 want=$({ sed -n 's/^DIABLO_RELEASE_CERT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/diablo/local.env" 2>/dev/null || true; } | tr -d '"'"'"' :' | tr 'A-F' 'a-f')
 if [ -z "$want" ] && [ -n "$last" ]; then
-  ids=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' \
-    --jq ".[] | select(.tag_name == \"app-v$last\") | .assets[] | select(.name | endswith(\".apk\")) | .id") || die "cannot list the releases on GitHub"
-  asset=$(printf '%s\n' "$ids" | sed -n 1p)
-  if [ -n "$asset" ]; then
+  apks='.[] | select(.tag_name | test("^app-v[0-9]+\\.[0-9]+\\.[0-9]+$")) | .tag_name[5:] as $v | first(.assets[] | select((.name | endswith(".apk")) and ((.state // "uploaded") == "uploaded"))) | "\($v) \(.id)"'
+  found=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' --jq "$apks") || die "cannot list the releases on GitHub"
+  newest=$(printf '%s\n' "$found" | sort -V | tail -1)
+  if [ -n "$newest" ]; then
     previous=$(mktemp --suffix=.apk)
     trap 'rm -f "$previous"' EXIT
-    gh api -H "Accept: application/octet-stream" "repos/{owner}/{repo}/releases/assets/$asset" > "$previous" || die "cannot download app-v$last's APK"
-    want=$(certof "$previous") || die "apksigner cannot verify app-v$last's APK"
+    gh api -H "Accept: application/octet-stream" "repos/{owner}/{repo}/releases/assets/${newest#* }" > "$previous" || die "cannot download app-v${newest%% *}'s APK"
+    want=$(certof "$previous") || die "apksigner cannot verify app-v${newest%% *}'s APK"
   fi
 fi
 [ -n "$want" ] || die "set DIABLO_RELEASE_CERT in ~/.config/diablo/local.env to the SHA-256 of the key the phone's install is signed with; there is no earlier release APK to compare against"

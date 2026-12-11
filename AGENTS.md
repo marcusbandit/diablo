@@ -109,7 +109,7 @@ when it is a GitHub release with the APK attached. Make every release the same w
    phone's key from the repo secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,
    `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), checks its signature against the repo variable
    `DIABLO_RELEASE_CERT` (the SHA-256 of the phone's signing certificate) or, without it, against
-   the last `app-v*` release's APK fetched through the API, drafts included, and publishes
+   the newest `app-v*` release with an APK, drafts included, fetched through the API, and publishes
    `app-vX.Y.Z`, so no box needs to be on. The APK carries no hub address: the app learns its
    hubs when it pairs (docs/app-map.md), so a public release shows nothing of the network.
    Earlier releases may be drafts: the version check reads git tags, and the hub offers drafts
