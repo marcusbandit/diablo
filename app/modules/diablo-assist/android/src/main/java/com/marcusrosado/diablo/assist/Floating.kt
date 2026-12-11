@@ -9,7 +9,6 @@ import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -79,9 +78,9 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     visibility = GONE
   }
 
-  private val face = FaceView(context, INK)
+  private val face = OrbView(context, disc = 52f)
   private val orb = FrameLayout(context).apply {
-    addView(face, LayoutParams(dp(56f), dp(56f), Gravity.CENTER))
+    addView(face, LayoutParams(dp(ORB), dp(ORB), Gravity.CENTER))
     isClickable = true
     contentDescription = "Diablo"
   }
@@ -92,13 +91,14 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     contentDescription = "Type"
   }
   private val row = FrameLayout(context).apply {
-    addView(orb, LayoutParams(dp(58f), dp(58f), Gravity.CENTER))
+    addView(orb, LayoutParams(dp(ORB), dp(ORB), Gravity.CENTER))
     addView(tx, LayoutParams(dp(40f), dp(40f), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10f) })
   }
 
-  private val smallFace = FaceView(context, INK)
+  private val smallFace = OrbView(context, disc = 30f, bobs = false)
   private val smallOrb = FrameLayout(context).apply {
-    addView(smallFace, LayoutParams(dp(36f), dp(36f), Gravity.CENTER))
+    clipChildren = false
+    addView(smallFace, LayoutParams(dp(48f), dp(48f), Gravity.CENTER))
   }
   private val field = EditText(context).apply {
     background = null
@@ -123,6 +123,7 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     contentDescription = "Talk"
   }
   private val bar = LinearLayout(context).apply {
+    clipToPadding = false
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     background = glass(dp(28f).toFloat())
@@ -153,7 +154,7 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
   init {
     clipChildren = false
     column.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f) })
-    column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64f)))
+    column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ORB)))
     column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     addView(column, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
@@ -262,9 +263,6 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     if (now.reply.isNotEmpty() && !docked) card.post { card.scrollTo(0, 0) }
     if (shown != now.phase) {
       shown = now.phase
-      val ring = STATE.getValue(now.phase)
-      orb.background = ringed(ring, dp(29f).toFloat())
-      smallOrb.background = ringed(ring, dp(18f).toFloat())
       face.phase = now.phase
       smallFace.phase = now.phase
     }
@@ -304,34 +302,14 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     setStroke(dp(1f), EDGE)
   }
 
-  /** The orb: glass with a ring and a soft halo in the colour of what he is doing. */
-  private fun ringed(colour: Int, radius: Float): LayerDrawable {
-    val halo = GradientDrawable().apply {
-      shape = GradientDrawable.OVAL
-      setColor(Color.TRANSPARENT)
-      setStroke(dp(5f), Color.argb(70, Color.red(colour), Color.green(colour), Color.blue(colour)))
-    }
-    val body = GradientDrawable().apply {
-      shape = GradientDrawable.OVAL
-      setColor(GLASS)
-      setStroke(dp(2f), colour)
-    }
-    return LayerDrawable(arrayOf(halo, body)).apply { setLayerInset(1, dp(3f), dp(3f), dp(3f), dp(3f)) }
-  }
-
   companion object {
     private val GLASS = Color.argb(236, 18, 20, 24)
     private val EDGE = Color.argb(46, 255, 255, 255)
     private val INK = Color.rgb(242, 244, 246)
     private val DIM = Color.argb(200, 242, 244, 246)
 
-    private val STATE = mapOf(
-      Talk.Phase.RESTING to Color.rgb(0x8d, 0x96, 0xa0),
-      Talk.Phase.LISTENING to Color.rgb(0x7f, 0xb3, 0xd4),
-      Talk.Phase.THINKING to Color.rgb(0xe0, 0x91, 0x5a),
-      Talk.Phase.SPEAKING to Color.rgb(0x6f, 0xc4, 0x9a),
-      Talk.Phase.TROUBLE to Color.rgb(0xf2, 0x9b, 0xa8),
-    )
+    /** The orb's square: room for his glow at its widest and the bob. */
+    private const val ORB = 80f
   }
 }
 
