@@ -129,44 +129,18 @@ class TestOrder(unittest.TestCase):
         self.assertEqual([voice for _, voice in engine.said], ["bm_george"])
 
 
-class TestCloudSkip(unittest.TestCase):
-    def setUp(self):
-        patcher = mock.patch.object(tts.hubclient, "report_usage")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        clips = mock.patch.object(speechjoin, "clips", return_value=None)
-        clips.start()
-        self.addCleanup(clips.stop)
-
-    def test_out_of_credits_skips_cartesia_for_a_while(self):
-        clock = Clock()
-        s = speaker(FakeEngine(), clock)
-        s._cloud_wav = mock.Mock(side_effect=refused(402))
-        for _ in range(5):
-            s._fetch("One line.", CFG)
-        self.assertEqual(s._cloud_wav.call_count, 1)
-        clock.now += tts.CLOUD_REFUSED_S + 1
-        s._fetch("One line.", CFG)
-        self.assertEqual(s._cloud_wav.call_count, 2)
-
-    def test_a_rate_limit_skips_it_for_a_minute(self):
-        clock = Clock()
-        s = speaker(FakeEngine(), clock)
-        s._cloud_wav = mock.Mock(side_effect=refused(429))
-        s._fetch("One.", CFG)
-        clock.now += 30
-        s._fetch("Two.", CFG)
-        self.assertEqual(s._cloud_wav.call_count, 1)
-        clock.now += tts.CLOUD_LIMITED_S
-        s._fetch("Three.", CFG)
-        self.assertEqual(s._cloud_wav.call_count, 2)
-
-    def test_a_passing_failure_is_tried_again_on_the_next_line(self):
-        s = speaker(FakeEngine())
-        s._cloud_wav = mock.Mock(side_effect=refused(500))
-        s._fetch("One.", CFG)
-        s._fetch("Two.", CFG)
-        self.assertEqual(s._cloud_wav.call_count, 2)
+class TestCreditsOut(unittest.TestCase):
+    def test_while_cartesia_is_out_of_credits_every_line_goes_to_kokoro(self):
+        with mock.patch.object(tts.hubclient, "report_usage"), \
+                mock.patch.object(speechjoin, "clips", return_value=None), \
+                mock.patch.dict(tts._out, {"until": tts.time.monotonic() + 60}):
+            engine = FakeEngine()
+            s = speaker(engine)
+            s._cartesia = mock.Mock()
+            s._fetch("One.", CFG)
+            s._fetch("Two.", CFG)
+            s._cartesia.assert_not_called()
+            self.assertEqual([text for text, _ in engine.said], ["One.", "Two."])
 
 
 class TestClient(unittest.TestCase):
@@ -181,6 +155,15 @@ class TestClient(unittest.TestCase):
             clock.now += kokoro.DOWN_S + 1
             with self.assertRaises(kokoro.Unavailable):
                 client.say("Hello.", "bm_george")
+            self.assertEqual(post.call_count, 2)
+
+    def test_a_failed_line_costs_that_line_only(self):
+        request = httpx.Request("POST", "http://127.0.0.1:9/say")
+        with mock.patch("httpx.post", return_value=httpx.Response(400, text="not a kokoro voice", request=request)) as post:
+            client = kokoro.Client("http://127.0.0.1:9", clock=Clock())
+            for _ in range(2):
+                with self.assertRaises(kokoro.Unavailable):
+                    client.say("Hello.", "bm_georg")
             self.assertEqual(post.call_count, 2)
 
     def test_the_words_ride_in_a_header(self):
@@ -205,6 +188,13 @@ class TestWords(unittest.TestCase):
             ("Very", 0.0, 0.2, " "), ("good", 0.2, 0.4, ""), (",", 0.4, 0.5, " "), ("sir", 0.5, 0.8, ""),
             (".", 0.8, 0.9, ""))]
         self.assertEqual(kokoro._words(tokens, 1.0), [("Very", 1.0, 1.2), ("good,", 1.2, 1.5), ("sir.", 1.5, 1.9)])
+
+    def test_opening_quotes_and_brackets_ride_on_the_word_after(self):
+        tokens = [SimpleNamespace(text=t, start_ts=a, end_ts=a + 0.1, whitespace=w) for t, a, w in (
+            ("He", 0.0, " "), ("said", 0.1, " "), ('"', 0.2, ""), ("yes", 0.3, ""), ('"', 0.4, " "),
+            ("(", 0.5, ""), ("twice", 0.6, ""), (")", 0.7, " "), ("to", 0.8, " "), ("me", 0.9, ""), (".", 1.0, ""))]
+        words = [w for w, _, _ in kokoro._words(tokens, 0.0)]
+        self.assertEqual(words, 'He said "yes" (twice) to me.'.split())
 
 
 if __name__ == "__main__":

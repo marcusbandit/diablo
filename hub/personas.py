@@ -34,12 +34,8 @@ NAMES = {DIABLO: "Diablo", MILIM: "Milim"}
 # The settings key that holds each voice. Diablo keeps the key every client already reads.
 VOICE_KEYS = {DIABLO: "tts_voice_id", MILIM: "milim.voice_id"}
 
-# Each one's local voice, Kokoro-82M, which the ears speak in when Cartesia cannot (voice/kokoro.py):
-# the settings key, then the voice used while it is unset. The first letter of a Kokoro voice
-# names its accent: b British, a American, j Japanese.
 KOKORO_KEYS = {DIABLO: "kokoro.voice", MILIM: "milim.kokoro_voice"}
 KOKORO_DEFAULTS = {DIABLO: "bm_george", MILIM: "af_heart"}
-# The Japanese voice each one says kana and Japanese script in.
 KOKORO_JA_KEYS = {DIABLO: "kokoro.ja_voice", MILIM: "milim.kokoro_ja_voice"}
 KOKORO_JA_DEFAULTS = {DIABLO: "jm_kumo", MILIM: "jf_alpha"}
 

@@ -38,8 +38,13 @@ ln -sf "$repo/voice/completions/diablo-core.bash" "$HOME/.local/share/bash-compl
 cp "$repo/deploy/diablo-ears.service" "$HOME/.config/systemd/user/diablo-ears.service"
 cp "$repo/deploy/diablo-kokoro.service" "$HOME/.config/systemd/user/diablo-kokoro.service"
 systemctl --user daemon-reload
-systemctl --user enable diablo-kokoro.service
-systemctl --user restart diablo-kokoro.service
+# The voice server keeps its model loaded across ears restarts: it restarts only when its own
+# code is newer than the running process.
+systemctl --user enable --now diablo-kokoro.service
+started="$(systemctl --user show diablo-kokoro.service -p ExecMainStartTimestamp --value)"
+if [ -n "$started" ] && [ "$(stat -c %Y "$repo/voice/kokoro.py" "$repo/voice/kokoro_server.py" | sort -n | tail -1)" -gt "$(date -d "$started" +%s)" ]; then
+  systemctl --user restart diablo-kokoro.service
+fi
 # reenable, not enable: an older install hangs off default.target and would still start at boot,
 # before the compositor, with no Wayland to paste into.
 systemctl --user disable --now diablo-voice.service 2>/dev/null || true

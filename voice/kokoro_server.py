@@ -13,6 +13,7 @@ never the ears. The model loads once at start and stays.
 import json
 import logging
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from voice import kokoro
@@ -66,11 +67,18 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     port = int((argv or sys.argv[1:] or [8769])[0])
-    ENGINE.warm(("bm_george", "af_heart", "jm_kumo", "jf_alpha"))
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     log.info("kokoro listening on 127.0.0.1:%d", port)
+
+    def warm():
+        if not ENGINE.warm(("bm_george", "af_heart", "jm_kumo", "jf_alpha")):
+            log.error("kokoro could not load; exiting so systemd starts it again")
+            server.shutdown()
+
+    threading.Thread(target=warm, name="kokoro-warm", daemon=True).start()
     server.serve_forever()
+    return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

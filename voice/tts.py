@@ -92,13 +92,6 @@ def refused_for_credits(error):
         return False
     return any(w in text for w in ("credit", "overage"))
 
-# When Cartesia turns a line down for the account (out of credits, a bad key), every line
-# skips it for this long and goes straight to Kokoro, so a reply pays no extra round trip per
-# sentence. Rate limits skip it for a minute; anything else is tried again on the next line.
-CLOUD_REFUSED_S = 600.0
-CLOUD_LIMITED_S = 60.0
-_REFUSED = (401, 402, 403)
-
 
 def _spawn_player(path):
     return subprocess.Popen(
@@ -128,9 +121,7 @@ class Speaker:
         self._gap = gap or (lambda: random.uniform(*GAP_SECONDS))
         self._spawn = spawn or _spawn_player
         self._output = output if output is not None else (None if spawn else playback.Output())
-        # Kokoro, the local voice after Cartesia (voice/kokoro.py); none in tests with a fake player.
         self._local = local if local is not None else (None if spawn else kokoro.ENGINE)
-        self._cloud_off_until = 0.0
         # Breath between sentences of one reply; the turn gap is for separate replies.
         self.pause = 0.25
         self._killed = threading.Event()
@@ -228,7 +219,7 @@ class Speaker:
         runs go to her Japanese voice and are set into the English line as on the Cartesia path.
         None when Kokoro is off, missing or fails, so Piper gets the line."""
         engine = self._local
-        if engine is None or str(cfg.get("kokoro") or "on").strip().lower() in ("off", "0", "false", "no"):
+        if not engine or str(cfg.get("kokoro") or "on").strip().lower() in ("off", "0", "false", "no"):
             return None
         voice = personas.kokoro_voice(cfg, self.persona)
         ja_voice = personas.kokoro_voice(cfg, self.persona, japanese=True)
@@ -245,7 +236,6 @@ class Speaker:
                 if not engine.speaks("ja"):
                     raise speechjoin.Refused("ja: no Japanese reader")
                 return engine.say(transcript, ja_voice)
-            # Kokoro has no Danish or other voices here: everything else is said in English.
             return engine.say(transcript, voice, rate)
 
         started = time.monotonic()
@@ -266,18 +256,6 @@ class Speaker:
         wav = TimedWav(_wav(pcm, kokoro.RATE))
         wav.words = words
         return wav
-
-    def _cloud_failed(self, error, cfg):
-        """Keeps Cartesia out of the way for a while when it refuses the account or limits it."""
-        status = getattr(getattr(error, "response", None), "status_code", None)
-        wait = CLOUD_REFUSED_S if status in _REFUSED else CLOUD_LIMITED_S if status == 429 else 0.0
-        if wait:
-            self._cloud_off_until = self._clock() + wait
-            log.warning("%s answered %s, the local voice speaks for the next %d s",
-                        cfg.get("tts_provider") or "the cloud voice", status, int(wait))
-        else:
-            log.warning("the cloud voice failed (%s), the local voice takes this line",
-                        status or type(error).__name__)
 
     def _piper_wav(self, text, cfg):
         piper_dir = Path(cfg["piper_dir"])
@@ -426,16 +404,17 @@ class Speaker:
 
     def _fetch(self, text, cfg):
         """Text to WAV bytes: Cartesia, then Kokoro on this box, then Piper. None when nothing can
-        speak. Cartesia is skipped while it is known to refuse (_cloud_failed)."""
+        speak. Cartesia is skipped for OUT_SKIP_S once it refuses for credits (refused_for_credits),
+        so every line in that time goes straight to Kokoro."""
         text = interrupt.scrub(text)
         if not text:
             return None
-        wav = None
-        if self._clock() >= self._cloud_off_until:
-            try:
-                wav = self._cloud_wav(text, cfg)
-            except (httpx.HTTPError, OSError, ValueError) as error:
-                self._cloud_failed(error, cfg)
+        try:
+            wav = self._cloud_wav(text, cfg)
+        except (httpx.HTTPError, OSError, ValueError) as error:
+            log.warning("the cloud voice failed (%s), the local voice takes this line",
+                        getattr(getattr(error, "response", None), "status_code", None) or type(error).__name__)
+            wav = None
         if wav is None:
             wav = self._kokoro_wav(text, cfg)
         if wav is None:

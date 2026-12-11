@@ -27,12 +27,10 @@ log = logging.getLogger("diablo.kokoro")
 REPO = "hexgrad/Kokoro-82M"
 MODEL = "kokoro-82m"
 RATE = 24000
+RELOAD_S = 60.0
 
-# Kokoro's pipelines by the first letter of a voice name: a American, b British, j Japanese.
 LANGS = {"a": "a", "b": "b", "j": "j"}
 
-# The phonemizer warns on every line whose word count shifts ("words count mismatch"), and
-# kokoro logs through loguru at debug level straight to stderr: both would fill the journal.
 for name in ("phonemizer", "misaki", "huggingface_hub"):
     logging.getLogger(name).setLevel(logging.ERROR)
 
@@ -76,6 +74,7 @@ class Engine:
         self._missing = set()
         self._voices = {}
         self._failed = None
+        self._failed_at = 0.0
         self._load_lock = threading.Lock()
         self._run_lock = threading.Lock()
         self._pipe_lock = threading.Lock()
@@ -90,7 +89,7 @@ class Engine:
         with self._load_lock:
             if self._model is not None:
                 return self._model
-            if self._failed is not None:
+            if self._failed is not None and time.monotonic() < self._failed_at + RELOAD_S:
                 raise Unavailable(self._failed)
             started = time.monotonic()
             try:
@@ -105,6 +104,7 @@ class Engine:
                                    model=_file("kokoro-v1_0.pth")).to(device).eval()
             except Exception as error:
                 self._failed = f"{type(error).__name__}: {error}"
+                self._failed_at = time.monotonic()
                 log.warning("kokoro could not load, piper stays the fallback: %s", self._failed)
                 raise Unavailable(self._failed) from error
             self._model = model
@@ -166,10 +166,15 @@ class Engine:
         lang = LANGS.get(str(voice)[:1])
         if lang is None:
             raise ValueError(f"not a kokoro voice: {voice}")
+        path = self._voices.get(voice)
+        if path is None:
+            try:
+                path = self._voices.setdefault(voice, _file(f"voices/{voice}.pt"))
+            except Exception as error:
+                raise ValueError(f"not a kokoro voice: {voice}") from error
         chunks, words, at = [], [], 0.0
         with self._run_lock:
             pipe = self._pipe(lang)
-            path = self._voices.get(voice) or self._voices.setdefault(voice, _file(f"voices/{voice}.pt"))
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 results = list(pipe(text, voice=path, speed=float(speed or 1.0)))
@@ -187,28 +192,35 @@ class Engine:
 
 
 def _words(tokens, offset):
-    """Kokoro's token times as words: punctuation rides on the word before it, so the list
-    lines up with the transcript split on spaces."""
+    """Kokoro's token times as words that line up with the transcript split on spaces: closing
+    punctuation rides on the word before it, opening quotes and brackets on the word after."""
     out = []
-    joined = False  # the token before had no space after it, so this one is part of its word
+    joined = False
+    prefix, prefix_at = "", None
     for token in tokens:
         text = str(getattr(token, "text", "") or "")
         start, end = getattr(token, "start_ts", None), getattr(token, "end_ts", None)
         spaced = bool(str(getattr(token, "whitespace", "") or ""))
         if text.strip() and start is not None and end is not None:
-            if out and (joined or not any(ch.isalnum() for ch in text)):
+            if not any(ch.isalnum() for ch in text):
+                if out and joined and not prefix:
+                    word, first, _ = out[-1]
+                    out[-1] = (word + text, first, offset + end)
+                else:
+                    prefix, prefix_at = prefix + text, prefix_at if prefix_at is not None else offset + start
+            elif out and joined and not prefix:
                 word, first, _ = out[-1]
                 out[-1] = (word + text, first, offset + end)
             else:
-                out.append((text, offset + start, offset + end))
+                out.append((prefix + text, prefix_at if prefix else offset + start, offset + end))
+                prefix, prefix_at = "", None
         joined = not spaced
     return out
 
 
 URL = "http://127.0.0.1:8769"
-# A server that did not answer is not asked again for this long: each line goes straight to
-# Piper instead of waiting on a connect per sentence.
 DOWN_S = 30.0
+JA_S = 300.0
 
 
 class Client:
@@ -220,6 +232,7 @@ class Client:
         self._clock = clock
         self._down_until = 0.0
         self._ja = None
+        self._ja_at = 0.0
         self.ready = False
 
     def _down(self, error):
@@ -230,28 +243,37 @@ class Client:
         self.ready = False
         raise Unavailable(str(error))
 
-    def _post(self, path, body, timeout):
+    def _post(self, path, body, timeout, down=True):
+        """The server's answer. Only a server that cannot be reached is marked down; a failed
+        line (an unknown voice, a load still failing) costs that line alone."""
         import httpx
 
         if self._clock() < self._down_until:
             raise Unavailable("kokoro server down")
         try:
             response = httpx.post(self.url + path, json=body, timeout=httpx.Timeout(timeout, connect=0.5))
+        except (httpx.ConnectError, httpx.TimeoutException) as error:
+            if down:
+                self._down(error)
+            raise Unavailable(type(error).__name__) from error
         except httpx.HTTPError as error:
-            self._down(error)
-        if response.status_code >= 500:
-            self._down(f"status {response.status_code}")
-        response.raise_for_status()
+            raise Unavailable(type(error).__name__) from error
+        if response.status_code >= 400:
+            log.warning("kokoro %s answered %s: %s", path, response.status_code, response.text[:120])
+            raise Unavailable(f"{path} answered {response.status_code}: {response.text[:120]}")
         return response
 
     def speaks(self, language):
+        """Whether the server reads Japanese, asked again every JA_S so a reader installed later
+        is found without restarting the ears."""
         if not str(language).startswith("ja"):
             return True
-        if self._ja is None:
+        if self._ja is None or self._clock() >= self._ja_at + JA_S:
             try:
-                self._ja = bool(self._post("/health", {}, 3.0).json().get("ja"))
-            except Unavailable:
-                return False
+                self._ja = bool(self._post("/health", {}, 3.0, down=False).json().get("ja"))
+            except (Unavailable, ValueError):
+                self._ja = False
+            self._ja_at = self._clock()
         return self._ja
 
     def say(self, text, voice, speed=1.0):
@@ -264,7 +286,7 @@ class Client:
 
     def warm(self, voices=()):
         try:
-            self._post("/warm", {"voices": list(voices)}, 60.0)
+            self._post("/warm", {"voices": list(voices)}, 120.0, down=False)
             self.ready = True
             return True
         except Exception as error:

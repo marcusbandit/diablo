@@ -111,7 +111,7 @@ def sample(text=SAMPLE, fetch=None, face=None, folder=None):
     if fetch is None:
         from . import tts
 
-        speaker = tts.Speaker(cfg, _Quiet(), output=object())
+        speaker = tts.Speaker(cfg, _Quiet(), output=object(), local=False)
         wav = speaker._fetch(text, cfg)
     else:
         wav = fetch(text)

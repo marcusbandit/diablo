@@ -2633,7 +2633,6 @@ def run():
     aligner = mouth.warm()
     voice_s = voiceid.warm()
     live = settings.get()
-    # Kokoro, the local voice after Cartesia, loads beside them and is not waited for.
     try:
         if str((live or {}).get("kokoro") or "on").strip().lower() not in ("off", "0", "false", "no"):
             kokoro.warm([personas.kokoro_voice(live or {}, p, japanese=ja)
