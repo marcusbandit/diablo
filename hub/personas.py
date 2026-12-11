@@ -34,11 +34,15 @@ NAMES = {DIABLO: "Diablo", MILIM: "Milim"}
 # The settings key that holds each voice. Diablo keeps the key every client already reads.
 VOICE_KEYS = {DIABLO: "tts_voice_id", MILIM: "milim.voice_id"}
 FISH_KEYS = {DIABLO: "fish.voice_id", MILIM: "milim.fish_voice_id"}
-FISH_DEFAULTS = {DIABLO: "4ded85577e3243dcae310903d0ae75cc", MILIM: "91f2fedea8bc4465a6c668b2776be809"}
+FISH_DEFAULTS = {DIABLO: "678035d6b95945398596c1137bbde937", MILIM: "91f2fedea8bc4465a6c668b2776be809"}
 # Each Fish voice has its own pace (prosody.speed), calibrated so a spoken reply runs at about
 # 200 words a minute (docs/voice.md). The two voices read at different natural speeds.
 FISH_SPEED_KEYS = {DIABLO: "fish.speed", MILIM: "milim.fish_speed"}
-FISH_SPEED_DEFAULTS = {DIABLO: "0.98", MILIM: "1.15"}
+FISH_SPEED_DEFAULTS = {DIABLO: "1.22", MILIM: "1.15"}
+# The calibrated pace of the voice each persona speaks in by default, once a kept catalogue voice
+# replaced the built in one (hub/voicebook.py): her Fish pace over it is how much faster than normal
+# she speaks.
+FISH_BASE_KEYS = {DIABLO: "fish.base_speed", MILIM: "milim.fish_base_speed"}
 
 KOKORO_KEYS = {DIABLO: "kokoro.voice", MILIM: "milim.kokoro_voice"}
 KOKORO_DEFAULTS = {DIABLO: "bm_george", MILIM: "af_heart"}
@@ -184,6 +188,15 @@ def fish_speed(settings, persona):
     """The persona's Fish pace as the setting holds it, a string; her own default while unset."""
     persona = valid(persona) or DIABLO
     return str(settings.get(FISH_SPEED_KEYS[persona]) or "").strip() or FISH_SPEED_DEFAULTS[persona]
+
+
+def fish_base(settings, persona):
+    """The calibrated pace of the persona's default voice, a float: 1.0 of set_speech_rate."""
+    persona = valid(persona) or DIABLO
+    try:
+        return float(str(settings.get(FISH_BASE_KEYS[persona]) or "").strip() or FISH_SPEED_DEFAULTS[persona])
+    except (TypeError, ValueError):
+        return float(FISH_SPEED_DEFAULTS[persona])
 
 
 def voiced(settings, persona):

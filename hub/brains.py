@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, context, db, events, hue, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage
+from . import agent, character, charter, claudeauth, context, db, events, hue, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -1981,6 +1981,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     guest_line = character.guest_line(origin)
     if guest_line:
         notes = [guest_line] + list(notes or [])
+    vibes = voicebook.vibes_line(persona) if spoken(origin) and not machine else ""
+    if vibes:
+        notes = list(notes or []) + [vibes]
     if decision is not None and decision.background:
         if guard.restricted:
             logger.info("%s: no background run for %r while the desk is locked", conv, said[:80])

@@ -310,6 +310,15 @@ def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=M
     raise last
 
 
+def model_info(api_key, voice_id, timeout=10):
+    """{title, languages, tags} of a voice from GET /model/{id}."""
+    answer = httpx.get(f"{BASE}/model/{voice_id}", headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout)
+    answer.raise_for_status()
+    data = answer.json()
+    return {"title": str(data.get("title") or ""), "languages": list(data.get("languages") or []),
+            "tags": list(data.get("tags") or [])}
+
+
 def balance(api_key, timeout=10):
     """{credit, topped_up, status} in USD from GET /wallet/self/api-credit."""
     answer = httpx.get(f"{BASE}/wallet/self/api-credit", headers={"Authorization": f"Bearer {api_key}"},

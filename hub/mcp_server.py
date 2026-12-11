@@ -7,7 +7,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, questions, settings, skillbook, t3link, tasks, tts
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, questions, settings, skillbook, t3link, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -18,7 +18,7 @@ SERVER_INFO = {"name": "diablo", "version": "2.0"}
 SHARED = (
     "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
     "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
-    "ask_user", "cancel_question", "now", "room_camera",
+    "ask_user", "cancel_question", "now", "room_camera", "choose_voice", "catalogue_voice",
 )
 # Loaded into the prompt up front instead of behind the claude CLI's tool search, so a quick turn
 # answers without a round trip to load them: what quick questions, small errands and handing work
@@ -26,7 +26,7 @@ SHARED = (
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
-    "room_camera", "desk_call",
+    "room_camera", "desk_call", "choose_voice",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
@@ -1204,6 +1204,11 @@ def call(name, arguments):
         return modules.call(name, arguments)
     if name in memory.TOOLS:
         return memory.tool(name, arguments, source=turn_message(), write=write_fact, persona=os.environ.get("DIABLO_PERSONA"))
+    if name == "choose_voice":
+        spoken = bool(lockguard.armed(conv).get("spoken"))
+        return voicebook.choose(arguments, os.environ.get("DIABLO_PERSONA"), turn=turn_message() if spoken else None)
+    if name == "catalogue_voice":
+        return voicebook.add(arguments, os.environ.get("DIABLO_PERSONA"))
     if name in SHARED:
         return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch"})
     return f"unknown tool {name}"

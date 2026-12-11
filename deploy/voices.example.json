@@ -1,0 +1,36 @@
+{
+  "voices": [
+    {
+      "id": "678035d6b95945398596c1137bbde937",
+      "name": "Deep villain",
+      "gender": "male",
+      "moods": ["sexiest", "dramatic", "mysterious"],
+      "language": "ja, reads English with a Japanese accent",
+      "speed": 1.22
+    },
+    {
+      "id": "4ded85577e3243dcae310903d0ae75cc",
+      "name": "British butler",
+      "gender": "male",
+      "moods": ["formal", "calm"],
+      "language": "en, British",
+      "speed": 0.98
+    },
+    {
+      "id": "91f2fedea8bc4465a6c668b2776be809",
+      "name": "British lady",
+      "gender": "female",
+      "moods": ["formal", "calm"],
+      "language": "en, British",
+      "speed": 1.15
+    },
+    {
+      "id": "e9b134e4c0b547a3894793be502314f1",
+      "name": "Jasphina",
+      "gender": "female",
+      "moods": ["playful", "cheerful"],
+      "language": "en",
+      "speed": 1.06
+    }
+  ]
+}

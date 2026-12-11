@@ -561,8 +561,36 @@ class StreamPersonaCase(ServerCase):
             response = self.client.post("/v1/chat", headers=HEADERS, json={
                 "text": "check the CI on the hub", "source": "voice", "persona": "milim", "stream": True})
         lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
-        self.assertEqual(lines[0], {"persona": personas.MILIM})
+        self.assertEqual(lines[0]["persona"], personas.MILIM)
+        self.assertEqual(lines[0]["voice"]["id"], personas.FISH_DEFAULTS[personas.MILIM])
         self.assertEqual(lines[-1]["done"]["persona"], personas.MILIM)
+        self.assertEqual(lines[-1]["done"]["voice"]["persona"], personas.MILIM)
+
+    def test_a_voice_picked_in_the_turn_goes_out_before_the_next_line(self):
+        from hub import voicebook
+        calm = "4ded85577e3243dcae310903d0ae75cc"
+        path = str(Path(self.tmp.name) / "voices.json")
+        voicebook.save([{"id": calm, "name": "British butler", "gender": "male", "moods": ["calm"], "speed": 0.98}], path)
+
+        async def answer(*args, on_say=None, **kwargs):
+            voicebook.choose({"mood": "calm"}, personas.DIABLO)
+            await on_say("Very good.")
+            return brains.Turn(text="Very good.", backend="claude", said=["Very good."])
+
+        with mock.patch.dict("os.environ", {"DIABLO_VOICES": path}), \
+                mock.patch.object(server.brains, "ask", mock.AsyncMock(side_effect=answer)), \
+                mock.patch.object(server, "publish"):
+            response = self.client.post("/v1/chat", headers=HEADERS, json={
+                "text": "Diablo, check the CI", "source": "voice", "persona": "diablo", "stream": True})
+            after = voicebook.speaking(personas.DIABLO)["id"]
+        lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+        kinds = [next(iter(line)) for line in lines]
+        self.assertEqual(lines[0]["voice"]["id"], personas.FISH_DEFAULTS[personas.DIABLO])
+        self.assertEqual(lines[kinds.index("say") - 1], {"voice": {"persona": "diablo", "id": calm,
+                                                                    "name": "British butler", "speed": "0.98",
+                                                                    "once": True}})
+        self.assertEqual(lines[-1]["done"]["voice"]["id"], calm)
+        self.assertEqual(after, personas.FISH_DEFAULTS[personas.DIABLO])
 
 
 if __name__ == "__main__":

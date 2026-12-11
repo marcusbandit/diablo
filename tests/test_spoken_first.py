@@ -44,7 +44,7 @@ class StreamCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("ndjson", response.headers["content-type"])
         lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
-        self.assertEqual(lines[0], {"persona": lines[-1]["done"]["persona"]}, "the stream names who speaks before the first line")
+        self.assertEqual(lines[0]["persona"], lines[-1]["done"]["persona"], "the stream names who speaks before the first line")
         self.assertEqual(lines[1], {"say": "Done, the thread is running."})
         done = lines[-1]["done"]
         self.assertEqual(done["spoken_first"], "Done, the thread is running.")

@@ -113,10 +113,10 @@ class TestFishStream(unittest.TestCase):
         self.assertNotIn("prosody", fishaudio.body("Hi.", "v", speed=1.0))
 
     def test_pace_and_loudness_are_their_own_settings(self):
-        self.assertEqual(fishaudio.speed({}.get), 0.98)
+        self.assertEqual(fishaudio.speed({}.get), 1.22)
         self.assertEqual(fishaudio.speed({"fish.speed": "0.9", "speech_rate": "1.2"}.get), 0.9)
         self.assertEqual(fishaudio.speed({"fish.speed": "9"}.get), 2.0)
-        self.assertEqual(fishaudio.speed({"fish.speed": "slow"}.get), 0.98)
+        self.assertEqual(fishaudio.speed({"fish.speed": "slow"}.get), 1.22)
         self.assertEqual(fishaudio.volume({}.get), 0.0)
         self.assertEqual(fishaudio.volume({"fish.volume": "-3"}.get), -3.0)
         body = fishaudio.body("Hi.", "v", speed=0.85, volume=-3)
@@ -125,17 +125,17 @@ class TestFishStream(unittest.TestCase):
 
     def test_each_persona_has_her_own_pace(self):
         self.assertEqual(personas.voiced({}, personas.MILIM)["fish.speed"], "1.15")
-        self.assertEqual(personas.voiced({}, personas.DIABLO)["fish.speed"], "0.98")
+        self.assertEqual(personas.voiced({}, personas.DIABLO)["fish.speed"], "1.22")
         both = {"fish.speed": "0.9", "milim.fish_speed": "1.1"}
         self.assertEqual(personas.voiced(both, personas.MILIM)["fish.speed"], "1.1")
         self.assertEqual(personas.voiced(both, personas.DIABLO)["fish.speed"], "0.9")
 
     def test_the_speed_tool_sets_the_pace_of_the_voice_in_front(self):
-        self.assertEqual(voices.paced({}.get, 1.0), {"speech_rate": "1.00", "fish.speed": "0.98"})
+        self.assertEqual(voices.paced({}.get, 1.0), {"speech_rate": "1.00", "fish.speed": "1.22"})
         self.assertEqual(voices.paced({}.get, 1.1, "milim"), {"speech_rate": "1.10", "milim.fish_speed": "1.26"})
         self.assertEqual(voices.paced({"tts.order": "cartesia,piper"}.get, 0.9), {"speech_rate": "0.90"})
         self.assertEqual(voices.pace({}.get, "milim"), 1.0)
-        self.assertEqual(voices.pace({"fish.speed": "0.49"}.get), 0.51)
+        self.assertEqual(voices.pace({"fish.speed": "0.49"}.get), 0.41)
         self.assertEqual(voices.pace({"tts.order": "cartesia", "speech_rate": "1.2"}.get), 1.2)
 
     def test_a_402_is_a_credits_refusal(self):
@@ -240,7 +240,7 @@ class TestDeskFish(DeskCase):
             wav = self.speaker._cloud_wav("Good evening, sir.", cfg)
         cartesia.assert_not_called()
         self.assertEqual(client.calls[0]["json"]["reference_id"], "f")
-        self.assertEqual(client.calls[0]["json"]["prosody"], {"speed": 0.98})
+        self.assertEqual(client.calls[0]["json"]["prosody"], {"speed": 1.22})
         self.assertEqual([w for w, _, _ in wav.words], ["Good", "evening,", "sir."])
         with wave.open(io.BytesIO(wav)) as handle:
             self.assertEqual(handle.getframerate(), 24000)
@@ -339,7 +339,7 @@ class TestPhraseBank(unittest.TestCase):
     def test_the_bank_follows_the_first_cloud_voice(self):
         cartesia = {"tts_provider": "cartesia", "tts_voice_id": "c"}
         self.assertEqual(phrases._enabled(cartesia), "c")
-        self.assertEqual(phrases._enabled({**cartesia, "fish.api_key": KEY, "fish.voice_id": "f"}), "fish-f-0.98x")
+        self.assertEqual(phrases._enabled({**cartesia, "fish.api_key": KEY, "fish.voice_id": "f"}), "fish-f-1.22x")
         self.assertEqual(phrases._enabled({"fish.api_key": KEY, "fish.voice_id": "f", "fish.speed": "1",
                                            "fish.volume": "-2"}), "fish-f-1x-2db")
         self.assertEqual(phrases._enabled({"tts_provider": "none"}), "")
@@ -354,11 +354,11 @@ class TestPhraseBank(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as root, mock.patch.object(phrases, "ROOT", Path(root)):
             phrases.ensure({"tts_provider": "cartesia", "fish.api_key": KEY, "fish.voice_id": "f"}, Speaker())
-            self.assertTrue((Path(root) / "fish-f-0.98x" / "voice.json").exists())
+            self.assertTrue((Path(root) / "fish-f-1.22x" / "voice.json").exists())
             for old in ("fish-f", "fish-f-0.85x", "fish-fx-1x"):
                 (Path(root) / old).mkdir()
             phrases.ensure({"fish.api_key": KEY, "fish.voice_id": "f"}, Speaker())
-            self.assertEqual(sorted(p.name for p in Path(root).iterdir()), ["fish-f-0.98x", "fish-fx-1x"])
+            self.assertEqual(sorted(p.name for p in Path(root).iterdir()), ["fish-f-1.22x", "fish-fx-1x"])
         self.assertEqual(set(made), {"fish"})
 
 
@@ -391,7 +391,7 @@ class TestHubSpeech(HubCase):
             audio = hub_tts.speak("Hi.", origin="phone")
         self.assertTrue(audio.startswith(b"RIFF"))
         cartesia.assert_called_once()
-        self.assertEqual(fish.calls[0]["json"]["prosody"], {"speed": 0.98})
+        self.assertEqual(fish.calls[0]["json"]["prosody"], {"speed": 1.22})
         rows = db.usage_totals(0)
         self.assertEqual(rows["fish"]["failed"], 1)
 
@@ -411,9 +411,9 @@ class TestHubSpeech(HubCase):
         from hub import agent
         settings.set_setting("speech_rate", "1.2")
         agent._call_tool("set_speech_rate", {"speed": 0.8})
-        self.assertEqual((settings.get("fish.speed"), settings.get("speech_rate")), ("0.78", "0.80"))
+        self.assertEqual((settings.get("fish.speed"), settings.get("speech_rate")), ("0.98", "0.80"))
         agent._call_tool("set_speech_rate", {"speed": 1.1}, {"persona": "milim"})
-        self.assertEqual((settings.get("fish.speed"), settings.get("milim.fish_speed")), ("0.78", "1.26"))
+        self.assertEqual((settings.get("fish.speed"), settings.get("milim.fish_speed")), ("0.98", "1.26"))
 
     def test_no_voice_set_up_says_so(self):
         self.assertFalse(hub_tts.available())

@@ -179,6 +179,10 @@ def held(name, arguments=None):
     """True when this tool call would change his character."""
     short = _short(name)
     arguments = arguments if isinstance(arguments, dict) else {}
+    if short == "choose_voice":
+        return bool(arguments.get("keep"))
+    if short == "catalogue_voice":
+        return True
     if short in FACT_TOOLS:
         return touches(arguments.get("text"), arguments.get("tags"))
     if short in KEPT_FACT_TOOLS:
