@@ -10,6 +10,7 @@ routing table. A value set in the real environment always wins over the file.
 import ipaddress
 import json
 import os
+import re
 import subprocess
 from functools import lru_cache
 from pathlib import Path
@@ -43,6 +44,15 @@ def load(path=PATH):
 
 def get(key, default=""):
     return os.environ.get(key) or default
+
+
+def github_repo(value=None):
+    """The GitHub repo this box follows, as owner/name: value, else DIABLO_REPO. A URL or a .git
+    suffix is cut down to owner/name; anything else is empty, which means none."""
+    text = str(get("DIABLO_REPO") if value is None else value).strip()
+    text = re.sub(r"^(?:https?://|ssh://)?(?:git@)?(?:www\.)?github\.com[:/]", "", text)
+    text = text.removesuffix(".git").strip("/")
+    return text if re.fullmatch(r"[\w.-]+/[\w.-]+", text) else ""
 
 
 def _run(argv):

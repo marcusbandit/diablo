@@ -8,6 +8,8 @@ os.environ["DIABLO_TAILNET"] = "tailnet.example.ts.net"
 os.environ["DIABLO_HOME_SUBNET"] = "192.168.1.0/24"
 os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@example.com"
 os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
+os.environ.pop("DIABLO_REPO", None)
+os.environ.pop("DIABLO_ARCHIVE_REPO", None)
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.
 os.environ["DIABLO_SPEECH_CACHE"] = "off"
 

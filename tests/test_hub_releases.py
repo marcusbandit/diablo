@@ -18,7 +18,7 @@ def rel(tag, draft=False, body="notes", assets=()):
         "draft": draft,
         "name": f"Diablo desktop {tag}",
         "body": body,
-        "html_url": f"https://github.com/marcusbandit/diablo/releases/tag/{tag}",
+        "html_url": f"https://github.com/you/diablo/releases/tag/{tag}",
         "published_at": "2026-11-10T12:00:00Z",
         "assets": [
             {"name": a, "browser_download_url": f"https://example/{a}", "url": f"https://api.example/assets/{a}", "size": 4}
@@ -270,3 +270,25 @@ class TestApkOnItsWay(ApiCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFeedRepo(unittest.TestCase):
+    def test_a_feed_with_no_repo_set_never_asks_github(self):
+        feed = releases.Feed(lambda: "", releases.APP_PREFIX)
+        with mock.patch.object(releases.httpx, "get", side_effect=AssertionError("asked GitHub")):
+            out = feed.latest()
+        self.assertIsNone(out["release"])
+
+    def test_the_app_feed_reads_the_repo_the_hub_follows(self):
+        answer = mock.Mock(json=lambda: [rel("app-v1.0.0", assets=["diablo-next-1.0.0.apk"])])
+        with mock.patch.dict("os.environ", {"DIABLO_REPO": "you/diablo", "DIABLO_ARCHIVE_REPO": "you/archive"}), \
+                mock.patch.object(releases.httpx, "get", return_value=answer) as get:
+            releases.fetch(releases.APP.repo)
+            releases.fetch(releases.DESKTOP.repo)
+        self.assertEqual([c.args[0] for c in get.call_args_list],
+                         ["https://api.github.com/repos/you/diablo/releases", "https://api.github.com/repos/you/archive/releases"])
+
+    def test_unset_repos_are_empty(self):
+        with mock.patch.dict("os.environ", {"DIABLO_REPO": "", "DIABLO_ARCHIVE_REPO": ""}):
+            self.assertEqual(releases.APP.repo, "")
+            self.assertEqual(releases.DESKTOP.repo, "")

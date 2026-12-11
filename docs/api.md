@@ -592,8 +592,12 @@ timeout on them and the clients can say he is restarting rather than unreachable
 
 ## Updating himself after a merge
 
-hub/autoship.py runs in every hub started by systemd. The primary asks GitHub for the head of `main`
-every `autoship.interval_s` (180) seconds. A commit that changes `hub/` or `web/` against the running
+hub/autoship.py runs in every hub started by systemd that has a repo to follow: the `autoship.repo`
+setting, else `DIABLO_REPO=owner/name` in ~/.config/diablo/local.env (scripts/setup-local.sh asks for
+it, offering the checkout's `origin`). With neither set autoship is off, says so once in the log and
+never asks GitHub, so a hub someone else runs never pulls another person's `main`. The same
+`DIABLO_REPO` is where `GET /v1/app/release` looks for app releases. The primary asks GitHub for the
+head of `main` of that repo every `autoship.interval_s` (180) seconds. A commit that changes `hub/` or `web/` against the running
 REVISION waits until the restart checks above pass, then the hub downloads that commit's tarball,
 installs a changed requirements.txt with uv or pip, checks that the new hub imports (putting the old
 packages back when it does not), keeps the live

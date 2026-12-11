@@ -35,6 +35,12 @@ GOOD = {
 }
 
 
+@pytest.fixture(autouse=True)
+def follows_a_repo(monkeypatch):
+    monkeypatch.setenv("DIABLO_REPO", "you/diablo")
+    monkeypatch.setitem(autoship._said, "unconfigured", False)
+
+
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     db.init(str(tmp_path / "diablo.db"))
@@ -339,11 +345,52 @@ def test_the_standby_remembers_a_failure_outside_the_mirrored_settings(root, mon
     assert run(autoship.standby_step()) == "current"
 
 
-def test_autoship_follows_the_public_repo_not_the_release_archive():
-    from hub import releases
+class Answer:
+    def __init__(self, data):
+        self.data = data
 
-    assert autoship.REPO == "marcusbandit/diablo"
-    assert autoship.REPO != releases.REPO
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.data
+
+
+def test_with_no_repo_set_autoship_is_off_and_never_asks_github(root, monkeypatch, caplog):
+    monkeypatch.delenv("DIABLO_REPO")
+    asked = []
+    monkeypatch.setattr(autoship.httpx, "get", lambda url, **kw: asked.append(url))
+    monkeypatch.setattr(autoship, "primary_revision", lambda: asked.append("primary") or SHA[:7])
+    monkeypatch.setattr(standby, "is_standby", lambda: True)
+    with caplog.at_level("WARNING", logger=autoship.__name__):
+        assert run(autoship.step()) == "unconfigured"
+        assert run(autoship.standby_step()) == "unconfigured"
+        assert run(autoship.step()) == "unconfigured"
+    assert asked == []
+    assert not autoship.enabled()
+    assert sum("no repo" in r.getMessage() for r in caplog.records) == 1
+    with pytest.raises(ValueError):
+        autoship.gh("commits/main")
+
+
+def test_a_repo_is_read_as_owner_and_name():
+    from hub import localenv
+
+    assert localenv.github_repo("you/diablo") == "you/diablo"
+    assert localenv.github_repo("https://github.com/you/diablo.git") == "you/diablo"
+    assert localenv.github_repo("git@github.com:you/diablo.git") == "you/diablo"
+    assert localenv.github_repo("") == ""
+    assert localenv.github_repo("not a repo") == ""
+
+
+def test_the_configured_repo_is_the_one_fetched(root, monkeypatch):
+    urls = []
+    monkeypatch.setattr(autoship.httpx, "get", lambda url, **kw: urls.append(url) or Answer({"sha": SHA, "commit": {"message": "x"}}))
+    assert autoship.head()["sha"] == SHA
+    settings.set_setting(autoship.REPO_KEY, "https://github.com/someone/fork.git")
+    autoship.head()
+    assert urls == ["https://api.github.com/repos/you/diablo/commits/main",
+                    "https://api.github.com/repos/someone/fork/commits/main"]
 
 
 def test_with_no_web_build_the_hub_ships_and_the_live_web_app_stays(root):

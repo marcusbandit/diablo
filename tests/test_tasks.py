@@ -212,6 +212,14 @@ class TestKind(unittest.TestCase):
         self.assertEqual(tasks.kind_of_project({"workspaceRoot": "/home/user/Projects/diablo"}), "self_improvement")
         self.assertEqual(tasks.kind_of_project({}), "partner")
 
+    def test_the_repo_the_hub_follows_is_self_improvement(self):
+        fork = {"workspaceRoot": "/home/user/Projects/fork",
+                "repositoryIdentity": {"canonicalKey": "github.com/someone/fork"}}
+        with mock.patch.dict("os.environ", {"DIABLO_REPO": "someone/fork"}):
+            self.assertEqual(tasks.kind_of_project(fork), "self_improvement")
+            self.assertEqual(tasks.kind_of_project(DIABLO), "partner")
+        self.assertEqual(tasks.kind_of_project(fork), "partner")
+
 
 def fake_t3(project, run_status="completed", active=None, completed=None, pending=0, prs=None, items=None, started=None,
             status=None, requests=None, background=None):

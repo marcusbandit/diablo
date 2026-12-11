@@ -1,11 +1,12 @@
 """The newest app releases, looked up on GitHub for apps that cannot read GitHub themselves.
 
 Two feeds. The desktop app asks GET /v1/desktop/release for the newest `desktop-vX.Y.Z` release in
-the private archive. The phone app asks GET /v1/app/release for the newest `app-vX.Y.Z` release in
-this repo and downloads its APK from the hub with GET /v1/app/apk/<tag>, so the phone never needs
-a GitHub token or a route to GitHub. The hub reads GitHub with its own access: github_token in
-config.toml, else GITHUB_TOKEN, else the token of the logged-in gh CLI. Each list is cached for an
-hour so a fleet of apps costs one API call, and the APK is kept on disk once fetched.
+the archive repo (DIABLO_ARCHIVE_REPO). The phone app asks GET /v1/app/release for the newest
+`app-vX.Y.Z` release in the repo the hub follows (DIABLO_REPO) and downloads its APK from the hub
+with GET /v1/app/apk/<tag>, so the phone never needs a GitHub token or a route to GitHub. The hub
+reads GitHub with its own access: github_token in config.toml, else GITHUB_TOKEN, else the token of
+the logged-in gh CLI. Each list is cached for an hour so a fleet of apps costs one API call, and the
+APK is kept on disk once fetched. A feed whose repo is not set has no releases and never asks GitHub.
 
 The APK of a new release is not on the hub until someone asks, and it takes some twenty seconds to
 come from GitHub, twice as long as the phone's download waits for a byte. So it is
@@ -23,13 +24,12 @@ from pathlib import Path
 
 import httpx
 
+from . import localenv
 from .config import get_config
 
 logger = logging.getLogger(__name__)
 
-REPO = "marcusbandit/diablo-archive"  # the Qt desktop app and its releases stayed in the private archive
 PREFIX = "desktop-v"
-APP_REPO = "marcusbandit/diablo"
 APP_PREFIX = "app-v"
 APK_TYPE = "application/vnd.android.package-archive"
 TTL_S = 3600
@@ -80,7 +80,17 @@ def _headers(accept="application/vnd.github+json"):
     return headers
 
 
-def fetch(repo=REPO):
+def desktop_repo():
+    return localenv.github_repo(localenv.get("DIABLO_ARCHIVE_REPO"))
+
+
+def app_repo():
+    return localenv.github_repo()
+
+
+def fetch(repo):
+    if not repo:
+        return []
     r = httpx.get(f"https://api.github.com/repos/{repo}/releases", params={"per_page": 50}, headers=_headers(), timeout=10)
     r.raise_for_status()
     data = r.json()
@@ -88,13 +98,18 @@ def fetch(repo=REPO):
 
 
 class Feed:
-    """The releases of one repo whose tags start with one prefix, cached."""
+    """The releases of one repo whose tags start with one prefix, cached. repo may be a function,
+    read on every fetch, so a repo set in local.env needs no new Feed."""
 
     def __init__(self, repo, prefix):
-        self.repo = repo
+        self._repo = repo
         self.prefix = prefix
         self._lock = threading.Lock()
         self._cache = {"at": 0.0, "value": None, "ok": False}
+
+    @property
+    def repo(self):
+        return self._repo() if callable(self._repo) else self._repo
 
     def pick(self, releases, include_pre=False):
         """The newest published release, release candidates only when asked for."""
@@ -151,8 +166,8 @@ class Feed:
             self._cache.update(at=0.0, value=None, ok=False)
 
 
-DESKTOP = Feed(REPO, PREFIX)
-APP = Feed(APP_REPO, APP_PREFIX)
+DESKTOP = Feed(desktop_repo, PREFIX)
+APP = Feed(app_repo, APP_PREFIX)
 
 
 def pick(releases, include_pre=False):
