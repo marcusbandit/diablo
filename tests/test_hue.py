@@ -109,6 +109,9 @@ def room(**changes):
     return lights
 
 
+REAL_SLEEP = time.sleep
+
+
 def this_thread_sleeps(hook):
     """Patch hue's sleep for this test's thread only.
 
@@ -116,12 +119,11 @@ def this_thread_sleeps(hook):
     left running must sleep for real, or it lands in the hook too.
     """
     caller = threading.current_thread()
-    real_sleep = time.sleep
 
     def sleep(seconds):
         if threading.current_thread() is caller:
             return hook(seconds)
-        return real_sleep(seconds)
+        return REAL_SLEEP(seconds)
 
     return mock.patch.object(hue.time, "sleep", side_effect=sleep)
 
