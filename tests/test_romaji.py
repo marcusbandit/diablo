@@ -85,6 +85,17 @@ class DetectTest(unittest.TestCase):
             self.assertTrue(romaji.is_japanese(word), word)
             self.assertEqual(said(f"Running on {word} now."), f"Running on {kana} now.", word)
 
+    def test_conjugations_and_joined_honorifics_are_found(self):
+        for word in ("aishiteru", "tabeteiru", "wakatteru", "ittara", "tabechatta", "mattete", "tabezu",
+                     "ikanakatta", "osshatta", "kudasatta", "irassharanai", "ikimasho", "ganbarimasho",
+                     "tabeyo", "oniichan", "gomennasai", "tsundere"):
+            self.assertTrue(romaji.is_japanese(word), word)
+        self.assertEqual(said("Osshatta toori desu."), "おっしゃった とおり です.")
+
+    def test_words_made_in_japan_from_english_are_found(self):
+        for word in ("konbini", "terebi", "sumaho", "pasokon", "arubaito", "depaato", "geemu"):
+            self.assertTrue(romaji.is_japanese(word), word)
+
     def test_a_missing_japanese_list_changes_nothing(self):
         with mock.patch.object(romaji, "JAPANESE_PATH", Path("/nonexistent/words.txt")):
             romaji.japanese.cache_clear()

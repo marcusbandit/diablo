@@ -197,43 +197,53 @@ _GODAN = {"く": "かきけこ", "ぐ": "がぎげご", "す": "さしせそ", "
           "ぶ": "ばびべぼ", "む": "まみめも", "る": "らりれろ", "う": "わいえお"}
 _TE = {"く": "い", "ぐ": "い", "す": "し", "つ": "っ", "る": "っ", "う": "っ", "ぬ": "ん", "ぶ": "ん", "む": "ん"}
 _POLITE = ("ます", "ました", "ません", "ませんでした", "ましょう", "たい")
+_HONORIFIC = ("さん", "ちゃん", "くん", "さま", "せんぱい", "せんせい", "どの")
 
 
 def _rules():
     """(ending of a conjugated form, ending of the form it comes from, classes that form may have,
-    the class the conjugated form itself has, so it can be taken back further)."""
+    the class the conjugated form itself has, so it can be taken back further: 1 ichidan, 5 godan,
+    i adjective, te and ta the te and ta forms)."""
+    five = {"5", "5ks", "5aru"}
     rules = []
-    for ending, kind in (("ない", "i"), ("なかった", None), ("た", None), ("て", None), ("れば", None),
-                         ("よう", None), ("ろ", None), ("られる", "1"), ("させる", "1")):
+    for ending, kind in (("ない", "i"), ("なかった", "ta"), ("た", "ta"), ("て", "te"), ("れば", None),
+                         ("よう", None), ("ろ", None), ("られる", "1"), ("させる", "1"), ("ず", None)):
         rules.append((ending, "る", {"1"}, kind))
     for ending in _POLITE:
         rules.append((ending, "る", {"1"}, "i" if ending == "たい" else None))
     for base, (a, i, e, o) in _GODAN.items():
-        rules += [(a + "ない", base, {"5", "5ks"}, "i"), (e + "る", base, {"5", "5ks"}, "1"),
-                  (e + "ば", base, {"5", "5ks"}, None), (o + "う", base, {"5", "5ks"}, None),
-                  (a + "れる", base, {"5", "5ks"}, "1"), (a + "せる", base, {"5", "5ks"}, "1"),
-                  (e, base, {"5", "5ks"}, None)]
+        rules += [(a + "ない", base, five, "i"), (a + "なかった", base, five, "ta"), (e + "る", base, five, "1"),
+                  (e + "ば", base, five, None), (o + "う", base, five, None), (a + "れる", base, five, "1"),
+                  (a + "せる", base, five, "1"), (a + "ず", base, five, None), (e, base, five, None)]
         for ending in _POLITE:
-            rules.append((i + ending, base, {"5", "5ks"}, "i" if ending == "たい" else None))
-        voiced = "だ" if base in "ぐぬぶむ" else "た"
-        for ending in (_TE[base] + voiced, _TE[base] + ("で" if voiced == "だ" else "て")):
-            rules.append((ending, base, {"5"}, None))
-    rules += [("った", "く", {"5ks"}, None), ("って", "く", {"5ks"}, None)]
+            rules.append((i + ending, base, five, "i" if ending == "たい" else None))
+        voiced = base in "ぐぬぶむ"
+        rules += [(_TE[base] + ("で" if voiced else "て"), base, {"5", "5aru"}, "te"),
+                  (_TE[base] + ("だ" if voiced else "た"), base, {"5", "5aru"}, "ta")]
+    rules += [("って", "く", {"5ks"}, "te"), ("った", "く", {"5ks"}, "ta"), ("うて", "う", {"5us"}, "te"),
+              ("うた", "う", {"5us"}, "ta")]
     for ending in _POLITE:
         rules.append(("い" + ending, "る", {"5aru"}, "i" if ending == "たい" else None))
-    for ending, kind in (("しない", "i"), ("した", None), ("して", None), ("すれば", None), ("しよう", None),
-                         ("される", "1"), ("させる", "1"), ("し" + "たい", "i")):
+    rules.append(("い", "る", {"5aru"}, None))
+    for ending, kind in (("しない", "i"), ("した", "ta"), ("して", "te"), ("すれば", None), ("しよう", None),
+                         ("される", "1"), ("させる", "1"), ("したい", "i"), ("せず", None)):
         rules.append((ending, "する", {"S"}, kind))
     for ending in _POLITE[:5]:
         rules.append(("し" + ending, "する", {"S"}, None))
-    for ending, kind in (("こない", "i"), ("きた", None), ("きて", None), ("くれば", None), ("こよう", None),
+    for ending, kind in (("こない", "i"), ("きた", "ta"), ("きて", "te"), ("くれば", None), ("こよう", None),
                          ("こられる", "1"), ("きます", None), ("きました", None), ("きません", None),
                          ("きたい", "i")):
         rules.append((ending, "くる", {"k"}, kind))
-    for ending, kind in (("かった", None), ("くて", None), ("く", None), ("ければ", None), ("くない", "i"),
+    for ending, kind in (("かった", "ta"), ("くて", "te"), ("く", None), ("ければ", None), ("くない", "i"),
                          ("そう", None), ("さ", None)):
         rules.append((ending, "い", {"i"}, kind))
-    return sorted(rules, key=lambda rule: len(rule[0]), reverse=True)
+    for te in ("て", "で"):
+        rules += [(te + "いる", te, {"te"}, "1"), (te + "る", te, {"te"}, "1"), (te + "おく", te, {"te"}, "5"),
+                  (te + "しまう", te, {"te"}, "5")]
+    rules += [("ちゃう", "て", {"te"}, "5"), ("じゃう", "で", {"te"}, "5"), ("たら", "た", {"ta"}, None),
+              ("だら", "だ", {"ta"}, None), ("たり", "た", {"ta"}, None), ("だり", "だ", {"ta"}, None)]
+    rules += [(_fold(ending), base, kinds, own) for ending, base, kinds, own in rules if _fold(ending) != ending]
+    return sorted(set((e, b, frozenset(k), o) for e, b, k, o in rules), key=lambda rule: len(rule[0]), reverse=True)
 
 
 _RULES = _rules()
@@ -247,13 +257,7 @@ def _known(kana, kinds=None):
     return bool(kinds and "S" in kinds and kana.endswith("する") and "s" in words.get(_fold(kana[:-2]), ()))
 
 
-def is_japanese(word):
-    """True when the romaji word is a common Japanese word, as written or conjugated."""
-    kana = to_kana(word)
-    if not kana:
-        return False
-    if _known(kana):
-        return True
+def _conjugated(kana):
     seen, todo = set(), [(kana, None, 0)]
     while todo:
         form, kind, depth = todo.pop()
@@ -266,9 +270,24 @@ def is_japanese(word):
             if _known(stem, kinds):
                 return True
             for next_kind in kinds:
-                if depth < 2 and (stem, next_kind) not in seen:
+                if depth < 4 and (stem, next_kind) not in seen:
                     seen.add((stem, next_kind))
                     todo.append((stem, next_kind, depth + 1))
+    return False
+
+
+def is_japanese(word):
+    """True when the romaji word is a common Japanese word, as written, conjugated, or with an
+    honorific joined on (oniichan)."""
+    kana = to_kana(word)
+    if not kana:
+        return False
+    if _known(kana) or _conjugated(kana):
+        return True
+    for honorific in _HONORIFIC:
+        stem = kana[:-len(honorific)]
+        if kana.endswith(honorific) and len(stem) > 1 and (_known(stem) or _conjugated(stem)):
+            return True
     return False
 
 
