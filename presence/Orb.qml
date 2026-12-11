@@ -197,8 +197,13 @@ Item {
     // The phone's resting bob (Bubble.kt's Head): 2.5 px on screen up and down on a sine, once
     // every 3.4 seconds, whatever scale shell.qml draws him at. Only what is drawn moves; the
     // orb's own place, which the cards and the cursor offset are measured from, stays put.
-    // Asleep for 30 seconds he holds still where he is.
-    property real bobAt: 0
+    // Asleep for 30 seconds he holds still where he is. A clock, not an animation, moves him: a
+    // sine 2.5 px high moves under a fifth of a pixel per tick at 30 a second, and the scene is
+    // not redrawn at the monitor's rate the whole time he is awake.
+    readonly property real bobPeriod: 3.4
+    property real bobT: 0
+    property real bobWas: 0
+    readonly property real bobAt: Math.sin(orb.bobT * 2 * Math.PI / orb.bobPeriod)
     readonly property real bob: orb.bobAt * 2.5 / Math.max(orb.scale, 0.01)
     property bool still: false
     onAwakeChanged: {
@@ -214,14 +219,16 @@ Item {
         interval: 30000
         onTriggered: orb.still = true
     }
-    SequentialAnimation {
-        running: orb.visible
-        paused: running && orb.still
-        loops: Animation.Infinite
-
-        NumberAnimation { target: orb; property: "bobAt"; from: 0; to: 1; duration: 850; easing.type: Easing.OutSine }
-        NumberAnimation { target: orb; property: "bobAt"; from: 1; to: -1; duration: 1700; easing.type: Easing.InOutSine }
-        NumberAnimation { target: orb; property: "bobAt"; from: -1; to: 0; duration: 850; easing.type: Easing.InSine }
+    Timer {
+        interval: 33
+        repeat: true
+        running: orb.visible && !orb.still
+        onRunningChanged: orb.bobWas = Date.now()
+        onTriggered: {
+            const now = Date.now();
+            orb.bobT = (orb.bobT + Math.min(now - orb.bobWas, 200) / 1000) % orb.bobPeriod;
+            orb.bobWas = now;
+        }
     }
 
     // A soft glow that breathes while he listens and quickens while he speaks: his colour at the

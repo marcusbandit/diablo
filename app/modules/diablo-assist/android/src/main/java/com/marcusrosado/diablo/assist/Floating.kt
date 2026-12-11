@@ -56,6 +56,7 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
   private val column = LinearLayout(context).apply {
     orientation = LinearLayout.VERTICAL
     gravity = Gravity.BOTTOM
+    clipChildren = false
   }
 
   private val cardText = TextView(context).apply {
@@ -80,6 +81,7 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
 
   private val face = OrbView(context, disc = 52f)
   private val orb = FrameLayout(context).apply {
+    clipChildren = false
     addView(face, LayoutParams(dp(ORB), dp(ORB), Gravity.CENTER))
     isClickable = true
     contentDescription = "Diablo"
@@ -91,7 +93,8 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     contentDescription = "Type"
   }
   private val row = FrameLayout(context).apply {
-    addView(orb, LayoutParams(dp(ORB), dp(ORB), Gravity.CENTER))
+    clipChildren = false
+    addView(orb, LayoutParams(dp(TAP), dp(TAP), Gravity.CENTER))
     addView(tx, LayoutParams(dp(40f), dp(40f), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10f) })
   }
 
@@ -123,6 +126,7 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     contentDescription = "Talk"
   }
   private val bar = LinearLayout(context).apply {
+    clipChildren = false
     clipToPadding = false
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
@@ -310,6 +314,8 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
 
     /** The orb's square: room for his glow at its widest and the bob. */
     private const val ORB = 80f
+
+    private const val TAP = 58f
   }
 }
 
