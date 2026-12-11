@@ -1463,7 +1463,7 @@ def light_plan(action, slot, lamps, before_event=None):
 
 
 def run_calls(calls):
-    return ", ".join(hue.hue_light(word, target, **options) for target, word, options in calls)
+    return ", ".join(hue.hue_light(word, target, verify=False, **options) for target, word, options in calls)
 
 
 def apply_light(action, slot, lamps, before_event=None):
@@ -1551,20 +1551,18 @@ def light_problems(calls, after):
     return problems, retry
 
 
-VERIFY_PAUSE_S = 0.4
-
-
 def checked_lights(calls):
-    """Runs the calls, reads the bridge back, retries what did not take once. (result text, problems left)."""
+    """Runs the calls, reads the bridge back once the lamps settle, retries what did not take once. (result text, problems left)."""
     result = run_calls(calls)
     if any(word in result for word in DIRECT_FAILURES):
         return result, []
+    time.sleep(hue.SETTLE_S)
     problems, retry = light_problems(calls, lamps_now(0))
     if not problems:
         return result, []
     logger.warning("lights did not take (%s), trying once more", "; ".join(problems))
     run_calls(retry)
-    time.sleep(VERIFY_PAUSE_S)
+    time.sleep(hue.SETTLE_S)
     problems, _ = light_problems(retry, lamps_now(0))
     return result, problems
 

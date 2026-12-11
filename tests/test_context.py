@@ -70,10 +70,10 @@ def test_dim_leaves_dark_lamps_dark_while_one_is_lit(monkeypatch):
     monkeypatch.setattr(brains.hue, "hue_light", lambda *a, **k: calls.append((a, k)) or "ok")
     lamps = [{"id": "left", "name": "corner lamp", "on": False, "bri": 200}, {"id": "up", "name": "ceiling panel", "on": True, "bri": 127}]
     result, did = brains.apply_light({"action": "dim", "amount": "normal"}, "all", lamps)
-    assert calls == [(("on", "up"), {"brightness": 25})] and did == "dimmed the ceiling panel to 25%"
+    assert calls == [(("on", "up"), {"verify": False, "brightness": 25})] and did == "dimmed the ceiling panel to 25%"
     calls.clear()
     result, did = brains.apply_light({"action": "dim", "amount": "small"}, "left", lamps)
-    assert calls == [(("on", "left"), {"brightness": 35})] and did == "turned the corner lamp on dimmed to 35%"
+    assert calls == [(("on", "left"), {"verify": False, "brightness": 35})] and did == "turned the corner lamp on dimmed to 35%"
 
 
 def test_pick_event_trusts_jev_and_falls_back_to_the_time_rule():
