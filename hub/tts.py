@@ -123,15 +123,20 @@ def _wav_of(pcm, rate=speechjoin.RATE):
     return _wav(fmt, pcm)
 
 
+def _fish_speed(persona):
+    return fishaudio.speed({"fish.speed": personas.fish_speed(settings, persona)}.get)
+
+
 def _fish(text, language="en", origin="voice note", persona=personas.DIABLO):
     """(pcm, words) of one request to Fish Audio, raw 16 bit at speechjoin.RATE."""
     get = settings.get
     name = fishaudio.model(get)
-    speed = float(get("speech_rate") or 1.0) if language.startswith("en") else 1.0
     ok, stats = False, {}
     try:
         said = fishaudio.speak(text, fishaudio.key(get, keyring=False), personas.fish_voice(settings, persona),
-                               language, speed, fishaudio.latency(get), name, stats=stats)
+                               language, _fish_speed(persona) if language.startswith("en") else 1.0,
+                               fishaudio.latency(get), name, stats=stats,
+                               volume=fishaudio.volume(get))
         ok = True
         return said
     except fishaudio.Error as error:
@@ -165,7 +170,7 @@ def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia"):
 
     if provider == "fish":
         voice = ["fish", fishaudio.model(settings.get), personas.fish_voice(settings, persona),
-                 settings.get("speech_rate") or 1.0]
+                 _fish_speed(persona), fishaudio.volume(settings.get)]
     else:
         voice = ["cartesia", settings.get("tts_model") or "sonic-latest", personas.voice(settings, persona),
                  settings.get("speech_rate") or 1.0]

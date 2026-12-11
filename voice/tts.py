@@ -292,14 +292,15 @@ class Speaker:
         runs = [(code, run) for code, run in pronunciation.spoken(text, base) if run.strip()]
         if not runs:
             runs = [(base, saying.for_speech(text))]
-        rate = float(get("speech_rate") or 1.0)
+        rate, loud = fishaudio.speed(get), fishaudio.volume(get)
         sent, refused, timing = [], [], {}
 
         def fetch(transcript, language):
             stats = {}
             try:
                 said = fishaudio.speak(transcript, api_key, voice, language,
-                                       rate if language.startswith("en") else 1.0, lag, name, stats=stats)
+                                       rate if language.startswith("en") else 1.0, lag, name, stats=stats,
+                                       volume=loud)
                 sent.append((transcript, stats.get("model") or name, True))
             except fishaudio.Error as error:
                 sent.append((transcript, name, False))
@@ -315,7 +316,7 @@ class Speaker:
         ok = False
         try:
             on_paid = fishaudio.tiers(name)[0] == name
-            pcm, words = speechjoin.speak(runs, base, fetch, voice=["fish", name, voice, rate],
+            pcm, words = speechjoin.speak(runs, base, fetch, voice=["fish", name, voice, rate, loud],
                                           cache=speechjoin.clips() if on_paid else None)
             ok = True
         finally:

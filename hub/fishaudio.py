@@ -32,6 +32,10 @@ PRICE_PER_BYTE = 15.0 / 1_000_000
 FREE = ("s3-pro-free", "s2.1-pro-free")
 PAID_RETRY_S = 600
 LATENCIES = ("low", "normal", "balanced")
+SPEED = float(personas.FISH_SPEED_DEFAULTS[personas.DIABLO])
+MILIM_SPEED = float(personas.FISH_SPEED_DEFAULTS[personas.MILIM])
+SPEEDS = (0.5, 2.0)
+VOLUMES = (-20.0, 20.0)
 KEYRING = ("service", "diablo", "account", "fish-audio")
 KEY_SETTINGS = ("fish.api_key", "fish_api_key")
 KEYRING_TTL = 300
@@ -125,6 +129,26 @@ def model(get):
     return str(get("fish.model") or "").strip() or MODEL
 
 
+def _number(get, key, default, bounds):
+    try:
+        value = float(str(get(key) or "").strip() or default)
+    except (TypeError, ValueError):
+        value = default
+    return max(bounds[0], min(bounds[1], value))
+
+
+def speed(get):
+    """fish.speed, Fish's own pace (prosody.speed, 0.5 to 2.0), from settings narrowed to one
+    persona (personas.voiced). Fish reads faster than Cartesia at the same multiplier, so it has its
+    own setting rather than sharing speech_rate."""
+    return _number(get, "fish.speed", SPEED, SPEEDS)
+
+
+def volume(get):
+    """fish.volume in decibels (prosody.volume), 0 leaves it alone."""
+    return _number(get, "fish.volume", 0.0, VOLUMES)
+
+
 def credit_refusal(status, body=""):
     if status == 402:
         return True
@@ -170,7 +194,7 @@ def events(lines, clock=time.monotonic, started=None):
     return bytes(pcm[:len(pcm) - len(pcm) % 2]), words, first
 
 
-def body(text, voice, language="en", speed=1.0, lag="balanced", rate=speechjoin.RATE):
+def body(text, voice, language="en", speed=1.0, lag="balanced", rate=speechjoin.RATE, volume=0.0):
     out = {
         "text": text,
         "format": "pcm",
@@ -181,19 +205,24 @@ def body(text, voice, language="en", speed=1.0, lag="balanced", rate=speechjoin.
     }
     if voice:
         out["reference_id"] = voice
+    prosody = {}
     if speed and abs(float(speed) - 1.0) > 1e-3:
-        out["prosody"] = {"speed": max(0.5, min(2.0, float(speed)))}
+        prosody["speed"] = max(SPEEDS[0], min(SPEEDS[1], float(speed)))
+    if volume and abs(float(volume)) > 1e-3:
+        prosody["volume"] = max(VOLUMES[0], min(VOLUMES[1], float(volume)))
+    if prosody:
+        out["prosody"] = prosody
     return out
 
 
 def say(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MODEL, timeout=60,
-        client=None, stats=None):
+        client=None, stats=None, volume=0.0):
     """(pcm, words) of one line at speechjoin.RATE. Raises Error on a refusal or a broken stream
     and httpx.HTTPError when Fish cannot be reached. stats, a dict, gets first_audio_s and
     total_s."""
     started = time.monotonic()
     headers = {"Authorization": f"Bearer {api_key}", "model": name, "Content-Type": "application/json"}
-    payload = body(text, voice, language, speed, lag)
+    payload = body(text, voice, language, speed, lag, volume=volume)
     stream = (client or _client()).stream("POST", f"{BASE}/v1/tts/stream/with-timestamp", headers=headers,
                                       json=payload, timeout=timeout)
     with stream as response:
@@ -252,7 +281,7 @@ def tiers(name, now=None):
 
 
 def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MODEL, timeout=60, client=None,
-          stats=None, now=None):
+          stats=None, now=None, volume=0.0):
     """say() on the models of tiers(name): a credit refusal or a fair-use 429 moves to the next. stats
     gets the model that spoke. Raises the last refusal, its credits flag set when the paid model was
     refused for want of credit, when none of them would say the line."""
@@ -260,7 +289,7 @@ def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=M
     for model in tiers(name, now):
         try:
             said = say(text, api_key, voice, language, speed, "balanced" if free(model) and lag == "low" else lag,
-                       model, timeout, client, stats)
+                       model, timeout, client, stats, volume)
         except Error as error:
             last = error
             if model == name and error.credits:

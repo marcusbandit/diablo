@@ -7,7 +7,9 @@ order is what it always was. A voice out of credits is skipped by the caller for
 voice that fails hands the line to the next one.
 """
 
-from . import fishaudio
+from types import SimpleNamespace
+
+from . import fishaudio, personas
 
 DEFAULT_ORDER = ("fish", "cartesia", "openai", "kokoro", "piper")
 CLOUD = ("fish", "cartesia", "openai")
@@ -47,6 +49,33 @@ def cloud(get, keyring=True):
     sync tuner are made in."""
     found = order(get, local=False, keyring=keyring)
     return found[0] if found else None
+
+
+def paced(get, speed, persona=None):
+    """The settings to write when he is asked to speak at `speed`, a multiplier where 1.0 is his
+    normal pace. speech_rate takes it as it is, for Cartesia, OpenAI, Kokoro and Piper. While Fish is
+    in the order, the speaking persona's Fish pace becomes her calibrated pace times it, so 1.0 is
+    always the calibrated 200 words a minute. Both are written, so a fallback voice follows too."""
+    speed = max(0.5, min(2.0, float(speed)))
+    out = {"speech_rate": f"{speed:.2f}"}
+    if "fish" in wanted(get):
+        persona = personas.valid(persona) or personas.DIABLO
+        base = float(personas.FISH_SPEED_DEFAULTS[persona])
+        out[personas.FISH_SPEED_KEYS[persona]] = f"{max(0.5, min(2.0, base * speed)):.2f}"
+    return out
+
+
+def pace(get, persona=None):
+    """How fast the persona speaks now, as the multiplier set_speech_rate takes: her Fish pace over
+    its calibrated default while Fish is in the order, else speech_rate."""
+    if "fish" in wanted(get):
+        persona = personas.valid(persona) or personas.DIABLO
+        base = float(personas.FISH_SPEED_DEFAULTS[persona])
+        return round(fishaudio.speed({"fish.speed": personas.fish_speed(SimpleNamespace(get=get), persona)}.get) / base, 2)
+    try:
+        return float(get("speech_rate") or 1.0)
+    except (TypeError, ValueError):
+        return 1.0
 
 
 def voice_id(get, name):

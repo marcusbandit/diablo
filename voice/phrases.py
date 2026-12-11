@@ -10,6 +10,7 @@ import json
 import os
 import random
 import re
+import shutil
 import threading
 import time
 from datetime import datetime, timezone
@@ -124,12 +125,17 @@ def _file(voice_id, index, bank="ack"):
 
 def _active(cfg):
     """(provider, folder name) of the voice the bank is made in: the first set up cloud voice of
-    tts.order. Fish voices get a fish- prefix, so a switch never mixes two voices in one folder."""
+    tts.order. Fish voices get a fish- prefix and their pace and loudness, so a switch of either
+    never mixes two deliveries in one folder."""
     name = voices.cloud(cfg.get)
     voice_id = voices.voice_id(cfg.get, name) if name else ""
     if not voice_id:
         return None, ""
-    return name, f"fish-{voice_id}" if name == "fish" else voice_id
+    if name != "fish":
+        return name, voice_id
+    folder = f"fish-{voice_id}-{fishaudio.speed(cfg.get):g}x"
+    loud = fishaudio.volume(cfg.get)
+    return name, folder + (f"{loud:+g}db" if loud else "")
 
 
 def _enabled(cfg):
@@ -174,7 +180,22 @@ def ensure(cfg, speaker, log=None):
     os.replace(tmp, folder / "voice.json")
     if fetched and log:
         log.info("cached %d acknowledgements for voice %s", fetched, voice_id)
+    if provider == "fish" and all(_file(voice_id, i, bank).exists()
+                                  for bank, lines in BANKS.items() for i in range(len(lines))):
+        _prune(voice_id, voices.voice_id(cfg.get, "fish"), log)
     return fetched
+
+
+def _prune(keep, fish_voice, log=None):
+    """Once a Fish bank is complete, the same voice's banks at other paces go: a pace change would
+    otherwise leave a whole bank behind each time."""
+    for folder in ROOT.glob(f"fish-{fish_voice}*"):
+        name = folder.name
+        if name == keep or not folder.is_dir() or not (name == f"fish-{fish_voice}" or name.startswith(f"fish-{fish_voice}-")):
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        if log:
+            log.info("dropped the old bank %s", name)
 
 
 def pick(cfg, bank="ack"):
