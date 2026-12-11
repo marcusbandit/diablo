@@ -158,7 +158,8 @@ class TestSpokenTurn(Cards):
 
     def test_a_line_the_judge_could_not_read_leaves_them_up(self):
         question = self.ask()
-        self.say("I was hoping for something in between")
+        with mock.patch.object(answering.quick, "ask", mock.AsyncMock(side_effect=RuntimeError("down"))):
+            self.say("I was hoping for something in between")
         self.assertEqual(questions.get(question["id"])["state"], "pending")
         self.assertEqual(len(self.up(question["id"])), 1)
 

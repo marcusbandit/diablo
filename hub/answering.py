@@ -38,13 +38,15 @@ SYSTEM = """You decide whether Marcus's newest line answers an open question tha
 When you are unsure, say no."""
 
 DEFER_RE = re.compile(
-    r"\b(give me (a|one|some) (moment|minute|min|sec|second|bit)|(one|a|just a) (moment|minute|min|sec|second)"
+    r"\b(give me (a|one|some) (moment|minute|min|sec|second|bit)( more)?|(one|a|just a) (moment|minute|min|sec|second)"
     r"|let me (think|see|check|look|mull|sleep on)|i( need| have| want)? to think|need (a|some|more) time"
-    r"|thinking( about)? it|think about it|hold on|hang on|wait|not (yet|sure yet)|i'?ll (think|get back|decide|let you know)"
-    r"|later|in a (moment|minute|bit)|hmm+|um+|uh+|vent|et (øjeblik|sekund)|lad mig (tænke|se)|jeg skal (lige )?tænke)\b")
+    r"|thinking( about)?|think about|hold on|hang on|wait|not (yet|sure yet)|i'?ll (think|get back|decide|let you know)"
+    r"|in a (moment|minute|bit)|vent|et (øjeblik|sekund)|lad mig (tænke|se)|jeg skal (lige )?tænke)\b")
+DEFER_REST = set("""to about this that it the a please sir diablo milim ok okay just so i me let need more bit think
+first yeah yes actually on for now still hmm hmmm um umm uh er well one sec moment""".split())
 CLARIFY_RE = re.compile(
-    r"\b(mean|meaning|means|difference|differ|explain|tell me more|more about|what is|what's|whats|what are|what does"
-    r"|what do|how does|how do|how is|which is|why|what about|hvad betyder|forskel)\b")
+    r"\b(mean|meaning|means|difference|differ|explain|tell me more|more about|what is|what's|whats|what are"
+    r"|what does|how does|which is|hvad betyder|forskel)\b")
 
 
 @dataclass
@@ -93,7 +95,9 @@ def by_rule(question, text):
         return Verdict("other")
     normal = " ".join(words)
     if len(words) <= DEFER_WORDS and DEFER_RE.search(normal) and not names_an_option(question, words):
-        return Verdict("defer")
+        rest = DEFER_RE.sub(" ", normal).split()
+        if all(w in DEFER_REST for w in rest):
+            return Verdict("defer")
     asks = str(text).strip().endswith("?") or words[0] in ("what", "which", "how", "why", "whats", "hvad", "hvilken")
     if asks and CLARIFY_RE.search(normal):
         return Verdict("clarify")
@@ -165,7 +169,8 @@ async def judge(question, text):
     except Exception as error:
         logger.info("answer judge failed for %s: %s", question.get("id"), error)
         return Verdict("unsure", by="error")
-    _prepare()
+    finally:
+        _prepare()
     verdict = parse(raw, question)
     logger.info("answer judge for %s: %s %s", question.get("id"), verdict.kind, verdict.choices)
     return verdict
@@ -179,7 +184,7 @@ async def match(conv, text, judged=True):
         return None, None
     if not judged:
         verdict = by_rule(found[0], text)
-        return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other")
+        return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
     return found[0], await judge(found[0], text)
 
 
@@ -199,7 +204,7 @@ def record(question, verdict, text, source):
 
 def still_open_note(question, verdict):
     """The note on a turn whose line left the question open."""
-    if verdict is None or verdict.answers or question is None:
+    if verdict is None or verdict.answers or question is None or verdict.by == "unjudged":
         return None
     if verdict.kind in ("unsure",):
         return (f"[question {question['id']} is still open with its options on his screen. Only if this line really "
@@ -214,6 +219,8 @@ def watch(loop):
     _loop["loop"] = loop
     if on_question not in questions.listeners:
         questions.listeners.append(on_question)
+    if questions.pending():
+        loop.call_soon(_prepare)
 
 
 def on_question(question):
@@ -227,11 +234,12 @@ def on_question(question):
 
 
 def _prepare():
-    if _on() and quick.spare is None and threads.executable():
-        try:
-            quick.prepare()
-        except RuntimeError:
-            pass
+    if not _on() or quick.spare is not None or not threads.executable() or not questions.pending():
+        return
+    try:
+        quick.spare = asyncio.get_running_loop().create_task(quick._spawn())
+    except RuntimeError:
+        pass
 
 
 def _drop():

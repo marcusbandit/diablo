@@ -61,6 +61,18 @@ class Judge(unittest.TestCase):
         model.assert_called_once()
         self.assertEqual(verdict.choices, [2])
 
+    def test_filler_words_in_a_real_answer_go_to_the_model(self):
+        for line in ("Uh, I'd go with the later one", "Um, make it noon", "Hmm, wait, noon works better"):
+            verdict, model = self.judge(line, '{"verdict": "own"}')
+            self.assertTrue(verdict.answers, line)
+            model.assert_called_once()
+
+    def test_a_counter_question_goes_to_the_model(self):
+        for line in ("Why not?", "What about noon?"):
+            verdict, model = self.judge(line, '{"verdict": "own"}')
+            self.assertTrue(verdict.answers, line)
+            model.assert_called_once()
+
     def test_a_question_about_the_options_is_no_answer(self):
         for line in ("what does option two mean?", "What's the difference between ten and eleven?"):
             verdict, model = self.judge(line)
@@ -107,6 +119,7 @@ class Judge(unittest.TestCase):
         found, verdict = asyncio.run(answering.match("main", "Let us make it a quarter past", judged=False))
         self.assertEqual(found["id"], self.question["id"])
         self.assertFalse(verdict.answers)
+        self.assertIsNone(answering.still_open_note(found, verdict))
 
 
 if __name__ == "__main__":
