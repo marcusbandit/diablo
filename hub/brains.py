@@ -1812,7 +1812,7 @@ def spoken(origin):
 def japanese_note(said):
     """The turn's [japanese] note (hub/japanese.py), or "" when the level cannot be read."""
     try:
-        return japanese.note(said)
+        return japanese.note(said, put=None if standby.is_standby() else settings.set_setting)
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""
@@ -1993,7 +1993,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     vibes = voicebook.vibes_line(persona) if spoken(origin) and not machine else ""
     if vibes:
         notes = list(notes or []) + [vibes]
-    nihongo = "" if machine or standby.is_standby() else await asyncio.to_thread(japanese_note, said)
+    nihongo = "" if machine or not japanese.his_turn(origin) else await asyncio.to_thread(japanese_note, said)
     if nihongo:
         notes = list(notes or []) + [nihongo]
     if decision is not None and decision.background:

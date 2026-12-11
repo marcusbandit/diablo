@@ -169,10 +169,14 @@ a pick or a new default, is heard on the very next spoken reply.
 
 Marcus is learning Japanese from close to nothing, so Diablo and Milim use it at his level
 (hub/japanese.py). The level runs from 0, single words he already knows such as はい or 大丈夫,
-to 5, short replies in simple Japanese. It is one number for both personas, in the settings
-`japanese.level` and `japanese.level_at`. It rises one level every `japanese.days_per_level` days
-(21) up to level 2 on its own, and a little each time he writes or speaks Japanese himself, up to 5.
-He moves it by asking for more or less Japanese, which calls the `japanese_level` tool.
+to 5, short replies in simple Japanese. It is one number for both personas, in the setting
+`japanese.level` as `<level>@<epoch it was set>`. It rises one level every
+`japanese.days_per_level` days (21) up to level 2 on its own, and a little each time he writes or
+speaks Japanese himself, up to 5. He moves it by asking for more or less Japanese, which calls the
+`japanese_level` tool. A plain number written to the setting is a level set now. His own Japanese is
+Japanese script, a romaji phrase, or one of a list of everyday romaji words; a machine or a lamp
+scene with a Japanese name inside an English line does not count, and neither do mail or scheduled
+task turns. The standby reads the level and never raises it.
 
 Not every reply carries Japanese. A turn gets a `[japanese]` note in its bracket by chance, more
 often at a higher level, naming where in the reply the word could go, and always when he used

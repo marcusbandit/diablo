@@ -107,11 +107,7 @@ def prompt(text, persona, sir=None, nihongo=None):
     if sir is None:
         sir = random.random() < SIR_SHARE
     if nihongo is None:
-        try:
-            nihongo = japanese.intro_line(text)
-        except Exception:
-            logger.exception("could not read the Japanese level")
-            nihongo = ""
+        nihongo = nihongo_line(text)
     note = "" if persona != personas.DIABLO else ("\n" + (SIR if sir else NO_SIR))
     note += f"\n{nihongo}" if nihongo else ""
     return f"His words: {threads.clip(text, HEARD_CHARS)}{note}"
@@ -130,9 +126,18 @@ def tidy(text):
     return text
 
 
+def nihongo_line(text):
+    try:
+        return japanese.intro_line(text)
+    except Exception:
+        logger.exception("could not read the Japanese level")
+        return ""
+
+
 async def write(text, persona):
     try:
-        return tidy(await quick(persona).ask(prompt(text, persona)))
+        nihongo = await asyncio.to_thread(nihongo_line, text)
+        return tidy(await quick(persona).ask(prompt(text, persona, nihongo=nihongo)))
     except Exception as error:
         logger.warning("the intro line failed: %s", str(error)[:200])
         return ""

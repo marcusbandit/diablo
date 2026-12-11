@@ -43,13 +43,13 @@ class TestLevel(unittest.TestCase):
         self.assertEqual(japanese.level(Store().get, NOW), 0)
 
     def test_it_rises_slowly_with_time_and_stops_at_the_time_cap(self):
-        store = Store(**{"japanese.level": "0", "japanese.level_at": str(NOW)})
+        store = Store(**{"japanese.level": "0@" + str(NOW)})
         self.assertEqual(japanese.level(store.get, NOW + 20 * DAY), 0)
         self.assertEqual(japanese.level(store.get, NOW + 22 * DAY), 1)
         self.assertEqual(japanese.level(store.get, NOW + 400 * DAY), japanese.TIME_CAP)
 
     def test_time_never_lowers_a_level_he_set_above_the_cap(self):
-        store = Store(**{"japanese.level": "4", "japanese.level_at": str(NOW)})
+        store = Store(**{"japanese.level": "4@" + str(NOW)})
         self.assertEqual(japanese.level(store.get, NOW + 400 * DAY), 4)
 
     def test_his_own_japanese_raises_it_a_little_each_time(self):
@@ -59,8 +59,23 @@ class TestLevel(unittest.TestCase):
         self.assertEqual(japanese.level(store.get, NOW), 1)
         self.assertAlmostEqual(japanese.raw_level(store.get, NOW), 7 * japanese.STEP, places=2)
 
+    def test_a_plain_number_written_in_settings_sticks_and_restarts_the_clock(self):
+        store = Store(**{"japanese.level": "1.9@" + str(NOW)})
+        self.assertEqual(japanese.level(store.get, NOW + 60 * DAY), 2)
+        store.put("japanese.level", "0")
+        self.assertEqual(japanese.level(store.get, NOW + 60 * DAY), 0)
+        japanese.note("hello", store.get, store.put, Dice(0.99), NOW + 60 * DAY)
+        self.assertEqual(store.values["japanese.level"], f"0.00@{NOW + 60 * DAY}")
+        self.assertEqual(japanese.level(store.get, NOW + 70 * DAY), 0)
+
+    def test_the_standby_reads_and_never_writes(self):
+        store = Store(**{"japanese.level": "1@" + str(NOW)})
+        line = japanese.note("arigatou", store.get, None, Dice(0.99), NOW)
+        self.assertIn("he used some Japanese himself", line)
+        self.assertEqual(store.values, {"japanese.level": "1@" + str(NOW)})
+
     def test_it_never_passes_the_top(self):
-        store = Store(**{"japanese.level": "4.95", "japanese.level_at": str(NOW)})
+        store = Store(**{"japanese.level": "4.95@" + str(NOW)})
         japanese.note("すごい", store.get, store.put, Dice(0.99), NOW)
         self.assertEqual(japanese.raw_level(store.get, NOW), 5.0)
 
@@ -70,6 +85,22 @@ class TestWords(unittest.TestCase):
         self.assertEqual(japanese.words_in("ありがとう Diablo"), ["ありがとう"])
         self.assertEqual(japanese.words_in("Hai, turn on the lights"), ["はい"])
         self.assertIn("だいじょうぶ", japanese.words_in("daijoubu"))
+
+    def test_a_lone_romaji_noun_inside_english_is_not_his_japanese(self):
+        with mock.patch.object(japanese.settings, "get", lambda key: "hoshizora,wasureru" if key == "t3.environments" else ""):
+            for line in ("build it on hoshizora", "is wasureru online", "set the lights to sakura",
+                         "Kaguya-sama is a good show", "ask Milim about dinner"):
+                self.assertEqual(japanese.words_in(line), [], line)
+
+    def test_a_romaji_phrase_counts(self):
+        self.assertEqual(japanese.words_in("sugoi desu ne"), ["すごい です ね"])
+        self.assertEqual(japanese.words_in("ok, arigatou"), ["ありがとう"])
+
+    def test_mail_and_scheduled_turns_are_not_his(self):
+        self.assertFalse(japanese.his_turn("approved mail task"))
+        self.assertFalse(japanese.his_turn("scheduled task"))
+        self.assertTrue(japanese.his_turn("telegram"))
+        self.assertTrue(japanese.his_turn("voice"))
 
     def test_english_is_not_japanese(self):
         for line in ("Can you set a timer for ten minutes", "I want to go to Kobe", "ok thanks"):
@@ -103,11 +134,11 @@ class TestNote(unittest.TestCase):
     def test_the_first_turn_starts_the_clock(self):
         store = Store()
         japanese.note("hello", store.get, store.put, Dice(0.99), NOW)
-        self.assertEqual(store.values["japanese.level_at"], str(NOW))
+        self.assertEqual(store.values["japanese.level"], f"0.00@{NOW}")
         self.assertEqual(japanese.level(store.get, NOW + 30 * DAY), 1)
 
     def test_a_higher_level_asks_for_more(self):
-        store = Store(**{"japanese.level": "3", "japanese.level_at": str(NOW)})
+        store = Store(**{"japanese.level": "3@" + str(NOW)})
         line = japanese.note("hello", store.get, store.put, Dice(0.0), NOW)
         self.assertIn("level 3 of 5", line)
         self.assertIn("one short, simple sentence", line)
@@ -144,7 +175,7 @@ class TestIntro(unittest.TestCase):
         self.assertIn("He used some Japanese", line)
 
     def test_the_intro_words_follow_the_level(self):
-        store = Store(**{"japanese.level": "1", "japanese.level_at": str(NOW)})
+        store = Store(**{"japanese.level": "1@" + str(NOW)})
         self.assertIn("すぐに", japanese.intro_line("add it", store.get, Dice(0.0), NOW))
         for word in japanese.INTRO_WORDS[0]:
             self.assertLessEqual(len(word), 3, "level 0 words stay tiny")
@@ -176,11 +207,13 @@ class TestTool(unittest.TestCase):
         self.assertTrue(japanese.tool({"level": 9}, store.get, store.put, NOW).startswith("Japanese level 5 of 5"))
         self.assertEqual(japanese.tool({"level": "lots"}, store.get, store.put, NOW), "level must be a number from 0 to 5")
         self.assertEqual(japanese.tool({"step": "sideways"}, store.get, store.put, NOW), "step is up or down")
+        for bad in ("nan", "inf", float("nan")):
+            self.assertEqual(japanese.tool({"level": bad}, store.get, store.put, NOW), "level must be a number from 0 to 5")
 
     def test_step_up_drops_the_fraction(self):
-        store = Store(**{"japanese.level": "1.6", "japanese.level_at": str(NOW)})
+        store = Store(**{"japanese.level": "1.6@" + str(NOW)})
         self.assertTrue(japanese.tool({"step": "up"}, store.get, store.put, NOW).startswith("Japanese level 2 of 5"))
-        self.assertEqual(store.values["japanese.level"], "2.00")
+        self.assertEqual(store.values["japanese.level"], f"2.00@{NOW}")
 
     def test_both_brains_reach_it_even_on_a_locked_desk(self):
         self.assertIn("japanese_level", [tool["function"]["name"] for tool in agent.TOOLS])
