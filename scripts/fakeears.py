@@ -133,7 +133,7 @@ def clips(word):
     gap = 5 if word == "diablo" else 11
     activation = [{"id": str(int((t - 3600 * (i * gap + 1.3)) * 1000)), "at": t - 3600 * (i * gap + 1.3),
                    "score": scores[(i + gap) % len(scores)], "outcome": "answered"} for i in range(many)]
-    training = [{"id": f"{n:03d}", "at": t - 86400 * 9, "take": n + 1} for n in reversed(range(takes))]
+    training = [{"id": f"{n:03d}", "take": n + 1} for n in reversed(range(takes))]
     return {"word": word, "activation": activation, "training": training}
 
 

@@ -193,7 +193,8 @@ class Controller:
         for name in wake.WORDS:
             own = wake.meta(name) if wake.trained(name) else None
             words[name] = {"trained": own is not None, "model": own, "samples": ears_train.saved(name),
-                           "live_wakes": wake.live_counts(_model_since(own or {}), name)}
+                           "live_wakes": wake.live_counts(_model_since(own or {}), name),
+                           "newest_call": wake.newest_live(name)}
         diablo = words["diablo"]
         info = diablo["model"]
         return {

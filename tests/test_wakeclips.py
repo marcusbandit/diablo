@@ -57,9 +57,23 @@ class TestKeptWithItsScore(Case):
         self.assertEqual(sorted(p.name for p in folder.iterdir()),
                          ["1002000.json", "1002000.wav", "1003000.json", "1003000.wav"])
 
-    def test_the_training_still_reads_only_the_audio(self):
-        wake.keep_live(CLIP, "pos", at=1000, info={"score": 0.9})
-        self.assertEqual([p.suffix for p in (wake.SAMPLES / "live-pos").glob("*.wav")], [".wav"])
+    def test_a_note_that_cannot_be_written_keeps_the_clip(self):
+        real = Path.write_text
+        with mock.patch.object(Path, "write_text", lambda self, *a, **k: (_ for _ in ()).throw(OSError("full"))
+                               if self.suffix == ".json" else real(self, *a, **k)):
+            path = wake.keep_live(CLIP, "pos", at=1000, info={"score": 0.9})
+        self.assertTrue(path.exists())
+        self.assertFalse(path.with_suffix(".json").exists())
+
+    def test_the_newest_call_moves_when_pruning_holds_the_count(self):
+        with mock.patch.object(wake, "LIVE_KEEP", 2):
+            for i in range(3):
+                wake.keep_live(CLIP, "pos", at=1000 + i)
+            before = wake.newest_live()
+            wake.keep_live(CLIP, "pos", at=1010)
+        self.assertEqual(wake.live_counts()["pos"], 2)
+        self.assertEqual((before, wake.newest_live()), (1002000, 1010000))
+        self.assertEqual(wake.newest_live("milim"), 0)
 
 
 class TestListed(Case):
@@ -73,7 +87,7 @@ class TestListed(Case):
         self.assertEqual([r["id"] for r in listed["activation"]], ["2000000", "1000000"])
         self.assertEqual(listed["activation"][1]["at"], 999.5)
         self.assertEqual(listed["activation"][0]["score"], 0.81)
-        self.assertEqual([r["take"] for r in listed["training"]], [3, 2, 1])
+        self.assertEqual(listed["training"], [{"id": "002", "take": 3}, {"id": "001", "take": 2}, {"id": "000", "take": 1}])
         self.assertEqual([r["id"] for r in wakeclips.listed("milim", "activation")], ["3000000"])
         self.assertEqual(wakeclips.listed("milim", "training"), [])
 

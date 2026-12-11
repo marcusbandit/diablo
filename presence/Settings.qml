@@ -72,12 +72,15 @@ Item {
     property var clips: ({})
     // The recording playing back, "word/group/id", until it has had time to finish.
     property string playingClip: ""
-    // Read again when the page opens, a name gains or loses a recording, or he wakes.
+    // Read again when the page opens or a name gains or loses a recording; the newest call's
+    // stamp moves even when pruning holds the count still.
     readonly property string clipsStamp: !settings.active || settings.section !== "voice" ? ""
-        : JSON.stringify([settings.wakeWords.map(w => [w.samples?.pos ?? 0, w.samples?.["live-pos"] ?? 0]), settings.ears?.wakes?.slice(-1)[0]?.at ?? 0])
+        : JSON.stringify(settings.wakeWords.map(w => [w.samples?.pos ?? 0, w.samples?.["live-pos"] ?? 0, w.newest ?? 0]))
+    // Per name, the last listing asked for, so an older answer landing late is dropped.
+    property var clipsAsked: ({})
     readonly property var wakeWords: [
-        { word: "diablo", name: "Diablo", him: true, trained: !!settings.ears?.trained, model: settings.ears?.model ?? null, live: settings.ears?.live_wakes ?? null, samples: settings.ears?.words?.diablo?.samples ?? settings.ears?.samples ?? null },
-        { word: "milim", name: "Milim", him: false, trained: !!settings.ears?.words?.milim?.trained, model: settings.ears?.words?.milim?.model ?? null, live: settings.ears?.words?.milim?.live_wakes ?? null, samples: settings.ears?.words?.milim?.samples ?? null }]
+        { word: "diablo", name: "Diablo", him: true, trained: !!settings.ears?.trained, model: settings.ears?.model ?? null, live: settings.ears?.live_wakes ?? null, samples: settings.ears?.words?.diablo?.samples ?? settings.ears?.samples ?? null, newest: settings.ears?.words?.diablo?.newest_call ?? 0 },
+        { word: "milim", name: "Milim", him: false, trained: !!settings.ears?.words?.milim?.trained, model: settings.ears?.words?.milim?.model ?? null, live: settings.ears?.words?.milim?.live_wakes ?? null, samples: settings.ears?.words?.milim?.samples ?? null, newest: settings.ears?.words?.milim?.newest_call ?? 0 }]
     // A setup that ended: failed, stopped or done, with what it said, kept until the next one.
     readonly property bool ended: !!settings.session && !settings.training && ((settings.session?.error ?? "") !== "" || (settings.session?.said ?? "") !== "")
     readonly property bool hubDown: settings.hubLoad?.down_since != null
@@ -170,8 +173,10 @@ Item {
 
     function loadClips() {
         for (const w of settings.wakeWords) {
+            const asked = (settings.clipsAsked[w.word] ?? 0) + 1;
+            settings.clipsAsked[w.word] = asked;
             settings.request("GET", `/v1/ears/clips?word=${w.word}`, null, (status, reply) => {
-                if (status !== 200 || !reply)
+                if (status !== 200 || !reply || settings.clipsAsked[w.word] !== asked)
                     return;
                 const next = Object.assign({}, settings.clips);
                 next[reply.word] = { activation: reply.activation ?? [], training: reply.training ?? [] };
@@ -1564,8 +1569,7 @@ Item {
             anchors.right: bin.left
             anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
-            text: clipRow.group === "training" ? settings.dayOf(new Date((clipRow.info.at ?? 0) * 1000).toISOString())
-                : clipRow.info.score != null ? Number(clipRow.info.score).toFixed(2) : ""
+            text: clipRow.info.score != null ? Number(clipRow.info.score).toFixed(2) : ""
             color: settings.style.quiet
             font.family: settings.style.family
             font.pixelSize: settings.style.body - 2

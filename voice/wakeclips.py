@@ -3,7 +3,8 @@
 Two groups per name, both under that name's samples folder and both trained on:
 - activation: every wake from everyday use that was really him being called (live-pos), saved
   by the ears with the detector's score beside it (wake.keep_live)
-- training: the takes from the guided setup (pos), one name each
+- training: the takes from the guided setup (pos), one name each, numbered in the order they
+  were saved. They carry no date: the noise filter rewrites old takes, so their file time lies.
 
 Misfires (live-neg) train as well, as not the name, but are not listed here.
 """
@@ -45,7 +46,7 @@ def _about(wav):
 
 
 def listed(word, group):
-    """Every recording in a group, newest first: id, when, and for a wake its score."""
+    """Every recording in a group, newest first: id, and for a wake when and its score."""
     folder = _folder(word, group)
     rows = []
     for wav in folder.glob("*.wav"):
@@ -58,11 +59,7 @@ def listed(word, group):
                 if about.get(key) is not None:
                     row[key] = about[key]
         else:
-            try:
-                at = wav.stat().st_mtime
-            except OSError:
-                continue
-            row = {"id": wav.stem, "at": at, "take": int(wav.stem) + 1}
+            row = {"id": wav.stem, "take": int(wav.stem) + 1}
         rows.append(row)
     return sorted(rows, key=lambda r: int(r["id"]), reverse=True)
 
