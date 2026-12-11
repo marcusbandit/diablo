@@ -533,7 +533,7 @@ describe("the link", () => {
     expect(e.state.hub).toBe(pi.base);
   });
 
-  test("a link pasted into the pairing field pairs without asking", async () => {
+  test("a link pasted into the pairing field of a fresh install pairs without asking", async () => {
     const hub = fakeHub();
     const e = engine([], { secrets: memorySecrets(null) });
     await e.start();
@@ -541,6 +541,18 @@ describe("the link", () => {
     expect(e.state.pairing.confirm).toBeNull();
     await until(() => e.state.link === "online");
     expect(e.state.hub).toBe(hub.base);
+  });
+
+  test("a pasted link to a hub the phone does not know asks first when it knows another", async () => {
+    const pi = fakeHub();
+    const other = fakeHub();
+    const e = engine([pi.base], { secrets: memorySecrets(null) });
+    const before = other.tokens.size;
+    await e.start();
+    await e.pairFrom(`${other.base}/app/pair.html?code=${CODE.replace("-", "")}`);
+    expect(e.state.pairing.confirm?.host).toBe(other.base);
+    await e.confirmHost(false);
+    expect(other.tokens.size).toBe(before);
   });
 
   test("a dropped stream comes back", async () => {

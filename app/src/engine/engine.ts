@@ -612,7 +612,8 @@ export class Engine {
       this.set({ pairing: { working: false, error: "That is not a pairing code. It looks like ABCD-EFGH.", confirm: null } });
       return;
     }
-    if (opened && link.host && !this.hubs().includes(link.host)) {
+    const known = this.hubs();
+    if (link.host && !known.includes(link.host) && (opened || known.length)) {
       this.set({ pairing: { working: false, error: null, confirm: link as { host: string; code: string } } });
       return;
     }
