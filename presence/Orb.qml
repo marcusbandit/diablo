@@ -470,8 +470,8 @@ Item {
 
                 width: hornGap.width
                 height: hornGap.height
-                x: Math.cos(index * Math.PI / 8) * 2
-                y: Math.sin(index * Math.PI / 8) * 2
+                x: Math.cos(index * Math.PI / 8) * 3.5
+                y: Math.sin(index * Math.PI / 8) * 3.5
                 source: `file://${orb.facesDir}/horns/${face.frame}.png`
                 sourceSize: Qt.size(160, 160)
                 fillMode: Image.PreserveAspectFit
