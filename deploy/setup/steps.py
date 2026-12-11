@@ -15,6 +15,12 @@ from .system import level
 from .tomlfile import dumps
 
 RUN_LONG = 3600
+STT_BASE = "https://api.groq.com/openai/v1"
+STT_MODEL = "whisper-large-v3-turbo"
+DESK_UNITS = ("diablo-pool", "diablo-fast", "diablo-stagehand")
+PIPER_URL = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz"
+PIPER_VOICE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium"
+PIPER_VOICE_FILES = ((".onnx", "voice.onnx"), (".onnx.json", "voice.onnx.json"))
 
 
 @dataclass
@@ -194,6 +200,7 @@ def make_venv(ctx, venv, requirements, system_site=False):
 def copy_hub_code(ctx):
     system, paths, problems = ctx.sys, ctx.paths, []
     dest = paths.hub_dir
+    dest.mkdir(parents=True, exist_ok=True)
     if system.which("rsync"):
         ran = system.run(["rsync", "-a", "--delete", "--exclude", "__pycache__", "--exclude", "*.pyc",
                           f"{paths.repo / 'hub'}/", f"{dest / 'hub'}/"], timeout=600)
@@ -234,6 +241,9 @@ def hub_token(ctx, standby):
                 break
         if not token:
             token = ctx.ui.ask("token.paste", t("token.paste"), secret=True)
+        if token in PLACEHOLDERS:
+            ctx.ui.fail(t("token.missing"))
+            return config, None
     if token in PLACEHOLDERS:
         token = secrets.token_urlsafe(48)
         ctx.ui.ok(t("hub.token_new", path=ctx.paths.hub_config))
@@ -302,6 +312,9 @@ def hub(ctx):
     config, token = hub_token(ctx, standby)
     if config is None:
         return Outcome(FAILED, t("hub.config_broken"))
+    if not token:
+        problems.append(t("token.missing"))
+        return finished(problems)
     ctx.write_client(token)
     unit = install_hub_unit(ctx, standby)
     problems += unit
@@ -426,9 +439,40 @@ def talk(ctx):
         else:
             problems.append(t("talk.no_code"))
             ui.warn(t("talk.no_code"))
+        problems += cloud_stt(ctx)
     if ui.confirm("talk.telegram", t("talk.telegram"), False):
         problems += telegram(ctx)
     return finished(problems)
+
+
+def hub_setting(ctx, key):
+    reply = ctx.api("GET", f"/v1/settings/{key}")
+    value = reply.data.get("value") if reply and reply.ok and isinstance(reply.data, dict) else None
+    return str(value or "")
+
+
+def cloud_stt(ctx):
+    ui = ctx.ui
+    if hub_setting(ctx, "transcription_api_key"):
+        ui.ok(t("talk.stt_set"))
+        if not ui.confirm("talk.stt", t("talk.stt_replace"), False):
+            return []
+    elif not ui.confirm("talk.stt", t("talk.stt"), True):
+        return []
+    key = ui.ask("talk.stt_key", t("talk.stt_key"), secret=True)
+    if not key:
+        return [t("talk.stt_missing")]
+    base = ui.ask("talk.stt_base", t("talk.stt_base"), default=hub_setting(ctx, "transcription_base_url") or STT_BASE)
+    model = ui.ask("talk.stt_model", t("talk.stt_model"), default=hub_setting(ctx, "transcription_model") or STT_MODEL)
+    reply = ctx.sys.http("GET", base.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"}, timeout=15)
+    if not reply.ok:
+        ui.warn(t("talk.stt_unchecked", status=reply.status or reply.error))
+    if not ctx.put_settings({"transcription_base_url": base.rstrip("/"), "transcription_api_key": key,
+                             "transcription_model": model}):
+        ui.fail(t("talk.stt_not_saved"))
+        return [t("talk.stt_not_saved")]
+    ui.ok(t("talk.stt_ok", model=model))
+    return []
 
 
 def telegram(ctx):
@@ -504,12 +548,17 @@ def voice(ctx):
             config.set("mic_device", mic)
         config.save()
         ctx.write_client(token)
-    ran = system.run([paths.repo / "deploy" / "ears-install.sh"], cwd=paths.repo, timeout=RUN_LONG)
-    if ran.ok and unit_active(ctx, "diablo-ears"):
+    if not system.which("uv"):
+        problems.append(t("voice.no_uv"))
+        ui.fail(problems[-1])
+    elif system.run([paths.repo / "deploy" / "ears-install.sh"], cwd=paths.repo, timeout=RUN_LONG).ok \
+            and unit_active(ctx, "diablo-ears"):
         ui.ok(t("voice.ears_ok"))
     else:
         problems.append(t("voice.ears_failed"))
         ui.fail(t("voice.ears_failed"))
+    problems += desk_units(ctx)
+    problems += fetch_piper(ctx)
     for word in ("diablo", "milim"):
         if ui.confirm(f"voice.train.{word}", t("voice.train", word=word.capitalize()), word == "diablo"):
             system.run([paths.repo / "deploy" / "diablo-ears", "train", "--word", word], timeout=RUN_LONG, interactive=True)
@@ -518,6 +567,38 @@ def voice(ctx):
     ask_sections(ctx, "desktop")
     ctx.save_env()
     return finished(problems)
+
+
+def desk_units(ctx):
+    problems = []
+    for name in DESK_UNITS:
+        if (ctx.paths.repo / "deploy" / f"{name}.service").is_file() and not install_user_unit(ctx, name):
+            problems.append(t("voice.unit_failed", name=name))
+            ctx.ui.fail(problems[-1])
+    if not problems:
+        ctx.ui.ok(t("voice.units_ok"))
+    return problems
+
+
+def fetch_piper(ctx):
+    ui, system, target = ctx.ui, ctx.sys, ctx.paths.piper
+    if (target / "piper").exists() and (target / "voice.onnx").exists():
+        ui.ok(t("voice.piper_ok"))
+        return []
+    ui.note(t("voice.piper_fetch"))
+    target.mkdir(parents=True, exist_ok=True)
+    tarball = ctx.paths.home / ".cache" / "diablo" / "piper.tar.gz"
+    ok = system.download(PIPER_URL, tarball)
+    ok = ok and system.run(["tar", "-xzf", tarball, "-C", target, "--strip-components=1"], timeout=300).ok
+    for suffix, name in PIPER_VOICE_FILES:
+        ok = ok and system.download(f"{PIPER_VOICE}{suffix}?download=true", target / name)
+    if tarball.exists():
+        tarball.unlink()
+    if ok and (system.dry or ((target / "piper").exists() and (target / "voice.onnx").exists())):
+        ui.ok(t("voice.piper_ok"))
+        return []
+    ui.fail(t("voice.piper_failed"))
+    return [t("voice.piper_failed")]
 
 
 def current_toml(path, key):
@@ -578,9 +659,15 @@ def speaking_voice(ctx):
     return []
 
 
+def github_repo(ctx):
+    ran = ctx.sys.run(["git", "-C", ctx.paths.repo, "remote", "get-url", "origin"], timeout=10)
+    found = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", ran.out.strip()) if ran.ok else None
+    return found.group(1) if found else ""
+
+
 def phone(ctx):
     ui, problems = ctx.ui, []
-    repo = ctx.env.get("DIABLO_REPO")
+    repo = github_repo(ctx)
     if repo:
         ui.para(t("phone.install", url=f"https://github.com/{repo}/releases"))
     else:

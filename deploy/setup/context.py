@@ -76,6 +76,10 @@ class Paths:
         return self.home / ".config" / "diablo-stt" / "token"
 
     @property
+    def piper(self):
+        return self.home / ".local" / "share" / "diablo" / "piper"
+
+    @property
     def hue_bridge(self):
         return self.home / ".config" / "room" / "bridge.toml"
 

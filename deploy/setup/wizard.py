@@ -95,7 +95,7 @@ def summary(ctx):
     later = []
     for step in STEPS:
         status = state.status(step.name)
-        if not applies(ctx, step) or status == ELSEWHERE:
+        if not applies(ctx, step):
             continue
         title = t(f"{step.name}.title")
         note = state.note(step.name)

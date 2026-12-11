@@ -99,6 +99,19 @@ class System:
             parsed = raw.decode(errors="replace")
         return Reply(status, parsed)
 
+    def download(self, url, target, timeout=600):
+        target = Path(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".part")
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response, open(partial, "wb") as out:
+                shutil.copyfileobj(response, out)
+        except (OSError, ValueError):
+            partial.unlink(missing_ok=True)
+            return False
+        os.replace(partial, target)
+        return True
+
     def sleep(self, seconds):
         time.sleep(seconds)
 
@@ -212,6 +225,10 @@ class DryRun(System):
     def http(self, method, url, *, headers=None, body=None, timeout=10):
         self.say(f"would ask: {method} {re.sub(r'/bot[^/]+/', '/bot(hidden)/', url)}")
         return Reply(None, None, "dry run")
+
+    def download(self, url, target, timeout=600):
+        self.say(f"would fetch: {url}")
+        return True
 
     def sleep(self, seconds):
         return None

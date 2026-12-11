@@ -26,6 +26,7 @@ from deploy.setup.ui import Console  # noqa: E402
 
 BOT_TOKEN = "123456:TEST-bot-token-not-real"
 TTS_KEY = "cartesia-test-key-not-real"
+STT_KEY = "stt-test-key-not-real"
 API_KEY = "sk-test-api-key-not-real"
 
 SAMPLE = """# ~/.config/diablo/local.env: the values that belong to this box.
@@ -117,6 +118,7 @@ def test_env_file_keeps_unknown_keys_and_comments_and_is_private(tmp_path):
 
 @pytest.mark.parametrize("value", [
     "plain", "two words", "a;b c", "it's quoted", "say \"hi\" for $5 `now`", "x=y,z=w", "",
+    "it's \"both\" for $5 \\ `now`",
 ])
 def test_env_values_read_back_the_same_in_python_bash_and_the_hub(tmp_path, value):
     from hub import localenv
@@ -241,7 +243,17 @@ class FakeSystem(System):
         for start, out in outputs.items():
             if line.startswith(start):
                 return Ran(0, out)
+        if argv[0] == "rsync" and not Path(argv[-1]).parent.is_dir():
+            return Ran(11, "", f"mkdir {argv[-1]} failed: No such file or directory")
+        if argv[0] == "tar":
+            (Path(argv[argv.index("-C") + 1]) / "piper").write_text("")
         return Ran(0)
+
+    def download(self, url, target, timeout=600):
+        self.calls.append(["download", url])
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        Path(target).write_text("")
+        return True
 
     def http(self, method, url, *, headers=None, body=None, timeout=10):
         self.requests.append((method, url, headers or {}, body))
@@ -319,6 +331,7 @@ FULL = {
     "network.standby": "boxb",
     "env.DIABLO_WOL_MAC": "00:00:5e:00:53:01",
     "brain.kind": "claude",
+    "talk.stt_key": STT_KEY,
     "talk.telegram": True,
     "talk.bot_token": BOT_TOKEN,
     "voice.train.diablo": False,
@@ -364,11 +377,12 @@ def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world):
     assert hub_config.get("telegram_bot_token") == BOT_TOKEN
     client = TomlFile(home / ".config/diablo/config.toml")
     assert client.get("hub_token") == token and client.get("hub_url") == "http://100.64.0.1:8755"
-    for secret in (token, BOT_TOKEN, TTS_KEY, "hue-key-not-real"):
+    for secret in (token, BOT_TOKEN, TTS_KEY, STT_KEY, "hue-key-not-real"):
         assert secret not in out
     state = State(home / ".config/diablo/setup-state.json")
     web_built = (ROOT / "web/dist/index.html").is_file()
     assert state.status("hub") == (DONE if web_built else "partial"), state.note("hub")
+    assert TEXT["hub.copy_failed"].split("{")[0] not in out
     for step in ("welcome", "network", "brain", "talk", "voice", "hue", "t3", "values"):
         assert state.status(step) == DONE, (step, state.note(step), out)
     for step in ("phone", "orb", "mail", "reminders", "camera", "standby"):
@@ -388,6 +402,13 @@ def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world):
     puts = {url.rsplit("/", 1)[1]: body for method, url, headers, body in system.requests if method == "PUT"}
     assert puts["tts_api_key"] == {"value": TTS_KEY}
     assert puts["telegram_bot_token"] == {"value": BOT_TOKEN}
+    assert puts["transcription_api_key"] == {"value": STT_KEY}
+    assert puts["transcription_model"] == {"value": "whisper-large-v3-turbo"}
+    for name in ("diablo-pool", "diablo-fast", "diablo-stagehand"):
+        assert (home / f".config/systemd/user/{name}.service").is_file(), name
+        assert f"systemctl --user restart {name}.service" in commands
+    assert (home / ".local/share/diablo/piper/piper").exists()
+    assert (home / ".local/share/diablo/piper/voice.onnx").exists()
     assert all(headers.get("X-Diablo-Token") == token for method, url, headers, body in system.requests
                if "/v1/" in url and method in ("PUT", "POST"))
 
@@ -408,7 +429,7 @@ def test_a_skipped_step_is_picked_up_later_and_the_rest_is_kept(tmp_path, no_rea
     assert "Still open" in out or "talk" in out
     hub_config = home / ".config/diablo/config.toml"
     hub_config.write_text('hub_token = "token-from-the-hub-not-real"\n')
-    code, out = run_wizard(home, ["talk"], {"talk.telegram": False}, system)
+    code, out = run_wizard(home, ["talk"], {"talk.stt": False, "talk.telegram": False}, system)
     assert State(home / ".config/diablo/setup-state.json").status("talk") == DONE, out
     assert "token-from-the-hub-not-real" not in out
     assert EnvFile(env).get("SOMETHING_ELSE") == "mine"
@@ -423,6 +444,31 @@ def test_steps_for_another_role_are_not_left_open(tmp_path, no_real_world):
     assert state.status("hub") == "elsewhere"
     code, out = run_wizard(home, ["status"], {}, FakeSystem())
     assert "hub," not in out.split("Still open")[-1]
+
+
+def test_a_step_that_applies_after_a_role_change_is_open_again(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    run_wizard(home, ["hub"], {"welcome.roles": "desktop"}, FakeSystem())
+    state = State(home / ".config/diablo/setup-state.json")
+    assert state.status("hub") == "elsewhere"
+    run_wizard(home, ["welcome"], {"welcome.go": True, "welcome.roles": "hub,desktop"}, FakeSystem())
+    code, out = run_wizard(home, ["status"], {}, FakeSystem())
+    assert "hub" in out.split(TEXT["summary.title"])[-1].split("diablo setup")[0]
+    assert TEXT["summary.all_done"] not in out
+
+
+def test_a_standby_without_the_hub_token_makes_none_of_its_own(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_BIND=100.64.0.2\nDIABLO_FLEET=boxa hub; boxb standby\n")
+    answers = {"welcome.roles": "standby", "token.paste": ""}
+    code, out = run_wizard(home, ["hub"], answers, FakeSystem())
+    state = State(home / ".config/diablo/setup-state.json")
+    assert state.status("hub") == "partial"
+    assert TEXT["token.missing"] in state.note("hub")
+    assert not TomlFile(home / "diablo-hub/config.toml").get("hub_token")
+    assert not (home / ".config/diablo/config.toml").exists()
 
 
 def test_dry_run_touches_nothing_outside_its_own_home(tmp_path, no_real_world):
