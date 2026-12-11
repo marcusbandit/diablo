@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Publish the app as a GitHub release the in-app updater finds: tag app-vX.Y.Z on a commit that
 # is on origin/main, the release APK attached as diablo-next-X.Y.Z.apk. Refuses a version or a
-# versionCode that is not higher than the last release's, and an APK not signed with the key
-# the phone's install has (DIABLO_RELEASE_CERT in ~/.config/diablo/local.env).
+# versionCode that is not higher than the last release's, and an APK not signed with the key the
+# phone's install has (DIABLO_RELEASE_CERT in ~/.config/diablo/local.env, else the last release's APK).
 # Usage: scripts/release.sh [--dry-run] [--no-build] [--notes TEXT]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -55,9 +55,21 @@ tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 badging=$("$tools/aapt2" dump badging "$apk" | sed -n 1p) || die "aapt2 cannot read $apk"
 [[ "$badging" == *"versionCode='$code'"* && "$badging" == *"versionName='$version'"* ]] \
   || die "the APK is not $version ($code): $badging; rebuild it"
-cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | sed -n 1p) || die "apksigner cannot verify $apk"
+certof() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/.*certificate SHA-256 digest: //p' | sed -n 1p; }
+cert=$(certof "$apk") || die "apksigner cannot verify $apk"
 want=$({ sed -n 's/^DIABLO_RELEASE_CERT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/diablo/local.env" 2>/dev/null || true; } | tr -d '"'"'"' :' | tr 'A-F' 'a-f')
-[ -n "$want" ] || die "set DIABLO_RELEASE_CERT in ~/.config/diablo/local.env to the SHA-256 of the key the phone's install is signed with"
+if [ -z "$want" ] && [ -n "$last" ]; then
+  apks='.[] | select(.tag_name | test("^app-v[0-9]+\\.[0-9]+\\.[0-9]+$")) | .tag_name[5:] as $v | first(.assets[] | select((.name | endswith(".apk")) and ((.state // "uploaded") == "uploaded"))) | "\($v) \(.id)"'
+  found=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' --jq "$apks") || die "cannot list the releases on GitHub"
+  newest=$(printf '%s\n' "$found" | sort -V | tail -1)
+  if [ -n "$newest" ]; then
+    previous=$(mktemp --suffix=.apk)
+    trap 'rm -f "$previous"' EXIT
+    gh api -H "Accept: application/octet-stream" "repos/{owner}/{repo}/releases/assets/${newest#* }" > "$previous" || die "cannot download app-v${newest%% *}'s APK"
+    want=$(certof "$previous") || die "apksigner cannot verify app-v${newest%% *}'s APK"
+  fi
+fi
+[ -n "$want" ] || die "set DIABLO_RELEASE_CERT in ~/.config/diablo/local.env to the SHA-256 of the key the phone's install is signed with; there is no earlier release APK to compare against"
 [ "$cert" = "$want" ] || die "the APK is signed with ${cert:0:8}, the phone's install with ${want:0:8}; Android would refuse the update"
 
 out="android/app/build/outputs/apk/release/diablo-next-$version.apk"

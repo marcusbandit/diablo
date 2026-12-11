@@ -19,8 +19,6 @@ val env = localEnv()
 fun pick(key: String, fallback: String) =
     (System.getenv(key)?.ifBlank { null } ?: env[key]?.ifBlank { null } ?: fallback).trimEnd('/')
 
-val hubs = listOf(pick("DIABLO_HUB_URL", ""), pick("DIABLO_STANDBY_URL", "")).filter { it.isNotEmpty() }
-
 val faces = layout.buildDirectory.dir("generated/faces").get().asFile
 copy {
     from(rootProject.file("../assets/faces")) {
@@ -39,9 +37,8 @@ android {
         applicationId = "com.marcusrosado.diablo.next"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
-        buildConfigField("String", "HUBS", "\"" + hubs.joinToString(",") + "\"")
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     signingConfigs {

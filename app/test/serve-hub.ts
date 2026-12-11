@@ -17,6 +17,7 @@ import { FakeHub, seed, seedDays, seedFlight, seedLong, seedMail, seedMilim } fr
 
 const port = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 8799);
 const hub = new FakeHub(port + 1);
+hub.hubs = [`http://127.0.0.1:${port}`];
 hub.chatDelayMs = 9000;
 seed(hub);
 if (process.argv.includes("--long")) seedLong(hub);

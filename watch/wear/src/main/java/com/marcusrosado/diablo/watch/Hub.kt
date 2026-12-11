@@ -122,7 +122,17 @@ class Hub(context: Context) {
         store.token = token
         store.deviceId = out.optJSONObject("device")?.optInt("id") ?: 0
         store.deviceName = out.optJSONObject("device")?.optString("name")?.ifBlank { null } ?: name
+        store.named = named(out).ifEmpty { if (host == null) hubs else emptyList() }
         store.pairedHub = host
+    }
+
+    fun learnHubs() {
+        store.named = (named(json("GET", "/v1/whoami")) + store.named).distinct()
+    }
+
+    private fun named(out: JSONObject): List<String> {
+        val list = out.optJSONArray("hubs") ?: return emptyList()
+        return PairCode.hubs((0 until list.length()).map { list.optString(it) })
     }
 
     /** A pairing request Marcus approves with one tap on his phone or desktop; match is the number the watch shows. */

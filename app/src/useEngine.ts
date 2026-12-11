@@ -33,10 +33,10 @@ export function useEngineLifecycle() {
     let handed = "";
     const hand = () => {
       const s = engine.getState();
-      const key = `${s.hub}|${s.device?.id ?? ""}|${s.link}`;
+      const key = `${s.hub}|${s.hubs.join(",")}|${s.device?.id ?? ""}|${s.link}`;
       if (!(assist.available || health.available || phone.available) || key === handed || s.link === "starting") return;
       handed = key;
-      void assistLink(s.hub).then(({ hubs, token }) => {
+      void assistLink([s.hub, ...s.hubs]).then(({ hubs, token }) => {
         const paired = s.link === "unpaired" || s.link === "refused" ? null : token;
         assist.configure(hubs, paired);
         assist.resumeWake();

@@ -13,9 +13,14 @@ Send `X-Diablo-Token: <token>` on every call. A client gets its own token by pai
 
 1. Someone with a token calls `POST /v1/pair/code`, or Marcus sends `/pair` on Telegram.
 2. The new client sends `POST /v1/pair {"code": "...", "name": "<device name>"}` and gets
-   `{"token": "...", "device": {...}}` back. Store the token in the platform's keystore.
+   `{"token": "...", "device": {...}, "hub": "<box name>", "hubs": [...]}` back. Store the token
+   in the platform's keystore.
 
-`GET /v1/whoami` says which device a token belongs to.
+`hubs` are the hubs that serve the client, in the order to try them: the primary
+(`DIABLO_HUB_URL` in local.env or `hub_url` in config.toml, on the standby its `[standby] primary`),
+then the standby (`DIABLO_STANDBY_URL`). An app keeps them, so no build has to carry an address.
+`GET /v1/whoami` says which device a token belongs to and carries the same `hubs`, so a client
+paired before the list existed learns it. `POST /v1/pair/tailnet` answers `hubs` too.
 
 A watch pairs with no typing, by one of two paths:
 
@@ -989,9 +994,12 @@ keeps the last list it had.
 ## App releases
 
 `GET /v1/app/release` (device token) is how the phone app learns of a new build. It reads the
-newest published `app-vX.Y.Z` release of this repo that has an `.apk` asset, with the same GitHub
-access, cache and failure rules as the desktop feed, and answers `{"release", "checked", "ok"}`
-with `release` as `{tag, version, name, notes, published, apk: {name, size}}` or null. The
+newest `app-vX.Y.Z` release of this repo that has an `.apk` asset, with the same GitHub access,
+cache and failure rules as the desktop feed, and answers `{"release", "checked", "ok"}` with
+`release` as `{tag, version, name, notes, published, apk: {name, size}}` or null. Drafts count:
+GitHub lists a draft only to a token that may push to the repo and serves its files only through
+the API, so a release hidden from the public still reaches the phone through its hub. Only a draft
+that was published once counts, so a draft made to stage a build never reaches a phone. The
 phone downloads the APK from the hub with `GET /v1/app/apk/<tag>` (device token): the hub fetches
 it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/app-releases/`,
 and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release

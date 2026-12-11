@@ -6,6 +6,16 @@ export function pairCode(input: string): string | null {
 
 const SCHEMES = new Set(["diablo:", "diablo-next:"]);
 
+export function hubUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const url = raw.trim().replace(/\/+$/, "");
+  return /^https?:\/\/[^/\s?#]+$/i.test(url) ? url : null;
+}
+
+export function hubList(raw: unknown): string[] {
+  return Array.isArray(raw) ? [...new Set(raw.map(hubUrl).filter((h): h is string => h !== null))] : [];
+}
+
 /**
  * Reads what a pairing came from: a link the app opened (`diablo-next://pair?host=..&code=..`),
  * the hub's page (`https://<hub>/app/pair.html?code=..`), or typed letters. `host` is the hub
@@ -22,9 +32,10 @@ export function readPairing(raw: string): { host: string | null; code: string } 
   const code = pairCode(url.searchParams.get("code") ?? "");
   if (!code) return null;
   if (SCHEMES.has(url.protocol)) {
-    const host = url.searchParams.get("host");
-    if (!host) return { host: null, code };
-    return /^https?:\/\/[^/\s]+$/i.test(host.replace(/\/+$/, "")) ? { host: host.replace(/\/+$/, ""), code } : null;
+    const named = url.searchParams.get("host");
+    if (!named) return { host: null, code };
+    const host = hubUrl(named);
+    return host ? { host, code } : null;
   }
   if (url.protocol === "http:" || url.protocol === "https:") return { host: url.origin, code };
   return null;

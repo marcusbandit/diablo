@@ -42,9 +42,11 @@ Bluetooth network requested while the app is on screen and tries, for every call
 worked last, then the phone, then whatever else is up (Wi-Fi), over each hub in order: the Pi, then
 the standby. Settings says which route is in use.
 
-The hub addresses are baked in at build time from `DIABLO_HUB_URL` and `DIABLO_STANDBY_URL`, the
-environment first and then `~/.config/diablo/local.env`, the same way the phone app does it. No
-address lives in the repo. A pairing link that names a hub puts that hub first.
+No hub address is built in. The watch keeps the hubs the hub names when it pairs (`hubs` in the
+pair reply, docs/api.md), then the hub the pairing link named; a watch paired before the list
+existed learns it from `GET /v1/whoami` once a run, which only adds hubs. Unpairing keeps the list. A watch that knows
+no hub yet pairs through the phone, whose link names the hub; the approval path needs a hub the
+watch learned before.
 
 ## Pairing and onboarding
 

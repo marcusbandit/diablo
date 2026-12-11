@@ -67,7 +67,7 @@ export function platform(): EngineOptions {
 }
 
 /** The browser has no assistant. */
-export async function assistLink(_current: string | null): Promise<{ hubs: string[]; token: string | null }> {
+export async function assistLink(_known: (string | null)[]): Promise<{ hubs: string[]; token: string | null }> {
   return { hubs: [], token: null };
 }
 

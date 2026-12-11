@@ -214,7 +214,11 @@ export type ChatReply = {
   answered?: string;
 };
 
-export type Paired = { token: string; device: { id: number; name: string }; hub: string };
+export type Paired = { token: string; device: { id: number; name: string }; hub: string; hubs?: string[] };
+
+export type WhoAmI = { master: boolean; device: { id: number; name: string } | null; hub: string; hubs?: string[] };
+
+export type StandbyStatus = { role?: string; state?: string; primary?: string };
 
 export type Health = { ok: boolean; role?: string; stt?: string; revision?: string };
 
