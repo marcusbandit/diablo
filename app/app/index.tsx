@@ -254,7 +254,7 @@ export default function Home() {
       const callsPending = !phone.callStatus().contacts;
       if (bedtimeOpened || callsOpened || tripOpened || healthOpened || introOpened || seen) return;
       if ((assistPending && !assistSeen) || (healthPending && !healthSeen) || (tripPending && !tripSeen) || (callsPending && !callsSeen)) return;
-      if (phone.usageAccess()) return;
+      if (phone.usageAccess() && phone.tripStatus().access) return;
       bedtimeOpened = true;
       router.push("/bedtime");
     }).catch(() => undefined);

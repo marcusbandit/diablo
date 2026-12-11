@@ -1067,6 +1067,9 @@ def command_line(answer):
                 f"{CALL_TTL_S} s after it was sent so it never rings late; do not send it again before then.")
     if answer.get("claimed"):
         return f"His phone took it ({label}) but has not said yet whether it worked."
+    if spec.get("op") in QUICK_OPS:
+        return (f"Sent ({label}), but the phone has not picked it up yet; it may be asleep or offline. "
+                f"It is dropped {CALL_TTL_S} s after it was sent.")
     return (f"Sent ({label}), but the phone has not picked it up yet; it may be asleep or offline. "
             f"It stays queued for {COMMAND_TTL_S // 60} min.")
 

@@ -31,19 +31,26 @@ function Preview() {
   );
 }
 
+/** Usage access says which app is in front; notification access keeps the phone's line to the hub open at night. */
+function read() {
+  return { usage: phone.usageAccess(), line: phone.tripStatus().access };
+}
+
 /**
  * Bedtime, introduced: the nudge Milim sends when he reads in bed past lights out, then Android's
- * own page for Usage access, checked on the way back. Later leaves it; Settings keeps the way back.
+ * own page for Usage access and, when it is missing, for notification access, each checked on the
+ * way back. Later leaves it; Settings keeps the way back.
  */
 export default function BedtimeIntro() {
   const insets = useSafeAreaInsets();
-  const [done, setDone] = useState(() => phone.usageAccess());
+  const [status, setStatus] = useState(read);
+  const done = status.usage && status.line;
 
-  const read = useCallback(() => setDone(phone.usageAccess()), []);
+  const reread = useCallback(() => setStatus(read()), []);
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (s) => s === "active" && read());
+    const sub = AppState.addEventListener("change", (s) => s === "active" && reread());
     return () => sub.remove();
-  }, [read]);
+  }, [reread]);
 
   const leave = useCallback(() => {
     void bedtimeIntro.mark();
@@ -61,7 +68,9 @@ export default function BedtimeIntro() {
     }, [leave]),
   );
 
-  const act = () => (done ? leave() : void phone.openUsageAccess());
+  const act = () => (done ? leave() : !status.usage ? void phone.openUsageAccess() : void phone.openTripAccess());
+  const clicks = !status.usage ? S.bedtime.clicks : S.trip.clicks;
+  const button = done ? S.bedtime.next_ : !status.usage ? S.bedtime.allow : S.trip.allow;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -73,7 +82,7 @@ export default function BedtimeIntro() {
         </View>
         {done ? null : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: space(1.5) }}>
-            {S.bedtime.clicks.map((c, i) => (
+            {clicks.map((c, i) => (
               <View key={`${c}-${i}`} style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
                 {i > 0 ? <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>{S.bedtime.then}</Text> : null}
                 <Text style={{ color: color.text, fontFamily: font.medium, ...type.sub, backgroundColor: color.raised, borderRadius: radius.control, paddingHorizontal: space(2), paddingVertical: space(1) }}>{c}</Text>
@@ -83,7 +92,7 @@ export default function BedtimeIntro() {
         )}
         <View style={{ gap: space(1), width: "100%", maxWidth: 420, alignSelf: "center" }}>
           <Pressable onPress={act} accessibilityRole="button" style={({ pressed }) => ({ backgroundColor: PINK.fill, borderRadius: radius.field, paddingVertical: space(3), alignItems: "center", opacity: pressed ? 0.85 : 1 })}>
-            <Text style={{ color: PINK.ink, fontFamily: font.heavy, ...type.body }}>{done ? S.bedtime.next_ : S.bedtime.allow}</Text>
+            <Text style={{ color: PINK.ink, fontFamily: font.heavy, ...type.body }}>{button}</Text>
           </Pressable>
           {done ? null : (
             <Pressable onPress={leave} accessibilityRole="button" style={{ alignItems: "center", paddingVertical: space(2) }}>

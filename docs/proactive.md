@@ -161,6 +161,7 @@ beside the check-ins, on the main hub only, and looks every 30 seconds.
 
 The switch is Nudge you to sleep when you read late under On his own (`bedtime.reading`, on), read and
 written through `GET` and `POST /v1/proactive` (`{"bedtime": true}`). `bedtime_last` says what the last
-look decided. The phone needs Usage access, which the app's Bedtime introduction asks for (Settings,
-Bedtime nudge).
+look decided. The phone needs Usage access, and notification access, which keeps its line to the hub open at night;
+the app's Bedtime introduction asks for whichever is missing (Settings, Bedtime nudge). A nudge the phone
+claimed counts even when its answer comes late, and one it refuses (notifications off) ends that night's nudges.
 

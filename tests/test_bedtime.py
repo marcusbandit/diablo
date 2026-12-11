@@ -140,7 +140,9 @@ class Phone:
         self.sent.append(spec)
         if spec["op"] == "front":
             return self.reading or {"state": "expired", "detail": "no phone picked it up in time"}
-        return {"state": "done" if self.notify_ok else "failed", "detail": "shown"}
+        if self.notify_ok is None:
+            return {"state": "expired", "claimed": False, "detail": "no phone picked it up in time"}
+        return {"state": "done" if self.notify_ok else "failed", "detail": "shown" if self.notify_ok else "notifications are off"}
 
     def nudges(self):
         return [s for s in self.sent if s["op"] == "notify"]
@@ -207,14 +209,34 @@ class LoopCase(unittest.TestCase):
         self.assertEqual(len(fake.sent), 6)
         self.assertEqual(fake.nudges(), [])
 
-    def test_a_nudge_that_did_not_land_is_tried_again(self):
-        fake = Phone(front(since=ts(12, 3, 0)), notify_ok=False)
+    def test_a_nudge_no_phone_picked_up_is_tried_again(self):
+        fake = Phone(front(since=ts(12, 3, 0)), notify_ok=None)
         loop = self.loop(fake)
         self.run_at(loop, ts(12, 3, 31))
         self.assertEqual(self.stored, [])
         fake.notify_ok = True
         self.run_at(loop, ts(12, 3, 35))
         self.assertEqual(len(self.stored), 1)
+
+    def test_a_nudge_the_phone_took_but_answered_late_still_counts(self):
+        fake = Phone(front(since=ts(12, 3, 0)))
+
+        async def late(spec):
+            fake.sent.append(spec)
+            if spec["op"] == "front":
+                return fake.reading
+            return {"state": "pending", "claimed": True, "detail": "the phone took it and has not said how it went"}
+
+        loop = self.loop(fake)
+        loop.send = late
+        self.run_at(loop, *[ts(12, 3, 15) + 60 * m for m in range(0, 120)])
+        self.assertEqual(len(fake.nudges()), 2)
+
+    def test_a_refused_nudge_stops_the_night(self):
+        fake = Phone(front(since=ts(12, 3, 0)), notify_ok=False)
+        self.run_at(self.loop(fake), *[ts(12, 3, 15) + 60 * m for m in range(0, 120)])
+        self.assertEqual(len(fake.nudges()), 1)
+        self.assertEqual(fake.sent[-1]["op"], "notify")
 
     def test_a_moved_lights_out_moves_the_nudge(self):
         fake = Phone(front(since=ts(12, 2, 0)))

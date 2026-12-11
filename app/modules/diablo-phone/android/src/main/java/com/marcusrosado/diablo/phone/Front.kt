@@ -17,13 +17,15 @@ import org.json.JSONObject
 /**
  * The app in front and since when, for the hub's bedtime nudge (hub/bedtime.py), read from
  * Android's usage events. It needs Usage access, which only he can grant in Android's settings;
- * nothing here reads what the app shows. The nudge itself is a plain notification.
+ * nothing here reads what the app shows. The nudge itself is a plain notification. Before Android 9
+ * there is no screen off event, so leaving the app counts as the end of its turn in front.
  */
 object Front {
   private const val CHANNEL = "diablo-bedtime"
   private const val NUDGE_ID = 6100
   private const val LOOK_BACK_MS = 12 * 3600 * 1000L
   private const val RESUMED = 1
+  private const val PAUSED = 2
   private const val SCREEN_OFF = 16
 
   fun allowed(context: Context): Boolean {
@@ -62,6 +64,7 @@ object Front {
           since = event.timeStamp
         }
         SCREEN_OFF -> pkg = null
+        PAUSED -> if (Build.VERSION.SDK_INT < 28 && event.packageName == pkg) pkg = null
       }
     }
     val out = JSONObject().put("screen_on", screenOn)

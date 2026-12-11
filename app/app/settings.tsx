@@ -149,7 +149,7 @@ export default function Settings() {
           <Group title={S.settings.phone}>
             <Line label={S.trip.settings} value={tripLine} onPress={() => router.push("/trip")} />
             <Line label={S.calls.settings} value={callsLine} onPress={() => router.push("/calls")} />
-            <Line label={S.bedtime.settings} value={usage ? S.bedtime.on : S.bedtime.off} onPress={() => router.push("/bedtime")} />
+            <Line label={S.bedtime.settings} value={usage && trips.access ? S.bedtime.on : S.bedtime.off} onPress={() => router.push("/bedtime")} />
           </Group>
         ) : null}
         <HubStatus watch={s.hubWatch} online={s.link === "online"} />

@@ -16,7 +16,8 @@ on, since which site a browser shows cannot be read without accessibility access
 in front with the screen on for bedtime.after_min minutes counted from lights out, Milim sends one push to
 his phone (a phone command of op notify), and the same line lands in the main conversation as hers. At
 most one more comes bedtime.again_min minutes later while he still reads; then nothing more that night.
-The night's nudges are kept in STATE, so a restart never sends a third.
+The night's nudges are kept in STATE, so a restart never sends a third. A nudge the phone claimed counts even
+when its answer comes late; one the phone refuses (notifications off) stops the nudges for that night.
 
 bedtime.reading turns it off; it shows under On his own in the central card's Settings. Only the main
 hub runs it, never the standby.
@@ -259,8 +260,8 @@ class Loop:
         if state.get("night") != key:
             state = {"night": key, "nudges": [], "looked": 0.0, "screen_on": False}
         nudges = [float(n) for n in state.get("nudges") or []]
-        if len(nudges) >= MAX_NUDGES:
-            self.last = "done for the night"
+        if len(nudges) >= MAX_NUDGES or state.get("refused"):
+            self.last = state.get("refused") or "done for the night"
             return self.last
         gap = (cfg["poll_min"] if state.get("screen_on") else cfg["idle_min"]) * 60
         if now - float(state.get("looked") or 0.0) < gap:
@@ -273,7 +274,11 @@ class Loop:
         if which:
             line = self.rng.choice(LINES[which])
             answer = await self.send({"op": "notify", "title": TITLE, "text": line, "label": "bedtime nudge"})
-            if isinstance(answer, dict) and answer.get("state") == "done":
+            answer = answer if isinstance(answer, dict) else {}
+            if answer.get("state") == "failed":
+                state["refused"] = f"the phone would not show the nudge tonight: {answer.get('detail') or 'no reason given'}"
+                self.last = state["refused"]
+            elif answer.get("state") == "done" or (answer.get("state") == "pending" and answer.get("claimed")):
                 state["nudges"] = nudges + [now]
                 self.last = f"nudged: {why}"
                 try:
@@ -281,7 +286,7 @@ class Loop:
                 except Exception:
                     logger.exception("bedtime: keeping the nudge in the conversation failed")
             else:
-                self.last = f"the nudge did not reach the phone: {(answer or {}).get('detail') or 'no answer'}"
+                self.last = f"the nudge did not reach the phone: {answer.get('detail') or 'no answer'}"
         save(state, self.path)
         return self.last
 
