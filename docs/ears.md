@@ -507,23 +507,27 @@ to the default sink's monitor, the exact audio going out, through `parec`.
 `voice/duck.py` turns every other app's stream down while a conversation is on: from the
 listening chime through thinking and the reply, and the whole of speech control and dictation
 to Diablo. The sound comes back the moment the conversation ends, with no linger. It works per
-stream (PipeWire sink inputs through `pactl`), so his master volume is never touched, and it
-looks again every 0.25 s, so a video or song that starts mid-conversation goes down too.
+stream, on each playback stream's PipeWire soft volume (`pw-dump` to read, `pw-cli set-param`
+to write), so his master volume is never touched, and it looks again every 0.25 s, so a video or
+song that starts mid-conversation goes down too.
 Diablo's own voice and chimes (`Diablo`, `pw-play`, `diablo-voice`) are never touched, and
 neither is an app his gvoice rules mark "nothing".
 
-- Afterwards each stream gets back the exact volume it had, only where nobody moved it: a
-  volume he changed meanwhile stays where he put it, also when the level changes mid-conversation.
-- WirePlumber saves each app's last volume. A stream that closes while down leaves its app
-  saved low, so that app is kept as an orphan, and its next stream that starts at the low level
-  is lifted back, which mends the saved volume too. A new stream of an app that is down and
-  opens mid-conversation at the low level is taken as down already, not lowered twice.
-- What is down, and the orphans, are in `~/.local/state/diablo/ducked.json`: a crash gives it
-  all back on the next start, a stop gives it back on the way out, and a `pactl` that does not
-  answer keeps the list to try again. The ears own it, so a hub restart cannot strand anything.
+- It never writes the volume pactl and the mixer show. WirePlumber saves that one per app and
+  hands it to the app's next stream, so ducking through it once left a chat app and the
+  browser saved near silent for good (#513). The soft volume is never saved: a stream that
+  closes while down leaves its app as it was.
+- Afterwards each stream's soft volume goes back to its own volume, which is exact. A volume he
+  changes while it is down wins at once, since a mixer write beats the soft one, and stays.
+- What is down is in `~/.local/state/diablo/ducked.json`: a crash gives it all back on the next
+  start, a stop gives it back on the way out, and a `pw-dump` that does not answer keeps the
+  list to try again. The ears own it, so a hub restart cannot strand anything. On start and
+  every 30 s with no conversation on, a safety net lifts any stream whose soft volume still
+  sits below its own.
 - The holds above leave the dims to it: a stream it turned down is never dimmed by a hold as
-  well, since two owners of one volume would each give back the other's level. Pauses still
-  happen as before.
+  well. A hold's own dims go through the same soft volume, never through gvoice and pactl, so
+  the duck and a hold can never take each other's lowered level for a stream's own. Pauses
+  and mutes still go through gvoice as before.
 - A paused video never plays again before its sound is back (Marcus: "There shall never be a
   moment where video is playing that was playing before, where there is no audio"). A hold that
   is about to resume a player first has the duck give the sound back and waits for it. When the
