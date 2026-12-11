@@ -9,7 +9,8 @@ from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Inp
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-from . import agent, brains, choices, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import agent, brains, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import answering as answerjudge
 from . import origin as origins
 
 logging.basicConfig(level=logging.INFO)
@@ -152,22 +153,26 @@ def replied_question(message):
     return None
 
 
-def take_answer(message, text):
-    """The question this message answers, already recorded, or None for an ordinary message. An
-    ordinary message means he has moved on from any choice cards on his desk, so they come down."""
+async def take_answer(message, text):
+    """(the question this message answers, already recorded, or None; the note for the brain when a
+    question is open and this message leaves it open). A message that does not answer leaves the
+    question and its cards as they are (hub/answering.py)."""
     found = replied_question(message)
-    try:
-        if found is not None:
+    if found is not None:
+        try:
             if questions.says_always(found, text):
-                return questions.choose(found, [], source="telegram", always=True)
-            return questions.choose(found, [], text, "telegram")
-        found, named = questions.match_reply(brains.MAIN, text)
-        if found is not None:
-            return questions.choose(found, named, source="telegram", always=questions.says_always(found, text))
-    except questions.Problem:
-        return None
-    choices.heard(brains.MAIN)
-    return None
+                return questions.choose(found, [], source="telegram", always=True), None
+            return questions.choose(found, [], text, "telegram"), None
+        except questions.Problem:
+            return None, None
+    found, verdict = await answerjudge.match(brains.MAIN, text)
+    if found is None:
+        return None, None
+    if verdict.answers:
+        answered = await asyncio.to_thread(answerjudge.record, found, verdict, text, "telegram")
+        if answered is not None:
+            return answered, None
+    return None, answerjudge.still_open_note(found, verdict)
 
 
 def steps_meta(turn):
@@ -176,13 +181,11 @@ def steps_meta(turn):
     return {"steps": [{"step": step, "tool": events.plain_step(step)} for step in steps]} if steps else {}
 
 
-async def answer(update, context, text, images=None, meta=None, answering=None):
+async def answer(update, context, text, images=None, meta=None, answering=None, left_open=None):
     message = update.effective_message
     settings.set_setting("telegram_chat_id", str(message.chat_id))
-    if answering is None and not images:
-        answering = take_answer(message, text)
-    elif answering is None:
-        choices.heard(brains.MAIN)
+    if answering is None and left_open is None and not images:
+        answering, left_open = await take_answer(message, text)
     if answering is not None:
         meta = dict(meta or {}, answers=answering["id"])
     persona = personas.spoke(questions.answer_persona(answering, text))
@@ -194,7 +197,8 @@ async def answer(update, context, text, images=None, meta=None, answering=None):
     progress.start()
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
-                                notes=[origins.reply_line(came)], persona=persona, message_id=said_id, **hint)
+                                notes=[origins.reply_line(came)] + ([left_open] if left_open else []), persona=persona,
+                                message_id=said_id, **hint)
     except BaseException:
         if answering is not None:
             questions.reopen(answering)
@@ -557,9 +561,10 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not text:
             await message.reply_text(VOICE_UNSUPPORTED_TEXT)
             return
-        answering = take_answer(message, text)
+        answering, left_open = await take_answer(message, text)
         if settings.get("tts_provider") in ("", "none"):
-            await answer(update, context, text, meta={"voice": True, "language": language}, answering=answering)
+            await answer(update, context, text, meta={"voice": True, "language": language}, answering=answering,
+                         left_open=left_open or "")
             return
         persona = personas.spoke(questions.answer_persona(answering, text))
         heard = {"voice": True, "language": language, "persona": persona, "origin": origins.telegram(voice=True),
@@ -570,7 +575,8 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         hint = {"thread_hint": answering["threads"]} if answering and answering.get("threads") else {}
         try:
             turn = await brains.ask(brains.MAIN, said, origin="telegram voice note",
-                                    notes=[VOICE_BRIEF, origins.reply_line(heard["origin"])], persona=persona, message_id=said_id, **hint)
+                                    notes=[VOICE_BRIEF, origins.reply_line(heard["origin"])] + ([left_open] if left_open else []),
+                                    persona=persona, message_id=said_id, **hint)
         except BaseException:
             if answering:
                 questions.reopen(answering)

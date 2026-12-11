@@ -8,9 +8,9 @@ marked. Each piece is its own beat of a marks show with `keep`, paced by the lin
 so the cards come in one by one as he says them.
 
 The cards come down by themselves the moment the question is settled in any way: an option picked
-in any app, an answer in his own words, a newer question, cancel_question, or expiry. A new line
-from him in the same conversation that the hub did not take as an answer also takes them down
-(heard()), since he has moved on from the cards even when the brain never withdraws the question.
+in any app, an answer in his own words, a newer question, cancel_question, or expiry. A line from
+him that does not answer it, like "give me a moment" or a question about the options, leaves them
+up: hub/answering.py judges each line while a question is open.
 Each beat carries the question in its item's `source`, so the screen store (hub/onscreen.py) finds
 the cards by question even after a restart or after on_screen drew them again.
 
@@ -201,20 +201,6 @@ def settle(question, publish=None):
         if tracked:
             _current.update(show="", question="", conv="")
     take_down(lambda source: source.get("question") == question_id, up, publish)
-
-
-def heard(conv, publish=None):
-    """A new line from him in conv that the hub did not take as an answer: the cards of a question
-    asked there come down, as he has moved on from them, whether or not the brain withdraws it."""
-    conv = str(conv or "")
-    if not conv:
-        return
-    with _lock:
-        tracked = bool(_current["question"]) and _current["conv"] == conv
-        up = tracked and bool(_current["show"])
-        if tracked:
-            _current.update(show="", question="", conv="")
-    take_down(lambda source: source.get("conv") == conv, up, publish)
 
 
 def take_down(match, up=False, publish=None):

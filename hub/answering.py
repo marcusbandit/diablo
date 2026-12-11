@@ -1,0 +1,255 @@
+"""Whether a new line from Marcus answers the question that is open in its conversation.
+
+A question asked with ask_user stays open, with its buttons in his apps and its cards on his
+desk, until he really answers it. Each line he says or types while one is open is judged here:
+
+- rule: an option by its number or label ("two", "option three", "Hall A"), or an Always on an
+  approval, is a pick at once (questions.parse_answer). A short line that only asks for time
+  ("give me a moment", "let me think", "hold on") and a question about the options ("what does
+  option two mean?") are no answer, also at once.
+- model: anything else goes to a one-shot Haiku call that says pick (and which option), own (a
+  real answer in his own words) or no (he defers, asks about the options, or talks about
+  something else). It waits at most questions.judge_timeout seconds.
+
+A pick or an answer in his own words is recorded on the question, which closes it and takes the
+cards down. Everything else, a timeout or a failed call included, leaves the question open and the
+cards up; the brain's turn then carries a note saying so, so it never withdraws the question for a
+line that did not answer it.
+"""
+
+import asyncio
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+
+from . import questions, settings, threads
+
+logger = logging.getLogger(__name__)
+
+TIMEOUT_S = 2.5
+DEFER_WORDS = 14
+LINE_CHARS = 600
+
+SYSTEM = """You decide whether Marcus's newest line answers an open question that his assistant asked him with numbered options. Reply with one JSON object and nothing else:
+{"verdict": "pick", "options": [N]} when he chooses an option, by its number, its label, or a paraphrase of it (N counts from 1);
+{"verdict": "own"} when he gives a real answer to the question in his own words that is none of the options;
+{"verdict": "no"} when the line does not answer the question: he asks for time or says he is still thinking, he asks about the options or the question, or he talks about something else.
+When you are unsure, say no."""
+
+DEFER_RE = re.compile(
+    r"\b(give me (a|one|some) (moment|minute|min|sec|second|bit)|(one|a|just a) (moment|minute|min|sec|second)"
+    r"|let me (think|see|check|look|mull|sleep on)|i( need| have| want)? to think|need (a|some|more) time"
+    r"|thinking( about)? it|think about it|hold on|hang on|wait|not (yet|sure yet)|i'?ll (think|get back|decide|let you know)"
+    r"|later|in a (moment|minute|bit)|hmm+|um+|uh+|vent|et (øjeblik|sekund)|lad mig (tænke|se)|jeg skal (lige )?tænke)\b")
+CLARIFY_RE = re.compile(
+    r"\b(mean|meaning|means|difference|differ|explain|tell me more|more about|what is|what's|whats|what are|what does"
+    r"|what do|how does|how do|how is|which is|why|what about|hvad betyder|forskel)\b")
+
+
+@dataclass
+class Verdict:
+    kind: str
+    choices: list = field(default_factory=list)
+    always: bool = False
+    by: str = "rule"
+
+    @property
+    def answers(self):
+        return self.kind in ("pick", "own")
+
+
+def _on():
+    return str(settings.get("questions.judge") or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def timeout():
+    try:
+        return max(0.2, float(settings.get("questions.judge_timeout") or TIMEOUT_S))
+    except (TypeError, ValueError):
+        return TIMEOUT_S
+
+
+def names_an_option(question, words):
+    """Whether the line mentions an option by a number in range or a word of its label."""
+    options = question.get("options") or []
+    for word in words:
+        value = int(word) if word.isdigit() else questions.NUMBER_WORDS.get(word)
+        if word in ("one", "to", "en", "fire"):
+            value = None
+        if value is not None and 1 <= value <= len(options):
+            return True
+    label_words = {w for o in options for w in questions._words(o.get("label")) if w not in questions.FILLER and len(w) > 2}
+    return bool(label_words.intersection(words))
+
+
+def by_rule(question, text):
+    """The verdict the rules alone can give, or None when the line needs the model."""
+    choices, always = questions.parse_answer(question, text)
+    if choices is not None:
+        return Verdict("pick", choices, always)
+    words = questions._words(text)
+    if not words:
+        return Verdict("other")
+    normal = " ".join(words)
+    if len(words) <= DEFER_WORDS and DEFER_RE.search(normal) and not names_an_option(question, words):
+        return Verdict("defer")
+    asks = str(text).strip().endswith("?") or words[0] in ("what", "which", "how", "why", "whats", "hvad", "hvilken")
+    if asks and CLARIFY_RE.search(normal):
+        return Verdict("clarify")
+    return None
+
+
+def prompt(question, text):
+    lines = [f"Question: {questions._flat(question.get('question'), 400)}", "Options:"]
+    for index, option in enumerate(question.get("options") or []):
+        detail = questions._flat(option.get("description"), 160)
+        lines.append(f"{index + 1}. {questions._flat(option.get('label'), 80)}" + (f": {detail}" if detail else ""))
+    if question.get("multi"):
+        lines.append("He may pick more than one.")
+    lines.append(f"His line: {json.dumps(questions._flat(text, LINE_CHARS), ensure_ascii=False)}")
+    return "\n".join(lines)
+
+
+def parse(raw, question):
+    """The model's verdict, or one of kind no when it said something else."""
+    found = re.search(r"\{.*\}", str(raw or ""), re.S)
+    if not found:
+        return Verdict("other", by="model")
+    try:
+        data = json.loads(found.group(0))
+    except ValueError:
+        return Verdict("other", by="model")
+    kind = str(data.get("verdict") or "").strip().lower()
+    if kind == "own":
+        return Verdict("own", by="model")
+    if kind != "pick":
+        return Verdict("other", by="model")
+    picked = data.get("options")
+    if picked is None and data.get("option") is not None:
+        picked = [data.get("option")]
+    count = len(question.get("options") or [])
+    choices = []
+    for value in picked if isinstance(picked, list) else []:
+        try:
+            index = int(value) - 1
+        except (TypeError, ValueError):
+            return Verdict("other", by="model")
+        if not 0 <= index < count:
+            return Verdict("other", by="model")
+        if index not in choices:
+            choices.append(index)
+    if not choices or (len(choices) > 1 and not question.get("multi")):
+        return Verdict("other", by="model")
+    return Verdict("pick", choices, by="model")
+
+
+quick = threads.Quick(SYSTEM, spare=False)
+_loop = {"loop": None}
+
+
+async def judge(question, text):
+    """Whether this line answers the question. Never raises; a slow or failed model call is no answer."""
+    found = by_rule(question, text)
+    if found is not None:
+        return found
+    if not _on():
+        return Verdict("unsure", by="off")
+    call = asyncio.create_task(quick.ask(prompt(question, text)))
+    try:
+        raw = await asyncio.wait_for(asyncio.shield(call), timeout())
+    except asyncio.TimeoutError:
+        call.add_done_callback(lambda task: task.exception() if not task.cancelled() else None)
+        logger.info("answer judge timed out for %s", question.get("id"))
+        return Verdict("unsure", by="timeout")
+    except Exception as error:
+        logger.info("answer judge failed for %s: %s", question.get("id"), error)
+        return Verdict("unsure", by="error")
+    _prepare()
+    verdict = parse(raw, question)
+    logger.info("answer judge for %s: %s %s", question.get("id"), verdict.kind, verdict.choices)
+    return verdict
+
+
+async def match(conv, text, judged=True):
+    """The newest pending question in conv and the verdict on this line, or (None, None). judged
+    false keeps to the rules, for lines that are not his, like another agent's."""
+    found = questions.pending(conv)
+    if not found:
+        return None, None
+    if not judged:
+        verdict = by_rule(found[0], text)
+        return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other")
+    return found[0], await judge(found[0], text)
+
+
+def record(question, verdict, text, source):
+    """Records a verdict that answers on its question; the answered question, or None when it cannot count.
+    A pick the model read from a longer line keeps his words beside it when the question takes words."""
+    words = ""
+    if verdict.kind == "own" or (verdict.by == "model" and question.get("allow_text")):
+        words = text
+    if verdict.kind == "own" and not question.get("allow_text"):
+        return None
+    try:
+        return questions.choose(question, verdict.choices, words, source, always=verdict.always)
+    except questions.Problem:
+        return None
+
+
+def still_open_note(question, verdict):
+    """The note on a turn whose line left the question open."""
+    if verdict is None or verdict.answers or question is None:
+        return None
+    if verdict.kind in ("unsure",):
+        return (f"[question {question['id']} is still open with its options on his screen. Only if this line really "
+                "answers it, carry on from his answer and cancel_question it; otherwise leave it open.]")
+    return (f"[question {question['id']} is still open with its options on his screen: this line does not answer it. "
+            "Leave the question and its cards up, do not cancel_question it or hide them.]")
+
+
+def watch(loop):
+    """Keeps a Haiku process ready while a question is open, so judging his next line pays only the
+    model time, and lets it go once nothing is open."""
+    _loop["loop"] = loop
+    if on_question not in questions.listeners:
+        questions.listeners.append(on_question)
+
+
+def on_question(question):
+    loop = _loop["loop"]
+    if loop is None or loop.is_closed():
+        return
+    if question.get("state") == "pending":
+        loop.call_soon_threadsafe(_prepare)
+    else:
+        loop.call_soon_threadsafe(_drop)
+
+
+def _prepare():
+    if _on() and quick.spare is None and threads.executable():
+        try:
+            quick.prepare()
+        except RuntimeError:
+            pass
+
+
+def _drop():
+    if questions.pending():
+        return
+    task, quick.spare = quick.spare, None
+    if task is None:
+        return
+
+    def kill(done):
+        try:
+            proc = done.result()
+        except BaseException:
+            return
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+
+    task.add_done_callback(kill)
