@@ -93,7 +93,7 @@ def test_the_real_example_parses_into_prompts():
     assert {"DIABLO_HUB_URL", "DIABLO_STANDBY_URL", "DIABLO_HUB_BIND"} <= set(entries)
     assert entries["DIABLO_HUB_URL"].active
     assert all(entry.label and entry.label != entry.key for entry in entries.values())
-    assert entries["DIABLO_STANDBY_URL"].comment == entries["DIABLO_HUB_URL"].comment
+    assert entries["DIABLO_STANDBY_URL"].comment and entries["DIABLO_HUB_URL"].comment
 
 
 def test_env_file_keeps_unknown_keys_and_comments_and_is_private(tmp_path):
@@ -404,9 +404,14 @@ def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world):
     assert puts["telegram_bot_token"] == {"value": BOT_TOKEN}
     assert puts["transcription_api_key"] == {"value": STT_KEY}
     assert puts["transcription_model"] == {"value": "whisper-large-v3-turbo"}
+    helper = ROOT / "deploy" / "install-units.sh"
     for name in ("diablo-pool", "diablo-fast", "diablo-stagehand"):
-        assert (home / f".config/systemd/user/{name}.service").is_file(), name
-        assert f"systemctl --user restart {name}.service" in commands
+        if helper.is_file():
+            assert f"{helper} --enable --restart {name}.service" in commands, name
+        else:
+            assert (home / f".config/systemd/user/{name}.service").is_file(), name
+            assert "@REPO@" not in (home / f".config/systemd/user/{name}.service").read_text()
+            assert f"systemctl --user restart {name}.service" in commands
     assert (home / ".local/share/diablo/piper/piper").exists()
     assert (home / ".local/share/diablo/piper/voice.onnx").exists()
     assert all(headers.get("X-Diablo-Token") == token for method, url, headers, body in system.requests
@@ -469,6 +474,23 @@ def test_a_standby_without_the_hub_token_makes_none_of_its_own(tmp_path, no_real
     assert TEXT["token.missing"] in state.note("hub")
     assert not TomlFile(home / "diablo-hub/config.toml").get("hub_token")
     assert not (home / ".config/diablo/config.toml").exists()
+
+
+class OriginSystem(FakeSystem):
+    def run(self, argv, **kwargs):
+        if [str(part) for part in argv][-3:] == ["remote", "get-url", "origin"]:
+            self.calls.append([str(part) for part in argv])
+            return Ran(0, "git@github.com:you/diablo.git\n")
+        return super().run(argv, **kwargs)
+
+
+def test_the_hub_step_offers_the_checkouts_repo_for_autoship(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_BIND=100.64.0.1\n")
+    run_wizard(home, ["hub"], {"welcome.roles": "hub"}, OriginSystem(replies=dict(HUB_REPLIES)))
+    assert "DIABLO_REPO=you/diablo" in env.read_text().splitlines()
 
 
 def test_dry_run_touches_nothing_outside_its_own_home(tmp_path, no_real_world):

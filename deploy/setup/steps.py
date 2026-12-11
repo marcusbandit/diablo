@@ -327,6 +327,7 @@ def hub(ctx):
         problems.append(t("hub.unhealthy", url=url))
         ui.fail(t("hub.unhealthy", url=url))
         ui.note(t("hub.journal_standby" if standby else "hub.journal"))
+    ctx.ask_key("DIABLO_REPO", discovered=github_repo(ctx))
     ask_sections(ctx, "hub")
     ctx.save_env()
     return finished(problems)
@@ -667,7 +668,7 @@ def github_repo(ctx):
 
 def phone(ctx):
     ui, problems = ctx.ui, []
-    repo = github_repo(ctx)
+    repo = ctx.env.get("DIABLO_REPO") or github_repo(ctx)
     if repo:
         ui.para(t("phone.install", url=f"https://github.com/{repo}/releases"))
     else:
