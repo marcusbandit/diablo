@@ -230,9 +230,8 @@ class Speaker:
         engine = self._local
         if engine is None or str(cfg.get("kokoro") or "on").strip().lower() in ("off", "0", "false", "no"):
             return None
-        voice = str(cfg.get("kokoro_voice") or "").strip() or personas.kokoro_voice(cfg, self.persona)
-        ja_voice = (str(cfg.get("kokoro_ja_voice") or "").strip()
-                    or personas.kokoro_voice(cfg, self.persona, japanese=True))
+        voice = personas.kokoro_voice(cfg, self.persona)
+        ja_voice = personas.kokoro_voice(cfg, self.persona, japanese=True)
         base = str(cfg.get("utterance_language") or "en")
         runs = [(code, run) for code, run in pronunciation.spoken(text, base) if run.strip()]
         if not runs:

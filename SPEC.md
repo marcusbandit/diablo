@@ -20,7 +20,7 @@ No comments in code. No em dashes anywhere. Sentence case in UI strings.
 
 ## Providers
 
-The brain is any OpenAI-compatible chat completions endpoint. Nothing in the repo names a provider as fixed; onboarding offers presets (fireworks, groq, openai, openrouter, together, mistral, deepseek, custom base url) and the model is swappable on the fly. STT for telegram voice notes is an ordered list of OpenAI-compatible audio transcriptions endpoints: diablo-stt on banditbox's GPU first, Groq when banditbox is off or unhealthy (docs/stt.md). TTS is Cartesia or OpenAI, with local piper as the always-present fallback on banditbox.
+The brain is any OpenAI-compatible chat completions endpoint. Nothing in the repo names a provider as fixed; onboarding offers presets (fireworks, groq, openai, openrouter, together, mistral, deepseek, custom base url) and the model is swappable on the fly. STT for telegram voice notes is an ordered list of OpenAI-compatible audio transcriptions endpoints: diablo-stt on the desktop box's GPU first, Groq when that box is off or unhealthy (docs/stt.md). TTS is Cartesia or OpenAI, then Kokoro-82M on the desktop box's GPU in diablo-kokoro.service, with local piper as the always-present last resort.
 
 ## Where settings and keys live
 
@@ -90,7 +90,7 @@ Safety: run_shell refuses commands matching rm -rf /, mkfs, dd if=, shutdown, re
 
 Echo control: while TTS is playing and for deaf_after_tts_s after, discard all mic audio and reset the VAD. Rate limit: max gate_calls_per_5min LLM gate calls per rolling 5 minutes, further utterances logged and dropped. Dictation pause: while the gvoice daemon reports listening true (SUPER+R deliberate dictation), the capture loop goes fully deaf, drains buffered audio and resets state, resuming when dictation stops.
 
-TTS on banditbox: tts_provider cartesia (POST api.cartesia.ai/tts/bytes, X-API-Key, wav pcm_s16le 24000) or openai (/audio/speech, wav), played with pw-play; cloud failure or no provider falls back to local piper at ~/.local/share/diablo/piper, en_GB-alan-medium; no voice available: log and skip speaking, the reply still reaches the hub.
+TTS on the desktop box: tts_provider cartesia (POST api.cartesia.ai/tts/bytes, X-API-Key, wav pcm_s16le 24000) or openai (/audio/speech, wav), played with pw-play; cloud failure or no provider falls back to Kokoro-82M, loaded once in its own process with its own memory cap (diablo-kokoro.service, voice/kokoro_server.py on 127.0.0.1:8769, reached through voice/kokoro.py; a server that does not answer sends lines to piper for 30 s; voices per persona in the hub settings kokoro.voice, milim.kokoro_voice and their ja_voice pair, bm_george and af_heart by default; a 401, 402 or 403 from Cartesia skips it for ten minutes, a 429 for one; the setting kokoro off skips it), then to local piper at ~/.local/share/diablo/piper, en_GB-alan-medium; no voice available: log and skip speaking, the reply still reaches the hub.
 
 Memory: every gated utterance and reply goes to hub POST /v1/messages source "voice". Agent context: last 20 messages any source plus up to 10 facts. Hub unreachable: log, continue without memory, never crash.
 

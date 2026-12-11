@@ -1,9 +1,12 @@
 """Kokoro-82M, the local voice the ears fall back to when Cartesia cannot speak.
 
-The model loads once into this process (the GPU when there is one, else the CPU) and stays
-resident, so a sentence comes back in well under a second: about 70 ms on the desk's GPU, in
-under a gigabyte of its memory. Order at the desk is Cartesia, then Kokoro, then Piper
-(voice/tts.py).
+Kokoro runs in a process of its own, diablo-kokoro.service (voice/kokoro_server.py, on
+127.0.0.1:8769), never inside the ears: with torch, the misaki readers and spaCy it holds about
+2 GB of memory, and the ears already sit near their own 1500M cap. The server loads the model
+once (the GPU when there is one, else the CPU) and keeps it, so a sentence comes back in well
+under a second, about 70 ms on the desk's GPU in under a gigabyte of its memory. The ears talk
+to it through Client; when the server is down, slow or fails, the line goes to Piper and the
+ears stay up. Order at the desk is Cartesia, then Kokoro, then Piper (voice/tts.py).
 
 Each persona has a Kokoro voice of her own beside her Cartesia one (hub/personas.py,
 `kokoro_voice`): Diablo a British man, Milim a bright woman. Japanese runs (kana, and
@@ -202,11 +205,78 @@ def _words(tokens, offset):
     return out
 
 
-ENGINE = Engine()
+URL = "http://127.0.0.1:8769"
+# A server that did not answer is not asked again for this long: each line goes straight to
+# Piper instead of waiting on a connect per sentence.
+DOWN_S = 30.0
+
+
+class Client:
+    """The ears' side: the same say and speaks as Engine, over HTTP to diablo-kokoro. Every
+    failure raises Unavailable, which sends the line to Piper."""
+
+    def __init__(self, url=URL, clock=time.monotonic):
+        self.url = url.rstrip("/")
+        self._clock = clock
+        self._down_until = 0.0
+        self._ja = None
+        self.ready = False
+
+    def _down(self, error):
+        if self._clock() >= self._down_until:
+            log.warning("the kokoro server did not answer (%s), piper speaks for %d s",
+                        type(error).__name__ if not isinstance(error, str) else error, int(DOWN_S))
+        self._down_until = self._clock() + DOWN_S
+        self.ready = False
+        raise Unavailable(str(error))
+
+    def _post(self, path, body, timeout):
+        import httpx
+
+        if self._clock() < self._down_until:
+            raise Unavailable("kokoro server down")
+        try:
+            response = httpx.post(self.url + path, json=body, timeout=httpx.Timeout(timeout, connect=0.5))
+        except httpx.HTTPError as error:
+            self._down(error)
+        if response.status_code >= 500:
+            self._down(f"status {response.status_code}")
+        response.raise_for_status()
+        return response
+
+    def speaks(self, language):
+        if not str(language).startswith("ja"):
+            return True
+        if self._ja is None:
+            try:
+                self._ja = bool(self._post("/health", {}, 3.0).json().get("ja"))
+            except Unavailable:
+                return False
+        return self._ja
+
+    def say(self, text, voice, speed=1.0):
+        import json
+
+        response = self._post("/say", {"text": text, "voice": voice, "speed": float(speed or 1.0)}, 15.0)
+        self.ready = True
+        words = [tuple(w) for w in json.loads(response.headers.get("x-words") or "[]")]
+        return response.content, words
+
+    def warm(self, voices=()):
+        try:
+            self._post("/warm", {"voices": list(voices)}, 60.0)
+            self.ready = True
+            return True
+        except Exception as error:
+            log.info("kokoro server not warmed: %s", error)
+            return False
+
+
+ENGINE = Client()
 
 
 def warm(voices=()):
-    """Loads Kokoro in the background so the first fallback line does not wait for it."""
+    """Asks the server to load the voices in the background, so the first fallback line runs warm."""
     thread = threading.Thread(target=ENGINE.warm, args=(tuple(voices),), name="kokoro-warm", daemon=True)
     thread.start()
     return thread

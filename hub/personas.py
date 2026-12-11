@@ -169,12 +169,9 @@ def kokoro_voice(settings, persona, japanese=False):
 
 def voiced(settings, persona):
     """A copy of the settings with tts_voice_id set to this persona's voice, for code that reads
-    tts_voice_id directly (the phrase bank, lip sync), and kokoro_voice and kokoro_ja_voice set to
-    her local voices."""
+    tts_voice_id directly (the phrase bank, lip sync)."""
     out = dict(settings)
     out[VOICE_KEYS[DIABLO]] = voice(settings, persona)
-    out["kokoro_voice"] = kokoro_voice(settings, persona)
-    out["kokoro_ja_voice"] = kokoro_voice(settings, persona, japanese=True)
     return out
 
 
