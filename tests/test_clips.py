@@ -328,8 +328,22 @@ class TestPlayAtDesk(unittest.TestCase):
         self.assertTrue(calls[1][-1].endswith("/00-c0.wav"))
         self.assertIn("voice.quiet clip '~/.cache/diablo/clips/", calls[2][-1])
 
+    def test_a_clip_already_on_the_desk_is_played_from_there(self):
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True, "seconds": 2.0}), stderr="")
+
+        with mock.patch("hub.desktop.desktop_host", return_value="desk"), \
+                mock.patch("hub.desktop.desktop_repo", return_value="Projects/diablo"), \
+                mock.patch("hub.mcp_server.socket.gethostname", return_value="pi"):
+            said = self.mcp.play_at_desk({"files": ["/tmp/vt-elsewhere/c1.wav"]}, run=run)
+        self.assertIn("2.0 s", said)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("voice.quiet clip /tmp/vt-elsewhere/c1.wav", calls[0][-1])
+
     def test_refuses_what_is_not_a_clip(self):
-        self.assertIn("no file", self.mcp.play_at_desk({"files": ["/nonexistent/x.wav"]}))
         text = self.folder / "notes.txt"
         text.write_text("hi")
         self.assertIn("not an audio file", self.mcp.play_at_desk({"files": [str(text)]}))

@@ -125,12 +125,12 @@ EXTRA = [
     },
     {
         "name": "play_at_desk",
-        "description": "Play audio files on Marcus's desk speakers, such as Fish voice samples you generated: files on this box (wav, mp3, ogg, opus or flac), played in the order given through the ears' own speaker queue. Your spoken reply waits until the last clip has played, so it never talks over them, and his name cuts them off. It answers at once with their total length. Never play sound on the desk with pw-play, paplay, aplay or mpv over ssh; use this.",
+        "description": "Play audio files on Marcus's desk speakers, such as Fish voice samples you generated: files on this box or on the desktop box (wav, mp3, ogg, opus or flac), played in the order given through the ears' own speaker queue. Your spoken reply waits until the last clip has played, so it never talks over them, and his name cuts them off. It answers at once with their total length. Never play sound on the desk with pw-play, paplay, aplay or mpv over ssh; use this.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "files": {"type": "array", "items": {"type": "string"},
-                          "description": "absolute paths of the clips on this box, in the order to play them (at most 20)"},
+                          "description": "absolute paths of the clips, on this box or already on the desktop box, in the order to play them (at most 20)"},
             },
             "required": ["files"],
         },
@@ -640,7 +640,8 @@ DESK_CLIPS = ".cache/diablo/clips"
 
 def play_at_desk(arguments, run=None):
     """Copies clips from this box to the desktop box and hands them to the ears (voice.quiet clip),
-    which play them through the same speaker queue as his replies."""
+    which play them through the same speaker queue as his replies. A path not on this box is taken
+    as one already on the desktop box; the ears say when it is not there either."""
     from . import desktop
 
     files = arguments.get("files")
@@ -653,32 +654,35 @@ def play_at_desk(arguments, run=None):
     paths = []
     for raw in files:
         path = os.path.abspath(os.path.expanduser(str(raw)))
-        if not os.path.isfile(path):
-            return f"no file {path}"
         if not path.lower().endswith(CLIP_TYPES):
             return f"{os.path.basename(path)} is not an audio file this can play"
         paths.append(path)
-    if sum(os.path.getsize(p) for p in paths) > CLIPS_MAX_BYTES:
+    here = [p for p in paths if os.path.isfile(p)]
+    if sum(os.path.getsize(p) for p in here) > CLIPS_MAX_BYTES:
         return "the clips are over 100 MB together"
     run = run or subprocess.run
     host = desktop.desktop_host()
-    if socket.gethostname() == host:
+    if socket.gethostname() == host or not here:
         targets = paths
     else:
         folder = f"{DESK_CLIPS}/{uuid.uuid4().hex[:12]}"
-        targets = [f"{folder}/{i:02d}-{os.path.basename(p)}" for i, p in enumerate(paths)]
         ssh = ["-o", "ConnectTimeout=8", "-o", "BatchMode=yes"]
+        targets = []
         try:
             made = run(["ssh", *ssh, host, f"mkdir -p {shlex.quote(folder)}"], capture_output=True, text=True, timeout=20)
             if made.returncode != 0:
                 return f"could not reach {host}: {(made.stderr or '').strip()[-200:]}"
-            for path, target in zip(paths, targets):
+            for i, path in enumerate(paths):
+                if path not in here:
+                    targets.append(path)
+                    continue
+                target = f"{folder}/{i:02d}-{os.path.basename(path)}"
                 sent = run(["scp", "-q", *ssh, path, f"{host}:{target}"], capture_output=True, text=True, timeout=120)
                 if sent.returncode != 0:
                     return f"could not copy {os.path.basename(path)} to {host}: {(sent.stderr or '').strip()[-200:]}"
+                targets.append(f"~/{target}")
         except (OSError, subprocess.TimeoutExpired) as error:
             return f"could not copy the clips to {host}: {error}"
-        targets = [f"~/{t}" for t in targets]
     try:
         done = desktop.desktop_run(["python3", "-m", "voice.quiet", "clip", *targets], timeout=40, run=run)
     except desktop.Unreachable as error:
