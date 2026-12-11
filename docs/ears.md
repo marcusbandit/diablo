@@ -66,8 +66,14 @@ the score of every 80 ms lands in logcat under DiabloWake.
 4. The done chime (E6 then A5) plays. The audio goes to gvoice for text, then to the hub's
    `POST /v1/chat` with source `voice`: the same brain and conversation as the desktop app,
    so the exchange shows up there too.
-5. He speaks the reply without code or links, and stops near 700 characters with "the rest
-   is in the chat". Then he sleeps until the next "Diablo". One wake gives one turn, with
+5. He speaks the reply without code or links. The written reply is never cut. A reply over 1200
+   characters (`SPOKEN_CHARS`) is not read out whole: the hub sums it up (`POST /v1/voice/sum-up`,
+   hub/sumup.py) and he says that instead, an opening that it ran long, worded fresh each time, the
+   gist, and an offer to read the whole thing or open the chat. The mic reopens after it. "Read it
+   out" says the whole reply, "open the chat" opens History on the central card, "that's enough"
+   sends him away, and anything else is a new turn. The offer holds for 3 minutes (`LONG_KEEP_S`)
+   and ends with the next turn. When the hub cannot sum it up, he stops at a sentence end near
+   1200 characters with "the rest is in the chat". Then he sleeps until the next "Diablo". One wake gives one turn, with
    two exceptions that keep the mic open without the name, both for `ears.question_follow_s`
    (12 s) with the same chimes. A reply with any spoken sentence ending in a question mark,
    wherever it sits ("Shall I remind you? That way you aren't relying on your appetite."),
@@ -78,7 +84,7 @@ the score of every 80 ms lands in logcat under DiabloWake.
    while other work is still running. "One", "option two" or an option's label then answers
    the open question in the hub (`questions.match_reply`). A reply that carries a question card
    with no `say` (the hub's own read-out of a waiting T3 request, and each next pick) is read
-   the same way: in full, never cut at 700 characters, and the mic reopens after it whatever
+   the same way: in full, never summed up or cut, and the mic reopens after it whatever
    its words. Saying the name, dictation or the voice loop spends a question, and one said to
    the end more than 30 s before the next reply began opens nothing; the 30 s count from his
    last word, so a long read-out keeps its question. `quiet tell` lines never open it.
@@ -285,10 +291,11 @@ the next line comes within 8 s (`FOLLOW_S`) and no tool has started. A tool star
 `{"step"}` line) ends it once the lines in hand are said and no next line came within 1.5 s
 (`WORK_GRACE_S`, so a quick tool still leaves one reply), so the ears go back to listening while the
 work runs instead of sitting in speaking; the lines written after the work are the next reply. Saying his name stops the line playing and drops
-every line behind it. A reply streamed past 700 characters ends with "the rest is in the chat", and
-the final answer never says a sentence a line already said. The lines streamed and the rest of the
-answer share the 700 characters: the rest gets what the lines left, in whole sentences, and "the
-rest is in the chat" when not even one fits. List items are said one by one, without their bullets.
+every line behind it. Streamed lines stop quietly before they pass 1200 characters, and the final
+answer never says a sentence a line already said. The lines streamed and the rest of the answer
+share the 1200 characters: a rest that does not fit is summed up by the hub, told what was already
+said so the sum-up covers only what came after. When the sum-up fails, the rest gets what the lines
+left, in whole sentences, and "the rest is in the chat" when not even one fits. List items are said one by one, without their bullets.
 
 ## A beat while Claude starts
 

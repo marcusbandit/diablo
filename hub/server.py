@@ -20,7 +20,7 @@ from . import offline
 from . import answering as answering_mod
 from . import replies
 from . import pairask
-from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -2757,6 +2757,20 @@ async def voice_merge(body: MergeIn, caller: dict = Depends(require_token)):
     """One spoken reply for a burst of spoken turns: {"turns": [{"heard", "reply"}], oldest first}
     gives {"say", "via", "ms"}. An empty say means the merge failed; the ears then make their own."""
     return await voicemerge.merge(body.turns)
+
+
+class SumUpIn(BaseModel):
+    text: str = ""
+    said: str = ""
+    persona: str = ""
+
+
+@app.post("/v1/voice/sum-up")
+async def voice_sum_up(body: SumUpIn, caller: dict = Depends(require_token)):
+    """What to say aloud for a reply too long to read out: {"text", "said", "persona"} gives
+    {"say", "via", "ms"}, an opening that it ran long, the gist, and the offer to read it all or open
+    the chat. said is what was already spoken of it. An empty say means it failed; the ears then cut it."""
+    return await sumup.sum_up(body.text, body.said, body.persona)
 
 
 class VoiceTimingIn(BaseModel):

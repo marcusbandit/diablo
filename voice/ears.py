@@ -167,8 +167,12 @@ DICTATION_IDLE_S = 60.0
 # "dictate" count.
 DICTATION_CATCH_S = 5.0
 SPEECH_PROB = 0.5
-# Spoken replies stop at a sentence end near this length; the full reply is in the chat.
-SPOKEN_CHARS = 700
+# A reply longer than this is not read aloud whole: the hub sums it up (POST /v1/voice/sum-up) and he
+# offers to read all of it or open the chat. The written reply is never cut.
+SPOKEN_CHARS = 1200
+SUM_UP_TIMEOUT_S = 25.0
+# "Read it out" and "open the chat" answer a sum-up this long after it was said.
+LONG_KEEP_S = 180.0
 
 
 LIVE = None
@@ -1123,6 +1127,18 @@ def card_line(text, tl):
 def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None):
     """Lines the ears handle on their own: "never mind" while he thinks, "type ...", and
     "dictate". The words to say, or None when the line is not one of them."""
+    choice = long_choice(text)
+    if choice:
+        whole = LONG["text"]
+        LONG.update(text="", at=0.0)
+        tl.mark("act_done")
+        if choice == "read":
+            tl.note(act="read it all", outcome=f"read {len(whole)} characters")
+            return spoken(whole, None)
+        opened = open_chat(settings.get())
+        tl.note(act="open the chat", outcome="opened History" if opened else "opening History failed")
+        (feedback.done if opened else feedback.failed)()
+        return ""
     if PENDING.size() and CANCEL.match(text):
         dropped = cancel_thinking(settings.get())
         thinking_changed()
@@ -1443,6 +1459,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         # "Milim, ..." after a Diablo turn: her turn, so an answer spoken later is in her voice.
         tl.note(persona=address(named))
     tl.mark("hub_sent")
+    LONG.update(text="", at=0.0)
     first, heard = [], []
     capped, beat = [], []
 
@@ -1468,9 +1485,8 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         if not words or capped:
             return
         if first and sum(len(w) + 1 for w in first) + len(words) > SPOKEN_CHARS:
-            # As long a reply as he says in one go; the rest stays in the chat.
+            # As long a reply as he says in one go; the rest is summed up once the answer is in.
             capped.append(words)
-            on_say("The rest is in the chat.")
             return
         first.append(words)
         on_say(words)
@@ -1522,7 +1538,82 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     left = SPOKEN_CHARS - sum(len(w) + 1 for w in first)
     reply, say = question_said(found, reply)
     asking(say)
-    return said_aloud("" if capped else reply, say, left)
+    if not say and (capped or len(spoken(reply, None)) > left):
+        whole = str(found.get("reply") or "")
+        line = sum_up(cfg, whole, " ".join(first), found.get("persona") or CALLED["persona"], tl)
+        if line:
+            LONG.update(text=whole, at=time.monotonic())
+            # The window opens after the offer however it ends, and however the line is split to say.
+            asking(sentences_of(line)[-1])
+            return line
+    return said_aloud(REST_IN_CHAT if capped else reply, say, left)
+
+
+LONG = {"text": "", "at": 0.0}
+REST_IN_CHAT = "The rest is in the chat."
+
+
+def sentences_of(line):
+    return [part for part in re.split(r"(?<=[.!?])\s+", str(line or "").strip()) if part] or [""]
+
+
+def sum_up(cfg, text, said="", persona="", tl=None):
+    """What to say for a reply too long to read aloud, from the hub: that it ran long, the gist, and
+    the offer to read it all or open the chat. Empty when the hub could not, so the reply is cut."""
+    try:
+        response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/sum-up",
+                              headers={"X-Diablo-Token": cfg.get("hub_token", "")},
+                              json={"text": text, "said": said, "persona": persona or ""}, timeout=SUM_UP_TIMEOUT_S)
+        response.raise_for_status()
+        found = response.json() or {}
+    except (httpx.HTTPError, ValueError) as error:
+        log.warning("sum-up failed: %s", error)
+        found = {}
+    line = " ".join(str(found.get("say") or "").split())
+    if tl is not None:
+        tl.note(sum_up=found.get("ms"), sum_up_chars=len(text), summed=bool(line))
+    return line
+
+
+# Answers to "shall I read it all, or open the chat?": whole short lines only, so a request that only
+# shares a word ("read my mail", "open the browser history") still goes to the hub.
+_POLITE = r"(?:(?:yes|yeah|yep|sure|ok(?:ay)?|please|just|go ahead and|you can|can you|could you)\W+)*"
+_END = r"(?:\W+(?:please|then|thanks?|thank you|sir|" + NAME_WORDS + r"))*\W*$"
+READ_ALL = re.compile(r"^\W*" + _POLITE + r"(?:(?:read|say)(?:\W+(?:me|it|that|the|whole|entire|thing|all|of|everything|out|in|full|loud|aloud)){1,5}"
+                      r"|read|go on|continue|the whole thing|all of it|read it)" + _END, re.I)
+OPEN_CHAT = re.compile(r"^\W*" + _POLITE + r"(?:open|show|pull up|bring up)(?:\W+(?:me|it|up|the|chat|history|for)){1,5}" + _END, re.I)
+LONG_MAX_WORDS = 10
+
+
+def long_choice(text):
+    """"read" or "open" when the line answers the offer after a sum-up still fresh, else ""."""
+    if not LONG["text"] or time.monotonic() - LONG["at"] > LONG_KEEP_S:
+        return ""
+    words = " ".join(str(text or "").split())
+    if not words or len(words.split()) > LONG_MAX_WORDS:
+        return ""
+    if OPEN_CHAT.match(words):
+        return "open"
+    if READ_ALL.match(words):
+        return "read"
+    return ""
+
+
+def heard_line(text):
+    """Any line that does not answer the offer after a sum-up ends the offer."""
+    if not long_choice(text):
+        LONG.update(text="", at=0.0)
+
+
+def open_chat(cfg):
+    """Opens the central card on History, where the whole reply is. True when the hub took it."""
+    try:
+        httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/screen/open", headers={"X-Diablo-Token": cfg.get("hub_token", "")},
+                   json={"page": "history"}, timeout=10).raise_for_status()
+        return True
+    except httpx.HTTPError as error:
+        log.warning("opening the chat failed: %s", error)
+        return False
 
 
 def said_aloud(reply, say=None, limit=SPOKEN_CHARS):
@@ -1535,8 +1626,9 @@ def said_aloud(reply, say=None, limit=SPOKEN_CHARS):
 
 
 def spoken(reply, limit=SPOKEN_CHARS):
-    """The part of a reply worth saying aloud: no code, no links, a few sentences at most. Under a
-    limit lowered by lines already said, only whole sentences go before "the rest is in the chat"."""
+    """The part of a reply worth saying aloud: no code, no links, a few sentences at most, or all of
+    it with limit None. Under a limit lowered by lines already said, only whole sentences go before
+    "the rest is in the chat", the cut used when the hub could not sum it up."""
     import re
 
     text = re.sub(r"```.*?```", " ", reply, flags=re.S)
@@ -1545,7 +1637,7 @@ def spoken(reply, limit=SPOKEN_CHARS):
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"[*_#>|]+", "", text)
     text = re.sub(r"\s+", " ", text).strip()
-    if len(text) <= limit:
+    if limit is None or len(text) <= limit:
         return text
     cut = text[:max(limit, 0)]
     end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
@@ -1991,6 +2083,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             chime.play("never")
         return False
     log.info("heard: %s", text)
+    heard_line(text)
     answering = interviewing()
     if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.
