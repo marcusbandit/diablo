@@ -118,6 +118,10 @@ class Speaker:
         self.cfg = cfg
         self._holder = hold
         self.speaking = False
+        # The line playing now and every line of the last reply with how it ended, so a cut knows
+        # what Marcus heard.
+        self.line = ""
+        self.lines = []
         self._turn = threading.Lock()
         self._clear_at = 0.0
         self._clock = clock
@@ -330,60 +334,36 @@ class Speaker:
 
     def _fish(self, text, cfg):
         """One line from Fish Audio's streaming endpoint with the time of every word, read whole
-        like Cartesia's. Japanese readings and listed words go out as runs of their own language
-        and are set into the line (hub/speechjoin.py), as on the Cartesia path."""
+        like Cartesia's. S3 Pro reads English and Japanese mixed, so the whole reply goes out in
+        one request with readings and kana in place (hub/pronunciation.py `whole`), never cut
+        into runs."""
         get = cfg.get
         api_key = fishaudio.key(get)
         name = fishaudio.model(get)
         voice = str(get("fish.voice_id") or "").strip() or personas.fish_voice(cfg, self.persona)
         lag = fishaudio.latency(get)
         base = str(get("utterance_language") or "en")
-        runs = [(code, run) for code, run in pronunciation.spoken(text, base) if run.strip()]
-        if not runs:
-            runs = [(base, saying.for_speech(text))]
+        transcript = pronunciation.whole(text, base)
         rate, loud = fishaudio.speed(get), fishaudio.volume(get)
-        sent, refused, timing = [], [], {}
-
-        def fetch(transcript, language):
-            stats = {}
-            try:
-                said = fishaudio.speak(transcript, api_key, voice, language,
-                                       rate if language.startswith("en") else 1.0, lag, name, stats=stats,
-                                       volume=loud)
-                sent.append((transcript, stats.get("model") or name, True))
-            except fishaudio.Error as error:
-                sent.append((transcript, name, False))
-                if error.credits:
-                    refused.append(language)
-                if language == base or (error.status is not None and error.status not in (400, 422)):
-                    raise
-                raise speechjoin.Refused(f"{language}: {error.status}") from error
-            if language == base and "first_audio_s" not in timing:
-                timing.update(stats)
-            return said
-
-        ok = False
+        stats = {}
         try:
-            on_paid = fishaudio.tiers(name)[0] == name
-            pcm, words = speechjoin.speak(runs, base, fetch, voice=["fish", name, voice, rate, loud],
-                                          cache=speechjoin.clips() if on_paid else None)
-            ok = True
-        finally:
-            if refused:
+            pcm, words = fishaudio.speak(transcript, api_key, voice, base,
+                                         rate if base.startswith("en") else 1.0, lag, name, stats=stats,
+                                         volume=loud)
+        except fishaudio.Error as error:
+            if error.credits:
                 _fish_out["until"] = time.monotonic() + OUT_SKIP_S
-            by_model = {}
-            for transcript, used, said in sent:
-                by_model.setdefault((used, said), []).append(fishaudio.bytes_of(transcript))
-            for (used, good), sizes in by_model.items():
-                hubclient.report_usage(cfg, "fish", used, "bytes", sum(sizes), "desk", ok=good,
-                                       failure="credits" if refused and not good else "")
-        if timing:
-            log.info("fish (%s) said %d bytes, first audio %.0f ms, whole line %.0f ms", timing.get("model"),
-                     sum(fishaudio.bytes_of(t) for t, _, _ in sent), (timing.get("first_audio_s") or 0) * 1000,
-                     (timing.get("total_s") or 0) * 1000)
+            hubclient.report_usage(cfg, "fish", name, "bytes", fishaudio.bytes_of(transcript), "desk", ok=False,
+                                   failure="credits" if error.credits else "")
+            raise
+        used = stats.get("model") or name
+        hubclient.report_usage(cfg, "fish", used, "bytes", fishaudio.bytes_of(transcript), "desk", ok=True)
+        log.info("fish (%s) said %d bytes in one request, first audio %.0f ms, whole line %.0f ms", used,
+                 fishaudio.bytes_of(transcript), (stats.get("first_audio_s") or 0) * 1000,
+                 (stats.get("total_s") or 0) * 1000)
         wav = TimedWav(_wav(pcm, speechjoin.RATE))
         wav.words = words
-        wav.model = timing.get("model") or name
+        wav.model = used
         return wav
 
     def _piper_wav(self, text, cfg):
@@ -425,16 +405,16 @@ class Speaker:
         finally:
             self._waiting = False
 
-    def _take_turn(self, clip):
+    def _take_turn(self, handed):
         """Takes the turn lock. Clips handed to the ears go first: a line asked for while any wait
         for their turn waits behind the last of them."""
         while True:
-            if not clip:
+            if not handed:
                 with self._clips:
                     while self._clips_queued:
                         self._clips.wait(0.05)
             self._turn.acquire()
-            if clip or not self._clips_queued:
+            if handed or not self._clips_queued:
                 return
             self._turn.release()
 
@@ -592,7 +572,7 @@ class Speaker:
             log.exception("holding other sound failed, speaking anyway")
             return None
 
-    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None, pause=None, clip=False):
+    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None, pause=None, handed=False):
         """Plays WAV byte strings back to back inside one turn.
 
         The mic is muted from the first clip to the last, a short pause sits
@@ -602,16 +582,17 @@ class Speaker:
 
         on_heard runs when the first sample of the first clip reaches the speakers, on_done when
         the last one has, before the mouth is cleared. Before each one it waits while a clip plays
-        beside the ears (voice/clips.py). clip marks clips handed to the ears, which go first and
+        beside the ears (voice/clips.py). handed marks clips handed to the ears, which go first and
         stop at his name (cut_clips).
         """
         state, elapsed, duration = "unspoken", 0.0, 0.0
         held = None
-        self._take_turn(clip)
+        self._take_turn(handed)
         try:
             self._wait_for_turn()
             self._killed.clear()
-            if clip:
+            self.lines = []
+            if handed:
                 self._clipping = True
             began = False
             first_line = None
@@ -620,10 +601,12 @@ class Speaker:
                     wav, track = item if isinstance(item, tuple) else (item, None)
                     if not wav:
                         continue
+                    caption = track.get("caption") if isinstance(track, dict) else None
+                    line = str(caption.get("text") or "") if isinstance(caption, dict) else ""
                     if first_line is None and isinstance(track, dict) and track.get("caption"):
                         first_line = track["caption"].get("text")
                     self._wait_for_clips()
-                    if self._killed.is_set() or vstate.is_muted() or (clip and self._clips_cut.is_set()):
+                    if self._killed.is_set() or vstate.is_muted() or (handed and self._clips_cut.is_set()):
                         break
                     if began:
                         self._sleep(self.pause if pause is None else pause)
@@ -635,13 +618,16 @@ class Speaker:
                     clip = _wav_seconds_bytes(wav) or len(wav) / 48000.0
                     if track is None:
                         track = mouth.by_loudness(wav)
+                    self.line = line
                     state, took, clip = self._play(wav, interruptible, clip, track, on_heard)
+                    self.lines.append((line, state))
                     on_heard = None
                     elapsed += took
                     duration += clip
                     if state == "interrupted":
                         break
             finally:
+                self.line = ""
                 try:
                     if captions.bound():
                         captions.finish()
@@ -721,7 +707,7 @@ class Speaker:
         with self._clips:
             self._clips_queued += 1
         try:
-            return self._speak(wavs, True, pause=pause, clip=True)
+            return self._speak(wavs, True, pause=pause, handed=True)
         finally:
             with self._clips:
                 self._clips_queued -= 1

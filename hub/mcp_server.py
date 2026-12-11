@@ -22,7 +22,7 @@ SERVER_INFO = {"name": "diablo", "version": "2.0"}
 SHARED = (
     "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
     "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
-    "ask_user", "cancel_question", "now", "room_camera", "choose_voice", "catalogue_voice",
+    "ask_user", "cancel_question", "now", "room_camera", "choose_voice", "catalogue_voice", "japanese_level",
 )
 # Loaded into the prompt up front instead of behind the claude CLI's tool search, so a quick turn
 # answers without a round trip to load them: what quick questions, small errands and handing work

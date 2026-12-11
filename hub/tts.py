@@ -147,9 +147,21 @@ def _fish(text, language="en", origin="voice note", persona=personas.DIABLO):
         usage.record_fish(stats.get("model") or name, text, ok=ok, origin=origin)
 
 
+def _fish_whole(text, language, origin, persona=personas.DIABLO):
+    """The whole reply in one Fish request: S3 Pro reads English and Japanese mixed, so nothing is
+    cut into runs or joined (hub/pronunciation.py `whole`)."""
+    said = pronunciation.whole(text, language)
+    log.info("fish says the line in one request: %d chars", len(said))
+    pcm, _ = _fish(said, language, origin, persona)
+    return _wav_of(pcm)
+
+
 def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia"):
     """Listed words and Japanese readings in their own language (hub/pronunciation.py), set into
-    the line said whole in the reply language (hub/speechjoin.py), by Fish or Cartesia."""
+    the line said whole in the reply language (hub/speechjoin.py), by Cartesia. Fish takes the
+    whole line in one request instead (_fish_whole)."""
+    if provider == "fish":
+        return _fish_whole(text, language, origin, persona)
     runs = [(code, run) for code, run in pronunciation.spoken(text, language) if run.strip()]
     if not runs:
         runs = [(language, saying.for_speech(text))]
@@ -157,25 +169,19 @@ def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia"):
         log.info("speech in %d runs: %s", len(runs),
                  "; ".join(f"{code}: {run.strip()!r}" if code != language else f"{code}: {len(run.strip())} chars"
                            for code, run in runs))
-    say = _fish if provider == "fish" else _cartesia
 
     def fetch(words, code):
         try:
-            return say(words, code, origin, persona)
-        except (httpx.HTTPStatusError, fishaudio.Error, ValueError) as error:
-            status = getattr(error, "status", None) or getattr(getattr(error, "response", None), "status_code", None)
+            return _cartesia(words, code, origin, persona)
+        except (httpx.HTTPStatusError, ValueError) as error:
+            status = getattr(getattr(error, "response", None), "status_code", None)
             if code == language or (status is not None and status not in (400, 422)):
                 raise
             raise speechjoin.Refused(f"{code}: {status or error}") from error
 
-    if provider == "fish":
-        voice = ["fish", fishaudio.model(settings.get), personas.fish_voice(settings, persona),
-                 _fish_speed(persona), fishaudio.volume(settings.get)]
-    else:
-        voice = ["cartesia", settings.get("tts_model") or "sonic-latest", personas.voice(settings, persona),
-                 settings.get("speech_rate") or 1.0]
-    free_now = provider == "fish" and fishaudio.tiers(fishaudio.model(settings.get))[0] != fishaudio.model(settings.get)
-    pcm, _ = speechjoin.speak(runs, language, fetch, voice=voice, cache=None if free_now else speechjoin.clips())
+    voice = ["cartesia", settings.get("tts_model") or "sonic-latest", personas.voice(settings, persona),
+             settings.get("speech_rate") or 1.0]
+    pcm, _ = speechjoin.speak(runs, language, fetch, voice=voice, cache=speechjoin.clips())
     return _wav_of(pcm)
 
 

@@ -305,6 +305,15 @@ class TestQueuedClips(unittest.TestCase):
         self.assertFalse(speaker.cut_clips())
 
 
+    def test_cutting_clips_never_cuts_a_reply_of_several_lines(self):
+        started = []
+        speaker = tts.Speaker({}, FakeCapture(), gap=lambda: 0.0, spawn=lambda path: started.append(1) or FakeProc(),
+                              hold=FakeHolder(), clips_wait=lambda stop=None: 0.0)
+        speaker._clips_cut.set()
+        speaker._speak([make_wav(0.05), make_wav(0.05), make_wav(0.05)], False)
+        self.assertEqual(len(started), 3)
+
+
 class SlowProc(FakeProc):
     def poll(self):
         return None if not self.killed else 0

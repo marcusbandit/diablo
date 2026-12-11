@@ -22,7 +22,7 @@ import random
 import re
 import time
 
-from . import personas, settings, threads
+from . import japanese, personas, settings, threads
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -42,8 +42,9 @@ RULES = (
     "\"Let me check tomorrow's weather.\" For small talk or thanks, a warm short reply that leaves room for more. "
     "Never answer the question, never state a fact, a number or a result, never say it is done, and never ask "
     "him anything: the real answer follows. No em dashes or en dashes, no quotes, no markdown, no emoji, no "
-    "lists. Answer in the language he used. Japanese words go in kana or kanji, never romaji. Reply with the "
-    "sentence and nothing else."
+    "lists. Answer in English, or in the language he used. He is learning Japanese from close to nothing: use a "
+    "Japanese word only when the note under his words allows it, one simple word, in kana or kanji, never romaji "
+    "and never a Japanese sentence. Reply with the sentence and nothing else."
 )
 
 VOICES = {
@@ -99,12 +100,16 @@ def prepare():
             pass
 
 
-def prompt(text, persona, sir=None):
-    """The user message: his words, and for Diablo whether this line may say sir, so it stays rare."""
+def prompt(text, persona, sir=None, nihongo=None):
+    """The user message: his words, for Diablo whether this line may say sir, so it stays rare, and
+    whether it may open with a simple Japanese word at his level (hub/japanese.py)."""
     persona = personas.valid(persona) or personas.DIABLO
     if sir is None:
         sir = random.random() < SIR_SHARE
+    if nihongo is None:
+        nihongo = nihongo_line(text)
     note = "" if persona != personas.DIABLO else ("\n" + (SIR if sir else NO_SIR))
+    note += f"\n{nihongo}" if nihongo else ""
     return f"His words: {threads.clip(text, HEARD_CHARS)}{note}"
 
 
@@ -121,9 +126,18 @@ def tidy(text):
     return text
 
 
+def nihongo_line(text):
+    try:
+        return japanese.intro_line(text)
+    except Exception:
+        logger.exception("could not read the Japanese level")
+        return ""
+
+
 async def write(text, persona):
     try:
-        return tidy(await quick(persona).ask(prompt(text, persona)))
+        nihongo = await asyncio.to_thread(nihongo_line, text)
+        return tidy(await quick(persona).ask(prompt(text, persona, nihongo=nihongo)))
     except Exception as error:
         logger.warning("the intro line failed: %s", str(error)[:200])
         return ""

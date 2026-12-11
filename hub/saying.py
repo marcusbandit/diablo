@@ -4,7 +4,8 @@ Marcus asked on 2026-11-23 that his machines with Japanese names reach the TTS i
 voice says them as Japanese words instead of an English guess. Only the text sent to speech
 changes; chat, cards and logs keep the plain names. The words are box values, not repo values:
 DIABLO_SAY_AS in ~/.config/diablo/local.env, as word=reading pairs split by commas.
-A reading in Japanese script is sent in a ja request of its own (hub/pronunciation.py, spoken).
+On Cartesia a reading in Japanese script is sent in a ja request of its own (hub/pronunciation.py,
+spoken); Fish gets it in place inside the whole reply (pronunciation.whole).
 """
 
 import re

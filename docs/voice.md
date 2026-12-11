@@ -127,9 +127,16 @@ The voices were picked by scoring Fish library voices against each persona's Car
 the same speaker encoder the ears use (resemblyzer), on the Cartesia voice's own sample and phrase
 bank. Any Fish voice id works; the library is at fish.audio.
 
-Danish and Japanese words keep the pronunciation lexicon's behaviour: each listed word or kana run
-goes out as its own request with its language (`language` sets Fish's normalisation and alignment),
-and is set into the line said in English, as on the Cartesia path.
+Fish S3 Pro reads English and Japanese mixed in one request, so a reply goes to Fish whole, never
+cut into runs (Marcus asked for this on 2026-12-11). Readings from hub/saying.py and kana for known
+romaji words such as wakaranai are swapped in place (`pronunciation.whole`), kana and kanji stay as
+written, and `language` is the reply's language. Sending `en`, `ja` or no language read a mixed line
+the same way, so the reply's language stays, which also keeps the persona's pace. The free
+fallback, s2.1-pro-free, reads a mixed line the same way. Words the lexicon lists under another
+language, such as a Danish place name, ride in the same request and Fish reads them as it can.
+Only Cartesia,
+which takes one language per request, still cuts a reply into runs and joins them
+(hub/speechjoin.py).
 
 ### Usage
 
@@ -187,3 +194,22 @@ answer carries the voice the rest is said in. The speaker (voice/tts.py) says th
 it for the rest of the turn; when the next turn or an offer starts it goes back to its settings copy
 until the hub names a voice again. So a change of voice,
 a pick or a new default, is heard on the very next spoken reply.
+
+## How much Japanese he speaks
+
+Marcus is learning Japanese from close to nothing, so Diablo and Milim use it at his level
+(hub/japanese.py). The level runs from 0, single words he already knows such as はい or 大丈夫,
+to 5, short replies in simple Japanese. It is one number for both personas, in the setting
+`japanese.level` as `<level>@<epoch it was set>`. It rises one level every
+`japanese.days_per_level` days (21) up to level 2 on its own, and a little each time he writes or
+speaks Japanese himself, up to 5. He moves it by asking for more or less Japanese, which calls the
+`japanese_level` tool. A plain number written to the setting is a level set now. His own Japanese is
+Japanese script, a romaji phrase, or one of a list of everyday romaji words; a machine or a lamp
+scene with a Japanese name inside an English line does not count, and neither do mail or scheduled
+task turns. The standby reads the level and never raises it.
+
+Not every reply carries Japanese. A turn gets a `[japanese]` note in its bracket by chance, more
+often at a higher level, naming where in the reply the word could go, and always when he used
+Japanese himself, so the reply answers in kind. Without the note the reply stays English. The intro
+line gets the same treatment: now and then it may open with one simple word such as すぐに.
+`japanese.mix` off stops both.

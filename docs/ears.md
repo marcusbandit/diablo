@@ -468,10 +468,32 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   nobody closed lets go after 45 s. `ears.own_speech_gate` 0 in the hub settings brings the
   old behaviour back. A real wake right after a line works once the tail is over; the
   detector fires after the name ends, so a name started at the end of the tail still counts.
-- Marcus cannot cut a reply off with the name while a clip is playing any more. The wake
-  detector listens again in the gaps between a reply's sentences, which is where the name cuts
-  the reply off and starts a new turn with the listening chime. The tap below still refuses a
-  name that came out of another app, with 0.1 of slack on the voice check there.
+- **Marcus can cut a reply off with the name while it plays** (`voice/echo.py`, 2026-12-11).
+  The mic runs through an echo canceller while the ears play: Speex's (libspeexdsp, through
+  ctypes), on the raw mic before the noise filter, against the speaker tap, the sink's monitor.
+  The stamps put the tap 780 ms off the mic on the desk box, so the two are lined up by measuring:
+  a worker thread finds the tap's sound in the mic (GCC-PHAT over 1.5 s, 200 to 3500 Hz, within
+  1.5 s of where the stamps say), takes it once it has found the same place twice, and checks
+  it again every 6 s of playing. Both are PipeWire streams on one clock, so counting samples
+  keeps them lined up; a mic overflow or a reopened tap starts over. Until the first line up,
+  about 3 s into the first reply after a start, nothing is cleaned and the gate above stays
+  shut, as it does whenever libspeexdsp is missing (`ears_echo` 0 in config.toml turns the
+  canceller off). The mic marks each 80 ms block it cleaned whole; `speak_until_named` feeds
+  those to the detector inside a span (`ownsound.Mute(cleaned=True)`). A name heard that way
+  must pass the tap (the speakers did not say it), a level floor and the voice check: the
+  loudest 80 ms of the last second at least `ears.barge_floor_db` (-42 dB), or
+  `ears.barge_floor_named_db` (-34 dB) while the line playing says Diablo or Milim itself. On
+  the desk box his own "Diablo" from the speakers fired the detector at -47 to -57 dB after
+  cancelling, while 95% of Marcus's 368 kept wakes peak above -42 dB and half above -27 dB.
+  Run over a reply recorded in the room with four of his kept wakes mixed in, the canceller
+  lined up 3 s in, all four wakes cut the reply and none of his own three names did.
+  `ears.barge` 0 shuts it off again. The gaps between a reply's sentences hear the
+  name as before, with the tap and 0.1 of slack on the voice check.
+- A cut drops the line playing and every one behind it, gives the held sound back, stops the
+  mouth and the reply card, and starts a new turn with the listening chime. The ears tell the
+  hub which lines he heard to the end and which one he stopped (`POST /v1/voice/cut`, by the
+  client id the line went with), and every later bracket says beside that turn that he cut it
+  off and never heard the rest (hub/cutoffs.py, docs/api.md).
 - While he listens, from before the listening chime to the done chime, every MPRIS player
   that was playing (Spotify, Firefox, AniBeam) is paused, then exactly those resume. A
   request to pause the music runs after that, so it sticks.
@@ -634,9 +656,17 @@ came after it (`ears.wake_label`):
 - A request refused by the voice check, or speech to text that failed: kept as neither.
 
 A wake refused because the speakers said the name is a misfire as well. The newest 2000 of
-each are kept. Training puts each in as the detector heard it plus copies at other levels over
+each are kept per name, about 130 MB a folder. Beside each clip a `.json` notes the name that
+fired, when it was heard, the detector score, the voice check and how the turn ended; training
+reads only the `.wav`. Training puts each in as the detector heard it plus copies at other levels over
 other noise: calls as the name, misfires as the hardest negatives. Misfires never set the
 threshold, since their label is only a guess from what followed.
+
+The Your voice page lists each name's recordings in two groups (`voice/wakeclips.py`,
+`GET /v1/ears/clips`): Activation recordings, every real call from `live-pos` with its score,
+and Training recordings, the setup takes in `pos`. Each plays back through the speakers
+(`POST /v1/ears/play`, the detector ignores its own name while it plays) and deletes on a
+second press (`POST /v1/ears/clips/delete`). Misfires train but are not listed.
 
 Once 20 wakes have been kept since the model was trained, the ears start a quiet learning by
 themselves (`Controller.autolearn`), at most once every 6 hours and never beside a setup. It
