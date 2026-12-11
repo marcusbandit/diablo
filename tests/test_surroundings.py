@@ -81,16 +81,23 @@ class TestHold(unittest.TestCase):
         patch = mock.patch.object(speakers, "HELD_FILE", Path(tmp.name) / "held.json")
         patch.start()
         self.addCleanup(patch.stop)
+        self.duck = mock.Mock()
+        self.duck.claim.return_value = set()
+        patch = mock.patch.object(speakers.duck, "DUCK", self.duck)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_follows_gvoice_and_gives_back_what_it_took(self):
         ops = [{"op": "dim", "name": "Spotify", "stream": 4, "from": [65536], "to": [22937]},
                {"op": "pause", "name": "Zen", "player": "zen"}]
         media = FakeMedia(ops)
         with speakers.Hold(holder=speakers.SoundHold(media, gap=0)) as hold:
-            self.assertEqual(media.applied, ops)
+            self.assertEqual(media.applied, ops[1:])
+            self.duck.dim.assert_called_once_with(ops[:1])
             self.assertEqual(hold.paused, ["Zen"])
             self.assertTrue(speakers.HELD_FILE.exists())
-        self.assertEqual(media.undone, ops)
+        self.assertEqual(media.undone, ops[1:])
+        self.duck.lift.assert_called_once_with(ops[:1])
         self.assertFalse(speakers.HELD_FILE.exists())
 
     def test_a_failing_gvoice_falls_back_to_pausing(self):
@@ -121,7 +128,8 @@ class TestHold(unittest.TestCase):
         with mock.patch.object(speakers, "_playerctl", return_value=""):
             with speakers.Hold(holder=speakers.SoundHold(media, gap=0)):
                 pass
-        self.assertEqual(media.undone, ops)
+        self.assertEqual(media.undone, [])
+        self.duck.lift.assert_called_once_with(ops)
         self.assertFalse(speakers.HELD_FILE.exists())
 
     def test_real_gvoice_module_loads(self):
