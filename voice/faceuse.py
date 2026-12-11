@@ -22,9 +22,9 @@ def drawings(faces=FACES):
     return {"eyes": folders(faces / "eyes"), "mouths": folders(faces / "mouths"), "faces": [m for m in WHOLE if (faces / m).is_dir()]}
 
 
-def load(path=USAGE_FILE):
+def load(path=None):
     try:
-        usage = json.loads(Path(path).read_text())
+        usage = json.loads(Path(path or USAGE_FILE).read_text())
     except (OSError, ValueError):
         usage = None
     return usage if isinstance(usage, dict) and isinstance(usage.get("personas"), dict) else {"since": 0, "updated": 0, "personas": {}}
