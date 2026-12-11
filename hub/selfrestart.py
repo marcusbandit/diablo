@@ -247,6 +247,7 @@ async def perform(conv, reason, handover=True):
         os.kill(os.getpid(), signal.SIGTERM)
     except Exception as error:
         logger.exception("the restart failed")
+        closing.reset()
         record("failed", reason, conv, str(error))
         try:
             brains.give_back_handover(conv, f"(Your restart for \"{reason}\" failed: {error}. You are still running.)")

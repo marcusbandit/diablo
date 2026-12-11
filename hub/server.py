@@ -668,7 +668,8 @@ async def standby_snapshot(request: Request, _: None = Depends(require_token)):
     tag = standby.etag()
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers={"ETag": tag})
-    restarting = JSONResponse({"detail": "restarting"}, status_code=503, headers={"Retry-After": "60"})
+    restarting = JSONResponse({"detail": "restarting"}, status_code=503,
+                              headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
     if closing.closing():
         return restarting
     try:

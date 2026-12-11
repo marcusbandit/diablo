@@ -22,6 +22,7 @@ BACK_AFTER = 2
 SNAPSHOT_S = 60
 SNAPSHOT_CHUNK = 256 * 1024
 SIZE_HEADER = "X-Snapshot-Size"
+RESTARTING_HEADER = "X-Hub-Restarting"
 DRAIN_WAIT_S = 600
 ID_GAP = 1_000_000
 RECAP_MESSAGES = 6
@@ -147,7 +148,7 @@ def snapshot(stop=None):
 
 async def snapshot_chunks(path):
     with open(path, "rb") as handle:
-        while chunk := handle.read(SNAPSHOT_CHUNK):
+        while chunk := await asyncio.to_thread(handle.read, SNAPSHOT_CHUNK):
             yield chunk
 
 
@@ -276,6 +277,9 @@ async def pull(client, force=False):
         headers["If-None-Match"] = _state["etag"]
     response = await client.get(primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60)
     if response.status_code == 304:
+        return False
+    if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
+        logger.info("the primary is restarting, the snapshot waits for the next pull")
         return False
     response.raise_for_status()
     expected = response.headers.get(SIZE_HEADER)

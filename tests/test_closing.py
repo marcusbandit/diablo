@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -165,10 +166,14 @@ class TestHubStreams(Case):
         closing.begin()
         response = self.client.get("/v1/standby/snapshot", headers=HEADERS)
         self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.headers[standby.RESTARTING_HEADER], "1")
 
     def test_a_snapshot_in_progress_stops_and_leaves_no_file(self):
         for i in range(1000):
             db.add_message("phone", "user", f"line {i}", None)
+        patch = mock.patch.object(db, "SNAPSHOT_CHECK_OPS", 100)
+        patch.start()
+        self.addCleanup(patch.stop)
         before = set(Path(standby.tempfile.gettempdir()).glob("diablo-snapshot-*.db"))
         with self.assertRaises(sqlite3.OperationalError):
             standby.snapshot(lambda: True)
@@ -182,6 +187,13 @@ class ShortPi(FakePi):
             data = Path(self.path).read_bytes()
             return httpx.Response(200, content=data[: len(data) // 2],
                                   headers={"ETag": '"1"', standby.SIZE_HEADER: str(len(data))})
+        return super().handle(request)
+
+
+class RestartingPi(FakePi):
+    def handle(self, request):
+        if request.url.path == "/v1/standby/snapshot":
+            return httpx.Response(503, json={"detail": "restarting"}, headers={standby.RESTARTING_HEADER: "1"})
         return super().handle(request)
 
 
@@ -202,6 +214,20 @@ class TestStandbyPull(Case):
             asyncio.run(go())
         self.assertEqual([m["text"] for m in db.get_messages(10)], ["kept"])
         self.assertIn("cut short", standby._state["pull_error"])
+
+    def test_a_restarting_pi_skips_the_pull_quietly(self):
+        db.add_message("phone", "user", "kept", None)
+        folder = Path(self.tmp.name) / "restarting"
+        folder.mkdir()
+        pi = RestartingPi(str(folder))
+
+        async def go():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(pi.handle)) as client:
+                await standby.step(client, server.MAIN_SOURCES, now=1000)
+
+        asyncio.run(go())
+        self.assertEqual([m["text"] for m in db.get_messages(10)], ["kept"])
+        self.assertNotIn("pull_error", standby._state)
 
 
 if __name__ == "__main__":
