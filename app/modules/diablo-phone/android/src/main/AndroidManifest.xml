@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <uses-permission android:name="android.permission.INTERNET" />
   <!-- The hook audit lists every installed app, and commands open any of them. -->
   <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -9,6 +9,8 @@
   <uses-permission android:name="android.permission.READ_CONTACTS" />
   <uses-permission android:name="android.permission.CALL_PHONE" />
   <uses-feature android:name="android.hardware.telephony" android:required="false" />
+  <!-- Bedtime: which app is in front and since when, so Milim can say goodnight. Only he can grant it. -->
+  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
   <application>
     <!-- Reads Google Maps' navigation notification while a trip runs. Only he can grant this. -->

@@ -20,7 +20,7 @@ from . import offline
 from . import answering as answering_mod
 from . import replies
 from . import pairask
-from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -1193,6 +1193,7 @@ class ProactiveIn(BaseModel):
     mail: Optional[bool] = None
     mail_spoken: Optional[bool] = None
     checkins: Optional[dict] = None
+    bedtime: Optional[bool] = None
 
 
 @app.get("/v1/proactive")
@@ -1205,7 +1206,7 @@ def proactive_view(_: dict = Depends(require_token)):
 def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
     """Turns the proactive offers on or off, sets how long the desk stays quiet before one, or turns the new
     mail announcements, all of them or only the spoken ones, on or off."""
-    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins)
+    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime)
 
 
 async def new_thread_turn(conv, text, body, caller, source, section):
@@ -1767,9 +1768,14 @@ async def phone_command_send(request: Request, _: dict = Depends(require_token))
         spec, wait = modules.phone.parse_request(body)
     except modules.phone.CommandError as error:
         raise HTTPException(status_code=400, detail=str(error))
+    return await phone_send(spec, wait, checked=True)
+
+
+async def phone_send(spec, wait=bedtime.WAIT_S, checked=False):
+    """Queues a spec for the phone, tells it over the event stream, and waits for its answer."""
     queue = modules.phone.queue
-    record = queue.add(spec)
-    publish({"kind": "phone_command", "id": record["id"], "spec": spec, "expires": record["expires"]})
+    record = queue.add(spec if checked else modules.phone.validate_spec(spec))
+    publish({"kind": "phone_command", "id": record["id"], "spec": record["spec"], "expires": record["expires"]})
     record = await queue.wait(record["id"], wait)
     return queue.answer(record)
 
@@ -2957,6 +2963,7 @@ async def on_startup():
     asyncio.create_task(sweep_questions())
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
+    asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())
     asyncio.create_task(purchase.run())
     if os.environ.get("DIABLO_SELFTEST", "1") != "0":
