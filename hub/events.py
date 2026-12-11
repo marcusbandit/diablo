@@ -20,15 +20,6 @@ def _deliver(event):
             pass
 
 
-def close_streams():
-    """End every open event stream, so a restart does not wait on them."""
-    for queue in list(subscribers):
-        try:
-            queue.put_nowait(None)
-        except asyncio.QueueFull:
-            pass
-
-
 def publish(event):
     if isinstance(event, dict) and event.get("kind") == "screen":
         from . import onscreen

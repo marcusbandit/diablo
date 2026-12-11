@@ -5,7 +5,7 @@ import os
 import signal
 import time
 
-from . import brains, db, devices, events, settings, t3link
+from . import brains, closing, db, devices, events, settings, t3link
 
 logger = logging.getLogger(__name__)
 
@@ -243,10 +243,11 @@ async def perform(conv, reason, handover=True):
         settings.set_setting(ANNOUNCE_KEY, json.dumps({"conv": conv, "reason": reason, "at": time.time()}))
         record("restarting", reason, conv)
         events.publish({"kind": "restarting", "reason": reason, "at": time.time(), "back_s": BACK_S})
-        events.close_streams()
+        closing.begin()
         os.kill(os.getpid(), signal.SIGTERM)
     except Exception as error:
         logger.exception("the restart failed")
+        closing.reset()
         record("failed", reason, conv, str(error))
         try:
             brains.give_back_handover(conv, f"(Your restart for \"{reason}\" failed: {error}. You are still running.)")

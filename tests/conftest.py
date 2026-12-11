@@ -129,3 +129,13 @@ def lamps_settle_at_once(monkeypatch):
     """A real bridge needs a moment before a lamp's read-back means anything; the fakes do not."""
     from hub import hue
     monkeypatch.setattr(hue, "SETTLE_S", 0)
+
+
+@pytest.fixture(autouse=True)
+def hub_serving():
+    """A restart test ends with the hub closing (hub/closing.py); the next test starts serving."""
+    from hub import closing
+
+    closing.reset()
+    yield
+    closing.reset()

@@ -657,7 +657,10 @@ has `restarting: true`: the hub waits for the reply to finish and for the same c
 brings it back. The next turn tells Marcus in one line. The brain calls it as the `restart_self` tool.
 Right before it ends, a `restarting` event (`{"kind": "restarting", "reason", "at", "back_s"}`) goes to
 every event stream and the streams are closed, so the restart does not wait out uvicorn's graceful
-timeout on them and the clients can say he is restarting rather than unreachable.
+timeout on them and the clients can say he is restarting rather than unreachable. Any stop does the
+same (hub/closing.py): a SIGTERM from systemd first ends the event streams, the camera stream and
+a standby snapshot in flight, then hands over to uvicorn, so none of them is left for its 5 s
+timeout to cancel. A chat reply or an APK download still running then is cut by that timeout.
 
 ## Updating himself after a merge
 
