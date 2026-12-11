@@ -274,7 +274,7 @@ class Model {
     return new Hub(base, this.token).camera().catch(() => null);
   }
 
-  async furigana(texts: string[]): Promise<[string, string][][]> {
+  async furigana(texts: string[]): Promise<[string, string][][] | null> {
     const base = this.hub?.base ?? this.state.device?.hub;
     if (!base || !this.token) throw new HubError(0, "no hub answers");
     const controller = new AbortController();
@@ -286,10 +286,11 @@ class Model {
         body: JSON.stringify({ texts }),
         signal: controller.signal,
       });
-      if (response.status === 404) return texts.map(() => []);
+      if (response.status === 404) return null;
       if (!response.ok) throw new HubError(response.status, `the hub answered ${response.status}`);
       const out = (await response.json()) as { ok?: boolean; ruby?: [string, string][][] };
-      return texts.map((_, i) => (out.ok !== false && Array.isArray(out.ruby?.[i]) ? out.ruby[i] : []));
+      if (out.ok === false) return null;
+      return texts.map((_, i) => (Array.isArray(out.ruby?.[i]) ? out.ruby[i] : []));
     } finally {
       clearTimeout(timer);
     }

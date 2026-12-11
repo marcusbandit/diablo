@@ -174,17 +174,32 @@ describe("the readings cache", () => {
     expect(r.get("雨")).toEqual([["雨", "あめ"]]);
   });
 
-  test("a hub with no reader marks readings unavailable and is not asked again for the same text", async () => {
+  test("a hub with no reader marks readings unavailable and is asked again ten minutes later", async () => {
     const c = clock();
     let asked = 0;
-    const r = new Readings(async (texts) => (asked++, texts.map(() => [])), 50, 30_000, c);
+    let reader = false;
+    const r = new Readings(async (texts) => (asked++, reader ? texts.map(() => [["雨", "あめ"] as [string, string]]) : null), 50, 30_000, c);
     r.want("雨");
     await c.advance(50);
     expect(r.available).toBe(false);
-    expect(r.get("雨")).toEqual([]);
+    expect(r.get("雨")).toBeUndefined();
     r.want("雨");
-    await c.advance(50);
+    await c.advance(60_000);
     expect(asked).toBe(1);
+    reader = true;
+    await c.advance(600_000);
+    expect(asked).toBe(2);
+    expect(r.available).toBe(true);
+    expect(r.get("雨")).toEqual([["雨", "あめ"]]);
+  });
+
+  test("only the newest readings are kept", async () => {
+    const c = clock();
+    const r = new Readings(async (texts) => texts.map(() => []), 50, 30_000, c);
+    for (let k = 0; k < 401; k++) r.want(`雨${k}`);
+    await c.advance(50);
+    expect(r.get("雨0")).toBeUndefined();
+    expect(r.get("雨400")).toEqual([]);
   });
 
   test("text past the hub's limit is never sent", async () => {

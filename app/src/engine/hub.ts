@@ -194,12 +194,13 @@ export class Hub {
     return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
   }
 
-  async furigana(texts: string[]): Promise<[string, string][][]> {
+  async furigana(texts: string[]): Promise<[string, string][][] | null> {
     try {
       const out = await this.call<{ ok?: boolean; ruby?: [string, string][][] }>("POST", "/v1/furigana", { texts });
-      return texts.map((_, i) => (out.ok !== false && Array.isArray(out.ruby?.[i]) ? out.ruby[i] : []));
+      if (out.ok === false) return null;
+      return texts.map((_, i) => (Array.isArray(out.ruby?.[i]) ? out.ruby[i] : []));
     } catch (error) {
-      if (error instanceof HubError && error.status === 404) return texts.map(() => []);
+      if (error instanceof HubError && error.status === 404) return null;
       throw error;
     }
   }

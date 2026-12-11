@@ -468,7 +468,8 @@ Item {
             required property string day
             readonly property bool mine: line.role === "user"
             readonly property bool firstOfDay: line.index === rows.count - 1 || rows.get(line.index + 1).day !== line.day
-            readonly property bool ruled: rubyBody.lit && !history.query
+            property bool selecting: false
+            readonly property bool ruled: rubyBody.lit && !history.query && !line.selecting
             readonly property real bodyHeight: line.ruled ? rubyBody.implicitHeight : message.implicitHeight
             readonly property bool long: line.bodyHeight > 330
             property bool open: false
@@ -529,6 +530,8 @@ Item {
 
                     HoverHandler {
                         id: hover
+
+                        onHoveredChanged: if (!hovered && !message.selectedText) line.selecting = false
                     }
 
                     Rectangle {
@@ -623,6 +626,11 @@ Item {
                                 linkColor: history.style.listening
                                 family: history.style.family
                                 size: 19
+
+                                TapHandler {
+                                    acceptedButtons: Qt.LeftButton
+                                    onLongPressed: line.selecting = true
+                                }
                             }
 
                             TextEdit {

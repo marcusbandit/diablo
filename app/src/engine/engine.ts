@@ -521,7 +521,7 @@ export class Engine {
     return this.hub.upload(name, type, bytes);
   }
 
-  async furigana(texts: string[]): Promise<[string, string][][]> {
+  async furigana(texts: string[]): Promise<[string, string][][] | null> {
     if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
     return this.hub.furigana(texts);
   }

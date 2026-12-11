@@ -97,18 +97,16 @@ function plan(queue, known, pending) {
 }
 
 // What a hub answer means: the readings to keep, by text, and how long to leave the hub alone.
-// A hub with no reader or too old for furigana gets no more asks for a while; a failed request
-// keeps nothing, so the texts are asked again later.
+// A hub with no reader or too old for furigana gets no more asks for a while and a failed request
+// for less; neither keeps anything, so the texts are asked again later.
 function take(texts, status, reply) {
     const readings = {};
     if (status === 200 && reply && reply.ok === true) {
         texts.forEach((text, i) => readings[text] = clean((reply.ruby || [])[i]));
         return { readings: readings, quietMs: 0 };
     }
-    if ((status === 200 && reply) || status === 404) {
-        texts.forEach(text => readings[text] = []);
+    if ((status === 200 && reply) || status === 404)
         return { readings: readings, quietMs: 600000 };
-    }
     return { readings: readings, quietMs: 30000 };
 }
 
@@ -230,7 +228,7 @@ function layout(text, pairs, markdown) {
                         ch += piece.text[i + 1];
                         i += 1;
                     }
-                    atoms.push({ text: ch, ruby: "", look: look, kind: /\s/.test(ch) ? "space" : isWide(ch) ? "wide" : "latin" });
+                    atoms.push({ text: ch, ruby: "", look: look, kind: ch === " " ? "space" : isWide(ch) ? "wide" : "latin" });
                 }
             }
         }

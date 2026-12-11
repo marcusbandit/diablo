@@ -97,6 +97,17 @@ class CoachCase(unittest.TestCase):
         how = db._conn.execute("SELECT how FROM japanese_tries WHERE word = '寒い'").fetchone()[0]
         self.assertEqual(how, "said")
 
+    def test_a_bad_mark_records_none_of_the_batch(self):
+        said = coach.tool({"action": "mark", "marks": [{"word": "水", "right": True}, {"right": True}]},
+                          self.store.get, self.store.put, NOW)
+        self.assertIn("nothing was recorded", said)
+        self.assertIsNone(db.japanese_word("水"))
+
+    def test_only_a_real_yes_counts_as_right(self):
+        self.assertEqual(coach.mark("水", "false", now=NOW)["wrong_count"], 1)
+        self.assertEqual(coach.mark("火", "no", now=NOW)["wrong_count"], 1)
+        self.assertEqual(coach.mark("木", "true", now=NOW)["right_count"], 1)
+
     def test_bad_marks_are_refused(self):
         self.assertIn("marks must", coach.tool({"action": "mark"}, self.store.get, self.store.put, NOW))
         self.assertIn("needs a word", coach.tool({"action": "mark", "marks": [{"right": True}]}, self.store.get, self.store.put, NOW))

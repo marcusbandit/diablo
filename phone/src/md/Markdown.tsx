@@ -1,7 +1,7 @@
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { memo, useMemo, useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from "react-native";
 
 import { HtmlView } from "../blocks/HtmlView";
 import { fonts, size, sp, tint, useTheme } from "../theme";
@@ -18,6 +18,15 @@ export function openLink(url: string) {
 }
 
 type Marks = { pieces: (Piece[] | null)[] | null; reserve: boolean };
+
+const INLINE_BREAKS_SELECTION = Platform.OS !== "web";
+
+function copyable(text: string, ruled: boolean, selectable: boolean | undefined) {
+  if (!ruled || !INLINE_BREAKS_SELECTION) return { selectable };
+  return selectable ? { selectable: false, onLongPress: () => void Clipboard.setStringAsync(text).catch(() => undefined) } : {};
+}
+
+const ruled = (pieces: (Piece[] | null)[] | null | undefined) => !!pieces?.some((p) => p?.some((x) => "base" in x));
 
 const NONE: Marks = { pieces: null, reserve: false };
 
@@ -40,7 +49,7 @@ export function RubyText({ text, style, selectable }: { text: string; style: Tex
   const { pairs, expect } = useReadings(text);
   const pieces = useMemo(() => (pairs ? segments(text, pairs).pieces : null), [text, pairs]);
   return (
-    <Text selectable={selectable} style={reserved(style, expect)}>
+    <Text {...copyable(text, ruled([pieces]), selectable)} style={reserved(style, expect)}>
       {pieces ? <Pieces pieces={pieces} style={style} /> : text}
     </Text>
   );
@@ -51,7 +60,7 @@ export function Spans({ spans, style, color, marks = NONE }: { spans: Span[]; st
   const { c } = useTheme();
   const base = StyleSheet.flatten([{ fontFamily: fonts.reading, fontSize: size.normal, lineHeight: 24, color: color ?? c.ink }, style]) as TextStyle;
   return (
-    <Text selectable style={reserved(base, marks.reserve)}>
+    <Text {...copyable(spans.map((s) => s.text).join(""), ruled(marks.pieces), true)} style={reserved(base, marks.reserve)}>
       {spans.map((s, i) => {
         const own = StyleSheet.flatten([
           s.bold ? { fontWeight: "700" as const } : null,

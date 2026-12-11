@@ -14,6 +14,7 @@ QtObject {
     property var queue: []
     property real quietUntil: 0
     property int version: 0
+    readonly property int most: 400
 
     function got(text: string, version: int): var {
         return Object.prototype.hasOwnProperty.call(furigana.known, text) ? furigana.known[text] : null;
@@ -31,16 +32,27 @@ QtObject {
         const texts = Object.keys(readings);
         if (!texts.length)
             return;
-        for (const text of texts)
+        for (const text of texts) {
+            delete furigana.known[text];
             furigana.known[text] = readings[text];
+        }
+        const held = Object.keys(furigana.known);
+        for (let k = 0; k < held.length - furigana.most; k++)
+            delete furigana.known[held[k]];
         furigana.version += 1;
     }
 
-    function send() {
-        if (!furigana.hubUrl || Date.now() < furigana.quietUntil) {
-            furigana.queue = [];
+    function later() {
+        if (!furigana.queue.length || furigana.batch.running)
             return;
-        }
+        furigana.batch.interval = Math.max(50, furigana.quietUntil - Date.now(), furigana.hubUrl ? 0 : 2000);
+        furigana.batch.start();
+    }
+
+    function send() {
+        furigana.batch.interval = 50;
+        if (!furigana.hubUrl || Date.now() < furigana.quietUntil)
+            return furigana.later();
         const next = Furi.plan(furigana.queue, furigana.known, furigana.pending);
         furigana.queue = next.rest;
         const skipped = {};
@@ -67,6 +79,11 @@ QtObject {
             if (answer.quietMs > 0)
                 furigana.quietUntil = Date.now() + answer.quietMs;
             furigana.keep(answer.readings);
+            for (const text of next.send) {
+                if (!Object.prototype.hasOwnProperty.call(answer.readings, text))
+                    furigana.queue.push(text);
+            }
+            furigana.later();
         };
         xhr.open("POST", furigana.hubUrl.replace(/\/+$/, "") + "/v1/furigana");
         xhr.setRequestHeader("Content-Type", "application/json");

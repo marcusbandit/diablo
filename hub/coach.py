@@ -48,15 +48,20 @@ def schedule(box, right, now):
     return box, now + DAYS[box - 1] * 86400
 
 
+def truthy(value):
+    return value is True or str(value).strip().lower() in ("true", "1", "yes")
+
+
 def mark(word, right, reading="", meaning="", how="heard", now=None):
     now = time.time() if now is None else now
+    right = truthy(right)
     word = str(word or "").strip()
     if not word:
         raise ValueError("word is empty")
     current = db.japanese_word(word)
-    box, due = schedule(current["box"] if current else 0, bool(right), now)
+    box, due = schedule(current["box"] if current else 0, right, now)
     how = how if how in ("heard", "said") else "heard"
-    return db.japanese_try(word, str(reading or "").strip(), str(meaning or "").strip(), bool(right), how, box, due, now)
+    return db.japanese_try(word, str(reading or "").strip(), str(meaning or "").strip(), right, how, box, due, now)
 
 
 def _when(at, now):
@@ -121,15 +126,15 @@ def tool(arguments, get=settings.get, put=settings.set_setting, now=None):
             return "marks must list the words, each {word, right}"
         if len(marks) > MARKS_MAX:
             return f"at most {MARKS_MAX} words at a time"
+        if any(not isinstance(item, dict) or not str(item.get("word") or "").strip() for item in marks):
+            return "each mark needs a word; nothing was recorded"
         done = []
         for item in marks:
-            if not isinstance(item, dict) or not str(item.get("word") or "").strip():
-                return "each mark needs a word"
             row = mark(item.get("word"), item.get("right"), item.get("reading"), item.get("meaning"),
                        item.get("how") or "heard", now)
             days = round(max(0.0, row["due"] - (time.time() if now is None else now)) / 86400)
             done.append(f"{row['word']} right, back in {days} day{'' if days == 1 else 's'}"
-                        if item.get("right") else f"{row['word']} missed, back tomorrow")
+                        if truthy(item.get("right")) else f"{row['word']} missed, back tomorrow")
         return "; ".join(done)
     if action == "status":
         return status(get, now)

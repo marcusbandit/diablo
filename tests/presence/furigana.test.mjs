@@ -65,10 +65,10 @@ test("an answer keeps its readings, a hub without a reader or too old gets left 
     assert.deepEqual(ok.readings, { "天気": [["天気", "てんき"]], "雨": [] });
     assert.equal(ok.quietMs, 0);
     const none = furi.take(["天気"], 200, { ok: false, ruby: [[]] });
-    assert.deepEqual(none.readings, { "天気": [] });
+    assert.deepEqual(none.readings, {});
     assert.ok(none.quietMs > 60000);
     const old = furi.take(["天気"], 404, null);
-    assert.deepEqual(old.readings, { "天気": [] });
+    assert.deepEqual(old.readings, {});
     const down = furi.take(["天気"], 0, null);
     assert.deepEqual(down.readings, {});
     assert.ok(down.quietMs > 0);

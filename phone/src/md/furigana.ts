@@ -54,10 +54,12 @@ export function walk(lists: { text: string; code?: boolean }[][], pairs: Pair[] 
 
 export const hasRuby = (pieces: Piece[]) => pieces.some((p) => "base" in p);
 
-export type FetchReadings = (texts: string[]) => Promise<Pair[][]>;
+export type FetchReadings = (texts: string[]) => Promise<Pair[][] | null>;
 
 export const MAX_TEXTS = 40;
 export const MAX_CHARS = 8000;
+export const MAX_KEPT = 400;
+export const NO_READER_MS = 600_000;
 
 type Clock = { now: () => number; later: (run: () => void, ms: number) => unknown };
 
@@ -91,7 +93,7 @@ export class Readings {
   want(text: string): void {
     if (this.known.has(text) || this.queued.has(text) || this.asking.has(text)) return;
     if (!hasKanji(text) || text.length > MAX_CHARS) {
-      this.known.set(text, []);
+      this.keep(text, []);
       return;
     }
     this.queued.add(text);
@@ -102,6 +104,15 @@ export class Readings {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   };
+
+  private keep(text: string, pairs: Pair[]) {
+    this.known.delete(text);
+    this.known.set(text, pairs);
+    for (const old of this.known.keys()) {
+      if (this.known.size <= MAX_KEPT) break;
+      this.known.delete(old);
+    }
+  }
 
   private schedule() {
     if (this.timer || !this.queued.size) return;
@@ -124,13 +135,22 @@ export class Readings {
     for (const batch of batches) {
       try {
         const ruby = await this.fetchFn(batch);
+        if (ruby == null) {
+          for (const t of batch) {
+            this.asking.delete(t);
+            this.queued.add(t);
+          }
+          if (this.available !== true) this.available = false;
+          this.quietUntil = this.clock.now() + NO_READER_MS;
+          changed = true;
+          continue;
+        }
         batch.forEach((t, k) => {
           const pairs = (Array.isArray(ruby[k]) ? ruby[k] : []).filter((p): p is Pair => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string" && p[0].length > 0);
-          this.known.set(t, pairs);
+          this.keep(t, pairs);
           this.asking.delete(t);
           if (pairs.length) this.available = true;
         });
-        if (ruby.every((r) => !Array.isArray(r) || !r.length) && this.available == null) this.available = false;
         changed = true;
       } catch {
         for (const t of batch) {
