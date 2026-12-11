@@ -119,7 +119,7 @@ tier.voice at launch. When the claude-cli path is proven, keep one warm claude p
 
 ## Hosts and login
 
-The hub runs on homehub, the Pi; core and the voice loop run on banditbox. Both hosts can run
+The hub runs on the Pi; core and the voice loop run on the desktop box. Both hosts can run
 the CLI, each needs its own claude login, and the rate window is account-wide, so both hosts
 draw from the same 5 hour window. The tiers that matter on the Pi are chat and standard.
 
@@ -148,7 +148,7 @@ If Pro holds most days, done.
 1. Rename commit: tier names across hub, core, pool, onboarding, spec, tests. Old names
    still parse. No backend change, no behavior change.
 2. claude-cli backend in core, provider kind + brain string effort + stream-json mapping +
-   session resume. Tested through the tui on banditbox first.
+   session resume. Tested through the tui on the desktop box first.
 3. Fallback wiring: cap detection, transcript handoff to llm_*, health tracker, usage.jsonl.
 4. Hub phrase triggers for deep and max.
 5. Voice warm process, then flip tier.voice to claude-cli|sonnet|low.

@@ -36,7 +36,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   backgroundColor: BG,
   icon: "./assets/images/icon.png",
   android: {
-    package: "com.marcusrosado.diablo.next",
+    package: pick("DIABLO_APP_ID", "com.marcusrosado.diablo.next"),
     versionCode: 60,
     // The photo picker needs no permission, and nothing here opens the camera.
     blockedPermissions: ["android.permission.CAMERA"],

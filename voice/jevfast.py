@@ -1,4 +1,4 @@
-"""Jev called straight from banditbox, skipping the trip through the hub on the Pi.
+"""Jev called straight from the desktop box, skipping the trip through the hub on the Pi.
 
 The questions and the rules that turn Jev's answer into an act are the hub's own
 (hub/jev.py, hub/route.py), imported here so the two can never drift apart. Their settings

@@ -16,7 +16,7 @@ MAIL = (
     "We could not charge your card for 31 euros. Service is suspended on Friday unless you update it.\n"
     "2. From Alex Example <alex@example.com>, yesterday 18:40, subject: Board game night. Saturday at eight, bring snacks?\n"
     "3. From Weekly Digest <news@digest.example.com>, yesterday 06:00, subject: Your weekly digest, issue 212.\n"
-    "Inbox rosado: nothing new."
+    "Inbox work: nothing new."
 )
 
 REMINDERS = (

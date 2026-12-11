@@ -42,7 +42,7 @@ class Player:
         for host, name in SITE_NAMES.items():
             if host in self.url:
                 return name
-        return {"firefox": "the browser", "anibeam": "AniBeam", "mpv": "mpv"}.get(self.base, self.base)
+        return {"firefox": "the browser", "anibeam": "Anibeam", "mpv": "mpv"}.get(self.base, self.base)
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ def title_has(title, words):
 
 
 def app_name(cls):
-    """A readable name for a window class: com.marcusrosado.AniBeam becomes AniBeam."""
+    """A readable name for a window class: com.marcusrosado.Anibeam becomes Anibeam."""
     if not cls:
         return "the desktop"
     tail = cls.rsplit(".", 1)[-1] if cls.count(".") >= 2 else cls

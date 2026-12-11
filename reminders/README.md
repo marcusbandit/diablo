@@ -1,6 +1,6 @@
 # diablo-reminders
 
-Durable reminders for Diablo, Marcus's butler agent on diablo-pi. Diablo sets a
+Durable reminders for Diablo, the butler agent on the hub's box. Diablo sets a
 reminder with a tool call, and at the due time a small systemd unit sends it to
 Marcus's app in Diablo's voice, through the hub, with Telegram as the fallback
 while the hub is down. The reminders live in sqlite on disk, so restarting
@@ -130,22 +130,22 @@ completion is `_remind` in `~/.local/share/zsh/site-functions`, bash completion
 in `~/.local/share/bash-completion/completions/remind`; both complete
 subcommands, `--repeat` values and, for `cancel`, the live reminder ids.
 
-## Install on diablo-pi
+## Install on the hub's box
 
 ```
-deploy/install.sh            # default host diablo-pi
+deploy/install.sh            # default host: the hub box from local.env
 ```
 
 It copies the code to `~/.local/lib/diablo-reminders`, writes the
 `~/.local/bin/remind` wrapper and both completions, installs
-`deploy/diablo-reminders.service` as a systemd user unit (bandit has linger, so
-it starts at boot), enables and restarts it. It needs no sudo, keeps the stored
+`deploy/diablo-reminders.service` as a systemd user unit (with linger on for
+that user it starts at boot), enables and restarts it. It needs no sudo, keeps the stored
 reminders, and leaves diablo-hub alone. Running it again updates in place.
 
 Logs: `journalctl --user -u diablo-reminders`.
 
 Note: the diablo repo's `deploy/diablo-remind.service` belongs to the older
-voice announcer `remind.py` in that repo. It is not installed on diablo-pi and
+voice announcer `remind.py` in that repo. It is not installed on the hub's box and
 this unit has a different name, so the two do not clash.
 
 ## Wiring the tools into Diablo

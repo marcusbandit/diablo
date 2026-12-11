@@ -5,7 +5,8 @@
 set -euo pipefail
 LOCAL_ENV="${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}"
 [[ -f "$LOCAL_ENV" ]] && . "$LOCAL_ENV"
-HUB_URL="${1:-${DIABLO_HUB_URL:-http://diablo-pi:8755}}"
+HUB_URL="${1:-${DIABLO_HUB_URL:-${DIABLO_HUB_BIND:+http://$DIABLO_HUB_BIND:${DIABLO_HUB_PORT:-8755}}}}"
+[[ -n "$HUB_URL" ]] || { echo "door-up: give the hub URL, or set DIABLO_HUB_URL in $LOCAL_ENV" >&2; exit 1; }
 STATE="$HOME/.local/state/diablo-door"
 SOCK="$STATE/tailscaled.sock"
 ts() { tailscale --socket="$SOCK" "$@"; }
@@ -15,9 +16,8 @@ if [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]];
   loginctl enable-linger "$USER" || { echo "door-up: enable linger for $USER first: sudo loginctl enable-linger $USER" >&2; exit 1; }
 fi
 mkdir -p "$STATE" "$HOME/.config/systemd/user"
-install -m644 "$(dirname "$0")/diablo-door.service" "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
-systemctl --user enable --now diablo-door.service
+"$(dirname "$0")/install-units.sh" --enable diablo-door.service
+systemctl --user start diablo-door.service
 for _ in $(seq 50); do [[ -S "$SOCK" ]] && break; sleep 0.2; done
 
 if ! ts status >/dev/null 2>&1; then

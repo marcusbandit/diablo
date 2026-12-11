@@ -20,7 +20,7 @@ STATUS = STATE_DIR / "status.json"  # what the daemon is doing, for the CLI and 
 PAUSE = STATE_DIR / "paused_until"  # epoch seconds; the daemon leaves the lamps alone until then
 CLEAR = STATE_DIR / "clear-holds"  # the CLI touches it, the daemon forgets every hold
 LOG = STATE_DIR / "log.jsonl"
-API_KEYS_ENV = Path(os.environ.get("ROOM_API_KEYS_ENV", HOME / ".config/marcusbandit-api-keys.env"))  # older setup
+API_KEYS_ENV = Path(os.environ["ROOM_API_KEYS_ENV"]).expanduser() if os.environ.get("ROOM_API_KEYS_ENV") else None
 
 SCENES = ("focus", "everyday", "watching", "cinema", "intermission", "game", "call")
 # away and bedtime are states, not scenes: away touches nothing, bedtime fades out.
@@ -46,7 +46,7 @@ DEFAULTS = {
     "hold": {"manual_min": 10},  # a lamp changed by hand stays yours at least this long
     "apps": {
         "video": [
-            "com.marcusrosado.AniBeam", "mpv", "notvlc", "vlc", "org.videolan.VLC", "celluloid",
+            "com.marcusrosado.Anibeam*", "mpv", "notvlc", "vlc", "org.videolan.VLC", "celluloid",
             "io.github.celluloid_player.Celluloid", "com.github.iwalton3.jellyfin-media-player",
             "Stremio", "kodi", "io.github.mpc-qt.mpc-qt",
         ],
@@ -130,7 +130,7 @@ def bridge_credentials():
     """(host, key) for the Hue bridge, or (None, None) when room has never been paired.
 
     Order: bridge.toml from pairing, then HUE_BRIDGE/HUE_TOKEN in the environment,
-    then the same two names in ~/.config/marcusbandit-api-keys.env.
+    then the same two names in the env file ROOM_API_KEYS_ENV names, when it names one.
     """
     try:
         data = tomllib.loads(BRIDGE.read_text())
@@ -141,7 +141,7 @@ def bridge_credentials():
     host, key = os.environ.get("HUE_BRIDGE"), os.environ.get("HUE_TOKEN")
     if host and key:
         return host, key
-    env = read_env_file(API_KEYS_ENV)
+    env = read_env_file(API_KEYS_ENV) if API_KEYS_ENV else {}
     if env.get("HUE_BRIDGE") and env.get("HUE_TOKEN"):
         return env["HUE_BRIDGE"], env["HUE_TOKEN"]
     return None, None

@@ -1,9 +1,13 @@
+import functools
 import os
+import sys
 import tomllib
 from pathlib import Path
 
+from hub import localenv
+
 DEFAULTS = {
-    "hub_url": "http://diablo-pi:8755",
+    "hub_url": localenv.get("DIABLO_HUB_URL"),
     "hub_token": "",
     "gvoice_base": "http://127.0.0.1:8756",
     "gvoice_token_path": "~/.local/share/gvoice/token",
@@ -40,6 +44,19 @@ DEFAULTS = {
 }
 
 
+def owner():
+    return localenv.get("DIABLO_OWNER_NAME", "the owner")
+
+
+def gvoice_dir():
+    return Path(localenv.get("DIABLO_GVOICE_DIR", "~/Projects/voice")).expanduser()
+
+
+@functools.cache
+def no_hub():
+    sys.stderr.write("diablo: no hub address; set DIABLO_HUB_URL in ~/.config/diablo/local.env or hub_url in config.toml\n")
+
+
 def load_config():
     cfg = dict(DEFAULTS)
     path = Path(os.path.expanduser("~/.config/diablo/config.toml"))
@@ -51,4 +68,6 @@ def load_config():
                 cfg[key] = value
     for key in ("gvoice_token_path", "silero_path", "piper_dir"):
         cfg[key] = os.path.expanduser(str(cfg[key]))
+    if not cfg["hub_url"]:
+        no_hub()
     return cfg

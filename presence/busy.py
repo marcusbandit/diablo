@@ -38,6 +38,7 @@ A `duck` event (POST /v1/ears/duck, the brain's keep_sound_up) goes to the ears 
 at 127.0.0.1:8758, which keep other sound up for the rest of the conversation or turn it down again.
 """
 
+import functools
 import json
 import os
 import re
@@ -61,8 +62,22 @@ RECHECK_S = 30
 EARS_URL = "http://127.0.0.1:8758"
 
 
+def local_hub():
+    root = str(Path(__file__).resolve().parent.parent)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from hub import localenv
+
+    return localenv.get("DIABLO_HUB_URL")
+
+
+@functools.cache
+def no_hub():
+    sys.stderr.write("busy: no hub address; set DIABLO_HUB_URL in ~/.config/diablo/local.env or hub_url in config.toml\n")
+
+
 def config():
-    cfg = {"hub_url": "http://diablo-pi:8755", "hub_token": ""}
+    cfg = {"hub_url": local_hub(), "hub_token": ""}
     try:
         with open(CONFIG, "rb") as handle:
             data = tomllib.load(handle)
@@ -770,6 +785,8 @@ def main():
         say({"hubload": {**watch, "line": status_line(watch, now), "cause": away_cause(watch, now), "at": now}})
     while True:
         cfg = config()
+        if not cfg["hub_url"]:
+            no_hub()
         say({"hub": {"url": cfg["hub_url"], "token": cfg["hub_token"]}})
         try:
             follow(cfg)

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Install or update diablo-reminders on a host as a systemd user unit.
-#   deploy/install.sh [host]        default host: diablo-pi
+#   deploy/install.sh [host]        default host: the hub box (DIABLO_FLEET role hub, or DIABLO_PI)
 # Touches nothing of diablo-hub: code goes to ~/.local/lib/diablo-reminders,
 # the CLI to ~/.local/bin/remind, the unit to ~/.config/systemd/user.
 # Reminders already stored in ~/.local/state/diablo/reminders.db are kept.
 set -euo pipefail
 
-HOST="${1:-diablo-pi}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$ROOT/../deploy/env.sh"
+HOST="${1:-$(diablo_host DIABLO_PI hub)}"
 
 tar -C "$ROOT" --exclude=__pycache__ -cf - diablo_reminders deploy completions README.md \
   | ssh "$HOST" 'set -e

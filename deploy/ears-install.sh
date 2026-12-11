@@ -3,7 +3,8 @@
 # diablo-act and diablo-hands commands with their completions, and diablo-ears.service started
 # with the desktop session. Run it again after a pull. It also switches off the retired diablo-voice.service.
 set -eu
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(dirname "$0")/env.sh"
+repo="$(diablo_repo)"
 py="$repo/.venv-voice/bin/python"
 
 # openwakeword pulls tflite-runtime by default, which has no wheel for 3.12; the onnx path
@@ -12,7 +13,7 @@ uv pip install --python "$py" -q --no-deps "openwakeword==0.6.0"
 uv pip install --python "$py" -q tqdm requests onnx pyrnnoise
 
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/zsh/site-functions" \
-  "$HOME/.local/share/bash-completion/completions" "$HOME/.config/systemd/user"
+  "$HOME/.local/share/bash-completion/completions"
 ln -sf "$repo/deploy/diablo-ears" "$HOME/.local/bin/diablo-ears"
 ln -sf "$repo/voice/completions/_diablo-ears" "$HOME/.local/share/zsh/site-functions/_diablo-ears"
 ln -sf "$repo/voice/completions/diablo-ears.bash" "$HOME/.local/share/bash-completion/completions/diablo-ears"
@@ -24,8 +25,7 @@ ln -sf "$repo/voice/completions/_diablo-hands" "$HOME/.local/share/zsh/site-func
 ln -sf "$repo/voice/completions/diablo-hands.bash" "$HOME/.local/share/bash-completion/completions/diablo-hands"
 ln -sf "$repo/voice/completions/_diablo-core" "$HOME/.local/share/zsh/site-functions/_diablo-core"
 ln -sf "$repo/voice/completions/diablo-core.bash" "$HOME/.local/share/bash-completion/completions/diablo-core"
-cp "$repo/deploy/diablo-ears.service" "$HOME/.config/systemd/user/diablo-ears.service"
-systemctl --user daemon-reload
+"$(dirname "$0")/install-units.sh" diablo-ears.service
 # reenable, not enable: an older install hangs off default.target and would still start at boot,
 # before the compositor, with no Wayland to paste into.
 systemctl --user disable --now diablo-voice.service 2>/dev/null || true
