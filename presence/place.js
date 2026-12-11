@@ -85,11 +85,11 @@ function g2Path(w, h, radius, tail, inset, smoothing, tailShare) {
     const full = corner(radius), small = corner(radius * tailShare);
     const of = name => tail === name ? small : full;
     // Each corner as relative steps, from where it leaves one edge to where it joins the next.
-    const turn = (g, ux, uy, vx, vy) => g.R <= 0 ? "" : [
+    const turn = (g, ux, uy, vx, vy) => !(g.R > 0) ? "" : [
         `c ${n(g.a * ux)} ${n(g.a * uy)} ${n((g.a + g.b) * ux)} ${n((g.a + g.b) * uy)} ${n((g.a + g.b + g.c) * ux + g.d * vx)} ${n((g.a + g.b + g.c) * uy + g.d * vy)}`,
-        `a ${n(g.R)} ${n(g.R)} 0 0 1 ${n(g.arc * (ux + vx))} ${n(g.arc * (uy + vy))}`,
+        n(g.arc) === 0 ? "" : `a ${n(g.R)} ${n(g.R)} 0 0 1 ${n(g.arc * (ux + vx))} ${n(g.arc * (uy + vy))}`,
         `c ${n(g.d * ux + g.c * vx)} ${n(g.d * uy + g.c * vy)} ${n(g.d * ux + (g.b + g.c) * vx)} ${n(g.d * uy + (g.b + g.c) * vy)} ${n(g.d * ux + (g.a + g.b + g.c) * vx)} ${n(g.d * uy + (g.a + g.b + g.c) * vy)}`,
-    ].join(" ");
+    ].filter(step => step !== "").join(" ");
     const tl = of("tl"), tr = of("tr"), br = of("br"), bl = of("bl");
     return [
         `M ${n(x0 + tl.k)} ${n(y0)}`,
