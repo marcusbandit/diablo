@@ -1,14 +1,14 @@
-"""New mail, told to Marcus as it arrives, without waiting for him to talk.
+"""New mail, told to the owner as it arrives, without waiting for him to talk.
 
-Marcus asked on 2026-12-09: "Please tell me when I get a mail. Don't wait for me to talk to you."
+The owner asked on 2026-12-09: "Please tell me when I get a mail. Don't wait for me to talk to you."
 
 Every mail hub/mailbox.py sorts comes through arrived(). Noise stays quiet: spam, promotions,
 newsletters, job digests, his own mail, GitHub telling him about his own CI runs and pull requests,
 mail he already acknowledged (hub/mailack.py), mail from a sender a saved fact says to ignore, and
-mail that is hours old by the time it is read, as after a long downtime. Jorbis mail the hub answers
+mail that is hours old by the time it is read, as after a long downtime. Peer agent mail the hub answers
 itself is left to that path, and nothing here ever goes through mail_agent.
 
-Only important mail is told (Marcus, 2026-12-10: "They need to be important!!"). A code mail always is. Any
+Only important mail is told (The owner, 2026-12-10: "They need to be important!!"). A code mail always is. Any
 other mail whose summary says nothing is needed or it can be ignored is not told, unless it is a security alert
 that says so only if he caused it; an important one already pinged, so it is just not said aloud. Past that, a
 mail is told when the sorter called it important, when a person wrote it, or when it is about school, work, money,
@@ -40,12 +40,12 @@ import re
 import threading
 import time
 
-from . import mailack, settings
+from . import mailack, owner, settings
 
 log = logging.getLogger(__name__)
 
 NOISE = {"spam", "promotions", "newsletters"}
-MATTERS = {"albert", "personal", "school", "work", "money", "orders", "travel", "codes"}
+MATTERS = {"peer", "personal", "school", "work", "money", "orders", "travel", "codes"}
 MAX_AGE_S = 2 * 3600
 GATHER_S = 15
 GATHER_MAX_S = 60
@@ -93,8 +93,8 @@ NOTHING_RE = re.compile(r"\b(?>nothing (?:is )?(?:needed|required)|nothing to do
                         r"|response)(?: is)? (?:needed|required|necessary)|no (?:further )?action(?=\s*(?:[.;]|$))"
                         r"|(?:can|may) (?:safely )?be ignored|safe to ignore|no need to (?:act|reply|respond|do anything)"
                         r"|(?:purely|just) informational|for (?:your )?information only)\b"
-                        r"(?![,;:]?\s*(?:(?:from|by|of) (?:him|you|marcus)\s*)?(?:if|unless)\b)", re.I)
-CONDITIONAL_RE = re.compile(r"\b(?:if|unless) (?:it|this|that) (?:was ?n[o']t|was not|wasn't)\b|\bif (?:you|he|marcus) "
+                        r"(?![,;:]?\s*(?:(?:from|by|of) (?:him|you" + owner.alt() + r")\s*)?(?:if|unless)\b)", re.I)
+CONDITIONAL_RE = re.compile(r"\b(?:if|unless) (?:it|this|that) (?:was ?n[o']t|was not|wasn't)\b|\bif (?:you|he" + owner.alt() + r") "
                             r"(?:did ?n[o']t|did not|didn't)\b", re.I)
 SECURITY_RE = re.compile(r"\b(?:security (?:alert|warning|notice)|sikkerhedsadvarsel|sikkerhedsmeddelelse"
                          r"|new (?:sign[- ]?in|log[- ]?in|device)|(?:sign[- ]?in|log[- ]?in) (?:attempt|from|alert)"
