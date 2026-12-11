@@ -58,7 +58,7 @@ class TestExchange(Case):
 
         out = asyncio.run(talk.exchange("main", "diablo", "How are you?", "t1", run=run))
         self.assertEqual(out["reply"], "Fine.")
-        self.assertIn("You are answering Diablo right now", nested["out"]["refused"])
+        self.assertIn("Diablo is talking to you right now", nested["out"]["refused"])
         self.assertEqual(len(talk.talks()), 1)
 
     def test_one_turn_sends_at_most_rounds(self):
@@ -114,6 +114,16 @@ class TestBrainTurn(Case):
         self.assertTrue(seen["text"].endswith("Remind him at nine?"))
 
 
+class TestOtherBackends(Case):
+    def test_only_the_claude_brain_can_answer(self):
+        with mock.patch.object(brains, "backend", return_value="opencode"), \
+                mock.patch.object(brains, "run_api") as api:
+            reply, error = asyncio.run(talk.brain_turn("main", "diablo", "milim", "Hi"))
+        self.assertEqual(reply, "")
+        self.assertIn("claude brain", error)
+        api.assert_not_called()
+
+
 class TestTools(Case):
     def listed(self, who):
         with mock.patch.dict(os.environ, {"DIABLO_PERSONA": who}):
@@ -166,6 +176,19 @@ class TestHistory(Case):
         found = threads.history("what did you and Milim talk about", persona="diablo")
         self.assertIn("you said to Milim \"Which pizza place did he like?\"", found)
         self.assertIn("station", threads.history("pizza", persona="milim"))
+
+    def test_thread_history_finds_an_older_talk_by_its_words_even_when_she_is_named(self):
+        now = time.time()
+        talk.record("diablo", "Which pizza place did he like?", "The one by the station.", now=now - 600)
+        for i in range(6):
+            talk.record("milim", f"Lights at {i}?", "Done.", now=now - 500 + i)
+        found = talk.search("what did Milim say about the pizza place", "diablo")
+        self.assertEqual(len(found), 1)
+        self.assertIn("pizza", found[0])
+        newest = talk.search("what did you and Milim talk about", "diablo")
+        self.assertEqual(len(newest), 4)
+        self.assertIn("Lights at 5?", newest[0])
+        self.assertEqual(talk.search("groceries", "diablo"), [])
 
     def test_the_log_keeps_the_newest(self):
         for i in range(talk.KEEP + 5):

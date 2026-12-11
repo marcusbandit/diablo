@@ -33,7 +33,7 @@ LOG_KEY = "personas.talks"
 KEEP = 60
 ROUNDS = 3
 RATE = (8, 600)
-TIMEOUT_S = 300
+TIMEOUT_S = 150
 SHOWN = 4
 SHOWN_S = 43200
 CLIP = 240
@@ -68,8 +68,8 @@ def admit(conv, caller, turn="", now=None):
         busy = _active.get(conv)
         if busy is not None:
             if busy[1] == caller:
-                return (f"You are answering {personas.name(busy[0])} right now. Your reply is your answer "
-                        f"to {_pronouns(busy[0])[1]}; say it there.")
+                return (f"{personas.name(busy[0])} is talking to you right now and only one talk runs at a time. "
+                        f"If you are answering {_pronouns(busy[0])[1]}, your reply is the answer; say it there.")
             return f"You are already talking to {personas.name(busy[1])}; wait for the answer."
         for key, (count, at) in list(_rounds.items()):
             if now - at > 3600:
@@ -157,34 +157,41 @@ def head(persona):
     return f"Your recent talks with {other}, the two of you alone, Marcus heard none of it:"
 
 
+WORD = re.compile(r"[a-z0-9æøå']+")
+STOP = frozenset((
+    "about", "and", "are", "but", "can", "did", "does", "for", "from", "had", "has", "have", "her", "him", "his",
+    "how", "said", "say", "says", "she", "talk", "talked", "talking", "talks", "tell", "that", "the", "them",
+    "then", "there", "this", "two", "was", "were", "what", "when", "where", "which", "who", "why", "with",
+    "you", "your", "diablo", "milim", "ask", "asked",
+))
+
+
 def search(query, persona, limit=4, now=None, entries=None):
-    """thread_history's lines for talks with the other persona that match the words, newest first."""
-    words = [w for w in re.findall(r"[a-z0-9æøå']+", str(query or "").lower()) if len(w) > 2]
-    other = personas.MILIM if personas.of(persona) == personas.DIABLO else personas.DIABLO
-    asks_about_talks = personas.NAMES[other].lower() in str(query or "").lower() or "talk" in str(query or "").lower()
-    found = []
-    for entry in reversed(mine(persona, entries)):
-        text = f"{entry.get('said', '')} {entry.get('reply', '')}".lower()
-        if asks_about_talks or any(w in text for w in words):
-            found.append(line(entry, persona, now))
-        if len(found) >= limit:
-            break
-    return found
+    """thread_history's lines for talks with the other persona, newest first: the ones whose words
+    match the query's content words; when none match and the query asks about their talks at all
+    (names the other one or says talk), the newest few."""
+    query = str(query or "").lower()
+    wanted = {w for w in WORD.findall(query) if len(w) > 2 and w not in STOP}
+    asks_about_talks = bool(personas.SAID[personas.other(persona)].search(query)) or "talk" in query
+    newest = list(reversed(mine(persona, entries)))
+    found = [t for t in newest if wanted & set(WORD.findall(f"{t.get('said', '')} {t.get('reply', '')}".lower()))]
+    if not found and asks_about_talks:
+        found = newest
+    return [line(t, persona, now) for t in found[:limit]]
 
 
 async def brain_turn(conv, caller, callee, text):
     """The other persona's reply, from a fork of her own session: (text, error)."""
     from . import brains
 
+    if brains.backend() != "claude":
+        return "", f"{personas.name(callee)} can only be asked on the claude brain"
     his, him = _pronouns(caller)
     origin = ORIGIN.format(caller=personas.name(caller), his=his)
     note = NOTE.format(caller=personas.name(caller), him=him, tool=tool_for(callee))
     notes = [note] + ([head(callee)] + lines(callee) if lines(callee) else [])
     message = brains.prefix(origin, notes) + "\n" + text
-    if brains.backend() == "claude":
-        turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee)
-    else:
-        turn = await brains.run_api(conv, message, origin, persona=callee)
+    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee)
     return turn.text or "", turn.error or ""
 
 

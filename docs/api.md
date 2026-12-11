@@ -163,10 +163,11 @@ calls it as `talk_to_milim` (Diablo) and `talk_to_diablo` (Milim) from inside it
 charter and memory, under an origin that says the message is from the other persona and not from
 Marcus: nothing is spoken at the desk or pushed to the phone, unless she calls a tool such as
 `notify` herself. Guards: one exchange at a time per conversation, the persona answering cannot ask
-back, one turn (`turn`, the caller's turn file and its time) sends at most 3 messages, and a
+back, her answer is waited for at most 150 s, one turn (`turn`, the caller's turn file and its time) sends at most 3 messages, and a
 conversation holds at most 8 exchanges in 10 minutes. The newest 60 exchanges are kept in the
-`personas.talks` setting; each persona's bracket lists her newest 4 from the last 12 hours, and
-`thread_history` finds older ones.
+`personas.talks` setting; with the rolling conversation on (`memory.rolling`, the default) each
+persona's bracket lists her newest 4 from the last 12 hours, and `thread_history` finds older ones.
+It needs the claude brain; on another backend the talk answers with an error.
 
 ## One memory, many sections
 

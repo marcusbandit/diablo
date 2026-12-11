@@ -194,8 +194,8 @@ def compose(now=None, skip=None, seen=(), rows=None, max_chars=None, persona=Non
     the window turns it carries, oldest first, and whether each went in full. With a persona, her
     own turns, her summary, and pointers to what the other one just handled.
 
-    Over max_chars it gives way in this order: the older window lines go short, the pointers go,
-    the earlier turns go, the oldest window turns go (never the newest), and last the summary."""
+    Over max_chars it gives way in this order: the older window lines go short, the talks with the
+    other persona go, the pointers go, the earlier turns go, the oldest window turns go (never the newest), and last the summary."""
     now = time.time() if now is None else now
     max_chars = int(max_chars or _num("memory.window_chars", WINDOW_CHARS))
     found = None
