@@ -57,6 +57,8 @@ Item {
     property string earsError: ""
     // What went wrong with the last press under Your voice, shown beside its buttons for a while.
     property string voiceError: ""
+    // Which name the failed press was for, so its error shows on that tile alone.
+    property string voiceErrorWord: "diablo"
     property var proactive: null
     property real hubNow: Date.now() / 1000
     readonly property var session: settings.ears?.session ?? null
@@ -64,7 +66,9 @@ Item {
     readonly property string trainingWord: settings.session?.word ?? "diablo"
     readonly property var wakeWords: [
         { word: "diablo", name: "Diablo", him: true, trained: !!settings.ears?.trained, model: settings.ears?.model ?? null, live: settings.ears?.live_wakes ?? null },
-        { word: "milim", name: "Milim", him: false, trained: !!settings.ears?.words?.milim?.trained, model: settings.ears?.words?.milim?.model ?? null, live: null }]
+        { word: "milim", name: "Milim", him: false, trained: !!settings.ears?.words?.milim?.trained, model: settings.ears?.words?.milim?.model ?? null, live: settings.ears?.words?.milim?.live_wakes ?? null }]
+    // A setup that ended: failed, stopped or done, with what it said, kept until the next one.
+    readonly property bool ended: !!settings.session && !settings.training && ((settings.session?.error ?? "") !== "" || (settings.session?.said ?? "") !== "")
     readonly property bool hubDown: settings.hubLoad?.down_since != null
     readonly property var hubRows: {
         const snap = settings.hubLoad?.snapshot ?? null;
@@ -141,6 +145,8 @@ Item {
     }
 
     function act(path: string, body: var, voice: bool) {
+        if (voice)
+            settings.voiceErrorWord = body?.word ?? settings.trainingWord;
         settings.request("POST", path, body || {}, (status, reply) => {
             const error = status === 200 ? "" : reply?.error ?? (status === 0 ? "The ears are not running on this computer." : `That did not work (${status}).`);
             if (voice)
@@ -184,18 +190,21 @@ Item {
     function open(id: string) {
         if (settings.section !== id) {
             settings.section = id;
+            wheel.glide.stop();
+            pane.cancelFlick();
             pane.contentY = 0;
             arrive.restart();
         }
     }
 
-    // The arrow keys move between sections, the page keys and Home and End scroll the one open.
+    // Tab and Shift+Tab move between sections; the arrows, the page keys, Home and End scroll the
+    // open one with the wheel's own glide.
     function key(event: var) {
         const at = settings.sections.findIndex(s => s.id === settings.section);
         const page = pane.height * 0.9;
-        const keys = { [Qt.Key_PageUp]: -page, [Qt.Key_PageDown]: page };
-        if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
-            const next = Math.max(0, Math.min(settings.sections.length - 1, at + (event.key === Qt.Key_Down ? 1 : -1)));
+        const keys = { [Qt.Key_Up]: -wheel.notch, [Qt.Key_Down]: wheel.notch, [Qt.Key_PageUp]: -page, [Qt.Key_PageDown]: page };
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            const next = (at + (event.key === Qt.Key_Tab ? 1 : settings.sections.length - 1)) % settings.sections.length;
             settings.open(settings.sections[next].id);
             event.accepted = true;
         } else if (event.key in keys) {
@@ -395,7 +404,7 @@ Item {
             }
 
             SessionTile {
-                visible: settings.section === "voice" && settings.training
+                visible: settings.section === "voice" && (settings.training || settings.ended)
                 width: pane.width
             }
 
@@ -608,7 +617,7 @@ Item {
                     x: 48
                     y: pane.wide ? (parent.height - height) / 2 : 20
                     width: parent.width - x - (pane.wide ? contact.implicitWidth + 44 : 22)
-                    text: settings.hubLoad === null ? "No word from the hub yet." : settings.hubLoad?.line || "Reachable."
+                    text: settings.hubLoad === null ? "No word from the hub yet." : settings.hubLoad?.line || (settings.hubLoad?.ok_at ? "Reachable." : "No word from the hub yet.")
                     color: settings.style.strong
                     font.family: settings.style.family
                     font.pixelSize: settings.style.body + 2
@@ -1238,7 +1247,7 @@ Item {
 
             ErrorLine {
                 width: parent.width
-                visible: settings.voiceError !== "" && !settings.training
+                visible: settings.voiceError !== "" && !settings.training && settings.voiceErrorWord === tile.info.word
                 text: settings.voiceError
             }
 
@@ -1401,6 +1410,7 @@ Item {
 
                 Button {
                     text: "Stop the setup"
+                    visible: settings.training
                     onClicked: settings.act("/v1/ears/train/stop", {}, true)
                 }
             }

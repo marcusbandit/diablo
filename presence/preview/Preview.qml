@@ -147,6 +147,7 @@ Window {
         "panel-settings-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings" } },
         "panel-own-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "own" } },
         "panel-screen-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "screen" } },
+        "panel-voice-failed": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice" } },
         "panel-hub-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "hub", hub: "calm" } },
         "panel-training-desk": { mood: "listening", screen: [2000, 1250], panel: { view: "settings", page: "voice" } },
         "panel-screen": { mood: "asleep", panel: { view: "settings", page: "screen" } },

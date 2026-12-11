@@ -86,12 +86,14 @@ close button or a click anywhere outside puts him back. Three pages:
   a page that failed is asked for again, and a search field and one chip per channel narrow it.
   The wheel and the keys scroll through `WheelStep.qml`, 100 px a notch, the touchpad 1:1.
 - **Settings** (`Settings.qml`): a rail of four sections on the left, the chosen one beside it in
-  boxed groups, two side by side when the card is wide enough. The arrow keys move between
-  sections, Page Up and Down, Home and End scroll the open one through `WheelStep.qml`.
+  boxed groups, two side by side when the card is wide enough. Tab and Shift+Tab move
+  between sections; the arrows, Page Up and Down, Home and End scroll the open one through
+  `WheelStep.qml`.
   - **Your voice**, first: one tile per name he wakes on, Diablo and Milim, each on his face with
     the horns in that persona's colour, how well it knows you (quiet room, over noise, false wakes,
     recordings, calls kept since) and the buttons that teach it; while a setup runs, its tile takes
-    the row with what he says, one dot per take and the reasons any were left out. Below them
+    the row with what he says, one dot per take and the reasons any were left out, and one that
+    failed or was stopped stays under the tiles with what went wrong. Below them
     whether the ears listen for his name, live meters for the microphone and the wake score, and
     whether other sound goes down while you talk to him. All of it goes through the ears' control
     panel on `127.0.0.1:8758` (`voice/ears_api.py`).
