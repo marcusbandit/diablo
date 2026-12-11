@@ -3,7 +3,8 @@
 # Usage: scripts/run.sh [debug|release] [--no-build]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PKG=com.marcusrosado.diablo.next
+. ../deploy/env.sh
+PKG="$(diablo_setting DIABLO_APP_ID com.marcusrosado.diablo.next)"
 ACT=com.marcusrosado.diablo.watch.MainActivity
 
 variant=debug
