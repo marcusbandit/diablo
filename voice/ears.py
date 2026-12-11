@@ -823,8 +823,9 @@ def address(persona):
 
 def show_persona(persona):
     """Tells the on-screen orb who is on, so his horns take that persona's colour."""
-    if STICKY["persona"] != persona:
-        set_state(_last_state or "asleep", persona=persona)
+    with _state_lock:
+        if STICKY["persona"] != persona:
+            _set_state(_last_state or "asleep", persona=persona)
 
 
 def speaking_as(tl):

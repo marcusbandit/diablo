@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 
 // Diablo himself: his hand-drawn face (assets/faces, four frames a mood, boiling like a
 // cartoon) on a small dark disc, tinted and haloed by what he is doing. Every animation runs
@@ -150,12 +151,12 @@ Item {
     // speaking, red trouble. A short feeling keeps the colour of what he is doing, a card held out
     // keeps the resting grey, and speech control is listening with a halo, never a hue of its own,
     // so no state ever borrows a persona's colour (Style.diablo, Style.milim).
-    readonly property color hue: moment === "sorry" ? style.trouble
+    readonly property color hue: moment === "sorry" ? style.alarm
         : dictating ? style.dictating
         : mood === "listening" ? style.listening
         : mood === "thinking" || mood === "waking" ? style.thinking
         : mood === "speaking" ? style.speaking
-        : mood === "off" || mood === "untrained" ? style.trouble
+        : mood === "off" || mood === "untrained" ? style.alarm
         : thinkingBehind ? style.thinking
         : control ? style.listening
         : style.asleep
@@ -166,16 +167,27 @@ Item {
     implicitWidth: 72
     implicitHeight: 72
 
-    // A soft glow that breathes while he listens and quickens while he speaks.
-    Rectangle {
+    // A soft glow that breathes while he listens and quickens while he speaks: his colour at the
+    // middle, fading out to nothing at its edge.
+    Shape {
         anchors.centerIn: parent
         width: 60
         height: 60
-        radius: width / 2
-        color: orb.hue
-        opacity: orb.awake ? 0.2 : 0
+        preferredRendererType: Shape.CurveRenderer
+        opacity: orb.awake ? 1 : 0
 
-        Behavior on color { ColorAnimation { duration: 200 } }
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+                centerX: 30; centerY: 30; centerRadius: 30
+                focalX: 30; focalY: 30
+                GradientStop { position: 0.0; color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0.4) }
+                GradientStop { position: 0.6; color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0.22) }
+                GradientStop { position: 1.0; color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0) }
+            }
+            PathAngleArc { centerX: 30; centerY: 30; radiusX: 30; radiusY: 30; startAngle: 0; sweepAngle: 360 }
+        }
+
         Behavior on opacity { NumberAnimation { duration: 200 } }
 
         SequentialAnimation on scale {
@@ -196,6 +208,10 @@ Item {
         height: width
         radius: width / 2
         color: Qt.rgba(0.06, 0.07, 0.08, orb.awake || orb.hovered ? 0.94 : 0.7)
+        // A whole-mood drawing (asleep, resting, the wink) carries its horns inside it, so its
+        // rim stays the disc's own border, drawn under the face, as before.
+        border.width: orb.hornsShown ? 0 : 1
+        border.color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, orb.awake ? 0.7 : 0.35)
 
         Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
 
@@ -410,6 +426,8 @@ Item {
         id: rings
 
         anchors.centerIn: parent
+        // Above the face only while the gap is cut; otherwise behind it, so nothing crosses horns.
+        z: orb.hornsShown ? 0 : -1
         width: disc.width * 1.7
         height: width
 
@@ -419,8 +437,9 @@ Item {
             height: width
             radius: width / 2
             color: "transparent"
-            border.width: orb.awake ? 3 : 1
-            border.color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, orb.awake ? 1 : 0.35)
+            visible: orb.hornsShown
+            border.width: 3
+            border.color: orb.hue
 
             Behavior on border.color { ColorAnimation { duration: 200 } }
         }
@@ -442,7 +461,7 @@ Item {
         }
 
         layer.enabled: orb.hornsShown
-        layer.textureSize: Qt.size(rings.width * 3, rings.height * 3)
+        layer.textureSize: Qt.size(286, 286)
         layer.smooth: true
         layer.effect: MultiEffect {
             maskEnabled: true
@@ -460,7 +479,7 @@ Item {
         anchors.fill: rings
         visible: false
         layer.enabled: orb.hornsShown
-        layer.textureSize: Qt.size(rings.width * 3, rings.height * 3)
+        layer.textureSize: Qt.size(286, 286)
 
         Repeater {
             model: orb.hornsShown ? 16 : 0
