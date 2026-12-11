@@ -624,9 +624,27 @@ class HoldDimsTest(DuckCase):
 
         with mock.patch.object(self.duck, "lift", side_effect=raced):
             self.hold.release(gap=0)
+        self.assertNotIn(7, self.duck.held)
+        self.tick(0.25)
         self.assertEqual(self.duck.held[7]["from"], [50000, 50000])
+        self.assertEqual(self.desk.vol(7), 10000)
         self.end()
         self.assertEqual((self.desk.vol(7), self.desk.mixer(7)), (50000, 50000))
+
+    def test_the_safety_net_never_takes_a_dim_the_hold_is_giving_back(self):
+        self.desk.add(7, "vesktop", 50000)
+        self.hold.acquire()
+        seen = []
+        lift = self.duck.lift
+
+        def checked(ops):
+            seen.append(self.duck.check())
+            lift(ops)
+
+        with mock.patch.object(self.duck, "lift", side_effect=checked):
+            self.hold.release(gap=0)
+        self.assertEqual(seen, [[]])
+        self.assertEqual(self.desk.vol(7), 50000)
 
     def test_a_hold_whose_dim_never_happened_gives_back_without_a_dip(self):
         self.desk.add(7, "vesktop", 50000)
