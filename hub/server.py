@@ -17,6 +17,7 @@ from starlette.background import BackgroundTask
 
 from . import deliver as delivery
 from . import offline
+from . import answering as answering_mod
 from . import replies
 from . import pairask
 from . import agent, autoship, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
@@ -912,7 +913,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         carded = await workout_card_turn(conv, text, body, source, section)
         if carded is not None:
             return carded
-    refused = False
+    left_open = None
     if picking is not None:
         try:
             answering = questions.choose(picking[0], picking[1], picking[2], source,
@@ -920,16 +921,11 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
-        found, named = questions.match_reply(conv, text)
-        refused = found is not None
-        if found is not None and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
-            try:
-                answering = questions.choose(found, named, source=source, always=questions.says_always(found, text))
-                refused = False
-            except questions.Problem:
-                answering = None
-    if question is None and answering is None and not refused and source in interview.HIS:
-        await asyncio.to_thread(choices.heard, conv)
+        found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS)
+        if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
+            answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
+        if found is not None and answering is None:
+            left_open = answering_mod.still_open_note(found, verdict)
     if question is not None:
         persona = personas.of_message(question)
     else:
@@ -961,6 +957,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + [edit_note(edited["text"])]
     if again is not None:
         notes = list(notes or []) + [again_note(again["text"])]
+    if left_open:
+        notes = list(notes or []) + [left_open]
     persona = personas.spoke(persona)
     if on_persona is not None:
         on_persona(persona)
@@ -1989,16 +1987,14 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
     publish({"kind": "chat", "workspace": ws_id, "chat": chat_id, "state": "working"})
     user_id = db.add_message("api", "user", text, {"chat": chat_id, "workspace": ws_id, "device": device})
     conv = brains.MAIN if chat_id in ("scratch", "main") else f"web-{chat_id}"
-    said, hint, answered = text, None, None
-    found, named = questions.match_reply(conv, text)
-    if found is not None and await may_answer(found, devices.origin_for(caller, "web")):
-        try:
-            answered = questions.choose(found, named, source="web", always=questions.says_always(found, text))
+    said, hint, answered, left_open = text, None, None, None
+    found, verdict = await answering_mod.match(conv, text)
+    if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, "web")):
+        answered = await asyncio.to_thread(answering_mod.record, found, verdict, text, "web")
+        if answered is not None:
             said, hint = questions.answer_line(answered), answered.get("threads") or None
-        except questions.Problem:
-            answered = None
-    elif found is None:
-        await asyncio.to_thread(choices.heard, conv)
+    if found is not None and answered is None:
+        left_open = answering_mod.still_open_note(found, verdict)
 
     async def on_step(label):
         publish({"kind": "tool", "chat": chat_id, "label": label})
@@ -2008,7 +2004,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
             started = time.time()
             recap = brains.recap_for(text)
             reply, objects = await asyncio.to_thread(
-                agent.run_agent, f"{recap}\n{said}" if recap else said, get_config(), brain,
+                agent.run_agent, "\n".join(x for x in (recap, left_open, said) if x), get_config(), brain,
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
             objects, did = list(objects) + questions.claim(conv, started), ""
@@ -2017,6 +2013,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
             if device and device != (caller.get("device") or {}).get("name"):
                 where += f", typed on {device}"
             turn = await brains.ask(conv, said, origin=where, on_step=on_step,
+                                    **({"notes": [left_open]} if left_open else {}),
                                     **({"message_id": user_id, "thread_hint": hint} if hint else {}))
             reply = turn.text.strip() or (f"That failed: {turn.error[:400]}" if turn.error else agent.FALLBACK)
             objects, did = turn.objects, turn.did
@@ -2935,6 +2932,7 @@ async def on_startup():
         return
     if choices.on_question not in questions.listeners:
         questions.listeners.append(choices.on_question)
+    answering_mod.watch(asyncio.get_running_loop())
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())
     asyncio.create_task(watch.keep_links())

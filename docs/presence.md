@@ -447,10 +447,12 @@ gets a heavier outline, a second outline around it, and a `Recommended` tag on i
 sit in one row while each keeps 300 px, else in two columns, centered in 70% of the monitor, all as
 tall as the longest description needs. They linger 120 s after the last beat, and come down at
 once when the question is settled in any way: an option picked in any app, an answer in his own
-words, cancel_question, a newer ask_user, or expiry. A new line from him in the same conversation
-that the hub does not take as an answer (spoken, typed in an app, on Telegram or in the web chat)
-takes them down too, even when the brain never withdraws the question, because he has moved on
-from the cards. Every beat carries the question and its conversation in its screen item's
+words, cancel_question, a newer ask_user, or expiry. A line from him that does not answer the
+question leaves them up: hub/answering.py judges every line he says or types while a question is
+open (rules for a number, a label, "give me a moment" or "what does option two mean?", then a
+quick Haiku call within `questions.judge_timeout`, 2.5 s, for the rest). A pick or a real answer
+in his own words is recorded on the question; a defer, a question about the options, another
+subject, or a judge that timed out keeps the question open, and the brain's turn says so. Every beat carries the question and its conversation in its screen item's
 `source`, so the hub finds the cards by question in the screen store, even after a restart or
 after on_screen drew them again; the brain never has to hide them by hand.
 

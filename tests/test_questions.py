@@ -472,12 +472,12 @@ class TestTelegram(StoreCase):
         q = questions.ask("main", SHIP)
         questions.note(q["id"], telegram={"chat": 5, "message": 77})
         message = mock.Mock(reply_to_message=mock.Mock(message_id=77))
-        answered = bot.take_answer(message, "Ship it on Friday instead")
+        answered = asyncio.run(bot.take_answer(message, "Ship it on Friday instead"))[0]
         self.assertEqual(answered["answer"]["text"], "Ship it on Friday instead")
         q = questions.ask("main", SHIP)
-        answered = bot.take_answer(mock.Mock(reply_to_message=None), "3")
+        answered = asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), "3"))[0]
         self.assertEqual(answered["answer"]["labels"], ["Skip it"])
-        self.assertIsNone(bot.take_answer(mock.Mock(reply_to_message=None), "what is the weather"))
+        self.assertIsNone(asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), "what is the weather"))[0])
 
     def test_questions_from_other_turns_are_pushed_once(self):
         q = questions.ask("main", SHIP)

@@ -1,3 +1,4 @@
+import asyncio
 import sys
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import bot, brains, choices, db, devices, events, lockguard, onscreen, questions, server
+from hub import answering, bot, brains, choices, db, devices, events, lockguard, onscreen, questions, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -98,27 +99,26 @@ class TestSettled(Cards):
         self.assertDown()
 
 
-class TestHeard(Cards):
-    def test_a_new_line_in_the_conversation_takes_them_down_and_leaves_the_question(self):
+class TestLines(Cards):
+    def test_a_telegram_line_that_is_no_answer_leaves_them_up(self):
         question = self.ask()
-        choices.heard("main")
-        self.assertDown()
-        self.assertEqual(questions.get(question["id"])["state"], "pending")
-
-    def test_a_line_in_another_conversation_leaves_them_up(self):
-        question = self.ask()
-        choices.heard("web-other")
+        answered, note = asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), "Give me a moment to think about this."))
+        self.assertIsNone(answered)
+        self.assertIn(question["id"], note)
         self.assertEqual(len(self.up(question["id"])), 1)
 
-    def test_a_telegram_line_that_is_no_answer_takes_them_down(self):
-        self.ask()
-        message = mock.Mock(reply_to_message=None)
-        self.assertIsNone(bot.take_answer(message, OWN_WORDS))
+    def test_a_telegram_answer_in_his_own_words_takes_them_down(self):
+        question = self.ask()
+        with mock.patch.object(answering.quick, "ask", mock.AsyncMock(return_value='{"verdict": "own"}')):
+            answered, note = asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), OWN_WORDS))
+        self.assertEqual(answered["answer"]["text"], OWN_WORDS)
+        self.assertIsNone(note)
+        self.assertEqual(questions.get(question["id"])["state"], "answered")
         self.assertDown()
 
     def test_a_telegram_option_number_answers_and_takes_them_down(self):
         question = self.ask()
-        self.assertEqual(bot.take_answer(mock.Mock(reply_to_message=None), "2")["id"], question["id"])
+        self.assertEqual(asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), "2"))[0]["id"], question["id"])
         self.assertDown()
 
 
@@ -140,12 +140,28 @@ class TestSpokenTurn(Cards):
         self.assertEqual(response.status_code, 200)
         return ask
 
-    def test_a_spoken_line_in_his_own_words_takes_them_down_without_cancel_question(self):
+    def test_a_spoken_answer_in_his_own_words_answers_and_takes_them_down(self):
         question = self.ask()
-        ask = self.say(OWN_WORDS)
-        self.assertEqual(ask.call_args.args[1], OWN_WORDS)
-        self.assertEqual(questions.get(question["id"])["state"], "pending")
+        with mock.patch.object(answering.quick, "ask", mock.AsyncMock(return_value='{"verdict": "own"}')):
+            ask = self.say(OWN_WORDS)
+        self.assertIn("in his own words", ask.call_args.args[1])
+        self.assertEqual(questions.get(question["id"])["state"], "answered")
         self.assertDown()
+
+    def test_a_spoken_defer_leaves_the_question_and_its_cards_up(self):
+        question = self.ask()
+        ask = self.say("Give me a moment to think about this.")
+        self.assertEqual(ask.call_args.args[1], "Give me a moment to think about this.")
+        self.assertTrue(any(question["id"] in n and "does not answer" in n for n in ask.call_args.kwargs["notes"]))
+        self.assertEqual(questions.get(question["id"])["state"], "pending")
+        self.assertEqual(len(self.up(question["id"])), 1)
+
+    def test_a_line_the_judge_could_not_read_leaves_them_up(self):
+        question = self.ask()
+        with mock.patch.object(answering.quick, "ask", mock.AsyncMock(side_effect=RuntimeError("down"))):
+            self.say("I was hoping for something in between")
+        self.assertEqual(questions.get(question["id"])["state"], "pending")
+        self.assertEqual(len(self.up(question["id"])), 1)
 
     def test_a_spoken_option_answers_and_takes_them_down(self):
         question = self.ask()

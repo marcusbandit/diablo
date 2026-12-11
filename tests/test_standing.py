@@ -295,13 +295,13 @@ class TestTelegram(StoreCase):
     def test_a_reply_to_the_card_saying_always_counts(self):
         q = questions.ask("main", MAIL)
         questions.note(q["id"], telegram={"chat": 5, "message": 77})
-        answered = bot.take_answer(mock.Mock(reply_to_message=mock.Mock(message_id=77)), "yes, always")
+        answered = asyncio.run(bot.take_answer(mock.Mock(reply_to_message=mock.Mock(message_id=77)), "yes, always"))[0]
         self.assertTrue(answered["answer"]["always"])
         self.assertEqual(answered["answer"]["text"], "")
 
     def test_a_typed_always_on_telegram_counts(self):
         questions.ask("main", MAIL)
-        answered = bot.take_answer(mock.Mock(reply_to_message=None), "always")
+        answered = asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), "always"))[0]
         self.assertTrue(answered["answer"]["always"])
         self.assertIsNotNone(standing.match("send_mail", "alex@example.com"))
 
