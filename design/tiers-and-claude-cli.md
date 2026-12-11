@@ -1,6 +1,6 @@
 # Tiers and the claude-cli backend
 
-Setup plan for swapping the demonic rank names for Jorbis-style tier names, and adding
+Setup plan for swapping the demonic rank names for the peer agent's tier names, and adding
 Claude Code as a backend that runs on a subscription with GLM as the standing fallback.
 Nothing here makes diablo Claude-only. The brain is still any OpenAI-compatible endpoint;
 claude-cli is a second backend kind beside it, and every tier falls back to llm_*.
@@ -20,7 +20,7 @@ buys process startup latency, not cache.
 
 ## Rename: ranks to tiers
 
-The demonic ladder becomes six tiers, same names and meanings as Jorbis. Two of the seven
+The demonic ladder becomes six tiers, same names and meanings as the peer agent's. Two of the seven
 ranks fold: fiend was unused in the settings defaults, viscount was unused too.
 
 | old rank  | new tier  | holds                          |
@@ -119,7 +119,7 @@ tier.voice at launch. When the claude-cli path is proven, keep one warm claude p
 
 ## Hosts and login
 
-The hub runs on homehub, the Pi; core and the voice loop run on banditbox. Both hosts can run
+The hub runs on box-hub, the Pi; core and the voice loop run on box-desktop. Both hosts can run
 the CLI, each needs its own claude login, and the rate window is account-wide, so both hosts
 draw from the same 5 hour window. The tiers that matter on the Pi are chat and standard.
 
@@ -148,7 +148,7 @@ If Pro holds most days, done.
 1. Rename commit: tier names across hub, core, pool, onboarding, spec, tests. Old names
    still parse. No backend change, no behavior change.
 2. claude-cli backend in core, provider kind + brain string effort + stream-json mapping +
-   session resume. Tested through the tui on banditbox first.
+   session resume. Tested through the tui on box-desktop first.
 3. Fallback wiring: cap detection, transcript handoff to llm_*, health tracker, usage.jsonl.
 4. Hub phrase triggers for deep and max.
 5. Voice warm process, then flip tier.voice to claude-cli|sonnet|low.
@@ -158,6 +158,6 @@ Open questions:
 
 - bypassPermissions on lanes that run unattended: is scoped plan mode, read only until an
   approve tap, wanted for telegram and voice, or is bypass fine because the lanes are
-  already trusted? Jorbis runs bypass on a server.
+  already trusted? The peer agent runs bypass on a server.
 - Model alias for tier.max: pick the day step 2 ships, aliases change fast.
 - Whether the hub agent on the Pi gets its own tier mapping for chat or reuses core's.

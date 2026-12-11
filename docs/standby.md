@@ -1,6 +1,6 @@
 # The standby hub
 
-diablo-pi is the primary hub and the only writer of record. nemurenai runs the same `hub/`
+box-hub is the primary hub and the only writer of record. box-standby runs the same `hub/`
 code as a standby so the phone still reaches Diablo when the Pi is off. Issue #11.
 
 ## Roles
@@ -29,7 +29,7 @@ the standby swaps the copy in. A standby that never got a snapshot never goes ac
 Going active, the standby moves its message id counter to the next whole million at least a
 million above the highest id it has seen. The phone keys messages by hub id and pulls with an
 id cursor, so ids the Pi has never used keep its history consistent across both hosts. It also
-clears the Pi's Claude session ids, which do not exist on nemurenai, and leaves each
+clears the Pi's Claude session ids, which do not exist on box-standby, and leaves each
 conversation a one time handover note with its last few messages, so the fresh session knows
 where it was.
 
@@ -54,7 +54,7 @@ sees it.
 
 ## Running it
 
-- `deploy/ship-standby.sh` ships hub/ and web/ to `~/diablo-hub` on nemurenai, makes the venv,
+- `deploy/ship-standby.sh` ships hub/ and web/ to `~/diablo-hub` on box-standby, makes the venv,
   copies the Pi's config.toml once with the `[standby]` table added, and restarts the user unit
   `diablo-standby.service`.
-- `journalctl --user -u diablo-standby` on nemurenai shows the state changes.
+- `journalctl --user -u diablo-standby` on box-standby shows the state changes.

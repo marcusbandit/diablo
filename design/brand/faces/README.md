@@ -27,7 +27,7 @@ sorry last), four columns, one frame per cell. Every cell starts with that mood'
 
 writes `faces.ora` (Krita: paper, guide at 30%, grid with labels, and a `drawing`
 layer on top) and `faces-guide.png` (the same flat, for any other program). The
-working copy lives in `~/Pictures/diablo-faces/` on banditbox.
+working copy lives in `~/Pictures/diablo-faces/` on box-desktop.
 
 Draw on the `drawing` layer (add more layers if you like) and save. Then
 

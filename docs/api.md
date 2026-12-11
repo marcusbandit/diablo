@@ -1,10 +1,10 @@
 # The hub API for apps
 
-Every face of Diablo talks to the hub on diablo-pi over this API: the phone app today, a desktop
+Every face of Diablo talks to the hub on box-hub over this API: the phone app today, a desktop
 app later. Nothing in it is phone specific. A new client needs a token, the calls below and a
 renderer for the block kinds at the end.
 
-Base URL: `http://diablo-pi:8755` on the tailnet (the Pi's Tailscale address, `DIABLO_HUB_URL` in local.env). The standby hub on nemurenai answers the same
+Base URL: `http://box-hub:8755` on the tailnet (the Pi's Tailscale address, `DIABLO_HUB_URL` in local.env). The standby hub on box-standby answers the same
 API when the Pi is down; see docs/standby.md.
 
 ## Auth
@@ -100,9 +100,9 @@ The journal shows each split as `speech in N runs: ...`, with the text of every 
 reply's language.
 
 Spoken turns carry `host` in `POST /v1/chat` and `POST /v1/voice/control`, the box whose ears heard
-them. Left out or `banditbox`, the origin stays his desk; any other box is named in the origin, and the
+them. Left out or `box-desktop`, the origin stays his desk; any other box is named in the origin, and the
 lock guard asks that box whether its screen is locked. `POST /v1/ears/report` carries `host` too:
-banditbox's ears fill the slot the restart check always read, ears elsewhere count only while their
+box-desktop's ears fill the slot the restart check always read, ears elsewhere count only while their
 last report is under a minute old.
 
 `POST /v1/voice/merge` folds the replies of several spoken turns in a row into one spoken reply:
@@ -220,7 +220,7 @@ focused}], "players": [...]}`. Jev then also decides whether the line is one pla
 makes anyway. When it is sure enough (`route.desktop_threshold` 0.8 to close a window, a tab or press enter,
 `route.desktop_light_threshold` 0.6 for the rest), no model runs and the reply carries
 `"act": {"kind": "desktop", "action", "did", ...}` with `window`, `workspace` or `player` as the
-action needs. The ears run it on banditbox. Anything else goes on to Claude as before.
+action needs. The ears run it on box-desktop. Anything else goes on to Claude as before.
 
 "New thread", "new thread in AniBeam" and the like, spoken or typed, never reach a model
 (hub/newthread.py). A named project is matched against `t3_project_list` on every T3 box that is
@@ -351,7 +351,7 @@ Diablo asks Marcus a question with choices through the `ask_user` tool, the way 
 a `header` of a few words, the `question`, two to four `options` (`label`, `description`), the
 option he `recommended` (an index from 0, or null), whether more than one may be picked (`multi`),
 whether Marcus may answer in his own words (`allow_text`), and whether it is `harmless` enough to
-answer from a locked banditbox. The hub keeps it with an `id` (`q` and eight hex digits).
+answer from a locked box-desktop. The hub keeps it with an `id` (`q` and eight hex digits).
 
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
 its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, source, at}`),
@@ -365,7 +365,7 @@ to date, so a client that fetches the message later sees the current state.
   and thread with the line `[answer to question <id>: <label>]`, then answers like `POST /v1/chat`.
   404 for an unknown id, 409 when it is already answered, cancelled or superseded, 410 when it
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
-  only options count, 423 when it comes from a locked banditbox and the question is not harmless.
+  only options count, 423 when it comes from a locked box-desktop and the question is not harmless.
   A failed turn puts the question back to pending.
 - A plain `POST /v1/chat` (or a Telegram message, or the web app's chat) that names an option or
   its number while a question is pending answers it the same way: "2", "number two", "the second
@@ -578,7 +578,7 @@ Copenhagen.
 `{"safe", "reasons": [...], "threads": [...], "restarting", "dry_run"}`. Both calls here need the hub token, not a paired device's. `reason` is needed unless `dry_run`. `reasons` is empty when safe.
 Unsafe means any of: a turn running in another conversation or a second message waiting in `conv`,
 the ears neither asleep, untrained nor off (listening, thinking, speaking, waking, training), no ears
-report in the last 60 s while they were not off and banditbox's T3 still answers (a banditbox that is down has no ears to disturb), an approval pending, held or running, a watched T3
+report in the last 60 s while they were not off and box-desktop's T3 still answers (a box-desktop that is down has no ears to disturb), an approval pending, held or running, a watched T3
 thread waiting on an approval or question, a restart less than `restart.min_interval_s` ago (default
 300), `restart.allowed` set to off, or a hub that does not run under systemd. `threads` lists every
 watched T3 thread with its `status`, `running` or `waiting on an approval or question`; the running
@@ -607,7 +607,7 @@ primary's `/v1/health` `revision` the same way while it is not serving, and rest
 `autoship.enabled` off stops both; `DIABLO_AUTOSHIP=0` keeps it from starting. Each step is appended
 to ~/.local/state/diablo/autoship.jsonl. A manual ship of a branch stays until the next merge.
 
-`POST /v1/ears/report {"state", "detail"}` is how the ears on banditbox tell the hub their state
+`POST /v1/ears/report {"state", "detail"}` is how the ears on box-desktop tell the hub their state
 (`asleep`, `waking`, `listening`, `thinking`, `speaking`, `untrained`, `training`, `off`), every 15 s and
 on each change, and `off` when they stop.
 
@@ -887,7 +887,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   `state` is `thinking` when the brain takes it, `doing` for each tool step, then `done` (with
   the reply's `id`) or `failed`. A `doing` event carries `step`, the step as the brain wrote it
   (`hue_light: desk lamp`), and `tool`, the same in a word or two (`lights`, `mail`,
-  `T3 on nemurenai`, `ssh diablo-pi`). `source` says where the message came from. A client
+  `T3 on box-standby`, `ssh box-hub`). `source` says where the message came from. A client
   that only wants the reply can keep waiting for `message`.
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
@@ -904,7 +904,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   or wake watcher, a scheduled task). `{"kind": "busy", "turns": [{id, conv, origin, since, words,
   step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.
   `words` is what it is doing in a word or two (`thinking`, `searching the web`,
-  `launching on banditbox`). `GET /v1/busy` returns the same snapshot for a client that just
+  `launching on box-desktop`). `GET /v1/busy` returns the same snapshot for a client that just
   connected. A turn older than 30 minutes is left out, so nothing reads as busy forever. The orb
   beside the cursor (presence/busy.py) follows this.
 
@@ -961,7 +961,7 @@ ones waiting on Marcus at the top. `{"threads": [...], "now": <hub time>}`, each
 
 | field | what |
 | --- | --- |
-| `id`, `env` | the thread id, and the machine it runs on (`nemurenai`, `banditbox`, `diablo-pi`, `kangaeru`) |
+| `id`, `env` | the thread id, and the machine it runs on (`box-standby`, `box-desktop`, `box-hub`, `box-laptop`) |
 | `title` | the thread's title in T3 |
 | `state` | `working`, `waiting` (an approval or a question for Marcus), `finished`, `failed`, `stopped`, or `unknown` when it has never been read. A thread T3 calls waiting while it waits on a background job it awaits or on a child thread, with no request for Marcus, is `working` |
 | `pending` | how many requests wait on Marcus |
@@ -1030,7 +1030,7 @@ deleted.
 | `id` | the T3 thread id, or `task-<hex>` for a card made with `update_task`. It can hold colons |
 | `title` | a few words naming the work |
 | `kind` | `self_improvement` (work on Diablo himself, the diablo repo) or `partner` (Marcus's other projects, or anything he asked for) |
-| `machine` | where it runs: `banditbox`, `nemurenai`, `diablo-pi`, `kangaeru`, or empty |
+| `machine` | where it runs: `box-desktop`, `box-standby`, `box-hub`, `box-laptop`, or empty |
 | `state` | `queued`, `working`, `waiting` (an approval or a question for Marcus), `done` or `failed`. A stopped T3 run is `done` with the step `Stopped` |
 | `step` | the current step in one line of at most 120 characters, or empty |
 | `started_at`, `finished_at` | unix times; `finished_at` is null until `done` or `failed` |
