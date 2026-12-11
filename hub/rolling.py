@@ -60,7 +60,7 @@ POINTER = (90, 90, 70)
 POINTER_HEAD = "What {other} just handled in {their} own conversation, as pointers, not turns of yours:"
 SUMMARY_KEYS = {personas.DIABLO: "memory.summary", personas.MILIM: "memory.summary.milim"}
 
-SUMMARY_SYSTEM = """You keep a short rolling summary of the conversation between {owner} and his assistant {name}, for {name} to read before each turn. You get the current summary and the turns that just left {name}'s recent window, oldest first. Reply with the new summary and nothing else: plain sentences, at most 600 characters, newest matters most. Keep what may come up again: open requests and questions, decisions, names, numbers, places, what was done. Drop small talk and anything finished that will not come up again. No headings, no lists, no quotes around it."""
+SUMMARY_SYSTEM = owner.fill("""You keep a short rolling summary of the conversation between {owner} and his assistant {name}, for {name} to read before each turn. You get the current summary and the turns that just left {name}'s recent window, oldest first. Reply with the new summary and nothing else: plain sentences, at most 600 characters, newest matters most. Keep what may come up again: open requests and questions, decisions, names, numbers, places, what was done. Drop small talk and anything finished that will not come up again. No headings, no lists, no quotes around it.""")
 
 
 def enabled():
@@ -283,7 +283,7 @@ _quick = {}
 def quick(persona=None):
     persona = personas.of(persona)
     if persona not in _quick:
-        _quick[persona] = threads.Quick(SUMMARY_SYSTEM.format(name=personas.name(persona), owner=owner.called(), Owner=owner.cap()))
+        _quick[persona] = threads.Quick(SUMMARY_SYSTEM.format(name=personas.name(persona)))
     return _quick[persona]
 
 
