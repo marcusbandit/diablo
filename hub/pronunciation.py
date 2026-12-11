@@ -13,7 +13,8 @@ mixed languages in one request and gets the reply whole from `whole`.
 `spoken` is what the voice is sent: the runs with the readings from hub/saying.py swapped in,
 romaji in an English reply turned into kana (hub/romaji.py), and every stretch of Japanese script
 in a ja run of its own.
-Katakana inside an English request is read as noise, so a reading only works in its own language.
+Cartesia reads katakana inside an English request as noise, so there a reading only works in its own
+language. Fish reads it in place, and listed words of any language ride in the one request.
 """
 
 import logging
@@ -162,4 +163,7 @@ def whole(text, language="en", path=None):
     S3 Pro): `spoken` joined back together, so readings and kana for known romaji stay in place
     and nothing is cut into runs."""
     said = "".join(run for _, run in spoken(text, language, path)).strip()
-    return said or saying.for_speech("" if text is None else str(text)).strip()
+    said = said or saying.for_speech("" if text is None else str(text)).strip()
+    if not said:
+        raise ValueError("nothing to say")
+    return said

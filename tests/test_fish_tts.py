@@ -323,6 +323,7 @@ class TestFreeTierIsNeverKept(DeskCase):
         line = "Very good, sir, the build on wakaranai is next. かしこまりました。"
         with mock.patch.object(fishaudio, "_client", return_value=client), \
                 mock.patch("hub.pronunciation.PATH", Path("/nonexistent.toml")), \
+                mock.patch("hub.localenv.get", return_value=None), \
                 mock.patch("voice.hubclient.report_usage"):
             wav = self.speaker._fish(line, {"fish.api_key": KEY, "fish.voice_id": "f"})
         self.assertIsNotNone(wav)
@@ -399,6 +400,7 @@ class TestHubSpeech(HubCase):
         line = "Very good, sir, the build on wakaranai is next. かしこまりました。"
         with mock.patch.object(fishaudio, "_client", return_value=client), \
                 mock.patch("hub.pronunciation.PATH", Path("/nonexistent.toml")), \
+                mock.patch("hub.localenv.get", return_value=None), \
                 mock.patch("hub.speechjoin.speak") as joined:
             audio = hub_tts.speak(line, origin="phone")
         self.assertTrue(audio.startswith(b"RIFF"))
