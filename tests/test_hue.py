@@ -1,6 +1,8 @@
 import json
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -107,6 +109,25 @@ def room(**changes):
     return lights
 
 
+REAL_SLEEP = time.sleep
+
+
+def this_thread_sleeps(hook):
+    """Patch hue's sleep for this test's thread only.
+
+    hue.time is the time module itself, so the patch reaches every thread. A worker another test
+    left running must sleep for real, or it lands in the hook too.
+    """
+    caller = threading.current_thread()
+
+    def sleep(seconds):
+        if threading.current_thread() is caller:
+            return hook(seconds)
+        return REAL_SLEEP(seconds)
+
+    return mock.patch.object(hue.time, "sleep", side_effect=sleep)
+
+
 class TestHueLight(HueCase):
     def run_with(self, bridge, *args, **kwargs):
         with mock.patch.object(hue.httpx, "get", side_effect=bridge.get), \
@@ -171,7 +192,7 @@ class TestHueLight(HueCase):
             if not later:
                 later.append(hue.hue_light("on", "corner", verify=False))
 
-        with mock.patch.object(hue.time, "sleep", side_effect=meanwhile):
+        with this_thread_sleeps(meanwhile):
             result = self.run_with(bridge, "off", "corner")
         self.assertEqual(result, "corner lamp: off")
         self.assertEqual(later, ["corner lamp: on"])
@@ -224,7 +245,7 @@ class TestHueLight(HueCase):
     def test_several_lamps_by_name_are_changed_and_checked_together(self):
         bridge = Bridge(room())
         sleeps = []
-        with mock.patch.object(hue.time, "sleep", side_effect=sleeps.append):
+        with this_thread_sleeps(sleeps.append):
             result = self.run_with(bridge, "on", ["up", "right"], color="#00ff00")
         self.assertEqual(result, "ceiling panel: on, color #00ff00, wood lamp: on, color #00ff00")
         self.assertEqual(len(sleeps), 1)
