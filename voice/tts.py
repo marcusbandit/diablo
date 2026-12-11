@@ -131,6 +131,11 @@ class Speaker:
         # Breath between sentences of one reply; the turn gap is for separate replies.
         self.pause = 0.25
         self._killed = threading.Event()
+        self._waiting = False
+        self._clips = threading.Condition()
+        self._clips_queued = 0
+        self._clipping = False
+        self._clips_cut = threading.Event()
         # Who is speaking, Diablo or Milim: every line is fetched in that persona's voice, the
         # one the hub's settings name for them (hub/personas.py).
         self.persona = personas.DIABLO
@@ -163,11 +168,24 @@ class Speaker:
         return {**personas.voiced(cfg or {}, self.persona), **self.voices.get(self.persona, {})}
 
     def stop_now(self):
-        """Kills whatever is playing this instant. Nothing happens when he is silent."""
-        if self.speaking:
+        """Kills whatever is playing this instant, or ends a wait for a clip beside the ears.
+        Nothing happens when he is silent."""
+        if self.speaking or self._waiting:
             self._killed.set()
             return True
         return False
+
+    def cut_clips(self):
+        """His name was heard: clips handed to the ears stop, the one playing and every one
+        queued, so his turn is not held up behind them. A reply of his is never cut here."""
+        with self._clips:
+            if not self._clips_queued:
+                return False
+            self._clips_cut.set()
+            if self._clipping:
+                self._killed.set()
+        log.info("his name cut the clips off")
+        return True
 
     def _cloud_wav(self, text, cfg):
         """The line in the first cloud voice of tts.order that says it (hub/voices.py), or None.
@@ -399,10 +417,26 @@ class Speaker:
         """Blocks while a clip plays outside the ears, so he never talks over a sample he started."""
         if self._clips_wait is None:
             return
+        self._waiting = True
         try:
             self._clips_wait(stop=self._killed.is_set)
         except Exception:
             log.exception("could not check for clips playing, speaking anyway")
+        finally:
+            self._waiting = False
+
+    def _take_turn(self, clip):
+        """Takes the turn lock. Clips handed to the ears go first: a line asked for while any wait
+        for their turn waits behind the last of them."""
+        while True:
+            if not clip:
+                with self._clips:
+                    while self._clips_queued:
+                        self._clips.wait(0.05)
+            self._turn.acquire()
+            if clip or not self._clips_queued:
+                return
+            self._turn.release()
 
     def _latency(self):
         """Seconds from starting the player to the first sound reaching the speakers, so the
@@ -558,7 +592,7 @@ class Speaker:
             log.exception("holding other sound failed, speaking anyway")
             return None
 
-    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None, pause=None):
+    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None, pause=None, clip=False):
         """Plays WAV byte strings back to back inside one turn.
 
         The mic is muted from the first clip to the last, a short pause sits
@@ -567,14 +601,18 @@ class Speaker:
         cut off (speakers.SoundHold, setting speech_hold).
 
         on_heard runs when the first sample of the first clip reaches the speakers, on_done when
-        the last one has, before the mouth is cleared.
+        the last one has, before the mouth is cleared. Before each one it waits while a clip plays
+        beside the ears (voice/clips.py). clip marks clips handed to the ears, which go first and
+        stop at his name (cut_clips).
         """
         state, elapsed, duration = "unspoken", 0.0, 0.0
         held = None
-        with self._turn:
+        self._take_turn(clip)
+        try:
             self._wait_for_turn()
             self._killed.clear()
-            self._wait_for_clips()
+            if clip:
+                self._clipping = True
             began = False
             first_line = None
             try:
@@ -584,7 +622,8 @@ class Speaker:
                         continue
                     if first_line is None and isinstance(track, dict) and track.get("caption"):
                         first_line = track["caption"].get("text")
-                    if self._killed.is_set() or vstate.is_muted():
+                    self._wait_for_clips()
+                    if self._killed.is_set() or vstate.is_muted() or (clip and self._clips_cut.is_set()):
                         break
                     if began:
                         self._sleep(self.pause if pause is None else pause)
@@ -629,6 +668,9 @@ class Speaker:
                         held.__exit__(None, None, None)
                     except Exception:
                         log.exception("giving back the sound failed")
+        finally:
+            self._clipping = False
+            self._turn.release()
         return (state, elapsed, duration)
 
     def say(self, text, cfg, interruptible=True, on_heard=None, on_done=None):
@@ -676,7 +718,16 @@ class Speaker:
         wavs = [wav for wav in wavs if wav]
         if vstate.is_deaf() or not wavs:
             return ("unspoken", 0.0, 0.0)
-        return self._speak(wavs, True, pause=pause)
+        with self._clips:
+            self._clips_queued += 1
+        try:
+            return self._speak(wavs, True, pause=pause, clip=True)
+        finally:
+            with self._clips:
+                self._clips_queued -= 1
+                if not self._clips_queued:
+                    self._clips_cut.clear()
+                self._clips.notify_all()
 
     def say_stream(self, parts, cfg, interruptible=False, on_heard=None, on_done=None, cancel=None, on_ready=None):
         """Speaks lines as they arrive from parts, an iterable that may still be waiting on the

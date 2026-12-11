@@ -7,10 +7,12 @@ clip. Two things stop that:
 
 - Every line the Speaker says, the instant acknowledgement included, first waits while a clip
   player runs outside the ears' own process tree (wait_quiet): pw-play, pw-cat, paplay, aplay or
-  ffplay, mpv when it plays sound only, or a shell whose command plays them in turn. It waits for
-  them to finish and then a short settle, so the gap between two clips of a loop does not let the
-  reply in, for at most WAIT_CAP_S. A player waited out to the cap is not waited for again.
-  Spotify, a browser and an mpv playing a video are never waited for; the duck turns those down.
+  ffplay, mpv playing sound only with no terminal of its own, or a shell whose command plays them
+  in turn, started in the last MAX_AGE_S. It waits for them to finish and then a short settle, so
+  the gap between two clips of a loop does not let the reply in, for at most WAIT_CAP_S. A player
+  waited out to the cap, and everything its shell starts after, is not waited for again. Spotify, a
+  browser, music he plays with mpv in a terminal and an mpv playing a video are never waited for;
+  the duck turns those down.
 - The proper path queues clips through the Speaker itself (POST /v1/ears/clip, `voice.quiet clip`,
   the hub's play_at_desk tool), so clips and replies take turns by design.
 
@@ -31,6 +33,7 @@ log = logging.getLogger("diablo.clips")
 WAIT_CAP_S = 180.0
 SETTLE_S = 1.2
 POLL_S = 0.1
+MAX_AGE_S = 600.0
 PLAYERS = {"pw-play", "pw-cat", "paplay", "aplay", "ffplay"}
 SHELLS = {"sh", "bash", "zsh", "dash", "fish"}
 AUDIO = (".wav", ".mp3", ".ogg", ".oga", ".opus", ".flac", ".m4a", ".aac")
@@ -49,9 +52,19 @@ def _read(path):
         return None
 
 
+def _uptime(root=Path("/proc")):
+    try:
+        return float((root / "uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def processes(root=Path("/proc")):
-    """{pid: (name, argv, parent pid)} for every process that could be read."""
+    """{pid: (name, argv, parent pid, seconds running or None, controlling tty)} for every process
+    that could be read. argv is read only for the names that can be a clip player."""
     found = {}
+    uptime = _uptime(root)
+    tick = os.sysconf("SC_CLK_TCK")
     try:
         entries = list(root.iterdir())
     except OSError:
@@ -65,25 +78,37 @@ def processes(root=Path("/proc")):
         try:
             head, tail = stat.decode(errors="replace").rsplit(")", 1)
             name = head.split("(", 1)[1]
-            parent = int(tail.split()[1])
+            fields = tail.split()
+            parent, tty, started = int(fields[1]), int(fields[4]), int(fields[19])
         except (IndexError, ValueError):
             continue
+        age = uptime - started / tick if uptime is not None else None
         argv = None
         if name in PLAYERS or name in SHELLS or name == "mpv":
             raw = _read(entry / "cmdline") or b""
             argv = [part.decode(errors="replace") for part in raw.split(b"\0") if part]
-        found[int(entry.name)] = (name, argv or [], parent)
+        found[int(entry.name)] = (name, argv or [], parent, age, tty, started)
     return found
 
 
-def _within(pid, own, table):
-    seen = set()
+def _fields(entry):
+    name, argv, parent, *rest = entry
+    age = rest[0] if len(rest) > 0 else None
+    tty = rest[1] if len(rest) > 1 else 0
+    started = rest[2] if len(rest) > 2 else None
+    return name, argv, parent, age, tty, started
+
+
+def _key(pid, table):
+    return pid, _fields(table[pid])[5] if pid in table else None
+
+
+def _ancestry(pid, table):
+    seen = []
     while pid and pid not in seen:
-        if pid == own:
-            return True
-        seen.add(pid)
-        pid = table.get(pid, (None, None, 0))[2]
-    return False
+        seen.append(pid)
+        pid = _fields(table[pid])[2] if pid in table else 0
+    return seen
 
 
 def _audio_only(argv):
@@ -97,12 +122,14 @@ def _is_his_voice(argv):
     return any("application.name" in arg and "diablo" in arg.lower() for arg in argv)
 
 
-def kind(name, argv):
-    """What a process is as a clip: "player", "mpv", "sequence", or None when it is not one."""
+def kind(name, argv, tty=0):
+    """What a process is as a clip: "player", "mpv", "sequence", or None when it is not one. An mpv
+    counts only with no terminal of its own, as a sample started over ssh runs, never one he
+    started to listen to music."""
     if name in PLAYERS:
         return None if _is_his_voice(argv) else "player"
     if name == "mpv":
-        return "mpv" if _audio_only(argv) else None
+        return "mpv" if tty == 0 and _audio_only(argv) else None
     if name in SHELLS and "-c" in argv[1:]:
         command = " ".join(argv[argv.index("-c") + 1:])
         return "sequence" if PLAYS.search(command) else None
@@ -110,21 +137,26 @@ def kind(name, argv):
 
 
 def playing(own=None, table=None):
-    """[(pid, what)] for the clip players running outside the ears' own process tree."""
+    """[((pid, start), what)] for the clip players started in the last MAX_AGE_S outside the ears'
+    own process tree, leaving out any whose player or parent was waited out to the cap before."""
     own = os.getpid() if own is None else own
     table = processes() if table is None else table
     out = []
-    for pid, (name, argv, _parent) in table.items():
-        what = kind(name, argv)
-        if what is None or pid in _ignored or _within(pid, own, table):
+    for pid, entry in table.items():
+        name, argv, _parent, age, tty, _started = _fields(entry)
+        what = kind(name, argv, tty)
+        if what is None or (age is not None and age > MAX_AGE_S):
             continue
-        out.append((pid, f"{what} {' '.join(argv)[:120] or name}"))
+        line = _ancestry(pid, table)
+        if own in line or any(_key(p, table) in _ignored for p in line):
+            continue
+        out.append((_key(pid, table), f"{what} {' '.join(argv)[:120] or name}"))
     return out
 
 
 def wait_quiet(scan=None, cap_s=WAIT_CAP_S, settle_s=SETTLE_S, clock=time.monotonic, sleep=time.sleep, stop=None):
-    """Blocks while a clip plays beside the ears, then for settle_s of quiet, at most cap_s. Returns
-    the seconds waited, 0.0 at once when nothing plays."""
+    """Blocks while a clip plays beside the ears, then for settle_s of quiet, at most cap_s. stop()
+    true ends it at once. Returns the seconds waited, 0.0 at once when nothing plays."""
     scan = scan or playing
     found = scan()
     if not found:
@@ -134,7 +166,7 @@ def wait_quiet(scan=None, cap_s=WAIT_CAP_S, settle_s=SETTLE_S, clock=time.monoto
     quiet_since = None
     while True:
         if clock() - start >= cap_s:
-            _ignored.update(pid for pid, _ in found)
+            _ignored.update(key for key, _ in found)
             log.warning("a clip still played after %.0f s; speaking anyway and no longer waiting for it", cap_s)
             break
         if stop is not None and stop():
@@ -176,6 +208,15 @@ def load(path, run=subprocess.run):
     if done.returncode != 0 or not done.stdout:
         raise ValueError(f"could not read {path.name}: {(done.stderr or b'').decode(errors='replace').strip()[-160:]}")
     return done.stdout
+
+
+def drop_inbox(paths, inbox=None):
+    """drop_if_inbox for each path, never raising."""
+    for path in paths:
+        try:
+            drop_if_inbox(path, inbox)
+        except (OSError, ValueError):
+            pass
 
 
 def drop_if_inbox(path, inbox=None):

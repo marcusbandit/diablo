@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import chime, duck, wake
+from . import chime, clips, duck, wake
 
 log = logging.getLogger("diablo.ears.api")
 
@@ -354,11 +354,15 @@ class Controller:
             return 400, {"error": f"at most {CLIPS_MAX} clips at once"}
         if self.on_clip is None:
             return 503, {"error": "the ears play no clips"}
-        with self.lock:
-            setup = self.waiting is not None or (self.session is not None and self.session.active)
-        if setup:
-            return 409, {"ok": False, "why": "a voice setup is running"}
-        ok, why, seconds = self.on_clip([p.strip() for p in paths])
+        paths = [p.strip() for p in paths]
+        try:
+            with self.lock:
+                setup = self.waiting is not None or (self.session is not None and self.session.active)
+            if setup:
+                return 409, {"ok": False, "why": "a voice setup is running"}
+            ok, why, seconds = self.on_clip(paths)
+        finally:
+            clips.drop_inbox(paths)
         return (200, {"ok": True, "seconds": round(seconds, 2)}) if ok else (409, {"ok": False, "why": why})
 
     def playing(self):

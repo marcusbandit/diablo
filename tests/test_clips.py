@@ -37,6 +37,9 @@ class TestKind(unittest.TestCase):
         argv = ["bash", "-c", "for f in /tmp/vt/*.wav; do pw-play \"$f\"; sleep 1; done"]
         self.assertEqual(clips.kind("bash", argv), "sequence")
 
+    def test_mpv_in_his_own_terminal_is_his_music(self):
+        self.assertIsNone(clips.kind("mpv", ["mpv", "--no-video", "/srv/music/album.flac"], tty=34817))
+
     def test_his_shells_music_and_browser_do_not(self):
         self.assertIsNone(clips.kind("zsh", ["zsh"]))
         self.assertIsNone(clips.kind("bash", ["bash", "-c", "git status"]))
@@ -58,7 +61,26 @@ class TestPlaying(unittest.TestCase):
             300: ("spotify", [], 1),
         }
         found = clips.playing(own=100, table=table)
-        self.assertEqual([pid for pid, _ in found], [200])
+        self.assertEqual([key[0] for key, _ in found], [200])
+
+    def test_a_player_running_for_long_is_not_a_sample(self):
+        table = {
+            200: ("pw-play", ["pw-play", "/tmp/sample.wav"], 1, 5.0, 0, 900),
+            201: ("pw-play", ["pw-play", "/tmp/noise.wav"], 1, clips.MAX_AGE_S + 1, 0, 800),
+        }
+        self.assertEqual([key[0] for key, _ in clips.playing(own=-1, table=table)], [200])
+
+    def test_a_loop_waited_out_to_the_cap_is_not_waited_for_again_with_its_next_clip(self):
+        loop = ["bash", "-c", "for f in /tmp/vt/*.wav; do pw-play $f; done"]
+        table = {50: ("bash", loop, 1, 1.0, 0, 700), 51: ("pw-play", ["pw-play", "/tmp/vt/a.wav"], 50, 1.0, 0, 701)}
+        clips._ignored.update(key for key, _ in clips.playing(own=-1, table=table))
+        table = {50: table[50], 52: ("pw-play", ["pw-play", "/tmp/vt/b.wav"], 50, 1.0, 0, 760)}
+        self.assertEqual(clips.playing(own=-1, table=table), [])
+
+    def test_a_new_process_on_a_reused_pid_still_counts(self):
+        clips._ignored.add((60, 100))
+        table = {60: ("pw-play", ["pw-play", "/tmp/new.wav"], 1, 1.0, 0, 999)}
+        self.assertEqual(len(clips.playing(own=-1, table=table)), 1)
 
     def test_a_real_player_process_is_seen(self):
         folder = Path(tempfile.mkdtemp())
@@ -70,12 +92,12 @@ class TestPlaying(unittest.TestCase):
         self.addCleanup(proc.kill)
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
-            pids = [pid for pid, _ in clips.playing(own=-1)]
+            pids = [key[0] for key, _ in clips.playing(own=-1)]
             if proc.pid in pids:
                 break
             time.sleep(0.02)
         self.assertIn(proc.pid, pids)
-        self.assertNotIn(proc.pid, [pid for pid, _ in clips.playing(own=os.getpid())])
+        self.assertNotIn(proc.pid, [key[0] for key, _ in clips.playing(own=os.getpid())])
 
 
 class TestWaitQuiet(unittest.TestCase):
@@ -89,14 +111,14 @@ class TestWaitQuiet(unittest.TestCase):
 
     def test_waits_for_the_clip_then_a_settle(self):
         clock = FakeClock()
-        scan = lambda: [(7, "player pw-play x.wav")] if clock() < 5.0 else []
+        scan = lambda: [((7, 1), "player pw-play x.wav")] if clock() < 5.0 else []
         waited = clips.wait_quiet(scan=scan, clock=clock, sleep=clock.sleep)
         self.assertGreaterEqual(waited, 5.0 + clips.SETTLE_S)
         self.assertLess(waited, 5.0 + clips.SETTLE_S + 0.5)
 
     def test_the_gap_between_two_clips_does_not_let_a_reply_in(self):
         clock = FakeClock()
-        scan = lambda: [(8, "player")] if clock() < 3.0 or 3.4 <= clock() < 6.0 else []
+        scan = lambda: [((8, 1), "player")] if clock() < 3.0 or 3.4 <= clock() < 6.0 else []
         waited = clips.wait_quiet(scan=scan, clock=clock, sleep=clock.sleep)
         self.assertGreaterEqual(waited, 6.0 + clips.SETTLE_S)
 
@@ -118,7 +140,7 @@ def speaker_with_clip(until, clock):
         return FakeProc()
 
     def wait(stop=None):
-        scan = lambda: [(5, "player pw-play sample.wav")] if clock() < until else []
+        scan = lambda: [((5, 1), "player pw-play sample.wav")] if clock() < until else []
         return clips.wait_quiet(scan=scan, clock=clock, sleep=clock.sleep, stop=stop)
 
     speaker = tts.Speaker({}, FakeCapture(), clock=clock, sleep=clock.sleep, gap=lambda: 0.0, spawn=spawn,
@@ -155,6 +177,50 @@ class TestSpeakerWaitsForClips(unittest.TestCase):
         speaker, started = speaker_with_clip(0.0, clock)
         speaker.play_wav(make_wav(0.3))
         self.assertEqual(started, [0.0])
+
+    def test_his_name_ends_the_wait_and_the_line_is_not_said(self):
+        clock = FakeClock()
+        speaker, started = speaker_with_clip(60.0, clock)
+        real_sleep = clock.sleep
+
+        def sleep(seconds):
+            real_sleep(seconds)
+            if clock() > 2.0:
+                self.assertTrue(speaker.stop_now())
+        clock.sleep = sleep
+        speaker._sleep = sleep
+        state, _, _ = speaker.play_wav(make_wav(0.3))
+        self.assertEqual(started, [])
+        self.assertEqual(state, "unspoken")
+        self.assertLess(clock(), 3.0)
+
+    def test_a_clip_started_mid_reply_holds_the_next_line(self):
+        clock = FakeClock()
+        started = []
+
+        def spawn(path):
+            started.append(clock())
+            return FakeProc()
+
+        playing_from = []
+
+        def wait(stop=None):
+            scan = lambda: [((5, 1), "player")] if playing_from and clock() < playing_from[0] + 4.0 else []
+            return clips.wait_quiet(scan=scan, clock=clock, sleep=clock.sleep, stop=stop)
+
+        speaker = tts.Speaker({}, FakeCapture(), clock=clock, sleep=clock.sleep, gap=lambda: 0.0, spawn=spawn,
+                              hold=FakeHolder(), clips_wait=wait)
+        orig = speaker._play_spawned
+
+        def play(*args, **kwargs):
+            out = orig(*args, **kwargs)
+            if not playing_from:
+                playing_from.append(clock())
+            return out
+        speaker._play_spawned = play
+        speaker._speak([make_wav(0.5), make_wav(0.5)], False)
+        self.assertEqual(len(started), 2)
+        self.assertGreaterEqual(started[1], playing_from[0] + 4.0)
 
     def test_a_failing_check_never_keeps_him_silent(self):
         clock = FakeClock()
@@ -200,6 +266,48 @@ class TestQueuedClips(unittest.TestCase):
         self.assertEqual(sizes, [len(clip_a), len(clip_b), len(reply)])
         clip_end = events[1][2] + 0.31
         self.assertGreaterEqual(events[2][2], clip_end + 0.05 - 0.02)
+
+    def test_clips_waiting_for_their_turn_go_before_a_reply_asked_for_after_them(self):
+        events = []
+        speaker = tts.Speaker({}, FakeCapture(), gap=lambda: 0.0, spawn=lambda path: events.append(
+            Path(path).stat().st_size) or FakeProc(), hold=FakeHolder(), clips_wait=lambda stop=None: 0.0)
+        first, clip, reply = make_wav(0.2), make_wav(0.21), make_wav(0.22)
+        speaker._turn.acquire()
+        clipper = threading.Thread(target=speaker.play_clips, args=([clip],))
+        clipper.start()
+        while not speaker._clips_queued:
+            time.sleep(0.005)
+        replier = threading.Thread(target=speaker.play_wav, args=(reply,))
+        replier.start()
+        time.sleep(0.05)
+        speaker._turn.release()
+        clipper.join(5)
+        replier.join(5)
+        self.assertEqual(events, [len(clip), len(reply)])
+
+    def test_his_name_cuts_the_clips_and_his_turn_goes_on(self):
+        events = []
+        speaker = tts.Speaker({}, FakeCapture(), gap=lambda: 0.0, spawn=lambda path: events.append(
+            time.monotonic()) or SlowProc(), hold=FakeHolder(), clips_wait=lambda stop=None: 0.0)
+        speaker._turn.acquire()
+        clipper = threading.Thread(target=speaker.play_clips, args=([make_wav(3.0), make_wav(3.0)],))
+        clipper.start()
+        while not speaker._clips_queued:
+            time.sleep(0.005)
+        speaker._turn.release()
+        while not events:
+            time.sleep(0.005)
+        self.assertTrue(speaker.cut_clips())
+        began = time.monotonic()
+        clipper.join(5)
+        self.assertLess(time.monotonic() - began, 1.0)
+        self.assertEqual(len(events), 1)
+        self.assertFalse(speaker.cut_clips())
+
+
+class SlowProc(FakeProc):
+    def poll(self):
+        return None if not self.killed else 0
 
 
 class TestLoad(unittest.TestCase):
@@ -259,6 +367,12 @@ class TestClipEndpoint(unittest.TestCase):
     def test_a_refusal_carries_why(self):
         controller = self.controller(lambda paths: (False, "he is muted", 0.0))
         self.assertEqual(controller.clip({"paths": ["/tmp/a.wav"]}), (409, {"ok": False, "why": "he is muted"}))
+
+    def test_inbox_copies_go_whatever_the_answer(self):
+        controller = self.controller(lambda paths: (False, "he is muted", 0.0))
+        with mock.patch("voice.ears_api.clips.drop_inbox") as drop:
+            controller.clip({"paths": ["/tmp/a.wav"]})
+        drop.assert_called_once_with(["/tmp/a.wav"])
 
 
 class Reply:
@@ -320,13 +434,16 @@ class TestPlayAtDesk(unittest.TestCase):
         with mock.patch("hub.desktop.desktop_host", return_value="desk"), \
                 mock.patch("hub.desktop.desktop_repo", return_value="Projects/diablo"), \
                 mock.patch("hub.mcp_server.socket.gethostname", return_value="pi"):
-            said = self.mcp.play_at_desk({"files": [str(self.clip)]}, run=run)
+            weird = self.folder / "Diablo (calm) $x.wav"
+            weird.write_bytes(make_wav(0.1))
+            said = self.mcp.play_at_desk({"files": [str(self.clip), str(weird)]}, run=run)
         self.assertIn("3.2 s", said)
+        self.assertTrue(calls[2][-1].endswith("/01-Diablo__calm___x.wav"))
         self.assertEqual(calls[0][0], "ssh")
         self.assertEqual(calls[1][0], "scp")
         self.assertTrue(calls[1][-1].startswith("desk:.cache/diablo/clips/"))
         self.assertTrue(calls[1][-1].endswith("/00-c0.wav"))
-        self.assertIn("voice.quiet clip '~/.cache/diablo/clips/", calls[2][-1])
+        self.assertIn("voice.quiet clip '~/.cache/diablo/clips/", calls[3][-1])
 
     def test_a_clip_already_on_the_desk_is_played_from_there(self):
         calls = []

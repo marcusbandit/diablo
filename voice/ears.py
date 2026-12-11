@@ -961,7 +961,7 @@ def offer(text, ask=True, interview=False, persona=None):
 
 def play_clips(paths):
     """Clips handed to the ears (POST /v1/ears/clip): loaded now, then played on a thread through the
-    Speaker, so they take turns with his replies. (ok, why, seconds)."""
+    Speaker ahead of any reply asked for meanwhile, until his name cuts them. (ok, why, seconds)."""
     speaker = SPEAKER["speaker"]
     if speaker is None:
         return False, "the ears are still starting", 0.0
@@ -973,11 +973,6 @@ def play_clips(paths):
             wavs.append(clips.load(path))
     except (OSError, ValueError) as error:
         return False, str(error), 0.0
-    for path in paths:
-        try:
-            clips.drop_if_inbox(path)
-        except OSError:
-            pass
     from .tts import CLIP_PAUSE_S
 
     seconds = sum(mouth.seconds(wav) for wav in wavs) + CLIP_PAUSE_S * (len(wavs) - 1)
@@ -2629,6 +2624,7 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
             tl.mark(marks[1])
             tl.note(cut_off=True)
         cancel.set()
+        speaker.cut_clips()
         # Repeat the stop until playback is gone: one stop can land between the clip
         # starting and the speaker marking itself as speaking.
         until = time.monotonic() + 3.0
@@ -2897,6 +2893,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             detector.reset()
             continue
         log.info("wake %s %.3f, voice %s", word, score, f"{voice:.3f}" if voice is not None else "unchecked")
+        speaker.cut_clips()
         # The fire lands `run` blocks after the name ended; the clock starts at the name.
         tl = timeline.Timeline("wake", start=stamp - max(run - 1, 0) * len(block) / wake.RATE)
         tl.mark("name", at=tl.t0)

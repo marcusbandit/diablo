@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import shlex
 import socket
 import subprocess
@@ -676,7 +677,8 @@ def play_at_desk(arguments, run=None):
                 if path not in here:
                     targets.append(path)
                     continue
-                target = f"{folder}/{i:02d}-{os.path.basename(path)}"
+                safe = re.sub(r"[^\w.-]", "_", os.path.basename(path))
+                target = f"{folder}/{i:02d}-{safe}"
                 sent = run(["scp", "-q", *ssh, path, f"{host}:{target}"], capture_output=True, text=True, timeout=120)
                 if sent.returncode != 0:
                     return f"could not copy {os.path.basename(path)} to {host}: {(sent.stderr or '').strip()[-200:]}"
