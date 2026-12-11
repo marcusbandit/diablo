@@ -1,0 +1,212 @@
+"""Kokoro-82M, the local voice the ears fall back to when Cartesia cannot speak.
+
+The model loads once into this process (the GPU when there is one, else the CPU) and stays
+resident, so a sentence comes back in well under a second: about 70 ms on the desk's GPU, in
+under a gigabyte of its memory. Order at the desk is Cartesia, then Kokoro, then Piper
+(voice/tts.py).
+
+Each persona has a Kokoro voice of her own beside her Cartesia one (hub/personas.py,
+`kokoro_voice`): Diablo a British man, Milim a bright woman. Japanese runs (kana, and
+Japanese script) are said by a Japanese Kokoro voice when the Japanese reader is installed,
+and set into the English line the same way the Cartesia path does it (hub/speechjoin.py).
+
+The engine is built from the official `kokoro` package and misaki; its loguru logging, the
+phonemizer's word count warnings and torch's load warnings are kept out of the journal.
+"""
+
+import logging
+import threading
+import time
+import warnings
+
+log = logging.getLogger("diablo.kokoro")
+
+REPO = "hexgrad/Kokoro-82M"
+MODEL = "kokoro-82m"
+RATE = 24000
+
+# Kokoro's pipelines by the first letter of a voice name: a American, b British, j Japanese.
+LANGS = {"a": "a", "b": "b", "j": "j"}
+
+# The phonemizer warns on every line whose word count shifts ("words count mismatch"), and
+# kokoro logs through loguru at debug level straight to stderr: both would fill the journal.
+for name in ("phonemizer", "misaki", "huggingface_hub"):
+    logging.getLogger(name).setLevel(logging.ERROR)
+
+
+def _quiet():
+    try:
+        from loguru import logger
+
+        logger.remove()
+        logger.disable("kokoro")
+        logger.disable("misaki")
+    except Exception:
+        pass
+    warnings.filterwarnings("ignore", module=r"torch\..*")
+    warnings.filterwarnings("ignore", message=r".*(dropout|weight_norm|WeightNorm).*")
+
+
+def _file(name):
+    """A file of the model repo from the local Hugging Face cache, fetched once when missing. The
+    cache is read first so a load makes no network call (and logs no hub warning) once the files
+    are here, and works with the network down."""
+    from huggingface_hub import hf_hub_download
+
+    try:
+        return hf_hub_download(repo_id=REPO, filename=name, local_files_only=True)
+    except Exception:
+        return hf_hub_download(repo_id=REPO, filename=name)
+
+
+class Unavailable(RuntimeError):
+    """Kokoro is not installed here, or it failed to load."""
+
+
+class Engine:
+    """One resident model and a pipeline per language, used one line at a time."""
+
+    def __init__(self, device=None):
+        self._device = device
+        self._model = None
+        self._pipes = {}
+        self._missing = set()
+        self._voices = {}
+        self._failed = None
+        self._load_lock = threading.Lock()
+        self._run_lock = threading.Lock()
+        self._pipe_lock = threading.Lock()
+
+    @property
+    def ready(self):
+        return self._model is not None
+
+    def _load(self):
+        if self._model is not None:
+            return self._model
+        with self._load_lock:
+            if self._model is not None:
+                return self._model
+            if self._failed is not None:
+                raise Unavailable(self._failed)
+            started = time.monotonic()
+            try:
+                _quiet()
+                import torch
+                from kokoro import KModel
+
+                device = self._device or ("cuda" if torch.cuda.is_available() else "cpu")
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    model = KModel(repo_id=REPO, config=_file("config.json"),
+                                   model=_file("kokoro-v1_0.pth")).to(device).eval()
+            except Exception as error:
+                self._failed = f"{type(error).__name__}: {error}"
+                log.warning("kokoro could not load, piper stays the fallback: %s", self._failed)
+                raise Unavailable(self._failed) from error
+            self._model = model
+            log.info("kokoro loaded on %s in %.1f s", device, time.monotonic() - started)
+            return model
+
+    def warm(self, voices=()):
+        """Loads the model, the English pipelines and the named voices, and says one word in
+        each so the first real line runs warm; False when Kokoro cannot run here."""
+        try:
+            self._load()
+            for lang in ("a", "b"):
+                self._pipe(lang)
+            for voice in voices:
+                if voice and self.speaks("ja" if str(voice).startswith("j") else "en"):
+                    self.say("Ready." if not str(voice).startswith("j") else "はい", voice)
+            return True
+        except Unavailable:
+            return False
+        except Exception:
+            log.exception("warming kokoro failed")
+            return False
+
+    def _pipe(self, lang):
+        pipe = self._pipes.get(lang)
+        if pipe is not None:
+            return pipe
+        model = self._load()
+        with self._pipe_lock:
+            pipe = self._pipes.get(lang)
+            if pipe is None:
+                from kokoro import KPipeline
+
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    pipe = KPipeline(lang_code=lang, repo_id=REPO, model=model)
+                self._pipes[lang] = pipe
+        return pipe
+
+    def speaks(self, language):
+        """Whether Kokoro reads this language here. Japanese needs misaki's Japanese reader, an
+        extra install (misaki[ja] and unidic-lite); without it a Japanese run is said in English."""
+        if not str(language).startswith("ja"):
+            return True
+        if "j" not in self._pipes and "j" not in self._missing:
+            try:
+                self._pipe("j")
+            except Unavailable:
+                raise
+            except Exception as error:
+                self._missing.add("j")
+                log.info("no Japanese reader for kokoro, kana is said in English: %s", type(error).__name__)
+        return "j" in self._pipes
+
+    def say(self, text, voice, speed=1.0):
+        """(16 bit PCM at RATE, [(word, start, end)]) for one run of text in one voice."""
+        import numpy as np
+
+        lang = LANGS.get(str(voice)[:1])
+        if lang is None:
+            raise ValueError(f"not a kokoro voice: {voice}")
+        chunks, words, at = [], [], 0.0
+        with self._run_lock:
+            pipe = self._pipe(lang)
+            path = self._voices.get(voice) or self._voices.setdefault(voice, _file(f"voices/{voice}.pt"))
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                results = list(pipe(text, voice=path, speed=float(speed or 1.0)))
+        for result in results:
+            if result.audio is None:
+                continue
+            audio = result.audio.detach().cpu().numpy() if hasattr(result.audio, "detach") else np.asarray(result.audio)
+            words.extend(_words(result.tokens or (), at))
+            chunks.append(audio)
+            at += len(audio) / RATE
+        if not chunks:
+            raise ValueError("kokoro gave no audio")
+        audio = np.clip(np.concatenate(chunks), -1.0, 1.0)
+        return (audio * 32767).astype("<i2").tobytes(), words
+
+
+def _words(tokens, offset):
+    """Kokoro's token times as words: punctuation rides on the word before it, so the list
+    lines up with the transcript split on spaces."""
+    out = []
+    joined = False  # the token before had no space after it, so this one is part of its word
+    for token in tokens:
+        text = str(getattr(token, "text", "") or "")
+        start, end = getattr(token, "start_ts", None), getattr(token, "end_ts", None)
+        spaced = bool(str(getattr(token, "whitespace", "") or ""))
+        if text.strip() and start is not None and end is not None:
+            if out and (joined or not any(ch.isalnum() for ch in text)):
+                word, first, _ = out[-1]
+                out[-1] = (word + text, first, offset + end)
+            else:
+                out.append((text, offset + start, offset + end))
+        joined = not spaced
+    return out
+
+
+ENGINE = Engine()
+
+
+def warm(voices=()):
+    """Loads Kokoro in the background so the first fallback line does not wait for it."""
+    thread = threading.Thread(target=ENGINE.warm, args=(tuple(voices),), name="kokoro-warm", daemon=True)
+    thread.start()
+    return thread

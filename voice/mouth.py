@@ -30,6 +30,9 @@ import numpy as np
 from . import state as vstate
 
 log = logging.getLogger("diablo.mouth")
+# The aligner's phonemizer warns "words count mismatch" on nearly every line it reads, which
+# filled the ears' journal; what it measures is the same either way.
+logging.getLogger("phonemizer").setLevel(logging.ERROR)
 
 TRACK_FILE = vstate.STATE_DIR / "mouth.json"
 MODEL = "facebook/wav2vec2-lv-60-espeak-cv-ft"
