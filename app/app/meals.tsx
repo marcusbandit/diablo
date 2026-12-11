@@ -61,6 +61,8 @@ type Sheet = {
   error: string;
   what: string;
   lines: Line[];
+  /** Kept across a retry, so a log whose answer was lost is not stored twice. */
+  clientId: string;
 };
 
 type Pending = { key: string; what: string };
@@ -176,7 +178,7 @@ function MealRow({ m, onPress, onReestimate, busy }: { m: Meal; onPress: () => v
           {m.kcal !== null ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}> kcal</Text> : null}
         </Text>
       </Pressable>
-      {!m.nutrients ? (
+      {!m.nutrients || m.partial ? (
         <View style={{ paddingLeft: 44 + space(3) }}>
           {busy ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.estimating}</Text> : <Chip label={T.reestimate} onPress={onReestimate} />}
         </View>
@@ -276,10 +278,12 @@ function SheetView({ sheet, set, onSave, onRemove, onCancel, inset }: { sheet: S
               <View style={{ gap: space(1), paddingTop: space(1), borderTopWidth: 1, borderTopColor: color.line }}>
                 <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingTop: space(2) }}>
                   <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{T.total}</Text>
-                  <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>
-                    {sum.kcal ?? 0}
-                    <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}> kcal</Text>
-                  </Text>
+                  {sum.kcal !== null ? (
+                    <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>
+                      {sum.unknown ? `${sum.kcal}+` : sum.kcal}
+                      <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}> kcal</Text>
+                    </Text>
+                  ) : null}
                 </View>
                 {macroLine(sum.n) ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{macroLine(sum.n)}</Text> : null}
               </View>
@@ -316,6 +320,7 @@ export default function MealsRoom() {
   const running = useRef(0);
   const taps = useRef(0);
   const looking = useRef(0);
+  const retry = useRef<{ text: string; key: string } | null>(null);
 
   const load = useCallback(() => {
     const at = taps.current;
@@ -349,11 +354,15 @@ export default function MealsRoom() {
     const said = text.trim();
     if (!said) return;
     setText("");
-    const p = { key: newClientId("meal"), what: said.charAt(0).toUpperCase() + said.slice(1) };
+    const key = retry.current?.text === said ? retry.current.key : newClientId("meal");
+    retry.current = null;
+    const p = { key, what: said.charAt(0).toUpperCase() + said.slice(1) };
     setPending((cur) => [p, ...cur]);
-    void send(logTextAct(said, p.key)).then((ok) => {
-      setPending((cur) => cur.filter((x) => x.key !== p.key));
-      if (!ok) setText((cur) => cur || said);
+    void send(logTextAct(said, key)).then((ok) => {
+      setPending((cur) => cur.filter((x) => x.key !== key));
+      if (ok) return;
+      retry.current = { text: said, key };
+      setText((cur) => cur || said);
     });
   };
 
@@ -361,7 +370,7 @@ export default function MealsRoom() {
     const [picked] = await pickPhotos(1).catch(() => []);
     if (!picked) return;
     const ticket = ++looking.current;
-    setSheet({ mode: "photo", meal: null, uri: picked.uri, photo: null, looking: true, error: "", what: "", lines: [] });
+    setSheet({ mode: "photo", meal: null, uri: picked.uri, photo: null, looking: true, error: "", what: "", lines: [], clientId: newClientId("meal") });
     const update = (patch: Partial<Sheet>) => setSheet((cur) => (cur && cur.mode === "photo" && looking.current === ticket ? { ...cur, ...patch } : cur));
     let photo: string | null = null;
     try {
@@ -385,6 +394,7 @@ export default function MealsRoom() {
       error: "",
       what: meal.what,
       lines: meal.items.length ? meal.items.map(lineOf) : [{ ...lineOf(null), name: meal.what }],
+      clientId: "",
     });
 
   const close = () => {
@@ -405,9 +415,9 @@ export default function MealsRoom() {
       });
       return;
     }
-    const p = { key: newClientId("meal"), what: kept.what.trim() || kept.lines.map((l) => l.name.trim()).filter(Boolean).join(", ") };
+    const p = { key: kept.clientId, what: kept.what.trim() || kept.lines.map((l) => l.name.trim()).filter(Boolean).join(", ") };
     setPending((cur) => [p, ...cur]);
-    void send(logItemsAct(kept.lines, kept.what, kept.photo, p.key)).then((ok) => {
+    void send(logItemsAct(kept.lines, kept.what, kept.photo, kept.clientId)).then((ok) => {
       setPending((cur) => cur.filter((x) => x.key !== p.key));
       if (!ok) setSheet((cur) => cur ?? kept);
     });

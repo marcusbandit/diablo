@@ -42,7 +42,7 @@ CACHES = ()
 
 MODEL = "claude-opus-5-5"
 EFFORT = "medium"
-ESTIMATE_TIMEOUT = 60
+ESTIMATE_TIMEOUT = 90
 PHOTO_TIMEOUT_S = 90
 PHOTO_EDGE = 1568
 PHOTO_KEEP_BYTES = 1_200_000
@@ -367,7 +367,12 @@ def settle(raw_items):
         found = estimate_items([(name, grams) for _, name, grams in ask])
         for (index, name, grams), got in zip(ask, found):
             ready[index] = got or {"name": name, "kcal": None, **({"grams": grams} if grams else {})}
-    return [x for x in ready if x]
+    return [x for x in ready if x], bool(ask)
+
+
+def partial(foods):
+    """True when some foods have no calories, so the meal's total is short."""
+    return any(f.get("kcal") is None for f in foods)
 
 
 def already(client_id, now):
@@ -434,12 +439,15 @@ def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, w
     if seen:
         return seen
     ago = _ago(ago_min) or 0
-    foods = settle(raw_items)
+    foods, asked = settle(raw_items)
     if not foods:
         raise MealError("nothing to log: name at least one food")
     what = short(what) or short(", ".join(f["name"] for f in foods))
     detail = {"what": what, "items": foods, "estimated": True, "from": "photo" if photo else "items",
-              "model": MODEL}
+              "partial": partial(foods)}
+    model = MODEL if asked else (photo_model()[0] if photo else None)
+    if model:
+        detail["model"] = model
     found = sum_amounts(foods)
     if found:
         detail["nutrients"] = found
@@ -465,18 +473,21 @@ def _row(meal_id):
 def edit(meal_id, raw_items, what=None, now=None):
     """He corrected a logged meal's foods: the same rules as a confirmed photo."""
     row = _row(meal_id)
-    foods = settle(raw_items)
+    foods, asked = settle(raw_items)
     if not foods:
         raise MealError("a meal needs at least one food; remove it instead")
     detail = dict(row.get("detail") or {})
-    detail.update({"items": foods, "estimated": True, "edited": time.time() if now is None else now})
+    detail.update({"items": foods, "estimated": True, "partial": partial(foods),
+                   "edited": time.time() if now is None else now})
+    if asked:
+        detail["model"] = MODEL
     detail["what"] = short(what) or detail.get("what") or short(", ".join(f["name"] for f in foods))
     found = sum_amounts(foods)
     if found:
         detail["nutrients"] = found
     else:
         detail.pop("nutrients", None)
-    db.update_meal(row["id"], sum_kcal(foods), detail)
+    db.update_meal(row["id"], sum_kcal(foods), detail, text=clean(foods_text(foods)))
     return shape(db.meal(row["id"]))
 
 
@@ -487,7 +498,7 @@ def reestimate(meal_id):
     if guess is None:
         raise MealError("the estimate failed, try again in a moment")
     detail = dict(row.get("detail") or {})
-    detail.update({"items": guess["items"], "estimated": True, "model": MODEL})
+    detail.update({"items": guess["items"], "estimated": True, "model": MODEL, "partial": False})
     detail["what"] = detail.get("what") or guess["what"] or short(row["text"])
     found = sum_amounts(guess["items"])
     if found:
@@ -508,6 +519,7 @@ def shape(row):
         "items": detail.get("items") or [],
         "nutrients": detail.get("nutrients") or None,
         "estimated": bool(detail.get("estimated")),
+        "partial": bool(detail.get("partial")),
         "photo": detail.get("photo"),
         "text": row["text"],
         "source": row["source"],
@@ -646,7 +658,7 @@ def day_sums(rows):
         "nutrients": sum_amounts(with_n) or {},
         "with_nutrients": len(with_n),
         "without_nutrients": len(rows) - len(with_n),
-        "without_kcal": sum(1 for m in rows if m["kcal"] is None),
+        "without_kcal": sum(1 for m in rows if m["kcal"] is None or m["partial"]),
         "estimated": True,
     }
 
@@ -796,15 +808,15 @@ def act(action, args):
     raise ValueError(f"meals has no action {action}")
 
 
-def room(now=None):
-    """The app's Meals room: today's sums and the latest meals with their foods."""
+def room(now=None, sums=None):
+    """The app's Meals room: today's sums and the latest meals with their foods, each with the start of
+    the meal day it counts for, so the app groups them by the hub's own 04:00 roll."""
     now = time.time() if now is None else now
-    start = day_start(now)
     return {
         "kind": "meals", "title": TITLE,
-        "day_start": start,
-        "today": today_sums(now),
-        "meals": [shape(r) for r in db.meals(limit=ROOM_MEALS)],
+        "day_start": day_start(now),
+        "today": sums or today_sums(now),
+        "meals": [dict(m, day=day_start(m["ts"])) for m in (shape(r) for r in db.meals(limit=ROOM_MEALS))],
         "keys": [{"key": k, "label": w, "unit": u} for k, w, u in NUTRIENTS],
         "now": now,
     }
@@ -820,7 +832,7 @@ def panel(section):
     ]
     if "protein_g" in sums["nutrients"]:
         stats.append({"label": S["protein"], "value": number(sums["nutrients"]["protein_g"]), "unit": "g", "icon": "insights"})
-    blocks = [room(now), {"kind": "stats", "title": TITLE, "items": stats}]
+    blocks = [room(now, sums), {"kind": "stats", "title": TITLE, "items": stats}]
 
     def detail(m):
         parts = [f"{m['kcal']} kcal"] if m["kcal"] is not None else []

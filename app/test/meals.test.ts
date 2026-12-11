@@ -23,7 +23,7 @@ describe("the hub's meals block", () => {
     expect(m?.today).toEqual({ kcal: 650, meals: 2, nutrients: { protein_g: 20 }, withNutrients: 1, withoutNutrients: 1 });
     expect(m?.meals.map((x) => x.id)).toEqual([1, 2]);
     expect(m?.meals[0].items).toEqual([{ name: "Pasta", grams: 250, kcal: 500, n: { protein_g: 18 } }]);
-    expect(m?.meals[1]).toMatchObject({ kcal: null, nutrients: null, estimated: false, photo: null });
+    expect(m?.meals[1]).toMatchObject({ kcal: null, nutrients: null, estimated: false, partial: false, photo: null, day: null });
     expect(readMeals([{ kind: "stats" }])).toBeNull();
     expect(readMeals(null)).toBeNull();
   });
@@ -75,8 +75,11 @@ describe("showing the day", () => {
 
   test("meals group by the day they count for", () => {
     const day = 100_000;
-    const meal = (id: number, ts: number) => ({ id, ts, what: "", kcal: 1, items: [], nutrients: null, estimated: true, photo: null });
+    const meal = (id: number, ts: number, mealDay: number | null = null) => ({ id, ts, day: mealDay, what: "", kcal: 1, items: [], nutrients: null, estimated: true, partial: false, photo: null });
     const days = byDay([meal(1, day + 10), meal(2, day), meal(3, day - 1), meal(4, day - 86400), meal(5, day - 86401)], day);
     expect(days.map((d) => [d.offset, d.meals.map((m) => m.id)])).toEqual([[0, [1, 2]], [1, [3, 4]], [2, [5]]]);
+    // A spring-forward day is 23 hours long: the hub's day for the meal decides, not its distance in hours.
+    const shifted = byDay([meal(6, day - 84600, day - 2 * 86400 + 3600)], day);
+    expect(shifted.map((d) => d.offset)).toEqual([2]);
   });
 });

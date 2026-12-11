@@ -213,6 +213,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual(room["today"]["without_nutrients"], 1)
         self.assertEqual(room["meals"][0]["nutrients"]["protein_g"], 20)
         self.assertEqual([k["key"] for k in room["keys"]], list(meals.KEYS))
+        self.assertEqual(room["meals"][0]["day"], meals.day_start(room["meals"][0]["ts"]))
 
     def test_nutrients_are_kept_per_meal_and_summed_per_day(self):
         self.thought.return_value = rich()
@@ -269,6 +270,29 @@ class MealCase(unittest.TestCase):
         self.assertEqual(meal["items"], [{"name": "Mystery stew", "kcal": None, "grams": 400}])
         self.assertIsNone(meal["kcal"])
         self.assertIsNone(meal["nutrients"])
+        self.assertTrue(meal["partial"])
+
+    def test_a_meal_with_a_food_left_unknown_is_partial_and_counted(self):
+        base = meals.item(food("rice", 200, 260, 5, 56, 0.6))
+        self.thought.side_effect = RuntimeError("down")
+        meal = meals.log_items([{"name": "Rice", "grams": 200, "base": base}, {"name": "Mystery sauce", "grams": 50}],
+                               now=at(18), photo="b" * 24)
+        self.assertEqual((meal["kcal"], meal["partial"]), (260, True))
+        self.assertEqual(meals.today_sums(at(19))["without_kcal"], 1)
+        self.assertIn("1 without an estimate", meals.status_text(at(19)))
+        self.thought.side_effect = None
+        self.thought.return_value = guess(kcal=330, items=[food("rice", 200, 260, 5, 56, 0.6), food("sauce", 50, 70, 1, 5, 5)])
+        again = meals.reestimate(meal["id"])
+        self.assertEqual((again["kcal"], again["partial"]), (330, False))
+        self.assertEqual(self.thought.call_args.args[1], "Rice 200 g, Mystery sauce 50 g")
+
+    def test_a_meal_from_kept_photo_items_names_the_photo_model(self):
+        base = meals.item(food("rice", 200, 260, 5, 56, 0.6))
+        meal = meals.log_items([{"name": "Rice", "grams": 100, "base": base}], now=at(12), photo="c" * 24)
+        self.assertEqual(db.meal(meal["id"])["detail"]["model"], meals.MODEL)
+        self.thought.assert_not_called()
+        typed = meals.log_items([{"name": "Rice", "grams": 100, "base": base}], now=at(12))
+        self.assertNotIn("model", db.meal(typed["id"])["detail"])
         with self.assertRaises(meals.MealError):
             meals.log_items([], now=at(18))
 
@@ -289,6 +313,7 @@ class MealCase(unittest.TestCase):
         edited = meals.edit(old["id"], [{"name": "Chicken salad", "grams": 175, "base": again["items"][0]}], what="Half a salad")
         self.assertEqual((edited["kcal"], edited["what"], edited["nutrients"]["protein_g"]), (210, "Half a salad", 17.5))
         self.assertIn("edited", db.meal(old["id"])["detail"])
+        self.assertEqual(db.meal(old["id"])["text"], "Chicken salad 175 g")
         with self.assertRaises(meals.MealError):
             meals.edit(old["id"], [])
         with self.assertRaises(meals.MealError):

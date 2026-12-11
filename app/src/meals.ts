@@ -11,7 +11,8 @@ export const REST = ["fibre_g", "sugar_g", "saturated_fat_g", "salt_g", "potassi
 const KCAL_PER_G: Record<(typeof MACROS)[number], number> = { protein_g: 4, carbs_g: 4, fat_g: 9 };
 
 export type Food = { name: string; grams: number | null; kcal: number | null; n: Amounts | null; confidence?: "high" | "medium" | "low" };
-export type Meal = { id: number; ts: number; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; photo: string | null };
+/** `day` is the start of the meal day it counts for, from the hub; `partial` when some food has no kcal. */
+export type Meal = { id: number; ts: number; day: number | null; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; partial: boolean; photo: string | null };
 export type Sums = { kcal: number; meals: number; nutrients: Amounts; withNutrients: number; withoutNutrients: number };
 export type Meals = { dayStart: number; today: Sums; meals: Meal[]; now: number };
 /** What the hub saw on a photo, before it is logged. */
@@ -53,11 +54,13 @@ function meal(v: unknown): Meal | null {
   return {
     id: o.id,
     ts: o.ts,
+    day: num(o.day),
     what: typeof o.what === "string" ? o.what : "",
     kcal: num(o.kcal),
     items: foods(o.items),
     nutrients: amounts(o.nutrients),
     estimated: o.estimated === true,
+    partial: o.partial === true,
     photo: typeof o.photo === "string" && o.photo ? o.photo : null,
   };
 }
@@ -165,11 +168,15 @@ export function amount(v: number | undefined): string {
   return v >= 10 ? String(Math.round(v)) : String(round1(v));
 }
 
-/** The meals by the day they count for (the day rolls at the hub's 04:00), newest day first. */
+/**
+ * The meals by the day they count for, newest day first. The hub names each meal's day by its own
+ * 04:00 roll in local time; rounding the gap in days keeps a 23 or 25 hour day around a clock change
+ * whole. A meal without a day falls back to its own time.
+ */
 export function byDay(meals: Meal[], dayStart: number): { offset: number; start: number; meals: Meal[] }[] {
   const out: { offset: number; start: number; meals: Meal[] }[] = [];
   for (const m of meals) {
-    const offset = Math.max(0, Math.ceil((dayStart - m.ts) / 86400));
+    const offset = Math.max(0, m.day !== null ? Math.round((dayStart - m.day) / 86400) : Math.ceil((dayStart - m.ts) / 86400));
     let day = out.find((d) => d.offset === offset);
     if (!day) {
       day = { offset, start: dayStart - offset * 86400, meals: [] };
