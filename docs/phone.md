@@ -242,7 +242,10 @@ The hub side is hub/modules/phone.py; the routes are in docs/api.md, Phone.
   `GET /v1/phone/commands` for what is still waiting. Built-ins (navigation, routes with stops,
   alarms, timers, links, apps, dial and text drafts, media keys) and the recipes Diablo saves expand
   into specs on the hub, so a new app integration is a hub change, never an app release. A new
-  navigation replaces the running one, which is how Diablo changes a trip.
+  navigation replaces the running one, which is how Diablo changes a trip. Two ops are the app's own:
+  `front` answers which app is in front, since when and whether the screen is on (Usage access), and
+  `notify` posts a notification with a title and text on the Bedtime channel; the hub's bedtime nudge
+  uses both (docs/proactive.md, Bedtime reading). They, and calls, drop after 20 s unclaimed.
 - Hooks: the app uploads an audit of every installed app's deep links, exported components,
   shortcuts and App Actions to `POST /v1/phone/hooks`. Diablo reads it with `phone_hooks`. The app's
   Add to Diablo button sends a chat turn with one app's audit attached; Diablo reads its hooks and

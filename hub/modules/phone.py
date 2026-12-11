@@ -318,11 +318,13 @@ def panel(section):
     return [block]
 
 
-OPS = ("activity", "broadcast", "service", "media_key", "call")
+OPS = ("activity", "broadcast", "service", "media_key", "call", "front", "notify")
+QUICK_OPS = ("call", "front", "notify")
 FLAGS = ("NEW_TASK", "CLEAR_TOP", "CLEAR_TASK", "SINGLE_TOP", "NO_HISTORY", "REORDER_TO_FRONT", "EXCLUDE_FROM_RECENTS")
 KEYS = ("play_pause", "play", "pause", "next", "previous", "stop")
 TYPED = ("string", "int", "long", "bool", "double", "float", "string_array", "int_array", "uri")
-SPEC_KEYS = ("op", "action", "data", "type", "package", "component", "categories", "flags", "extras", "key", "name", "number", "label")
+SPEC_KEYS = ("op", "action", "data", "type", "package", "component", "categories", "flags", "extras", "key", "name", "number", "title", "text",
+             "label")
 MAX_EXTRAS = 32
 MAX_LIST = 64
 EXTRA_TEXT = 4000
@@ -340,6 +342,8 @@ EXTRA_KEY_RE = re.compile(r"^[\w.$:\-]{1,200}$")
 WHOLE_RE = re.compile(r"^-?[0-9]{1,18}$")
 NUMBER_RE = re.compile(r"^\+?[0-9*#]{2,32}$")
 CALL_NAME = 100
+NOTE_TITLE = 60
+NOTE_TEXT = 400
 DETAIL_CHARS = 1000
 
 
@@ -429,6 +433,10 @@ def _default_label(spec):
         return f"call {spec['name']}"[:120]
     if spec["op"] == "media_key":
         return f"media {spec['key'].replace('_', '/')}"
+    if spec["op"] == "front":
+        return "read the app in front"
+    if spec["op"] == "notify":
+        return f"notify {spec['text']}"[:120]
     what = spec.get("data") or spec.get("component") or spec.get("package") or spec.get("action") or spec["op"]
     return f"{spec['op']} {what}"[:120]
 
@@ -457,6 +465,21 @@ def validate_spec(spec):
         out["name"] = name
         if spec.get("number") is not None:
             out["number"] = _number({"number": spec["number"]})
+    elif op == "front":
+        extra = [k for k in spec if k not in ("op", "label")]
+        if extra:
+            raise CommandError(f"front takes only label, not {', '.join(extra)}")
+    elif op == "notify":
+        extra = [k for k in spec if k not in ("op", "title", "text", "label")]
+        if extra:
+            raise CommandError(f"notify takes only title, text and label, not {', '.join(extra)}")
+        text = _text(spec.get("text"), NOTE_TEXT + 1) if isinstance(spec.get("text"), str) else ""
+        if not text or len(text) > NOTE_TEXT:
+            raise CommandError(f"a notification needs its text, up to {NOTE_TEXT} characters")
+        out["text"] = text
+        title = _text(spec.get("title"), NOTE_TITLE) if isinstance(spec.get("title"), str) else ""
+        if title:
+            out["title"] = title
     elif op == "media_key":
         extra = [k for k in spec if k not in ("op", "key", "label")]
         if extra:
@@ -469,6 +492,8 @@ def validate_spec(spec):
             raise CommandError("key is only for op media_key")
         if "name" in spec or "number" in spec:
             raise CommandError("name and number are only for op call")
+        if "title" in spec or "text" in spec:
+            raise CommandError("title and text are only for op notify")
         if spec.get("action") is not None:
             out["action"] = _name(spec["action"], "action")
         if spec.get("data") is not None:
@@ -928,7 +953,7 @@ class Commands:
 
     def add(self, spec, now=None):
         now = time.time() if now is None else now
-        ttl = CALL_TTL_S if spec.get("op") == "call" else COMMAND_TTL_S
+        ttl = CALL_TTL_S if spec.get("op") in QUICK_OPS else COMMAND_TTL_S
         record = {"id": uuid.uuid4().hex, "spec": spec, "created": now, "expires": now + ttl,
                   "claimed": None, "claimed_by": None, "state": "pending", "detail": "", "waiters": []}
         with self.lock:

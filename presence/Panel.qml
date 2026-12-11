@@ -765,6 +765,13 @@ Rectangle {
                 onToggled: on => panel.hub("POST", "/v1/proactive", { checkins: { creatine: on } })
             }
 
+            SwitchRow {
+                label: "Nudge you to sleep when you read late"
+                visible: panel.proactive !== null
+                on: panel.proactive?.bedtime?.reading ?? false
+                onToggled: on => panel.hub("POST", "/v1/proactive", { bedtime: on })
+            }
+
             SectionTitle { text: "His mouth" }
 
             Item {

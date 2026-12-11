@@ -85,6 +85,8 @@ type Native = {
   tripStatus(): { access: boolean; trip: string | null; lastSent: number | null; lastError: string | null; linked: boolean };
   openTripAccess(): boolean;
   callStatus?(): CallStatus;
+  usageStatus?(): { access: boolean };
+  openUsageAccess?(): boolean;
   audit(): Promise<string>;
   lastAudit(): Promise<string | null>;
   uploadAudit(): Promise<{ apps: number }>;
@@ -119,6 +121,9 @@ export const phone = {
   },
   openTripAccess: () => native?.openTripAccess() ?? false,
   callStatus: (): CallStatus => native?.callStatus?.() ?? { contacts: false, calls: false },
+  /** Usage access: the hub may ask which app is in front, for the bedtime nudge. */
+  usageAccess: (): boolean => native?.usageStatus?.().access ?? false,
+  openUsageAccess: () => native?.openUsageAccess?.() ?? false,
   audit: async (): Promise<Audit | null> => (native ? parse<Audit>(await native.audit()) : null),
   lastAudit: async (): Promise<Audit | null> => (native ? parse<Audit>(await native.lastAudit()) : null),
   uploadAudit: async (): Promise<number> => (native ? (await native.uploadAudit()).apps : 0),

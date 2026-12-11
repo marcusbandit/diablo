@@ -571,20 +571,23 @@ def withdraw():
 
 def view():
     """The settings the central card shows, and why the last look did not offer. mail is the new mail
-    announcements' two switches (hub/mailnews.py) and checkins the spoken check-ins' (hub/checkins.py),
-    which sit in the same section."""
-    from . import checkins, mailnews
+    announcements' two switches (hub/mailnews.py), checkins the spoken check-ins' (hub/checkins.py) and
+    bedtime the bedtime reading nudge's (hub/bedtime.py), which sit in the same section."""
+    from . import bedtime, checkins, mailnews
 
     cfg = config()
     return {"enabled": cfg["enabled"], "quiet_min": int(cfg["quiet_min"]), "choices": list(QUIET_CHOICES),
-            "last": _loop.last, "mail": mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status()}
+            "last": _loop.last, "mail": mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status(),
+            "bedtime": bedtime.view(), "bedtime_last": bedtime.status()}
 
 
-def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None):
-    from . import checkins as spoken, mailnews
+def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None, bedtime=None):
+    from . import bedtime as reading, checkins as spoken, mailnews
 
     if checkins:
         spoken.change(checkins)
+    if bedtime is not None:
+        reading.change(bedtime)
 
     if enabled is not None:
         settings.set_setting("proactive.enabled", "on" if enabled else "off")
