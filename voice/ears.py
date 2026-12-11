@@ -35,7 +35,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -2632,7 +2632,13 @@ def run():
     warming = time.monotonic()
     aligner = mouth.warm()
     voice_s = voiceid.warm()
-    settings.get()
+    live = settings.get()
+    try:
+        if str((live or {}).get("kokoro") or "on").strip().lower() not in ("off", "0", "false", "no"):
+            kokoro.warm([personas.kokoro_voice(live or {}, p, japanese=ja)
+                         for p in personas.PERSONAS for ja in (False, True)])
+    except Exception:
+        log.exception("could not start warming kokoro")
     aligner.join(timeout=WARM_WAIT_S)
     log.info("warm in %.1f s (voiceprint %s), listening", time.monotonic() - warming,
              f"{voice_s:.1f} s" if voice_s is not None else "off")

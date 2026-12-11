@@ -34,6 +34,11 @@ NAMES = {DIABLO: "Diablo", MILIM: "Milim"}
 # The settings key that holds each voice. Diablo keeps the key every client already reads.
 VOICE_KEYS = {DIABLO: "tts_voice_id", MILIM: "milim.voice_id"}
 
+KOKORO_KEYS = {DIABLO: "kokoro.voice", MILIM: "milim.kokoro_voice"}
+KOKORO_DEFAULTS = {DIABLO: "bm_george", MILIM: "af_heart"}
+KOKORO_JA_KEYS = {DIABLO: "kokoro.ja_voice", MILIM: "milim.kokoro_ja_voice"}
+KOKORO_JA_DEFAULTS = {DIABLO: "jm_kumo", MILIM: "jf_alpha"}
+
 # How Whisper writes each name. Marcus's Danish accent gives Milim as Melim, Mellim, Milym
 # and the like; the second vowel is never an e, so the Danish "mellem" stays a word.
 SAID = {
@@ -149,6 +154,13 @@ def voice(settings, persona):
     persona = valid(persona) or DIABLO
     own = str(settings.get(VOICE_KEYS[persona]) or "").strip()
     return own or str(settings.get(VOICE_KEYS[DIABLO]) or "").strip()
+
+
+def kokoro_voice(settings, persona, japanese=False):
+    """The persona's local Kokoro voice (or her Japanese one), from the settings or the default."""
+    persona = valid(persona) or DIABLO
+    keys, defaults = (KOKORO_JA_KEYS, KOKORO_JA_DEFAULTS) if japanese else (KOKORO_KEYS, KOKORO_DEFAULTS)
+    return str(settings.get(keys[persona]) or "").strip() or defaults[persona]
 
 
 def voiced(settings, persona):

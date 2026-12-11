@@ -1903,7 +1903,7 @@ def usage_report(since: Optional[float] = None, _: None = Depends(require_token)
 
 @app.post("/v1/usage")
 def usage_add(body: UsageIn, _: None = Depends(require_token)):
-    if body.service not in usage.SERVICES or body.unit not in usage.UNITS:
+    if body.service not in usage.SERVICES + usage.LOCAL or body.unit not in usage.UNITS:
         raise HTTPException(status_code=400, detail="unknown service or unit")
     if not 0 <= body.units <= 1_000_000:
         raise HTTPException(status_code=400, detail="units out of range")

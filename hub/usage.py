@@ -28,6 +28,7 @@ DAYS = 14
 KEEP_DAYS = 400
 NEAR = 0.8
 SERVICES = ("claude", "openrouter", "fireworks", "groq", "cartesia")
+LOCAL = ("kokoro",)
 UNITS = ("calls", "tokens", "seconds", "characters")
 GROQ_PRICE_HOUR = {"whisper-large-v3-turbo": 0.04, "whisper-large-v3": 0.111}
 GROQ_MIN_SECONDS = 10

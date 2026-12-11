@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, chime, eyes, hubclient, interrupt, mouth, ownsound, playback
+from . import captions, chime, eyes, hubclient, interrupt, kokoro, mouth, ownsound, playback
 from . import state as vstate
 from hub import personas, pronunciation, saying, speechjoin
 
@@ -109,7 +109,7 @@ class Speaker:
     """
 
     def __init__(self, cfg, capture, clock=time.monotonic, sleep=time.sleep, gap=None, spawn=None, hold=None,
-                 output=None):
+                 output=None, local=None):
         self.capture = capture
         self.cfg = cfg
         self._holder = hold
@@ -121,6 +121,7 @@ class Speaker:
         self._gap = gap or (lambda: random.uniform(*GAP_SECONDS))
         self._spawn = spawn or _spawn_player
         self._output = output if output is not None else (None if spawn else playback.Output())
+        self._local = local if local is not None else (None if spawn else kokoro.ENGINE)
         # Breath between sentences of one reply; the turn gap is for separate replies.
         self.pause = 0.25
         self._killed = threading.Event()
@@ -210,6 +211,49 @@ class Speaker:
             hubclient.report_usage(cfg, "cartesia", model, "characters", sum(sent), "desk", ok=ok,
                                    failure="credits" if refused else "")
         wav = TimedWav(_wav(pcm, CARTESIA_RATE))
+        wav.words = words
+        return wav
+
+    def _kokoro_wav(self, text, cfg):
+        """One line from Kokoro on this box, in the persona's local voice, with word times. Japanese
+        runs go to her Japanese voice and are set into the English line as on the Cartesia path.
+        None when Kokoro is off, missing or fails, so Piper gets the line."""
+        engine = self._local
+        if not engine or str(cfg.get("kokoro") or "on").strip().lower() in ("off", "0", "false", "no"):
+            return None
+        voice = personas.kokoro_voice(cfg, self.persona)
+        ja_voice = personas.kokoro_voice(cfg, self.persona, japanese=True)
+        base = str(cfg.get("utterance_language") or "en")
+        runs = [(code, run) for code, run in pronunciation.spoken(text, base) if run.strip()]
+        if not runs:
+            runs = [(base, saying.for_speech(text))]
+        rate = float(cfg.get("speech_rate") or 1.0)
+        sent = []
+
+        def fetch(transcript, language):
+            sent.append(len(transcript))
+            if language.startswith("ja"):
+                if not engine.speaks("ja"):
+                    raise speechjoin.Refused("ja: no Japanese reader")
+                return engine.say(transcript, ja_voice)
+            return engine.say(transcript, voice, rate)
+
+        started = time.monotonic()
+        ok = False
+        try:
+            pcm, words = speechjoin.speak(runs, base, fetch, voice=["kokoro", voice, ja_voice, rate],
+                                          cache=speechjoin.clips())
+            ok = True
+        except kokoro.Unavailable:
+            return None
+        except Exception:
+            log.exception("kokoro could not say the line, piper takes it")
+            return None
+        finally:
+            if sent and getattr(engine, "ready", True):
+                hubclient.report_usage(cfg, "kokoro", kokoro.MODEL, "characters", sum(sent), "desk", ok=ok)
+        log.info("kokoro said %d chars in %.2f s (%s)", sum(sent), time.monotonic() - started, voice)
+        wav = TimedWav(_wav(pcm, kokoro.RATE))
         wav.words = words
         return wav
 
@@ -359,14 +403,20 @@ class Speaker:
                 pass
 
     def _fetch(self, text, cfg):
-        """Text to WAV bytes, cloud first, piper second. None when nothing can speak."""
+        """Text to WAV bytes: Cartesia, then Kokoro on this box, then Piper. None when nothing can
+        speak. Cartesia is skipped for OUT_SKIP_S once it refuses for credits (refused_for_credits),
+        so every line in that time goes straight to Kokoro."""
         text = interrupt.scrub(text)
         if not text:
             return None
         try:
             wav = self._cloud_wav(text, cfg)
-        except (httpx.HTTPError, OSError, ValueError):
+        except (httpx.HTTPError, OSError, ValueError) as error:
+            log.warning("the cloud voice failed (%s), the local voice takes this line",
+                        getattr(getattr(error, "response", None), "status_code", None) or type(error).__name__)
             wav = None
+        if wav is None:
+            wav = self._kokoro_wav(text, cfg)
         if wav is None:
             wav = self._piper_wav(text, cfg)
         return wav
