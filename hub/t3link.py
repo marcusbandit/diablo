@@ -36,8 +36,11 @@ def store_path():
 
 
 def environments():
+    """The T3 boxes, best first: the t3.environments setting, else the T3 boxes of DIABLO_FLEET, else
+    the boxes Diablo already holds a T3 token for."""
     raw = str(settings.get("t3.environments") or ",".join(fleet.t3_hosts()))
-    return [name.strip() for name in raw.split(",") if name.strip()]
+    found = [name.strip() for name in raw.split(",") if name.strip()]
+    return found or [name for name, entry in load().items() if isinstance(entry, dict)]
 
 
 def base_url(env):

@@ -62,7 +62,7 @@ DEFAULTS = {
     "fleet.url": localenv.get("DIABLO_FLEET_URL") or _on("standby", 8780),
     "lock.enabled": "on",
     "lock.host": fleet.by_role("desktop"),
-    "origin.laptops": localenv.get("DIABLO_LAPTOPS") or "",
+    "origin.laptops": ",".join(fleet.with_role("laptop")),
     "ears.silence_s": "2.0",
     "ears.silence_open_s": "4.5",
     "ears.silence_long_s": "4.5",

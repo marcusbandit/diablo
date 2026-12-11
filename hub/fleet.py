@@ -5,8 +5,8 @@ alias first, then its roles, `t3` when it runs T3 Code and `wake=MAC` for wake o
 
     DIABLO_FLEET="box-hub hub t3; box-standby standby t3; box-desktop desktop t3 wake=00:11:22:33:44:55"
 
-Without it the fleet is what the older keys name: DIABLO_DESKTOP_HOST with DIABLO_WOL_MAC,
-DIABLO_LAPTOPS and DIABLO_FLEET_EXTRA. Code asks by role, never by name.
+Without it the fleet is what the older keys name: DIABLO_DESKTOP_HOST with DIABLO_WOL_MAC and
+DIABLO_LAPTOPS, both taken to run T3, and DIABLO_FLEET_EXTRA. Code asks by role, never by name.
 """
 
 import logging
@@ -65,8 +65,8 @@ def _older_keys():
     boxes = []
     desktop = _env("DIABLO_DESKTOP_HOST")
     if desktop:
-        boxes.append(Box(desktop, ("desktop",), False, _env("DIABLO_WOL_MAC")))
-    boxes += [Box(host, ("laptop",)) for host in _split(_env("DIABLO_LAPTOPS"))]
+        boxes.append(Box(desktop, ("desktop",), True, _env("DIABLO_WOL_MAC")))
+    boxes += [Box(host, ("laptop",), True) for host in _split(_env("DIABLO_LAPTOPS"))]
     return boxes
 
 
