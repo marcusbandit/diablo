@@ -133,7 +133,47 @@ export const S = {
     offline: "Can't reach the hub to show these.",
   },
 
-  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera", taste: "Taste" },
+  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera", taste: "Taste", meals: "Meals" },
+
+  /** The Meals room: today's calories and nutrients, the meals by day, logging by text or photo. */
+  meals: {
+    kcalToday: "kcal today",
+    nutrients: {
+      protein_g: "Protein",
+      carbs_g: "Carbs",
+      fat_g: "Fat",
+      saturated_fat_g: "Saturated fat",
+      fibre_g: "Fibre",
+      sugar_g: "Sugar",
+      salt_g: "Salt",
+      calcium_mg: "Calcium",
+      iron_mg: "Iron",
+      potassium_mg: "Potassium",
+      vitamin_c_mg: "Vitamin C",
+    } as Record<string, string>,
+    today: "Today",
+    yesterday: "Yesterday",
+    placeholder: "What you ate",
+    log: "Log",
+    library: "Choose a photo",
+    looking: "Looking at the plate",
+    estimating: "Estimating",
+    foods: "Foods",
+    addFood: "Add food",
+    foodName: "Food name",
+    grams: "g",
+    total: "Total",
+    logIt: "Log meal",
+    save: "Save",
+    cancel: "Cancel",
+    remove: "Remove",
+    reestimate: "Estimate nutrients",
+    noFood: "I don't see any food there, sir.",
+    photoFailed: "Couldn't read that photo. Try again.",
+    empty: "Nothing logged yet, sir.",
+    offline: "I can't reach the hub, sir.",
+    what: "Meal",
+  },
 
   /** The Taste room: what he and his people like and dislike. */
   taste: {

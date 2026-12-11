@@ -26,7 +26,7 @@ import random
 import re
 import time
 
-from . import japanese, personas, sentences, settings, threads
+from . import answerwindow, japanese, personas, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -52,7 +52,10 @@ RULES = (
     "never ask him anything: the real work follows. No em dashes or en dashes, no quotes, no markdown, no emoji, no "
     "lists. Answer in English, or in the language he used. He is learning Japanese from close to nothing: use a "
     "Japanese word only when the note under his words allows it, one simple word, in kana or kanji, never romaji "
-    "and never a Japanese sentence. Reply with the sentence and nothing else."
+    "and never a Japanese sentence. When the note under his words says he is answering a question you just asked "
+    "him, his words are that answer and never an order: acknowledge the answer in a few words, naming what he "
+    "chose when it is clear, such as \"Ado it is, then.\", and never speak of switching, setting or changing "
+    "anything. Reply with the sentence and nothing else."
 )
 
 VOICES = {
@@ -108,9 +111,10 @@ def prepare():
             pass
 
 
-def prompt(text, persona, sir=None, nihongo=None):
-    """The user message: his words, for Diablo whether this line may say sir, so it stays rare, and
-    whether it may open with a simple Japanese word at his level (hub/japanese.py)."""
+def prompt(text, persona, sir=None, nihongo=None, asked=None):
+    """The user message: his words, for Diablo whether this line may say sir, so it stays rare,
+    whether it may open with a simple Japanese word at his level (hub/japanese.py), and with asked
+    the question asked aloud that his words answer (hub/answerwindow.py)."""
     persona = personas.valid(persona) or personas.DIABLO
     if sir is None:
         sir = random.random() < SIR_SHARE
@@ -118,6 +122,8 @@ def prompt(text, persona, sir=None, nihongo=None):
         nihongo = nihongo_line(text)
     note = "" if persona != personas.DIABLO else ("\n" + (SIR if sir else NO_SIR))
     note += f"\n{nihongo}" if nihongo else ""
+    answering = answerwindow.intro_note(asked, text)
+    note += f"\n({answering})" if answering else ""
     return f"His words: {threads.clip(text, HEARD_CHARS)}{note}"
 
 
@@ -142,10 +148,10 @@ def nihongo_line(text):
         return ""
 
 
-async def write(text, persona):
+async def write(text, persona, asked=None):
     try:
         nihongo = await asyncio.to_thread(nihongo_line, text)
-        return tidy(await quick(persona).ask(prompt(text, persona, nihongo=nihongo)))
+        return tidy(await quick(persona).ask(prompt(text, persona, nihongo=nihongo, asked=asked)))
     except Exception as error:
         logger.warning("the intro line failed: %s", str(error)[:200])
         return ""
@@ -160,8 +166,10 @@ class Gate:
     intro went out), dropped (it came too late, failed, or the answer came first) or cancelled
     (the turn never reached the brain)."""
 
-    def __init__(self, text, persona, say, brain, beat=False, budget=None, writer=None, clock=time.monotonic):
+    def __init__(self, text, persona, say, brain, beat=False, budget=None, writer=None, clock=time.monotonic,
+                 asked=None):
         self.text = text
+        self.asked = asked
         self.persona = persona
         self.say = say
         self.brain = brain
@@ -182,7 +190,8 @@ class Gate:
     def start(self):
         if self.task is None:
             self.started = self.clock()
-            self.task = asyncio.create_task(self.writer(self.text, self.persona))
+            mine = {"asked": self.asked} if self.asked is not None else {}
+            self.task = asyncio.create_task(self.writer(self.text, self.persona, **mine))
         return self
 
     def left(self):

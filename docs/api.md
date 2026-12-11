@@ -153,6 +153,22 @@ the shared layer, or the persona whose own fact it is. Each voice is one hub set
 the desk's ears, `POST /v1/speech`, Telegram voice notes and `send_voice`. Two voices need
 Cartesia: with `tts_provider` openai both speak with the same voice.
 
+### The two talking to each other
+
+`POST /v1/personas/talk {"persona", "text", "conv", "turn"}` sends one persona's message to the
+other and answers with the other one's reply: `{"reply", "from"}`, `{"refused"}` when a loop guard
+said no, or `{"error", "from"}` when she could not answer. Only the hub token may call it; the brain
+calls it as `talk_to_milim` (Diablo) and `talk_to_diablo` (Milim) from inside its own turn
+(hub/talk.py). The reply comes from a fork of the other one's own claude session, with her own
+charter and memory, under an origin that says the message is from the other persona and not from
+Marcus: nothing is spoken at the desk or pushed to the phone, unless she calls a tool such as
+`notify` herself. Guards: one exchange at a time per conversation, the persona answering cannot ask
+back, her answer is waited for at most 150 s, one turn (`turn`, the caller's turn file and its time) sends at most 3 messages, and a
+conversation holds at most 8 exchanges in 10 minutes. The newest 60 exchanges are kept in the
+`personas.talks` setting; with the rolling conversation on (`memory.rolling`, the default) each
+persona's bracket lists her newest 4 from the last 12 hours, and `thread_history` finds older ones.
+It needs the claude brain; on another backend the talk answers with an error.
+
 ## One memory, many sections
 
 Sections are places to talk, each with a focus: Diablo, Workout, Projects, Home. They share one
@@ -302,6 +318,23 @@ A reply points at one earlier line, the way a chat app quotes one (hub/replies.p
 
 Sending both is a 400. Clients decide how to show superseded messages; the desktop app folds old
 replies into the new one as versions and greys out a withdrawn branch.
+
+A line that answers a question asked aloud says so (hub/answerwindow.py, 2026-12-11):
+
+- `"answering": {"question", "said", "persona", "age_s", "options"}` is sent by the desk ears with a
+  line heard in the window they reopen after a question: the question, the reply it was said in,
+  who asked it, the seconds since it was said to the end, and optionally the names offered. Older
+  than `answer.window_s` (120) it is ignored. The line then runs no quick path: no Jev, desktop
+  act, light change, boot, workout card or new thread command, and no beat. It goes to the persona
+  who asked unless a name opens it, the intro line acknowledges it as the answer, and the brain's
+  bracket names the question, with any name it seems to say by sound but not by spelling
+  ("auto" is most likely "Ado"). His line keeps the question in `meta.answers_aloud`. A line that
+  opens with a name ("Diablo, next song") keeps its commands; the intro and the brain still see the
+  question.
+- A line that answers an open ask_user question (`questions.match`) runs no quick path either,
+  whatever the client: no Jev, desktop act, light change or beat on the answer turn. A spoken line
+  that names one option by sound picks it by rule (hub/answering.py `by_sound`); a typed one never
+  does.
 
 ### Where a line came from
 
@@ -722,11 +755,25 @@ stored object and `message` the reply it came in. The den draws it as a small bo
 "today_kcal", "now", "asked_at", "ate_at"}`, where `asked_at` is when Milim last asked aloud whether he
 has eaten, which the desktop's meal card counts as a card shown, and `ate_at` when he last told her yes
 without saying what, which it counts as a meal (both null when never). The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
-`POST /v1/meals` logs one: `{"text", "minutes_ago"?, "source"?}` (source defaults to `desktop`) and
-answers `{"meal": {id, ts, what, kcal, items, text, source}, "today_kcal", "now"}`. The hub asks Opus
-for the calories and a short `what`, and back-dates the meal when the text says when he ate. An empty
-text is a 400. The desktop meal card (meals/) reads and writes through these two; the brain has the
-same log through `meal_log`, `meal_status` and `meal_remove`.
+It also carries `today`: `{kcal, meals, nutrients, with_nutrients, without_nutrients, without_kcal,
+estimated: true}`, the day's nutrients summed over the meals that have them.
+`POST /v1/meals` logs one: `{"text", "minutes_ago"?, "source"?, "client_id"?}` (source defaults to
+`desktop`) and answers `{"meal": {id, ts, what, kcal, items, nutrients, estimated, photo, text, source},
+"today_kcal", "today", "now"}`. The hub asks Opus for each food with its grams, kcal and nutrients
+(`protein_g`, `carbs_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `sugar_g`, `salt_g`, `calcium_mg`,
+`iron_mg`, `potassium_mg`, `vitamin_c_mg`; an item keeps them under `n`, the meal's sum is `nutrients`),
+and back-dates the meal when the text says when he ate. Every number is an estimate: `estimated` is
+true on every estimated meal. A meal from before nutrients has `nutrients` null. An empty text is a 400.
+With `items` instead of text (`[{name, grams, base?}]`, plus `what`? and `photo`?) it logs foods he
+confirmed: an item whose name matches its `base` keeps the base's numbers per gram, any other is
+estimated again; no named item is a 400.
+`POST /v1/meals/photo` `{"file"}` takes a photo stored with `POST /v1/files` and answers
+`{"draft": {what, seen, items, kcal, nutrients, estimated, photo, model}}`, what Claude sees on the
+plate, without logging anything; no food, or a file that is not a photo, is a 422 with the reason.
+docs/meals.md has the design. The app's Meals room logs, corrects (act `edit`, `{id, items, what?}`) and
+re-estimates an old meal (act `reestimate`, `{id}`) through `/v1/act`, and reads the `meals` block of the
+meals section's panel. The desktop meal card (meals/) reads and writes through `/v1/meals`; the brain has
+the same log through `meal_log`, `meal_status` and `meal_remove`.
 
 `food_delivery_options` (hub/modules/food.py) answers "what should I order?" from Uber Eats, read
 only. It needs no login: Uber Eats' web endpoints (`getSearchFeedV1`, `getStoreV1` under

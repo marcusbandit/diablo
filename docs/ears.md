@@ -95,6 +95,25 @@ speaking, untrained, training or off. The service also posts it to the hub's
 `POST /v1/ears/report` every 15 s and on each change, and `off` when it stops. The hub refuses to
 restart itself while the ears are anything but asleep, untrained or off, or have gone quiet.
 
+## An answer is an answer
+
+The line heard in that window is his answer to the question, and nothing else (2026-12-11: after
+"Which one do you like better?", "I like Ado better" came out of Whisper as "I like the auto
+better", and the intro line said it was switching to the auto setting). The ears keep the
+question, the reply it was said in and who asked (`OPEN_QUESTION`) when the window opens, and for
+that one line skip every quick path: no early Jev end, workout card command, goodbye, speech
+control, typing, dictation, panel, quick answer, volume, key or tab. A one word answer that is also
+a command, "next" or "stop" after "which one?", goes to the hub as the answer. Only "read it out"
+and "open the chat" after a long reply's offer still act here, since they answer that offer. The
+line goes to the hub with `answering` (docs/api.md, Chat), which skips its own quick paths, routes
+it to whoever asked and tells the intro line and the brain what it answers, with names matched by
+sound. A name that opens the line and goes on ("Diablo, next song") makes it a request like any
+other, early Jev read included. A name said alone is the answer when the question asked who or
+named that persona ("Which of us should do it?", "Milim."); otherwise it opens the ears as always.
+
+gvoice's file route takes no prompt of its own, so the names offered cannot reach Whisper as an
+initial prompt on the desk; the hub matches them by sound instead.
+
 ## Plain commands, no model
 
 The ears send the open windows and media players with every line. Jev, which reads every line

@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, questions, settings, skillbook, t3link, tasks, tts, voicebook
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -234,6 +234,74 @@ EXTRA = [
 ]
 
 
+TALK = {
+    personas.DIABLO: {
+        "name": "talk_to_milim",
+        "description": "Talk to Milim, his other assistant, directly, and get her answer back. She answers from her own session and memory, in her own voice; nothing either of you says here is spoken to Marcus or sent to his phone. Use it when he tells you to talk to her or ask her something, when she handled something you need to know more about, or when the two of you should agree on something. Say it plainly, as one message. Her answer comes back as this tool's result; tell Marcus what came of it only when it matters to him. One turn may send her at most three messages.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"message": {"type": "string", "description": "what you say to Milim"}},
+            "required": ["message"],
+        },
+    },
+    personas.MILIM: {
+        "name": "talk_to_diablo",
+        "description": "Talk to Diablo, his demon butler and your other half, directly, and get his answer back. He answers from his own session and memory, in his own voice; nothing either of you says here is spoken to Marcus or sent to his phone. Use it when he tells you to talk to Diablo or ask him something, when Diablo handled something you need to know more about, or when the two of you should agree on something. Say it plainly, as one message. His answer comes back as this tool's result; tell Marcus what came of it only when it matters to him. One turn may send him at most three messages.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"message": {"type": "string", "description": "what you say to Diablo"}},
+            "required": ["message"],
+        },
+    },
+}
+TALK_NAMES = {spec["name"]: who for who, spec in TALK.items()}
+
+
+def me():
+    return personas.of(os.environ.get("DIABLO_PERSONA"))
+
+
+def turn_stamp():
+    """Which turn of this session is running, so the hub can count the messages one turn sends."""
+    path = os.environ.get("DIABLO_TURN_FILE")
+    if not path:
+        return ""
+    try:
+        with open(path) as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return path
+    return f"{path}:{data.get('ts') if isinstance(data, dict) else ''}"
+
+
+def talk_to(name, arguments, post=None):
+    """A message to the other persona through the hub, which runs her own turn and hands back her answer."""
+    caller = me()
+    if TALK_NAMES.get(name) != caller:
+        return f"{name} is not yours; you are {personas.name(caller)}."
+    callee = personas.name(personas.other(caller))
+    text = str(arguments.get("message") or arguments.get("text") or "").strip()
+    if not text:
+        return f"Say what to tell {callee}."
+    post = post or httpx.post
+    token = str(get_config().get("hub_token") or "")
+    body = {"persona": caller, "text": text[:4000], "conv": os.environ.get("DIABLO_CONVERSATION") or "main",
+            "turn": turn_stamp()}
+    try:
+        response = post(f"{devices.public_url()}/v1/personas/talk", headers={"X-Diablo-Token": token}, json=body,
+                        timeout=talk.TIMEOUT_S + 30)
+    except httpx.HTTPError as error:
+        return f"Could not reach the hub to talk to {callee}: {error}"
+    if response.status_code != 200:
+        return f"The hub refused the talk with {callee} ({response.status_code})."
+    data = response.json()
+    if data.get("refused"):
+        return data["refused"]
+    if data.get("reply"):
+        return f"{callee} answered: {data['reply']}"
+    return f"{callee} could not answer: {data.get('error') or 'no reply'}"
+
+
 def tools():
     listed = []
     for entry in agent.TOOLS:
@@ -245,7 +313,7 @@ def tools():
                 "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
             })
     return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool
-            for tool in listed + EXTRA + skillbook.TOOLS]
+            for tool in listed + EXTRA + [TALK[me()]] + skillbook.TOOLS]
 
 
 def turn_origin():
@@ -1280,6 +1348,8 @@ def call(name, arguments):
         return threads.history(arguments.get("query"), persona=os.environ.get("DIABLO_PERSONA"))
     if name == "restart_self":
         return restart(arguments)
+    if name in TALK_NAMES:
+        return talk_to(name, arguments)
     if name in skillbook.TOOL_NAMES:
         return skillbook.call(name, arguments)
     if name in ("ask_user", "cancel_question"):

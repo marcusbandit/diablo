@@ -338,11 +338,11 @@ export class Engine {
   }
 
   /** A tap in a panel or a reply. */
-  async act(act: Record<string, unknown>, section = MAIN): Promise<{ message: string; panel: Block[] | null } | { error: string }> {
+  async act(act: Record<string, unknown>, section = MAIN, timeoutMs?: number): Promise<{ message: string; panel: Block[] | null } | { error: string }> {
     const hub = this.hub;
     if (!hub) return { error: "The hub has to be there for that." };
     try {
-      return await hub.act(act, section);
+      return await hub.act(act, section, timeoutMs);
     } catch (error) {
       return { error: error instanceof HubError ? error.message : "That did nothing." };
     }
@@ -513,6 +513,12 @@ export class Engine {
     } catch {
       return false;
     }
+  }
+
+  /** What the hub sees on a stored food photo. Rejects with the hub's reason when it sees nothing. */
+  async mealPhoto(file: string): Promise<unknown> {
+    if (!this.hub) throw new HubError(0, "no hub answers");
+    return this.hub.mealPhoto(file);
   }
 
   /** Stores a file he attached on the hub. Rejects while no hub answers. */

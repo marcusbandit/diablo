@@ -21,7 +21,8 @@ from . import answering as answering_mod
 from . import replies
 from . import pairask
 from . import voicebook
-from . import agent, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import talk
+from . import agent, answerwindow, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -71,10 +72,19 @@ class ActIn(BaseModel):
 
 
 class MealIn(BaseModel):
-    text: str
+    text: str = ""
     minutes_ago: Optional[int] = None
     source: Optional[str] = None
     client_id: Optional[str] = None
+    # Foods he confirmed in the app, each {name, grams, base}; base is the item it was corrected from.
+    items: Optional[list[dict]] = None
+    what: Optional[str] = None
+    # The stored photo's id from POST /v1/files, when the foods came from a photo.
+    photo: Optional[str] = None
+
+
+class MealPhotoIn(BaseModel):
+    file: str
 
 
 class ChatIn(BaseModel):
@@ -122,6 +132,11 @@ class ChatIn(BaseModel):
     input: str = ""
     device_kind: str = ""
     transcript: str = ""
+    # The question this line answers, when it was heard in the window the ears reopen after a
+    # question asked aloud: {"question", "said" (the reply it was said in), "persona" (who asked),
+    # "age_s", "options" (optional names)}. The line then runs no quick path, goes to whoever asked,
+    # and the intro and the brain read it as the answer (hub/answerwindow.py).
+    answering: Optional[dict] = None
 
 
 LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
@@ -274,6 +289,13 @@ class RestartIn(BaseModel):
     reason: str = ""
     conv: str = brains.MAIN
     dry_run: bool = False
+
+
+class TalkIn(BaseModel):
+    persona: str
+    text: str
+    conv: str = brains.MAIN
+    turn: str = ""
 
 
 class ScreenIn(BaseModel):
@@ -922,6 +944,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])
+    aloud = answerwindow.parse(body.answering, text) if question is None and edited is None and picking is None else None
+    quiet = aloud is not None and aloud.quiet
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     if picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN:
@@ -933,10 +957,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             return offered
         proactive.withdraw()
     if picking is None and question is None and edited is None and not attached and replied is None:
-        quick = await new_thread_turn(conv, text, body, caller, source, section)
+        quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet)
         if quick is not None:
             return quick
-        carded = await workout_card_turn(conv, text, body, source, section)
+        carded = None if quiet else await workout_card_turn(conv, text, body, source, section)
         if carded is not None:
             return carded
     left_open = None
@@ -947,7 +971,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
-        found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS)
+        found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
+                                                   spoken=spoken_turn(source, body.persona))
         if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
@@ -955,14 +980,17 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if question is not None:
         persona = personas.of_message(question)
     else:
-        persona = (None if answering is not None else replies.persona_for(replied, text, body.persona)) or \
-            questions.answer_persona(answering, text, body.persona, spoken=spoken_turn(source, body.persona))
+        addressed = body.persona or (aloud.persona if aloud is not None and answering is None else None)
+        persona = (None if answering is not None else replies.persona_for(replied, text, addressed)) or \
+            questions.answer_persona(answering, text, addressed, spoken=spoken_turn(source, addressed))
     if question is not None:
         user_id = question["id"]
     else:
         meta_in = {"section": section["id"], "client_id": body.client_id, "persona": persona}
         if answering is not None:
             meta_in.update(questions.answer_meta(answering))
+        if aloud is not None:
+            meta_in["answers_aloud"] = aloud.question
         if edited is not None:
             meta_in["edits"] = edited["id"]
         if attached:
@@ -985,6 +1013,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + [again_note(again["text"])]
     if left_open:
         notes = list(notes or []) + [left_open]
+    if aloud is not None and answering is None:
+        notes = list(notes or []) + [answerwindow.note(aloud, text)]
     persona = personas.spoke(persona)
     TURN_MESSAGE.set(user_id)
     if on_persona is not None:
@@ -1013,12 +1043,13 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     early = on_say if source == "voice" else None
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
-    gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona)
+    gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud)
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
+                                **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
@@ -1097,14 +1128,15 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     return out
 
 
-def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, text, persona):
+def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, text, persona, aloud=None):
     """The intro line's gate for a streamed spoken turn (hub/intro.py), or None: not for a typed
-    line, an answer to a question, a line answered again, or with voice.intro off."""
+    line, an answer to an ask_user question, a line answered again, or with voice.intro off. A line
+    that answers a question asked aloud gets an intro that knows the question (aloud)."""
     if on_intro is None or on_brain is None or answering is not None or question is not None:
         return None
-    if not spoken_turn(source, persona_asked) or not intro.enabled():
+    if not spoken_turn(source, persona_asked or (aloud.persona if aloud is not None else None)) or not intro.enabled():
         return None
-    return intro.Gate(text, persona, on_intro, lambda beat, wait=None: on_brain(beat=beat, intro_s=wait))
+    return intro.Gate(text, persona, on_intro, lambda beat, wait=None: on_brain(beat=beat, intro_s=wait), asked=aloud)
 
 
 async def interview_turn(text, body, source, section, found=None):
@@ -1256,11 +1288,12 @@ def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
     return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime)
 
 
-async def new_thread_turn(conv, text, body, caller, source, section):
+async def new_thread_turn(conv, text, body, caller, source, section, commands=True):
     """ "New thread [in X]", or an answer to the card that asked which project: carried out here with
-    no brain turn (hub/newthread.py). None when the line is neither, or the desk is locked."""
+    no brain turn (hub/newthread.py). None when the line is neither, or the desk is locked. commands
+    false only takes an answer to the card: the line answers a question asked aloud."""
     host = voice_host(caller, body.host)
-    plan = newthread.plan(text, body.desktop, body.context, host or devices.desk_host())
+    plan = newthread.plan(text, body.desktop, body.context, host or devices.desk_host()) if commands else None
     found, rows, choices = None, None, None
     if plan is None:
         waiting = questions.pending(conv)
@@ -1703,14 +1736,27 @@ def creatine_state(days: int = 30, _: None = Depends(require_token)):
 
 @app.post("/v1/meals")
 def meals_log(body: MealIn, _: None = Depends(require_token)):
+    source = (body.source or "desktop")[:20]
     try:
-        meal = modules.meals.log(body.text, source=(body.source or "desktop")[:20], ago_min=body.minutes_ago,
-                                      client_id=body.client_id)
+        if body.items:
+            meal = modules.meals.log_items(body.items, source=source, ago_min=body.minutes_ago,
+                                           client_id=body.client_id, what=body.what, photo=body.photo)
+        else:
+            meal = modules.meals.log(body.text, source=source, ago_min=body.minutes_ago, client_id=body.client_id)
     except modules.meals.MealError as error:
         raise HTTPException(status_code=400, detail=str(error))
     publish({"kind": "panel", "modules": [modules.meals.ID, "today"]})
     state = modules.meals.card_state()
-    return {"meal": meal, "today_kcal": state["today_kcal"], "now": state["now"]}
+    return {"meal": meal, "today_kcal": state["today_kcal"], "today": state["today"], "now": state["now"]}
+
+
+@app.post("/v1/meals/photo")
+def meals_photo(body: MealPhotoIn, _: None = Depends(require_token)):
+    """What is on a stored food photo, as a draft he corrects and confirms; nothing is logged here."""
+    try:
+        return {"draft": modules.meals.recognise(body.file)}
+    except modules.meals.MealError as error:
+        raise HTTPException(status_code=422, detail=str(error))
 
 
 @app.get("/v1/activity")
@@ -2773,6 +2819,15 @@ async def restart(body: RestartIn, caller: dict = Depends(require_token)):
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may restart the hub")
     return selfrestart.request(body.conv, body.reason, body.dry_run)
+
+
+@app.post("/v1/personas/talk")
+async def persona_talk(body: TalkIn, caller: dict = Depends(require_token)):
+    """One persona's message to the other, answered by the other one's own brain (hub/talk.py). Only
+    the hub token may ask: it is the MCP server inside a persona's turn."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may talk between the personas")
+    return await talk.exchange(body.conv, body.persona, body.text, body.turn)
 
 
 async def with_threads(text, desktop):

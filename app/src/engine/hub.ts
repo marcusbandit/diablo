@@ -25,6 +25,8 @@ const LONG = 10 * 60_000;
 /** The hub waits up to 12 s on the model, then answers from its name search. */
 const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
+/** The hub gives Claude up to 90 s to look at a food photo. */
+const MEAL_PHOTO = 120_000;
 /** A big app is named in a few calls of up to two minutes each; past this the saved names are read instead. */
 const NAMING = 5 * 60_000;
 /** A cold hub asks GitHub first, which can take a while. */
@@ -266,9 +268,14 @@ export class Hub {
   }
 
   /** Runs a tap from a panel or a reply. */
-  async act(act: Record<string, unknown>, section: string): Promise<{ message: string; panel: Block[] | null }> {
-    const out = await this.call<{ message?: string; panel?: { objects?: Block[] } }>("POST", "/v1/act", { ...act, section });
+  async act(act: Record<string, unknown>, section: string, timeoutMs?: number): Promise<{ message: string; panel: Block[] | null }> {
+    const out = await this.call<{ message?: string; panel?: { objects?: Block[] } }>("POST", "/v1/act", { ...act, section }, { timeoutMs });
     return { message: out.message ?? "", panel: out.panel?.objects ?? null };
+  }
+
+  /** What is on a stored food photo, as a draft to correct; nothing is logged yet. */
+  async mealPhoto(file: string): Promise<unknown> {
+    return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
   }
 
   /** Stores one file on the hub; a message then names it by its id. */

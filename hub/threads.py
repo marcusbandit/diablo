@@ -877,4 +877,11 @@ def history(query, limit=8, persona=None):
             theirs = persona is not None and personas.of_message(message) != personas.of(persona)
             who = "he said" if message["role"] == "user" else (f"{personas.name(personas.of_message(message))} said" if theirs else "you said")
             lines.append(f"- {age_words(message['ts'])}: {who} \"{clip(message['text'], 220)}\"")
+    if persona is not None:
+        from . import talk
+
+        between = talk.search(query, persona)
+        if between:
+            lines.append(talk.head(persona))
+            lines += between
     return "\n".join(lines) if lines else "Nothing in the history matches."

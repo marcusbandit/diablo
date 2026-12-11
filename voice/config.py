@@ -9,6 +9,8 @@ DEFAULTS = {
     "gvoice_token_path": "~/.local/share/gvoice/token",
     "stt_via": "gvoice",
     "stt_local_timeout_s": 5.0,
+    "stt_language": "en",
+    "stt_languages": "en,ja",
     "mic_device": "",
     "sample_rate": 16000,
     "silero_path": "~/.local/share/diablo/silero_vad.onnx",
