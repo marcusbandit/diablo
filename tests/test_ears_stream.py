@@ -65,16 +65,31 @@ class TestNothingTwice(unittest.TestCase):
              "rest": "Done.", "backend": "claude"})
         self.assertEqual(words, "Done.")
 
-    def test_the_rest_shares_the_spoken_length_with_the_streamed_lines(self):
+    def test_the_rest_shares_the_spoken_length_with_the_streamed_lines_when_the_sum_up_fails(self):
         line = "This is one sentence of a long answer that goes on for quite a while indeed."
         streamed = [line] * 8
         rest = " ".join(f"Item number {n} is on the list." for n in range(20))
-        heard, words = self.words(streamed, {"reply": " ".join(streamed) + " " + rest, "spoken_first": line,
-                                             "rest": rest, "backend": "claude"})
+        with mock.patch.object(ears, "sum_up", return_value=""):
+            heard, words = self.words(streamed, {"reply": " ".join(streamed) + " " + rest, "spoken_first": line,
+                                                 "rest": rest, "backend": "claude"})
         self.assertEqual(heard, streamed)
         self.assertTrue(words.endswith("The rest is in the chat."))
         spoken_words = words[: -len("The rest is in the chat.")]
         self.assertLessEqual(sum(len(h) + 1 for h in heard) + len(spoken_words), ears.SPOKEN_CHARS)
+
+    def test_a_long_rest_is_said_as_the_hubs_sum_up_of_what_was_not_said(self):
+        line = "This is one sentence of a long answer that goes on for quite a while indeed."
+        streamed = [line] * 8
+        rest = " ".join(f"Item number {n} is on the list." for n in range(20))
+        whole = " ".join(streamed) + " " + rest
+        summary = "That ran long, sir. Twenty items, the first is item zero. Shall I read it all, or open the chat?"
+        with mock.patch.object(ears, "sum_up", return_value=summary) as summed:
+            heard, words = self.words(streamed, {"reply": whole, "spoken_first": line, "rest": rest, "backend": "claude"})
+        self.assertEqual(words, summary)
+        self.assertEqual(summed.call_args.args[1], whole)
+        self.assertEqual(summed.call_args.args[2], " ".join(streamed))
+        self.assertEqual(ears.LONG["text"], whole)
+        self.assertTrue(ears.asked_question() or ears.ASKED["text"])
 
     def test_without_streamed_lines_the_reply_is_said_as_before(self):
         heard, words = self.words([], {"reply": "Here:\n- one\n- two", "backend": "claude"})
@@ -406,17 +421,62 @@ class TestFollowing(unittest.TestCase):
 
 
 class TestLongReply(unittest.TestCase):
-    def test_a_long_streamed_reply_stops_with_the_rest_in_the_chat(self):
+    def tearDown(self):
+        ears.LONG.update(text="", at=0.0)
+
+    def test_a_long_streamed_reply_stops_quietly_and_is_summed_up(self):
         line = "This is one sentence of a long answer that goes on for quite a while indeed."
-        lines = [line] * 12
+        lines = [line] * 20
         heard = []
         with mock.patch.object(ears, "ask", side_effect=asked(lines, {"reply": " ".join(lines), "spoken_first": line,
-                                                                      "rest": "", "backend": "claude"})):
+                                                                      "rest": "", "backend": "claude"})), \
+                mock.patch.object(ears, "sum_up", return_value="It ran long. Shall I read it all?") as summed:
             words = ears.answer_words({}, "tell me", [], None, {}, timeline.Timeline(), heard.append)
-        self.assertEqual(heard[-1], "The rest is in the chat.")
-        self.assertLessEqual(sum(len(h) for h in heard[:-1]), ears.SPOKEN_CHARS)
-        self.assertEqual(words, "")
+        self.assertNotIn("The rest is in the chat.", heard)
+        self.assertLessEqual(sum(len(h) + 1 for h in heard), ears.SPOKEN_CHARS)
+        self.assertEqual(words, "It ran long. Shall I read it all?")
+        self.assertEqual(summed.call_args.args[2], " ".join(heard))
 
+    def test_a_short_reply_is_never_summed_up(self):
+        with mock.patch.object(ears, "ask", side_effect=asked([], {"reply": "The lamp is off.", "backend": "claude"})), \
+                mock.patch.object(ears, "sum_up") as summed:
+            words = ears.answer_words({}, "lamp", [], None, {}, timeline.Timeline(), lambda _: None)
+        self.assertEqual(words, "The lamp is off.")
+        summed.assert_not_called()
+
+    def test_the_offer_takes_read_and_open_and_nothing_else(self):
+        ears.LONG.update(text="The whole answer.", at=time.monotonic())
+        for line in ("Just read it out.", "Read the whole thing, please.", "Go on."):
+            self.assertEqual(ears.long_choice(line), "read", line)
+        for line in ("Just open the chat.", "Open the chat for me.", "Show me the history."):
+            self.assertEqual(ears.long_choice(line), "open", line)
+        for line in ("What was the second point again?", "Turn the lights off."):
+            self.assertEqual(ears.long_choice(line), "", line)
+
+    def test_the_offer_goes_stale_and_a_new_turn_drops_it(self):
+        ears.LONG.update(text="The whole answer.", at=time.monotonic() - ears.LONG_KEEP_S - 1)
+        self.assertEqual(ears.long_choice("Read it out."), "")
+        ears.LONG.update(text="The whole answer.", at=time.monotonic())
+        with mock.patch.object(ears, "ask", side_effect=asked([], {"reply": "Sure.", "backend": "claude"})):
+            ears.answer_words({}, "next", [], None, {}, timeline.Timeline(), lambda _: None)
+        self.assertEqual(ears.long_choice("Read it out."), "")
+
+    def test_read_it_out_says_the_whole_reply(self):
+        whole = " ".join(f"Sentence number {i} is here." for i in range(100))
+        ears.LONG.update(text=whole, at=time.monotonic())
+        settings = mock.Mock(get=mock.Mock(return_value={}))
+        words = ears.local_line(None, settings, None, "Just read it out.", timeline.Timeline())
+        self.assertEqual(words, whole)
+        self.assertEqual(ears.LONG["text"], "")
+
+    def test_open_the_chat_opens_history(self):
+        ears.LONG.update(text="The whole answer.", at=time.monotonic())
+        settings = mock.Mock(get=mock.Mock(return_value={"hub_url": "http://hub", "hub_token": "t"}))
+        with mock.patch.object(ears.httpx, "post") as post, mock.patch.object(ears, "feedback"):
+            words = ears.local_line(None, settings, None, "Open the chat.", timeline.Timeline())
+        self.assertEqual(words, "")
+        self.assertEqual(post.call_args.args[0], "http://hub/v1/screen/open")
+        self.assertEqual(post.call_args.kwargs["json"], {"page": "history"})
 
 
 class TestBeat(unittest.TestCase):
@@ -778,7 +838,7 @@ class FollowUp(unittest.TestCase):
         self.assertEqual(self.say_aloud(words, ears.QUESTION_KEEP_S + 10), (True, ears.QUESTION_FOLLOW_S))
 
     def test_a_long_question_card_read_out_is_said_in_full(self):
-        options = " ".join(f"Option {n}, keep the {n} build caches and clear the rest of the disk." for n in range(1, 12))
+        options = " ".join(f"Option {n}, keep the {n} build caches and clear the rest of the disk." for n in range(1, 20))
         reply = f"It asks: what goes? {options} Which shall it be?"
         found = {"reply": reply, "backend": "proactive", "objects": [{"kind": "question", "id": "q-1"}]}
         with mock.patch.object(ears, "ask", return_value=found):
