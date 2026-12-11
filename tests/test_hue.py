@@ -68,6 +68,101 @@ class TestLampStates(HueCase):
             self.assertEqual(hue.lamp_states(), [])
 
 
+class Bridge:
+    """A v1 bridge as it really behaves: a write answers success and is stored at once, even for a
+    lamp it cannot reach, and a lamp that missed the command reports its real state a moment later."""
+
+    def __init__(self, lights, deaf=(), deaf_times=1):
+        self.lights = json.loads(json.dumps(lights))
+        self.deaf = {light: deaf_times for light in deaf}
+        self.puts = []
+
+    def get(self, url, timeout=None):
+        if url.endswith("/lights"):
+            self.settle()
+            return Reply(self.lights)
+        return Reply(self.lights[url.rsplit("/", 1)[-1]])
+
+    def put(self, url, json=None, timeout=None):
+        light = url.split("/lights/")[1].split("/")[0]
+        self.puts.append((light, dict(json)))
+        before = dict(self.lights[light]["state"])
+        self.lights[light]["state"].update(json)
+        if self.deaf.get(light):
+            self.deaf[light] -= 1
+            self.lights[light]["missed"] = before
+        return Reply([{"success": {f"/lights/{light}/state/{k}": v}} for k, v in json.items()])
+
+    def settle(self):
+        for info in self.lights.values():
+            missed = info.pop("missed", None)
+            if missed is not None and info["state"].get("reachable") is not False:
+                info["state"] = missed
+
+
+def room(**changes):
+    lights = json.loads(json.dumps(LIGHTS))
+    for light, state in changes.items():
+        lights[light.lstrip("_")]["state"].update(state)
+    return lights
+
+
+class TestHueLight(HueCase):
+    def run_with(self, bridge, *args, **kwargs):
+        with mock.patch.object(hue.httpx, "get", side_effect=bridge.get), \
+                mock.patch.object(hue.httpx, "put", side_effect=bridge.put):
+            return hue.hue_light(*args, **kwargs)
+
+    def test_every_lamp_is_named_with_what_it_really_did(self):
+        bridge = Bridge(room(_4={"on": True}))
+        result = self.run_with(bridge, "off", "all")
+        self.assertEqual(result, "ceiling panel: off, wood lamp: off, corner lamp: off")
+        self.assertTrue(all(not info["state"]["on"] for info in bridge.lights.values()))
+
+    def test_a_lamp_that_missed_the_command_gets_it_once_more(self):
+        bridge = Bridge(room(_4={"on": True}), deaf=["5"])
+        result = self.run_with(bridge, "off", "all")
+        self.assertEqual(result, "ceiling panel: off, wood lamp: off, corner lamp: off")
+        self.assertEqual([light for light, _ in bridge.puts], ["3", "4", "5", "5"])
+
+    def test_a_lamp_still_on_after_two_tries_is_said_plainly(self):
+        bridge = Bridge(room(_4={"on": True}), deaf=["3", "5"], deaf_times=2)
+        result = self.run_with(bridge, "off", "all")
+        self.assertEqual(result, "ceiling panel: still on after two tries, wood lamp: off, "
+                                 "corner lamp: still on after two tries")
+
+    def test_an_unreachable_lamp_is_named_and_not_called_off(self):
+        bridge = Bridge(room(_4={"on": True, "reachable": False}))
+        result = self.run_with(bridge, "off", "all")
+        self.assertIn("wood lamp: not reachable, the bridge cannot switch it", result)
+        self.assertNotIn("wood lamp: off", result)
+        self.assertEqual([light for light, _ in bridge.puts], ["3", "4", "5"])
+
+    def test_brightness_that_did_not_take_is_reported(self):
+        bridge = Bridge(room(), deaf=["3"], deaf_times=2)
+        result = self.run_with(bridge, "on", "panel", brightness=80)
+        self.assertEqual(result, "ceiling panel: on at 100% brightness after two tries")
+
+    def test_without_verify_nothing_is_read_back(self):
+        bridge = Bridge(room(), deaf=["5"])
+        with mock.patch.object(hue.httpx, "get", side_effect=bridge.get) as get, \
+                mock.patch.object(hue.httpx, "put", side_effect=bridge.put):
+            result = hue.hue_light("off", "corner", verify=False)
+        self.assertEqual(result, "corner lamp: off")
+        self.assertFalse(any(call.args[0].endswith("/lights") for call in get.call_args_list))
+
+    def test_a_bridge_that_gives_no_read_back_says_so(self):
+        bridge = Bridge(room())
+        def reads(url, timeout=None):
+            if url.endswith("/lights"):
+                raise hue.httpx.ConnectError("gone")
+            return bridge.get(url)
+        with mock.patch.object(hue.httpx, "get", side_effect=reads), \
+                mock.patch.object(hue.httpx, "put", side_effect=bridge.put):
+            result = hue.hue_light("off", "corner")
+        self.assertEqual(result, "corner lamp: sent, but the bridge gave no read-back")
+
+
 class TestScenes(HueCase):
     def test_only_the_rooms_group_scenes_are_listed_with_colours_when_known(self):
         with mock.patch.object(hue.httpx, "get", return_value=Reply(SCENES)):

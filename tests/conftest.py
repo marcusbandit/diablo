@@ -115,3 +115,13 @@ def own_sound_starts_quiet():
     ownsound.GATE._spans.clear()
     yield
     ownsound.GATE._spans.clear()
+
+
+@pytest.fixture(autouse=True)
+def lamps_settle_at_once(monkeypatch):
+    """A real bridge needs a moment before a lamp's read-back means anything; the fakes do not."""
+    from hub import hue
+    monkeypatch.setattr(hue, "SETTLE_S", 0)
+    brains = sys.modules.get("hub.brains")
+    if brains is not None:
+        monkeypatch.setattr(brains, "VERIFY_PAUSE_S", 0)

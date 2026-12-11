@@ -52,7 +52,7 @@ class Case(unittest.TestCase):
         self.lamps = [dict(lamp) for lamp in LAMPS_ON]
         self.sent = []
 
-    def hue_light(self, action, target="all", brightness=None, color=None, temperature=None):
+    def hue_light(self, action, target="all", brightness=None, color=None, temperature=None, verify=True):
         for lamp in self.lamps:
             if target in ("all", lamp["id"]):
                 lamp["on"] = action == "on"
@@ -223,16 +223,16 @@ class TestDimMeansDim(unittest.TestCase):
     def test_dim_with_everything_off_turns_them_on_low(self):
         lamps = [dict(lamp, on=False) for lamp in LAMPS_ON]
         result, did = brains.apply_light({"action": "dim", "amount": "normal"}, "all", lamps)
-        self.assertEqual(self.calls, [(("on", lamp["id"]), {"brightness": 25}) for lamp in LAMPS_ON])
+        self.assertEqual(self.calls, [(("on", lamp["id"]), {"verify": False, "brightness": 25}) for lamp in LAMPS_ON])
         self.assertEqual(did, "turned all lights on dimmed to 25%")
 
     def test_dim_a_lot_from_off_is_lower(self):
         brains.apply_light({"action": "dim", "amount": "large"}, "left", [dict(LAMPS_ON[0], on=False)])
-        self.assertEqual(self.calls, [(("on", "left"), {"brightness": 15})])
+        self.assertEqual(self.calls, [(("on", "left"), {"verify": False, "brightness": 15})])
 
     def test_dim_lowers_a_lit_lamp_and_never_switches_it_off(self):
         brains.apply_light({"action": "dim", "amount": "large"}, "left", [dict(LAMPS_ON[0], bri=25)])
-        self.assertEqual(self.calls, [(("on", "left"), {"brightness": 1})])
+        self.assertEqual(self.calls, [(("on", "left"), {"verify": False, "brightness": 1})])
 
     def test_the_router_reads_dim_as_a_light_change(self):
         decision = route.route("Dim the lights.", jev=DIM)

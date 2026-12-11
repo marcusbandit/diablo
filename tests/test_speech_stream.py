@@ -320,7 +320,7 @@ class TestBrainLine(unittest.TestCase):
         self.client = TestClient(server.app)
         self.lamps = [{"id": "left", "name": "corner lamp", "on": True, "bri": 254}]
 
-    def hue_light(self, action, target="all", brightness=None, color=None, temperature=None):
+    def hue_light(self, action, target="all", brightness=None, color=None, temperature=None, verify=True):
         for lamp in self.lamps:
             if target in ("all", lamp["id"]):
                 lamp["on"] = action == "on"
