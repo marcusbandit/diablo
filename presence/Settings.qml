@@ -3,10 +3,10 @@ import QtQuick.Shapes
 import QtQuick.Effects
 
 // Settings in the central card: a rail of sections on the left and the chosen one beside it,
-// its settings in boxed groups. Your voice comes first: his name and Milim's, each in that
+// its settings in boxed groups. Your voice comes first: Diablo's name and Milim's, each in that
 // persona's colour with how well it knows you, the voice setup, and the ears' own switches and
 // meters. It talks to the ears' control panel (voice/ears_api.py) on this machine and to the hub
-// for what he offers on his own (/v1/proactive).
+// for what they offer unprompted (/v1/proactive).
 Item {
     id: settings
 
@@ -31,9 +31,11 @@ Item {
     signal tuneMouthRequested
 
     readonly property var words: ({
-        railVoice: "Your voice", railOwn: "On his own", railScreen: "On screen", railHub: "Hub status",
+        railVoice: "Your voice", railOwn: "Unprompted", railScreen: "On screen", railHub: "Hub status",
+        listening: "Listen for their names", hearsName: "Hears a name", duck: "Lower other sound while you talk to them",
+        inStep: "In step with the voice", offset: "{ms} ms {when} the voice", after: "after", before: "before", tuneMouth: "Tune the mouth",
         groupListening: "Listening", groupDuck: "Other sound", groupMusic: "Music", groupMail: "Mail",
-        groupCheckins: "Check-ins", groupMouth: "His mouth", groupLoad: "Load", groupOutages: "Recent outages",
+        groupCheckins: "Check-ins", groupMouth: "Mouth", groupLoad: "Load", groupOutages: "Recent outages",
         statQuiet: "Quiet room", statNoise: "Over noise", statFalse: "False wakes in {hours} h", statRecordings: "Recordings",
         statKept: "Calls kept", learnedOn: "Learned {date}", notTaught: "Not taught yet",
         takesKept: "Kept {kept} of {total} takes", takesAll: "Kept all {total} takes", learning: "Learning your voice",
@@ -419,7 +421,7 @@ Item {
 
                     SwitchRow {
                         first: true
-                        label: "Listening for his name"
+                        label: settings.words.listening
                         on: settings.ears?.listening ?? false
                         enabled: settings.ears !== null
                         onToggled: on => settings.act("/v1/ears/listen", { on: on }, false)
@@ -432,7 +434,7 @@ Item {
                     }
 
                     MeterRow {
-                        label: "Hears his name"
+                        label: settings.words.hearsName
                         value: Math.min(1, settings.live?.score ?? 0)
                         mark: settings.ears?.live?.threshold ?? -1
                         hue: settings.style.speaking
@@ -445,7 +447,7 @@ Item {
 
                     SwitchRow {
                         first: true
-                        label: "Turn other sound down while you talk to him"
+                        label: settings.words.duck
                         on: settings.ears?.duck?.on ?? true
                         enabled: settings.ears !== null
                         onToggled: on => settings.act("/v1/ears/duck", { on: on }, false)
@@ -462,7 +464,7 @@ Item {
                 }
             }
 
-            // ---- On his own ----
+            // ---- Unprompted ----
             Flow {
                 width: pane.width
                 visible: settings.section === "own" && settings.proactive !== null
@@ -580,9 +582,9 @@ Item {
 
                     ButtonRow {
                         first: true
-                        label: settings.mouthDelayMs === 0 ? "In step with his voice"
-                            : `${Math.abs(settings.mouthDelayMs)} ms ${settings.mouthDelayMs > 0 ? "after" : "before"} his voice`
-                        button: "Tune his mouth"
+                        label: settings.mouthDelayMs === 0 ? settings.words.inStep
+                            : settings.words.offset.replace("{ms}", Math.abs(settings.mouthDelayMs)).replace("{when}", settings.mouthDelayMs > 0 ? settings.words.after : settings.words.before)
+                        button: settings.words.tuneMouth
                         onPressed: settings.tuneMouthRequested()
                     }
                 }
@@ -787,7 +789,8 @@ Item {
             width: 50
             height: 30
             radius: 15
-            color: row.on ? settings.style.diablo : settings.style.line
+            // Shared by both personas, so neither one's colour: on is the ramp's light end.
+            color: row.on ? settings.style.text : settings.style.line
 
             Behavior on color { ColorAnimation { duration: 150 } }
 
@@ -1082,7 +1085,8 @@ Item {
 
         Text {
             text: figure.value
-            color: figure.warn ? settings.style.trouble : settings.style.strong
+            // Amber, not the trouble pink, which reads as Milim's own colour on her tile.
+            color: figure.warn ? settings.style.warn : settings.style.strong
             font.family: settings.style.family
             font.pixelSize: 30
             font.weight: Font.DemiBold

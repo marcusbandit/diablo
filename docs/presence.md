@@ -94,13 +94,15 @@ close button or a click anywhere outside puts him back. Three pages:
     recordings, calls kept since) and the buttons that teach it; while a setup runs, its tile takes
     the row with what he says, one dot per take and the reasons any were left out, and one that
     failed or was stopped stays under the tiles with what went wrong. Below them
-    whether the ears listen for his name, live meters for the microphone and the wake score, and
-    whether other sound goes down while you talk to him. All of it goes through the ears' control
+    whether the ears listen for their names, live meters for the microphone and the wake score, and
+    whether other sound goes down while you talk to them. Rows shared by both
+    personas say so (their names, a name, the voice) and take neither one's colour; purple and pink
+    stay on each persona's own tile. All of it goes through the ears' control
     panel on `127.0.0.1:8758` (`voice/ears_api.py`).
-  - **On his own**: the proactive offers and how long the desk stays quiet before one, mail and the
+  - **Unprompted**: the proactive offers and how long the desk stays quiet before one, mail and the
     check-ins, read and written on the hub at `/v1/proactive` (docs/proactive.md).
   - **On screen**: whether he follows the cursor (kept in `presence-settings.json`), whether
-    drawings and cards are labelled, and his mouth's timing with Tune his mouth.
+    drawings and cards are labelled, and the mouth's timing with Tune the mouth.
   - **Hub status**: the hub's own line, its last contact, its load and recent outages.
 
 The spoken quick actions (`voice/panel.py`, no model turn): "open up", "expand" open it;
@@ -224,7 +226,7 @@ closes a few seconds after the last clip. If it cannot open, the clip plays thro
 The orb steps the track once per drawn frame (`FrameAnimation`), and moves it by the delay saved
 in `~/.config/diablo/lipsync.json` (`{"delay_ms": n}`, positive is later, kept per box): what is
 left after the playback clock (the screen, the compositor, what reads as in step) is tuned by eye.
-`diablo-ears mouth` opens the tuner (`presence/tuner.qml`), as does "Tune his mouth" in Settings:
+`diablo-ears mouth` opens the tuner (`presence/tuner.qml`), as does "Tune the mouth" in Settings:
 his face, big, saying one line over and over on the same voice stream, a slider, left and right
 for 10 ms, Shift for 50, Enter saves, Esc leaves. `diablo-ears mouth show` and `set MS` read and
 write the same file. The reference for "in step" is `diablo-act` on the same audio: a screen
