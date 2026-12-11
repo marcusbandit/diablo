@@ -85,12 +85,25 @@ close button or a click anywhere outside puts him back. Three pages:
   the page above, new lines come in every 4 s while it is open (`after`, so a quiet poll is empty),
   a page that failed is asked for again, and a search field and one chip per channel narrow it.
   The wheel and the keys scroll through `WheelStep.qml`, 100 px a notch, the touchpad 1:1.
-- **Settings**: whether he follows the cursor (kept in `presence-settings.json`), On his own (the
-  proactive offers and how long the desk stays quiet before one, read and written on the hub at
-  `/v1/proactive`, docs/proactive.md), whether the
-  ears listen for his name, live meters for the microphone and the wake score, how well he knows
-  your voice, and the voice setup itself, driven through the ears' control panel on
-  `127.0.0.1:8758` (`voice/ears_api.py`).
+- **Settings** (`Settings.qml`): a rail of four sections on the left, the chosen one beside it in
+  boxed groups, two side by side when the card is wide enough. Tab and Shift+Tab move
+  between sections; the arrows, Page Up and Down, Home and End scroll the open one through
+  `WheelStep.qml`.
+  - **Your voice**, first: one tile per name he wakes on, Diablo and Milim, each on his face with
+    the horns in that persona's colour, how well it knows you (quiet room, over noise, false wakes,
+    recordings, calls kept since) and the buttons that teach it; while a setup runs, its tile takes
+    the row with what he says, one dot per take and the reasons any were left out, and one that
+    failed or was stopped stays under the tiles with what went wrong. Below them
+    whether the ears listen for their names, live meters for the microphone and the wake score, and
+    whether other sound goes down while you talk to them. Rows shared by both
+    personas say so (their names, a name, the voice) and take neither one's colour; purple and pink
+    stay on each persona's own tile. All of it goes through the ears' control
+    panel on `127.0.0.1:8758` (`voice/ears_api.py`).
+  - **Unprompted**: the proactive offers and how long the desk stays quiet before one, mail and the
+    check-ins, read and written on the hub at `/v1/proactive` (docs/proactive.md).
+  - **On screen**: whether he follows the cursor (kept in `presence-settings.json`), whether
+    drawings and cards are labelled, and the mouth's timing with Tune the mouth.
+  - **Hub status**: the hub's own line, its last contact, its load and recent outages.
 
 The spoken quick actions (`voice/panel.py`, no model turn): "open up", "expand" open it;
 "go to your settings", "open your settings", "take me to your settings" open it on Settings;
@@ -101,8 +114,8 @@ The spoken quick actions (`voice/panel.py`, no model turn): "open up", "expand" 
 again" close it. "Close it" and "make it bigger" also mean a window, so they only count while the
 central card is open or a card is on screen. The state is `panel.json` (`{open, view, card,
 page, page_at, at}`) in the same state dir; the ears, `busy.py` and `shell.qml` all write it.
-`page` asks Settings to glide to the top (`settings`) or to Your voice (`voice`), once for each
-`page_at` stamp, so asking again moves it again; scrolling by hand stops it at once.
+`page` opens a Settings section: `settings` and `voice` open Your voice, `hub` Hub status, `own`
+and `screen` the other two, once for each `page_at` stamp, so asking again opens it again.
 
 Typed, or on any channel the quick actions do not catch, the brain does the same with the
 `open_settings` tool (`page` settings, voice, history or tasks). Asked what is running or what
@@ -213,7 +226,7 @@ closes a few seconds after the last clip. If it cannot open, the clip plays thro
 The orb steps the track once per drawn frame (`FrameAnimation`), and moves it by the delay saved
 in `~/.config/diablo/lipsync.json` (`{"delay_ms": n}`, positive is later, kept per box): what is
 left after the playback clock (the screen, the compositor, what reads as in step) is tuned by eye.
-`diablo-ears mouth` opens the tuner (`presence/tuner.qml`), as does "Tune his mouth" in Settings:
+`diablo-ears mouth` opens the tuner (`presence/tuner.qml`), as does "Tune the mouth" in Settings:
 his face, big, saying one line over and over on the same voice stream, a slider, left and right
 for 10 ms, Shift for 50, Enter saves, Esc leaves. `diablo-ears mouth show` and `set MS` read and
 write the same file. The reference for "in step" is `diablo-act` on the same audio: a screen

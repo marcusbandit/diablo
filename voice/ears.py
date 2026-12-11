@@ -2962,6 +2962,8 @@ The setup and the meter live in the desktop app: Settings, then Voice.
   diablo-ears mouth       tune his mouth to his voice by eye (show, set MS)
   diablo-ears timings     where each recent turn's time went (--last N, --html FILE, --medians, --hub)
   diablo-ears said        what he heard, said aloud and wrote in each recent turn (--last N, --json)
+  diablo-ears faces       how long and how often each eye look, mouth shape and mood was on
+                          screen, for Diablo and for Milim (--json)
   diablo-ears tour        play the "show me what you can do" tour once, here
   diablo-ears recordings  the last turns' recordings and what was heard (a number shows more)
   diablo-ears recheck     run a recording (an id, or the last) through gvoice again
@@ -3163,6 +3165,10 @@ def main(argv=None):
         return timings_cli(argv[1:])
     if command == "said":
         return said_cli(argv[1:])
+    if command == "faces":
+        from . import faceuse
+
+        return faceuse.cli(argv[1:])
     if command == "tour":
         from .tts import Speaker
 

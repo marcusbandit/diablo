@@ -30,6 +30,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "place.js" as Place
 import "busy.js" as Busy
+import "faceuse.js" as FaceUse
 
 ShellRoot {
     id: root
@@ -702,6 +703,32 @@ ShellRoot {
         }
     }
 
+    // How long and how often each eye look, mouth shape and whole-mood face has been on screen,
+    // per persona: the orb's tally, added to face-usage.json every minute. `diablo-ears faces` reads it.
+    property var faceUsage: null
+
+    FileView {
+        id: faceUsageFile
+
+        path: root.stateDir + "/face-usage.json"
+        printErrors: false
+        onLoaded: {
+            const saved = root.parse(faceUsageFile.text(), null);
+            root.faceUsage = saved && typeof saved === "object" && saved.personas ? saved : FaceUse.empty();
+        }
+        onLoadFailed: root.faceUsage = FaceUse.empty()
+    }
+
+    function keepFaceUsage(take: var) {
+        if (root.faceUsage === null || root.testRun)
+            return;
+        const delta = take();
+        if (FaceUse.isEmpty(delta))
+            return;
+        root.faceUsage = FaceUse.merge(root.faceUsage, delta, Date.now() / 1000);
+        faceUsageFile.setText(JSON.stringify(root.faceUsage));
+    }
+
     FileView {
         id: settingsFile
 
@@ -1104,6 +1131,14 @@ ShellRoot {
 
                     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 }
+
+                Timer {
+                    interval: 60000
+                    repeat: true
+                    running: !root.testRun
+                    onTriggered: root.keepFaceUsage(orb.takeUsage)
+                    Component.onDestruction: root.keepFaceUsage(orb.takeUsage)
+                }
             }
 
             // What he is doing, in words, so the colours never need learning.
@@ -1265,6 +1300,7 @@ ShellRoot {
             labelled: root.labelled
             onLabelToggled: on => root.setLabelled(on)
             earsUrl: Quickshell.env("DIABLO_EARS_URL") || "http://127.0.0.1:8758"
+            facesDir: `${Quickshell.shellDir}/../assets/faces`
             hubUrl: root.hubUrl
             hubToken: root.hubToken
             tasks: root.hubTasks

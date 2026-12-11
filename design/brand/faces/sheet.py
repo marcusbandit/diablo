@@ -29,7 +29,15 @@
         <assets-dir>/horns/<n>.png (the talking frames' horns) and
         <assets-dir>/eyes/<look>/<n>.png, the eyes and brows of the mood EYES_FROM
         names for each look. Looks drawn on their own (confused, bored, the glances)
-        already live in eyes/ and are left alone.
+        already live in eyes/ and are left alone. Then evens every eye, as below.
+
+    sheet.py even <assets-dir>
+        Gives every eye the orb shows one width, left and right: an open eye, a lid or an
+        arc is EYE_WIDTH on the 512 canvas and sits on EYE_X, a bare pupil (DOTS) is
+        DOT_WIDTH, in every eyes/<look> and in the moods the orb shows whole (EVEN_MOODS).
+        Brows are left as drawn. A shrunk line keeps its brush weight, an eye within
+        EVEN_SLACK stays as drawn, and a lone speck of ink in an eye drawing goes. rig and
+        cut end with it; running it again changes nothing.
 
     sheet.py preview <assets-dir> <out.png> [<hex colour>]
         A contact sheet of every cut frame tinted with a theme colour (default #2d81ff),
@@ -45,7 +53,7 @@ frame twice in a row, which gives line boil; "sequence" plays frames in the list
 and loops. frames lists image numbers; an entry may be {"index": 3, "time": 400} to hold
 one frame longer. Leave frames out to use every numbered image in order.
 
-Needs Pillow.
+Needs Pillow and numpy.
 """
 import io
 import json
@@ -54,6 +62,7 @@ import sys
 import zipfile
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 MOODS = [
@@ -74,6 +83,13 @@ EYES_FROM = {
     "judging": "smug", "worried": "worried", "sorry": "sorry", "thinking": "thinking",
     "relaxed": "resting", "closed": "asleep", "relieved": "relieved",
 }
+EYE_WIDTH = 66
+DOT_WIDTH = 22
+EYE_X = {"L": 194, "R": 322}
+EVEN_SLACK = 0.05
+DOTS = {"neutral": "LR", "bored": "LR", "sorry": "LR", "worried": "LR", "expectant": "LR", "thinking": "L", "wink": "L"}
+UNDER_LID = {"confused": "R"}
+EVEN_MOODS = ["asleep", "resting", "wink"]
 CELL = 512
 PAPER = (242, 241, 238, 255)
 GUIDE_OPACITY = 0.30
@@ -208,6 +224,7 @@ def cut(source, assets_dir):
         if not anim.exists():
             anim.write_text(json.dumps(DEFAULT_ANIMATION, indent=2) + "\n")
         print(f"{mood}: frames {frames}")
+    even(assets)
 
 
 def mouths(source, assets_dir):
@@ -303,6 +320,156 @@ def rig(assets_dir):
         for n in range(1, COLS + 1):
             _parts(Image.open(assets / mood / f"{n}.png").convert("LA"))["eyes"].save(out / f"{n}.png")
         print(f"eyes/{look}: from {mood}")
+    even(assets)
+
+
+def _blobs(alpha):
+    """Every connected bit of ink, with its box: points as (xs, ys) arrays."""
+    ys, xs = np.nonzero(np.asarray(alpha) > 40)
+    left = set(zip(xs.tolist(), ys.tolist()))
+    out = []
+    while left:
+        start = left.pop()
+        stack, points = [start], [start]
+        while stack:
+            x, y = stack.pop()
+            for nx in (x - 1, x, x + 1):
+                for ny in (y - 1, y, y + 1):
+                    if (nx, ny) in left:
+                        left.remove((nx, ny))
+                        stack.append((nx, ny))
+                        points.append((nx, ny))
+        p = np.array(points)
+        out.append({"xs": p[:, 0], "ys": p[:, 1], "x0": int(p[:, 0].min()), "x1": int(p[:, 0].max()) + 1,
+                    "y0": int(p[:, 1].min()), "y1": int(p[:, 1].max()) + 1})
+    return out
+
+
+def _mask(blobs, shape=(CELL, CELL)):
+    m = np.zeros(shape, bool)
+    for b in blobs:
+        m[b["ys"], b["xs"]] = True
+    return m
+
+
+def _grow(mask, by):
+    im = Image.fromarray(mask.astype(np.uint8) * 255)
+    return np.asarray(im.filter(ImageFilter.MaxFilter(2 * by + 1))) > 0 if by > 0 else mask
+
+
+def _eye_frame(look, la, mood, line=False):
+    """One frame's eyes, per side: the eye's blobs (brows and specks apart), its box and
+    how thick its line is. A brow is a blob wholly above another one it overlaps."""
+    ink = _parts(la)["eyes"].getchannel("A") if mood else la.getchannel("A")
+    blobs = _blobs(ink)
+    specks = [b for b in blobs if len(b["xs"]) <= 30]
+    blobs = [b for b in blobs if len(b["xs"]) > 30]
+    sides = {}
+    for side in "LR":
+        mine = [b for b in blobs if ((b["x0"] + b["x1"]) / 2 < CELL / 2) == (side == "L")]
+        eyes = [b for b in mine if not any(b is not o and b["y1"] <= o["y0"] + 4 and b["x1"] > o["x0"] and b["x0"] < o["x1"]
+                                           for o in mine)]
+        mask = _mask(eyes)
+        ys, xs = np.nonzero(mask)
+        x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+        width = x1 - x0
+        if side in UNDER_LID.get(look, ""):
+            below = np.nonzero(mask[(y0 + y1) // 2:].any(axis=0))[0]
+            width = below.max() + 1 - below.min()
+        depth, layer = 0, Image.fromarray(mask.astype(np.uint8) * 255)
+        while line and layer.getbbox():
+            depth += np.count_nonzero(np.asarray(layer))
+            layer = layer.filter(ImageFilter.MinFilter(3))
+        sides[side] = {"blobs": eyes, "mask": mask, "width": int(width), "cx": (x0 + x1) / 2, "cy": (y0 + y1) / 2,
+                       "line": 4 * depth / max(1, np.count_nonzero(mask))}
+    return {"sides": sides, "blobs": blobs, "specks": specks}
+
+
+def eye_widths(assets_dir, look):
+    """How wide each side's eye is in a look (or a whole mood), averaged over its frames:
+    {side: (kind, width)}, kind "dot" or "socket"."""
+    assets = Path(assets_dir)
+    mood = look in EVEN_MOODS
+    folder = assets / look if mood else assets / "eyes" / look
+    frames = [_eye_frame(look, Image.open(f).convert("LA"), mood) for f in sorted(folder.glob("*.png"))]
+    return {side: ("dot" if side in DOTS.get(look, "") else "socket", float(np.mean([f["sides"][side]["width"] for f in frames])))
+            for side in "LR"}
+
+
+def _even_look(look, files, mood):
+    frames = [(f, Image.open(f).convert("LA")) for f in files]
+    seen = [_eye_frame(look, la, mood, line=True) for _, la in frames]
+    plans = {}
+    for side in "LR":
+        dot = side in DOTS.get(look, "")
+        want = DOT_WIDTH if dot else EYE_WIDTH
+        width = np.mean([s["sides"][side]["width"] for s in seen])
+        if abs(width / want - 1) <= EVEN_SLACK:
+            continue
+        k, grow = want / width, 0
+        if not dot and k < 1:
+            line = np.mean([s["sides"][side]["line"] for s in seen])
+            for _ in range(3):
+                grow = max(0, round(line * (1 - k) / 2))
+                k = (want - 2 * grow) / width
+        shift = 0 if dot else EYE_X[side] - np.mean([s["sides"][side]["cx"] for s in seen])
+        plans[side] = (k, grow, shift)
+    changed = []
+    for (path, la), s in zip(frames, seen):
+        value = np.asarray(la.getchannel("L")).astype(np.float32)
+        alpha = np.asarray(la.getchannel("A")).astype(np.float32)
+        ink = _mask(s["blobs"])
+        touched = False
+        for b in s["specks"]:
+            if not mood and not _grow(ink, 20)[b["ys"], b["xs"]].any():
+                alpha[_grow(_mask([b]), 3)] = 0
+                touched = True
+        for side, (k, grow, shift) in plans.items():
+            eye = s["sides"][side]
+            own = eye["mask"].copy()
+            near = _grow(own, 12)
+            for b in s["specks"]:
+                if near[b["ys"], b["xs"]].any():
+                    own |= _mask([b])
+            zone = _grow(own, 3) & ~_grow(ink & ~own, 2)
+            patch_a, patch_v = np.where(zone, alpha, 0), np.where(zone, value, 0)
+            alpha[zone] = 0
+            ys, xs = np.nonzero(patch_a > 0)
+            x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+            size = (max(1, round((x1 - x0) * k)), max(1, round((y1 - y0) * k)))
+            new_a = Image.fromarray(patch_a[y0:y1, x0:x1].astype(np.uint8)).resize(size, Image.LANCZOS)
+            new_v = Image.fromarray(patch_v[y0:y1, x0:x1].astype(np.uint8)).resize(size, Image.LANCZOS)
+            if grow:
+                pad = lambda im: Image.fromarray(np.pad(np.asarray(im), grow))
+                new_a = pad(new_a).filter(ImageFilter.MaxFilter(2 * grow + 1))
+                new_v = pad(new_v).filter(ImageFilter.MaxFilter(2 * grow + 1))
+            nx = round(eye["cx"] + shift + (x0 - eye["cx"]) * k) - grow
+            ny = round(eye["cy"] + (y0 - eye["cy"]) * k) - grow
+            new_a, new_v = np.asarray(new_a, np.float32), np.asarray(new_v, np.float32)
+            h, w = new_a.shape
+            box = (slice(ny, ny + h), slice(nx, nx + w))
+            over = new_a > alpha[box]
+            alpha[box] = np.where(over, new_a, alpha[box])
+            value[box] = np.where(over, np.maximum(value[box], new_v), value[box])
+            touched = True
+        if touched:
+            out = Image.merge("LA", [Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)) for c in (value, alpha)])
+            out.save(path, optimize=True)
+            changed.append(path.name)
+    return plans, changed
+
+
+def even(assets_dir):
+    assets = Path(assets_dir)
+    looks = [(d.name, sorted(d.glob("*.png")), False) for d in sorted((assets / "eyes").iterdir()) if d.is_dir()]
+    looks += [(m, sorted((assets / m).glob("*.png")), True) for m in EVEN_MOODS if (assets / m).is_dir()]
+    for look, files, mood in looks:
+        for _ in range(3):
+            plans, changed = _even_look(look, files, mood)
+            if not plans and not changed:
+                break
+            sizes = ", ".join(f"{side} x{k:.2f}" + (f" +{grow}px line" if grow else "") for side, (k, grow, _) in plans.items())
+            print(f"{'' if mood else 'eyes/'}{look}: {sizes or 'specks'} ({len(changed)} frames)")
 
 
 def preview(assets_dir, out_path, colour="#2d81ff"):
@@ -338,6 +505,8 @@ if __name__ == "__main__":
         cut(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 3 and sys.argv[1] == "rig":
         rig(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "even":
+        even(sys.argv[2])
     elif len(sys.argv) == 4 and sys.argv[1] == "mouths":
         mouths(sys.argv[2], sys.argv[3])
     elif len(sys.argv) in (4, 5) and sys.argv[1] == "preview":

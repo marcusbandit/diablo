@@ -29,7 +29,8 @@ asoko dore nani mata suki kudasai gozaimasu genki oishii""".split())
 EXTRA = set("""outta doin gotcha hiya betcha homie wannabe noone ketamine chemo makin runnin hangin
 watchin seein keepin shakin happenin jumpin nooo noooo hahaha emoji ikea ramen soju papi poo pepe
 areyou foryou doyou anime emoji karaoke kimono tsunami repo deno tokio pinia hono kimi sudo eon bonobo
-pinene""".split())
+pinene matcha gyoza udon soba edamame mochi onigiri futon yuzu katsu dashi shiitake bento kaizen
+netto""".split())
 
 
 def words(path, column=0):

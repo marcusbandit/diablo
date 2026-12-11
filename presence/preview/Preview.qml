@@ -143,6 +143,14 @@ Window {
         "panel-captions-link": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", persona: "diablo", voiced: true, lines: win.linkText, said: win.linkLines(2.6) } } },
         "panel-captions": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", persona: "diablo", voiced: true, lines: win.replyText, said: win.captionLines(2.6) } } },
         "panel-settings": { mood: "asleep", panel: { view: "settings" } },
+        "panel-own": { mood: "asleep", panel: { view: "settings", page: "own" } },
+        "panel-settings-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings" } },
+        "panel-own-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "own" } },
+        "panel-screen-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "screen" } },
+        "panel-voice-failed": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice" } },
+        "panel-hub-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "hub", hub: "calm" } },
+        "panel-training-desk": { mood: "listening", screen: [2000, 1250], panel: { view: "settings", page: "voice" } },
+        "panel-screen": { mood: "asleep", panel: { view: "settings", page: "screen" } },
         "panel-hub": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "calm" } },
         "panel-hub-away": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "away" } },
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },
@@ -456,6 +464,7 @@ Window {
         pageAt: (win.s.panel?.page ?? "") !== "" ? 1 : 0
         height: win.s.panel?.short ? 520 : win.panelSpot.h
         earsUrl: win.ears
+        facesDir: win.faces
         hubUrl: win.hub
         hubToken: "preview-token"
         tasks: win.sampleTasks(win.s.panel?.tasks ?? "none")
