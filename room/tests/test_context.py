@@ -24,7 +24,7 @@ def test_fullscreen_youtube_paused_is_intermission():
 
 def test_anibeam_fullscreen_playing_is_cinema():
     players = (Player("anibeam", "Playing", "file:///anime/ep1.mkv"),)
-    assert state(cls="com.marcusrosado.AniBeam", fullscreen=True, players=players) == "cinema"
+    assert state(cls="com.marcusrosado.Anibeam", fullscreen=True, players=players) == "cinema"
 
 
 def test_video_app_without_mpris_fullscreen_is_cinema():

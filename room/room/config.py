@@ -46,7 +46,7 @@ DEFAULTS = {
     "hold": {"manual_min": 10},  # a lamp changed by hand stays yours at least this long
     "apps": {
         "video": [
-            "com.marcusrosado.AniBeam", "mpv", "notvlc", "vlc", "org.videolan.VLC", "celluloid",
+            "com.marcusrosado.Anibeam*", "mpv", "notvlc", "vlc", "org.videolan.VLC", "celluloid",
             "io.github.celluloid_player.Celluloid", "com.github.iwalton3.jellyfin-media-player",
             "Stremio", "kodi", "io.github.mpc-qt.mpc-qt",
         ],
