@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import duck, wake
+from . import duck, echo, wake
 
 log = logging.getLogger("diablo.speakers")
 
@@ -72,6 +72,7 @@ class Speakers:
             self.proc = None
             log.warning("speaker tap failed, running without it: %s", error)
             return
+        echo.REFERENCE.restart()
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
         log.info("speaker tap on %s.monitor", self.sink)
 
@@ -105,7 +106,11 @@ class Speakers:
             raw = proc.stdout.read(size)
             if len(raw) < size:
                 break
-            self.feed(np.frombuffer(raw, dtype="<f4"))
+            block = np.frombuffer(raw, dtype="<f4")
+            if proc is self.proc:
+                # The reference his own voice is taken out of the mic against (voice/echo.py).
+                echo.REFERENCE.feed(block, time.monotonic())
+            self.feed(block)
 
     def feed(self, block):
         now = time.monotonic()

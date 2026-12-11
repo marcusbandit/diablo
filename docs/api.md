@@ -115,6 +115,13 @@ streamed, so the sum-up covers only the rest. Haiku writes it in the persona's v
 CLI (hub/sumup.py): a varied line that it ran long, the gist, and a question offering to read the whole
 thing or open the chat. Nothing is stored; an empty `say` means it failed. docs/ears.md.
 
+`POST /v1/voice/cut` says Marcus stopped a spoken reply mid way at his desk: `{"client_id", "heard",
+"cut_in"}` with the client id the ears sent the line with, the lines he heard to the end and the one he
+stopped; the hub token only. The reply to that client id gets `meta.cut_off` (`{"heard", "cut_in",
+"at"}`), at once or, while the turn still runs, the moment it is stored (hub/cutoffs.py, up to 15
+minutes). `{"ok", "stored"}` says which. Every bracket's history then says beside that turn that he cut
+it off, what he heard and that he never heard the rest. docs/ears.md.
+
 Each spoken turn's timing goes to the hub once it is over. The ears send `POST /v1/voice/timing`
 with the turn's points on their clock and the `timing` the hub's reply carried, never its words; the
 hub token only. hub/voicetimes.py turns that into stages in ms from the end of his speech

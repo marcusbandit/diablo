@@ -116,6 +116,10 @@ class Speaker:
         self.cfg = cfg
         self._holder = hold
         self.speaking = False
+        # The line playing now and every line of the last reply with how it ended, so a cut knows
+        # what Marcus heard.
+        self.line = ""
+        self.lines = []
         self._turn = threading.Lock()
         self._clear_at = 0.0
         self._clock = clock
@@ -561,6 +565,7 @@ class Speaker:
         with self._turn:
             self._wait_for_turn()
             self._killed.clear()
+            self.lines = []
             began = False
             first_line = None
             try:
@@ -568,6 +573,8 @@ class Speaker:
                     wav, track = item if isinstance(item, tuple) else (item, None)
                     if not wav:
                         continue
+                    caption = track.get("caption") if isinstance(track, dict) else None
+                    line = str(caption.get("text") or "") if isinstance(caption, dict) else ""
                     if first_line is None and isinstance(track, dict) and track.get("caption"):
                         first_line = track["caption"].get("text")
                     if self._killed.is_set() or vstate.is_muted():
@@ -582,13 +589,16 @@ class Speaker:
                     clip = _wav_seconds_bytes(wav) or len(wav) / 48000.0
                     if track is None:
                         track = mouth.by_loudness(wav)
+                    self.line = line
                     state, took, clip = self._play(wav, interruptible, clip, track, on_heard)
+                    self.lines.append((line, state))
                     on_heard = None
                     elapsed += took
                     duration += clip
                     if state == "interrupted":
                         break
             finally:
+                self.line = ""
                 try:
                     if captions.bound():
                         captions.finish()

@@ -412,6 +412,29 @@ def set_message_origin(message_id, origin):
         _conn.commit()
 
 
+def set_message_cut(message_id, cut):
+    """Writes meta.cut_off on one reply: Marcus stopped it while it was spoken (hub/cutoffs.py)."""
+    with _lock:
+        _conn.execute(
+            "UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.cut_off', json(?)) WHERE id = ?",
+            (json.dumps(cut), message_id),
+        )
+        _conn.commit()
+
+
+def reply_by_client_id(client_id):
+    """The newest stored reply to the line a client sent with this id, or None."""
+    with _lock:
+        row = _conn.execute(
+            "SELECT id, meta FROM messages WHERE role = 'assistant' AND json_extract(meta, '$.client_id') = ?"
+            " ORDER BY id DESC LIMIT 1",
+            (str(client_id),),
+        ).fetchone()
+    if row is None:
+        return None
+    return {"id": row["id"], "meta": json.loads(row["meta"]) if row["meta"] else {}}
+
+
 def answers_to(question_id):
     """The stored messages whose meta says they answer this question."""
     with _lock:

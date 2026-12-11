@@ -1,0 +1,357 @@
+"""Cutting a reply off with the name while it plays: the echo canceller (voice/echo.py), the
+rules a name heard over his own voice must pass (voice/ears.py), and the cut reaching the hub's
+history (hub/cutoffs.py)."""
+
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from hub import context, cutoffs, db
+from voice import ears, echo, hubclient, ownsound, wake
+
+
+def noise(n, seed=1):
+    return np.random.default_rng(seed).standard_normal(n).astype(np.float32) * 0.05
+
+
+class TestReference(unittest.TestCase):
+    def test_samples_come_back_across_the_ring_edge(self):
+        ref = echo.Reference(keep_s=0.1, rate=1000)
+        data = np.arange(250, dtype=np.float32)
+        for at in range(0, 250, 30):
+            ref.feed(data[at:at + 30], stamp=at / 1000)
+        self.assertEqual(ref.count, 250)
+        self.assertTrue(np.array_equal(ref.take(160, 90), data[160:250]))
+
+    def test_samples_gone_or_not_yet_there_are_none(self):
+        ref = echo.Reference(keep_s=0.1, rate=1000)
+        ref.feed(np.zeros(250, dtype=np.float32), stamp=0.25)
+        self.assertIsNone(ref.take(100, 10))
+        self.assertIsNone(ref.take(245, 10))
+
+    def test_a_restart_starts_a_new_epoch(self):
+        ref = echo.Reference()
+        epoch = ref.epoch
+        ref.feed(np.zeros(100, dtype=np.float32), stamp=1.0)
+        ref.restart()
+        self.assertEqual(ref.count, 0)
+        self.assertEqual(ref.epoch, epoch + 1)
+        self.assertIsNone(ref.origin())
+
+
+class TestLag(unittest.TestCase):
+    def test_finds_where_the_echo_sits(self):
+        far = noise(16000 * 3)
+        near = far[9000:9000 + 16000] * 0.1 + noise(16000, seed=2) * 0.01
+        start = 9000 - 4000
+        shift, sharp = echo.lag(near, far[start:start + 16000 + 8000], 4000)
+        self.assertEqual(start + shift, 9000)
+        self.assertGreater(sharp, echo.ALIGN_SHARP)
+
+    def test_unrelated_sound_is_not_sharp(self):
+        shift, sharp = echo.lag(noise(16000, seed=3), noise(24000, seed=4), 4000)
+        self.assertLess(sharp, echo.ALIGN_SHARP)
+
+
+class Subtract:
+    """Stands in for Speex: takes the reference straight out."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def process(self, mic, ref):
+        self.calls += 1
+        return mic - ref
+
+    def reset(self):
+        pass
+
+
+class TestEcho(unittest.TestCase):
+    """The tap and the mic are lined up by measuring the echo, not by their clocks, which put them
+    780 ms apart on the desk box (2026-12-11)."""
+
+    def run_echo(self, skew, delay=700, seconds=6):
+        n = 16000 * seconds
+        sound = noise(n + 16000)
+        mic = np.zeros(n, dtype=np.float32)
+        mic[delay:] = sound[:n - delay]
+        ref = echo.Reference()
+        cleaner = echo.Echo(reference=ref, canceller=Subtract(), worker=False)
+        out, fed = [], 0
+        for at in range(0, n, 320):
+            while fed + 1280 <= at + 4000:
+                ref.feed(sound[fed:fed + 1280], stamp=(fed + 1280) / 16000 + skew)
+                fed += 1280
+            piece = cleaner.clean(mic[at:at + 320], (at + 320) / 16000, active=True)
+            if cleaner._wake.is_set():
+                cleaner._wake.clear()
+                cleaner.align()
+            out.append(piece)
+        return cleaner, out, mic
+
+    def test_lines_up_however_far_off_the_clocks_are(self):
+        cleaner, out, mic = self.run_echo(skew=0.78)
+        lead = int(round(echo.LEAD_S * 16000))
+        self.assertEqual(cleaner.offset, -700 - lead)
+        self.assertIsNone(out[0])
+        last = np.concatenate([o for o in out[-50:]])
+        self.assertTrue(all(o is not None for o in out[-50:]))
+        self.assertTrue(np.array_equal(last, mic[-16000:] - cleaner.reference.take(len(mic) - 16000 + cleaner.offset, 16000)))
+
+    def test_nothing_is_cleaned_while_inactive(self):
+        cleaner = echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False)
+        self.assertIsNone(cleaner.clean(np.zeros(320, dtype=np.float32), 0.02, active=False))
+        self.assertEqual(cleaner.count, 320)
+        self.assertFalse(cleaner._wake.is_set())
+
+    def test_a_lost_mic_lines_up_again(self):
+        cleaner, _, _ = self.run_echo(skew=0.0)
+        self.assertIsNotNone(cleaner.offset)
+        cleaner.lost()
+        self.assertIsNone(cleaner.offset)
+        self.assertEqual(cleaner.count, 0)
+
+    def test_a_reopened_tap_lines_up_again(self):
+        cleaner, _, _ = self.run_echo(skew=0.0)
+        cleaner.reference.restart()
+        self.assertIsNone(cleaner.clean(np.zeros(320, dtype=np.float32), 9.0, active=True))
+        self.assertIsNone(cleaner.offset)
+
+    def test_level_is_the_loudest_block(self):
+        self.assertAlmostEqual(echo.level_db([np.full(10, 0.01), np.full(10, 0.1)]), -20.0, places=3)
+        self.assertLess(echo.level_db([]), -100)
+
+
+@unittest.skipUnless(echo.available(), "libspeexdsp is not installed")
+class TestSpeex(unittest.TestCase):
+    def test_takes_a_delayed_echo_out(self):
+        n = 16000 * 6
+        far = noise(n)
+        room = np.zeros(n, dtype=np.float32)
+        room[400:] = 0.3 * far[:n - 400]
+        room[700:] += 0.1 * far[:n - 700]
+        canceller = echo.Speex(suppress=False)
+        out = canceller.process(room, far)
+        before = np.mean(room[-16000:] ** 2)
+        after = np.mean(out[-16000:] ** 2)
+        self.assertLess(10 * np.log10(after / before), -15)
+        canceller.reset()
+        canceller.close()
+
+
+class TestMute(unittest.TestCase):
+    def setUp(self):
+        self.gate = ownsound.OwnSound(clock=lambda: 0.0)
+        self.gate.open(at=0.0)
+        self.detector = mock.Mock()
+
+    def test_a_cleaned_block_in_a_sound_gets_through(self):
+        mute = ownsound.Mute(self.gate)
+        self.assertFalse(mute.skip({}, 1.0, self.detector, cleaned=True))
+        self.assertTrue(mute.over)
+
+    def test_a_raw_block_in_a_sound_stays_out(self):
+        mute = ownsound.Mute(self.gate)
+        self.assertTrue(mute.skip({}, 1.0, self.detector))
+        self.assertFalse(mute.over)
+
+    def test_moving_between_raw_and_cleaned_resets_the_detector(self):
+        mute = ownsound.Mute(self.gate)
+        mute.skip({}, 1.0, self.detector)
+        mute.skip({}, 1.1, self.detector, cleaned=True)
+        self.assertEqual(self.detector.reset.call_count, 1)
+        mute.skip({}, 1.2, self.detector, cleaned=True)
+        self.assertEqual(self.detector.reset.call_count, 1)
+        mute.skip({}, 99.0, self.detector)
+        self.assertEqual(self.detector.reset.call_count, 1)
+        self.assertFalse(mute.over)
+
+
+class FakeSpeaker:
+    speaking = True
+
+    def __init__(self, play_s, line="Here is the list.", lines=None):
+        self.play_s = play_s
+        self.line = line
+        self.lines = lines or []
+        self.stopped = threading.Event()
+
+    def fetch_face(self, words, cfg, eyes_wait=None):
+        return b"wav", {}
+
+    def prime(self):
+        pass
+
+    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None):
+        self.stopped.wait(self.play_s)
+
+    def stop_now(self):
+        self.stopped.set()
+        return True
+
+
+class Detector:
+    threshold = 0.8
+    word = "diablo"
+
+    def __init__(self, fire_at=3):
+        self.fire_at, self.fed, self.last = fire_at, 0, 0.0
+
+    def feed(self, chunk):
+        self.fed += 1
+        self.last = 0.99 if self.fed == self.fire_at else 0.0
+        return self.fed == self.fire_at
+
+    def reset(self):
+        pass
+
+
+class CleanMic:
+    def __init__(self, level, cleaned=True):
+        self.t, self.amp, self.clean = 0.0, 10 ** (level / 20), cleaned
+
+    def read(self, timeout=1.0):
+        time.sleep(0.003)
+        self.t += 0.08
+        return self.t, np.full(wake.CHUNK, self.amp, dtype=np.float32)
+
+    def drain(self):
+        pass
+
+    def cleaned(self, stamp):
+        return self.clean
+
+
+class Tap:
+    def __init__(self, said=False):
+        self.said = said
+
+    def said_name(self, at=None):
+        return self.said
+
+
+class TestNameOverHisVoice(unittest.TestCase):
+    """While a clip plays, a name heard through the echo canceller cuts the reply off when it is
+    loud enough. His own name from the speakers sat at -47 to -57 dB after cancelling."""
+
+    def reply(self, level, cfg=None, line="Here is the list.", cleaned=True, said=False):
+        gate = ownsound.OwnSound()
+        gate.open(at=0.0)
+        speaker = FakeSpeaker(1.0, line=line)
+        detector = Detector()
+        with mock.patch.object(ears, "speaker_ok", return_value=(True, 0.9)), \
+                mock.patch.object(ownsound, "GATE", gate), mock.patch.object(ears, "address"):
+            cut = ears.speak_until_named(CleanMic(level, cleaned), speaker, "words", cfg or {}, detector, Tap(said))
+        return cut, detector, speaker
+
+    def test_marcus_calling_over_the_reply_cuts_it(self):
+        cut, detector, speaker = self.reply(-20.0)
+        self.assertTrue(cut)
+        self.assertTrue(speaker.stopped.is_set())
+
+    def test_what_is_left_of_his_own_voice_does_not(self):
+        cut, detector, speaker = self.reply(-50.0)
+        self.assertFalse(cut)
+        self.assertGreaterEqual(detector.fed, 3)
+
+    def test_a_line_that_says_a_name_asks_for_more(self):
+        self.assertTrue(self.reply(-38.0)[0])
+        self.assertFalse(self.reply(-38.0, line="Diablo will remind you at four.")[0])
+        self.assertFalse(self.reply(-38.0, line="Milim asked me to tell you.")[0])
+
+    def test_the_floor_is_a_setting(self):
+        self.assertFalse(self.reply(-30.0, cfg={"ears.barge_floor_db": "-25"})[0])
+
+    def test_the_speakers_saying_the_name_never_cuts(self):
+        self.assertFalse(self.reply(-20.0, said=True)[0])
+
+    def test_blocks_not_cleaned_never_reach_the_detector(self):
+        cut, detector, _ = self.reply(-20.0, cleaned=False)
+        self.assertFalse(cut)
+        self.assertEqual(detector.fed, 0)
+
+    def test_barge_off_keeps_the_gate_shut(self):
+        cut, detector, _ = self.reply(-20.0, cfg={"ears.barge": "0"})
+        self.assertFalse(cut)
+        self.assertEqual(detector.fed, 0)
+
+    def test_floor_reads_bad_values_as_the_default(self):
+        self.assertEqual(ears.barge_floor({"ears.barge_floor_db": "loud"}), ears.BARGE_FLOOR_DB)
+        self.assertEqual(ears.barge_floor({"ears.barge_floor_db": "-500"}), -90.0)
+
+
+class TestCutReport(unittest.TestCase):
+    def test_the_hub_hears_what_he_heard(self):
+        tl = ears.timeline.Timeline("wake")
+        tl.note(client_id="ears-1")
+        speaker = FakeSpeaker(0, lines=[("One.", "done"), ("Two is long.", "interrupted")])
+        with mock.patch.object(hubclient, "report_cut") as report:
+            ears.cut_report({}, tl, speaker)
+        report.assert_called_once_with({}, "ears-1", ["One."], "Two is long.")
+        self.assertEqual(tl.info["cut_in"], "Two is long.")
+
+    def test_a_cut_before_any_clip_ended_names_the_line_playing(self):
+        tl = ears.timeline.Timeline("wake")
+        tl.note(client_id="ears-2")
+        speaker = FakeSpeaker(0, line="First line.")
+        with mock.patch.object(hubclient, "report_cut") as report:
+            ears.cut_report({}, tl, speaker)
+        report.assert_called_once_with({}, "ears-2", [], "First line.")
+
+    def test_a_turn_with_no_client_id_tells_nobody(self):
+        with mock.patch.object(hubclient, "report_cut") as report:
+            ears.cut_report({}, ears.timeline.Timeline("wake"), FakeSpeaker(0))
+        report.assert_not_called()
+
+
+class TestCutsInHistory(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+        cutoffs._pending.clear()
+        self.addCleanup(cutoffs._pending.clear)
+
+    def test_a_stored_reply_is_marked_at_once(self):
+        db.add_message("voice", "user", "read me the list", {"section": "main", "client_id": "ears-1"})
+        reply = db.add_message("voice", "assistant", "One. Two. Three.", {"section": "main", "client_id": "ears-1"})
+        self.assertTrue(cutoffs.note("ears-1", ["One."], "Two.", now=100.0))
+        stored = db.reply_by_client_id("ears-1")
+        self.assertEqual(stored["id"], reply)
+        self.assertEqual(stored["meta"]["cut_off"], {"heard": ["One."], "cut_in": "Two.", "at": 100.0})
+
+    def test_a_reply_still_running_gets_the_mark_when_stored(self):
+        self.assertFalse(cutoffs.note("ears-2", [], "One.", now=100.0))
+        self.assertEqual(cutoffs.take("ears-2", now=200.0)["cut_in"], "One.")
+        self.assertIsNone(cutoffs.take("ears-2", now=200.0))
+
+    def test_a_waiting_mark_expires(self):
+        cutoffs.note("ears-3", [], "One.", now=100.0)
+        self.assertIsNone(cutoffs.take("ears-3", now=100.0 + cutoffs.PENDING_S + 1))
+
+    def test_the_next_turn_reads_that_he_did_not_hear_the_rest(self):
+        db.add_message("voice", "user", "read me the list", {"section": "main", "client_id": "ears-4"})
+        db.add_message("voice", "assistant", "One. Two. Three.", {"section": "main", "client_id": "ears-4"})
+        cutoffs.note("ears-4", ["One."], "Two.")
+        with mock.patch.object(context, "_setting", side_effect=lambda key, default=None: default):
+            turn = context.turns()[0]
+        line = context._turn_line(turn, True)
+        self.assertIn("he cut this reply off aloud", line)
+        self.assertIn('he heard only "One."', line)
+        self.assertIn('stopped it during "Two."', line)
+
+    def test_a_cut_on_the_first_line_says_he_heard_almost_none(self):
+        self.assertIn("he heard almost none of it", context.cut_words({"heard": [], "cut_in": "One."}))
+
+
+if __name__ == "__main__":
+    unittest.main()

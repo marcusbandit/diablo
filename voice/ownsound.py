@@ -84,17 +84,27 @@ def gated(cfg=None, at=None, gate=None):
 
 class Mute:
     """One per loop that feeds a wake detector: skip() says whether a mic block is left out, and
-    resets the detector on the first block after, so nothing it heard from the speakers lingers."""
+    resets the detector on the first block after, so nothing it heard from the speakers lingers.
+
+    A block the echo canceller cleaned (voice/echo.py) is let through even inside a sound, with
+    over set, so the caller can judge a name heard over its own voice more strictly. Moving
+    between left out blocks and cleaned ones resets the detector too."""
 
     def __init__(self, gate=None):
         self.gate = gate
         self.held = False
+        self.over = False
 
-    def skip(self, cfg, stamp, detector):
+    def skip(self, cfg, stamp, detector, cleaned=False):
         if gated(cfg, stamp, self.gate):
-            self.held = True
-            return True
+            if not cleaned:
+                self.held, self.over = True, False
+                return True
+            if self.held or not self.over:
+                detector.reset()
+            self.held, self.over = False, True
+            return False
         if self.held:
-            self.held = False
             detector.reset()
+        self.held = self.over = False
         return False
