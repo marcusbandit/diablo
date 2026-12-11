@@ -15,6 +15,29 @@ says it (hub/voices.py). The default order is `fish,cartesia,openai,kokoro,piper
   cloud voice. Fish voices are kept apart from Cartesia ones (`fish-<voice id>` folders), so a
   switch never mixes two voices.
 
+## Clips at the desk never sit under a reply
+
+A sound Diablo plays on the desk, such as a voice sample, is his own, and he never talks over it
+(voice/clips.py). On 2026-12-11 he played samples with `nohup pw-play` over ssh, ended his turn, and
+the reply came out on top of the third clip.
+
+- The proper way is the hub's `play_at_desk` tool. It copies the files from the hub's box to
+  `~/.cache/diablo/clips/` on the desktop box and runs `python3 -m voice.quiet clip FILE...`, which
+  posts them to the ears (`POST /v1/ears/clip`). The ears load them and play them through the same
+  Speaker as every reply, back to back with 0.6 s between. Queued clips go first: a reply asked for
+  while they wait or play starts after the last one. His name cuts them off, the queued ones too,
+  so his turn is not held up. The tool answers at once with their length. Paths not on the hub's
+  box are taken as already on the desktop box.
+- The safety net: before every line, the instant acknowledgement included, the Speaker looks for a
+  clip player started in the last 10 minutes outside the ears' own process tree: pw-play, pw-cat,
+  paplay, aplay, ffplay, mpv playing sound only with no terminal of its own, or a shell whose
+  command plays them in turn. It waits until none has run for 1.2 s, so the gap between two clips
+  of a loop does not let the reply in, for at most 3 minutes. His name ends the wait. A player still
+  going at the cap, and whatever its shell starts after, is not waited for again. The ears' own
+  chimes, a pw-play carrying `application.name = "Diablo"`, Spotify, the browser, music he plays
+  with mpv in a terminal and an mpv playing a video are never waited for; the duck turns those down
+  instead. With nothing playing the check costs a scan of /proc and no wait.
+
 ## Fish Audio
 
 hub/fishaudio.py, model S3 Pro (`fish.model`, default `s3-pro`). One request per line on the

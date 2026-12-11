@@ -214,6 +214,9 @@ class FakeSpeaker:
         self.stopped.set()
         return True
 
+    def cut_clips(self):
+        return False
+
 
 class FiringDetector:
     threshold = 0.8

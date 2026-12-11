@@ -1059,7 +1059,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     said_early = list(turn.said) if early else []
     first = intro_said or (said_early[0] if said_early else "")
     # The chat keeps the answer; the voice says only the sentences no streamed line carried.
-    rest = sentences.unsaid(reply, said_early) if first else ""
+    rest = sentences.unsaid(reply, said_early + ([intro_said] if intro_said else [])) if first else ""
     meta = {"section": section["id"], "client_id": body.client_id, "objects": turn.objects, "backend": turn.backend,
             "did": turn.did, "persona": persona}
     if intro_said:

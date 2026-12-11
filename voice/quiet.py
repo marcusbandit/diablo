@@ -9,6 +9,7 @@ the last JSON line it prints. Standard library only, so it runs on the system py
     python3 -m voice.quiet tell TEXT    hand a line to the ears, said aloud with no window after it (new mail)
     python3 -m voice.quiet play         resume Spotify, starting it only when no Spotify is up
     python3 -m voice.quiet save B64     write interview answers into a Markdown file under the home folder
+    python3 -m voice.quiet clip FILE... play audio files through the ears' speaker queue, never under a reply
 
 DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
 
@@ -223,11 +224,25 @@ def say(text, opener=urllib.request.urlopen, ask=True, interview=False):
     persona = os.environ.get("DIABLO_SAY_AS", "").strip().lower()
     if persona:
         body["persona"] = persona
-    body = json.dumps(body).encode()
-    request = urllib.request.Request(f"{EARS_URL}/v1/ears/say", data=body, method="POST",
+    found = _ears_post("/v1/ears/say", body, opener)
+    return {"ok": bool(found.get("ok")), "why": str(found.get("why") or found.get("error") or "")}
+
+
+def clip(paths, opener=urllib.request.urlopen):
+    """Hands audio files on this box to the ears, which play them in order through his own speaker
+    queue, so no reply of his talks over them. Answers at once with their total seconds."""
+    paths = [str(Path(p).expanduser().resolve()) for p in paths]
+    found = _ears_post("/v1/ears/clip", {"paths": paths}, opener, timeout=30)
+    if not found.get("ok"):
+        return {"ok": False, "why": str(found.get("why") or found.get("error") or "the ears refused")}
+    return {"ok": True, "seconds": found.get("seconds")}
+
+
+def _ears_post(path, body, opener, timeout=5):
+    request = urllib.request.Request(f"{EARS_URL}{path}", data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "X-Diablo-Ears": "1"})
     try:
-        with opener(request, timeout=5) as reply:
+        with opener(request, timeout=timeout) as reply:
             found = json.loads(reply.read() or b"{}")
     except urllib.error.HTTPError as error:
         try:
@@ -237,7 +252,7 @@ def say(text, opener=urllib.request.urlopen, ask=True, interview=False):
         return {"ok": False, "why": str(found.get("why") or found.get("error") or f"the ears said {error.code}")}
     except (OSError, ValueError) as error:
         return {"ok": False, "why": f"the ears did not answer: {error}"}
-    return {"ok": bool(found.get("ok")), "why": str(found.get("why") or found.get("error") or "")}
+    return found if isinstance(found, dict) else {"ok": False, "why": "an odd answer"}
 
 
 def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
@@ -334,8 +349,11 @@ def main(argv=None):
         out = play()
     elif verb == "save" and len(argv) > 1:
         out = save(argv[1])
+    elif verb == "clip" and len(argv) > 1:
+        out = clip(argv[1:])
     else:
-        print("usage: python3 -m voice.quiet probe | say TEXT | ask TEXT | tell TEXT | play | save B64", file=sys.stderr)
+        print("usage: python3 -m voice.quiet probe | say TEXT | ask TEXT | tell TEXT | play | save B64 | clip FILE...",
+              file=sys.stderr)
         return 2
     print(json.dumps(out))
     return 0
