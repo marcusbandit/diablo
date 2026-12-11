@@ -145,19 +145,29 @@ Preview scenes: `call-incoming`, `call-incoming-number`, `call-dialing`, `call-a
 ## His face
 
 The orb is his hand-drawn face (`assets/faces`, four frames a mood, swapped every 250 ms so the
-line boils, every 700 ms while he sleeps) on a small dark disc, tinted by what he is doing.
+line boils, every 700 ms while he sleeps) on a small dark disc. Two things show at once, and each
+colour means one thing.
 
-| Face, colour | Means |
+The horns say who is on: Diablo purple, Milim pink. The pill starts with the name in that colour
+("Milim · listening"). The ears write `persona` into `ears.json` the moment a name is said or the
+hub routes the turn, before the first spoken line (`ears.show_persona`).
+
+The eyes, the mouth and the ring say what he is doing. The ring stops a hair short of the horns, a
+gap cut out of the rings only, so the horns sit on top of his head.
+
+| Face, ring | Means |
 |---|---|
-| asleep, grey | waiting for "Diablo" |
+| asleep, grey | waiting for a name |
 | listening, blue, breathing | listening |
-| expectant, violet, with a ring | speech control is on |
-| listening, brass, with a ring | dictating |
+| expectant, blue, with a halo | speech control is on |
+| listening, brass, with a halo | dictating |
 | thinking, orange | thinking |
 | talking, green, pulsing | speaking |
 | working, moons circling | one moon per thing he works on in the background, up to 8 |
-| delighted / sorry / relieved, for under two seconds | it worked / it failed / he went back |
-| worried or resting, pink | the ears are untrained or off |
+| delighted / relieved, for under two seconds, in the colour of what he is doing | it worked / he went back |
+| sorry, red | it failed |
+| worried or resting, red | the ears are untrained or off |
+| proud, grey | holding out a card |
 
 Only his own running hub turns make him busy (`presence/busy.js`, tested in node by
 `tests/presence/busy.test.mjs`). The moons count what he has in flight while one runs: each

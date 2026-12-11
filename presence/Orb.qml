@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 
 // Diablo himself: his hand-drawn face (assets/faces, four frames a mood, boiling like a
 // cartoon) on a small dark disc, tinted and haloed by what he is doing. Every animation runs
@@ -16,6 +17,8 @@ Item {
     property bool presenting: false     // only showing a card: he holds it out, pleased with it
     property string cardSide: ""        // where the card he holds is: "left" or "right", he looks at it
     property bool hovered: false
+    // Who is on, Diablo or Milim: his horns take that persona's colour (ears.json `persona`).
+    property string persona: "diablo"
     property var mouthTrack: ({ start: 0, duration: 0, cues: [] })
     // Seconds the mouth runs behind the sound, tuned by eye (voice/lipsync.py); negative leads it.
     property real mouthDelay: 0
@@ -144,48 +147,47 @@ Item {
         : control ? "expectant"
         : "asleep"
 
-    readonly property color hue: moment === "sorry" ? style.trouble
-        : moment !== "" ? style.speaking
+    // What he is doing, one colour each: grey asleep, blue listening, orange thinking, green
+    // speaking, red trouble. A short feeling keeps the colour of what he is doing, a card held out
+    // keeps the resting grey, and speech control is listening with a halo, never a hue of its own,
+    // so no state ever borrows a persona's colour (Style.diablo, Style.milim).
+    readonly property color hue: moment === "sorry" ? style.alarm
         : dictating ? style.dictating
-        : mood === "listening" ? (control ? style.control : style.listening)
+        : mood === "listening" ? style.listening
         : mood === "thinking" || mood === "waking" ? style.thinking
         : mood === "speaking" ? style.speaking
-        : mood === "off" || mood === "untrained" ? style.trouble
+        : mood === "off" || mood === "untrained" ? style.alarm
         : thinkingBehind ? style.thinking
-        : presenting ? style.listening
-        : control ? style.control
+        : control ? style.listening
         : style.asleep
+    // Who: the horns, drawn over his face in the persona's colour while he is awake.
+    readonly property color hornHue: style.speakerColor(persona === "milim" ? "milim" : "diablo")
+    readonly property bool hornsShown: orb.assembled && (orb.awake || orb.hovered)
 
     implicitWidth: 72
     implicitHeight: 72
 
-    // The halo: speech control and dictation keep a ring around him for as long as they last.
-    Rectangle {
-        anchors.centerIn: parent
-        width: 70
-        height: 70
-        radius: width / 2
-        color: "transparent"
-        border.width: 2
-        border.color: orb.hue
-        opacity: orb.control || orb.dictating ? 0.6 : 0
-        scale: orb.control || orb.dictating ? 1 : 0.85
-
-        Behavior on opacity { NumberAnimation { duration: 220 } }
-        Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 200 } }
-    }
-
-    // A soft glow that breathes while he listens and quickens while he speaks.
-    Rectangle {
+    // A soft glow that breathes while he listens and quickens while he speaks: his colour at the
+    // middle, fading out to nothing at its edge.
+    Shape {
         anchors.centerIn: parent
         width: 60
         height: 60
-        radius: width / 2
-        color: orb.hue
-        opacity: orb.awake ? 0.2 : 0
+        preferredRendererType: Shape.CurveRenderer
+        opacity: orb.awake ? 1 : 0
 
-        Behavior on color { ColorAnimation { duration: 200 } }
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+                centerX: 30; centerY: 30; centerRadius: 30
+                focalX: 30; focalY: 30
+                GradientStop { position: 0.0; color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0.4) }
+                GradientStop { position: 0.6; color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0.22) }
+                GradientStop { position: 1.0; color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0) }
+            }
+            PathAngleArc { centerX: 30; centerY: 30; radiusX: 30; radiusY: 30; startAngle: 0; sweepAngle: 360 }
+        }
+
         Behavior on opacity { NumberAnimation { duration: 200 } }
 
         SequentialAnimation on scale {
@@ -206,11 +208,12 @@ Item {
         height: width
         radius: width / 2
         color: Qt.rgba(0.06, 0.07, 0.08, orb.awake || orb.hovered ? 0.94 : 0.7)
-        border.width: 1
+        // A whole-mood drawing (asleep, resting, the wink) carries its horns inside it, so its
+        // rim stays the disc's own border, drawn under the face, as before.
+        border.width: orb.hornsShown ? 0 : 1
         border.color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, orb.awake ? 0.7 : 0.35)
 
         Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
-        Behavior on border.color { ColorAnimation { duration: 200 } }
 
         // His face: four hand-drawn frames a mood, shown in shuffled order.
         Image {
@@ -390,6 +393,108 @@ Item {
                         next += 1;
                     face.frame = next;
                 }
+            }
+        }
+
+        // His horns again, over the face and in the persona's colour: who is on.
+        Image {
+            anchors.fill: face
+            visible: orb.hornsShown
+            source: orb.hornsShown ? `file://${orb.facesDir}/horns/${face.frame}.png` : ""
+            sourceSize: Qt.size(160, 160)
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
+            asynchronous: false
+            opacity: face.opacity
+
+            layer.enabled: true
+            layer.textureSize: Qt.size(160, 160)
+            layer.mipmap: true
+            layer.smooth: true
+            layer.effect: MultiEffect {
+                colorization: 1.0
+                colorizationColor: Qt.lighter(orb.hornHue, 1.1)
+            }
+        }
+    }
+
+    // His rings in the colour of what he is doing: the rim of the disc, and the halo speech
+    // control and dictation keep around him. Both stop a hair short of the horns, a thin gap
+    // cut out of the rings only, so the horns read as their own shape on top of his head.
+    Item {
+        id: rings
+
+        anchors.centerIn: parent
+        // Above the face only while the gap is cut; otherwise behind it, so nothing crosses horns.
+        z: orb.hornsShown ? 0 : -1
+        width: disc.width * 1.7
+        height: width
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: disc.width
+            height: width
+            radius: width / 2
+            color: "transparent"
+            visible: orb.hornsShown
+            border.width: 3
+            border.color: orb.hue
+
+            Behavior on border.color { ColorAnimation { duration: 200 } }
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 70
+            height: 70
+            radius: width / 2
+            color: "transparent"
+            border.width: 2
+            border.color: orb.hue
+            opacity: orb.control || orb.dictating ? 0.6 : 0
+            scale: orb.control || orb.dictating ? 1 : 0.85
+
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+            Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: 200 } }
+        }
+
+        layer.enabled: orb.hornsShown
+        layer.textureSize: Qt.size(286, 286)
+        layer.smooth: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskInverted: true
+            maskSource: hornGap
+            maskThresholdMin: 0.3
+            maskSpreadAtMin: 0.2
+        }
+    }
+
+    // The gap's shape: the horns grown by a couple of pixels, as a mask for the rings alone.
+    Item {
+        id: hornGap
+
+        anchors.fill: rings
+        visible: false
+        layer.enabled: orb.hornsShown
+        layer.textureSize: Qt.size(286, 286)
+
+        Repeater {
+            model: orb.hornsShown ? 16 : 0
+
+            Image {
+                required property int index
+
+                width: hornGap.width
+                height: hornGap.height
+                x: Math.cos(index * Math.PI / 8) * 3.5
+                y: Math.sin(index * Math.PI / 8) * 3.5
+                source: `file://${orb.facesDir}/horns/${face.frame}.png`
+                sourceSize: Qt.size(160, 160)
+                fillMode: Image.PreserveAspectFit
+                smooth: true
             }
         }
     }
