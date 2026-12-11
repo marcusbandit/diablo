@@ -7,7 +7,7 @@ import socket
 import time
 import urllib.parse
 
-from . import db, standby
+from . import db
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -43,6 +43,8 @@ def public_url():
 
 
 def hubs():
+    from . import standby
+
     out = []
     for url in (standby.primary_url() or public_url(), os.environ.get("DIABLO_STANDBY_URL", "")):
         url = str(url or "").strip().rstrip("/")
