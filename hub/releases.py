@@ -2,9 +2,10 @@
 
 Two feeds. The desktop app asks GET /v1/desktop/release for the newest `desktop-vX.Y.Z` release in
 the private archive. The phone app asks GET /v1/app/release for the newest `app-vX.Y.Z` release in
-this repo, drafts its token can read included, and downloads its APK from the hub with GET /v1/app/apk/<tag>, so the phone never needs
-a GitHub token or a route to GitHub. The hub reads GitHub with its own access: github_token in
-config.toml, else GITHUB_TOKEN, else the token of the logged-in gh CLI. Each list is cached for an
+this repo, a release published once and hidden again as a draft included, and downloads its APK
+from the hub with GET /v1/app/apk/<tag>, so the phone never needs a GitHub token or a route to
+GitHub. The hub reads GitHub with its own access: github_token in config.toml, else GITHUB_TOKEN,
+else the token of the logged-in gh CLI. Each list is cached for an
 hour so a fleet of apps costs one API call, and the APK is kept on disk once fetched.
 
 The APK of a new release is not on the hub until someone asks, and it takes some twenty seconds to
@@ -87,11 +88,6 @@ def fetch(repo=REPO):
     return data if isinstance(data, list) else []
 
 
-def settled(release):
-    assets = [a for a in release.get("assets") or [] if isinstance(a, dict)]
-    return bool(assets) and all(a.get("state", "uploaded") == "uploaded" for a in assets)
-
-
 class Feed:
     """The releases of one repo whose tags start with one prefix, cached."""
 
@@ -106,7 +102,7 @@ class Feed:
         """The newest release, release candidates only when asked for."""
         best = None
         for rel in releases:
-            if not isinstance(rel, dict) or (rel.get("draft") and not (self.drafts and settled(rel))):
+            if not isinstance(rel, dict) or (rel.get("draft") and not (self.drafts and rel.get("published_at"))):
                 continue
             tag = rel.get("tag_name") or ""
             if not tag.startswith(self.prefix):

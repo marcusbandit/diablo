@@ -998,8 +998,8 @@ newest `app-vX.Y.Z` release of this repo that has an `.apk` asset, with the same
 cache and failure rules as the desktop feed, and answers `{"release", "checked", "ok"}` with
 `release` as `{tag, version, name, notes, published, apk: {name, size}}` or null. Drafts count:
 GitHub lists a draft only to a token that may push to the repo and serves its files only through
-the API, so a release hidden from the public still reaches the phone through its hub. A draft
-counts once every file on it is uploaded, and its `published` is null. The
+the API, so a release hidden from the public still reaches the phone through its hub. Only a draft
+that was published once counts, so a draft made to stage a build never reaches a phone. The
 phone downloads the APK from the hub with `GET /v1/app/apk/<tag>` (device token): the hub fetches
 it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/app-releases/`,
 and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release

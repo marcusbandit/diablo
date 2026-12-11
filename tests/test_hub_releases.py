@@ -12,16 +12,16 @@ from hub import releases
 from tests.test_hub_api import HEADERS, ApiCase
 
 
-def rel(tag, draft=False, body="notes", assets=(), state=None):
+def rel(tag, draft=False, body="notes", assets=(), hidden=False):
     return {
         "tag_name": tag,
-        "draft": draft,
+        "draft": draft or hidden,
         "name": f"Diablo desktop {tag}",
         "body": body,
         "html_url": f"https://github.com/marcusbandit/diablo/releases/tag/{tag}",
         "published_at": None if draft else "2026-11-10T12:00:00Z",
         "assets": [
-            {"name": a, "browser_download_url": f"https://example/{a}", "url": f"https://api.example/assets/{a}", "size": 4, **({"state": state} if state else {})}
+            {"name": a, "browser_download_url": f"https://example/{a}", "url": f"https://api.example/assets/{a}", "size": 4}
             for a in assets
         ],
     }
@@ -106,7 +106,7 @@ APP_LIST = [
     rel("desktop-v9.0.0", assets=["Diablo.AppImage"]),
     rel("app-v0.12.0", assets=["diablo-next-0.12.0.apk"]),
     rel("app-v0.13.0", assets=["diablo-next-0.13.0.apk", "notes.txt"]),
-    rel("app-v0.14.0", draft=True, assets=["diablo-next-0.14.0.apk"]),
+    rel("app-v0.14.0", hidden=True, assets=["diablo-next-0.14.0.apk"]),
     rel("app-v0.15.0-rc.1", assets=["diablo-next-0.15.0-rc.1.apk"]),
 ]
 
@@ -124,28 +124,28 @@ class TestAppFeed(ApiCase):
         self.fetched.append(asset["name"])
         target.write_bytes(b"apk!")
 
-    def test_the_newest_app_release_with_its_apk_drafts_included(self):
+    def test_the_newest_app_release_with_its_apk_hidden_ones_included(self):
         with mock.patch.object(releases, "prefetch") as ahead:
             out = releases.app_latest(fetcher=lambda: APP_LIST)
         self.assertEqual(out["release"]["tag"], "app-v0.14.0")
         self.assertEqual(out["release"]["apk"], {"name": "diablo-next-0.14.0.apk", "size": 4})
-        self.assertIsNone(out["release"]["published"])
+        self.assertEqual(out["release"]["published"], "2026-11-10T12:00:00Z")
         self.assertNotIn("assets", out["release"])
         ahead.assert_called_once_with("app-v0.14.0")
 
-    def test_a_published_release_wins_over_an_older_draft(self):
+    def test_a_published_release_wins_over_an_older_hidden_one(self):
         listed = APP_LIST + [rel("app-v0.16.0", assets=["diablo-next-0.16.0.apk"])]
         with mock.patch.object(releases, "prefetch"):
             self.assertEqual(releases.app_latest(fetcher=lambda: listed)["release"]["tag"], "app-v0.16.0")
 
-    def test_a_draft_still_being_filled_is_left_out(self):
-        for filling in (rel("app-v0.16.0", draft=True), rel("app-v0.16.0", draft=True, assets=["diablo-next-0.16.0.apk"], state="starter")):
+    def test_a_draft_never_published_is_left_out(self):
+        for staged in (rel("app-v0.16.0", draft=True), rel("app-v0.16.0", draft=True, assets=["diablo-next-0.16.0.apk"])):
             releases.reset()
             with mock.patch.object(releases, "prefetch"):
-                self.assertEqual(releases.app_latest(fetcher=lambda: APP_LIST + [filling])["release"]["tag"], "app-v0.14.0")
+                self.assertEqual(releases.app_latest(fetcher=lambda: APP_LIST + [staged])["release"]["tag"], "app-v0.14.0")
 
     def test_the_desktop_feed_still_skips_drafts(self):
-        self.assertIsNone(releases.DESKTOP.pick([rel("desktop-v3.0.0", draft=True, assets=["Diablo.AppImage"])]))
+        self.assertIsNone(releases.DESKTOP.pick([rel("desktop-v3.0.0", hidden=True, assets=["Diablo.AppImage"])]))
 
     def test_a_release_without_an_apk_is_no_release(self):
         with mock.patch.object(releases, "prefetch"):

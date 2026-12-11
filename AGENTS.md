@@ -112,8 +112,8 @@ when it is a GitHub release with the APK attached. Make every release the same w
    the newest `app-v*` release with an APK, drafts included, fetched through the API, and publishes
    `app-vX.Y.Z`, so no box needs to be on. The APK carries no hub address: the app learns its
    hubs when it pairs (docs/app-map.md), so a public release shows nothing of the network.
-   Earlier releases may be drafts: the version check reads git tags, and the hub offers drafts
-   its token can read, so a hidden release still updates the phone. A versionCode not raised past the last release fails the
+   Earlier releases may be drafts: the version check reads git tags, and the hub offers a release
+   that was published and then hidden as a draft, so it still updates the phone. A versionCode not raised past the last release fails the
    run. Run by hand (Actions, app release, Run workflow) on main it publishes a new version the same
    way, and for a released version only builds and keeps the APK as an artifact. The fallback, from an up to date main checkout on the desktop box, is
    `app/scripts/release.sh`. It refuses a commit not on origin/main, a version or versionCode not higher than the last
