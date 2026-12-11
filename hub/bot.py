@@ -43,6 +43,7 @@ CHUNK = 3900
 EDIT_EVERY = 2.5
 MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-1"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+RETIRED_BACKENDS = ("opencode",)
 
 COMMANDS = [
     ("new", "start a fresh conversation"),
@@ -446,6 +447,8 @@ def apply_brain(args):
         elif lower in brains.BACKENDS:
             settings.set_setting("brain.backend", lower)
             changed.append(f"brain {lower}")
+        elif lower in RETIRED_BACKENDS:
+            changed.append(f"brain {lower} is retired, nothing changed")
         elif lower in EFFORTS:
             settings.set_setting("brain.claude.effort", lower)
             changed.append(f"effort {lower}")

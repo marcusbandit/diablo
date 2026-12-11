@@ -28,7 +28,7 @@ All provider settings and keys live in the hub's sqlite settings table, written 
 
 Settings keys: llm_base_url, llm_api_key, llm_model, transcription_base_url, transcription_api_key, transcription_model (the cloud backend), transcription.backends (ordered names, default local,cloud), transcription.<name>.base_url, .model, .api_key, .health, .timeout, tts_provider (cartesia|openai|none), tts_api_key, tts_model, tts_voice_id, telegram_bot_token. Brains are named by rank, the demonic ladder: imp, fiend, baron, viscount, marquis, duke, lord. Each rank.<name> setting holds a brain string, "provider|model-id" or a plain model id on the default provider; an unset rank falls back to llm_*. The workers run at rank baron, Diablo's own default brain is rank marquis, Raphael at rank duke, and rank lord is reserved for the day a frontier brain arrives: the brainiest brain rides the top rank, and Raphael outranks Diablo always. Providers are registered as provider.<name>.base_url and provider.<name>.api_key, any OpenAI shaped endpoint.
 
-Local machine config ~/.config/diablo/config.toml holds only topology and tuning: hub_url, hub_token, gvoice_base, gvoice_token_path, mic_device, sample_rate, silero_path, piper_dir, min_speech_s, silence_tail_s, max_utterance_s, join_window_s, rms_floor, engage_window_s, gate_calls_per_5min, deaf_after_tts_s.
+Local machine config ~/.config/diablo/config.toml holds only topology and tuning: hub_url, hub_token, gvoice_base, gvoice_token_path, mic_device, sample_rate, silero_path, piper_dir, min_speech_s, silence_tail_s, max_utterance_s, rms_floor.
 
 ## Hub HTTP API
 

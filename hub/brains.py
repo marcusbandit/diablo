@@ -110,7 +110,16 @@ def install_skills():
     return shipped
 
 
+def drop_opencode_config():
+    """The retired opencode backend left its config in the brain home, with the t3 servers' tokens in it."""
+    try:
+        (home() / "opencode.json").unlink(missing_ok=True)
+    except OSError:
+        logger.exception("could not remove the old opencode config")
+
+
 def ensure_skills():
+    drop_opencode_config()
     try:
         return install_skills()
     except Exception:

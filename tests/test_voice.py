@@ -31,8 +31,8 @@ class TestVoiceGateToggle(unittest.TestCase):
 class TestConfig(unittest.TestCase):
     def test_required_defaults_exist(self):
         for key in (
-            "voice_rms_floor", "engage_window_s",
-            "rms_floor", "min_speech_s", "silence_tail_s", "join_window_s",
+            "voice_rms_floor",
+            "rms_floor", "min_speech_s", "silence_tail_s",
             "env_decay", "release_floor", "meter_ceiling",
         ):
             self.assertIn(key, config.DEFAULTS, f"missing default: {key}")
