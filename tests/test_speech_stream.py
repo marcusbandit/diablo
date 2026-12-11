@@ -137,7 +137,7 @@ def read_events(events):
         pass
 
     with mock.patch.object(brains.usage, "record_claude", return_value={}), \
-            mock.patch.object(brains.settings, "set_setting"):
+            mock.patch.object(brains.settings, "set_setting"), mock.patch.object(brains.claudeauth, "fixed"):
         asyncio.run(session._read(result, on_step, on_say))
     return result, heard
 
@@ -385,6 +385,10 @@ class TestIntroLine(BrainLineCase):
         db.set_setting("voice.intro", "on")
         db.set_setting("voice.intro_budget_ms", "1500")
         self.written = []
+        unlocked = brains.lockguard.Guard(kind="voice", screen="unlocked", restricted=False, origin="voice")
+        patch = mock.patch.object(brains.lockguard, "for_turn", return_value=unlocked)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def writing(self, line, delay=0.0):
         async def write(text, persona):
