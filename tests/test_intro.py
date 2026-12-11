@@ -150,6 +150,19 @@ class TestAnswered(unittest.TestCase):
         self.assertFalse(g.repeats("It sits on the Pacific side of Honshu."))
         self.assertIn("reply with exactly those words", g.note())
 
+    def test_each_sentence_of_a_longer_intro_is_matched(self):
+        calls = Calls()
+
+        async def run():
+            g = gate(calls, line="Mt. Fuji is 3,776 meters tall. It is in Japan.").start()
+            await g.open()
+            await g.settle()
+            return g
+
+        g = asyncio.run(run())
+        self.assertTrue(g.repeats("It is in Japan."))
+        self.assertTrue(g.repeats("Fuji is 3,776 meters tall."))
+
     def test_nothing_repeats_an_intro_never_said(self):
         calls = Calls()
         g = gate(calls, line="Tokyo is on the east coast.")
@@ -195,7 +208,8 @@ class TestWords(unittest.TestCase):
         for persona in personas.PERSONAS:
             system = intro.quick(persona).system
             for rule in ("No em dashes or en dashes", "kana or kanji, never romaji", "you answer outright",
-                         "Never say you will check such a question", "never guess", "twelve words at most"):
+                         "Never say you will check such a question", "never guess", "never state a fact, a number or a result",
+                         "twelve words at most"):
                 self.assertIn(rule, system)
             self.assertNotIn("\u2014", system)
             self.assertNotIn("\u2013", system)
