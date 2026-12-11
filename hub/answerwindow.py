@@ -96,7 +96,8 @@ def parse(raw, text, limit=None):
     if age > (window_s() if limit is None else limit):
         return None
     named = bool(personas.named(text)) and bool(personas.strip_name(text).strip(" \t,.!?;:"))
-    extra = [_flat(o, 60) for o in raw.get("options") or [] if isinstance(o, str) and o.strip()]
+    listed = raw.get("options") if isinstance(raw.get("options"), list) else []
+    extra = [_flat(o, 60) for o in listed if isinstance(o, str) and o.strip()]
     return Asked(question=question, said=said, persona=personas.valid(raw.get("persona")), age_s=age,
                  named=named, options=options(" ".join(x for x in (said, question) if x), extra))
 
@@ -121,13 +122,22 @@ def options(said, extra=()):
         add(match.group(1))
     for match in CJK.finditer(said or ""):
         add(match.group(0))
+    openers = []
     for match in CAPITALISED.finditer(said or ""):
         words = [w for w in match.group(0).split() if w.lower() not in COMMON]
-        if words:
-            add(" ".join(words))
-            if len(words) > 1:
-                for word in words:
-                    add(word)
+        if not words:
+            continue
+        # A word that only opens a sentence ("Sounds good.") is weak evidence of a name: last.
+        before = (said or "")[:match.start()].rstrip()
+        if (not before or before[-1] in ".!?:\n") and len(match.group(0).split()) == 1:
+            openers.append(words[0])
+            continue
+        add(" ".join(words))
+        if len(words) > 1:
+            for word in words:
+                add(word)
+    for word in openers:
+        add(word)
     return found[:OPTIONS_MAX]
 
 
@@ -147,7 +157,7 @@ def sound(word):
                           ("qu", "kw"), ("gh", "")):
         w = w.replace(spelled, said)
     w = re.sub(r"c(?=[eiy])", "s", w).replace("c", "k").replace("x", "ks")
-    w = w.translate(str.maketrans("dbgvzwj", "tpkfsfj"))
+    w = w.translate(str.maketrans("dbgvz", "tpkfs"))
     if len(w) > 3 and w.endswith("e"):
         w = w[:-1]
     w = re.sub(r"(?<=[^aeiouy])h", "", w)
@@ -222,6 +232,9 @@ def intro_note(asked, text):
     """The line under his words in the intro's prompt (hub/intro.py)."""
     if asked is None:
         return ""
+    if asked.named:
+        return (f'You just asked him aloud: "{asked.question}". He opened these words with a name, so they may be '
+                "a new request: acknowledge them as he means them.")
     line = f'He is answering the question you just asked him aloud: "{asked.question}".'
     if asked.options:
         line += " Names in it: " + ", ".join(asked.options) + "."

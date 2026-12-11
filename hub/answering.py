@@ -92,6 +92,8 @@ def by_sound(question, text):
     words = questions._words(text)
     if not words or len(words) > questions.REPLY_WORDS + 4 or NOT_RE.search(" ".join(words)):
         return None
+    if words[0] in ("what", "which", "how", "why", "whats", "is", "does", "hvad", "hvilken"):
+        return None
     if str(text).strip().endswith("?"):
         return None
     labels = [str(o.get("label") or "") for o in question.get("options") or []]
@@ -99,17 +101,15 @@ def by_sound(question, text):
     return named.pop() if len(named) == 1 else None
 
 
-NOT_RE = re.compile(r"\b(not|no|never|don'?t|dont|neither|nor|ikke|nej)\b")
+NOT_RE = re.compile(r"\b(not|no|never|don'?t|dont|neither|nor|but|except|instead|rather|without|other|ikke|nej|aldrig)\b")
 
 
-def by_rule(question, text):
-    """The verdict the rules alone can give, or None when the line needs the model."""
+def by_rule(question, text, spoken=False):
+    """The verdict the rules alone can give, or None when the line needs the model. spoken: the line
+    came through speech to text, so an option named by sound counts (by_sound)."""
     choices, always = questions.parse_answer(question, text)
     if choices is not None:
         return Verdict("pick", choices, always)
-    heard = by_sound(question, text)
-    if heard is not None:
-        return Verdict("pick", [heard])
     words = questions._words(text)
     if not words:
         return Verdict("other")
@@ -121,6 +121,10 @@ def by_rule(question, text):
     asks = str(text).strip().endswith("?") or words[0] in ("what", "which", "how", "why", "whats", "hvad", "hvilken")
     if asks and CLARIFY_RE.search(normal):
         return Verdict("clarify")
+    if spoken and not asks and not DEFER_RE.search(normal):
+        heard = by_sound(question, text)
+        if heard is not None:
+            return Verdict("pick", [heard])
     return None
 
 
@@ -172,9 +176,9 @@ quick = threads.Quick(SYSTEM, spare=False)
 _loop = {"loop": None}
 
 
-async def judge(question, text):
+async def judge(question, text, spoken=False):
     """Whether this line answers the question. Never raises; a slow or failed model call is no answer."""
-    found = by_rule(question, text)
+    found = by_rule(question, text, spoken)
     if found is not None:
         return found
     if not _on():
@@ -196,7 +200,7 @@ async def judge(question, text):
     return verdict
 
 
-async def match(conv, text, judged=True):
+async def match(conv, text, judged=True, spoken=False):
     """The newest pending question in conv and the verdict on this line, or (None, None). judged
     false keeps to the rules, for lines that are not his, like another agent's."""
     found = questions.pending(conv)
@@ -205,7 +209,7 @@ async def match(conv, text, judged=True):
     if not judged:
         verdict = by_rule(found[0], text)
         return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
-    return found[0], await judge(found[0], text)
+    return found[0], await judge(found[0], text, spoken)
 
 
 def record(question, verdict, text, source):

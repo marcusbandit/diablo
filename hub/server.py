@@ -954,7 +954,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
-        found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS)
+        found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
+                                                   spoken=spoken_turn(source, body.persona))
         if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:

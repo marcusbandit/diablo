@@ -315,6 +315,10 @@ A line that answers a question asked aloud says so (hub/answerwindow.py, 2026-12
   ("auto" is most likely "Ado"). His line keeps the question in `meta.answers_aloud`. A line that
   opens with a name ("Diablo, next song") keeps its commands; the intro and the brain still see the
   question.
+- A line that answers an open ask_user question (`questions.match`) runs no quick path either,
+  whatever the client: no Jev, desktop act, light change or beat on the answer turn. A spoken line
+  that names one option by sound picks it by rule (hub/answering.py `by_sound`); a typed one never
+  does.
 
 ### Where a line came from
 

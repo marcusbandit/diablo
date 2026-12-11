@@ -2027,6 +2027,19 @@ def answer_window(window):
     return found
 
 
+def opens_request(text):
+    """Whether a name opens the line and words follow it ("Diablo, next song"): a request, even in
+    the window after a question. The hub reads it the same way (hub/answerwindow.py)."""
+    return bool(personas.named(text)) and bool(personas.strip_name(text).strip(" \t,.!?;:"))
+
+
+def names_an_answer(text, found):
+    """Whether a name said alone answers the question: it asked who, or named that persona."""
+    asked = f"{found['question']} {found['said']}"
+    return bool(set(personas.said(text)) & set(personas.said(asked))) or \
+        bool(re.search(r"\b(?:of us|who|whom)\b", found["question"], re.I))
+
+
 def answering_body(found):
     """The question as the hub's /v1/chat takes it in `answering`."""
     return {"question": found["question"][:400], "said": found["said"][-1500:], "persona": found["persona"],
@@ -2170,9 +2183,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             after = time.monotonic() + chime.seconds("listen") * 0.6
         heard = record(mic, cfg, after, vad, start_audio=lead,
                        probe=lambda clip: transcribe(clip, cfg), hold=set_holding, tl=tl,
-                       early=None if answer_to is not None else
-                       lambda words: early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(),
-                                                loop=in_loop),
+                       early=lambda words: None if answer_to is not None and not opens_request(words) else
+                       early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(), loop=in_loop),
                        judge=own_voice(cfg, tap, slack), **({"no_speech_s": window} if window else {}))
         audio, spoke = heard
     if not spoke:
@@ -2225,7 +2237,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     answering = interviewing()
     # A line in the window after a question is his answer to it: no card, goodbye, mode word or quick
     # path fires on it. Only a name that opens it makes it a request like any other.
-    quiet = answer_to is not None and not personas.named(text)
+    quiet = answer_to is not None and not opens_request(text)
     if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.
         log.info("misfire, he says: %s", text)
@@ -2245,7 +2257,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     if in_loop and commands.loop_intent(text, active=True) == "stop":
         tl.note(outcome="speech control off")
         return STOP
-    if bare_name(text):
+    if bare_name(text) and not (quiet and names_an_answer(text, answer_to)):
         # The name alone only opens the ears: the next line is the request, for whoever was named,
         # and nothing runs now.
         named = personas.said(text)

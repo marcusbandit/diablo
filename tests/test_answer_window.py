@@ -68,6 +68,17 @@ class TestNames(unittest.TestCase):
         self.assertIn("never as a new command", note)
         self.assertTrue(found.quiet)
 
+    def test_words_that_only_open_a_sentence_come_last(self):
+        self.assertEqual(answerwindow.options("Sounds good. Listen to this one, then pick. Here is Ado."),
+                         ["Ado", "Sounds", "Listen"])
+        self.assertFalse(answerwindow.sounds_like("fine", "wine"))
+
+    def test_options_that_are_not_a_list_are_ignored(self):
+        for options in (5, "Ado", None):
+            found = answerwindow.parse({"question": QUESTION, "said": SAID, "options": options}, "auto",
+                                       limit=answerwindow.WINDOW_S)
+            self.assertEqual(found.options, ["草薙素子", "Ado"], options)
+
     def test_a_stale_or_empty_question_answers_nothing(self):
         self.assertIsNone(asked(age=answerwindow.WINDOW_S + 1))
         self.assertIsNone(answerwindow.parse({"question": " ", "said": SAID}, "auto"))
@@ -85,6 +96,11 @@ class TestIntro(unittest.TestCase):
         self.assertIn('"auto" is most likely "Ado"', text)
         self.assertIn("He is answering", text)
         self.assertNotIn("answering", intro.prompt("I like the auto better.", personas.DIABLO, sir=False, nihongo=""))
+
+    def test_a_named_request_in_the_window_is_not_called_an_answer(self):
+        text = intro.prompt("Diablo, next song.", personas.DIABLO, sir=False, nihongo="", asked=asked("Diablo, next song."))
+        self.assertIn("may be a new request", text)
+        self.assertNotIn("He is answering", text)
 
     def test_the_intro_rules_never_turn_an_answer_into_an_order(self):
         system = intro.quick(personas.DIABLO).system
@@ -121,10 +137,21 @@ class TestIntro(unittest.TestCase):
 class TestQuestionJudge(unittest.TestCase):
     def test_an_ask_user_answer_heard_wrong_still_picks_the_option(self):
         question = {"options": [{"label": "草薙素子"}, {"label": "Ado"}]}
-        verdict = answering.by_rule(question, "I like the auto better.")
+        verdict = answering.by_rule(question, "I like the auto better.", spoken=True)
         self.assertEqual((verdict.kind, verdict.choices), ("pick", [1]))
-        self.assertIsNone(answering.by_sound(question, "not auto"))
-        self.assertIsNone(answering.by_sound(question, "is auto the singer?"))
+
+    def test_a_line_that_turns_it_down_or_asks_about_it_picks_nothing(self):
+        question = {"options": [{"label": "草薙素子"}, {"label": "Ado"}]}
+        for line in ("Anything but auto", "Except auto", "Give me a minute to think about auto", "what is auto exactly",
+                     "not auto", "is auto the singer?"):
+            with self.subTest(line=line):
+                verdict = answering.by_rule(question, line, spoken=True)
+                self.assertFalse(verdict is not None and verdict.kind == "pick")
+
+    def test_a_typed_line_is_never_matched_by_sound(self):
+        question = {"options": [{"label": "Save"}, {"label": "Discard"}]}
+        self.assertIsNone(answering.by_rule(question, "Is that safe"))
+        self.assertIsNone(answering.by_rule(question, "the auto one", spoken=False))
 
 
 class TestBrainQuickPaths(unittest.TestCase):
@@ -259,7 +286,10 @@ class TestEars(unittest.TestCase):
     def test_a_one_word_answer_in_the_window_runs_no_quick_path(self):
         self.window("Here is 草薙素子.", "And here is Ado. Which one do you like better?")
         sent, record, card, dismissed, local = self.turn("Stop.", ears.QUESTION_FOLLOW_S)
-        self.assertIsNone(record.call_args.kwargs["early"])
+        with mock.patch.object(ears, "early_read") as early:
+            self.assertIsNone(record.call_args.kwargs["early"]("Stop."))
+            record.call_args.kwargs["early"]("Diablo, next song.")
+        early.assert_called_once()
         card.assert_not_called()
         dismissed.assert_not_called()
         self.assertTrue(local.call_args.kwargs["answer"])
@@ -268,7 +298,9 @@ class TestEars(unittest.TestCase):
     def test_the_same_word_after_a_wake_is_a_command(self):
         self.window("Which one do you like better?")
         sent, record, card, dismissed, local = self.turn("Stop.", None)
-        self.assertIsNotNone(record.call_args.kwargs["early"])
+        with mock.patch.object(ears, "early_read") as early:
+            record.call_args.kwargs["early"]("Stop.")
+        early.assert_called_once()
         dismissed.assert_called_once()
         self.assertEqual(sent, {})
 
@@ -277,6 +309,16 @@ class TestEars(unittest.TestCase):
         sent, _, card, _, local = self.turn("Diablo, next song.", ears.QUESTION_FOLLOW_S, away=False)
         card.assert_called_once()
         self.assertFalse(local.call_args.kwargs["answer"])
+
+    def test_a_name_alone_can_be_the_answer(self):
+        self.window("Which of us should handle it?")
+        sent, *_ = self.turn("Milim.", ears.QUESTION_FOLLOW_S)
+        self.assertEqual(sent["answering"]["question"], "Which of us should handle it?")
+
+    def test_a_name_alone_after_another_question_still_opens_the_ears(self):
+        self.window("Which voice do you like better?")
+        sent, *_ = self.turn("Diablo.", ears.QUESTION_FOLLOW_S)
+        self.assertEqual(sent, {})
 
     def test_the_hub_gets_the_question_with_the_line(self):
         bodies = []

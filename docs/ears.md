@@ -107,7 +107,9 @@ a command, "next" or "stop" after "which one?", goes to the hub as the answer. O
 and "open the chat" after a long reply's offer still act here, since they answer that offer. The
 line goes to the hub with `answering` (docs/api.md, Chat), which skips its own quick paths, routes
 it to whoever asked and tells the intro line and the brain what it answers, with names matched by
-sound. A name that opens the line ("Diablo, next song") makes it a request like any other.
+sound. A name that opens the line and goes on ("Diablo, next song") makes it a request like any
+other, early Jev read included. A name said alone is the answer when the question asked who or
+named that persona ("Which of us should do it?", "Milim."); otherwise it opens the ears as always.
 
 gvoice's file route takes no prompt of its own, so the names offered cannot reach Whisper as an
 initial prompt on the desk; the hub matches them by sound instead.
