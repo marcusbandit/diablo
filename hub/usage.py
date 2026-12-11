@@ -28,6 +28,9 @@ DAYS = 14
 KEEP_DAYS = 400
 NEAR = 0.8
 SERVICES = ("claude", "openrouter", "fireworks", "groq", "cartesia")
+# Services that run on our own boxes and cost nothing: logged so the history shows how much
+# was said where, never priced or listed with the paid ones. Kokoro is the desk's local voice.
+LOCAL = ("kokoro",)
 UNITS = ("calls", "tokens", "seconds", "characters")
 GROQ_PRICE_HOUR = {"whisper-large-v3-turbo": 0.04, "whisper-large-v3": 0.111}
 GROQ_MIN_SECONDS = 10

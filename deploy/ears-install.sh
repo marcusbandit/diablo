@@ -11,6 +11,16 @@ py="$repo/.venv-voice/bin/python"
 uv pip install --python "$py" -q --no-deps "openwakeword==0.6.0"
 uv pip install --python "$py" -q tqdm requests onnx pyrnnoise
 
+# Kokoro-82M, the local voice after Cartesia (voice/kokoro.py), on the torch already in the venv.
+# kokoro and misaki go in without their dependencies because misaki asks for phonemizer-fork,
+# which would overwrite the phonemizer package the lip sync aligner uses; the upstream one does
+# the same job. misaki's Japanese reader (cutlet) wants a dictionary: unidic-lite ships one.
+uv pip install --python "$py" -q --no-deps "kokoro==0.9.4" "misaki==0.9.4"
+uv pip install --python "$py" -q addict espeakng-loader loguru num2words "spacy==3.8.21" \
+  spacy-curated-transformers fugashi jaconv mojimoji pyopenjtalk unidic-lite
+uv pip install --python "$py" -q --no-deps \
+  "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
+
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/zsh/site-functions" \
   "$HOME/.local/share/bash-completion/completions" "$HOME/.config/systemd/user"
 ln -sf "$repo/deploy/diablo-ears" "$HOME/.local/bin/diablo-ears"
