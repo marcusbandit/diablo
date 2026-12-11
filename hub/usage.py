@@ -35,6 +35,10 @@ STT_ONLY = ("elevenlabs",)
 ELEVENLABS_PRICE_HOUR = {"scribe_v3": 0.20 * 1.2}
 OPENROUTER = "https://openrouter.ai/api/v1"
 FIREWORKS = "https://api.fireworks.ai/v1"
+CARTESIA = "https://api.cartesia.ai"
+CARTESIA_VERSION = "2026-08-14"
+OUT_SKIP_S = 600
+CREDIT_WORDS = ("credit", "quota", "overage", "insufficient", "balance")
 WINDOWS = {
     "five_hour": "5 hour window", "seven_day": "This week", "seven_day_opus": "This week, Opus",
     "seven_day_sonnet": "This week, Sonnet", "seven_day_oauth_apps": "This week, apps",
@@ -64,6 +68,78 @@ def record(service, model="", unit="calls", units=1, tokens_in=0, tokens_out=0, 
                      int(tokens_in or 0), int(tokens_out or 0), cost, str(origin or "")[:40], ok)
     except Exception as error:
         logger.warning("could not log a %s call: %s", service, type(error).__name__)
+    if ok and float(units or 0) > 0 and service in OUT_TRACKED:
+        clear_out(service)
+
+
+OUT_TRACKED = ("cartesia",)
+
+
+def credit_error(status, body=""):
+    """True when a provider refused a call because the plan's credits or quota ran out."""
+    if status == 402:
+        return True
+    if status in (403, 429):
+        text = str(body or "").lower()
+        return any(word in text for word in CREDIT_WORDS)
+    return False
+
+
+def refused_for_credits(error):
+    """credit_error() for an httpx.HTTPStatusError, reading a streamed body first."""
+    answer = getattr(error, "response", None)
+    if answer is None:
+        return False
+    try:
+        answer.read()
+        body = answer.text
+    except Exception:
+        body = ""
+    return credit_error(getattr(answer, "status_code", None), body)
+
+
+def _out_key(service):
+    return f"usage.out.{service}"
+
+
+def out_state(service):
+    """{"at", "origin"} of the last refusal for want of credits, or None while the service works."""
+    try:
+        found = json.loads(settings.get(_out_key(service)) or "null")
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) and found.get("at") else None
+
+
+def is_out(service, now=None, within=OUT_SKIP_S):
+    """True for a while after the service said it is out of credits, so callers skip it."""
+    found = out_state(service)
+    return bool(found) and (now or time.time()) - float(found["at"]) < within
+
+
+def mark_out(service, origin="hub"):
+    first = out_state(service) is None
+    try:
+        settings.set_setting(_out_key(service), json.dumps({"at": time.time(), "origin": str(origin or "")[:40]}))
+    except Exception:
+        logger.exception("could not mark %s out of credits", service)
+        return
+    if first:
+        logger.warning("%s is out of credits (seen from %s)", service, origin)
+        try:
+            from . import spendwatch
+
+            spendwatch.request_run()
+        except Exception:
+            logger.exception("could not wake the spend watch")
+
+
+def clear_out(service):
+    try:
+        if settings.get(_out_key(service)):
+            settings.set_setting(_out_key(service), "")
+    except Exception:
+        logger.exception("could not clear the %s out mark", service)
 
 
 def record_chat(base_url, model, body, ok=True, origin="hub"):
@@ -257,7 +333,50 @@ def _fetch_fireworks():
     return out
 
 
-FETCHERS = {"openrouter": _fetch_openrouter, "fireworks": _fetch_fireworks}
+def renews_day():
+    try:
+        day = int(_flag("usage.cartesia.renews_day") or 0)
+    except ValueError:
+        return 0
+    return day if 1 <= day <= 31 else 0
+
+
+def _on_day(year, month, day):
+    while month > 12:
+        year, month = year + 1, month - 12
+    while month < 1:
+        year, month = year - 1, month + 12
+    last = (datetime.date(year + (month == 12), month % 12 + 1, 1) - datetime.timedelta(days=1)).day
+    return datetime.datetime(year, month, min(day, last))
+
+
+def billing_period(now, day=0):
+    """(start, end) of the plan's month around `now`, local time: from the renewal day when it is
+    known (usage.cartesia.renews_day), else the calendar month."""
+    moment = datetime.datetime.fromtimestamp(now)
+    day = day or 1
+    start = _on_day(moment.year, moment.month, day)
+    if start > moment:
+        start = _on_day(moment.year, moment.month - 1, day)
+    end = _on_day(start.year, start.month + 1, day)
+    return start, end
+
+
+def _fetch_cartesia():
+    key = _flag("usage.cartesia.admin_key")
+    if not key:
+        return None
+    start, end = billing_period(time.time(), renews_day())
+    answer = httpx.get(f"{CARTESIA}/usage/credits", timeout=TIMEOUT,
+                       headers={"Authorization": f"Bearer {key}", "Cartesia-Version": CARTESIA_VERSION},
+                       params={"start_ts": _stamp(start.astimezone()), "end_ts": _stamp(datetime.datetime.now().astimezone())})
+    answer.raise_for_status()
+    buckets = answer.json().get("data") or []
+    return {"credits": sum(int(b.get("credits") or 0) for b in buckets if isinstance(b, dict)),
+            "since": start.timestamp()}
+
+
+FETCHERS = {"openrouter": _fetch_openrouter, "fireworks": _fetch_fireworks, "cartesia": _fetch_cartesia}
 
 
 def _why(error):
@@ -341,12 +460,18 @@ def _status(limits, configured=True, out=False):
     return "ok"
 
 
-def _limit(label, used, maximum, unit, resets=None, note=""):
+def _limit(label, used, maximum, unit, resets=None, note="", starts=None, period=None, steps=None, pace=True,
+           rate=None):
+    """One limit of a service. starts and resets bound its period, period names it for the spend
+    watch (one notice per step per period), steps are the fractions it warns at, pace says whether
+    a run-out projection is worth telling, and rate is its use per second when the period alone
+    cannot give one."""
     fraction = None
     if maximum:
         fraction = round(max(0.0, float(used or 0)) / float(maximum), 4)
     return {"label": label, "used": used, "max": maximum, "unit": unit, "fraction": fraction, "resets_at": resets,
-            "note": note}
+            "note": note, "starts_at": starts, "period": period, "steps": list(steps) if steps else None,
+            "pace": pace, "rate": rate}
 
 
 def _claude(now):
@@ -367,8 +492,13 @@ def _claude(now):
             rejected = True
         if utilization is None:
             continue
+        short = name == "five_hour"
+        length = 5 * 3600 if short else 7 * 86400
+        starts = float(resets) - length if resets and not note else None
+        period = f"{name}-{int(float(resets) // 3600)}" if resets and not note else None
         limits.append(_limit(WINDOWS.get(name, name.replace("_", " ")), round(float(utilization) * 100, 1), 100,
-                             "percent", resets, note))
+                             "percent", resets if not note else None, note, starts=starts, period=period,
+                             steps=(0.9,) if short else None, pace=not short))
     on = str(settings.get("brain.backend") or "claude") == "claude"
     return {
         "id": "claude", "name": "Claude Code", "does": "the warm session that answers him",
@@ -389,11 +519,14 @@ def _openrouter(wait=False):
             balance = {"label": "Credit left", "value": round(left, 4), "unit": "usd"}
             out = left <= 0 and not data.get("free_tier")
             if data["credits"]:
-                limits.append(_limit("Credits used", round(float(data["credits_used"]), 4), float(data["credits"]), "usd"))
+                week = float(data.get("week") or 0)
+                limits.append(_limit("Credits used", round(float(data["credits_used"]), 4), float(data["credits"]), "usd",
+                                     period=f"credits-{float(data['credits']):.2f}",
+                                     rate=week / 7 / 86400 if week > 0 else None))
         if data.get("limit"):
             limits.append(_limit(f"Key limit{', ' + data['limit_reset'] if data.get('limit_reset') else ''}",
                                  round(float(data["limit"]) - float(data.get("limit_remaining") or 0), 4),
-                                 float(data["limit"]), "usd"))
+                                 float(data["limit"]), "usd", pace=False))
         free = data.get("free_requests")
         if free and free.get("limit"):
             limits.append(_limit("Free model requests today", free.get("used"), free.get("limit"), "requests"))
@@ -414,7 +547,9 @@ def _fireworks(wait=False):
     data = entry.get("data")
     limits = []
     if data and data.get("spend_cap"):
-        limits.append(_limit("Monthly spend cap", round(data["spend_used"] or data["month"]["cost"], 4), data["spend_cap"], "usd"))
+        start, end = billing_period(time.time())
+        limits.append(_limit("Monthly spend cap", round(data["spend_used"] or data["month"]["cost"], 4), data["spend_cap"],
+                             "usd", resets=end.timestamp(), starts=start.timestamp(), period=start.strftime("%Y-%m")))
     on = bool(_flag("llm_api_key")) and service_for(settings.get("llm_base_url")) == "fireworks"
     return {
         "id": "fireworks", "name": "Fireworks", "does": "the API brain when Claude Code fails, and the pool",
@@ -452,7 +587,8 @@ def _rate_limits(service, now):
         if window is None or at + window <= now:
             continue
         limits.append(_limit(what.replace("-", " ").capitalize(), maximum - remaining, maximum, what,
-                             resets=at + window, note="as of the last call"))
+                             resets=at + window, note="as of the last call",
+                             period=datetime.datetime.fromtimestamp(at).strftime("%Y-%m-%d"), pace=False))
     return limits, stored.get("at")
 
 
@@ -484,21 +620,41 @@ def _groq(now):
     }
 
 
-def _cartesia(month_row):
-    limits = []
+def _cartesia(now, wait=False):
+    day = renews_day()
+    start, end = billing_period(now, day)
+    ours = db.usage_totals(start.timestamp()).get("cartesia") or {}
+    entry = provider("cartesia", wait) or {}
+    data = entry.get("data")
+    theirs = data if data and abs(float(data.get("since") or 0) - start.timestamp()) < 1 else None
+    used = float(theirs["credits"]) if theirs else float(ours.get("units_ok") or 0)
     try:
         credits = float(_flag("usage.cartesia.monthly_credits") or 0)
     except ValueError:
         credits = 0
+    limits = []
     if credits:
-        limits.append(_limit("Plan credits this month", float((month_row or {}).get("units") or 0), credits, "characters"))
+        limits.append(_limit("Plan credits this period" if day else "Plan credits this month", used, credits,
+                             "characters", resets=end.timestamp(), starts=start.timestamp(),
+                             period=start.strftime("%Y-%m-%d")))
     on = _flag("tts_provider") == "cartesia" and bool(_flag("tts_api_key"))
+    out = out_state("cartesia")
+    renews = f", the plan renews on {end.strftime('%a %d %b')}" if day else ""
+    if theirs:
+        note = f"Credits from Cartesia's usage API since the plan renewed{renews}."
+    else:
+        note = ("No admin key for Cartesia's usage API (usage.cartesia.admin_key), so counted by us: one credit per "
+                f"character spoken, everywhere his voice is made{renews}.")
+    if not credits:
+        note += " Set usage.cartesia.monthly_credits to the plan size to see what is left."
+    if out:
+        note += " The last call was refused for want of credits."
     return {
-        "id": "cartesia", "name": "Cartesia", "does": "his voice, at the desk and in voice notes", "source": "ours",
-        "unit": "characters",
-        "source_note": "No usage API, counted by us: one credit per character spoken. Set usage.cartesia.monthly_credits to the plan size to see what is left.",
-        "cost_kind": "credits", "limits": limits, "status": _status(limits, on), "checked": None, "provider": None,
-        "error": "",
+        "id": "cartesia", "name": "Cartesia", "does": "his voice, at the desk, on the phone and in voice notes",
+        "source": "both" if theirs else "ours", "unit": "characters", "source_note": note,
+        "cost_kind": "credits", "limits": limits, "status": _status(limits, on, bool(out)),
+        "checked": entry.get("read") if theirs else None, "provider": {"credits": theirs["credits"]} if theirs else None,
+        "error": entry.get("error", ""), "out": out, "period_start": start.timestamp(),
     }
 
 
@@ -516,13 +672,16 @@ def report(since=None, now=None, wait=False):
     this_month = db.usage_totals(month.timestamp())
     days = db.usage_days(start.timestamp())
     models = db.usage_models(month.timestamp())
-    services = [_claude(now), _openrouter(wait), _fireworks(wait), _groq(now), _cartesia(this_month.get("cartesia"))]
+    services = [_claude(now), _openrouter(wait), _fireworks(wait), _groq(now), _cartesia(now, wait)]
     for service in services:
         sid, unit = service["id"], service["unit"]
         service.setdefault("balance", None)
+        service.setdefault("out", None)
         service["session"] = _span(session.get(sid), unit) if since else None
         service["today"] = _span(today.get(sid), unit)
-        service["month"] = _span(this_month.get(sid), unit)
+        period = service.pop("period_start", None)
+        span = db.usage_totals(period) if period and period != month.timestamp() else this_month
+        service["month"] = _span(span.get(sid), unit)
         service["history"] = _history(days, sid, HISTORY_FIELD[sid], start)
         service["history_unit"] = HISTORY_UNIT[sid]
         service["models"] = [

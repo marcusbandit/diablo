@@ -35,7 +35,12 @@ def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO)
             },
             timeout=60,
         ) as response:
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as error:
+                if usage.refused_for_credits(error):
+                    usage.mark_out("cartesia", origin)
+                raise
             said = speechjoin.cartesia_events(response.iter_lines())
         ok = True
         return said
@@ -147,6 +152,8 @@ def _cartesia_runs(text, language, origin, persona=personas.DIABLO):
 def speak(text, voice_note=False, language="en", origin="voice note", persona=None):
     """The text in a persona's voice; with none named, in the voice of whoever answered last."""
     provider = settings.get("tts_provider")
+    if provider == "cartesia" and usage.is_out("cartesia"):
+        raise RuntimeError("cartesia is out of credits")
     if provider == "cartesia":
         audio = _cartesia_runs(text, language, origin, personas.valid(persona) or personas.current())
     elif provider == "openai":

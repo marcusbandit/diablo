@@ -85,6 +85,11 @@ DEFAULTS = {
     "proactive.night": "23:00-09:00",
     "proactive.poll_s": "60",
     "proactive.after_turn_min": "5",
+    "usage.watch": "on",
+    "usage.watch_min": "15",
+    "usage.cartesia.monthly_credits": "",
+    "usage.cartesia.renews_day": "",
+    "usage.cartesia.admin_key": "",
     "selftest.enabled": "on",
     "selftest.every_min": "45",
     "selftest.units": localenv.get("DIABLO_SELFTEST_UNITS") or (

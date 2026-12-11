@@ -352,6 +352,7 @@ class UsageIn(BaseModel):
     units: float = 1
     origin: str = ""
     ok: bool = True
+    failure: str = ""
 
 
 class TaskIn(BaseModel):
@@ -1908,6 +1909,8 @@ def usage_add(body: UsageIn, _: None = Depends(require_token)):
         raise HTTPException(status_code=400, detail="units out of range")
     cost = usage.transcription_cost(body.service, body.model, body.units) if body.unit == "seconds" and body.ok else None
     usage.record(body.service, body.model, body.unit, body.units, cost=cost, origin=body.origin or "client", ok=body.ok)
+    if body.failure == "credits" and body.service in usage.OUT_TRACKED:
+        usage.mark_out(body.service, body.origin or "client")
     return {"ok": True}
 
 
@@ -2978,6 +2981,10 @@ async def on_startup():
         from . import selftest
 
         asyncio.create_task(selftest.run(delivery.deliver))
+    if os.environ.get("DIABLO_SPENDWATCH", "1") != "0":
+        from . import spendwatch
+
+        asyncio.create_task(spendwatch.run(delivery.deliver))
     if os.environ.get("DIABLO_MAIL", "1") != "0":
         from . import mailbox, mailnews
 
