@@ -1265,6 +1265,7 @@ ShellRoot {
             labelled: root.labelled
             onLabelToggled: on => root.setLabelled(on)
             earsUrl: Quickshell.env("DIABLO_EARS_URL") || "http://127.0.0.1:8758"
+            facesDir: `${Quickshell.shellDir}/../assets/faces`
             hubUrl: root.hubUrl
             hubToken: root.hubToken
             tasks: root.hubTasks

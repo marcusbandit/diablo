@@ -1,0 +1,1409 @@
+import QtQuick
+import QtQuick.Shapes
+import QtQuick.Effects
+
+// Settings in the central card: a rail of sections on the left and the chosen one beside it,
+// its settings in boxed groups. Your voice comes first: his name and Milim's, each in that
+// persona's colour with how well it knows you, the voice setup, and the ears' own switches and
+// meters. It talks to the ears' control panel (voice/ears_api.py) on this machine and to the hub
+// for what he offers on his own (/v1/proactive).
+Item {
+    id: settings
+
+    required property var style
+    property bool active: false
+    property string earsUrl: "http://127.0.0.1:8758"
+    property string hubUrl: ""
+    property string hubToken: ""
+    property string facesDir: ""
+    property bool followCursor: true
+    property bool labelled: false
+    property int mouthDelayMs: 0
+    // The hub's last load snapshot, its last contact and recent outages, from busy.py (hub-load.json).
+    property var hubLoad: null
+    // A section asked for from outside (panel.json's page): "settings" and "voice" open Your
+    // voice, "hub" the hub. pageAt is when it was asked, so asking twice opens it again.
+    property string page: ""
+    property real pageAt: 0
+    property string section: "voice"
+    signal followChanged(bool on)
+    signal labelToggled(bool on)
+    signal tuneMouthRequested
+
+    readonly property var words: ({
+        railVoice: "Your voice", railOwn: "On his own", railScreen: "On screen", railHub: "Hub status",
+        groupListening: "Listening", groupDuck: "Other sound", groupMusic: "Music", groupMail: "Mail",
+        groupCheckins: "Check-ins", groupMouth: "His mouth", groupLoad: "Load", groupOutages: "Recent outages",
+        statQuiet: "Quiet room", statNoise: "Over noise", statFalse: "False wakes in {hours} h", statRecordings: "Recordings",
+        statKept: "Calls kept", learnedOn: "Learned {date}", notTaught: "Not taught yet",
+        takesKept: "Kept {kept} of {total} takes", takesAll: "Kept all {total} takes", learning: "Learning your voice",
+        noOutages: "None", lastContact: "Last contact", labelSwitch: "Label drawings and cards" })
+
+    readonly property var sections: [
+        { id: "voice", label: settings.words.railVoice, icon: settings.icons.mic },
+        { id: "own", label: settings.words.railOwn, icon: settings.icons.bell },
+        { id: "screen", label: settings.words.railScreen, icon: settings.icons.screen },
+        { id: "hub", label: settings.words.railHub, icon: settings.icons.hub }]
+    // Material Icons (Apache 2.0), on a 24 px grid.
+    readonly property var icons: ({
+        mic: "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z",
+        bell: "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z",
+        screen: "M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z",
+        hub: "M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z" })
+
+    // ---- what it reads ------------------------------------------------------------------------
+    property var ears: null
+    property var live: null
+    property string earsError: ""
+    // What went wrong with the last press under Your voice, shown beside its buttons for a while.
+    property string voiceError: ""
+    property var proactive: null
+    property real hubNow: Date.now() / 1000
+    readonly property var session: settings.ears?.session ?? null
+    readonly property bool training: !!settings.session?.active
+    readonly property string trainingWord: settings.session?.word ?? "diablo"
+    readonly property var wakeWords: [
+        { word: "diablo", name: "Diablo", him: true, trained: !!settings.ears?.trained, model: settings.ears?.model ?? null, live: settings.ears?.live_wakes ?? null },
+        { word: "milim", name: "Milim", him: false, trained: !!settings.ears?.words?.milim?.trained, model: settings.ears?.words?.milim?.model ?? null, live: null }]
+    readonly property bool hubDown: settings.hubLoad?.down_since != null
+    readonly property var hubRows: {
+        const snap = settings.hubLoad?.snapshot ?? null;
+        if (!snap)
+            return [];
+        const hub = snap.hub ?? {};
+        const box = snap.box ?? {};
+        const size = mb => mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+        const rows = [["Status", ({ calm: "Calm", busy: "Busy", overloaded: "Overloaded" })[snap.level] ?? snap.level, snap.level === "overloaded"],
+            ["Running turns", hub.turns], ["Claude sessions", hub.sessions], ["Helper agents", hub.subagents],
+            ["Watched threads", hub.watched_threads], ["MCP servers", hub.mcp],
+            ["Diablo processes", hub.processes !== undefined ? `${hub.processes} using ${size(hub.memory_mb ?? 0)}` : undefined],
+            ["All processes", hub.box_processes],
+            ["CPU", box.load && box.cores ? `Load ${Number(box.load[0]).toFixed(1)} on ${box.cores} cores` : undefined],
+            ["Memory", box.memory_available_mb != null && box.memory_total_mb != null ? `${size(box.memory_available_mb)} free of ${size(box.memory_total_mb)}` : undefined],
+            ["Swap", box.swap_used_mb != null ? `${size(box.swap_used_mb)} used` : undefined],
+            ["Restarts in 24 h", hub.restarts?.day]];
+        return rows.filter(r => r[1] !== undefined && r[1] !== null).map(r => ({ label: r[0], value: String(r[1]), warn: r[2] === true }));
+    }
+    readonly property var hubOutages: (settings.hubLoad?.outages ?? []).slice().reverse()
+
+    function span(seconds: real): string {
+        const s = Math.max(0, Math.round(seconds));
+        if (s < 60)
+            return `${s} s`;
+        const m = Math.round(s / 60);
+        return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
+    }
+
+    function clockOf(seconds: real): string {
+        const d = new Date(seconds * 1000);
+        const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        return d.toDateString() === new Date().toDateString() ? hm : `${d.getDate()}/${d.getMonth() + 1} ${hm}`;
+    }
+
+    function dayOf(iso: string): string {
+        const d = new Date(iso);
+        return isNaN(d.getTime()) ? iso.slice(0, 10) : Qt.formatDate(d, "d MMM");
+    }
+
+    function percent(value: var): string {
+        return `${Math.round((value ?? 0) * 100)}%`;
+    }
+
+    function request(method: string, path: string, body: var, done: var) {
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            let reply = null;
+            try {
+                reply = JSON.parse(xhr.responseText);
+            } catch (e) {}
+            if (done)
+                done(xhr.status, reply);
+        };
+        xhr.open(method, settings.earsUrl + path);
+        if (method === "POST") {
+            xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.setRequestHeader("X-Diablo-Ears", "1");
+        }
+        xhr.send(body ? JSON.stringify(body) : null);
+    }
+
+    function refresh() {
+        settings.request("GET", "/v1/ears", null, (status, reply) => {
+            if (status === 200 && reply) {
+                settings.ears = reply;
+                settings.earsError = "";
+            } else {
+                settings.earsError = status === 0 ? "The ears are not running on this computer." : `The ears answered ${status}.`;
+            }
+        });
+    }
+
+    function act(path: string, body: var, voice: bool) {
+        settings.request("POST", path, body || {}, (status, reply) => {
+            const error = status === 200 ? "" : reply?.error ?? (status === 0 ? "The ears are not running on this computer." : `That did not work (${status}).`);
+            if (voice)
+                settings.voiceError = error;
+            else if (error !== "")
+                settings.earsError = error;
+            settings.refresh();
+        });
+    }
+
+    function hub(method: string, path: string, body: var) {
+        if (settings.hubUrl === "")
+            return;
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            try {
+                const reply = JSON.parse(xhr.responseText);
+                if (xhr.status === 200 && reply)
+                    settings.proactive = reply;
+            } catch (e) {}
+        };
+        xhr.open(method, settings.hubUrl.replace(/\/$/, "") + path);
+        xhr.setRequestHeader("X-Diablo-Token", settings.hubToken);
+        if (method === "POST")
+            xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(body ? JSON.stringify(body) : null);
+    }
+
+    function proactiveSet(body: var) {
+        settings.hub("POST", "/v1/proactive", body);
+    }
+
+    function showPage() {
+        const to = ({ settings: "voice", voice: "voice", hub: "hub", own: "own", screen: "screen" })[settings.page];
+        if (to)
+            settings.open(to);
+    }
+
+    function open(id: string) {
+        if (settings.section !== id) {
+            settings.section = id;
+            pane.contentY = 0;
+            arrive.restart();
+        }
+    }
+
+    // The arrow keys move between sections, the page keys and Home and End scroll the one open.
+    function key(event: var) {
+        const at = settings.sections.findIndex(s => s.id === settings.section);
+        const page = pane.height * 0.9;
+        const keys = { [Qt.Key_PageUp]: -page, [Qt.Key_PageDown]: page };
+        if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+            const next = Math.max(0, Math.min(settings.sections.length - 1, at + (event.key === Qt.Key_Down ? 1 : -1)));
+            settings.open(settings.sections[next].id);
+            event.accepted = true;
+        } else if (event.key in keys) {
+            wheel.scrollBy(keys[event.key]);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+            wheel.scrollTo(event.key === Qt.Key_Home ? wheel.top : wheel.bottom);
+            event.accepted = true;
+        }
+    }
+
+    onPageAtChanged: settings.showPage()
+    onPageChanged: settings.showPage()
+    Component.onCompleted: settings.showPage()
+    onVoiceErrorChanged: if (settings.voiceError !== "")
+        voiceErrorShown.restart()
+
+    Timer {
+        id: voiceErrorShown
+
+        interval: 8000
+        onTriggered: settings.voiceError = ""
+    }
+
+    // The ears, read while Settings is open: the whole status each second, the meters faster.
+    Timer {
+        interval: settings.training ? 500 : 1500
+        repeat: true
+        triggeredOnStart: true
+        running: settings.active
+        onTriggered: settings.refresh()
+    }
+
+    Timer {
+        interval: 120
+        repeat: true
+        running: settings.active && settings.ears !== null && settings.section === "voice"
+        onTriggered: settings.request("GET", "/v1/ears/live", null, (status, reply) => {
+            if (status === 200)
+                settings.live = reply;
+        })
+    }
+
+    Timer {
+        interval: 10000
+        repeat: true
+        triggeredOnStart: true
+        running: settings.active && settings.hubUrl !== ""
+        onTriggered: settings.hub("GET", "/v1/proactive", null)
+    }
+
+    Timer {
+        interval: 5000
+        repeat: true
+        triggeredOnStart: true
+        running: settings.active && settings.section === "hub"
+        onTriggered: settings.hubNow = Date.now() / 1000
+    }
+
+    // ---- the rail -----------------------------------------------------------------------------
+    Column {
+        id: rail
+
+        width: 232
+        spacing: 4
+
+        Repeater {
+            model: settings.sections
+
+            Rectangle {
+                id: railItem
+
+                required property var modelData
+                readonly property bool lit: settings.section === modelData.id
+                // A dot when something there wants a look: a setup running, the hub out of reach.
+                readonly property color flag: modelData.id === "voice" && settings.training ? settings.style.listening
+                    : modelData.id === "hub" && settings.hubDown ? settings.style.trouble
+                    : modelData.id === "voice" && settings.earsError !== "" ? settings.style.trouble : "transparent"
+
+                width: rail.width
+                height: 50
+                radius: 10
+                color: railItem.lit ? settings.style.raised : railMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.03) : "transparent"
+                border.width: railItem.lit ? 1 : 0
+                border.color: settings.style.line
+
+                Shape {
+                    x: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 22
+                    height: 22
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        strokeWidth: -1
+                        fillColor: railItem.lit ? settings.style.strong : settings.style.quiet
+                        scale: Qt.size(22 / 24, 22 / 24)
+
+                        PathSvg { path: railItem.modelData.icon }
+                    }
+                }
+
+                Text {
+                    x: 52
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - x - 34
+                    text: railItem.modelData.label
+                    color: railItem.lit ? settings.style.strong : railMouse.containsMouse ? settings.style.text : settings.style.quiet
+                    font.family: settings.style.family
+                    font.pixelSize: settings.style.body
+                    font.weight: railItem.lit ? Font.DemiBold : Font.Normal
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: railItem.flag
+                }
+
+                MouseArea {
+                    id: railMouse
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: settings.open(railItem.modelData.id)
+                }
+            }
+        }
+    }
+
+    // ---- the open section ---------------------------------------------------------------------
+    Flickable {
+        id: pane
+
+        readonly property int gap: 20
+        // Two groups side by side where the card is wide enough, else one under the other.
+        readonly property bool wide: pane.width >= 820
+        readonly property real half: pane.wide ? (pane.width - pane.gap) / 2 : pane.width
+
+        x: rail.width + 36
+        width: parent.width - x
+        height: parent.height
+        contentWidth: width
+        contentHeight: paneColumn.implicitHeight + 20
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        WheelStep {
+            id: wheel
+
+            flick: pane
+        }
+
+        Column {
+            id: paneColumn
+
+            width: pane.width
+            spacing: 28
+
+            NumberAnimation on opacity {
+                id: arrive
+
+                from: 0.35
+                to: 1
+                duration: 160
+                easing.type: Easing.OutCubic
+            }
+
+            // ---- Your voice ----
+            ErrorLine {
+                visible: settings.section === "voice" && settings.earsError !== ""
+                text: settings.earsError
+            }
+
+            // His name and Milim's side by side; while a setup runs, that one name takes the row.
+            Flow {
+                width: pane.width
+                visible: settings.section === "voice" && !settings.training
+                spacing: pane.gap
+
+                Repeater {
+                    model: settings.wakeWords
+
+                    WakeTile {
+                        required property var modelData
+
+                        width: pane.half
+                        info: modelData
+                    }
+                }
+            }
+
+            SessionTile {
+                visible: settings.section === "voice" && settings.training
+                width: pane.width
+            }
+
+            Flow {
+                width: pane.width
+                visible: settings.section === "voice"
+                spacing: pane.gap
+
+                Group {
+                    width: pane.half
+                    title: settings.words.groupListening
+
+                    SwitchRow {
+                        first: true
+                        label: "Listening for his name"
+                        on: settings.ears?.listening ?? false
+                        enabled: settings.ears !== null
+                        onToggled: on => settings.act("/v1/ears/listen", { on: on }, false)
+                    }
+
+                    MeterRow {
+                        label: "Microphone"
+                        value: Math.min(1, Math.sqrt((settings.live?.mic ?? 0) * 12))
+                        hue: settings.style.listening
+                    }
+
+                    MeterRow {
+                        label: "Hears his name"
+                        value: Math.min(1, settings.live?.score ?? 0)
+                        mark: settings.ears?.live?.threshold ?? -1
+                        hue: settings.style.speaking
+                    }
+                }
+
+                Group {
+                    width: pane.half
+                    title: settings.words.groupDuck
+
+                    SwitchRow {
+                        first: true
+                        label: "Turn other sound down while you talk to him"
+                        on: settings.ears?.duck?.on ?? true
+                        enabled: settings.ears !== null
+                        onToggled: on => settings.act("/v1/ears/duck", { on: on }, false)
+                    }
+
+                    ChoiceRow {
+                        visible: settings.ears?.duck?.on ?? false
+                        label: "Down to"
+                        choices: settings.ears?.duck?.levels ?? []
+                        current: settings.ears?.duck?.level ?? -1
+                        unit: "%"
+                        onPicked: value => settings.act("/v1/ears/duck", { level: value }, false)
+                    }
+                }
+            }
+
+            // ---- On his own ----
+            Flow {
+                width: pane.width
+                visible: settings.section === "own" && settings.proactive !== null
+                spacing: pane.gap
+
+                Column {
+                    width: pane.half
+                    spacing: pane.gap + 8
+
+                    Group {
+                        width: parent.width
+                        title: settings.words.groupMusic
+
+                        SwitchRow {
+                            first: true
+                            label: "Offer music when it is quiet"
+                            on: settings.proactive?.enabled ?? false
+                            onToggled: on => settings.proactiveSet({ enabled: on })
+                        }
+
+                        ChoiceRow {
+                            visible: settings.proactive?.enabled ?? false
+                            label: "Quiet for"
+                            choices: settings.proactive?.choices ?? []
+                            current: settings.proactive?.quiet_min ?? -1
+                            unit: " min"
+                            onPicked: value => settings.proactiveSet({ quiet_min: value })
+                        }
+                    }
+
+                    Group {
+                        width: parent.width
+                        title: settings.words.groupMail
+
+                        SwitchRow {
+                            first: true
+                            label: "Announce new mail"
+                            on: settings.proactive?.mail?.enabled ?? false
+                            onToggled: on => settings.proactiveSet({ mail: on })
+                        }
+
+                        SwitchRow {
+                            visible: settings.proactive?.mail?.enabled ?? false
+                            label: "Speak aloud at the desk"
+                            on: settings.proactive?.mail?.spoken ?? false
+                            onToggled: on => settings.proactiveSet({ mail_spoken: on })
+                        }
+                    }
+                }
+
+                Group {
+                    width: pane.half
+                    title: settings.words.groupCheckins
+
+                    SwitchRow {
+                        first: true
+                        label: "Ask if you have eaten"
+                        on: settings.proactive?.checkins?.meal ?? false
+                        onToggled: on => settings.proactiveSet({ checkins: { meal: on } })
+                    }
+
+                    SwitchRow {
+                        label: "Announce GitHub updates"
+                        on: settings.proactive?.checkins?.github ?? false
+                        onToggled: on => settings.proactiveSet({ checkins: { github: on } })
+                    }
+
+                    SwitchRow {
+                        label: "Speak up when T3 needs you"
+                        on: settings.proactive?.checkins?.t3 ?? false
+                        onToggled: on => settings.proactiveSet({ checkins: { t3: on } })
+                    }
+
+                    SwitchRow {
+                        label: "Ask about creatine"
+                        on: settings.proactive?.checkins?.creatine ?? false
+                        onToggled: on => settings.proactiveSet({ checkins: { creatine: on } })
+                    }
+                }
+            }
+
+            ErrorLine {
+                visible: settings.section === "own" && settings.proactive === null
+                text: settings.hubUrl === "" ? "No hub to ask on this computer." : "The hub has not answered yet."
+                color: settings.style.quiet
+            }
+
+            // ---- On screen ----
+            Flow {
+                width: pane.width
+                visible: settings.section === "screen"
+                spacing: pane.gap
+
+                Group {
+                    width: pane.half
+                    title: settings.words.railScreen
+
+                    SwitchRow {
+                        first: true
+                        label: "Follow the cursor"
+                        on: settings.followCursor
+                        onToggled: on => settings.followChanged(on)
+                    }
+
+                    SwitchRow {
+                        label: settings.words.labelSwitch
+                        on: settings.labelled
+                        onToggled: on => settings.labelToggled(on)
+                    }
+                }
+
+                Group {
+                    width: pane.half
+                    title: settings.words.groupMouth
+
+                    ButtonRow {
+                        first: true
+                        label: settings.mouthDelayMs === 0 ? "In step with his voice"
+                            : `${Math.abs(settings.mouthDelayMs)} ms ${settings.mouthDelayMs > 0 ? "after" : "before"} his voice`
+                        button: "Tune his mouth"
+                        onPressed: settings.tuneMouthRequested()
+                    }
+                }
+            }
+
+            // ---- Hub status ----
+            // What the hub says about itself, with the dot in its state's colour.
+            Rectangle {
+                visible: settings.section === "hub"
+                width: pane.width
+                height: Math.max(76, hubLine.implicitHeight + (pane.wide ? 40 : contact.implicitHeight + 52))
+                radius: 14
+                color: settings.style.raised
+                border.width: 1
+                border.color: settings.hubDown ? settings.style.trouble : settings.style.line
+
+                Rectangle {
+                    id: hubDot
+
+                    x: 22
+                    y: pane.wide ? (parent.height - height) / 2 : hubLine.y + 8
+                    width: 12
+                    height: 12
+                    radius: 6
+                    color: settings.hubLoad === null ? settings.style.faint : settings.hubDown ? settings.style.trouble
+                        : (settings.hubLoad?.snapshot?.level ?? "") === "overloaded" ? settings.style.thinking : settings.style.speaking
+                }
+
+                Text {
+                    id: hubLine
+
+                    x: 48
+                    y: pane.wide ? (parent.height - height) / 2 : 20
+                    width: parent.width - x - (pane.wide ? contact.implicitWidth + 44 : 22)
+                    text: settings.hubLoad === null ? "No word from the hub yet." : settings.hubLoad?.line || "Reachable."
+                    color: settings.style.strong
+                    font.family: settings.style.family
+                    font.pixelSize: settings.style.body + 2
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.Wrap
+                }
+
+                Text {
+                    id: contact
+
+                    x: pane.wide ? parent.width - width - 22 : 48
+                    y: pane.wide ? (parent.height - height) / 2 : hubLine.y + hubLine.height + 6
+                    visible: settings.hubLoad !== null
+                    text: `${settings.words.lastContact} ${settings.hubLoad?.ok_at ? `${settings.span(settings.hubNow - settings.hubLoad.ok_at)} ago` : "never"}`
+                    color: settings.hubDown ? settings.style.trouble : settings.style.quiet
+                    font.family: settings.style.family
+                    font.pixelSize: settings.style.body
+                }
+            }
+
+            Group {
+                visible: settings.section === "hub" && settings.hubRows.length > 0
+                width: pane.width
+                title: settings.words.groupLoad
+
+                Grid {
+                    columns: pane.wide ? 2 : 1
+                    columnSpacing: 0
+
+                    Repeater {
+                        model: settings.hubRows
+
+                        ValueRow {
+                            required property var modelData
+                            required property int index
+
+                            width: pane.wide ? (pane.width - 2) / 2 : pane.width - 2
+                            first: index < (pane.wide ? 2 : 1)
+                            label: modelData.label
+                            value: modelData.value
+                            warn: modelData.warn
+                        }
+                    }
+                }
+            }
+
+            Group {
+                visible: settings.section === "hub" && settings.hubLoad !== null
+                width: pane.half
+                title: settings.words.groupOutages
+
+                ValueRow {
+                    first: true
+                    visible: settings.hubOutages.length === 0
+                    label: settings.words.noOutages
+                    value: ""
+                }
+
+                Repeater {
+                    model: settings.hubOutages
+
+                    ValueRow {
+                        required property var modelData
+                        required property int index
+
+                        first: index === 0
+                        label: settings.clockOf(modelData.from)
+                        value: modelData.to == null ? "Still out" : `Out ${settings.span(modelData.to - modelData.from)}`
+                        warn: modelData.to == null
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- parts ----------------------------------------------------------------------------------
+
+    // A titled box of rows; each row after the first draws the line above it.
+    component Group: Column {
+        id: group
+
+        property string title
+        default property alias rows: box.data
+
+        spacing: 10
+
+        Text {
+            x: 4
+            text: group.title
+            color: settings.style.quiet
+            font.family: settings.style.family
+            font.pixelSize: settings.style.caption + 1
+            font.weight: Font.DemiBold
+        }
+
+        Rectangle {
+            width: group.width
+            height: box.implicitHeight
+            radius: 14
+            color: settings.style.raised
+            border.width: 1
+            border.color: settings.style.line
+            clip: true
+
+            Column {
+                id: box
+
+                width: parent.width
+            }
+        }
+    }
+
+    component RowBase: Item {
+        id: base
+
+        property bool first: false
+        property bool hovered: false
+
+        width: parent ? parent.width : 0
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: 13
+            color: Qt.rgba(1, 1, 1, 0.025)
+            visible: base.hovered && base.enabled
+        }
+
+        Rectangle {
+            visible: !base.first
+            x: 20
+            width: parent.width - 40
+            height: 1
+            color: settings.style.line
+        }
+    }
+
+    component SwitchRow: RowBase {
+        id: row
+
+        property string label
+        property bool on
+        signal toggled(bool on)
+
+        implicitHeight: Math.max(62, rowLabel.implicitHeight + 28)
+        height: implicitHeight
+        hovered: rowMouse.containsMouse
+        opacity: row.enabled ? 1 : 0.5
+
+        Text {
+            id: rowLabel
+
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - 96
+            text: row.label
+            color: settings.style.strong
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body
+            wrapMode: Text.Wrap
+        }
+
+        Rectangle {
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 50
+            height: 30
+            radius: 15
+            color: row.on ? settings.style.diablo : settings.style.line
+
+            Behavior on color { ColorAnimation { duration: 150 } }
+
+            Rectangle {
+                x: row.on ? parent.width - width - 4 : 4
+                anchors.verticalCenter: parent.verticalCenter
+                width: 22
+                height: 22
+                radius: 11
+                color: row.on ? settings.style.base : settings.style.text
+
+                Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            }
+        }
+
+        // The whole row is the switch.
+        MouseArea {
+            id: rowMouse
+
+            anchors.fill: parent
+            enabled: row.enabled
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: row.toggled(!row.on)
+        }
+    }
+
+    component ChoiceRow: RowBase {
+        id: choice
+
+        property string label
+        property var choices: []
+        property int current: -1
+        property string unit
+        signal picked(int value)
+
+        implicitHeight: 62
+        height: implicitHeight
+
+        Text {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            text: choice.label
+            color: settings.style.text
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body
+        }
+
+        // One track, the picked one lifted out of it.
+        Rectangle {
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: segments.implicitWidth + 8
+            height: 40
+            radius: 10
+            color: settings.style.base
+            border.width: 1
+            border.color: settings.style.line
+
+            Row {
+                id: segments
+
+                x: 4
+                anchors.verticalCenter: parent.verticalCenter
+
+                Repeater {
+                    model: choice.choices
+
+                    Rectangle {
+                        id: segment
+
+                        required property int modelData
+                        readonly property bool lit: segment.modelData === choice.current
+
+                        width: segmentText.implicitWidth + 26
+                        height: 32
+                        radius: 7
+                        color: segment.lit ? settings.style.line : segmentMouse.containsMouse ? settings.style.raised : "transparent"
+
+                        Text {
+                            id: segmentText
+
+                            anchors.centerIn: parent
+                            text: `${segment.modelData}${choice.unit}`
+                            color: segment.lit ? settings.style.strong : settings.style.quiet
+                            font.family: settings.style.family
+                            font.pixelSize: settings.style.body - 2
+                            font.weight: segment.lit ? Font.DemiBold : Font.Normal
+                        }
+
+                        MouseArea {
+                            id: segmentMouse
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: choice.picked(segment.modelData)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    component ValueRow: RowBase {
+        id: valueRow
+
+        property string label
+        property string value
+        property bool warn: false
+
+        implicitHeight: 52
+        height: implicitHeight
+        hovered: valueMouse.containsMouse
+
+        Text {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            text: valueRow.label
+            color: settings.style.text
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body
+        }
+
+        Text {
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            text: valueRow.value
+            color: valueRow.warn ? settings.style.trouble : settings.style.strong
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body
+            font.weight: Font.DemiBold
+        }
+
+        MouseArea {
+            id: valueMouse
+
+            anchors.fill: parent
+            hoverEnabled: true
+        }
+    }
+
+    component ButtonRow: RowBase {
+        id: buttonRow
+
+        property string label
+        property string button
+        signal pressed
+
+        implicitHeight: 66
+        height: implicitHeight
+
+        Text {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - rowButton.width - 36
+            text: buttonRow.label
+            color: settings.style.strong
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body
+            elide: Text.ElideRight
+        }
+
+        Button {
+            id: rowButton
+
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            text: buttonRow.button
+            onClicked: buttonRow.pressed()
+        }
+    }
+
+    // A live level: the label, a bar, and the mark he wakes at.
+    component MeterRow: RowBase {
+        id: meter
+
+        property string label
+        property real value: 0
+        property real mark: -1
+        property color hue
+
+        implicitHeight: 52
+        height: implicitHeight
+
+        Text {
+            id: meterLabel
+
+            x: 20
+            width: 150
+            anchors.verticalCenter: parent.verticalCenter
+            text: meter.label
+            color: settings.style.text
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body - 1
+            elide: Text.ElideRight
+        }
+
+        Rectangle {
+            id: track
+
+            x: 180
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - 20
+            height: 8
+            radius: 4
+            color: settings.style.line
+
+            Rectangle {
+                width: track.width * Math.max(0, Math.min(1, meter.value))
+                height: parent.height
+                radius: 4
+                color: meter.hue
+
+                Behavior on width { NumberAnimation { duration: 110 } }
+            }
+
+            Rectangle {
+                visible: meter.mark >= 0
+                x: track.width * meter.mark - 1
+                y: -5
+                width: 2
+                height: 18
+                radius: 1
+                color: settings.style.strong
+            }
+        }
+    }
+
+    component Button: Rectangle {
+        id: button
+
+        property string text
+        // A filled button takes this colour; transparent is the quiet outlined kind.
+        property color fill: "transparent"
+        readonly property bool filled: button.fill.a > 0
+        signal clicked
+
+        implicitWidth: buttonText.implicitWidth + 36
+        implicitHeight: 42
+        width: implicitWidth
+        height: implicitHeight
+        radius: 10
+        opacity: button.enabled ? 1 : 0.5
+        color: button.filled ? (buttonMouse.containsMouse ? Qt.lighter(button.fill, 1.08) : button.fill)
+            : (buttonMouse.containsMouse ? settings.style.line : "transparent")
+        border.width: button.filled ? 0 : 1
+        border.color: settings.style.faint
+
+        Text {
+            id: buttonText
+
+            anchors.centerIn: parent
+            text: button.text
+            color: button.filled ? settings.style.base : settings.style.strong
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body - 1
+            font.weight: Font.DemiBold
+        }
+
+        MouseArea {
+            id: buttonMouse
+
+            anchors.fill: parent
+            enabled: button.enabled
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: button.clicked()
+        }
+    }
+
+    component ErrorLine: Text {
+        width: pane.width
+        color: settings.style.trouble
+        font.family: settings.style.family
+        font.pixelSize: settings.style.body
+        wrapMode: Text.Wrap
+    }
+
+    // A figure and what it counts.
+    component Figure: Column {
+        id: figure
+
+        property string value
+        property string label
+        property bool warn: false
+
+        spacing: 2
+
+        Text {
+            text: figure.value
+            color: figure.warn ? settings.style.trouble : settings.style.strong
+            font.family: settings.style.family
+            font.pixelSize: 30
+            font.weight: Font.DemiBold
+        }
+
+        Text {
+            width: figure.width
+            text: figure.label
+            wrapMode: Text.Wrap
+            color: settings.style.quiet
+            font.family: settings.style.family
+            font.pixelSize: settings.style.caption
+        }
+    }
+
+    // His face on its disc, as the orb draws it, with the horns in a persona's colour.
+    component Avatar: Item {
+        id: avatar
+
+        property color hue
+
+        width: 60
+        height: 60
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 52
+            height: 52
+            radius: 26
+            color: Qt.rgba(0.06, 0.07, 0.08, 0.94)
+            border.width: 1
+            border.color: Qt.rgba(avatar.hue.r, avatar.hue.g, avatar.hue.b, 0.45)
+        }
+
+        Image {
+            anchors.centerIn: parent
+            width: 88
+            height: 88
+            source: settings.facesDir !== "" ? `file://${settings.facesDir}/resting/1.png` : ""
+            sourceSize: Qt.size(160, 160)
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                colorization: 1.0
+                colorizationColor: Qt.lighter(settings.style.asleep, 1.7)
+            }
+        }
+
+        Image {
+            anchors.centerIn: parent
+            width: 88
+            height: 88
+            source: settings.facesDir !== "" ? `file://${settings.facesDir}/horns/1.png` : ""
+            sourceSize: Qt.size(160, 160)
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                colorization: 1.0
+                colorizationColor: Qt.lighter(avatar.hue, 1.1)
+            }
+        }
+    }
+
+    // One name he wakes on: who it is, how well it knows you, and the buttons that teach it.
+    component WakeTile: Rectangle {
+        id: tile
+
+        property var info
+        readonly property color hue: settings.style.speakerColor(tile.info.word)
+        readonly property var model: tile.info.model
+        readonly property int kept: tile.info.live?.pos ?? 0
+
+        height: tileColumn.implicitHeight + 44
+        radius: 14
+        color: settings.style.shade(settings.style.raised, tile.info.word, 0.06)
+        border.width: 1
+        border.color: settings.style.shade(settings.style.line, tile.info.word, 0.45)
+
+        Column {
+            id: tileColumn
+
+            x: 24
+            y: 22
+            width: parent.width - 48
+            spacing: 20
+
+            Row {
+                spacing: 16
+
+                Avatar { hue: tile.hue }
+
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+
+                    Text {
+                        text: tile.info.name
+                        color: tile.hue
+                        font.family: settings.style.family
+                        font.pixelSize: 30
+                        font.weight: Font.DemiBold
+                    }
+
+                    Text {
+                        text: tile.info.trained ? settings.words.learnedOn.replace("{date}", settings.dayOf(tile.model?.trained_at ?? ""))
+                            : settings.words.notTaught
+                        color: settings.style.quiet
+                        font.family: settings.style.family
+                        font.pixelSize: settings.style.body - 1
+                    }
+                }
+            }
+
+            // How well it knows you: three to a line, each in its own column.
+            Grid {
+                id: figures
+
+                readonly property real cell: (width - 2 * columnSpacing) / 3
+
+                width: parent.width
+                columns: 3
+                columnSpacing: 16
+                rowSpacing: 18
+                visible: tile.info.trained
+
+                Figure {
+                    width: figures.cell
+                    value: settings.percent(tile.model?.held_out_recall_clean)
+                    label: settings.words.statQuiet
+                }
+
+                Figure {
+                    width: figures.cell
+                    value: settings.percent(tile.model?.held_out_recall_noisy)
+                    label: settings.words.statNoise
+                }
+
+                Figure {
+                    width: figures.cell
+                    value: String(tile.model?.validation_fires ?? 0)
+                    label: settings.words.statFalse.replace("{hours} ", `${Math.round(tile.model?.validation_hours ?? 0)}\u00a0`)
+                    warn: (tile.model?.validation_fires ?? 0) > 0
+                }
+
+                Figure {
+                    width: figures.cell
+                    value: String(tile.model?.recordings ?? 0)
+                    label: settings.words.statRecordings
+                }
+
+                Figure {
+                    width: figures.cell
+                    visible: tile.kept > 0
+                    value: String(tile.kept)
+                    label: settings.words.statKept
+                }
+            }
+
+            ErrorLine {
+                width: parent.width
+                visible: settings.voiceError !== "" && !settings.training
+                text: settings.voiceError
+            }
+
+            Row {
+                spacing: 10
+
+                Button {
+                    text: tile.info.trained ? (tile.info.him ? "Teach him again" : "Teach her again") : (tile.info.him ? "Teach him your voice" : "Teach her your voice")
+                    fill: tile.hue
+                    enabled: settings.ears !== null
+                    onClicked: settings.act("/v1/ears/train", tile.info.him ? {} : { word: tile.info.word }, true)
+                }
+
+                Button {
+                    text: "Start over"
+                    visible: tile.info.trained
+                    onClicked: settings.act("/v1/ears/train", tile.info.him ? { fresh: true } : { fresh: true, word: tile.info.word }, true)
+                }
+            }
+        }
+    }
+
+    // A setup that is running: what he says, the takes so far, and the way to finish or stop.
+    component SessionTile: Rectangle {
+        id: run
+
+        readonly property var takes: settings.session?.takes ?? []
+        readonly property int kept: run.takes.filter(t => t.ok).length
+        readonly property color hue: settings.style.speakerColor(settings.trainingWord === "milim" ? "milim" : "diablo")
+        readonly property var reasons: ({ short: "too short", long: "too long", cut_start: "cut off at the start", cut_end: "cut off at the end" })
+
+        height: runColumn.implicitHeight + 48
+        radius: 14
+        color: settings.style.shade(settings.style.raised, settings.trainingWord, 0.06)
+        border.width: 1
+        border.color: settings.session?.recording ? run.hue : settings.style.shade(settings.style.line, settings.trainingWord, 0.45)
+
+        Column {
+            id: runColumn
+
+            x: 24
+            y: 24
+            width: parent.width - 48
+            spacing: 18
+
+            Item {
+                width: parent.width
+                height: 60
+
+                Row {
+                    spacing: 16
+
+                    Avatar { hue: run.hue }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: settings.trainingWord === "milim" ? "Milim" : "Diablo"
+                        color: run.hue
+                        font.family: settings.style.family
+                        font.pixelSize: 30
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: run.takes.length > 0
+                    text: run.kept === run.takes.length ? settings.words.takesAll.replace("{total}", run.takes.length)
+                        : settings.words.takesKept.replace("{kept}", run.kept).replace("{total}", run.takes.length)
+                    color: settings.style.text
+                    font.family: settings.style.family
+                    font.pixelSize: settings.style.body
+                }
+            }
+
+            Text {
+                width: parent.width
+                text: settings.session?.said || (settings.session?.stage === "learning" ? settings.words.learning : "")
+                visible: text.length > 0
+                color: settings.style.strong
+                font.family: settings.style.family
+                font.pixelSize: 24
+                wrapMode: Text.Wrap
+                lineHeight: 1.15
+            }
+
+            // One dot per name heard so far.
+            Flow {
+                width: parent.width
+                spacing: 6
+                visible: run.takes.length > 0
+
+                Repeater {
+                    model: run.takes
+
+                    Rectangle {
+                        required property var modelData
+
+                        width: 14
+                        height: 14
+                        radius: 7
+                        color: modelData.ok ? run.hue : settings.style.trouble
+                    }
+                }
+            }
+
+            // Every take left out, by number, with the reason in plain words.
+            Flow {
+                width: parent.width
+                spacing: 18
+                visible: run.takes.some(t => !t.ok)
+
+                Repeater {
+                    model: run.takes.map((t, i) => ({ take: t, number: i + 1 })).filter(r => !r.take.ok)
+
+                    Text {
+                        required property var modelData
+
+                        text: `Take ${modelData.number}: ${run.reasons[modelData.take.why] ?? "left out"}`
+                        color: settings.style.trouble
+                        font.family: settings.style.family
+                        font.pixelSize: settings.style.body - 1
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 6
+                radius: 3
+                visible: settings.session?.stage === "learning"
+                color: settings.style.line
+
+                Rectangle {
+                    width: parent.width * (settings.session?.progress ?? 0)
+                    height: parent.height
+                    radius: 3
+                    color: run.hue
+
+                    Behavior on width { NumberAnimation { duration: 400 } }
+                }
+            }
+
+            ErrorLine {
+                width: parent.width
+                visible: (settings.session?.error ?? "") !== "" || settings.voiceError !== ""
+                text: settings.session?.error || settings.voiceError
+            }
+
+            Row {
+                spacing: 10
+
+                Button {
+                    text: "Done"
+                    fill: run.hue
+                    visible: settings.session?.stage === "names"
+                    onClicked: settings.act("/v1/ears/train/done", {}, true)
+                }
+
+                Button {
+                    text: "Stop the setup"
+                    onClicked: settings.act("/v1/ears/train/stop", {}, true)
+                }
+            }
+        }
+    }
+}

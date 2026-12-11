@@ -90,6 +90,8 @@ def status():
             {"clip": "1794100000.1.wav", "end_s": 3.84}, {"clip": "1794100100.2.wav", "end_s": 11.2}])
         out.update(state="asleep", trained=True, model=model, samples={"pos": 20, "speech": 2, "room": 1},
                    live_wakes={"pos": 31, "neg": 4})
+        out["words"] = {"milim": {"trained": True, "model": dict(MODEL, recordings=24, trained_at="2026-12-09T21:10:00",
+                                                                   held_out_recall_noisy=0.88, validation_fires=1, validation_hours=12.2)}}
         out["live"].update(threshold=0.77, voice_min=0.86, score=0.12 * wobble, peak=0.31, speakers=0.05)
         out["wakes"] = [
             {"at": t - 3600, "score": 0.97, "voice": 0.95, "outcome": "answered", "clip": "1794200000000"},
