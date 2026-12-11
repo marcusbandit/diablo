@@ -19,7 +19,7 @@ import { useEngine } from "../../src/useEngine";
 import { hookNames, useHookNames } from "../../src/useHookNames";
 import { cause } from "../../src/engine/hubload";
 
-const back = () => (router.canGoBack() ? router.back() : router.replace("/settings"));
+const back = () => (router.canGoBack() ? router.back() : router.replace("/settings/app"));
 
 function Pill({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (

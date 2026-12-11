@@ -466,7 +466,6 @@ export const S = {
     phone: "Phone",
     debug: "Debug",
     intro: "Show introduction",
-    label: "App and version",
     version: "Version",
     build: (name: string, code: number) => `${name} (${code})`,
     web: "Web",
