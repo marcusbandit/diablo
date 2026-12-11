@@ -21,7 +21,7 @@ from . import answering as answering_mod
 from . import replies
 from . import pairask
 from . import voicebook
-from . import agent, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, autoship, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -322,6 +322,12 @@ class IndicatorIn(BaseModel):
 
 class EarsDuckIn(BaseModel):
     keep_up: bool = True
+
+
+class VoiceCutIn(BaseModel):
+    client_id: str
+    heard: list[str] = []
+    cut_in: str = ""
 
 
 class EarsReportIn(BaseModel):
@@ -1054,6 +1060,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["regenerates"] = again["id"]
         meta["question"] = user_id
     reply_id = db.add_message(source, "assistant", reply, meta)
+    cutoffs.stored(body.client_id, reply_id)
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)
@@ -2845,6 +2852,18 @@ def voice_timing(last: int = voicetimes.SUMMARY_TURNS, _: dict = Depends(require
     """The last spoken turns' stages, with the median and 90th percentile of each, over every
     turn and over the conversational ones that ran no tool."""
     return voicetimes.report(min(max(last, 1), voicetimes.KEEP))
+
+
+@app.post("/v1/voice/cut")
+def voice_cut(body: VoiceCutIn, caller: dict = Depends(require_token)):
+    """Marcus stopped a spoken reply mid way at his desk: the reply to that client id is marked
+    cut off, with what he heard, so the next turn knows he did not hear the rest."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may report a cut")
+    if not body.client_id.strip():
+        raise HTTPException(status_code=400, detail="client_id is needed")
+    stored = cutoffs.note(body.client_id.strip(), body.heard, body.cut_in)
+    return {"ok": True, "stored": stored}
 
 
 @app.post("/v1/ears/report")

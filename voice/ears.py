@@ -17,6 +17,7 @@ one of asleep, waking, listening, thinking, speaking, untrained, training, off.
 """
 
 import atexit
+import collections
 import json
 import logging
 import os
@@ -35,7 +36,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, commands, duck, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -294,6 +295,11 @@ def pick_device(wanted):
     return None
 
 
+def echo_on(cfg):
+    """Whether the mic takes the speakers out while the ears play (config ears_echo)."""
+    return str((cfg or {}).get("ears_echo", "1")).strip().lower() not in ("0", "false", "no", "off")
+
+
 class Mic:
     """80 ms blocks of 16 kHz mono into a queue, each stamped with when it arrived.
 
@@ -302,6 +308,7 @@ class Mic:
     """
 
     STEP = wake.CHUNK // 4
+    echo = None
 
     def __init__(self, cfg):
         import sounddevice as sd
@@ -310,6 +317,12 @@ class Mic:
         self.level = 0.0
         self.overflows = 0
         self._parts = []
+        # While the ears play, his own voice is taken out of the mic before anything listens
+        # (voice/echo.py), so the name can cut him off. Which blocks were cleaned is kept by stamp.
+        self.echo = echo.Echo() if echo_on(cfg) and echo.available() else None
+        # One piece more than a block holds: the noise filter delays the samples a little.
+        self._pieces = collections.deque(maxlen=5)
+        self._cleaned = collections.OrderedDict()
         # Noise removal before anything listens; off only when the config says so.
         self.denoiser = None
         if str(cfg.get("ears_denoise", "1")).lower() not in ("0", "false", "no", "off"):
@@ -330,7 +343,27 @@ class Mic:
     def _callback(self, data, frames, when, status):
         if status and status.input_overflow:
             self.overflows += 1
+            if self.echo is not None:
+                self.echo.lost()
         piece = data[:, 0].copy()
+        cleaned = False
+        if self.echo is not None:
+            now = time.monotonic()
+            try:
+                lag = when.currentTime - when.inputBufferAdcTime
+            except AttributeError:
+                lag = 0.0
+            captured = now - (lag if 0.0 <= lag < 1.0 else 0.0)
+            try:
+                clean = self.echo.clean(piece, captured, active=ownsound.GATE.busy(now))
+            except Exception:
+                log.exception("echo cancelling failed, hearing the raw mic")
+                self.echo = None
+                clean = None
+            if clean is not None:
+                piece, cleaned = clean, True
+        if hasattr(self, "_pieces"):
+            self._pieces.append(cleaned)
         if self.denoiser is not None:
             piece = self.denoiser.feed(piece)
             if len(piece) == 0:
@@ -342,10 +375,19 @@ class Mic:
             return
         block = np.concatenate(self._parts)
         self._parts = [block[wake.CHUNK:]] if len(block) > wake.CHUNK else []
+        stamp = time.monotonic()
+        if hasattr(self, "_cleaned"):
+            self._cleaned[stamp] = len(self._pieces) == self._pieces.maxlen and all(self._pieces)
+            while len(self._cleaned) > 600:
+                self._cleaned.popitem(last=False)
         try:
-            self.queue.put_nowait((time.monotonic(), block[: wake.CHUNK]))
+            self.queue.put_nowait((stamp, block[: wake.CHUNK]))
         except queue.Full:
             pass
+
+    def cleaned(self, stamp):
+        """Whether the block with this stamp had the speakers taken out of all of it."""
+        return bool(getattr(self, "_cleaned", {}).get(stamp))
 
     def __enter__(self):
         self.stream.start()
@@ -726,7 +768,7 @@ def transcribe(audio, cfg, tl=None, fallback=False):
 
 
 def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None,
-        on_expect=None, on_intro=None):
+        on_expect=None, on_intro=None, client_id=None):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -744,7 +786,7 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
         address(named)
     if SPEAKER["speaker"] is not None:
         SPEAKER["speaker"].settle()
-    body = {"text": text, "section": "", "source": "voice", "client_id": f"ears-{uuid.uuid4()}",
+    body = {"text": text, "section": "", "source": "voice", "client_id": client_id or f"ears-{uuid.uuid4()}",
             "host": socket.gethostname()}
     called = named or CALLED["persona"]
     if called:
@@ -1539,8 +1581,11 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         if persona:
             tl.note(persona=address(persona))
 
+    client_id = f"ears-{uuid.uuid4()}"
+    tl.note(client_id=client_id)
     try:
-        found = ask(cfg, text, context, shot, desktop, on_say=heard_first if on_say is not None else None,
+        found = ask(cfg, text, context, shot, desktop, client_id=client_id,
+                    on_say=heard_first if on_say is not None else None,
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
                     **({"on_work": on_work} if on_say is not None and on_work is not None else {}),
                     **({"on_expect": on_expect} if on_say is not None and on_expect is not None else {}),
@@ -2528,6 +2573,52 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
 # "Diablo" from counting.
 BARGE_SLACK = 0.1
 MIN_BARGE_BLOCKS = 12
+# A name heard over his own voice, through the echo canceller, must be at least this loud: the
+# loudest 80 ms of the last second, in dB of full scale. On the desk box (2026-12-11) his own
+# "Diablo" from the speakers fired the detector at -47 to -57 dB after cancelling, while 95% of
+# Marcus's 368 kept wakes peak above -42 dB and half above -27 dB. A line that says a name itself
+# asks for more, in case the speakers are turned up a lot.
+BARGE_FLOOR_DB = -42.0
+BARGE_FLOOR_NAMED_DB = -34.0
+BARGE_WINDOW = 13
+
+
+def barge_on(cfg):
+    """Whether the name can cut a clip off while it plays (setting ears.barge)."""
+    return str((cfg or {}).get("ears.barge", "1")).strip().lower() not in ("0", "false", "off", "no")
+
+
+def barge_floor(cfg, line=""):
+    """How loud a name over his own voice must be, in dB: stricter while the line playing says a
+    name itself (ears.barge_floor_db, ears.barge_floor_named_db)."""
+    key, default = (("ears.barge_floor_named_db", BARGE_FLOOR_NAMED_DB) if SAID_NAME.search(line or "")
+                    else ("ears.barge_floor_db", BARGE_FLOOR_DB))
+    try:
+        return max(-90.0, min(0.0, float((cfg or {}).get(key, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def heard_lines(tl, speaker):
+    """Keeps on the turn the lines of this part of the reply that were said to the end: an answer
+    is spoken in more than one part (its first lines, then the rest)."""
+    lines = list(getattr(speaker, "lines", None) or [])
+    if tl is not None:
+        tl.info.setdefault("heard_lines", []).extend(line for line, state in lines if line and state == "done")
+    return lines
+
+
+def cut_report(cfg, tl, speaker):
+    """Hands the hub what Marcus heard of a reply he cut off, and keeps it on the turn."""
+    lines = heard_lines(tl, speaker)
+    cut_in = next((line for line, state in lines if line and state == "interrupted"), "")
+    if not cut_in:
+        cut_in = str(getattr(speaker, "line", "") or "")
+    if tl is not None:
+        tl.note(cut_in=cut_in[:300] or None)
+        client_id = tl.info.get("client_id")
+        if client_id:
+            hubclient.report_cut(cfg, client_id, list(tl.info.get("heard_lines") or []), cut_in)
 
 
 def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("tts_ready", "spoken"),
@@ -2568,24 +2659,39 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
 
     mic.drain()
     detector.reset()
+    # Only this part's lines: a cut before its first clip must not count the last reply's.
+    speaker.lines, speaker.line = [], ""
     threading.Thread(target=talk, daemon=True).start()
     history = []
     mute = ownsound.Mute()
+    barge = barge_on(cfg) and hasattr(mic, "cleaned")
     while not done.is_set():
         try:
             stamp, block = mic.read(timeout=0.5)
         except queue.Empty:
             continue
-        if mute.skip(cfg, stamp, detector):
+        over = mute.over
+        if mute.skip(cfg, stamp, detector, cleaned=barge and mic.cleaned(stamp)):
             history = []
             continue
+        if mute.over != over:
+            history = []
         history = (history + [block])[-20:]
         if not detector.feed(wake.to_int16(block)):
             continue
         if tap is not None and tap.said_name(at=stamp):
-            log.info("his own name in his reply, not an interruption")
+            log.info("his own name in his reply, not an interruption%s",
+                     f" ({echo.level_db(history[-BARGE_WINDOW:]):.1f} dB)" if mute.over else "")
             detector.reset()
             continue
+        if mute.over:
+            # Heard through the echo canceller while a clip plays: what is left of his own voice
+            # is quiet, Marcus calling over it is not.
+            loud, floor = echo.level_db(history[-BARGE_WINDOW:]), barge_floor(cfg, getattr(speaker, "line", ""))
+            if loud < floor:
+                log.info("name over the reply refused, %.1f dB under the %.1f dB floor", loud, floor)
+                detector.reset()
+                continue
         # Under a second in, the clip is mostly his own voice and a voiceprint of it means
         # little; the speaker tap above is the guard there.
         if len(history) >= MIN_BARGE_BLOCKS:
@@ -2596,11 +2702,12 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
             log.info("name over the reply refused, voice %.3f", voice)
             detector.reset()
             continue
-        log.info("interrupted at %.3f by %s", detector.last, detector.word)
+        log.info("interrupted at %.3f by %s%s", detector.last, detector.word,
+                 f", {echo.level_db(history[-BARGE_WINDOW:]):.1f} dB over the reply" if mute.over else "")
         address(detector.word)
         if tl is not None:
             tl.mark(marks[1])
-            tl.note(cut_off=True)
+            tl.note(cut_off=True, cut_over=mute.over or None)
         cancel.set()
         # Repeat the stop until playback is gone: one stop can land between the clip
         # starting and the speaker marking itself as speaking.
@@ -2610,7 +2717,12 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
             done.wait(0.05)
         if not done.is_set():
             log.warning("reply still fetching after the cut; it will not play")
+        try:
+            cut_report(cfg, tl, speaker)
+        except Exception:
+            log.exception("could not report the cut")
         return True
+    heard_lines(tl, speaker)
     return False
 
 

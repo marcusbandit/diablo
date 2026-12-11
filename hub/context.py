@@ -280,6 +280,8 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
             found.append(turn)
         turn.update(reply=message["text"], did=str(meta.get("did") or ""), backend=str(meta.get("backend") or ""),
                     persona=personas.valid(meta.get("persona")) or turn.get("persona") or personas.DIABLO)
+        if isinstance(meta.get("cut_off"), dict):
+            turn["cut"] = meta["cut_off"]
         turn["ids"].append(message["id"])
         for thread in meta.get("threads") or []:
             if thread not in turn["threads"]:
@@ -329,6 +331,7 @@ def _origin(turn):
 
 
 REPLY_CLIP = 80
+CUT_CLIP = 200
 
 
 def _quoted_by(linked, me):
@@ -361,7 +364,18 @@ def _turn_line(turn, full, limits=None, me=None):
     did = turn.get("did") or ""
     if did and did.lower().rstrip(".") not in (turn["reply"] or "").lower():
         parts.append(f"done: {_clip(did, did_limit)}")
+    if turn.get("cut") and turn["reply"] is not None:
+        parts.append(cut_words(turn["cut"], CUT_CLIP if full else reply_limit))
     return f"- {age_words(turn['age'])}, {_origin(turn)}: " + "; ".join(parts)
+
+
+def cut_words(cut, limit=CUT_CLIP):
+    """What a bracket says about a spoken reply Marcus stopped mid way (hub/cutoffs.py)."""
+    heard = " ".join(cut.get("heard") or [])
+    stopped = str(cut.get("cut_in") or "")
+    said = f"he heard only \"{_clip(heard, limit)}\"" if heard else "he heard almost none of it"
+    during = f", and stopped it during \"{_clip(stopped, limit)}\"" if stopped else ""
+    return f"he cut this reply off aloud: {said}{during}; he never heard the rest"
 
 
 def recap(now=None, skip=None, limit=None, max_chars=None, threads=None, keep_last=2):

@@ -118,6 +118,22 @@ def report_timing(cfg, body):
     threading.Thread(target=send, name="timing-report", daemon=True).start()
 
 
+def report_cut(cfg, client_id, heard, cut_in=""):
+    """Tells the hub Marcus cut a spoken reply off (POST /v1/voice/cut): the lines he heard to the
+    end and the one he stopped, so the next turn knows he never heard the rest. On a thread."""
+    if not client_id:
+        return
+    body = {"client_id": client_id, "heard": list(heard or []), "cut_in": cut_in or ""}
+
+    def send():
+        try:
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/cut", headers=_headers(cfg), json=body, timeout=5)
+        except (httpx.HTTPError, KeyError, ValueError) as error:
+            log.warning("could not tell the hub the reply was cut off: %s", error)
+
+    threading.Thread(target=send, name="cut-report", daemon=True).start()
+
+
 def report_usage(cfg, service, model, unit, units, origin, ok=True, failure=""):
     """Tells the hub about one paid call made here, on a thread so speech never waits on it. failure
     "credits" says the provider refused it for want of credits, so the hub can tell Marcus."""
