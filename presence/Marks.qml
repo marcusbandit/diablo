@@ -9,6 +9,9 @@ Item {
     property var marks: []
     property bool shown: true
     property int stagger: 140
+    // The choice card under the pointer, and the one he clicked: numbers as the cards show them, 0 for none.
+    property int hot: 0
+    property int chosen: 0
     readonly property string hand: handFont.status === FontLoader.Ready ? handFont.name : marksRoot.style.family
     readonly property color ground: Qt.rgba(0.075, 0.067, 0.071, 0.75)
 
@@ -513,7 +516,8 @@ Item {
         Drawn {
             id: choice
 
-            readonly property bool pick: choice.mark.pick === true
+            readonly property bool hot: marksRoot.hot > 0 && marksRoot.hot === choice.mark.num
+            readonly property bool pick: marksRoot.chosen > 0 ? marksRoot.chosen === choice.mark.num : choice.mark.pick === true
             readonly property bool numbered: choice.mark.num !== undefined && choice.mark.num !== null
             readonly property real size: choice.mark.size ?? 20
             readonly property real pad: Math.round(choice.size * 0.9)
@@ -533,7 +537,9 @@ Item {
                 preferredRendererType: Shape.CurveRenderer
 
                 ShapePath {
-                    fillColor: Qt.rgba(marksRoot.style.overlay.r, marksRoot.style.overlay.g, marksRoot.style.overlay.b, 0.94 * choice.fill)
+                    fillColor: choice.hot ? Qt.tint(Qt.rgba(marksRoot.style.overlay.r, marksRoot.style.overlay.g, marksRoot.style.overlay.b, 0.97 * choice.fill),
+                        Qt.rgba(marksRoot.style.ember.r, marksRoot.style.ember.g, marksRoot.style.ember.b, 0.14 * choice.fill))
+                        : Qt.rgba(marksRoot.style.overlay.r, marksRoot.style.overlay.g, marksRoot.style.overlay.b, 0.94 * choice.fill)
                     strokeColor: "transparent"
                     strokeWidth: -1
 
@@ -554,7 +560,7 @@ Item {
 
                 Pen {
                     strokeColor: marksRoot.style.ember
-                    strokeWidth: choice.pick ? 3.6 : 2.6
+                    strokeWidth: choice.hot ? 4.2 : choice.pick ? 3.6 : 2.6
                     trim.end: Mk.phase(choice.t, 0, 0.6)
 
                     PathSvg {

@@ -172,6 +172,8 @@ Window {
             cards: [{ id: "w", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"], item: { id: 13, kind: "card" } }] },
         "choices-early": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 2 },
         "choices-all": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
+        "choices-hover": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
+        "choices-clicked": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
         "choices-four": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99 },
         "timeline-early": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 1300 },
         "timeline-mid": { mood: "speaking", at: [1500, 900], cards: [], screen: [1920, 1080], upTo: 99, grab: 4400 },
@@ -365,6 +367,8 @@ Window {
             z: 1
             style: theme
             stagger: 300
+            hot: win.scene === "choices-hover" ? 2 : 0
+            chosen: win.scene === "choices-clicked" ? 3 : 0
             marks: Mk.toLocal(Mk.cleanMarks(modelData.marks), { x: 0, y: 0, w: win.width, h: win.height })
         }
     }

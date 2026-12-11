@@ -13,6 +13,8 @@ Scope {
     property var locateOrb: function () {
         return null;
     }
+    property string hubUrl: ""
+    property string hubToken: ""
 
     property var show: null
     property bool labelled: false
@@ -27,6 +29,39 @@ Scope {
     readonly property bool wantsCursor: pointing.running && !!pointing.current && pointing.current.wait === "click"
     readonly property bool drawing: beatModel.count > 0
     readonly property string repo: `${Quickshell.shellDir}/..`
+    // A question's option cards (hub/choices.py) take the pointer: a click answers with that option,
+    // the same as a tap in the app. Every other mark lets the pointer through.
+    // A question that takes several picks is left to the apps, since one click here would settle it.
+    readonly property string question: pointing.hubUrl !== "" && pointing.show?.item?.kind === "choices"
+        && pointing.show.item.source?.multi !== true ? (pointing.show.item.source?.question ?? "") : ""
+    property var choiceCards: []
+    property int hot: 0
+    property int chosen: 0
+    property string chosenFor: ""
+
+    function pick(num: int) {
+        const id = pointing.question;
+        if (!id || num < 1 || pointing.chosenFor === id || pointing.hubUrl === "")
+            return;
+        pointing.chosen = num;
+        pointing.chosenFor = id;
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            // Refused (a locked desk, an answer that already came from elsewhere): the cards stay
+            // clickable unless the question is gone, in which case the hub takes them down.
+            if ((xhr.status < 200 || xhr.status >= 300) && pointing.chosenFor === id) {
+                console.log(`choice ${num} for ${id} refused: ${xhr.status} ${xhr.responseText}`);
+                pointing.chosen = 0;
+                pointing.chosenFor = "";
+            }
+        };
+        xhr.open("POST", `${pointing.hubUrl.replace(/\/$/, "")}/v1/questions/${encodeURIComponent(id)}/answer`);
+        xhr.setRequestHeader("X-Diablo-Token", pointing.hubToken);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ choices: [num - 1], source: "desktop" }));
+    }
 
     function beatFor(n: int): var {
         const beat = Mk.beatAt(pointing.show, n);
@@ -101,6 +136,16 @@ Scope {
                 all = all.concat(JSON.parse(row.json));
         }
         pointing.drawn = Mk.bounds(all);
+        const cards = pointing.question ? all.filter(m => m.kind === "choice" && m.num > 0) : [];
+        // Only a changed set of cards rebuilds the hit boxes, and that drops the hover with them.
+        if (JSON.stringify(cards) !== JSON.stringify(pointing.choiceCards)) {
+            pointing.choiceCards = cards;
+            pointing.hot = 0;
+        }
+        if (pointing.chosenFor !== pointing.question) {
+            pointing.chosen = 0;
+            pointing.chosenFor = "";
+        }
     }
 
     function retire(except) {
@@ -239,7 +284,21 @@ Scope {
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             WlrLayershell.namespace: "diablo-marks"
-            mask: Region {}
+            // Only the option cards on this monitor take the pointer; everywhere else it passes through.
+            mask: Region {
+                Region {
+                    item: hits.model && hits.count > 0 ? hits.itemAt(0) : null
+                }
+                Region {
+                    item: hits.model && hits.count > 1 ? hits.itemAt(1) : null
+                }
+                Region {
+                    item: hits.model && hits.count > 2 ? hits.itemAt(2) : null
+                }
+                Region {
+                    item: hits.model && hits.count > 3 ? hits.itemAt(3) : null
+                }
+            }
 
             anchors {
                 top: true
@@ -265,9 +324,36 @@ Scope {
 
                     anchors.fill: parent
                     style: pointing.style
+                    hot: pointing.hot
+                    chosen: pointing.chosen
                     shown: live
                     stagger: keep ? 300 : 140
                     marks: Mk.toLocal(JSON.parse(json), overlay.area)
+                }
+            }
+
+            // One hit box per card on this monitor (at most four); each is its own piece of the mask.
+            Repeater {
+                id: hits
+
+                model: Mk.toLocal(pointing.choiceCards, overlay.area)
+
+                MouseArea {
+                    required property var modelData
+
+                    x: modelData.box.x
+                    y: modelData.box.y
+                    width: modelData.box.w
+                    height: modelData.box.h
+                    hoverEnabled: true
+                    cursorShape: pointing.chosenFor ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    onContainsMouseChanged: {
+                        if (containsMouse)
+                            pointing.hot = modelData.num;
+                        else if (pointing.hot === modelData.num)
+                            pointing.hot = 0;
+                    }
+                    onClicked: pointing.pick(modelData.num)
                 }
             }
         }

@@ -862,6 +862,8 @@ ShellRoot {
         style: theme
         labelled: root.labelled
         cursor: root.cursor
+        hubUrl: root.hubUrl
+        hubToken: root.hubToken
         locateOrb: function () {
             if (!follow.visible || group.opacity < 0.5)
                 return null;

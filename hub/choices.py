@@ -137,6 +137,8 @@ def send(beats, publish=None, question=None):
         logger.info("choice beats refused: %s", refused)
         return False
     source = {"question": str(question.get("id") or ""), "conv": str(question.get("conv") or "")} if question else None
+    if source and question.get("multi"):
+        source["multi"] = True
     for beat in cleaned:
         beat["item"] = {"kind": "choices", **({"source": dict(source)} if source else {})}
         (publish or events.publish)({"kind": "screen", "marks": beat})

@@ -625,6 +625,7 @@ def reopen(question, now=None):
         if rule is not None and rule.get("source") == f"question {current['id']}":
             standing.revoke(rule["id"], now)
     current.pop("answer", None)
+    forget_answer(current["id"])
     state = "expired" if is_stale(current, now) else "pending"
     return _change(current, state, now, expect="answered") or get(question["id"], now)
 
@@ -643,6 +644,73 @@ def answer_line(question):
     if labels:
         return f"[answer to question {question['id']}: {labels}]"
     return f"[answer to question {question['id']}, in his own words: {text}]"
+
+
+def choice_block(question):
+    """The block an answer message carries: the question, the options he picked, the ones he passed
+    on and his own words. Each client draws it as it likes; clients skip kinds they do not know."""
+    answer = question.get("answer") or {}
+    chosen = set(answer.get("choices") or [])
+    recommended = question.get("recommended")
+
+    def option(index, raw):
+        out = {"index": index, "label": raw.get("label") or ""}
+        if raw.get("description"):
+            out["description"] = raw["description"]
+        if recommended == index:
+            out["recommended"] = True
+        return out
+
+    options = [option(i, o) for i, o in enumerate(question.get("options") or []) if isinstance(o, dict)]
+    block = {
+        "kind": "choice",
+        "question_id": question["id"],
+        "header": question.get("header") or "Question",
+        "question": question.get("question") or "",
+        "picked": [o for o in options if o["index"] in chosen],
+        "passed": [o for o in options if o["index"] not in chosen],
+        "text": answer.get("text") or "",
+        "source": answer.get("source") or "",
+        "at": answer.get("at"),
+    }
+    if answer.get("always"):
+        block["always"] = True
+    return block
+
+
+def forget_answer(question_id):
+    """A message that answered a question that went back to pending no longer says what he picked."""
+    try:
+        for message in db.answers_to(question_id):
+            meta = message["meta"]
+            objects = meta.get("objects") or []
+            kept = [o for o in objects if not (isinstance(o, dict) and o.get("kind") == "choice"
+                                                and o.get("question_id") == question_id)]
+            if len(kept) != len(objects):
+                meta["objects"] = kept
+                db.set_message_meta(message["id"], meta)
+    except Exception:
+        logger.exception("could not take the choice block off the answers to %s", question_id)
+
+
+def attach_answer(message_id, question):
+    """Marks a stored message as the answer to a question, with its choice block."""
+    stored = db.get_message(message_id)
+    if stored is None or not question:
+        return
+    meta = dict(stored.get("meta") or {})
+    added = answer_meta(question)
+    meta["answers"] = added["answers"]
+    meta["objects"] = [o for o in meta.get("objects") or [] if not (isinstance(o, dict) and o.get("kind") == "choice")] \
+        + added["objects"]
+    db.set_message_meta(message_id, meta)
+
+
+def answer_meta(question):
+    """What a message that answers a question adds to its meta: the link and the choice block."""
+    if not question:
+        return {}
+    return {"answers": question["id"], "objects": [choice_block(question)]}
 
 
 def shown_text(question):
