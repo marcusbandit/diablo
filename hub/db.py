@@ -1017,6 +1017,16 @@ def put_taste(entry):
         return cur.lastrowid, "added"
 
 
+def rekey_tastes(old_key, new_key, person):
+    """Moves every taste entry from one person key to another, under a new shown name."""
+    with _lock:
+        moved = _conn.execute("UPDATE tastes SET person_key = ?, person = ? WHERE person_key = ?",
+                              (new_key, person, old_key)).rowcount
+        if moved:
+            _conn.commit()
+    return moved
+
+
 def tastes(person_key=None, category=None):
     sql = "SELECT id, %s FROM tastes" % ", ".join(TASTE_COLUMNS)
     where, args = [], []
