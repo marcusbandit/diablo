@@ -15,7 +15,7 @@ jobs:
       - name: hub tests
         run: >
           mkdir -p /tmp/opencode &&
-          uv run -q --python 3.12 --no-project --with-requirements requirements.txt --with pytest --with httpx --with numpy
+          uv run -q --python 3.12 --no-project --with-requirements requirements.txt --with pytest --with httpx --with numpy --with pillow
           python -m pytest -q tests -p no:cacheprovider
           --ignore tests/test_pipeline.py --ignore tests/test_tester.py
           --ignore tests/test_trainer.py --ignore tests/test_voice.py --ignore tests/test_ears.py --ignore tests/test_ears_setup.py --ignore tests/test_dictation.py --ignore tests/test_surroundings.py --ignore tests/test_speech_hold.py --ignore tests/test_wake_playback.py
