@@ -385,20 +385,27 @@ class SoundHold:
             log.info("held %s", ", ".join(f"{op['op']} {op.get('name')}" for op in self.ops))
 
     def _give_back(self):
+        """The ops stay in self.ops until the dims are lifted, so for that whole time the duck
+        reads them as the hold's (duck.DUCK.foreign): its sweep never takes a dimmed level for a
+        stream's own, and its safety net never mistakes a live dim for one left behind."""
         hush, ops, (names, streams) = self.hush, self.ops, self.resumes
-        self.hush, self.ops, self.taken, self.resumes = None, [], False, ([], [])
-        if (hush is not None and hush.paused) or any(op.get("op") == "pause" for op in ops):
-            try:
-                duck.DUCK.before_resume(names, streams)
-            except Exception as error:
-                log.warning("giving the sound back before playing failed: %s", error)
-        if hush is not None:
-            hush.__exit__(None, None, None)
+        self.hush, self.taken, self.resumes = None, False, ([], [])
+        try:
+            if (hush is not None and hush.paused) or any(op.get("op") == "pause" for op in ops):
+                try:
+                    duck.DUCK.before_resume(names, streams)
+                except Exception as error:
+                    log.warning("giving the sound back before playing failed: %s", error)
+            if hush is not None:
+                hush.__exit__(None, None, None)
+            if ops:
+                try:
+                    duck.DUCK.lift(dims(ops))
+                except Exception as error:
+                    log.warning("giving the dims back failed: %s", error)
+        finally:
+            self.ops = []
         if ops:
-            try:
-                duck.DUCK.lift(dims(ops))
-            except Exception as error:
-                log.warning("giving the dims back failed: %s", error)
             try:
                 self.media.undo(others(ops))
             except Exception as error:
