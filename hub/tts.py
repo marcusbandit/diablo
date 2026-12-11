@@ -134,7 +134,8 @@ def _fish(text, language="en", origin="voice note", persona=personas.DIABLO):
     ok, stats = False, {}
     try:
         said = fishaudio.speak(text, fishaudio.key(get, keyring=False), personas.fish_voice(settings, persona),
-                               language, _fish_speed(persona), fishaudio.latency(get), name, stats=stats,
+                               language, _fish_speed(persona) if language.startswith("en") else 1.0,
+                               fishaudio.latency(get), name, stats=stats,
                                volume=fishaudio.volume(get))
         ok = True
         return said

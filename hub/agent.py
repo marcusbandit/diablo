@@ -179,7 +179,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "set_speech_rate",
-            "description": "Change how fast the desktop voice speaks. A multiplier, 1.0 is normal, 1.1 is ten percent faster. Clamp between 0.5 and 2.0",
+            "description": "Change how fast the desktop voice speaks. A multiplier of the calibrated normal pace: 1.0 is normal, 1.1 is ten percent faster than normal. Clamp between 0.5 and 2.0",
             "parameters": {
                 "type": "object",
                 "properties": {"speed": {"type": "number"}},
@@ -734,12 +734,12 @@ def _call_tool(name, arguments, ctx=None):
         return memory.tool(name, arguments, source=(ctx or {}).get("message"), persona=(ctx or {}).get("persona"))
     if name == "set_speech_rate":
         try:
-            speed = max(0.5, min(2.0, float(arguments.get("speed", 1.0))))
+            written = voices.paced(settings.get, arguments.get("speed", 1.0), (ctx or {}).get("persona"))
         except (TypeError, ValueError):
             return "invalid speed"
-        db.set_setting(voices.rate_key(settings.get, keyring=False, persona=(ctx or {}).get("persona")),
-                       f"{speed:.2f}")
-        return f"speech rate now {speed:.2f}x"
+        for key, value in written.items():
+            db.set_setting(key, value)
+        return f"speech rate now {written['speech_rate']}x of normal"
     if name == "set_voice":
         db.set_setting("tts_voice_id", arguments.get("voice_id", ""))
         return "voice changed"

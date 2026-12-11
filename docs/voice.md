@@ -71,9 +71,13 @@ pace is calibrated on whole replies, never on the acknowledgement bank. Playback
 of 3.0 s at 24 kHz plays for 3.005 s on the desk's stream, and the stream opens at each clip's own
 rate.
 
-When he is asked to speak slower or faster, `set_speech_rate` changes the speaking persona's Fish
-pace while Fish is the voice in front, and `speech_rate` otherwise. The acknowledgement bank folder
-carries the pace (`fish-<voice>-0.98x`), so a change records the bank again.
+When he is asked to speak slower or faster, `set_speech_rate` takes a multiplier of the normal
+pace, 1.0 being normal. It writes `speech_rate` as given, for the other voices, and, while Fish is in
+`tts.order`, the speaking persona's Fish pace as her calibrated pace times it. So 1.1 makes Milim
+1.26 and Diablo 1.08, and 1.0 brings both back to 200 words a minute. The pace applies to English
+only; Danish and Japanese runs go out at 1.0, as on Cartesia. The acknowledgement bank folder carries
+the pace (`fish-<voice>-0.98x`), so a change records the bank again, and once the new bank is
+complete the same voice's banks at other paces are removed.
 
 ### Changing the voice
 

@@ -4,7 +4,7 @@ import subprocess
 import time
 from datetime import datetime
 
-from hub import fishaudio, voices
+from hub import voices
 
 from . import activity, apps, desktop, fleet, hue, hubclient
 from . import state as vstate
@@ -19,7 +19,7 @@ Address him as sir. At most two short sentences unless he asks for detail. No ma
 Reply in the language Marcus used in his latest message, whatever it is. If he asks for a translation of something, provide it.
 Never use em dashes or en dashes; use commas or periods.
 Marcus controls two switches for you from his dashboard and you hold the same power. set_mute true silences your voice: you keep listening and answer in text only. set_deaf true closes your ears: you ignore the room entirely. When he tells you to shut up or be quiet, set_mute true. When he tells you to ignore him, go deaf or leave the room alone, set_deaf true. Reversing either takes false. Confirm in character which of the two you changed.
-You understand your own harness: you speak with the Cartesia voice {voice_id}, at speed {speed}x, thinking with the brain {brain}. When Marcus asks you to speak slower or faster, change speech_rate with set_speech_rate and confirm warmly. A different voice or brain is set_voice or swap_brain.
+You understand your own harness: you speak with the voice {voice_id}, at {speed}x your normal pace, thinking with the brain {brain}. When Marcus asks you to speak slower or faster, call set_speech_rate with a multiplier of your normal pace (1.0 is normal) and confirm warmly. A different voice or brain is set_voice or swap_brain.
 You are not limited to a fixed menu of abilities: run_shell gives you the entire machine, and the desktop, window and fleet tools give you reach beyond it. When Marcus asks for anything, the question is only how to do it, never whether you can.
 To open a graphical app or program for him, use launch_app: it starts the app inside his desktop session so the window actually appears. run_shell is for probes and quick commands; it cannot show windows because your own shell has no seat in his session.
 You can see his screen through the uxtrace tool: what window he is in, what he pressed, clicked, ran, and task recordings he made to teach you. Check it before acting on anything that depends on what he is doing, and always when he says look at what I am doing, watch me, what was I doing, or learn this task. When he teaches a task by recording it, turn the recording into ordered steps, confirm them with him, then act.
@@ -452,7 +452,8 @@ def _execute(name, args, cfg):
         except (TypeError, ValueError):
             return "invalid speed"
         live = {**cfg, **(hubclient.get_settings(cfg) or {})}
-        hubclient.set_setting(cfg, voices.rate_key(live.get), f"{speed:.2f}")
+        for key, value in voices.paced(live.get, speed, live.get("persona")).items():
+            hubclient.set_setting(cfg, key, value)
         return f"speech rate now {speed:.2f}x"
     if name == "set_voice":
         hubclient.set_setting(cfg, "tts_voice_id", args.get("voice_id", ""))
@@ -507,7 +508,7 @@ def run_agent(transcript, cfg, ack=""):
     context = hubclient.get_context(cfg)
     system = SYSTEM.format(
         voice_id=(cfg.get("tts_voice_id") or "unset")[:8] + "...",
-        speed=(fishaudio.speed(cfg.get) if voices.cloud(cfg.get) == "fish" else cfg.get("speech_rate")) or "normal",
+        speed=voices.pace(cfg.get, cfg.get("persona")),
         brain=cfg.get("llm_model") or "unset",
     )
     facts = [f["text"] for f in context["facts"]]

@@ -298,7 +298,8 @@ class Speaker:
         def fetch(transcript, language):
             stats = {}
             try:
-                said = fishaudio.speak(transcript, api_key, voice, language, rate, lag, name, stats=stats,
+                said = fishaudio.speak(transcript, api_key, voice, language,
+                                       rate if language.startswith("en") else 1.0, lag, name, stats=stats,
                                        volume=loud)
                 sent.append((transcript, stats.get("model") or name, True))
             except fishaudio.Error as error:

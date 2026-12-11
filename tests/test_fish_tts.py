@@ -131,9 +131,12 @@ class TestFishStream(unittest.TestCase):
         self.assertEqual(personas.voiced(both, personas.DIABLO)["fish.speed"], "0.9")
 
     def test_the_speed_tool_sets_the_pace_of_the_voice_in_front(self):
-        self.assertEqual(voices.rate_key({"fish.api_key": KEY}.get), "fish.speed")
-        self.assertEqual(voices.rate_key({"tts_provider": "cartesia"}.get), "speech_rate")
-        self.assertEqual(voices.rate_key({"fish.api_key": KEY}.get, persona="milim"), "milim.fish_speed")
+        self.assertEqual(voices.paced({}.get, 1.0), {"speech_rate": "1.00", "fish.speed": "0.98"})
+        self.assertEqual(voices.paced({}.get, 1.1, "milim"), {"speech_rate": "1.10", "milim.fish_speed": "1.26"})
+        self.assertEqual(voices.paced({"tts.order": "cartesia,piper"}.get, 0.9), {"speech_rate": "0.90"})
+        self.assertEqual(voices.pace({}.get, "milim"), 1.0)
+        self.assertEqual(voices.pace({"fish.speed": "0.49"}.get), 0.51)
+        self.assertEqual(voices.pace({"tts.order": "cartesia", "speech_rate": "1.2"}.get), 1.2)
 
     def test_a_402_is_a_credits_refusal(self):
         client = FakeClient(FakeStream(402, body={"message": "insufficient balance"}))
@@ -352,6 +355,10 @@ class TestPhraseBank(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, mock.patch.object(phrases, "ROOT", Path(root)):
             phrases.ensure({"tts_provider": "cartesia", "fish.api_key": KEY, "fish.voice_id": "f"}, Speaker())
             self.assertTrue((Path(root) / "fish-f-0.98x" / "voice.json").exists())
+            for old in ("fish-f", "fish-f-0.85x", "fish-fx-1x"):
+                (Path(root) / old).mkdir()
+            phrases.ensure({"fish.api_key": KEY, "fish.voice_id": "f"}, Speaker())
+            self.assertEqual(sorted(p.name for p in Path(root).iterdir()), ["fish-f-0.98x", "fish-fx-1x"])
         self.assertEqual(set(made), {"fish"})
 
 
@@ -400,15 +407,13 @@ class TestHubSpeech(HubCase):
             hub_tts.speak("Hi again.", origin="phone")
         self.assertEqual(len(fish.calls), 3)
 
-    def test_asking_him_to_slow_down_moves_the_fish_pace_only_while_fish_speaks(self):
+    def test_asking_him_to_slow_down_moves_his_own_fish_pace_and_the_fallbacks(self):
         from hub import agent
         settings.set_setting("speech_rate", "1.2")
-        settings.set_setting("fish.api_key", KEY)
         agent._call_tool("set_speech_rate", {"speed": 0.8})
-        self.assertEqual((settings.get("fish.speed"), settings.get("speech_rate")), ("0.80", "1.2"))
-        settings.set_setting("fish.api_key", "")
-        agent._call_tool("set_speech_rate", {"speed": 1.1})
-        self.assertEqual((settings.get("fish.speed"), settings.get("speech_rate")), ("0.80", "1.10"))
+        self.assertEqual((settings.get("fish.speed"), settings.get("speech_rate")), ("0.78", "0.80"))
+        agent._call_tool("set_speech_rate", {"speed": 1.1}, {"persona": "milim"})
+        self.assertEqual((settings.get("fish.speed"), settings.get("milim.fish_speed")), ("0.78", "1.26"))
 
     def test_no_voice_set_up_says_so(self):
         self.assertFalse(hub_tts.available())

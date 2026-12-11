@@ -10,6 +10,7 @@ import json
 import os
 import random
 import re
+import shutil
 import threading
 import time
 from datetime import datetime, timezone
@@ -179,7 +180,22 @@ def ensure(cfg, speaker, log=None):
     os.replace(tmp, folder / "voice.json")
     if fetched and log:
         log.info("cached %d acknowledgements for voice %s", fetched, voice_id)
+    if provider == "fish" and all(_file(voice_id, i, bank).exists()
+                                  for bank, lines in BANKS.items() for i in range(len(lines))):
+        _prune(voice_id, voices.voice_id(cfg.get, "fish"), log)
     return fetched
+
+
+def _prune(keep, fish_voice, log=None):
+    """Once a Fish bank is complete, the same voice's banks at other paces go: a pace change would
+    otherwise leave a whole bank behind each time."""
+    for folder in ROOT.glob(f"fish-{fish_voice}*"):
+        name = folder.name
+        if name == keep or not folder.is_dir() or not (name == f"fish-{fish_voice}" or name.startswith(f"fish-{fish_voice}-")):
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        if log:
+            log.info("dropped the old bank %s", name)
 
 
 def pick(cfg, bank="ack"):
