@@ -2,8 +2,10 @@ import os
 import tomllib
 from pathlib import Path
 
+from hub import localenv
+
 DEFAULTS = {
-    "hub_url": "http://diablo-pi:8755",
+    "hub_url": localenv.get("DIABLO_HUB_URL"),
     "hub_token": "",
     "gvoice_base": "http://127.0.0.1:8756",
     "gvoice_token_path": "~/.local/share/gvoice/token",
@@ -38,6 +40,14 @@ DEFAULTS = {
     "camera_device": "/dev/video0",
     "search_url": "https://duckduckgo.com/?q={q}",
 }
+
+
+def owner():
+    return localenv.get("DIABLO_OWNER_NAME", "the owner")
+
+
+def gvoice_dir():
+    return Path(localenv.get("DIABLO_GVOICE_DIR", "~/Projects/voice")).expanduser()
 
 
 def load_config():

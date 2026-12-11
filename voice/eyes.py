@@ -15,19 +15,21 @@ import random
 import re
 import threading
 
+from .config import owner
+
 log = logging.getLogger("diablo.eyes")
 
 # What each look says, in the words Jev chooses by. The keys are folder names.
 LOOKS = {
     "neutral": "a bare fact with no feeling in it at all",
-    "expectant": "a question or a nudge to Marcus: waiting on him, telling him what to do next",
+    "expectant": f"a question or a nudge to {owner()}: waiting on them, telling them what to do next",
     "happy": "friendly and warm: a greeting, helpful news, thanks, a cheerful line",
-    "proud": "a job done well, praise for Marcus, a win",
+    "proud": f"a job done well, praise for {owner()}, a win",
     "wide": "eager attention, something interesting, curious",
     "surprised": "something unexpected, a big number, wow",
     "angry": "something is broken or blocked, a firm no",
     "annoyed": "mild irritation, a nag, something he has said before",
-    "judging": "dry teasing, raising an eyebrow at Marcus, sarcasm",
+    "judging": f"dry teasing, raising an eyebrow at {owner()}, sarcasm",
     "worried": "a warning, a risk, something might go wrong",
     "sorry": "an apology, bad news, something failed",
     "thinking": "reasoning out loud, weighing options, not sure yet",
@@ -84,7 +86,7 @@ def tag(text):
             }
             for i, (part, _) in enumerate(parts)
         }
-        state = ("Diablo, a small hand-drawn demon assistant, is saying this sentence out loud to Marcus: "
+        state = ("Diablo, a small hand-drawn demon assistant, is saying this sentence out loud to " + owner() + ": "
                  + str(text)[:600] + " Pick the expression of his eyes for each clause, the way an animator"
                  " acts a line: his eyes should keep moving with what he says. Use neutral only for a"
                  " clause with no feeling at all.")

@@ -13,8 +13,8 @@
 // hid the pointer, he fades away; over anything else he glides to the bottom right corner. The
 // pointer moving brings him back beside it. Never while Marcus needs him: talking to him, a card
 // or the central card up, or a passing moment.
-// Its own Quickshell instance, so a crash here never touches banditshell:
-//     qs -p ~/Projects/diablo/presence      (diablo-presence.service runs this)
+// Its own Quickshell instance, so a crash here never touches the desktop shell:
+//     qs -p <checkout>/presence      (diablo-presence.service runs this)
 // Quickshell reloads these files on save, so Diablo changes his own look by editing them.
 //
 // It reads two files the ears write:

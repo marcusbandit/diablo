@@ -18,7 +18,7 @@ pub struct Snapshot {
     /// The whole of him for a chat while the hub is away.
     #[serde(default)]
     pub prompt: String,
-    /// Who he is and what he knows of Marcus, without the fleet's conversation.
+    /// Who he is and what he knows of his lord, without the fleet's conversation.
     #[serde(default)]
     pub local: String,
 }

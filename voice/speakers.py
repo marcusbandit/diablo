@@ -1,7 +1,7 @@
 """What the computer itself is playing, so the ears never answer the speakers.
 
 The microphone hears the room, and the room includes the speakers. There is no echo
-canceller on banditbox, so this listens to the default sink's monitor instead, the exact
+canceller on the desktop box, so this listens to the default sink's monitor instead, the exact
 audio going out, and offers three things:
 
 - said_name(): a second wake detector runs on the speaker audio. When "Diablo" just came
@@ -9,7 +9,7 @@ audio going out, and offers three things:
   wake on the mic at the same moment is that echo, not Marcus.
 - level(): how loud the computer is playing, so the setup can refuse a take with music
   under it.
-- Hush: pauses every MPRIS player that is playing (Spotify, Firefox, AniBeam) and resumes
+- Hush: pauses every MPRIS player that is playing (Spotify, Firefox, Anibeam) and resumes
   exactly those afterwards, so a request is not drowned out and the transcript is only him.
 - Hold: the same moment handled the way his dictation key handles it, by gvoice's rules in
   ~/.config/gvoice/settings.json (pause, dim or mute, per app). Falls back to Hush when
@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from . import duck, wake
+from .config import gvoice_dir
 
 log = logging.getLogger("diablo.speakers")
 
@@ -176,7 +177,7 @@ class Hush:
         self.paused = []
 
 
-GVOICE_MEDIA = Path.home() / "Projects/voice/media.py"
+GVOICE_MEDIA = gvoice_dir() / "media.py"
 # What a hold took, so ears that die mid-turn give the sound back on their next start.
 HELD_FILE = Path.home() / ".local/state/diablo/media-held.json"
 RECOVER_WITHIN = 600
