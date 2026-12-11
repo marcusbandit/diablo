@@ -3,7 +3,7 @@ import threading
 
 import httpx
 
-from . import owner, settings, usage
+from . import hue, owner, settings, usage
 
 # One kept-open connection for every Jev call: a fresh one per call cost about 80 ms of
 # handshake (median 274 ms against 195 ms kept, 8 calls each, 2026-11-11).
@@ -156,11 +156,10 @@ ACTION_CRITERIA = {
     "boot_pc": "boot, wake, start or turn on his PC or desktop computer, also by its name",
     "none": "anything else: a question, several different things, or not about lights or booting his PC",
 }
+LAMP_PLACES = {"left": "the left lamp", "up": "the top light, the room light", "right": "the right lamp"}
 TARGET_CRITERIA = {
     "all": "all the lights, or the room as a whole",
-    "corner lamp": "the corner lamp, the left lamp",
-    "ceiling panel": "the ceiling panel, the top light, the room light",
-    "wood lamp": "the wood lamp, the right lamp",
+    **{name: ", ".join(["the " + name] + ([LAMP_PLACES[slot]] if slot in LAMP_PLACES else [])) for slot, name in hue.NAMES.items()},
     "last": "it, that, the one just used: the lamp in the most recent event",
 }
 AMOUNT_CRITERIA = {

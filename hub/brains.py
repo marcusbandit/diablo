@@ -1373,7 +1373,7 @@ async def run_fallback(conv, text, origin, failed, **mine):
 
 
 DIRECT_FAILURES = ("refused", "did not answer", "no hue", "unknown light", "must be")
-SLOTS = {"corner lamp": "left", "ceiling panel": "up", "wood lamp": "right", "all": "all"}
+SLOTS = {**{name: slot for slot, name in hue.NAMES.items()}, "all": "all"}
 STEPS = {"small": 15, "normal": 25, "large": 40}
 DIM_FROM_OFF = {"small": 35, "normal": 25, "large": 15}
 _lamps_cache = [0.0, None]

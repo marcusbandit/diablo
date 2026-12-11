@@ -206,7 +206,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "hue_light",
-            "description": f"Control the Philips Hue lights in {owner.called()}'s room. action is on, off or toggle; target is corner lamp, ceiling panel, wood lamp or all. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
+            "description": f"Control the Philips Hue lights in {owner.called()}'s room. action is on, off or toggle; target is " + ", ".join(hue.NAMES.values()) + " or all. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
             "parameters": {
                 "type": "object",
                 "properties": {
