@@ -38,6 +38,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import com.marcusrosado.diablo.face.FaceRig
+import com.marcusrosado.diablo.face.OrbLook
+import com.marcusrosado.diablo.face.OrbMotion
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -640,18 +642,10 @@ object Bubble {
   @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
   private class Head(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GLASS }
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.STROKE
-      strokeCap = Paint.Cap.ROUND
-    }
     private val rig = FaceRig()
-    private val art = FaceArt(context, INK)
+    private val motion = OrbMotion()
+    private val art = OrbArt(context)
     private var phase = Talk.Phase.RESTING
-    private var colour = STATE.getValue(Talk.Phase.RESTING)
-    private var level = 0f
     private var pressed = 0f
     private var pressTarget = 0f
     private var scale = 0f
@@ -682,7 +676,6 @@ object Bubble {
       stir()
       if (p == phase) return
       phase = p
-      colour = STATE.getValue(p)
     }
 
     fun press(on: Boolean) {
@@ -722,47 +715,24 @@ object Bubble {
 
     override fun onDraw(canvas: Canvas) {
       val now = SystemClock.uptimeMillis()
-      val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
+      val mood = phase.mood()
+      val moving = motion.step(now, mood)
+      val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !moving && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
       val still = settled && now - stirred >= IDLE_MS
       val live = (now - born) / 1000f
       if (!still) heldAt = -1f else if (heldAt < 0f) heldAt = live
       val t = if (still) heldAt else live
-      val heard = when (phase) {
-        Talk.Phase.LISTENING -> Talk.micLevel
-        Talk.Phase.SPEAKING -> Talk.voiceLevel()
-        else -> 0f
-      }
-      level += (heard - level) * if (heard > level) 0.45f else 0.12f
       pressed += (pressTarget - pressed) * 0.35f
 
-      val r = 30f * density
-      val bob = if (dragging || pressTarget > 0f) 0f else sin(t * 2f * PI.toFloat() / 3.4f) * 2.5f * density
-      val breath = when (phase) {
-        Talk.Phase.RESTING -> 0.5f + 0.5f * sin(t * 2f * PI.toFloat() / 4f)
-        Talk.Phase.THINKING -> 0.6f + 0.4f * sin(t * 2f * PI.toFloat() / 1.2f)
-        else -> 0f
-      }
+      val unit = ORB * density / OrbLook.DISC_AWAKE
+      val bob = if (dragging || pressTarget > 0f) 0f else OrbLook.bob(t) * density
       val s = scale * (1f - 0.1f * pressed) * (if (dragging) 1.06f else 1f)
       val x = width / 2f
       val y = height / 2f + bob
       canvas.save()
       canvas.scale(s, s, x, y)
-
-      val spread = 3f * density + (5f * breath + 9f * level) * density
-      halo.color = Color.argb((46 + 90 * level).toInt().coerceAtMost(150), Color.red(colour), Color.green(colour), Color.blue(colour))
-      canvas.drawCircle(x, y, r + spread, halo)
-      canvas.drawCircle(x, y, r, body)
-      ring.color = colour
-      ring.strokeWidth = 2f * density
-      canvas.drawCircle(x, y, r - density, ring)
-      if (phase == Talk.Phase.THINKING) {
-        arc.color = Color.argb(255, 255, 214, 184)
-        arc.strokeWidth = 2.6f * density
-        box.set(x - r + density, y - r + density, x + r - density, y + r - density)
-        canvas.drawArc(box, (t * 330f) % 360f, 80f, false, arc)
-      }
-      val next = rig.step(now, phase.mood(), voiceFor(phase), slow = still)
-      art.draw(canvas, rig, x, y, FACE * density)
+      val next = rig.step(now, mood, voiceFor(phase))
+      art.draw(canvas, rig, motion, mood, Talk.persona, x, y, unit)
       canvas.restore()
       if (!still) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
     }
@@ -935,8 +905,6 @@ object Bubble {
   private const val STIFF_SETTLE = 420f
   private const val STIFF_MAGNET = 900f
   private const val STIFF_CHASE = 1600f
-  /** The face drawings fill half their square, so they are drawn past the orb to fill it. */
-  private const val FACE = 64f
   private const val IDLE_MS = 30_000L
 
   private val GLASS = Color.argb(200, 18, 20, 24)

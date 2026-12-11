@@ -40,7 +40,7 @@ export const color = {
 export const state = {
   resting: "#545d67",
   listening: "#7fb3d4",
-  thinking: "#e8975f",
+  thinking: "#e0915a",
   speaking: "#6fc49a",
   trouble: "#f29ba8",
 } as const;
@@ -128,7 +128,7 @@ export const motion = {
 
 /** The faces he has, by state; each is a folder under assets/faces. */
 export const faceFor: Record<State, string> = {
-  resting: "resting",
+  resting: "asleep",
   listening: "listening",
   thinking: "thinking",
   speaking: "talking",
