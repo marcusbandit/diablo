@@ -516,7 +516,10 @@ neither is an app his gvoice rules mark "nothing".
 - It never writes the volume pactl and the mixer show. WirePlumber saves that one per app and
   hands it to the app's next stream, so ducking through it once left a chat app and the
   browser saved near silent for good (#513). The soft volume is never saved: a stream that
-  closes while down leaves its app as it was.
+  closes while down leaves its app as it was. Any write to a stream's props, even one that keeps
+  its volume, puts the mixer volume back in charge, so the duck says its level again on every
+  0.25 s look. An app the old pactl duck left saved low (an orphan in an old `ducked.json`) has
+  its next stream that starts at that level lifted back, for up to 14 days.
 - Afterwards each stream's soft volume goes back to its own volume, which is exact. A volume he
   changes while it is down wins at once, since a mixer write beats the soft one, and stays.
 - What is down is in `~/.local/state/diablo/ducked.json`: a crash gives it all back on the next

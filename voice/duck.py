@@ -56,6 +56,7 @@ DUCK_STEPS, DUCK_SECONDS = 3, 0.09
 RESTORE_STEPS, RESTORE_SECONDS = 6, 0.3
 SUSPEND_IDLE_S = 600.0
 CHECK_S = 30.0
+LEGACY_DAYS = 14
 OWN = ("diablo", "pw-play")
 ALL = "all"
 
@@ -161,7 +162,7 @@ class PipeWire:
         node = self.ids.get(index)
         if node is None or not values:
             return
-        gains = ", ".join(f"{linear(v):.6f}" for v in values)
+        gains = ", ".join(f"{linear(v):.10f}" for v in values)
         self._run(["pw-cli", "set-param", str(node), "Props", f"{{ softVolumes: [ {gains} ] }}"])
 
 
@@ -260,6 +261,7 @@ class Ducker:
         self.suspended_at = 0.0
         self.checked_at = None
         self.held = {}
+        self.legacy = {}
         self.foreign = lambda: set()
         self.exempt = lambda: []
         self.on_release = lambda: None
@@ -361,7 +363,13 @@ class Ducker:
                 stream = live.get(op.get("stream"))
                 if stream is None or stream["index"] in self.held or not stream["volume"]:
                     continue
-                start = op.get("to") if len(op.get("to") or []) == len(stream["volume"]) else stream["volume"]
+                soft = stream.get("soft")
+                if soft and len(soft) == len(stream["volume"]):
+                    if not any(v - x > SLACK for x, v in zip(soft, stream["volume"])):
+                        continue
+                    start = soft
+                else:
+                    start = op.get("to") if len(op.get("to") or []) == len(stream["volume"]) else stream["volume"]
                 moves.append((stream["index"], start, stream["volume"]))
             if moves:
                 self._ramp(moves, RESTORE_STEPS, RESTORE_SECONDS)
@@ -429,7 +437,7 @@ class Ducker:
                 log.exception("duck tick failed")
             ended, self.ended = self.ended, False
             fast = self.engaged or self.held or self._wanted()
-            wait = POLL_S if fast else CHECK_S
+            wait = POLL_S if fast else (2.0 if self.legacy else CHECK_S)
         if ended:
             try:
                 self.on_release()
@@ -457,7 +465,7 @@ class Ducker:
             self.cfg = settings(self.config_file)
         if wanted and self.cfg["on"] and not self.suspended:
             self._sweep()
-        elif not wanted and not self.held and (self.checked_at is None or self.clock() - self.checked_at >= CHECK_S):
+        elif not wanted and not self.held and (self.checked_at is None or self.clock() - self.checked_at >= (2.0 if self.legacy else CHECK_S)):
             self.checked_at = self.clock()
             self.check()
 
@@ -478,6 +486,11 @@ class Ducker:
                 self.his.add(index)
                 self.backend.set_soft(index, live[index]["volume"])
                 changed = True
+        for index, entry in self.held.items():
+            # Any Props write on the stream, even one that keeps its volume or only sets mute,
+            # puts its own volume back in charge, and the soft volume reads the same after it.
+            # So the duck says its level again on every look.
+            self.backend.set_soft(index, entry["to"])
         foreign = self.foreign() or set()
         exempt = [m for m in self.exempt() or [] if m]
         moves = []
@@ -564,13 +577,18 @@ class Ducker:
         lifted = []
         for stream in streams:
             soft, volume = stream.get("soft"), stream["volume"]
-            if stream["index"] in self.held or stream["index"] in foreign or not soft or len(soft) != len(volume):
+            if own(stream) or stream["index"] in self.held or stream["index"] in foreign or not soft or len(soft) != len(volume):
                 continue
             if any(v - s > SLACK for s, v in zip(soft, volume)):
                 self.backend.set_soft(stream["index"], volume)
                 lifted.append(stream["app"] or stream["binary"] or str(stream["index"]))
         if lifted:
             log.warning("lifted %s, left turned down", ", ".join(lifted))
+        if self.legacy:
+            before = len(self.legacy)
+            self._mend_legacy(streams)
+            if len(self.legacy) != before:
+                self._save()
         return lifted
 
     def _ramp(self, moves, steps, seconds):
@@ -583,7 +601,7 @@ class Ducker:
 
     def _save(self):
         try:
-            if not self.held:
+            if not self.held and not self.legacy:
                 self.state_file.unlink(missing_ok=True)
                 return
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -592,6 +610,7 @@ class Ducker:
                 "at": self.wall(),
                 "soft": True,
                 "held": [dict(entry, index=index) for index, entry in self.held.items()],
+                "legacy": self.legacy,
             }))
             tmp.replace(self.state_file)
         except OSError as error:
@@ -618,21 +637,50 @@ class Ducker:
             if saved.get("soft"):
                 self.held = held
                 self._give_back(glide=False)
-            elif held:
-                self._legacy(held)
+            else:
+                self._legacy(held, saved.get("orphans"))
+            legacy = saved.get("legacy") if isinstance(saved.get("legacy"), dict) else {}
+            for key, entry in legacy.items():
+                self.legacy.setdefault(str(key), entry)
         self._save()
         self.checked_at = self.clock()
         self.check()
 
-    def _legacy(self, held):
+    def _legacy(self, held, orphans):
+        """A ducked.json from before the soft volume: the old duck lowered the mixer volume, which
+        WirePlumber saved for the app. Streams still live and still down get the volume it wrote
+        down; an app whose stream closed while down (an orphan) is kept in self.legacy, and its
+        next stream that starts at the low level is lifted the same way, which mends the saved
+        volume too."""
         streams = self.backend.streams()
-        if streams is None or not hasattr(self.backend, "set_volume"):
-            return
-        live = {s["index"]: s for s in streams}
+        live = {s["index"]: s for s in streams or []}
         for index, entry in held.items():
             stream = live.get(index)
             if stream is not None and near(stream["volume"], entry["to"]):
-                self.backend.set_volume(index, entry["from"])
+                self._set_mixer(index, entry["from"])
+            elif stream is None:
+                self.legacy[entry["app"]] = {"from": entry["from"], "to": entry["to"], "at": self.wall()}
+        for key, orphan in (orphans if isinstance(orphans, dict) else {}).items():
+            if isinstance(orphan, dict) and "from" in orphan and "to" in orphan:
+                self.legacy[str(key)] = {"from": orphan["from"], "to": orphan["to"], "at": orphan.get("at", self.wall())}
+        if streams is not None:
+            self._mend_legacy(streams)
 
+    def _mend_legacy(self, streams):
+        cutoff = self.wall() - LEGACY_DAYS * 86400
+        for key in [k for k, o in self.legacy.items() if o.get("at", 0) < cutoff]:
+            self.legacy.pop(key)
+        for stream in streams:
+            orphan = self.legacy.get(app_key(stream))
+            if orphan is None or len(stream["volume"]) != len(orphan["from"]):
+                continue
+            if near(stream["volume"], orphan["to"]):
+                self._set_mixer(stream["index"], orphan["from"])
+                log.info("gave back the saved volume of %s", app_key(stream))
+            self.legacy.pop(app_key(stream), None)
+
+    def _set_mixer(self, index, values):
+        if hasattr(self.backend, "set_volume"):
+            self.backend.set_volume(index, values)
 
 DUCK = Ducker()

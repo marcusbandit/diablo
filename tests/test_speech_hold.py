@@ -121,9 +121,12 @@ class FakeTimer:
             self.fn()
 
 
-def ducking(world):
-    """The duck the hold dims through, on the World's soft volumes, with no ramp waits."""
-    return (mock.patch.object(duck, "DUCK", duck.Ducker(backend=world.pipewire())),
+def ducking(world, root):
+    """The duck the hold dims through, on the World's soft volumes, with no ramp waits and its
+    files in the test's own directory."""
+    ducker = duck.Ducker(backend=world.pipewire(), config_file=Path(root) / "duck.json",
+                         state_file=Path(root) / "ducked.json")
+    return (mock.patch.object(duck, "DUCK", ducker),
             mock.patch.object(duck, "DUCK_SECONDS", 0), mock.patch.object(duck, "RESTORE_SECONDS", 0))
 
 
@@ -146,7 +149,7 @@ class HoldCase(unittest.TestCase):
             mock.patch.object(MEDIA, "RESTORE_SECONDS", 0.0),
             mock.patch.object(speakers, "HELD_FILE", root / "held.json"),
             mock.patch.object(speakers, "_playerctl", lambda *a, **k: ""),
-            *ducking(self.world),
+            *ducking(self.world, root),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -587,7 +590,9 @@ class TestSpeakerHolds(unittest.TestCase):
                 mock.patch.object(MEDIA, "SETTINGS_FILE", Path(tmp) / "s.json"), \
                 mock.patch.object(MEDIA, "DIM_SECONDS", 0.0), mock.patch.object(MEDIA, "RESTORE_SECONDS", 0.0), \
                 mock.patch.object(speakers, "HELD_FILE", Path(tmp) / "held.json"), \
-                ducking(world)[0], ducking(world)[1], ducking(world)[2]:
+                mock.patch.multiple(duck, DUCK=duck.Ducker(backend=world.pipewire(), config_file=Path(tmp) / "d.json",
+                                                           state_file=Path(tmp) / "ducked.json"),
+                                    DUCK_SECONDS=0, RESTORE_SECONDS=0):
             Path(tmp, "s.json").write_text(json.dumps({"media": {"players": "dim", "dim_to": 20}}))
             FakeTimer.instances = []
             hold = speakers.SoundHold(MEDIA, gap=1.5, timer=FakeTimer)

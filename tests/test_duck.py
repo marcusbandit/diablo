@@ -479,6 +479,38 @@ class RestoreTest(DuckCase):
         self.assertEqual(self.desk.vol(7), 50000)
         self.assertFalse(self.state.exists())
 
+    def test_an_app_writing_its_unchanged_volume_is_turned_down_again(self):
+        self.desk.add(7, "Zen", 50000)
+        self.talk()
+        self.desk.set_volume(7, [50000, 50000])
+        self.assertEqual(self.desk.vol(7), 50000)
+        self.tick(0.25)
+        self.assertEqual(self.desk.vol(7), 10000)
+        self.end()
+        self.assertEqual(self.desk.vol(7), 50000)
+
+    def test_an_old_file_s_orphans_lift_the_app_s_next_stream(self):
+        self.state.write_text(json.dumps({"at": 1.0, "held": [
+            {"index": 3, "app": "zen", "name": "Zen", "from": [50000, 50000], "to": [10000, 10000]}],
+            "orphans": {"vesktop": {"from": [FULL, FULL], "to": [13107, 13107], "at": 1_000_000.0}}}))
+        fresh = self.make()
+        fresh.recover()
+        self.assertEqual(set(fresh.legacy), {"zen", "vesktop"})
+        self.duck = fresh
+        self.desk.add(8, "vesktop", 13107)
+        self.desk.add(9, "Zen", 30000)
+        self.tick(2.0)
+        self.assertEqual((self.desk.vol(8), self.desk.mixer(8), self.desk.vol(9)), (FULL, FULL, 30000))
+        self.assertEqual(fresh.legacy, {})
+        self.assertFalse(self.state.exists())
+
+    def test_old_orphans_run_out(self):
+        self.duck.legacy["vesktop"] = {"from": [FULL, FULL], "to": [13107, 13107], "at": -2_000_000.0}
+        self.desk.add(8, "vesktop", 13107)
+        self.tick(duck.CHECK_S)
+        self.assertEqual(self.desk.vol(8), 13107)
+        self.assertEqual(self.duck.legacy, {})
+
 
 class SafetyNetTest(DuckCase):
     def strand(self, index, app, low):
@@ -508,6 +540,11 @@ class SafetyNetTest(DuckCase):
         self.duck.update(False)
         self.tick(duck.CHECK_S)
         self.assertEqual((self.desk.vol(7), self.desk.vol(8)), (FULL, 3000))
+
+    def test_his_own_streams_are_left(self):
+        self.strand(7, "Diablo", 3000)
+        self.assertEqual(self.duck.check(), [])
+        self.assertEqual(self.desk.vol(7), 3000)
 
     def test_a_soft_volume_above_the_mixer_is_left(self):
         self.desk.add(7, "Zen", 30000)
@@ -590,6 +627,15 @@ class HoldDimsTest(DuckCase):
         self.assertEqual(self.duck.held[7]["from"], [50000, 50000])
         self.end()
         self.assertEqual((self.desk.vol(7), self.desk.mixer(7)), (50000, 50000))
+
+    def test_a_hold_whose_dim_never_happened_gives_back_without_a_dip(self):
+        self.desk.add(7, "vesktop", 50000)
+        heard = []
+        set_soft = self.desk.set_soft
+        self.desk.set_soft = lambda i, v: (set_soft(i, v), heard.append(self.desk.vol(i)))
+        self.duck.lift([{"op": "dim", "stream": 7, "from": [50000, 50000], "to": [10000, 10000]}])
+        self.assertEqual(heard, [])
+        self.assertEqual(self.desk.vol(7), 50000)
 
     def test_a_hold_left_by_a_crash_is_lifted_on_the_next_start(self):
         self.desk.add(7, "vesktop", 50000)
@@ -825,7 +871,14 @@ class PipeWireTest(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
         cmd = run.call_args.args[0]
         self.assertEqual(cmd[:4], ["pw-cli", "set-param", "150", "Props"])
-        self.assertEqual(cmd[4], "{ softVolumes: [ 0.125000, 0.125000 ] }")
+        self.assertEqual(cmd[4], "{ softVolumes: [ 0.1250000000, 0.1250000000 ] }")
+
+    def test_a_quiet_target_is_written_quiet_not_silent(self):
+        backend = duck.PipeWire()
+        backend.ids = {7: 1}
+        with mock.patch.object(duck.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="")) as run:
+            backend.set_soft(7, [round(FULL * 0.007)])
+        self.assertNotEqual(run.call_args.args[0][4], "{ softVolumes: [ 0.0000000000 ] }")
 
     def test_pw_dump_failing_reads_as_unknown_not_as_no_streams(self):
         failed = mock.Mock(returncode=1, stdout="")
