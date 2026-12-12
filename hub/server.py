@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -983,6 +983,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         reminded = await reminder_turn(text, body, source, caller)
         if reminded is not None:
             return reminded
+        decided = await finish_turn(text, body, source, section, caller)
+        if decided is not None:
+            return decided
         offered = await proactive_turn(text, body, source, caller)
         if offered is not None:
             return offered
@@ -1504,6 +1507,27 @@ async def new_thread_turn(conv, text, body, caller, source, section, commands=Tr
     if found is not None:
         out["answered"] = found["id"]
     return out
+
+
+async def finish_turn(text, body, source, section, caller):
+    """A tap on the card of a T3 thread that waits on him (hub/t3settle.py): the hub carries the answer to
+    the thread with no brain turn. None when the line is no such tap, or a locked desk may not answer."""
+    if not text.lower().startswith("about "):
+        return None
+    found = await asyncio.to_thread(t3settle.answered, text)
+    if found is None or not await may_answer({}, devices.origin_for(caller, source, voice_host(caller, body.host))):
+        return None
+    watched, label = found
+    line = await asyncio.to_thread(t3settle.answer, watched["thread_id"], label)
+    where = {"kind": "turn", "section": section["id"], "source": source}
+    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
+                                                                "persona": personas.DIABLO}))
+    meta = {"section": section["id"], "client_id": body.client_id, "objects": [], "backend": "t3",
+            "persona": personas.DIABLO}
+    reply_id = db.add_message(source, "assistant", line, meta)
+    publish(dict(where, state="done", id=reply_id))
+    return {"reply": line, "backend": "t3", "id": reply_id, "section": section["id"], "user_id": user_id,
+            "objects": [], "threads": [], "persona": personas.DIABLO}
 
 
 async def workout_card_turn(conv, text, body, source, section):

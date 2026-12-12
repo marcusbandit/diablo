@@ -246,7 +246,7 @@ makes anyway. When it is sure enough (`route.desktop_threshold` 0.8 to close a w
 `"act": {"kind": "desktop", "action", "did", ...}` with `window`, `workspace` or `player` as the
 action needs. The ears run it on banditbox. Anything else goes on to Claude as before.
 
-"New thread", "new thread in AniBeam" and the like, spoken or typed, never reach a model
+"New thread", "new thread in Anibeam" and the like, spoken or typed, never reach a model
 (hub/newthread.py). A named project is matched against `t3_project_list` on every T3 box that is
 up, without regard to case, spaces or hyphens; with no name, the project is the part before " / " in a
 focused T3 Code window's title (from `desktop` or the turn's `context` note). A name on two boxes goes
@@ -1177,8 +1177,8 @@ watched T3 thread is a task whose `id` is the thread id, so it matches a row of
 `GET /v1/t3/threads`; hub/watch.py and hub/t3threads.py keep it up to date from the thread. Other
 work is a card Diablo keeps with the `update_task` tool.
 
-`GET /v1/tasks` answers `{"tasks": [...], "now": <hub time>}`: every `queued`, `working` or
-`waiting` task touched in the last 48 hours, every `failed` task not yet seen from the last 7
+`GET /v1/tasks` answers `{"tasks": [...], "now": <hub time>}`: every `waiting` task with an `ask`,
+every other `queued`, `working` or `waiting` task touched in the last 48 hours, every `failed` task not yet seen from the last 7
 days, and the rest that finished in the last 12 hours. Waiting first, then failed, working,
 queued, then the finished ones newest first, at most 50. `?state=working,waiting` keeps only
 those states; `?since=<unix time>` moves the 12 hour window. Finished tasks older than 30 days are
@@ -1208,13 +1208,22 @@ once.
 A finished self-improvement thread only updates its card: Diablo gets a turn, and the app a
 message, only when a watched thread waits on Marcus, fails, or is partner work that finished.
 
+The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). When only
+Marcus can say how it ends, the thread's card goes back to `waiting` with the hub's own question in
+`ask`: merge the pull request, resume a failed or stopped run, finish work that stayed undone for a
+week, or keep checking a machine that stopped answering, each with `Let it go` beside it. Its `id`
+starts with `finish-`, and a new id means it is asked anew. The apps answer it as they answer any
+card, with a line in the main conversation (`About "<title>": <label>`); the hub recognises the tap,
+carries it to the thread and replies with backend `t3`, with no model turn. Anything else he says
+about it goes to Diablo. These cards stay until he answers or the thread moves on by itself.
+
 A waiting card never outlives its reason. A T3 card follows its thread while the watch is open and
 goes back to working, done, failed or `Stopped` the poll after the thread does. After every poll
 the hub finishes a waiting T3 card whose watch has closed, and a waiting card with no `ask` that
 has not changed for `tasks.waiting_bare_s` seconds (default 3600) is done with the step
 `Expired: nothing was asked`; an `update_task` card whose question has gone unanswered for 12
 hours is done with `Expired: no answer came`. A T3 card with an open request stays while its watch
-does, up to 36 hours. They finish at that moment, so `list_tasks` still reports them for 12
+does, and one with the hub's own question stays until it is answered. They finish at that moment, so `list_tasks` still reports them for 12
 hours, and the hub logs each one. `update_task` refuses `waiting` without a question and two to four
 options, and a question on any other state; a question with no state makes the card waiting.
 
