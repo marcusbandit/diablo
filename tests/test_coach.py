@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, brains, charter, coach, db, green, intro, japanese, lockguard, mcp_server
+from hub import agent, answers, brains, charter, coach, db, green, intro, japanese, lockguard, mcp_server, practice
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -192,6 +192,18 @@ class ColourCase(CoachCase):
         for raw, days in (("1", 2), ("x", 3), ("", 3), ("inf", 3)):
             self.assertEqual(green.days_needed({"japanese.green_days": raw}.get), days)
 
+    def test_saying_it_after_the_voice_moves_no_colour(self):
+        for n in range(5):
+            coach.mark("水", True, how=green.ECHO, now=NOW + 3 * n * DAY)
+        self.assertEqual(colour("水"), green.RED)
+        self.assertEqual(coach.cards()[coach.SAID]["水"]["right_count"], 5)
+        due = learn("猫")
+        coach.mark("猫", False, how=green.ECHO, now=due)
+        self.assertEqual(colour("猫"), green.GREEN)
+        item = {"kind": answers.SAY_AFTER, "words": [{"word": "犬", "reading": "いぬ", "meaning": "dog"}], "target": "犬", "tries": 0}
+        practice._mark({"item": item, "new": []}, True, NOW)
+        self.assertEqual(all_tries()[-1][3], green.ECHO)
+
     def test_one_late_evening_is_one_day(self):
         night = time.mktime((2026, 11, 2, 23, 50, 0, 0, 0, -1))
         self.assertEqual(green.day(night), green.day(night + 1800))
@@ -207,6 +219,11 @@ class ColourCase(CoachCase):
             self.assertIn("水 (みず, water) is red: right on 0 of the 3 separate days", tell(word=asked), asked)
         self.assertIn("is new: he has never been asked it", tell(word="犬"))
         self.assertIn("is new", tell(word="つくえ"))
+        self.assertIn("No word of his is called table", tell(word="table"))
+        coach.mark("ありがとう", True, "ありがとう", "thank you", now=NOW)
+        coach.mark("食べる", True, "たべる", "to eat", now=NOW)
+        for asked, word in (("arigato", "ありがとう"), ("thanks", "ありがとう"), ("Thank you!", "ありがとう"), ("to eat", "食べる"), ("eat", "食べる")):
+            self.assertTrue(tell(word=asked).startswith(word), asked)
         self.assertIn("yellow (0): none", tell())
 
     def test_the_screen_gets_every_word_under_its_colour(self):
@@ -279,6 +296,27 @@ class SpellingCase(CoachCase):
             old_word(word, [], 1, NOW, reading, meaning)
         self.assertEqual(coach.settle(), {})
         self.assertEqual(coach.mark("はし", True, "はし", "bridge", now=NOW)["word"], "橋")
+
+    def test_small_meanings_match_and_vague_ones_do_not(self):
+        old_word("わたし", [], 1, NOW, "わたし", "I, me")
+        old_word("切る", [], 1, NOW, "きる", "to cut something")
+        old_word("きる", [], 1, NOW, "きる", "to wear something")
+        self.assertEqual(coach.settle(), {"わたし": "私"})
+
+    def test_a_word_with_no_meaning_kept_moves_only_when_there_is_one_to_go_to(self):
+        for word, meaning in (("紙", "paper"), ("髪", "hair"), ("かみ", "")):
+            old_word(word, [], 1, NOW, "かみ", meaning)
+        old_word("ねこ", [], 1, NOW, "ねこ", "")
+        self.assertEqual(coach.settle(), {"ねこ": "猫"})
+
+    def test_a_spelling_that_came_back_later_is_merged_too(self):
+        coach.mark("水", True, "みず", "water", now=NOW)
+        coach.mark("雨", True, "あめ", "rain", now=NOW)
+        box = coach.cards()[coach.HEARD]["雨"]
+        old_word("みず", [(NOW + DAY, True, "heard")], 1, NOW, "みず", "water", NOW + DAY)
+        self.assertEqual(coach.settle(), {"みず": "水"})
+        self.assertEqual({row["word"]: row["right"] for row in coach.words()}, {"水": 2, "雨": 1})
+        self.assertEqual(coach.cards()[coach.HEARD]["雨"], box)
 
     def test_the_words_haiku_wrote_are_kept_under_one_spelling_too(self):
         db.coach_bank_add([{"line": "みずがいい", "reading": "みずがいい", "meaning": "water is good", "level": 2, "accept": [],

@@ -203,8 +203,30 @@ class TestIntro(unittest.TestCase):
             ("おはよう, checking the weather.", "ohayou, weather?", "おはよう, checking the weather."),
             ("Playing 星空 now.", "play 星空", "Playing 星空 now."),
             ("Cat is 猫.", "how do you say cat in Japanese", "Cat is 猫."),
+            ("大丈夫, on it.", "daijoubu", "大丈夫, on it."),
+            ("かしこまりました, finding a table.", "book a table at the Japanese restaurant", "Finding a table."),
+            ("すぐに… playing it now.", "play it", "Playing it now."),
+            ("時々, it happens.", "does it fail", "It happens."),
+            ("Playing さくら now.", "play sakura", "Playing さくら now."),
         ):
             self.assertEqual(japanese.kept(line, text, GREEN), left, line)
+
+    def test_a_question_about_japanese_may_be_answered_with_the_word(self):
+        line = japanese.intro_line("how do you say cat in Japanese", Store().get, Dice(0.0), NOW, green=GREEN)
+        self.assertEqual(line, japanese.ASKED)
+        self.assertFalse(japanese.has_japanese(line))
+        for text in ("how do you say cat in Japanese", "what does neko mean", "teach me a Japanese word"):
+            line = japanese.note(text, Store().get, Store().put, Dice(0.99), NOW, green=GREEN)
+            self.assertIn("say the words he asks for, with their meaning", line, text)
+        for text in ("what does this error mean", "what do you mean", "what does that word mean for the build", "Japanese food tonight"):
+            self.assertFalse(japanese.asks(text), text)
+        self.assertEqual(japanese.note("order Japanese food", Store().get, Store().put, Dice(0.99), NOW, green=GREEN), "")
+
+    def test_short_green_words_do_not_add_up_to_another(self):
+        short = [{"word": "木", "reading": "き", "meaning": "tree"}, {"word": "手", "reading": "て", "meaning": "hand"}]
+        self.assertEqual(japanese.kept("きて, I have it.", "show it", short), "I have it.")
+        often = [{"word": "時々", "reading": "ときどき", "meaning": "sometimes"}]
+        self.assertEqual(japanese.kept("時々, it happens.", "does it fail", often), "時々, it happens.")
 
     def test_the_writer_is_held_to_it(self):
         async def ask(_):

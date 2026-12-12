@@ -12,9 +12,10 @@ before a card is due leaves it where it is. Practice
 (hub/practice.py) asks the due cards first and then new words, as fast as pace() allows for how he is
 doing. How long and how hard a line may be follows from his green words (reach()). Every
 try is a row in japanese_tries, every card a row in japanese_cards and every word's reading and
-meaning a row in japanese_words. settle() runs once on a database: words practised before there were
-cards get theirs, and a word met in kana and in kanji becomes one, with all its tries. What was there
-before is written to a file beside the database first.
+meaning a row in japanese_words. settle() makes one word, with all its tries, of a word met in kana
+and in kanji, and once per database plays every try again, so that words practised before there were
+cards get theirs and answers on one day climb one box. What was there before is written to a file
+beside the database first.
 
 Green words are the only Japanese Diablo and Milim may use outside practice: green_words() gives them to the
 [japanese] note and the intro line (hub/japanese.py), and a green word he misses leaves them until
@@ -73,9 +74,8 @@ def from_tries(word, tries, said_wrong=0):
     """The cards a word has earned, by playing its tries again. said_wrong is how many spoken misses its
     card for saying it knows of; the ones before those do not count (hub/green.py)."""
     cards = {}
-    counted = green.counted([dict(one, how=one["how"] if one["how"] in (HEARD, SAID) else HEARD) for one in tries], said_wrong)
-    for one in counted:
-        how, right = one["how"], bool(one["right"])
+    for one in green.counted(tries, said_wrong):
+        how, right = SAID if one["how"] in (SAID, green.ECHO) else HEARD, bool(one["right"])
         card = cards.setdefault(how, {"word": word["word"], "how": how, "box": 0, "due": 0.0, "right_count": 0,
                                       "wrong_count": 0, "last_right": None, "last_wrong": None})
         if not right or card["due"] <= one["at"]:
@@ -101,12 +101,14 @@ def _bank_words():
 
 
 BANK_WORDS = _bank_words()
+_settled = {"at": None}
+_lines = {"at": None, "items": []}
 
 
 def _keep(rows):
     """Writes the words, tries and cards as they are to a file beside the database."""
-    path = os.path.join(os.path.dirname(db.path()) or ".", f"japanese-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.json")
-    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+    path = os.path.join(os.path.dirname(db.path()) or ".", f"japanese-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9:09d}.json")
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
         json.dump(rows, file, ensure_ascii=False)
         file.flush()
         os.fsync(file.fileno())
@@ -130,13 +132,18 @@ def _merged(group, kept):
 
 
 def settle():
-    """Gives every word its cards and makes one word of its spellings. Once per database; returns
-    {spelling: the spelling it went to}."""
+    """Makes one word of a word's spellings, and the first time on a database gives every word its cards.
+    Looks only when a word has come in since it last did. Returns {spelling: the spelling it went to}."""
     with _lock:
-        if db.get_setting(SETTLED):
+        first = not db.get_setting(SETTLED)
+        at = db.japanese_mark()
+        if not first and _settled["at"] == at:
             return {}
         rows = db.japanese_history()
         moved = green.homes(rows["words"], BANK_WORDS)
+        if not first and not moved:
+            _settled["at"] = at
+            return {}
         if rows["words"]:
             logger.info("the Japanese words as they were are in %s", _keep(rows))
         tries, said_wrong, held = {}, {}, {}
@@ -156,7 +163,9 @@ def settle():
             names = [one["word"] for one in group]
             mine = sorted((one for name in names for one in tries.get(name, [])), key=lambda one: (one["at"], one["id"]))
             old = [card for name in names for card in held.get(name, [])]
-            if mine or not old:
+            if not first and not any(name in moved for name in names):
+                cards += old
+            elif mine or not old:
                 cards += from_tries(row, mine, sum(said_wrong.get(name, 0) for name in names))
             else:
                 cards += {card["how"]: dict(card, word=kept) for card in old}.values()
@@ -176,7 +185,8 @@ def cards(get=settings.get):
 
 def words(get=settings.get):
     """Every word he has been asked, oldest first: {word, reading, meaning, colour, days, right, missed,
-    last}. days is on how many separate days he has been right since he last missed it."""
+    last}. days is on how many separate days he has been right since he last missed it. Words he only
+    said after the voice count as asked, not as right."""
     settle()
     rows = db.japanese_history()
     tries, said_wrong = {}, {}
@@ -189,9 +199,11 @@ def words(get=settings.get):
     for row in rows["words"]:
         mine = green.counted(tries.get(row["word"], []), said_wrong.get(row["word"], 0))
         colour, days = green.standing(mine, need)
+        last = mine[-1]["at"] if mine else None
+        mine = [one for one in mine if one["how"] != green.ECHO]
         out.append({"word": row["word"], "reading": row["reading"], "meaning": row["meaning"], "colour": colour, "days": days,
                     "right": sum(bool(one["right"]) for one in mine), "missed": sum(not one["right"] for one in mine),
-                    "last": mine[-1]["at"] if mine else None})
+                    "last": last})
     return out
 
 
@@ -200,17 +212,20 @@ def spelling(word, reading="", meaning=""):
     rows = db.japanese_words()
     if any(row["word"] == word for row in (*rows, *BANK_WORDS)):
         return word
-    return green.home({"word": word, "reading": reading, "meaning": meaning}, [*BANK_WORDS, *rows])
+    return green.home({"word": word, "reading": reading, "meaning": meaning}, green.by_reading([*BANK_WORDS, *rows]))
 
 
 def mark(word, right, reading="", meaning="", how=HEARD, now=None):
+    """Records one try at a word. how is HEARD, SAID or green.ECHO, said after the voice, which moves the
+    card for saying it and never the word's colour."""
     now = time.time() if now is None else now
     right = truthy(right)
     word = str(word or "").strip()
     if not word:
         raise ValueError("word is empty")
     reading, meaning = str(reading or "").strip(), str(meaning or "").strip()
-    how = how if how in (HEARD, SAID) else HEARD
+    how = how if how in (HEARD, SAID, green.ECHO) else HEARD
+    side = SAID if how == green.ECHO else how
     settle()
     with _lock:
         kept = spelling(word, reading, meaning)
@@ -218,12 +233,12 @@ def mark(word, right, reading="", meaning="", how=HEARD, now=None):
             reading, meaning = "", ""
             if kept not in {row["word"] for row in db.japanese_words()}:
                 reading, meaning = next((one["reading"], one["meaning"].split(", ")[0]) for one in BANK_WORDS if one["word"] == kept)
-        current = db.japanese_card(kept, how)
+        current = db.japanese_card(kept, side)
         if right and current and current["due"] > now:
             box, due = current["box"], current["due"]
         else:
             box, due = schedule(current["box"] if current else 0, right, now)
-        return db.japanese_try(kept, reading, meaning, right, how, box, due, now)
+        return db.japanese_try(kept, reading, meaning, right, how, side, box, due, now)
 
 
 def due_cards(now, how=HEARD, held=None):
@@ -247,14 +262,15 @@ def fits(item, held, most):
 
 def bank():
     """The practice lines: those that ship with the hub, and Haiku's, whose words are spelled as the hub keeps them."""
-    written = db.coach_bank()
-    if not written:
-        return list(practice_words.BANK)
-    known = [*BANK_WORDS, *db.japanese_words()]
-    names = {word["word"] for word in known}
-    for item in written:
-        item["words"] = [word if word["word"] in names else dict(word, word=green.home(word, known)) for word in item["words"]]
-    return list(practice_words.BANK) + written
+    at = db.japanese_mark()
+    with _lock:
+        if _lines["at"] != at:
+            written, known = db.coach_bank(), [*BANK_WORDS, *db.japanese_words()]
+            names, readings = {word["word"] for word in known}, green.by_reading(known)
+            for item in written:
+                item["words"] = [word if word["word"] in names else dict(word, word=green.home(word, readings)) for word in item["words"]]
+            _lines.update(at=at, items=written)
+        return list(practice_words.BANK) + _lines["items"]
 
 
 def new_items(held=None, limit=NEW_SHOWN, skip=()):
@@ -319,13 +335,14 @@ def tell_words(asked="", colour="", get=settings.get):
     need = green.days_needed(get)
     asked = str(asked or "").strip()
     if asked:
-        kept = spelling(asked)
-        meant = re.sub(r"^(to|the|a|an)\s+", "", asked.lower())
+        kept, plain = spelling(asked), _plain(asked)
         found = [row for rows in listed.values() for row in rows
-                 if row["word"] in (asked, kept) or green.reading_of(row["word"], row["reading"]) == furigana.hiragana(asked)
-                 or romaji_of(row) == meant.replace(" ", "") or meant in re.split(r"[,;/()]\s*", row["meaning"].lower())]
-        if not found:
+                 if row["word"] in (asked, kept) or green.reading_of(row["word"], row["reading"]) == furigana.hiragana(asked)]
+        found = found or [row for rows in listed.values() for row in rows if plain and plain in _names(row)]
+        if not found and japanese.has_japanese(asked):
             return f"{asked} is new: he has never been asked it."
+        if not found:
+            return f"No word of his is called {asked}. Ask with the Japanese word; one he has never been asked is new."
         return "; ".join(f"{_named(row)} is {row['colour']}" + (
             f": right on {row['days']} of the {need} separate days it takes, right {row['right']}, missed {row['missed']}"
             if row["colour"] != green.NEW else ": he has never been asked it") for row in found[:5]) + "."
@@ -335,8 +352,18 @@ def tell_words(asked="", colour="", get=settings.get):
             "once and still to be repeated, red is missed or only just met, new is never asked.")
 
 
-def romaji_of(row):
-    return re.sub("[^a-z]", "", (romaji.from_kana(green.reading_of(row["word"], row["reading"])) or "").lower())
+def _plain(text):
+    """Romaji or English as it is compared: no case, punctuation, article or "to", and long vowels short."""
+    text = re.sub(r"[^a-z ]", "", str(text or "").lower().replace("-", " ")).strip()
+    text = re.sub(r"^(to|the|a|an) ", "", text).replace(" ", "")
+    return text.replace("ou", "o").replace("oo", "o").replace("uu", "u")
+
+
+def _names(row):
+    """What a word may be asked for by: its reading in romaji, and each of its meanings."""
+    meanings = [row["meaning"]] + [word["meaning"] for word in BANK_WORDS if word["word"] == row["word"]]
+    parts = [part for meaning in meanings for part in re.split(r"[,;/()]", meaning)]
+    return {_plain(part) for part in (romaji.from_kana(green.reading_of(row["word"], row["reading"])) or "", *parts)} - {""}
 
 
 def _named(row):

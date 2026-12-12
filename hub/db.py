@@ -1899,6 +1899,12 @@ def japanese_words():
         return [dict(row) for row in _conn.execute("SELECT * FROM japanese_words ORDER BY added, word")]
 
 
+def japanese_mark():
+    """What changes when a word or a written practice line comes in, and at nothing else."""
+    with _lock:
+        return (_path, *(tuple(_conn.execute(f"SELECT COUNT(*), MAX(added) FROM {table}").fetchone()) for table in ("japanese_words", "coach_bank")))
+
+
 def japanese_history():
     """{words, tries, cards}: everything kept about his words, oldest first."""
     with _lock:
@@ -1925,9 +1931,9 @@ def japanese_settle(words, cards, moved, key, value):
             raise
 
 
-def japanese_try(word, reading, meaning, right, how, box, due, now):
+def japanese_try(word, reading, meaning, right, how, side, box, due, now):
     """Records one try at a word, adding the word and its card the first time, and sets when the card
-    is due again."""
+    is due again. side is the card it goes to."""
     column = "right" if right else "wrong"
     with _lock:
         _conn.execute(
@@ -1945,14 +1951,14 @@ def japanese_try(word, reading, meaning, right, how, box, due, now):
             f"INSERT INTO japanese_cards (word, how, box, due, {column}_count, last_{column}) VALUES (?, ?, ?, ?, 1, ?)"
             f" ON CONFLICT(word, how) DO UPDATE SET box = excluded.box, due = excluded.due,"
             f" {column}_count = {column}_count + 1, last_{column} = excluded.last_{column}",
-            (word, how, box, due, now),
+            (word, side, box, due, now),
         )
         _conn.execute("INSERT INTO japanese_tries (word, at, right, how) VALUES (?, ?, ?, ?)",
                       (word, now, 1 if right else 0, how))
         _conn.commit()
         row = _conn.execute(
             "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word"
-            " WHERE c.word = ? AND c.how = ?", (word, how)).fetchone()
+            " WHERE c.word = ? AND c.how = ?", (word, side)).fetchone()
     return dict(row)
 
 

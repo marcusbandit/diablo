@@ -210,16 +210,17 @@ much of it and in what shape (hub/japanese.py).
 | green | right the last time, and on `japanese.green_days` (3) separate days since the last miss |
 
 Neither a level nor time passing makes a word green, any number of right answers on one day counts as one
-day, and a green word he misses, by ear or saying it, is red until it has earned green again. Outside
+day, saying a word after the voice proves nothing either way, and a green word he misses, by ear or
+saying it himself, is red until it has earned green again. Outside
 practice the two use green words only, in replies and in the intro line, and the phrases of
 hub/practice_words.py made of nothing but green words and particles. Two things are free of it: when he
 asks for Japanese or what a word means, and practice itself. When he speaks Japanese first, the words he
 just used may be said back too. With no green word that fits, the reply is English.
 
 A word met in kana and in kanji, みず and 水, is one word with one history: two spellings with the same
-reading and a shared meaning, unless their kanji differ, so 橋 and 箸 stay two. `coach.settle()` merged what
-was there once per database, and wrote the words, tries and cards as they were to
-`japanese-<date>.json` beside the database first. A new try in either spelling goes to the one word.
+reading and a shared meaning, unless their kanji differ, so 橋 and 箸 stay two. `coach.settle()` merges
+them, and writes the words, tries and cards as they were to `japanese-<date>.json` beside the database
+first. A new try in either spelling goes to the one word.
 
 He sees the list by colour in the app's Japanese room, and either voice answers "which words are green" or
 "what colour is 水" with `japanese_coach` and the action `words`.

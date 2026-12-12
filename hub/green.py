@@ -11,7 +11,8 @@ is green: confirmed, over and over again, that he has learned it. The colour com
 
 A day runs from four in the morning to four in the morning, so one late evening is one day. A spoken miss from before
 there were cards does not count, since the ears wrote his Japanese down as English; counted() leaves
-those out, and the card's own count of misses says how many there are.
+those out, and the card's own count of misses says how many there are. Saying a word after the voice is no
+proof that he knows it, right or wrong, so such a try (how ECHO) is kept and moves no colour.
 
 A word he has met in kana and in kanji is one word: two spellings with one reading and a shared
 meaning, unless they are written with different kanji, which are then different words (home()). It
@@ -25,10 +26,11 @@ from . import furigana, settings
 
 NEW, RED, YELLOW, GREEN = "new", "red", "yellow", "green"
 COLOURS = (GREEN, YELLOW, RED, NEW)
+ECHO = "echo"
 DAYS = 3
 DAY_STARTS_S = 4 * 3600
 _KANJI = re.compile(f"[{furigana.KANJI}]")
-_SMALL = frozenset("a an the it is it's i i'm im you to of me my be that this very said also one in on at for and or not".split())
+_SMALL = frozenset("a an the it is it's i i'm im you to of me my be that this very said also one in on at for and or not something someone somebody thing".split())
 
 
 def days_needed(get=settings.get):
@@ -46,7 +48,7 @@ def day(at):
 def counted(tries, said_wrong):
     """The tries that count, oldest first: without the spoken misses from before there were cards, which
     are the oldest of them, as many as the word's card for saying it does not know of."""
-    skip = sum(one["how"] == "said" and not one["right"] for one in tries) - int(said_wrong or 0)
+    skip = sum(one["how"] in ("said", ECHO) and not one["right"] for one in tries) - int(said_wrong or 0)
     out = []
     for one in tries:
         if one["how"] == "said" and not one["right"] and skip > 0:
@@ -60,6 +62,8 @@ def standing(tries, need=DAYS):
     """(colour, separate days right since the last miss) from the counted tries of a word he has met."""
     run = []
     for one in tries:
+        if one["how"] == ECHO:
+            continue
         run = run + [day(one["at"])] if one["right"] else []
     days = len(set(run))
     if days >= need:
@@ -82,28 +86,41 @@ def reading_of(word, reading=""):
 
 
 def _meant(text):
-    words = set(re.findall(r"[a-z']+", str(text or "").lower()))
-    return words - _SMALL or words
+    return set(re.findall(r"[a-z']+", str(text or "").lower()))
 
 
 def same(one, other):
-    """Whether two {word, reading, meaning} are one word in two spellings."""
+    """Whether two {word, reading, meaning} are one word in two spellings. A word with no meaning kept is
+    no one's twin here; home() decides that."""
     if one["word"] == other["word"]:
         return True
-    mine, theirs = _kanji(one["word"]), _kanji(other["word"])
-    if not (mine <= theirs or theirs <= mine):
-        return False
-    reading = reading_of(one["word"], one["reading"])
-    if not reading or reading != reading_of(other["word"], other["reading"]):
+    if not _alike(one, other) or reading_of(one["word"], one["reading"]) != reading_of(other["word"], other["reading"]):
         return False
     meant, others = _meant(one["meaning"]), _meant(other["meaning"])
-    return not meant or not others or bool(meant & others)
+    return bool(meant and others and (meant <= others or others <= meant or (meant - _SMALL) & (others - _SMALL)))
 
 
-def home(one, known):
+def _alike(one, other):
+    mine, theirs = _kanji(one["word"]), _kanji(other["word"])
+    return mine <= theirs or theirs <= mine
+
+
+def by_reading(known):
+    """{reading: [word]} of {word, reading, meaning, bank}, each in the order given."""
+    out = {}
+    for one in known:
+        out.setdefault(reading_of(one["word"], one["reading"]) or one["word"], []).append(one)
+    return out
+
+
+def home(one, readings):
     """The spelling a word is kept under: that of the first practice word it matches, else the one with
-    the most kanji, else the first met. known are {word, reading, meaning, bank} in the order he met them."""
-    alike = [other for other in known if same(one, other)]
+    the most kanji, else the first met. A word with no meaning kept matches only when there is one word
+    with its reading. readings is by_reading() of the words there are."""
+    near = [other for other in readings.get(reading_of(one["word"], one["reading"]) or one["word"], []) if _alike(one, other)]
+    alike = [other for other in near if same(one, other)]
+    if not _meant(one["meaning"]) and len({other["word"] for other in near} - {one["word"]}) == 1:
+        alike = near
     if not alike:
         return one["word"]
     return min(alike, key=lambda other: (not other.get("bank"), -len(_kanji(other["word"]))))["word"]
@@ -111,8 +128,8 @@ def home(one, known):
 
 def homes(rows, bank):
     """{spelling: the spelling it is kept under} for every row that moves."""
-    known = list(bank) + list(rows)
-    out = {row["word"]: home(row, known) for row in rows}
+    readings = by_reading([*bank, *rows])
+    out = {row["word"]: home(row, readings) for row in rows}
     for word in out:
         seen = {word}
         while out.get(out[word], out[word]) != out[word] and out[word] not in seen:

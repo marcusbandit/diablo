@@ -132,13 +132,15 @@ export default function PracticeRoom() {
 
   const load = useCallback(async () => {
     const at = ++newest.current;
-    const [session, listed] = await Promise.all([engine.practice(), engine.practiceWords()]);
+    const read = readPractice(await engine.practice());
     if (at !== newest.current) return;
-    const read = readPractice(session);
-    const list = readWords(listed);
     if (read) setP(read);
-    if (list) setWords(list);
     setFailed(!read);
+    if (!read || read.session?.open) return;
+    void engine.practiceWords().then((listed) => {
+      const list = readWords(listed);
+      if (list && at === newest.current) setWords(list);
+    });
   }, []);
   useEffect(() => void load(), [load, s.practiceTick, s.link]);
 

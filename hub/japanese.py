@@ -57,13 +57,19 @@ OPENERS = frozenset({
     "ありがとう", "ありがとうございます", "どうぞ", "いきましょう",
 })
 
-_SCRIPT = re.compile("[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]+")
+_SCRIPT = re.compile("[々぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]+")
 _KANA_RUN = re.compile("[぀-ゟ]+(?:[ \t]+[぀-ゟ]+)*")
 _HONORIFIC = re.compile(r"\b[A-Za-z]+-(?:sama|san|kun|chan|sensei|senpai|dono)\b", re.IGNORECASE)
-_ASKS = re.compile(r"japan|nihongo|にほんご|日本語", re.IGNORECASE)
+_ASKS = re.compile(
+    r"\b(?:say|call|write|read|mean|means|meaning|translate|word|phrase|teach)\b.*\b(?:japanese|nihongo)\b"
+    r"|\b(?:japanese|nihongo)\b.*\b(?:say|word|phrase|mean|means|translate)\b"
+    r"|日本語で|にほんごで|\bnihongo de\b", re.IGNORECASE)
+_MEANS = re.compile(r"\bwhat(?:'s| is| does| do| did)?\b(.*\bmean(?:s\b|\b|ing of\b.*|ing\b))", re.IGNORECASE)
+_LOOSE = re.compile(r"[\s,.!?;:…、。！？-]*")
 USED_SHOWN = 4
 SAID_BACK = 12
 NO_JAPANESE = "(No Japanese in this line.)"
+ASKED = "(When he asks how to say something in Japanese or what a word means, you may say that word. No other Japanese in this line.)"
 _OFF = ("0", "off", "false", "no")
 _lock = threading.Lock()
 
@@ -162,6 +168,16 @@ def has_japanese(text):
     return bool(_SCRIPT.search(str(text or "")))
 
 
+def asks(text):
+    """Whether he asks about Japanese itself: how to say something, or what a Japanese word means."""
+    text = str(text or "")
+    if _ASKS.search(text):
+        return True
+    found = _MEANS.search(text)
+    words = re.findall("[A-Za-z]+", found.group(1)) if found else []
+    return bool(found) and (has_japanese(found.group(1)) or any(word.lower() not in romaji.english() and romaji.is_japanese(word) for word in words))
+
+
 def his_turn(origin):
     """Whether he wrote or said the line himself, not a mail or a scheduled task run for him."""
     return str(origin or "").strip().lower() not in NOT_HIS
@@ -212,6 +228,9 @@ def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None,
     if not mixing(get):
         return ""
     current, used = track(text, get, put, now)
+    if asks(text):
+        return (f"[japanese, level {int(current)} of {MAX}: he asks about Japanese itself, so say the words he asks for, with "
+                "their meaning, and use no other Japanese.]")
     allowed = allowance(int(current), green, rng, used[:USED_SHOWN])
     if used:
         return (f"[japanese, level {int(current)} of {MAX}: he used some Japanese himself ("
@@ -232,6 +251,8 @@ def intro_line(text, get=settings.get, rng=random, now=None, green=()):
     word he just used."""
     if not mixing(get):
         return ""
+    if asks(text):
+        return ASKED
     used = words_in(text)
     words = list(dict.fromkeys([word for word in used[:USED_SHOWN] if len(word) <= SAID_BACK] + openers(green)))
     if not words:
@@ -249,19 +270,23 @@ def kept(line, text, green=()):
     """The intro line without Japanese he has not learned. A word of it that opens the line is cut off,
     and a line with one anywhere else is "". When he asks about Japanese, the line stays as it is."""
     line = str(line or "")
-    if _ASKS.search(str(text or "")):
+    if asks(text):
         return line
-    allowed = sorted({word["word"] for word in green} | {furigana.hiragana(word.get("reading") or "") for word in green}
-                     | set(_SCRIPT.findall(str(text or ""))) | {part for word in words_in(text) for part in word.split()}, key=len, reverse=True)
+    mine = {word["word"] for word in green} | {furigana.hiragana(word.get("reading") or "") for word in green}
+    said = set(_SCRIPT.findall(str(text or ""))) | {part for word in words_in(text) for part in word.split()}
+    allowed = "|".join(re.escape(word) for word in sorted({word for word in mine if len(word) > 1 or furigana.has_kanji(word)} | said,
+                                                            key=len, reverse=True) if word)
+    allowed = re.compile(f"(?:{allowed}|です|[はがをにのともかね])+" if allowed else "(?!)")
+    letters = re.sub("[^a-z]", "", str(text or "").lower())
 
     def strange(run):
-        for word in allowed:
-            run = run.replace(word, "") if word else run
-        return bool(run)
+        kana = furigana.hiragana(furigana.in_kana(run))
+        spelled = re.sub("[^a-z]", "", (romaji.from_kana(kana) or "").lower())
+        return not (allowed.fullmatch(run) or allowed.fullmatch(kana) or len(spelled) > 3 and spelled in letters)
 
-    opening = re.match(f"({_SCRIPT.pattern})[\\s,.!、。！]*", line)
-    if opening and strange(opening.group(1)):
-        line = line[opening.end():]
+    opening = _SCRIPT.match(line)
+    if opening and strange(opening.group(0)):
+        line = line[_LOOSE.match(line, opening.end()).end():]
         line = line[:1].upper() + line[1:]
     return "" if any(strange(run) for run in _SCRIPT.findall(line)) else line
 

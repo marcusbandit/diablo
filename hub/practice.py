@@ -258,7 +258,7 @@ def _onwards(state, now, rng):
 
 def _mark(state, right, now):
     item = state["item"]
-    how = coach.HEARD if item["kind"] == answers.MEAN else coach.SAID
+    how = {answers.MEAN: coach.HEARD, answers.SAY_AFTER: green.ECHO}.get(item["kind"], coach.SAID)
     words = item["words"] if right else [word for word in item["words"] if word["word"] == item["target"]] or item["words"][:1]
     if not (item["tries"] and right):
         for word in words:
