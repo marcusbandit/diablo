@@ -117,7 +117,7 @@ def check(services, now, told):
 
 def _limit_notice(service, limit, now, told):
     fraction = limit.get("fraction")
-    if fraction is None or not limit.get("max"):
+    if fraction is None or not limit.get("max") or limit.get("renews"):
         return None
     resets = limit.get("resets_at")
     if resets and float(resets) - now < REFILL_S:
