@@ -86,7 +86,7 @@ class TestPush(NewsCase):
         self.mail(5, "jobalerts-noreply@jobs.example", "30 new jobs for you", category="notifications", extra=BULK)
         self.mail(6, "Recruiting <hello@careers.example>", "New roles for you this week", category="notifications",
                   extra=BULK)
-        self.mail(7, "marcus@example.com", "Note to self")
+        self.mail(7, "robin@example.com", "Note to self")
         self.poll()
         self.assertEqual(self.pushes, [])
         self.assertEqual(mailnews.waiting(), 0)
@@ -142,7 +142,7 @@ class TestPush(NewsCase):
         self.assertEqual(self.pushes, [])
 
     def test_a_sender_a_saved_fact_ignores_stays_quiet(self):
-        db.add_fact("Marcus dislikes the recruiter Sam Placeholder; ignore and never surface messages from him.",
+        db.add_fact("Robin dislikes the recruiter Sam Placeholder; ignore and never surface messages from him.",
                     ["mail", "ignore", "linkedin"])
         db.add_fact("He has already seen the mails from Alex Sample; never bring them up again.", ["mail"])
         self.baseline()
@@ -152,7 +152,7 @@ class TestPush(NewsCase):
         self.mail(4, "Network <messages@network.example>", "Your invoice is ready", category="money",
                   summary="The Network invoice for December is due on the 20th", extra=BULK)
         self.mail(5, "Anna Example <anna@example.com>", "Hi", category="personal")
-        db.add_fact("Marcus does not want to miss any mail from Anna Example; never ignore her.", ["mail"])
+        db.add_fact("Robin does not want to miss any mail from Anna Example; never ignore her.", ["mail"])
         mailnews.reset_for_tests()
         self.poll()
         self.assertEqual(len(self.pushes), 2)
@@ -210,14 +210,14 @@ class TestPush(NewsCase):
 
     def test_non_important_agent_mail_on_the_other_inbox_stays_quiet(self):
         self.baseline()
-        row = {"id": 1, "sender": "jorbis@example.com", "sender_name": "Jorbis", "category": "albert",
-               "important": 0, "summary": "Jorbis confirms he passed the message on", "trust": "agent"}
+        row = {"id": 1, "sender": "agent@example.com", "sender_name": "Example Agent", "category": "peer",
+               "important": 0, "summary": "Example Agent confirms he passed the message on", "trust": "agent"}
         self.assertEqual(mailnews.unimportant(row, {}), "agent logistics")
 
-    def test_jorbis_mail_the_hub_answers_is_not_announced(self):
+    def test_agent_mail_the_hub_answers_is_not_announced(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "jorbis@example.com", "[Agent] Got it")
-        self.verdicts["[Agent] Got it"] = {"category": "albert", "kind": "ack"}
+        self.inbox.add("gmail", 2, "agent@example.com", "[Agent] Got it")
+        self.verdicts["[Agent] Got it"] = {"category": "peer", "kind": "ack"}
         self.poll()
         self.assertEqual(self.pushes, [])
         self.assertEqual(mailnews.waiting(), 0)

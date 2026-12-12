@@ -288,12 +288,12 @@ class TestSwitchboard(ApiCase):
         return body
 
     def test_completions_go_through_the_brain(self):
-        turn = server.brains.Turn(text="Started it on nemurenai.", objects=[{"kind": "readout"}], backend="claude")
+        turn = server.brains.Turn(text="Started it on box-standby.", objects=[{"kind": "readout"}], backend="claude")
         with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=turn)) as ask, \
                 mock.patch.object(server.agent, "run_agent") as run_agent:
             response = self.client.post("/v1/chat/completions", headers=HEADERS, json=self.body())
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["choices"][0]["message"]["content"], "Started it on nemurenai.")
+        self.assertEqual(response.json()["choices"][0]["message"]["content"], "Started it on box-standby.")
         self.assertEqual(response.json()["objects"], [{"kind": "readout"}])
         run_agent.assert_not_called()
         self.assertEqual(ask.call_args.args[0], server.brains.MAIN)

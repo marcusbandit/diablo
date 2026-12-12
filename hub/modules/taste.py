@@ -1,4 +1,4 @@
-"""Taste: what Marcus and the people around him like and dislike, kept so both voices can use it.
+"""Taste: what the owner and the people around him like and dislike, kept so both voices can use it.
 
 An entry is a person, a category (food, clothing, style, places, sites, music, other, or a free
 one), an item, an optional context the stance holds in ("potato" disliked "on pizza" while potato
@@ -15,7 +15,7 @@ one (in Danish or English) is left out, or flagged when he wants to come to like
 import re
 import time
 
-from .. import db
+from .. import db, owner
 from .common import ActFailed
 
 ID = "taste"
@@ -23,7 +23,8 @@ TITLE = "Taste"
 WRITES = ("taste_add", "taste_update", "taste_remove")
 CACHES = ()
 
-OWNER = "Marcus"
+OWNER = owner.card()
+OWNER_KEY = "owner"
 STANCES = ("love", "like", "neutral", "dislike", "hate", "avoid")
 CATEGORIES = ("food", "clothing", "style", "places", "sites", "music", "other")
 CERTAINTIES = ("high", "medium", "low")
@@ -89,9 +90,9 @@ TOOLS = [
     {
         "name": "taste_add",
         "description": (
-            "Log what Marcus or someone he knows likes or dislikes, one or several entries at once. Call it whenever "
+            f"Log what {owner.called()} or someone he knows likes or dislikes, one or several entries at once. Call it whenever "
             "he states a like or dislike (\"I hate mushrooms\", \"Alex loves sushi\", \"no potato on pizza\"), for food, "
-            "clothing, style, places, sites, music or anything else. person is left out for Marcus himself; anyone "
+            f"clothing, style, places, sites, music or anything else. person is left out for {owner.called()} himself; anyone "
             "else is logged at low certainty, since it is second hand. context scopes a stance: potato disliked "
             "on pizza, liked on its own. aspiration toward when he wants to come to like it, away when he wants to "
             "move away from it. Saying the same item again replaces it. Confirm in a few words."
@@ -124,7 +125,7 @@ TOOLS = [
     {
         "name": "taste_list",
         "description": (
-            "Read the taste profile: what Marcus and his people like and dislike, by person and category, with "
+            f"Read the taste profile: what {owner.called()} and his people like and dislike, by person and category, with "
             "contexts, notes, aspirations and certainty. Read it before recommending food, places, clothes, sites, "
             "music or gifts, and before asking him what he likes. Filter by person, category and words in the item."
         ),
@@ -183,9 +184,21 @@ def key_of(text):
     return re.sub(r"[^\w ]+", "", _flat(text, MAX_TEXT).lower()).strip()
 
 
+def key_for(person):
+    """The stored key of a person: the owner's entries keep one fixed key, whatever his name is."""
+    return OWNER_KEY if person == OWNER else key_of(person)
+
+
+def adopt_owner_rows():
+    """Entries stored under his name before the key was fixed become his."""
+    named = key_of(owner.name())
+    if named and named != OWNER_KEY:
+        db.rekey_tastes(named, OWNER_KEY, OWNER)
+
+
 def person_of(name):
     shown = _flat(name, 40)
-    if not shown or key_of(shown) in ("me", "him", "marcus", "owner", "i", "self"):
+    if not shown or key_of(shown) in ("me", "him", "owner", "i", "self", key_of(OWNER)):
         return OWNER
     return shown[:1].upper() + shown[1:]
 
@@ -248,11 +261,11 @@ def entry_of(raw, source, now, base=None):
     own_word = source == "app"
     inferred = bool(raw.get("inferred")) or (not own_word and base.get("source") == "inferred" and "certainty" not in raw)
     certainty = raw.get("certainty")
-    if certainty is None and base and person == base.get("person") and not own_word:
+    if certainty is None and base and key_for(person) == base.get("person_key") and not own_word:
         certainty = base.get("certainty")
     context = context_of(pick("context"))
     return {
-        "person": person, "person_key": key_of(person),
+        "person": person, "person_key": key_for(person),
         "category": category_of(pick("category")),
         "item": item[:1].upper() + item[1:], "item_key": key_of(item),
         "context": context, "context_key": context_key(context),
@@ -305,12 +318,16 @@ def remove(entry_id):
 
 
 def entries(person=None, category=None, query=None):
-    person_key = None if person in (None, "", "all", "everyone") else key_of(person_of(person))
+    adopt_owner_rows()
+    person_key = None if person in (None, "", "all", "everyone") else key_for(person_of(person))
     rows = db.tastes(person_key, category_of(category) if category else None)
+    for row in rows:
+        if row["person_key"] == OWNER_KEY:
+            row["person"] = OWNER
     words = key_of(query).split()
     if words:
         rows = [r for r in rows if all(w in key_of(f"{r['item']} {r['context']} {r['note']}") for w in words)]
-    return sorted(rows, key=lambda r: (r["person_key"] != key_of(OWNER), r["person_key"], _cat_order(r["category"]),
+    return sorted(rows, key=lambda r: (r["person_key"] != OWNER_KEY, r["person_key"], _cat_order(r["category"]),
                                        STANCES.index(r["stance"]), r["item_key"]))
 
 
@@ -333,7 +350,7 @@ def words_of(entry):
     elif entry["aspiration"] == "away":
         extra.append("wants to move away from it")
     if entry["certainty"] != "high":
-        extra.append("second hand" if entry["certainty"] == "low" and entry["person"] != OWNER else f"{entry['certainty']} certainty")
+        extra.append("second hand" if entry["certainty"] == "low" and entry["person_key"] != OWNER_KEY else f"{entry['certainty']} certainty")
     return text + (f" ({'; '.join(extra)})" if extra else "")
 
 
@@ -497,7 +514,7 @@ def panel(section):
     people = []
     for row in rows:
         if not people or people[-1]["key"] != row["person_key"]:
-            people.append({"person": row["person"], "key": row["person_key"], "own": row["person"] == OWNER, "groups": []})
+            people.append({"person": row["person"], "key": row["person_key"], "own": row["person_key"] == OWNER_KEY, "groups": []})
         groups = people[-1]["groups"]
         if not groups or groups[-1]["category"] != row["category"]:
             groups.append({"category": row["category"], "entries": []})

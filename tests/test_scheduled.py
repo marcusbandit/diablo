@@ -16,7 +16,7 @@ from hub.modules import mail, reminders
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
-JORBIS = "jorbis@example.com"
+AGENT = "agent@example.com"
 
 
 class Case(unittest.TestCase):
@@ -64,7 +64,7 @@ class TestScheduledEndpoint(Case):
         server._scheduled_ids.clear()
         self.addCleanup(server._scheduled_ids.clear)
         with mock.patch.object(server.asyncio, "create_task", side_effect=create_task):
-            body = {"text": "[scheduled task #1] mail Jorbis", "client_id": "task-9"}
+            body = {"text": "[scheduled task #1] mail Example Agent", "client_id": "task-9"}
             first = client.post("/v1/scheduled", json=body, headers=HEADERS).json()
             again = client.post("/v1/scheduled", json=body, headers=HEADERS).json()
         self.assertEqual(first, {"ok": True, "queued": True})
@@ -88,8 +88,8 @@ class TestScheduledEndpoint(Case):
         self.assertEqual(reply, {"ok": True, "queued": True})
         self.assertEqual(len(started), 1)
 
-    def test_the_task_runs_as_a_brain_turn_and_marcus_hears_the_result(self):
-        turn = mock.Mock(text="Mailed Jorbis.", error="", did="used mail_agent: Jorbis")
+    def test_the_task_runs_as_a_brain_turn_and_owner_hears_the_result(self):
+        turn = mock.Mock(text="Mailed Example Agent.", error="", did="used mail_agent: Example Agent")
         pushed = []
 
         async def push(text):
@@ -98,20 +98,20 @@ class TestScheduledEndpoint(Case):
 
         with mock.patch.object(brains, "ask", new=mock.AsyncMock(return_value=turn)) as ask, \
                 mock.patch("hub.bot.push", side_effect=push):
-            asyncio.run(server._run_scheduled("[scheduled task #1] mail Jorbis", "task-9"))
+            asyncio.run(server._run_scheduled("[scheduled task #1] mail Example Agent", "task-9"))
             ask.assert_awaited_once()
             self.assertEqual(ask.await_args.kwargs["origin"], "scheduled task")
             self.assertEqual(pushed, [])
             stored = db.get_messages(5)
             self.assertEqual(len(stored), 1)
-            self.assertEqual(stored[-1]["text"], "Mailed Jorbis.")
+            self.assertEqual(stored[-1]["text"], "Mailed Example Agent.")
             self.assertEqual(stored[-1]["source"], "schedule")
-            self.assertEqual(stored[-1]["meta"]["did"], "used mail_agent: Jorbis")
+            self.assertEqual(stored[-1]["meta"]["did"], "used mail_agent: Example Agent")
             self.assertEqual(stored[-1]["meta"]["section"], "diablo")
             self.assertEqual(stored[-1]["meta"]["kind"], "scheduled")
             settings.set_setting("delivery.telegram", "all")
-            asyncio.run(server._run_scheduled("[scheduled task #2] mail Jorbis", "task-10"))
-            self.assertEqual(pushed, ["Scheduled task done. Mailed Jorbis."])
+            asyncio.run(server._run_scheduled("[scheduled task #2] mail Example Agent", "task-10"))
+            self.assertEqual(pushed, ["Scheduled task done. Mailed Example Agent."])
 
     def test_it_needs_a_token(self):
         response = TestClient(server.app).post("/v1/scheduled", json={"text": "x", "client_id": "task-1"})
@@ -122,23 +122,23 @@ class TestReminderTool(Case):
     def test_a_turn_started_by_a_mail_cannot_schedule_tasks(self):
         with mock.patch.dict("os.environ", {"DIABLO_CONVERSATION": "mail-task-4"}), \
                 mock.patch.object(reminders, "run") as run:
-            said = reminders.call("add_reminder", {"text": "mail Jorbis", "due": "+5h", "task": True})
+            said = reminders.call("add_reminder", {"text": "mail Example Agent", "due": "+5h", "task": True})
         self.assertTrue(said.startswith("not set"))
         run.assert_not_called()
 
     def test_task_true_sets_a_task_reminder(self):
-        argv = reminders._argv("add_reminder", {"text": "mail Jorbis", "due": "+5h", "task": True})
+        argv = reminders._argv("add_reminder", {"text": "mail Example Agent", "due": "+5h", "task": True})
         self.assertIn("--task", argv)
         self.assertNotIn("--task", reminders._argv("add_reminder", {"text": "water", "due": "+5h"}))
 
 
 class TestMailAgent(Case):
-    def test_the_brain_can_write_to_jorbis_with_a_tag_and_a_self_check(self):
-        said = mail.call("mail_agent", {"to": "Jorbis", "subject": "Limits", "text": "Hi Jorbis,\n\nA note.\n\nDiablo"})
-        self.assertEqual(said, "Sent to Jorbis: [Agent] Limits")
+    def test_the_brain_can_write_to_agent_with_a_tag_and_a_self_check(self):
+        said = mail.call("mail_agent", {"to": "Example Agent", "subject": "Limits", "text": "Hi Example Agent,\n\nA note.\n\nDiablo"})
+        self.assertEqual(said, "Sent to Example Agent: [Agent] Limits")
         account, raw = self.sent[0]
         self.assertEqual(account, "gmail")
-        self.assertIn("To: jorbis@example.com", raw)
+        self.assertIn("To: agent@example.com", raw)
         self.assertIn("Subject: [Agent] Limits", raw)
         self.assertEqual(len(self.checks), 1)
 
@@ -149,7 +149,7 @@ class TestMailAgent(Case):
 
     def test_a_failed_self_check_stops_the_mail(self):
         self.check = (False, "shares his schedule")
-        said = mail.call("mail_agent", {"subject": "[For Albert] plans", "text": "He is away all week."})
+        said = mail.call("mail_agent", {"subject": "[For Alex Example] plans", "text": "He is away all week."})
         self.assertIn("shares his schedule", said)
         self.assertEqual(self.sent, [])
 
@@ -169,7 +169,7 @@ class TestLimits(Case):
 
     def talked(self):
         mailbox.write("INSERT INTO mails (account, uid, sender, received, trust) VALUES ('gmail', '9', ?, ?, 'agent')",
-                      (JORBIS, time.time() - 600))
+                      (AGENT, time.time() - 600))
 
     def run_check(self):
         asyncio.run(mailbox.check_limits())
@@ -198,7 +198,7 @@ class TestLimits(Case):
 
     def test_the_reset_time_is_copenhagen_time_whatever_the_host(self):
         reset = 1794542400
-        text = mailbox.warning_text("Jorbis", "seven_day", {"utilization": 0.9, "resetsAt": reset})
+        text = mailbox.warning_text("Example Agent", "seven_day", {"utilization": 0.9, "resetsAt": reset})
         self.assertIn("Fri 13 Nov at 05:00", text)
 
     def test_the_cli_events_are_kept_per_window(self):
@@ -207,7 +207,7 @@ class TestLimits(Case):
         self.assertEqual(stored["windows"]["seven_day"]["utilization"], 0.29)
         self.assertEqual(stored["windows"]["seven_day"]["resetsAt"], reset)
 
-    def test_low_limits_after_recent_contact_warn_jorbis_once_per_window(self):
+    def test_low_limits_after_recent_contact_warn_agent_once_per_window(self):
         self.talked()
         self.store(0.93)
         self.run_check()
@@ -221,7 +221,7 @@ class TestLimits(Case):
 
     def test_no_warning_without_contact_in_the_last_hour(self):
         mailbox.write("INSERT INTO mails (account, uid, sender, received, trust) VALUES ('gmail', '9', ?, ?, 'agent')",
-                      (JORBIS, time.time() - 7200))
+                      (AGENT, time.time() - 7200))
         self.store(0.95)
         self.run_check()
         self.assertEqual(self.sent, [])

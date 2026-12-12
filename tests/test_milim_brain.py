@@ -1,5 +1,5 @@
 """Milim's own brain: her own session, charter, history and memory beside Diablo's, with a shared
-layer of facts about Marcus and short pointers to what the other one just handled."""
+layer of facts about Robin and short pointers to what the other one just handled."""
 
 import asyncio
 import json
@@ -113,8 +113,8 @@ class TestHistories(Base):
                  mock.patch.object(rolling, "_num", side_effect=lambda key, default: 1 if key in ("memory.window_turns", "memory.window_min") else default):
                 return await rolling.fold(persona=personas.MILIM)
 
-        self.assertTrue(asyncio.run(fold_with("Marcus asked Milim for an old thing.")))
-        self.assertEqual(json.loads(db.get_setting("memory.summary.milim"))["text"], "Marcus asked Milim for an old thing.")
+        self.assertTrue(asyncio.run(fold_with("Robin asked Milim for an old thing.")))
+        self.assertEqual(json.loads(db.get_setting("memory.summary.milim"))["text"], "Robin asked Milim for an old thing.")
         self.assertFalse(db.get_setting("memory.summary"))
         self.assertIn("Milim", rolling.SUMMARY_SYSTEM.format(name="Milim"))
 
@@ -216,17 +216,17 @@ class TestFacts(Base):
         self.assertIn("(your own)", memory.tool("recall_facts", {"query": "pancake"}, persona=personas.MILIM))
         self.assertEqual(memory.tool("recall_facts", {"query": "pancake"}, persona=personas.DIABLO), "no matching facts")
 
-    def test_facts_about_marcus_are_shared(self):
-        self.assertEqual(memory.tool("save_fact", {"text": "Marcus lives in Sometown.", "tags": ["home", "location"]},
+    def test_facts_about_owner_are_shared(self):
+        self.assertEqual(memory.tool("save_fact", {"text": "Robin lives in Sometown.", "tags": ["home", "location"]},
                                      persona=personas.MILIM), "fact saved")
-        memory.tool("save_fact", {"text": "Marcus wants more music.", "tags": ["goal/music"]}, persona=personas.MILIM)
-        memory.tool("save_fact", {"text": "Marcus likes short answers.", "tags": ["style"], "shared": True}, persona=personas.MILIM)
+        memory.tool("save_fact", {"text": "Robin wants more music.", "tags": ["goal/music"]}, persona=personas.MILIM)
+        memory.tool("save_fact", {"text": "Robin likes short answers.", "tags": ["style"], "shared": True}, persona=personas.MILIM)
         for text in ("Sometown", "more music", "short answers"):
             self.assertIn(text, memory.tool("recall_facts", {"query": text}, persona=personas.DIABLO), text)
 
     def test_she_is_told_when_her_private_save_became_shared(self):
-        db.add_fact("Marcus naps at noon.", ["routine"])
-        self.assertEqual(memory.tool("save_fact", {"text": "Marcus naps at noon.", "tags": ["routine"], "shared": False},
+        db.add_fact("Robin naps at noon.", ["routine"])
+        self.assertEqual(memory.tool("save_fact", {"text": "Robin naps at noon.", "tags": ["routine"], "shared": False},
                                      persona=personas.MILIM), "fact saved")
 
     def test_a_persona_spelled_another_way_is_read_the_same_in_sql(self):
@@ -239,13 +239,13 @@ class TestFacts(Base):
         self.assertEqual(memory.tool("recall_facts", {"query": "hiya"}, persona=personas.DIABLO), "no matching facts")
 
     def test_every_older_fact_is_shared(self):
-        db.add_fact("Marcus drinks his coffee black.", ["coffee"])
+        db.add_fact("Robin drinks his coffee black.", ["coffee"])
         for persona in personas.PERSONAS:
             self.assertEqual(len(db.get_facts(q="coffee", persona=persona)), 1)
 
     def test_the_turn_bracket_carries_only_the_facts_she_reads(self):
         memory.tool("save_fact", {"text": "Diablo keeps the repo notes tidy.", "tags": ["repo"], "shared": False}, persona=personas.DIABLO)
-        db.add_fact("Marcus has a cat called Example.", ["pet"])
+        db.add_fact("Robin has a cat called Example.", ["pet"])
         hers = brains.learn.facts_for_turn("main.milim:-", "what about the repo and the cat", persona=personas.MILIM)
         self.assertIn("Example", hers.text)
         self.assertNotIn("repo notes", hers.text)
@@ -265,8 +265,8 @@ class TestFacts(Base):
         self.assertIsNone(personas.owner(facts[0]["tags"]))
 
     def test_saving_a_shared_fact_again_never_hides_it(self):
-        db.add_fact("Marcus runs on Sundays.", ["sport"])
-        memory.tool("save_fact", {"text": "Marcus runs on Sundays.", "tags": ["sport"], "shared": False}, persona=personas.MILIM)
+        db.add_fact("Robin runs on Sundays.", ["sport"])
+        memory.tool("save_fact", {"text": "Robin runs on Sundays.", "tags": ["sport"], "shared": False}, persona=personas.MILIM)
         self.assertEqual(len(db.get_facts(q="Sundays", persona=personas.DIABLO)), 1)
 
 

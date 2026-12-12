@@ -25,7 +25,7 @@ class DbCase(unittest.TestCase):
 
 class TestJudge(unittest.TestCase):
     def watch(self, state="open", created=None):
-        return {"thread_id": "t", "env": "nemurenai", "title": "x", "state": state, "created": created or time.time()}
+        return {"thread_id": "t", "env": "box-standby", "title": "x", "state": state, "created": created or time.time()}
 
     def test_running_thread_is_left_alone(self):
         data = {"thread": {"activeRunId": "run:1"}, "recentRuns": [{"status": "running"}]}
@@ -53,7 +53,7 @@ class TestJudge(unittest.TestCase):
 
 class TestWatchLoop(DbCase):
     def test_event_turn_is_delivered_and_closed(self):
-        db.add_watch("t1", "nemurenai", "timer app", "main")
+        db.add_watch("t1", "box-standby", "timer app", "main")
         now = time.time()
         data = {"thread": {"activeRunId": None}, "recentRuns": [{"status": "completed", "completedAt": _iso(now + 5)}]}
         delivered = []
@@ -85,7 +85,7 @@ class TestClaudeEvents(DbCase):
         session.proc.stdout = FakeStream([
             {"type": "system", "subtype": "init", "session_id": "s-1"},
             {"type": "assistant", "message": {"content": [
-                {"type": "tool_use", "name": "mcp__t3-nemurenai__t3_thread_launch", "input": {"title": "Timer app"}},
+                {"type": "tool_use", "name": "mcp__t3-box-standby__t3_thread_launch", "input": {"title": "Timer app"}},
             ]}},
             {"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "name": "mcp__diablo__emit_object", "input": {"kind": "readout", "cells": []}},
@@ -102,7 +102,7 @@ class TestClaudeEvents(DbCase):
         asyncio.run(session._read(result, on_step))
         self.assertEqual(result.text, "Started.")
         self.assertEqual(result.objects, [{"kind": "readout", "cells": []}])
-        self.assertEqual(steps[0], "t3_thread_launch on nemurenai: Timer app")
+        self.assertEqual(steps[0], "t3_thread_launch on box-standby: Timer app")
         self.assertEqual(settings.get("brain.session.claude.main"), "s-1")
 
     def test_context_size_is_read_from_the_last_call(self):
@@ -263,20 +263,20 @@ class TestT3Link(DbCase):
         store = Path(self.tmp.name) / "t3.json"
         with mock.patch.dict("os.environ", {"DIABLO_T3_TOKENS": str(store)}):
             t3link.save({
-                "nemurenai": {"url": "https://nemurenai.x/mcp", "token": "a", "expires_at": time.time() + 999},
-                "banditbox": {"url": "https://banditbox.x/mcp", "token": "b", "expires_at": time.time() - 1},
+                "box-standby": {"url": "https://box-standby.x/mcp", "token": "a", "expires_at": time.time() + 999},
+                "box-desktop": {"url": "https://box-desktop.x/mcp", "token": "b", "expires_at": time.time() - 1},
             })
             with mock.patch.object(t3link, "live_urls", side_effect=lambda urls: set(urls)):
                 servers = t3link.mcp_servers()
-            self.assertEqual(list(servers), ["t3-nemurenai"])
-            self.assertEqual(servers["t3-nemurenai"]["headers"]["Authorization"], "Bearer a")
+            self.assertEqual(list(servers), ["t3-box-standby"])
+            self.assertEqual(servers["t3-box-standby"]["headers"]["Authorization"], "Bearer a")
             self.assertEqual(store.stat().st_mode & 0o777, 0o600)
 
     def test_pairing_token_is_parsed(self):
         out = "Pairing with x.\n\nPairing URL: http://localhost:3773/pair#token=abc\nToken: abc123\nExpires: soon\n"
         done = mock.MagicMock(returncode=0, stdout=out, stderr="")
         with mock.patch.object(t3link.subprocess, "run", return_value=done):
-            self.assertEqual(t3link.mint_pairing_code("nemurenai"), "abc123")
+            self.assertEqual(t3link.mint_pairing_code("box-standby"), "abc123")
 
 
 class TestMcpServer(DbCase):
@@ -290,7 +290,7 @@ class TestMcpServer(DbCase):
     def test_watch_tool_records_the_thread(self):
         with mock.patch.dict("os.environ", {"DIABLO_CONVERSATION": "web-x"}):
             reply = mcp_server.handle({"method": "tools/call", "params": {
-                "name": "watch_t3_thread", "arguments": {"environment": "nemurenai", "thread_id": "t9", "title": "app"},
+                "name": "watch_t3_thread", "arguments": {"environment": "box-standby", "thread_id": "t9", "title": "app"},
             }})
         self.assertFalse(reply["isError"])
         self.assertEqual(db.open_watches()[0]["conv"], "web-x")

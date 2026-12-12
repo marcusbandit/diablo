@@ -1,4 +1,4 @@
-""""New thread" for T3 Code, worked out from what Marcus is looking at, with no model turn.
+""""New thread" for T3 Code, worked out from what the owner is looking at, with no model turn.
 
     "new thread"                with a T3 Code window focused: that window's project
     "new thread in AniBeam"     the T3 project of that name, on whichever box has it
@@ -19,6 +19,8 @@ Only re at the top: hub/route.py imports this on the ears' side too.
 """
 
 import re
+
+from . import owner
 
 KIND = "new_thread"
 TITLE = "New thread"
@@ -44,7 +46,7 @@ _COMMAND = re.compile(
     r"(?:\s+(?:please|for\s+me|now|thanks))*$"
 )
 _FILLER = set("""the a an in on for one project repo app please thanks it that this option number
-choice pick go with i'll ill take let's lets do say choose yes ok okay sure sir""".split())
+choice pick go with i'll ill take let's lets do say choose yes ok okay sure sir""".split()) | set(owner.title().lower().split())
 
 _projects = {"at": 0.0, "rows": None}
 

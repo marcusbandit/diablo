@@ -23,19 +23,19 @@ def iso(seconds_ago):
 
 
 def peer(name, os_name, online, addr="", relay="fra", seen="0001-01-01T00:00:00Z", active=False):
-    return {"HostName": name, "DNSName": f"{name}.tail.ts.net.", "OS": os_name, "Online": online,
+    return {"HostName": name, "DNSName": f"{name}.example.ts.net.", "OS": os_name, "Online": online,
             "CurAddr": addr, "Relay": relay, "LastSeen": seen, "Active": active, "Addrs": None}
 
 
 def tailnet(**overrides):
     data = {
-        "Self": peer("diablo-pi", "linux", True),
+        "Self": peer("box-hub", "linux", True),
         "Peer": {
-            "k1": peer("0,1x Engineer", "android", True, "192.168.1.238:42886"),
-            "k2": peer("banditbox", "linux", True, "192.168.1.254:41641"),
-            "k3": peer("nemurenai", "linux", True, "203.0.113.9:41641"),
-            "k4": peer("homehub", "linux", True, "", "fra", active=True),
-            "k5": peer("kangaeru", "linux", False, "", "ams", iso(3 * 3600)),
+            "k1": peer("Example Phone", "android", True, "192.0.2.238:42886"),
+            "k2": peer("box-desktop", "linux", True, "192.0.2.254:41641"),
+            "k3": peer("box-standby", "linux", True, "203.0.113.9:41641"),
+            "k4": peer("box-home", "linux", True, "", "fra", active=True),
+            "k5": peer("box-laptop", "linux", False, "", "ams", iso(3 * 3600)),
             "k6": peer("computer", "linux", False, "", "ams", iso(3 * 86400)),
             "k7": peer("old-ipad", "iOS", False),
         },
@@ -69,7 +69,7 @@ class TestNetwork(HomeCase):
     def test_a_phone_on_the_home_subnet_means_home(self):
         stats, devices = self.panel()
         self.assertEqual(stats["kind"], "stats")
-        self.assertEqual(stats["items"], [{"label": "Marcus", "value": "Home", "icon": "home"}])
+        self.assertEqual(stats["items"], [{"label": "Robin", "value": "Home", "icon": "home"}])
         self.assertEqual(stats["caption"], "Phone is on the home network")
         self.assertEqual(devices["kind"], "devices")
 
@@ -103,7 +103,7 @@ class TestNetwork(HomeCase):
     def test_a_home_subnet_endpoint_in_the_address_list_means_home(self):
         data = tailnet()
         data["Peer"]["k1"]["CurAddr"] = ""
-        data["Peer"]["k1"]["Addrs"] = ["198.51.100.7:5555", "192.168.1.238:42886"]
+        data["Peer"]["k1"]["Addrs"] = ["198.51.100.7:5555", "192.0.2.238:42886"]
         stats, _ = self.panel(data)
         self.assertEqual(stats["items"][0]["value"], "Home")
 
@@ -130,20 +130,20 @@ class TestNetwork(HomeCase):
         self.assertEqual(stats["items"][0]["value"], "Unknown")
 
     def test_the_home_subnet_is_a_setting(self):
-        db.set_setting("network.home_subnet", "10.1.0.0/16")
+        db.set_setting("network.home_subnet", "198.51.100.0/24")
         stats, _ = self.panel()
         self.assertEqual(stats["items"][0]["value"], "Away")
 
     def test_devices_say_what_they_are_how_they_connect_and_when_they_were_seen(self):
         _, block = self.panel()
         rows = {row["name"]: row for row in block["items"]}
-        self.assertEqual(rows["diablo-pi"], {"name": "diablo-pi", "kind": "server", "online": True, "never_seen": False, "how": "", "last_seen": "now", "os": "Linux"})
-        self.assertEqual((rows["0,1x Engineer"]["kind"], rows["0,1x Engineer"]["how"], rows["0,1x Engineer"]["os"]), ("phone", "home network", "Android"))
-        self.assertEqual((rows["banditbox"]["kind"], rows["banditbox"]["how"]), ("desktop", "home network"))
-        self.assertEqual(rows["nemurenai"]["how"], "direct")
-        self.assertEqual(rows["homehub"]["how"], "relayed")
+        self.assertEqual(rows["box-hub"], {"name": "box-hub", "kind": "server", "online": True, "never_seen": False, "how": "", "last_seen": "now", "os": "Linux"})
+        self.assertEqual((rows["Example Phone"]["kind"], rows["Example Phone"]["how"], rows["Example Phone"]["os"]), ("phone", "home network", "Android"))
+        self.assertEqual((rows["box-desktop"]["kind"], rows["box-desktop"]["how"]), ("desktop", "home network"))
+        self.assertEqual(rows["box-standby"]["how"], "direct")
+        self.assertEqual(rows["box-home"]["how"], "relayed")
         self.assertEqual(rows["old-ipad"]["how"], "")
-        self.assertEqual((rows["kangaeru"]["kind"], rows["kangaeru"]["online"], rows["kangaeru"]["how"], rows["kangaeru"]["last_seen"]), ("laptop", False, "", "3 h ago"))
+        self.assertEqual((rows["box-laptop"]["kind"], rows["box-laptop"]["online"], rows["box-laptop"]["how"], rows["box-laptop"]["last_seen"]), ("laptop", False, "", "3 h ago"))
         self.assertEqual(rows["computer"]["last_seen"], "3 days ago")
         self.assertEqual((rows["old-ipad"]["kind"], rows["old-ipad"]["last_seen"]), ("phone", "not seen yet"))
 
@@ -158,11 +158,11 @@ class TestNetwork(HomeCase):
         names = [row["name"] for row in block["items"]]
         online = [row["online"] for row in block["items"]]
         self.assertEqual(online, sorted(online, reverse=True))
-        self.assertEqual(names[:2], ["0,1x Engineer", "banditbox"])
+        self.assertEqual(names[:2], ["box-desktop", "box-home"])
 
     def test_an_unknown_machine_is_other_and_a_setting_can_name_it(self):
         data = tailnet()
-        data["Peer"]["k9"] = peer("printer", "linux", True, "192.168.1.40:1")
+        data["Peer"]["k9"] = peer("printer", "linux", True, "192.0.2.40:1")
         rows = {row["name"]: row for row in self.panel(data)[1]["items"]}
         self.assertEqual(rows["printer"]["kind"], "other")
         db.set_setting("network.kinds", "printer=server")
@@ -175,15 +175,15 @@ class TestNetwork(HomeCase):
         stats, _ = self.panel()
         self.assertEqual(stats["items"][0]["value"], "Unknown")
         self.assertEqual(stats["caption"], "No phone named Pixel Fold on the tailnet")
-        db.set_setting("network.phone", "0,1x engineer")
+        db.set_setting("network.phone", "example phone")
         network._cache.clear()
         stats, _ = self.panel()
         self.assertEqual(stats["items"][0]["value"], "Home")
 
     def test_the_kinds_setting_overrides_the_os_guess(self):
         data = tailnet()
-        data["Peer"]["k9"] = peer("mini", "macOS", True, "192.168.1.50:1")
-        data["Peer"]["k10"] = peer("tvbox", "android", True, "192.168.1.51:1")
+        data["Peer"]["k9"] = peer("mini", "macOS", True, "192.0.2.50:1")
+        data["Peer"]["k10"] = peer("tvbox", "android", True, "192.0.2.51:1")
         before = {row["name"]: row["kind"] for row in self.panel(data)[1]["items"]}
         self.assertEqual((before["mini"], before["tvbox"]), ("laptop", "phone"))
         db.set_setting("network.kinds", "mini=server, tvbox=other")
@@ -194,7 +194,7 @@ class TestNetwork(HomeCase):
     def test_a_peer_with_null_names_does_not_break_the_panel(self):
         data = tailnet()
         data["Peer"]["k9"] = {"HostName": None, "DNSName": None, "OS": "linux", "Online": False, "CurAddr": None, "LastSeen": None}
-        data["Peer"]["k10"] = {"HostName": "", "DNSName": "label.tail.ts.net.", "OS": None, "Online": True}
+        data["Peer"]["k10"] = {"HostName": "", "DNSName": "label.example.ts.net.", "OS": None, "Online": True}
         rows = {row["name"]: row for row in self.panel(data)[1]["items"]}
         self.assertEqual(rows["unknown"]["last_seen"], "not seen yet")
         self.assertEqual((rows["label"]["kind"], rows["label"]["os"]), ("other", ""))
@@ -265,14 +265,14 @@ class TestMachines(HomeCase):
         return blocks, get
 
     def test_a_box_reports_uptime_load_memory_and_disk(self):
-        full = dict(host("banditbox")["system"], disk_total=1999323095040, disk_used=1825296412672)
-        blocks, get = self.panel(fleet(host("banditbox", system=full)))
-        self.assertEqual(get.call_args.args[0], "http://nemurenai.tailnet.example.ts.net:8780/api/state")
+        full = dict(host("box-desktop")["system"], disk_total=1999323095040, disk_used=1825296412672)
+        blocks, get = self.panel(fleet(host("box-desktop", system=full)))
+        self.assertEqual(get.call_args.args[0], "http://box-standby.tailnet.example.ts.net:8780/api/state")
         self.assertEqual(get.call_args.kwargs["timeout"], 5)
         self.assertEqual(blocks[0]["kind"], "machines")
         item = blocks[0]["items"][0]
         self.assertEqual(item, {
-            "name": "banditbox", "online": True, "uptime": "18 h 28 min", "load": 7.2, "cpus": 12,
+            "name": "box-desktop", "online": True, "uptime": "18 h 28 min", "load": 7.2, "cpus": 12,
             "mem_used": 15.2, "mem_total": 31.2, "disk_used_pct": 91, "warnings": ["Disk is 91% full"]})
 
     def test_a_disk_under_the_line_has_no_warning(self):
@@ -287,7 +287,7 @@ class TestMachines(HomeCase):
             self.assertEqual(bool(item["warnings"]), warned, used)
 
     def test_a_box_gone_for_over_a_day_warns_and_drops_stale_numbers(self):
-        gone = host("homehub", error="ssh: connect to host: Network is unreachable",
+        gone = host("box-home", error="ssh: connect to host: Network is unreachable",
                     reached=1794199590770 - 23 * 86400 * 1000)
         item = self.panel(fleet(gone))[0][0]["items"][0]
         self.assertFalse(item["online"])
@@ -301,12 +301,12 @@ class TestMachines(HomeCase):
         self.assertEqual((item["disk_used_pct"], item["warnings"]), (None, ["Unreachable for 3 days"]))
 
     def test_a_box_out_for_less_than_a_day_is_offline_without_a_warning(self):
-        recent = host("kangaeru", error="timeout", reached=1794199590770 - 3600 * 1000)
+        recent = host("box-laptop", error="timeout", reached=1794199590770 - 3600 * 1000)
         item = self.panel(fleet(recent))[0][0]["items"][0]
         self.assertEqual((item["online"], item["warnings"]), (False, []))
 
     def test_a_box_the_fleet_stopped_probing_counts_as_offline(self):
-        stale = host("kangaeru", tried=1794199590770 - 13 * 3600 * 1000, reached=1794199590770 - 13 * 3600 * 1000)
+        stale = host("box-laptop", tried=1794199590770 - 13 * 3600 * 1000, reached=1794199590770 - 13 * 3600 * 1000)
         item = self.panel(fleet(stale))[0][0]["items"][0]
         self.assertFalse(item["online"])
 
@@ -406,7 +406,7 @@ class TestHomeFailures(HomeCase):
         devices = self.panel(data)[1]["items"]
         old = next(row for row in devices if row["name"] == "old-ipad")
         self.assertTrue(old["never_seen"])
-        self.assertFalse(next(row for row in devices if row["name"] == "kangaeru")["never_seen"])
+        self.assertFalse(next(row for row in devices if row["name"] == "box-laptop")["never_seen"])
 
 
 class TestReminderRows(unittest.TestCase):

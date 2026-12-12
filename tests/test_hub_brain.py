@@ -41,7 +41,7 @@ class TestSearch(BrainCase):
 
     def test_miss_and_empty_query(self):
         self.note("Home.md", "nothing here\n")
-        self.assertEqual(brain.search("kangaeru"), "nothing found")
+        self.assertEqual(brain.search("box-laptop"), "nothing found")
         self.assertEqual(brain.search("   "), "nothing found")
 
     def test_skip_rules(self):

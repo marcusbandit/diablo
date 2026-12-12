@@ -85,7 +85,7 @@ def store(text, kind, objects=None, client_id=None, source=SOURCE, meta=None):
 
 async def deliver(text, kind="report", objects=None, origin="", client_id=None, buttons=None, markup="plain",
                   source=SOURCE, meta=None, telegram_text=None):
-    """Put text in front of Marcus. Returns {"id", "telegram", "repeat"}, or None for nothing to say.
+    """Put text in front of the owner. Returns {"id", "telegram", "repeat"}, or None for nothing to say.
 
     markup "html" is Telegram's HTML, shown in the app as Markdown. buttons are Telegram keyboard rows of
     (label, callback data), sent only when Telegram gets the message; the app gets the same choice as a
@@ -137,7 +137,7 @@ class Refused(Exception):
 
 
 async def run_action(question):
-    """Hand an answered action question to what it was for. The line to show Marcus, or (line, question
+    """Hand an answered action question to what it was for. The line to show the owner, or (line, question
     block) when the answer asks a further question, like the next page of a new thread's projects. A mail card goes
     through mailbox.queue_decision, the Mail panel's own path, so the two can never contradict each other;
     the mail loop carries it out within seconds and says so in the app if it fails."""

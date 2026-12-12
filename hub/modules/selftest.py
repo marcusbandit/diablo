@@ -3,7 +3,7 @@ under the Machines panel; the self_test tool reads it or starts a run."""
 
 import time
 
-from .. import fleetview, selftest
+from .. import fleetview, owner, selftest
 from .common import ActFailed
 
 ID = "selftest"
@@ -12,7 +12,7 @@ WRITES = ()
 CACHES = ()
 TOOLS = [{
     "name": "self_test",
-    "description": "The hub's self-test over every box: services, repeated errors in their logs, Claude logins on the T3 boxes, disk, memory, T3, CI on main and the phone app. Without run it lists the last run and the open faults; run true starts a run now, whose new faults reach Marcus in the app and get fix threads on their own.",
+    "description": f"The hub's self-test over every box: services, repeated errors in their logs, Claude logins on the T3 boxes, disk, memory, T3, CI on main and the phone app. Without run it lists the last run and the open faults; run true starts a run now, whose new faults reach {owner.called()} in the app and get fix threads on their own.",
     "inputSchema": {"type": "object", "properties": {"run": {"type": "boolean"}}},
 }]
 

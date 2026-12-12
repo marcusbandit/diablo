@@ -1,6 +1,6 @@
 """Readings for the kanji in a reply, for the furigana the app and the desktop draw above them.
 
-Marcus asked on 2026-12-11 for furigana everywhere Japanese is shown: he reads kana, not yet kanji.
+The owner asked on 2026-12-11 for furigana everywhere Japanese is shown: he reads kana, not yet kanji.
 The hub reads each text with Sudachi (sudachipy and its core dictionary), takes every word that has
 a kanji in it and lines its reading up with the word, so the kana that are already written (the
 okurigana of 食べ, the お of お疲れ様) get no reading of their own. A text gets a list of

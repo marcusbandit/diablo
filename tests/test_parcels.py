@@ -136,10 +136,10 @@ class ParcelCase(MailCase):
 
 
 class TestFromMail(ParcelCase):
-    def test_a_shipping_mail_in_either_inbox_records_the_parcel_and_tells_marcus_once(self):
+    def test_a_shipping_mail_in_either_inbox_records_the_parcel_and_tells_owner_once(self):
         self.baseline()
         self.gls_mail("gmail", 2)
-        self.inbox.add("rosado", 2, "Example Shop <info@shop.example>", SHOP_SUBJECT,
+        self.inbox.add("work", 2, "Example Shop <info@shop.example>", SHOP_SUBJECT,
                        SHOP_BODY.replace("029400000002", "029400000001"), auth=passing("info@shop.example"))
         self.verdicts[SHOP_SUBJECT] = {"category": "orders", "summary": "Order shipped"}
         self.poll()
@@ -330,7 +330,7 @@ class TestVoiceAndDesk(ParcelCase):
 
     def test_times_are_copenhagen_time(self):
         import datetime as dt
-        moment = dt.datetime(2026, 11, 30, 9, 30, tzinfo=parcels.COPENHAGEN).timestamp()
+        moment = dt.datetime(2026, 11, 30, 9, 30, tzinfo=parcels.ZONE).timestamp()
         self.assertEqual(parcels.when(moment, moment), "09:30")
 
     def test_a_parcel_he_is_done_with_never_comes_up_again(self):

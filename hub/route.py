@@ -1,6 +1,6 @@
 """Deterministic tier router: picks the brain tier for every turn before the brain runs.
 
-Ported from the Jorbis voice tree router (2026-10-29). No network, no LLM: regex
+Ported from a voice tree router (2026-10-29). No network, no LLM: regex
 features over the text, stage 1 picks a subject, stage 2 is a small tree per
 subject that picks a tier. About 100 microseconds a turn.
 
@@ -45,7 +45,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import settings
+from . import fleet, owner, settings
 
 TIERS = ("fast", "voice", "standard", "chat", "deep")
 TIER_DEFAULTS = {
@@ -224,7 +224,7 @@ _DEV_RE = _alt(
     r"logs?", r"config\w*", r"ssh", r"terminal", r"process(?:es)?", r"workers?", r"apps?", r"apk",
     r"android", r"website", r"frontend", r"backend", r"ui", r"wake ?word", r"tts", r"stt", r"prompt",
     r"claude", r"sonnet", r"haiku", r"opus", r"fable", r"t3", r"threads?", r"fleet", r"hub",
-    r"banditbox", r"homehub", r"nemurenai", r"kangaeru", r"diablo-pi",
+    *(re.escape(host.lower()) for host in fleet.hosts()),
     r"raspberry", r"banditshell", r"hyprland", r"quickshell", r"syncthing", r"tailscale", r"tailnet",
     r"vault", r"obsidian", r"brain", r"skema", r"files?", r"fil(?:en|er|erne)?", r"folders?",
     r"directory", r"programs?", r"programmet", r"hjemmeside(?:n)?", r"tjeneste(?:n|r)?",
@@ -658,7 +658,7 @@ def apply_jev(decision, answer, images=False, recent_light=False, needs_context=
 BOOT_VERB = (r"(?:boot|wake|start|turn on|power on|switch on|fire up|tænd(?: for)?|start(?:e)?|væk(?:ke)?|boot(?:e)?)"
              r"(?: up| op)?")
 BOOT_NOUNS = r"pc|computer|desktop|machine|pc'en|pcen|computeren|maskinen|desktoppen"
-BOOT_TAIL = r"(?:\s+(?:up|on|op|now|please|sir|nu|tak|for mig))*"
+BOOT_TAIL = r"(?:\s+(?:up|on|op|now|please|sir|nu|tak|for mig|" + re.escape(owner.title().lower()) + r"))*"
 BOOT_ASK = r"(?:(?:hey\s+)?(?:diablo|m(?:i|ee|e|y)l{1,2}(?:i|y|ee)m{1,2}),?\s+|please\s+|can you\s+|could you\s+|kan du\s+|vil du\s+|gider du\s+)*"
 BOOT_WORDS = 10
 

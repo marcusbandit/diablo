@@ -2,7 +2,7 @@
 
 A provider is a class in hub/modules/purchase/providers/ that subclasses Provider and sets NAME. The
 registry finds it there by itself, so adding a shop never touches the flow. Money is always whole
-minor units (øre for DKK) in ints, never floats, so a total compares exactly.
+minor units (øre for kroner) in ints, never floats, so a total compares exactly.
 
     search(query, constraints)  -> [Offer]   what he could buy, cheapest sensible first
     build_cart(offer, choices)  -> Cart      a real cart with the checkout's own subtotal, fees and total
@@ -12,10 +12,12 @@ minor units (øre for DKK) in ints, never floats, so a total compares exactly.
     discard(cart)                            drops a cart that will not be bought, best effort
 
 A provider never sees, keeps or sends card data: it pays with what the account at the shop already
-holds. It raises ProviderError with a line Marcus can hear when the shop says no.
+holds. It raises ProviderError with a line the owner can hear when the shop says no.
 """
 
 from dataclasses import dataclass, field
+
+from ... import owner
 
 ORDER_STATES = ("placed", "preparing", "on_the_way", "delivered", "cancelled", "unknown")
 FINISHED = ("delivered", "cancelled")
@@ -31,7 +33,7 @@ class Offer:
     merchant: str
     price: int
     estimate: int
-    currency: str = "DKK"
+    currency: str = field(default_factory=owner.currency)
     detail: str = ""
     eta: str = ""
     ref: dict = field(default_factory=dict)
@@ -52,7 +54,7 @@ class Cart:
     subtotal: int
     fees: list
     total: int
-    currency: str = "DKK"
+    currency: str = field(default_factory=owner.currency)
     eta: str = ""
     ref: dict = field(default_factory=dict)
 

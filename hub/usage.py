@@ -47,7 +47,7 @@ WINDOWS = {
 FREE = [
     {"name": "Telegram", "why": "the bot API is free"},
     {"name": "Hue", "why": "the bridge is on the home network"},
-    {"name": "gvoice", "why": "dictation on banditbox, no key"},
+    {"name": "gvoice", "why": "dictation on the desktop, no key"},
 ]
 
 _cache = {}

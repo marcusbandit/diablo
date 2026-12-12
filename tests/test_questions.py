@@ -385,7 +385,7 @@ class TestServer(ServerCase):
         self.assertEqual(([o["label"] for o in choice["picked"]], [o["label"] for o in choice["passed"]]),
                          (["Ship tonight"], ["Wait for morning", "Skip it"]))
 
-    def test_a_locked_banditbox_only_answers_harmless_questions(self):
+    def test_a_locked_desktop_only_answers_harmless_questions(self):
         locked = lockguard.Guard(kind="desktop", screen="locked", restricted=True)
         block = self.asked()["objects"][0]
         response, ask = self.answer(block["id"], guard=locked, choices=[0])

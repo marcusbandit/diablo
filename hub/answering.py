@@ -1,4 +1,4 @@
-"""Whether a new line from Marcus answers the question that is open in its conversation.
+"""Whether a new line from the owner answers the question that is open in its conversation.
 
 A question asked with ask_user stays open, with its buttons in his apps and its cards on his
 desk, until he really answers it. Each line he says or types while one is open is judged here:
@@ -23,7 +23,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from . import answerwindow, questions, settings, threads
+from . import answerwindow, owner, questions, settings, threads
 
 logger = logging.getLogger(__name__)
 
@@ -31,12 +31,12 @@ TIMEOUT_S = 2.5
 DEFER_WORDS = 14
 LINE_CHARS = 600
 
-SYSTEM = """You decide whether Marcus's newest line answers an open question that his assistant asked him with numbered options. Reply with one JSON object and nothing else:
+SYSTEM = owner.fill("""You decide whether {owner}'s newest line answers an open question that his assistant asked him with numbered options. Reply with one JSON object and nothing else:
 {"verdict": "pick", "options": [N]} when he chooses an option, by its number, its label, or a paraphrase of it (N counts from 1);
 {"verdict": "own"} when he gives a real answer to the question in his own words that is none of the options;
 {"verdict": "no"} when the line does not answer the question: he asks for time or says he is still thinking, he asks about the options or the question, or he talks about something else.
 His line is a speech to text transcript that often mishears names: a word that sounds like an option's label ("auto" for Ado) names that option.
-When you are unsure, say no."""
+When you are unsure, say no.""")
 
 DEFER_RE = re.compile(
     r"\b(give me (a|one|some) (moment|minute|min|sec|second|bit)( more)?|(one|a|just a) (moment|minute|min|sec|second)"
@@ -44,7 +44,7 @@ DEFER_RE = re.compile(
     r"|thinking( about)?|think about|hold on|hang on|wait|not (yet|sure yet)|i'?ll (think|get back|decide|let you know)"
     r"|in a (moment|minute|bit)|vent|et (øjeblik|sekund)|lad mig (tænke|se)|jeg skal (lige )?tænke)\b")
 DEFER_REST = set("""to about this that it the a please sir diablo milim ok okay just so i me let need more bit think
-first yeah yes actually on for now still hmm hmmm um umm uh er well one sec moment""".split())
+first yeah yes actually on for now still hmm hmmm um umm uh er well one sec moment""".split()) | set(owner.title().lower().split())
 CLARIFY_RE = re.compile(
     r"\b(mean|meaning|means|difference|differ|explain|tell me more|more about|what is|what's|whats|what are"
     r"|what does|how does|which is|hvad betyder|forskel)\b")

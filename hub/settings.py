@@ -1,4 +1,10 @@
-from . import db, fishaudio, localenv
+from . import db, fishaudio, fleet, localenv
+
+
+def _on(role, port, path=""):
+    host = fleet.by_role(role)
+    return f"http://{localenv.host(host)}:{port}{path}" if host else ""
+
 
 DEFAULTS = {
     "llm_base_url": "https://api.fireworks.ai/inference/v1",
@@ -11,7 +17,7 @@ DEFAULTS = {
     "transcription_api_key": "",
     "transcription_model": "whisper-large-v3-turbo",
     "transcription.backends": "local,cloud",
-    "transcription.local.base_url": localenv.get("DIABLO_STT_URL") or f"http://{localenv.host('banditbox')}:8757/v1",
+    "transcription.local.base_url": localenv.get("DIABLO_STT_URL") or _on("desktop", localenv.port("DIABLO_STT_PORT", 8757), "/v1"),
     "transcription.local.model": "large-v3-turbo",
     "transcription.local.health": "on",
     "transcription.local.timeout": "60",
@@ -26,7 +32,7 @@ DEFAULTS = {
     "tts_api_key": "",
     "tts_model": "sonic-latest",
     "tts_voice_id": "",
-    "milim.voice_id": "62ae83ad-4f6a-430b-af41-a9bede9286ca",
+    "milim.voice_id": localenv.get("DIABLO_MILIM_VOICE_ID") or "62ae83ad-4f6a-430b-af41-a9bede9286ca",
     "kokoro.voice": "bm_george",
     "kokoro.ja_voice": "jm_kumo",
     "milim.kokoro_voice": "af_heart",
@@ -61,15 +67,15 @@ DEFAULTS = {
     "provider.openrouter.base_url": "https://openrouter.ai/api/v1",
     "restart.allowed": "on",
     "restart.min_interval_s": "300",
-    "t3.environments": "nemurenai,banditbox,diablo-pi,kangaeru",
+    "t3.environments": ",".join(fleet.t3_hosts()),
     "t3.auto_settle": "on",
     "network.home_subnet": localenv.home_subnet(),
     "network.phone": "",
     "network.kinds": "",
-    "fleet.url": localenv.get("DIABLO_FLEET_URL") or f"http://{localenv.host('nemurenai')}:8780",
+    "fleet.url": localenv.get("DIABLO_FLEET_URL") or _on("standby", 8780),
     "lock.enabled": "on",
-    "lock.host": "banditbox",
-    "origin.laptops": localenv.get("DIABLO_LAPTOPS") or "",
+    "lock.host": fleet.by_role("desktop"),
+    "origin.laptops": ",".join(fleet.with_role("laptop")),
     "voice.intro": "on",
     "voice.vibes": "on",
     "voice.vibes_chance": "0.15",

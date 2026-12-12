@@ -19,7 +19,9 @@ import re
 import unicodedata
 from functools import lru_cache
 
-from . import furigana, romaji
+from . import furigana, owner, romaji
+
+TITLES = "|".join(dict.fromkeys(filter(None, ("sir", " ".join(re.findall(r"[a-z0-9]+(?:'[a-z]+)?", owner.title().lower()))))))
 
 RIGHT, CLOSE, UNSURE, ECHO = "right", "close", "unsure", "echo"
 GIVE_UP, REPEAT, STOP, WAIT, HINT = "give up", "repeat", "stop", "wait", "hint"
@@ -62,7 +64,7 @@ _LEAD = re.compile(
 )
 _TAIL = re.compile(
     r"(?:\s+(?:i think|i guess|i believe|i suppose|maybe|perhaps|probably|right|correct|or something|something like that|"
-    r"is that (?:right|it|correct)|in english|of course|please|diablo|milim|sir|is it not|for sure|obviously|is it))+$"
+    r"is that (?:right|it|correct)|in english|of course|please|diablo|milim|" + TITLES + r"|is it not|for sure|obviously|is it))+$"
 )
 _ARTICLES = re.compile(r"\b(?:a|an|the|some|very)\b\s*")
 _STOP = re.compile(
@@ -76,7 +78,7 @@ _STOP = re.compile(
     r"|enough(?: (?:for now|for today|japanese|practice|now))*|i am done(?: (?:for now|for today|now|practicing|practising))*"
     r"|we are done(?: (?:for now|for today|now))*|no more(?: (?:japanese|practice|words|for now|for today))*"
     r"|never ?mind|go away|dismiss(?:ed)?|shut up|be quiet|stop talking)"
-    r"(?: (?:please|thanks|thank you|now|diablo|milim|sir))*$"
+    r"(?: (?:please|thanks|thank you|now|diablo|milim|" + TITLES + r"))*$"
 )
 _GIVE_UP = re.compile(
     r"^(?:(?:um+|uh+|hm+|well|no|oh|sorry|okay) )*(?:(?:i )?(?:really |still )?(?:do not|dunno|did not) ?(?:know|remember|get it|get that|"

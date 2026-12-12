@@ -510,7 +510,7 @@ def add_voiced(message_id, rows):
 
 
 def set_message_cut(message_id, cut):
-    """Writes meta.cut_off on one reply: Marcus stopped it while it was spoken (hub/cutoffs.py)."""
+    """Writes meta.cut_off on one reply: the owner stopped it while it was spoken (hub/cutoffs.py)."""
     with _lock:
         _conn.execute(
             "UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.cut_off', json(?)) WHERE id = ?",
@@ -739,7 +739,7 @@ def heard_fact(text, tags, source=None):
 
 
 def edit_fact(fact_id, text, tags=None):
-    """Marcus wrote it himself, so it counts as told outright."""
+    """The owner wrote it himself, so it counts as told outright."""
     with _lock:
         fact = _one(fact_id)
         if fact is None:
@@ -1120,6 +1120,16 @@ def put_taste(entry):
         )
         _conn.commit()
         return cur.lastrowid, "added"
+
+
+def rekey_tastes(old_key, new_key, person):
+    """Moves every taste entry from one person key to another, under a new shown name."""
+    with _lock:
+        moved = _conn.execute("UPDATE tastes SET person_key = ?, person = ? WHERE person_key = ?",
+                              (new_key, person, old_key)).rowcount
+        if moved:
+            _conn.commit()
+    return moved
 
 
 def tastes(person_key=None, category=None):

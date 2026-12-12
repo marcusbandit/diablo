@@ -357,7 +357,7 @@ class TestPlan(SetsCase):
 
     def test_a_second_plan_is_refused_while_one_is_scheduled(self):
         later = self.MONDAY + 3 * 86400
-        rows = [{"id": 7, "text": "Plan Marcus's next 7 days of workouts: call workout_plan", "next_due": later}]
+        rows = [{"id": 7, "text": "Plan Robin's next 7 days of workouts: call workout_plan", "next_due": later}]
         with mock.patch("hub.modules.reminders.upcoming", return_value=rows), \
                 mock.patch("hub.modules.reminders.call", return_value="set #1") as add:
             said = workout.plan({"days": 2, "schedule": True}, now=self.MONDAY)

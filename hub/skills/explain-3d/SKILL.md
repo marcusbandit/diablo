@@ -1,12 +1,12 @@
 ---
 name: explain-3d
-description: Load this when Marcus asks to see something in 3D, or what something looks like inside, and it really needs turning in space, such as an engine, an atom, a planet's orbit, a molecule or a bridge. Builds one small interactive three.js page and shows it big in the central card on his desktop. A flow, process, pipeline, architecture or hierarchy is never this skill: draw it with draw_diagram.
+description: Load this when {owner} asks to see something in 3D, or what something looks like inside, and it really needs turning in space, such as an engine, an atom, a planet's orbit, a molecule or a bridge. Builds one small interactive three.js page and shows it big in the central card on his desktop. A flow, process, pipeline, architecture or hierarchy is never this skill: draw it with draw_diagram.
 ---
 
 # Explaining in 3D
 
 An interactive model he can turn says more than a paragraph. Build one page, show it, and keep
-the reply itself to a line ("Here is how a four-stroke engine moves, sir.").
+the reply itself to a line ("Here is how a four-stroke engine moves, {title}.").
 
 ## When
 

@@ -109,7 +109,7 @@ all on).
   own, so the two never compete.
 
 - Creatine, as Diablo. Once a day he asks "Sir, did you remember to take your creatine today?" with a yes
-  or no card. The day starts at 04:00 in Copenhagen, like the meal log, so a session past midnight still counts for the day
+  or no card. The day starts at 04:00 in the owner's time zone, like the meal log, so a session past midnight still counts for the day
   before. It is timed from the first look on that day that finds the desktop's ears reporting (they report
   every 15 seconds while the desktop is up), plus `checkins.creatine_buffer_min` (4) minutes, and then waits
   for the gate below, so a locked screen holds it until he unlocks. A yes gets one short line; a no gets

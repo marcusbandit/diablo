@@ -14,7 +14,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-from .. import db
+from .. import db, owner
 from . import healthdata, meals
 
 ID = "health"
@@ -45,7 +45,7 @@ TOOLS = [
     {
         "name": "health_status",
         "description": (
-            "Marcus's activity today from his phone's Health Connect (Google Fit, Fitbit, Pixel Watch): calories "
+            f"{owner.cap()}'s activity today from his phone's Health Connect (Google Fit, Fitbit, Pixel Watch): calories "
             "burned in total (resting plus active) and active, steps, exercise sessions, how fresh the report is, "
             "and what he ate today with eaten minus burned. The day starts at 04:00. Use it when he asks how much "
             "he burned, walked, moved or trained, or whether he is in a deficit. Also gives last night's sleep in one "
@@ -56,7 +56,7 @@ TOOLS = [
     {
         "name": "health_query",
         "description": (
-            "Marcus's full Health Connect history from his phone, any kind over any range: sleep (nights, stages, "
+            f"{owner.cap()}'s full Health Connect history from his phone, any kind over any range: sleep (nights, stages, "
             "bed and wake times), heart rate, resting heart rate, HRV, blood oxygen, breathing rate, temperature, "
             "weight, body fat and other body measurements, blood pressure, blood glucose, VO2 max, steps, distance, "
             "floors, calories, water, exercise sessions with distance and route, meditation, nutrition, and cycle "

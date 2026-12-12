@@ -6,15 +6,27 @@ import time
 
 import httpx
 
-from . import settings
+from . import localenv, owner, settings
 
 log = logging.getLogger("diablo.hue")
 
-TARGETS = {
-    "left": "left", "corner": "left", "corner lamp": "left", "the corner": "left",
-    "up": "up", "panel": "up", "ceiling": "up", "surimu": "up", "room": "up",
-    "right": "right", "wood": "right", "wood lamp": "right",
-}
+DEFAULT_NAMES = "left=corner lamp,corner,the corner; up=ceiling panel,panel,ceiling,surimu,room; right=wood lamp,wood"
+
+
+def lamp_words():
+    """DIABLO_HUE_NAMES as {slot: [name, nickname...]}, the first name being the one Diablo says."""
+    out = {}
+    for entry in (localenv.get("DIABLO_HUE_NAMES") or DEFAULT_NAMES).split(";"):
+        slot, _, words = entry.partition("=")
+        slot = slot.strip().lower()
+        words = [word.strip().lower() for word in words.split(",") if word.strip()]
+        if slot:
+            out[slot] = words or [slot]
+    return out
+
+
+NAMES = {slot: words[0] for slot, words in lamp_words().items()}
+TARGETS = {word: slot for slot, words in lamp_words().items() for word in (slot, *words)}
 
 COLOR_NAMES = {
     "red": (255, 0, 0), "orange": (255, 128, 0), "yellow": (255, 200, 0),
@@ -69,7 +81,6 @@ def _mired(value, cap_min, cap_max):
     return max(cap_min, min(cap_max, round(1_000_000 / kelvin)))
 
 
-NAMES = {"left": "corner lamp", "up": "ceiling panel", "right": "wood lamp"}
 SETTLE_S = 1.5
 BRI_SLACK = 8
 UNREACHABLE = "not reachable, the bridge cannot switch it"
@@ -103,7 +114,7 @@ class Change:
             return self.error
         if self.outcomes and set(self.outcomes) == self.missed and all(
                 text == NO_ANSWER for text in self.outcomes.values()):
-            return "the bridge did not answer, sir"
+            return f"the bridge did not answer, {owner.title()}"
         return ", ".join(f"{NAMES.get(slot, slot)}: {text}" for slot, text in self.outcomes.items())
 
 
@@ -125,9 +136,9 @@ def _chosen(lamps, target):
         return list(lamps.items()), None
     chosen = []
     for word in wanted:
-        slot = TARGETS.get(word, word if word in NAMES else None)
-        if slot is None or slot not in lamps:
-            return None, f"unknown light {word}; known: corner lamp, ceiling panel, wood lamp"
+        slot = TARGETS.get(word, word)
+        if slot not in lamps:
+            return None, f"unknown light {word}; known: {', '.join(NAMES.get(slot, slot) for slot in lamps)}"
         if slot not in dict(chosen):
             chosen.append((slot, lamps[slot]))
     return chosen, None
@@ -360,7 +371,7 @@ def lamp_states():
     if not isinstance(every, dict):
         return []
     out = []
-    for slot in ("left", "up", "right"):
+    for slot in [*NAMES, *(slot for slot in lamps if slot not in NAMES)]:
         info = every.get(str(lamps.get(slot)))
         if not isinstance(info, dict):
             continue
@@ -445,7 +456,7 @@ def recall_scene(scene_id, group=None, name=None):
     if group is None:
         listed = _read_scenes()
         if listed is None:
-            return "the bridge did not answer, sir"
+            return f"the bridge did not answer, {owner.title()}"
         scene = next((item for item in listed if item["id"] == scene_id), None)
         if scene is None:
             return f"unknown scene {scene_id}"
@@ -457,7 +468,7 @@ def recall_scene(scene_id, group=None, name=None):
         body = response.json()
     except (httpx.HTTPError, ValueError) as error:
         log.warning("hue scene write failed: %s", error)
-        return "the bridge did not answer, sir"
+        return f"the bridge did not answer, {owner.title()}"
     if any(isinstance(item, dict) and "error" in item for item in body):
         return f"{name}: refused"
     return f"{name}: scene on"

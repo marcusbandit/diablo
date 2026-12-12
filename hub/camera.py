@@ -13,7 +13,7 @@ import httpx
 
 from . import localenv
 
-PORT = 8759
+PORT = localenv.port("DIABLO_CAMERA_PORT", 8759)
 STATUS_TIMEOUT = 3.0
 FRAME_TIMEOUT = 9.0
 FIRST_FRAME_S = 8.0

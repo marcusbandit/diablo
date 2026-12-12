@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from . import brains, checkins, db, settings, t3link, t3settle, tasks
+from . import brains, checkins, db, fleet, owner, settings, t3link, t3settle, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -63,16 +63,16 @@ def wakes(kind, state):
 
 
 ASKS = {
-    "waiting": "Read what it asks with t3_thread_read, tell Marcus in one short line, and wait for his answer before you respond to it.",
-    "failed": "Read it with t3_thread_read and tell Marcus in one short line what failed and what you will do about it.",
-    "done": "Tell Marcus in one short line that it is done, with its pull request link if it made one.",
-    "stopped": "Tell Marcus in one short line that it stopped before it finished, and why if the thread says.",
-    "held": ("Tell Marcus in one short line what it needs from him, with no question card of your own, and do nothing "
+    "waiting": f"Read what it asks with t3_thread_read, tell {owner.called()} in one short line, and wait for his answer before you respond to it.",
+    "failed": f"Read it with t3_thread_read and tell {owner.called()} in one short line what failed and what you will do about it.",
+    "done": f"Tell {owner.called()} in one short line that it is done, with its pull request link if it made one.",
+    "stopped": f"Tell {owner.called()} in one short line that it stopped before it finished, and why if the thread says.",
+    "held": (f"Tell {owner.called()} in one short line what it needs from him, with no question card of your own, and do nothing "
              "to the thread before he answers. A tap on its card is carried to the thread by the hub. If he answers you "
              "in his own words, pass them on with t3_thread_send and call watch_t3_thread again, or settle the thread "
              "with t3_thread_organize if he lets it go."),
 }
-SPOKEN_WAITING = ("Tell Marcus in one short line what it asks, with no question card of your own: at his desk the hub "
+SPOKEN_WAITING = (f"Tell {owner.called()} in one short line what it asks, with no question card of your own: at his desk the hub "
                   "offers to read it out and answers it from his spoken pick. If he answers you instead, respond to it.")
 TAIL = 8
 TAIL_PAGES = 3
@@ -83,7 +83,7 @@ def event_text(watch, what, state="done", ask=None):
     asked = f" It asks: {tasks.ask_line(ask)}" if state in ("waiting", "held") and ask else ""
     return (
         f"[t3 event] The thread \"{title}\" ({watch['thread_id']}) on {watch['env']}: {what}.{asked} "
-        f"Its task card already shows this to Marcus. {instruction(state)}"
+        f"Its task card already shows this to {owner.called()}. {instruction(state)}"
     )
 
 
@@ -151,7 +151,7 @@ HELD = {
 
 
 async def tell_held(deliver, watch, step):
-    """One turn for a thread that now waits on Marcus's answer to the hub's question."""
+    """One turn for a thread that now waits on the owner's answer to the hub's question."""
     await tell(deliver, watch, HELD.get(step.reason, "it needs his answer"), "held", step.ask)
 
 
@@ -231,20 +231,22 @@ WAKE_GIVE_UP_S = 300
 
 
 async def check_wakes(deliver):
-    """Carry on with orders that waited for banditbox to wake."""
+    """Carry on with orders that waited for the desktop box to wake."""
     pending = json.loads(settings.get(WAKE_KEY) or "[]")
     if not pending:
         return
-    up = await asyncio.to_thread(t3link.is_up, "banditbox", True)
+    desk = fleet.by_role("desktop")
+    up = bool(desk) and await asyncio.to_thread(t3link.is_up, desk, True)
     late = [job for job in pending if time.time() - job["created"] > WAKE_GIVE_UP_S]
     if not up and not late:
         return
     settings.set_setting(WAKE_KEY, "[]" if up else json.dumps([j for j in pending if j not in late]))
     for job in (pending if up else late):
         if up:
-            text = f"[wake event] banditbox is awake and its T3 is up, the t3-banditbox tools are loaded. Carry on with this order: {job['then']}"
+            text = f"[wake event] {desk} is awake and its T3 is up, the t3-{desk} tools are loaded. Carry on with this order: {job['then']}"
         else:
-            text = f"[wake event] banditbox did not wake within {WAKE_GIVE_UP_S // 60} minutes. Tell Marcus, and offer to run this order on nemurenai instead: {job['then']}"
+            text = (f"[wake event] {desk or 'the desktop box'} did not wake within {WAKE_GIVE_UP_S // 60} minutes. Tell {owner.called()}"
+                    + (f", and offer to run this order on {fleet.work_host()} instead" if fleet.work_host() else "") + f": {job['then']}")
         try:
             turn = await brains.ask(job.get("conv") or brains.MAIN, text, origin="wake watcher", machine=True)
         except Exception:

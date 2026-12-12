@@ -44,9 +44,8 @@ import re
 import threading
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from . import proactive, settings
+from . import owner, proactive, settings
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +53,8 @@ STATE = Path(os.environ.get("DIABLO_DUE_REMINDERS_STATE") or Path.home() / ".loc
 CONV = "reminders"
 KIND = "reminder"
 CLIENT_RE = re.compile(r"^remind-task-(\d+)-(\d+)-(\d+)$")
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
+TITLE = owner.title().lower()
 
 TICK_S = 10
 PROBE_S = 20
@@ -77,7 +77,7 @@ PUSH_TEXT = 400
 LINES = {
     "header": "Reminder",
     "push_title": "Reminder due",
-    "done": "Very good, sir. Marked done.",
+    "done": f"Very good, {owner.title()}. Marked done.",
     "snoozed": "I will remind you again in {when}.",
     "dismissed": "As you wish. I have cleared it.",
     "snooze_failed": "I could not reschedule it: {why}",
@@ -87,23 +87,24 @@ LABELS = ("Done", "In 10 minutes", "Dismiss")
 DONE, SNOOZE, DISMISS = 0, 1, 2
 
 WORD_RE = re.compile(r"[a-z0-9æøå']+")
+TITLE_WORDS = set(WORD_RE.findall(TITLE))
 DONE_WORDS = {"done", "did", "finished", "took", "taken", "yes", "yeah", "yep", "yup", "complete", "completed", "ja"}
 DONE_FILL = DONE_WORDS | {"i", "it", "i've", "ive", "have", "already", "just", "now", "sir", "thanks", "thank", "you",
-                          "that", "all", "is", "it's", "its", "and", "ok", "okay"}
+                          "that", "all", "is", "it's", "its", "and", "ok", "okay"} | TITLE_WORDS
 SNOOZE_WORDS = {"snooze", "later", "again", "remind", "postpone", "delay"}
 SNOOZE_CUES = SNOOZE_WORDS | {"in", "give", "after", "another", "more", "wait"}
 NOT_YET = ("not", "yet")
 SNOOZE_FILL = SNOOZE_CUES | {"not", "yet", "no", "nope", "could", "can", "would", "will", "you", "please", "me", "it", "that",
                              "this", "about", "for", "by", "sir", "thanks", "thank", "ok", "okay", "just", "i", "i'll",
                              "need", "the", "reminder", "time", "a", "bit", "little", "while", "haven't", "havent", "nej",
-                             "ikke", "tell", "ask", "and", "then", "now", "diablo"}
+                             "ikke", "tell", "ask", "and", "then", "now", "diablo"} | TITLE_WORDS
 NO_OPEN = {"no", "nope", "nah", "not", "haven't", "havent", "later", "nej", "ikke"}
 DISMISS_WORDS = {"dismiss", "cancel", "skip", "stop", "forget", "ok", "okay", "thanks", "thank", "got", "noted",
                  "understood", "alright", "mind"}
 DISMISS_FILL = DISMISS_WORDS | {"it", "that", "this", "the", "reminder", "you", "never", "about", "sir", "please", "fine",
-                                "i", "just", "i've", "ive", "all", "right", "diablo"}
+                                "i", "just", "i've", "ive", "all", "right", "diablo"} | TITLE_WORDS
 VAGUE = {"yes", "yeah", "yep", "yup", "ja", "ok", "okay", "alright", "sir", "thanks", "thank", "you", "please", "just", "do",
-         "it", "that", "did", "i", "got"}
+         "it", "that", "did", "i", "got"} | TITLE_WORDS
 NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
            "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
            "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
@@ -119,7 +120,7 @@ HOUR_HALF_RE = re.compile(r"\b(?:an|one)\s+hour\s+and\s+a\s+half\b")
 SPAN = "(?:" + "|".join(found.pattern for found in (HOUR_HALF_RE, HALF_HOUR_RE, QUARTER_RE, DURATION_RE)) + ")"
 SPAN_RE = re.compile(SPAN)
 AGAIN_RE = re.compile(rf"\b(?:remind|tell|ask)\s+me\s+(?:about\s+(?:it|this|that)\s+)?again\s+(?:in\s+|after\s+)?{SPAN}"
-                      r"(?:[\s,]+(?:please|diablo|sir|thanks|thank\s+you|ok|okay))*[\s.!?]*$")
+                      r"(?:[\s,]+(?:please|diablo|sir|" + re.escape(TITLE) + r"|thanks|thank\s+you|ok|okay))*[\s.!?]*$")
 TAKE_CREATINE_RE = re.compile(r"\b(?:take|drink|have|tag|drik)\s+(?:(?:your|my|the|some|din|min)\s+)?(?:creatine|kreatin)\b"
                               r"|^\s*(?:creatine|kreatin)\W*$", re.IGNORECASE)
 CREATINE_LOOK_S = 60
@@ -735,7 +736,7 @@ def settle_creatine(text, now, due):
 
 
 def local_time(at):
-    return dt.datetime.fromtimestamp(float(at), COPENHAGEN).strftime("%H:%M")
+    return dt.datetime.fromtimestamp(float(at), ZONE).strftime("%H:%M")
 
 
 def outcome(found):

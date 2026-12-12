@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .. import cardwords, settings
+from .. import cardwords, owner, settings
 from . import exercises
 
 ID = "workout"
@@ -44,7 +44,7 @@ SET_SPACING_S = 90
 LOG_TAIL = 256 * 1024
 PLAN_GROUPS = ("push", "legs", "pull", "core")
 PLAN_DEFAULT = {"push": "push-ups", "legs": "squats", "pull": "inverted rows", "core": "lying leg raises"}
-PLAN_TASK = "Plan Marcus's next"
+PLAN_TASK = f"Plan {owner.called()}'s next"
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_TYPES = ("push", "pull", "legs", "core", "planche", "lever", "full", "climbing", "gym", "rest")
 VALID_GOALS = ("planche", "front_lever", "core", "climbing", "physique", "legs", "flexibility")
@@ -82,7 +82,7 @@ TOOLS = [
     {
         "name": "workout_log",
         "description": (
-            "Log ANY training, set, weight, pain (muscle or tendon), or rest day into Marcus's workout log. "
+            f"Log ANY training, set, weight, pain (muscle or tendon), or rest day into {owner.called()}'s workout log. "
             "Never refuse an exercise name: known exercises resolve to their canonical name (including plain-English "
             "descriptions like 'lying leg raises' for lifting straight legs on your back), and any new exercise is "
             "automatically added to his custom library with inferred or provided muscles, tendons, and group. "
@@ -144,7 +144,7 @@ TOOLS = [
     {
         "name": "workout_stats",
         "description": (
-            "Marcus's training right now: today's scheduled day focus and why, active goals, home gear, "
+            f"{owner.cap()}'s training right now: today's scheduled day focus and why, active goals, home gear, "
             "muscle and tendon recovery status, active muscle/tendon pain spots, the open session, today's sets "
             "with weights, streak, and last seven days. Answer with the short facts he asked about."
         ),
@@ -161,7 +161,7 @@ TOOLS = [
     {
         "name": "workout_config",
         "description": (
-            "View or update Marcus's weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
+            f"View or update {owner.called()}'s weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
             "his training goals (planche, front_lever, core, climbing, physique, legs, flexibility), "
             "and his home gear (chair, table, bar, chairs, parallettes, gym). Synced to pushup through the inbox."
         ),

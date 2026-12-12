@@ -2,22 +2,22 @@
 
 The fleet viewer's power route runs on the desktop itself, so it can never wake it. The Pi sits on the
 same LAN, sends the magic packet and pings the desktop over Tailscale until it answers. The host is the
-boot.host setting or DIABLO_DESKTOP_HOST in local.env; the MAC is the fleet.<host>.mac setting or
-DIABLO_WOL_MAC.
+boot.host setting, else the desktop box of DIABLO_FLEET; the MAC is the fleet.<host>.mac setting, else
+that box's wake=MAC in DIABLO_FLEET, else DIABLO_WOL_MAC.
 """
 
 import ipaddress
 import subprocess
 import time
 
-from . import localenv, settings
+from . import fleet, localenv, owner, settings
 
 DEFAULT_TIMEOUT_S = 120
 POLL_S = 5
 
 
 def host():
-    return str(settings.get("boot.host") or localenv.get("DIABLO_DESKTOP_HOST") or "").strip()
+    return str(settings.get("boot.host") or fleet.by_role("desktop") or "").strip()
 
 
 def timeout_s():
@@ -29,7 +29,8 @@ def timeout_s():
 
 def mac():
     name = host()
-    return str((settings.get(f"fleet.{name}.mac") if name else "") or localenv.get("DIABLO_WOL_MAC") or "").strip()
+    found = (settings.get(f"fleet.{name}.mac") or fleet.mac(name)) if name else ""
+    return str(found or localenv.get("DIABLO_WOL_MAC") or "").strip()
 
 
 def _run(argv, timeout):
@@ -89,6 +90,6 @@ def outcome_line(seconds, limit=None):
     if seconds is None:
         minutes = round((timeout_s() if limit is None else limit) / 60, 1)
         span = f"{minutes:g} minute" + ("" if minutes == 1 else "s")
-        return (f"Your PC did not come up within {span} of the wake packet, sir. "
+        return (f"Your PC did not come up within {span} of the wake packet, {owner.title()}. "
                 "Wake-on-LAN may be off, or it lost power.")
-    return f"Your PC is up, sir. It answered after {round(seconds)} seconds."
+    return f"Your PC is up, {owner.title()}. It answered after {round(seconds)} seconds."

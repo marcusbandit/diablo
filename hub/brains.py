@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, coach, context, cues, db, events, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, character, charter, claudeauth, coach, context, cues, db, events, fleet, hue, japanese, jev, lockguard, modules, onscreen, owner, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ SKILLS_MANIFEST = ".diablo-skills.json"
 
 
 def skills_digest():
-    digest = hashlib.sha256()
+    digest = hashlib.sha256(json.dumps(owner.tokens(), sort_keys=True).encode() + b"\0")
     if SKILLS_SRC.is_dir():
         for path in sorted(SKILLS_SRC.rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts:
@@ -112,6 +112,8 @@ def install_skills():
         skillbook.keep_learned(destination)
         shutil.rmtree(destination, ignore_errors=True)
         shutil.copytree(SKILLS_SRC / name, destination, ignore=shutil.ignore_patterns("__pycache__"))
+        for page in destination.rglob("*.md"):
+            page.write_text(owner.fill(page.read_text()))
     write_private(manifest, json.dumps({"digest": digest, "names": shipped}))
     return shipped
 
@@ -226,7 +228,7 @@ def host_line():
 
 
 def mail_note(conv, machine, guard):
-    """Important mail Marcus has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
+    """Important mail the owner has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
     may hear it, never on the standby, and never in a turn of its own that a mail started. Each mail is named once,
     ever (hub/mailack.py)."""
     if machine or guard.restricted or str(conv).startswith("mail-") or standby.is_standby():
@@ -559,7 +561,7 @@ class ClaudeSession:
         """Switches the idle process to model and straight back. A fresh claude CLI takes most of a
         second over its first switch to another model and a few ms over every one after (0.7 s and
         3 ms, measured 2026-11-23), so a spare primed for the spoken model pays that while it waits,
-        not while Marcus does. It is left on its own model."""
+        not while the owner does. It is left on its own model."""
         if not model or model == self.model or not self.alive() or self.busy:
             return False
         keep = self.model
@@ -1080,7 +1082,7 @@ def parallel_ok():
 
 
 # Words that point back at something: a line with one waits for what is running. Jev alone
-# let "move that program to workspace 3" and "reply to the one from Albert" run beside the
+# let "move that program to workspace 3" and "reply to the one from Alex" run beside the
 # request they need (measured 2026-11-11, 10 pairs).
 POINTS_BACK = re.compile(
     r"\b(it|its|that|those|them|they|there|then|also|too|the one|the other|this one|the result|the same|"
@@ -1376,7 +1378,7 @@ def gemini_brain():
 
 
 OPENROUTER = "https://openrouter.ai/api/v1"
-SIGN_IN_NOTE = "Claude needs signing in again from the app, sir. Gemini is answering for now."
+SIGN_IN_NOTE = f"Claude needs signing in again from the app, {owner.title()}. Gemini is answering for now."
 
 
 async def run_fallback(conv, text, origin, failed, **mine):
@@ -1403,7 +1405,7 @@ async def run_fallback(conv, text, origin, failed, **mine):
 
 
 DIRECT_FAILURES = ("refused", "did not answer", "no hue", "unknown light", "must be")
-SLOTS = {"corner lamp": "left", "ceiling panel": "up", "wood lamp": "right", "all": "all"}
+SLOTS = {**{name: slot for slot, name in hue.NAMES.items()}, "all": "all"}
 STEPS = {"small": 15, "normal": 25, "large": 40}
 DIM_FROM_OFF = {"small": 35, "normal": 25, "large": 15}
 _lamps_cache = [0.0, None]
@@ -1431,12 +1433,12 @@ def jev_answer(text, origin, card="", labels=(), machine=False, extra=None):
 
 
 def run_desktop(conv, text, act):
-    """A desktop command jev picked: the ears run it on banditbox, nothing to think about here."""
+    """A desktop command jev picked: the ears run it on the desktop box, nothing to think about here."""
     did = act["did"]
     context.record(conv, text, did, via="direct")
     line = did[0].upper() + did[1:]
-    context.answered(text, f"{line}, sir.", did, "direct")
-    return Turn(text=f"{line}, sir.", backend="direct", model="desktop", did=did, act=act)
+    context.answered(text, f"{line}, {owner.title()}.", did, "direct")
+    return Turn(text=f"{line}, {owner.title()}.", backend="direct", model="desktop", did=did, act=act)
 
 
 def _pct(lamp):
@@ -1651,17 +1653,17 @@ async def run_direct(conv, text, decision, recent=None):
         if len(problems) < len(targeted):
             line = did[0].upper() + did[1:]
             did = f"{did}, except: {missed}"
-            reply = f"{line}, except: {missed}, sir."
+            reply = f"{line}, except: {missed}, {owner.title()}."
         else:
             did = f"tried to change the lights, but {missed}"
-            reply = f"That did not take, sir: {missed}."
+            reply = f"That did not take, {owner.title()}: {missed}."
         context.record(conv, text, did, device=slot, before=lamps, action=keep, via="direct")
         context.answered(text, reply, did, "direct")
         return Turn(text=reply, backend=DIRECT_FAILED, model="hue", did=did)
     context.record(conv, text, did, device=slot, before=lamps, action=keep, via="direct")
     line = did[0].upper() + did[1:]
-    context.answered(text, f"{line}, sir.", did, "direct")
-    return Turn(text=f"{line}, sir.", backend="direct", model="hue", did=did)
+    context.answered(text, f"{line}, {owner.title()}.", did, "direct")
+    return Turn(text=f"{line}, {owner.title()}.", backend="direct", model="hue", did=did)
 
 
 DIRECT_FAILED = "direct-failed"
@@ -1671,7 +1673,7 @@ _booting = []
 
 
 async def confirm_boot(conv, origin, said=""):
-    """Waits for the desktop to answer on the tailnet, then tells Marcus in the app whether it came up."""
+    """Waits for the desktop to answer on the tailnet, then tells the owner in the app whether it came up."""
     from . import deliver
 
     try:
@@ -1684,17 +1686,17 @@ async def confirm_boot(conv, origin, said=""):
     try:
         await deliver.deliver(line, kind="report", origin=origin)
     except Exception:
-        logger.exception("could not tell Marcus how the boot went: %s", line)
+        logger.exception(f"could not tell {owner.called()} how the boot went: %s", line)
 
 
 BOOT_REPLIES = {
-    "up": ("checked the desktop: already up, sent nothing", "Your PC is already up, sir.", "direct"),
-    "no_host": ("could not boot the desktop: no host set", "I do not know which machine your PC is, sir. "
-                "DIABLO_DESKTOP_HOST is missing on the Pi.", DIRECT_FAILED),
-    "no_packet": ("could not send the wake packet to the desktop", "I could not send the wake packet to your PC, sir. "
+    "up": ("checked the desktop: already up, sent nothing", f"Your PC is already up, {owner.title()}.", "direct"),
+    "no_host": ("could not boot the desktop: no host set", f"I do not know which machine your PC is, {owner.title()}. "
+                "No box has the desktop role in DIABLO_FLEET on the hub.", DIRECT_FAILED),
+    "no_packet": ("could not send the wake packet to the desktop", f"I could not send the wake packet to your PC, {owner.title()}. "
                   "The MAC or wakeonlan is missing on the Pi.", DIRECT_FAILED),
-    "sent": ("sent the wake packet to the desktop", "Waking your PC, sir. I will say when it answers.", "direct"),
-    "waking": ("the desktop is already waking, sent nothing", "Already waking your PC, sir. I will say when it answers.",
+    "sent": ("sent the wake packet to the desktop", f"Waking your PC, {owner.title()}. I will say when it answers.", "direct"),
+    "waking": ("the desktop is already waking, sent nothing", f"Already waking your PC, {owner.title()}. I will say when it answers.",
                "direct"),
 }
 
@@ -1752,11 +1754,14 @@ WORK_WORDS = {
 
 def handoff_note(handoff):
     """Tell claude to orchestrate: brief a T3 thread instead of doing the work."""
+    desk, work = fleet.by_role("desktop"), fleet.work_host()
     return (
         f"(Orchestrate this, do not do the work yourself. The router reads it as {WORK_WORDS.get(handoff['work'], 'project work')}. "
-        "Call t3_where, then decide where it runs: a project that only exists on banditbox runs there (if banditbox is down, "
-        "call wake_banditbox with the whole order and end your turn); a new project, a no-project task, a small change or an "
-        "app update runs on nemurenai, cloning the project there with t3_project_clone if it is missing. "
+        "Call t3_where, then decide where it runs: "
+        + (f"a project that only exists on {desk} runs there (if {desk} is down, "
+           "call wake_desktop with the whole order and end your turn); " if desk else "")
+        + f"a new project, a no-project task, a small change or an app update runs on {work or 'a T3 box that is up'}, "
+        "cloning the project there with t3_project_clone if it is missing. "
         f"Launch with modelSelection {{instanceId: claudeAgent, model: {handoff['model']}, options: [{{id: effort, value: {handoff['effort']}}}]}} "
         "unless he named a model, then call watch_t3_thread and reply in a line.)"
     )
@@ -1964,7 +1969,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         # "A bit more" right after a light change means the lights, not the last desktop act.
         act = None
     if act is not None and (await looking).restricted:
-        # A locked banditbox: a voice in the room drives nothing on it.
+        # A locked desktop: a voice in the room drives nothing on it.
         act = None
     if act is not None:
         turn = run_desktop(conv, text, act)

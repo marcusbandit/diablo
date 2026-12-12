@@ -63,7 +63,7 @@ class TestPrimary(Case):
     def test_replay_keeps_ids_and_times_and_can_repeat(self):
         db.add_message("telegram", "user", "before", None)
         body = {
-            "host": "nemurenai",
+            "host": "box-standby",
             "messages": [
                 {"id": 2000000, "ts": 100.0, "source": "phone", "role": "user", "text": "lights?",
                  "meta": {"section": "diablo", "client_id": "a"}},
@@ -83,7 +83,7 @@ class TestPrimary(Case):
         self.assertEqual(len(db.get_facts()), 1)
         self.assertGreater(db.add_message("telegram", "user", "after", None), 2000001)
         note = brains.take_handover(brains.MAIN)
-        self.assertIn("nemurenai", note)
+        self.assertIn("box-standby", note)
         self.assertIn("he: lights?", note)
         self.assertIn("you: On, sir.", note)
         self.assertIsNone(brains.take_handover(brains.MAIN))

@@ -79,39 +79,39 @@ class TestParse(unittest.TestCase):
 
         self.assertEqual(lockguard.probe(run=slow), "unknown")
 
-    def test_probe_reads_banditbox_over_ssh(self):
+    def test_probe_reads_desktop_over_ssh(self):
         seen = []
 
         def run(argv, **kwargs):
             seen.append(argv)
             return SimpleNamespace(returncode=0, stdout=HYPR_LOCKED)
 
-        with mock.patch("socket.gethostname", return_value="diablo-pi"), \
-                mock.patch.object(lockguard, "host", return_value="banditbox"):
+        with mock.patch("socket.gethostname", return_value="box-hub"), \
+                mock.patch.object(lockguard, "host", return_value="box-desktop"):
             self.assertEqual(lockguard.probe(run=run), "locked")
         self.assertEqual(seen[0][0], "ssh")
-        self.assertIn("banditbox", seen[0])
+        self.assertIn("box-desktop", seen[0])
         self.assertIn("hyprctl -i 0 locked", seen[0][-1])
 
 
 class TestOrigin(Case):
-    def test_voice_at_his_desk_is_banditbox(self):
+    def test_voice_at_his_desk_is_desktop(self):
         self.assertEqual(lockguard.kind_of(VOICE), "voice")
         self.assertEqual(lockguard.kind_of(VOICE + ", section Home"), "voice")
 
-    def test_desktop_app_on_banditbox_is_banditbox(self):
-        self.assertEqual(lockguard.kind_of("desktop app on banditbox desktop"), "desktop")
+    def test_desktop_app_on_desktop_is_desktop(self):
+        self.assertEqual(lockguard.kind_of("desktop app on box-desktop desktop"), "desktop")
         self.assertEqual(lockguard.kind_of("desktop app"), "desktop")
         self.assertEqual(lockguard.kind_of("desktop app, section Workout"), "desktop")
 
     def test_the_desktop_follows_the_lock_host(self):
-        with mock.patch.object(lockguard, "host", return_value="kangaeru"):
-            self.assertEqual(lockguard.kind_of("desktop app on kangaeru laptop"), "desktop")
-            self.assertEqual(lockguard.kind_of("desktop app on banditbox desktop"), "")
+        with mock.patch.object(lockguard, "host", return_value="box-laptop"):
+            self.assertEqual(lockguard.kind_of("desktop app on box-laptop laptop"), "desktop")
+            self.assertEqual(lockguard.kind_of("desktop app on box-desktop desktop"), "")
 
     def test_other_places_are_not(self):
         for origin in ("telegram", "telegram voice note", "phone app on Google Pixel 10 Pro Fold",
-                       "desktop app on kangaeru", "t3 watcher", "scheduled task", ""):
+                       "desktop app on box-laptop", "t3 watcher", "scheduled task", ""):
             self.assertEqual(lockguard.kind_of(origin), "", origin)
 
 
@@ -119,12 +119,12 @@ class TestForTurn(Case):
     def test_locked_voice_is_restricted_and_says_so(self):
         guard = lockguard.for_turn(VOICE, look=lambda: "locked")
         self.assertTrue(guard.restricted)
-        self.assertEqual(guard.line, "[banditbox screen: locked]")
+        self.assertEqual(guard.line, "[box-desktop screen: locked]")
 
     def test_unknown_counts_as_locked_for_voice(self):
         guard = lockguard.for_turn(VOICE, look=lambda: "unknown")
         self.assertTrue(guard.restricted)
-        self.assertEqual(guard.line, "[banditbox screen: unknown, treated as locked]")
+        self.assertEqual(guard.line, "[box-desktop screen: unknown, treated as locked]")
 
     def test_a_failing_look_counts_as_unknown(self):
         def boom():
@@ -133,17 +133,17 @@ class TestForTurn(Case):
         self.assertTrue(lockguard.for_turn(VOICE, look=boom).restricted)
 
     def test_unknown_desktop_typing_is_not_restricted(self):
-        guard = lockguard.for_turn("desktop app on banditbox desktop", look=lambda: "unknown")
+        guard = lockguard.for_turn("desktop app on box-desktop desktop", look=lambda: "unknown")
         self.assertFalse(guard.restricted)
-        self.assertEqual(guard.line, "[banditbox screen: unknown]")
+        self.assertEqual(guard.line, "[box-desktop screen: unknown]")
 
     def test_locked_desktop_is_restricted(self):
-        self.assertTrue(lockguard.for_turn("desktop app on banditbox desktop", look=lambda: "locked").restricted)
+        self.assertTrue(lockguard.for_turn("desktop app on box-desktop desktop", look=lambda: "locked").restricted)
 
     def test_unlocked_is_not_restricted(self):
         guard = lockguard.for_turn(VOICE, look=lambda: "unlocked")
         self.assertFalse(guard.restricted)
-        self.assertEqual(guard.line, "[banditbox screen: unlocked]")
+        self.assertEqual(guard.line, "[box-desktop screen: unlocked]")
 
     def test_phone_and_telegram_never_look(self):
         look = mock.Mock(return_value="locked")
@@ -163,7 +163,7 @@ class TestForTurn(Case):
 
     def test_the_screen_is_cached_for_a_few_seconds(self):
         run = mock.Mock(return_value=SimpleNamespace(returncode=0, stdout=HYPR_LOCKED))
-        with mock.patch("socket.gethostname", return_value="diablo-pi"):
+        with mock.patch("socket.gethostname", return_value="box-hub"):
             self.assertEqual(lockguard.screen(now=100.0, run=run), "locked")
             self.assertEqual(lockguard.screen(now=101.0, run=run), "locked")
             self.assertEqual(run.call_count, 1)
@@ -174,12 +174,12 @@ class TestForTurn(Case):
 class TestPolicy(Case):
     def test_harmless_tools_pass(self):
         for name in ("hue_light", "phone_status", "fleet_where", "mcp__diablo__hue_light", "WebSearch",
-                     "ToolSearch", "mcp__t3-banditbox__t3_thread_read", "list_reminders"):
+                     "ToolSearch", "mcp__t3-box-desktop__t3_thread_read", "list_reminders"):
             self.assertTrue(lockguard.allowed(name), name)
 
     def test_a_reminder_may_not_run_as_a_task(self):
         self.assertTrue(lockguard.allowed("add_reminder", {"text": "tea", "due": "+5m"}))
-        self.assertFalse(lockguard.allowed("add_reminder", {"text": "ssh banditbox", "due": "+1m", "task": True}))
+        self.assertFalse(lockguard.allowed("add_reminder", {"text": "ssh box-desktop", "due": "+1m", "task": True}))
         self.assertFalse(lockguard.allowed("mcp__diablo__add_reminder", {"text": "x", "task": True}))
 
     def test_memory_and_todos_cannot_be_written(self):
@@ -191,12 +191,12 @@ class TestPolicy(Case):
         self.assertNotEqual(lockguard.state_path("w" * 90 + "1"), lockguard.state_path("w" * 90 + "2"))
 
     def test_sensitive_tools_are_refused(self):
-        for name in ("Bash", "Read", "Write", "Edit", "Agent", "fleet_power", "wake_banditbox", "notify",
+        for name in ("Bash", "Read", "Write", "Edit", "Agent", "fleet_power", "wake_desktop", "notify",
                      "send_voice", "pair_device", "revoke_device", "brain_read", "brain_search", "mail_recent",
                      "mail_agent", "workout_log", "cancel_reminder", "run_shell", "fleet_run",
                      "mcp__diablo__fleet_power", "mcp__claude_ai_Gmail__search_threads",
-                     "mcp__claude_ai_Google_Drive__read_file_content", "mcp__t3-nemurenai__t3_thread_launch",
-                     "mcp__t3-banditbox__t3_thread_send", "something_new", ""):
+                     "mcp__claude_ai_Google_Drive__read_file_content", "mcp__t3-box-standby__t3_thread_launch",
+                     "mcp__t3-box-desktop__t3_thread_send", "something_new", ""):
             self.assertFalse(lockguard.allowed(name), name)
 
 
@@ -208,9 +208,9 @@ class TestMcpServer(Case):
     def test_locked_refuses_a_sensitive_tool_and_logs_it(self):
         self.arm("locked")
         with mock.patch.object(mcp_server.agent, "_call_tool") as house, mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
-            text = self.call("fleet_power", {"machine": "banditbox", "action": "off"})
+            text = self.call("fleet_power", {"machine": "box-desktop", "action": "off"})
         house.assert_not_called()
-        self.assertTrue(text.startswith("refused: banditbox's screen is locked"))
+        self.assertTrue(text.startswith("refused: box-desktop's screen is locked"))
         self.assertIn("refused fleet_power via mcp", self.logged())
 
     def test_locked_still_allows_lights(self):
@@ -225,7 +225,7 @@ class TestMcpServer(Case):
         self.arm("unlocked")
         with mock.patch.object(mcp_server.agent, "_call_tool", return_value="done") as house, \
                 mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
-            self.assertEqual(self.call("fleet_power", {"machine": "banditbox", "action": "off"}), "done")
+            self.assertEqual(self.call("fleet_power", {"machine": "box-desktop", "action": "off"}), "done")
         house.assert_called_once()
 
     def test_unknown_voice_refuses(self):
@@ -240,13 +240,13 @@ class TestMcpServer(Case):
         self.arm("locked", origin="phone app on Google Pixel 10 Pro Fold")
         with mock.patch.object(mcp_server.agent, "_call_tool", return_value="done"), \
                 mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
-            self.assertEqual(self.call("fleet_power", {"machine": "banditbox", "action": "on"}), "done")
+            self.assertEqual(self.call("fleet_power", {"machine": "box-desktop", "action": "on"}), "done")
 
     def test_another_conversation_is_not_affected(self):
         self.arm("locked", conv="main")
         with mock.patch.object(mcp_server.agent, "_call_tool", return_value="done"), \
                 mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "web-x"}):
-            self.assertEqual(self.call("fleet_power", {"machine": "banditbox", "action": "on"}), "done")
+            self.assertEqual(self.call("fleet_power", {"machine": "box-desktop", "action": "on"}), "done")
 
 
 class TestHook(Case):
@@ -259,7 +259,7 @@ class TestHook(Case):
         self.arm("locked")
         code, err = self.hook("Bash")
         self.assertEqual(code, 2)
-        self.assertIn("refused: banditbox's screen is locked", err)
+        self.assertIn("refused: box-desktop's screen is locked", err)
         self.assertIn("refused Bash via claude hook", self.logged())
 
     def test_locked_allows_lights_and_web_search(self):
@@ -276,8 +276,8 @@ class TestHook(Case):
     def test_locked_blocks_connectors_and_t3_steering(self):
         self.arm("locked")
         self.assertEqual(self.hook("mcp__claude_ai_Gmail__search_threads")[0], 2)
-        self.assertEqual(self.hook("mcp__t3-nemurenai__t3_thread_launch")[0], 2)
-        self.assertEqual(self.hook("mcp__t3-nemurenai__t3_thread_read")[0], 0)
+        self.assertEqual(self.hook("mcp__t3-box-standby__t3_thread_launch")[0], 2)
+        self.assertEqual(self.hook("mcp__t3-box-standby__t3_thread_read")[0], 0)
 
     def test_unlocked_allows_bash(self):
         self.arm("unlocked")
@@ -349,12 +349,12 @@ class TestAsk(Case):
 
     def test_a_locked_voice_turn_carries_the_line_and_is_armed(self):
         seen = self.run_ask(VOICE, "locked")
-        self.assertIn("[banditbox screen: locked]", seen["text"])
+        self.assertIn("[box-desktop screen: locked]", seen["text"])
         self.assertTrue(seen["armed"]["restricted"])
 
     def test_a_telegram_turn_carries_no_line_and_is_free(self):
         seen = self.run_ask("telegram", "locked")
-        self.assertNotIn("banditbox screen", seen["text"])
+        self.assertNotIn("box-desktop screen", seen["text"])
         self.assertFalse(seen["armed"]["restricted"])
 
     def test_the_api_agent_refuses_while_locked(self):

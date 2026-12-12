@@ -1,7 +1,7 @@
 """Japanese practice: a session that runs by itself beside the main conversation, quick enough to
 feel like talking.
 
-Marcus asked on 2026-12-12 for a coach that answers at once, carries on until he stops it, and stays
+The owner asked on 2026-12-12 for a coach that answers at once, carries on until he stops it, and stays
 out of the main chat. A session asks one question at a time. What counts as right is known before the
 question is asked (hub/practice_words.py), so most answers are judged here with no model call
 (hub/answers.py), and the words for a right answer and the next question are ready with the question
@@ -29,7 +29,7 @@ import threading
 import time
 import uuid
 
-from . import answers, coach, db, events, green, hearing, personas, practice_lines as lines, practice_words, romaji, route, settings, threads
+from . import answers, coach, db, events, green, hearing, owner, personas, practice_lines as lines, practice_words, romaji, route, settings, threads
 
 logger = logging.getLogger("diablo.hub.practice")
 
@@ -62,7 +62,7 @@ VERDICT = re.compile(
     re.I)
 
 JUDGE = (
-    "You help run a quick spoken Japanese practice for Marcus, a beginner. You get the open question and what he said, through "
+    f"You help run a quick spoken Japanese practice for {owner.called()}, a beginner. You get the open question and what he said, through "
     "speech to text that mishears him, above all his Japanese. Decide what his line is and reply with one JSON object and nothing "
     "else: {\"kind\": ..., \"right\": ..., \"say\": ...}.\n"
     "kind is \"answer\" when he tries to answer, \"explain\" when he asks something about this word, the line or Japanese, "

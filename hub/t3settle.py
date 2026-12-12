@@ -6,16 +6,16 @@ sidebar, and a thread that stopped halfway stays there too. So the hub owns a wa
 is settled. advance() takes one finished thread a step further:
 
     settled   its last run completed, nothing runs, waits or is queued, and GitHub says none of its pull
-              requests is open (hub/pulls.py). Partner work waits PARTNER_GRACE_S first, so Marcus can read it.
+              requests is open (hub/pulls.py). Partner work waits PARTNER_GRACE_S first, so the owner can read it.
     open      a pull request really is open: the hub sends the thread a message to finish the job under its
               own repo's rules and watches it again, at most FOLLOW_UPS times. The hub never merges.
-    held      only Marcus can say: the thread wrote a NEEDS MARCUS line, its pull requests are still drafts
+    held      only the owner can say: the thread wrote a NEEDS OWNER line, its pull requests are still drafts
               or still open after the follow-ups, its run failed or was stopped, it stayed undone for
               OVERDUE_S, or its box stopped answering. The task card waits with one question and its
               options. answer() carries his pick back to the thread; his own words reach it through Diablo.
     done      not yet: partner grace, a run going, checks or a merge under way, GitHub out of reach. Read
               again every RECHECK_S for as long as it takes.
-    kept      Marcus's: pinned or snoozed, a child thread, one he started, wrote in again or unsettled.
+    kept      the owner's: pinned or snoozed, a child thread, one he started, wrote in again or unsettled.
     gone      T3 no longer has the thread.
 
 A settled thread that a scheduled task wakes again is picked up once more by revive(). What the hub did for
@@ -31,7 +31,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import db, pulls, settings, t3link, tasks
+from . import db, owner, pulls, settings, t3link, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,9 @@ LIST_PAGES = 10
 MESSAGE_PAGES = 5
 BUSY = {"running", "queued", "pending", "starting", "requested", "preparing"}
 WAIT, KEEP, ASK = "wait", "keep", "ask"
-NEEDS = re.compile(r"^[\s>*_`-]*NEEDS MARCUS[*_`]*\s*:[*_`]*\s*(\S.*?)[\s*_`]*$", re.MULTILINE)
+WAITS_ON_HIM = f"waits on {owner.called()}"
+MARK = "NEEDS OWNER"
+NEEDS = re.compile(rf"^[\s>*_`-]*NEEDS (?:OWNER{owner.alt().upper()})[*_`]*\s*:[*_`]*\s*(\S.*?)[\s*_`]*$", re.MULTILINE)
 
 WORDS = {
     "ship": "{title} is finished, but {prs} still open. Should this be merged?",
@@ -89,20 +91,20 @@ RULES = (
     "Work under this repo's own rules (AGENTS.md, CLAUDE.md): resolve conflicts, get the checks green, do the review the "
     "rules ask for and fix what it finds, merge when the rules let you merge it yourself, clean up after yourself, and say "
     "plainly at the end that it is merged. A pull request nobody wants any more is closed with a reason instead. "
-    "If you may not or cannot merge it, because it waits for Marcus's approval, deletes data, migrates stored data or "
+    "If you may not or cannot merge it, because it waits for {owner}'s approval, deletes data, migrates stored data or "
     "changes a public interface, leave it open and end your reply with exactly one line: "
-    "NEEDS MARCUS: <one short question he can answer with yes>"
+    f"{MARK}: <one short question he can answer with yes>"
 )
-MESSAGES = {
+MESSAGES = owner.fill_all({
     "follow": "Diablo's hub here. Your last run ended, but this work is not finished: {prs}. Please carry it to the end. "
-              "This message is not Marcus's approval of anything. " + RULES,
-    "ship": "Marcus was asked whether to merge {prs} and said yes. That is his approval for those pull requests. " + RULES,
-    "thread": "You asked Marcus: {question}\nHis answer is yes. Carry on with it and finish the job. " + RULES,
-    "resume": "Your last run ended before the work was finished. Marcus wants it resumed: pick it up where it stopped and "
+              "This message is not {owner}'s approval of anything. " + RULES,
+    "ship": "{Owner} was asked whether to merge {prs} and said yes. That is his approval for those pull requests. " + RULES,
+    "thread": "You asked {owner}: {question}\nHis answer is yes. Carry on with it and finish the job. " + RULES,
+    "resume": "Your last run ended before the work was finished. {Owner} wants it resumed: pick it up where it stopped and "
               "carry it to the end. " + RULES,
-    "finish": "This work has been left undone for a while. Marcus wants it finished: see where it stands and carry it to "
+    "finish": "This work has been left undone for a while. {Owner} wants it finished: see where it stands and carry it to "
               "the end. " + RULES,
-}
+})
 SENDS = {"ship": "ship", "thread": "thread", "failed": "resume", "stopped": "resume", "overdue": "finish", "unsent": "finish"}
 
 _file = threading.Lock()
@@ -193,7 +195,7 @@ def not_found(error):
 
 def blocker(data):
     """(why, outcome) when the thread cannot be settled whatever its pull requests say, or None. WAIT means
-    read it again later, KEEP means leave it to Marcus for good, ASK means its run broke off."""
+    read it again later, KEEP means leave it to the owner for good, ASK means its run broke off."""
     from .t3threads import waits_on_itself
 
     thread = (data or {}).get("thread") or {}
@@ -202,13 +204,13 @@ def blocker(data):
     if thread.get("settled") or thread.get("archived"):
         return "already settled", KEEP
     if thread.get("pinned") or thread.get("snoozed"):
-        return "pinned or snoozed by Marcus", KEEP
+        return f"pinned or snoozed by {owner.called()}", KEEP
     if thread.get("parentThreadId"):
         return "a child thread", KEEP
     if thread.get("createdBy") == "user":
-        return "started by Marcus", KEEP
+        return f"started by {owner.called()}", KEEP
     if int(thread.get("pendingRequestCount") or 0) or thread.get("waitingForInput"):
-        return "waits on Marcus", WAIT
+        return WAITS_ON_HIM, WAIT
     run = latest_run(data)
     status = str(run.get("status") or thread.get("status") or "")
     if (thread.get("activeRunId") or waits_on_itself(thread) or str(thread.get("status") or "") in BUSY
@@ -236,7 +238,7 @@ def messages_since(watch, since, most=MESSAGE_PAGES, chars=1):
 
 
 def marcus_came_back(watch, data, since):
-    """True when Marcus wrote in the thread after since, when the hub last had it at rest: it is his again.
+    """True when the owner wrote in the thread after since, when the hub last had it at rest: it is his again.
     A word of his while its work still ran only steered it, and the thread stays the hub's to finish."""
     since = float(since or 0)
     run = latest_run(data)
@@ -285,7 +287,7 @@ def settle(env, thread_id):
 
 def advance(watch, data, kind=None, now=None):
     """Take a watched thread whose run ended one step further. A Step: the watch's new state, and the question
-    it put to Marcus when that is held."""
+    it put to the owner when that is held."""
     if not enabled():
         return _mark(watch, "done", record_of(watch))
     now = now or time.time()
@@ -307,12 +309,12 @@ def _advance(watch, data, record, kind, now):
     if found and found[1] == KEEP:
         logger.info("t3 thread %s on %s stays unsettled: %s", watch["thread_id"], watch["env"], found[0])
         return _finished(watch, "kept", WORDS["step_taken"])
-    if found and found[0] == "waits on Marcus":
+    if found and found[0] == WAITS_ON_HIM:
         return _mark(watch, "open", record)
     if found and found[1] == WAIT:
         return _mark(watch, "done", dict(record, since=now))
     if record.get("mine_at") and marcus_came_back(watch, data, record["mine_at"]):
-        logger.info("t3 thread %s on %s is Marcus's again, left unsettled", watch["thread_id"], watch["env"])
+        logger.info("t3 thread %s on %s is %s's again, left unsettled", watch["thread_id"], watch["env"], owner.called())
         return _finished(watch, "kept", WORDS["step_taken"])
     if record.get("let_go"):
         return _settle(watch, record, now)
@@ -374,7 +376,7 @@ def _settle(watch, record, now, data=None):
 
 
 def _later(watch, record, why, data, now):
-    """Nothing to do yet. After OVERDUE_S of that, Marcus is asked instead of the thread being dropped."""
+    """Nothing to do yet. After OVERDUE_S of that, the owner is asked instead of the thread being dropped."""
     if now - record["since"] <= OVERDUE_S:
         return _mark(watch, "done", record)
     thread = (data or {}).get("thread") or {}
@@ -436,7 +438,7 @@ def not_begun(watch, data):
 
 
 def at_rest(data):
-    """Whether a thread read back sits still: nothing runs, waits on Marcus or is queued."""
+    """Whether a thread read back sits still: nothing runs, waits on the owner or is queued."""
     found = blocker(data)
     return not found or found[1] != WAIT
 
@@ -468,7 +470,7 @@ def hold(watch, record, reason, question, data, now, prs=()):
     out = _mark(watch, "held", record)
     if out != "held":
         return out
-    logger.info("t3 thread %s on %s waits on Marcus (%s): %s", watch["thread_id"], watch["env"], reason, ask["question"])
+    logger.info("t3 thread %s on %s waits on %s (%s): %s", watch["thread_id"], watch["env"], owner.called(), reason, ask["question"])
     tasks.save(watch["thread_id"], {
         "state": "waiting", "step": WORDS["step_waiting"], "ask": ask, "machine": watch["env"],
         "source": f"t3:{watch['thread_id']}", **({"title": watch["title"]} if watch["title"] else {})})
@@ -496,7 +498,7 @@ def gone(watch):
 
 
 def holds(thread_id):
-    """Whether the thread's card rightly waits on Marcus with a question of the hub's."""
+    """Whether the thread's card rightly waits on the owner with a question of the hub's."""
     watch = db.get_watch(thread_id)
     return bool(watch and watch["state"] == "held" and enabled())
 
@@ -559,7 +561,7 @@ def answer(thread_id, label, now=None):
 
 def recheck(read, now=None):
     """Read the threads that are not at their end yet again, skipping a box that is down so one offline host
-    never holds up the watch loop. Returns the (watch, Step) pairs that now wait on Marcus."""
+    never holds up the watch loop. Returns the (watch, Step) pairs that now wait on the owner."""
     if not enabled():
         return []
     now = now or time.time()
@@ -590,7 +592,7 @@ def _again(watch, read, now):
     try:
         data, _ = read(watch)
         if marcus_came_back(watch, data, since):
-            logger.info("t3 thread %s on %s is Marcus's again, left unsettled", watch["thread_id"], watch["env"])
+            logger.info("t3 thread %s on %s is %s's again, left unsettled", watch["thread_id"], watch["env"], owner.called())
             return _finished(watch, "kept", WORDS["step_taken"])
     except Exception as error:
         if not_found(error):
@@ -676,7 +678,7 @@ def unsettled(env):
 
 def revive(read, now):
     """A settled thread back in the sidebar is taken up again when something gave it new work, like a
-    scheduled check after the merge. One that came back with no new run, or with a message of Marcus's, is his. Returns the
+    scheduled check after the merge. One that came back with no new run, or with a message of the owner's, is his. Returns the
     (watch, Step) pairs that now wait on him."""
     asked, by_env = [], {}
     if now - _revived[0] < RECHECK_S:

@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from .. import usage
+from .. import owner, usage
 
 ID = "usage"
 TITLE = "Usage"
@@ -10,7 +10,7 @@ TOOLS = [
     {
         "name": "usage_summary",
         "description": (
-            "How much Marcus has used of every paid service behind you this month: Claude Code's plan windows, "
+            f"How much {owner.called()} has used of every paid service behind you this month: Claude Code's plan windows, "
             "OpenRouter and Fireworks spend, Groq Whisper and Cartesia voice. Each line says whether the number "
             "comes from the provider or is counted by the hub."
         ),

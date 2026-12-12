@@ -30,7 +30,7 @@ class StoreTest(TasteCase):
         self.assertEqual(outcome, "added")
         row = db.taste(entry["id"])
         self.assertEqual((row["person"], row["category"], row["item"], row["stance"], row["certainty"], row["source"]),
-                         ("Marcus", "food", "Mushrooms", "dislike", "high", "said"))
+                         ("Robin", "food", "Mushrooms", "dislike", "high", "said"))
         self.assertEqual((row["created"], row["updated"]), (100, 100))
 
     def test_other_people_are_second_hand_and_guesses_are_medium(self):
@@ -38,7 +38,7 @@ class StoreTest(TasteCase):
                           {"item": "olives", "stance": "dislike", "inferred": True},
                           {"item": "linen shirts", "stance": "like", "category": "clothes", "certainty": "medium"}])
         rows = [db.taste(entry["id"]) for entry, _ in done]
-        self.assertEqual([(r["person"], r["certainty"]) for r in rows], [("Alex", "low"), ("Marcus", "medium"), ("Marcus", "medium")])
+        self.assertEqual([(r["person"], r["certainty"]) for r in rows], [("Alex", "low"), ("Robin", "medium"), ("Robin", "medium")])
         self.assertEqual(rows[1]["source"], "inferred")
         self.assertEqual(rows[2]["category"], "clothing")
 
@@ -112,10 +112,10 @@ class ToolTest(TasteCase):
         out = modules.call("taste_add", {"entries": [{"item": "bell peppers", "stance": "dislike"},
                                                      {"item": "potato", "stance": "dislike", "context": "on pizza"},
                                                      {"item": "sushi", "stance": "love", "person": "Alex"}]})
-        self.assertIn("added Marcus dislikes bell peppers", out)
+        self.assertIn("added Robin dislikes bell peppers", out)
         self.assertIn("dislikes potato on pizza", out)
         listed = modules.call("taste_list", {})
-        self.assertIn("Marcus, food:", listed)
+        self.assertIn("Robin, food:", listed)
         self.assertIn("Alex, food:\n- loves sushi (second hand)", listed)
         entry_id = db.tastes(category="food", person_key="alex")[0]["id"]
         self.assertIn("Updated: Alex likes sushi", modules.call("taste_update", {"id": entry_id, "stance": "like"}))
@@ -140,7 +140,7 @@ class ToolTest(TasteCase):
                    {"item": "sushi", "stance": "love", "person": "Alex"}])
         block = taste.panel({})[0]
         self.assertEqual(block["kind"], "taste")
-        self.assertEqual([p["person"] for p in block["people"]], ["Marcus", "Alex"])
+        self.assertEqual([p["person"] for p in block["people"]], ["Robin", "Alex"])
         self.assertTrue(block["people"][0]["own"])
         self.assertEqual([g["category"] for g in block["people"][0]["groups"]], ["food", "music"])
         self.assertEqual(block["people"][1]["groups"][0]["entries"][0]["certainty"], "low")

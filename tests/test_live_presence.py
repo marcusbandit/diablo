@@ -27,7 +27,7 @@ def thread(**overrides):
     return base
 
 
-WATCH = {"thread_id": "mcp:abc", "env": "banditbox", "title": "Presence", "conv": "main",
+WATCH = {"thread_id": "mcp:abc", "env": "box-desktop", "title": "Presence", "conv": "main",
          "state": "open", "created": 1794268000.0, "checked": 0.0}
 
 
@@ -48,11 +48,11 @@ class TestPlainStep(unittest.TestCase):
     def test_words_he_would_use(self):
         cases = {
             "hue_light: desk lamp": "lights",
-            "t3_thread_launch on nemurenai: Fix the build": "T3 on nemurenai",
+            "t3_thread_launch on box-standby: Fix the build": "T3 on box-standby",
             "watch_t3_thread": "T3",
-            "Bash: ssh -o BatchMode=yes bandit@diablo-pi uptime": "ssh diablo-pi",
+            "Bash: ssh -o BatchMode=yes you@box-hub uptime": "ssh box-hub",
             "Bash: ls -la": "the shell",
-            "mail_jorbis: Send the kit": "mail",
+            "mail_agent: Send the kit": "mail",
             "WebSearch: weather": "the web",
             "some_new_tool": "some new tool",
             "": "a tool",
@@ -80,10 +80,10 @@ class TestTurnEvents(Case):
         self.assertEqual(turns[2]["id"], response.json()["id"])
 
     def test_the_reply_keeps_its_steps(self):
-        turn = brains.Turn(text="Started.", backend="claude", steps=["t3_thread_launch on banditbox: Live presence"])
+        turn = brains.Turn(text="Started.", backend="claude", steps=["t3_thread_launch on box-desktop: Live presence"])
         response, _ = self.chat(mock.AsyncMock(return_value=turn))
         meta = db.get_messages(1)[0]["meta"]
-        self.assertEqual(meta["steps"], [{"step": "t3_thread_launch on banditbox: Live presence", "tool": "T3 on banditbox"}])
+        self.assertEqual(meta["steps"], [{"step": "t3_thread_launch on box-desktop: Live presence", "tool": "T3 on box-desktop"}])
 
     def test_a_raised_turn_is_failed(self):
         response, turns = self.chat(mock.AsyncMock(side_effect=RuntimeError("boom")))
@@ -142,14 +142,14 @@ class TestSummarize(unittest.TestCase):
 
 class TestThreadsEndpoint(Case):
     def seed(self):
-        db.add_watch("mcp:abc", "banditbox", "Presence", "main")
-        db.add_watch("mcp:old", "nemurenai", "Old", "main")
+        db.add_watch("mcp:abc", "box-desktop", "Presence", "main")
+        db.add_watch("mcp:old", "box-standby", "Old", "main")
         with db._lock:
             db._conn.execute("UPDATE t3_watches SET state = 'done', created = ? WHERE thread_id = 'mcp:old'",
                              (time.time() - 2 * t3threads.WINDOW_S,))
             db._conn.execute("UPDATE t3_watches SET created = created - 600 WHERE thread_id = 'mcp:abc'")
             db._conn.commit()
-        db.add_watch("mcp:ask", "nemurenai", "Asks", "main")
+        db.add_watch("mcp:ask", "box-standby", "Asks", "main")
 
     @staticmethod
     def call(env, name, args, timeout):
@@ -186,8 +186,8 @@ class TestThreadsEndpoint(Case):
         self.assertEqual(picked[0]["thread_id"], "old-ask")
 
     def test_an_unreachable_or_odd_read_keeps_the_row(self):
-        db.add_watch("mcp:abc", "kangaeru", "Presence", "main")
-        for answer in (RuntimeError("no t3 link to kangaeru"), "thread not found", {"thread": "nope"}):
+        db.add_watch("mcp:abc", "box-laptop", "Presence", "main")
+        for answer in (RuntimeError("no t3 link to box-laptop"), "thread not found", {"thread": "nope"}):
             t3threads._rows, t3threads._read_at = {}, 0.0
             effect = answer if isinstance(answer, Exception) else None
             with mock.patch.object(t3threads.t3link, "call_tool", side_effect=effect, return_value=answer):

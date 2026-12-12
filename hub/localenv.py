@@ -45,6 +45,11 @@ def get(key, default=""):
     return os.environ.get(key) or default
 
 
+def port(key, default):
+    value = get(key).strip()
+    return int(value) if value.isdigit() else default
+
+
 def _run(argv):
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=3)

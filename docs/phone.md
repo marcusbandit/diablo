@@ -46,7 +46,7 @@ Native's own fetch cannot read a response as it streams, and the event stream ne
 ## Hubs
 
 The app keeps an ordered list of hubs: any hub a pairing link named first, then the Pi
-(`DIABLO_HUB_URL`, default `http://diablo-pi:8755`), then the standby (`DIABLO_STANDBY_URL`, no
+(`DIABLO_HUB_URL`, default `http://box-hub:8755`), then the standby (`DIABLO_STANDBY_URL`, no
 default). Both are read at build time by `app.config.ts`, from the environment first and then
 from `~/.config/diablo/local.env`, and land in `expo.extra.hubs`. Real values never live in the
 repo; a build on a box without them still reaches any hub a pairing link names. Traffic is plain http over the

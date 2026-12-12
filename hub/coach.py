@@ -1,6 +1,6 @@
 """The word cards behind Japanese practice, and what they let Diablo and Milim say outside it.
 
-Marcus asked on 2026-12-11 for a coach that trains his ear more than his reading, and on 2026-12-12 for
+The owner asked on 2026-12-11 for a coach that trains his ear more than his reading, and on 2026-12-12 for
 flashcards behind it in place of the levels, kept entirely in the background. Every word has two
 cards, one for hearing it and one for saying it, since knowing a word when it is said and finding it
 yourself are two skills. How well he has a word is its colour, new, red, yellow or green, and that

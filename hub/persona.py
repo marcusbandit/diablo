@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+from . import owner
+
 DEFAULT_PERSONA_MD = Path("Projects") / "diablo" / "PERSONA.md"
 SECTIONS = ("Tongues", "Memory")
 
@@ -56,6 +58,6 @@ def persona_text(path=None):
         text = target.read_text(encoding="utf-8")
     except OSError:
         return ""
-    result = extract_sections(text)
+    result = owner.fill(extract_sections(text))
     _cache[key] = (mtime, result)
     return result

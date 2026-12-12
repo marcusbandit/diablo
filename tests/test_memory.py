@@ -42,7 +42,7 @@ class Case(unittest.TestCase):
 
 class TestStages(Case):
     def test_a_fact_from_before_the_marks_keeps_a_sensible_stage(self):
-        told = self.legacy("Marcus likes his lamps warm", ["home"])
+        told = self.legacy("Robin likes his lamps warm", ["home"])
         heard = self.legacy("Sam Example is his flatmate", ["people", "learned"])
         self.assertEqual(db.get_fact(told)["stage"], "confirmed")
         self.assertEqual((db.get_fact(heard)["stage"], db.get_fact(heard)["heard"]), ("mentioned", 1))
@@ -50,20 +50,20 @@ class TestStages(Case):
         self.assertEqual(db.get_fact(heard)["sources"], [7])
 
     def test_heard_told_edited_let_go_and_back(self):
-        fact = db.add_fact("Marcus runs on Sundays", ["learned"], source=3)
+        fact = db.add_fact("Robin runs on Sundays", ["learned"], source=3)
         self.assertEqual(db.get_fact(fact)["stage"], "mentioned")
         db.hear_fact(fact, 5)
         db.hear_fact(fact, 3)
         self.assertEqual((db.get_fact(fact)["stage"], db.get_fact(fact)["heard"], db.get_fact(fact)["sources"]), ("learned", 3, [5, 3]))
-        self.assertEqual(db.state_fact("  marcus runs on sundays ", ["sport"], source=9), fact)
+        self.assertEqual(db.state_fact("  robin runs on sundays ", ["sport"], source=9), fact)
         self.assertEqual(db.get_fact(fact)["stage"], "confirmed")
         self.assertEqual(db.get_fact(fact)["tags"], ["learned", "sport"])
         self.assertEqual(db.let_go(fact, "stale")["stage"], "let_go")
         self.assertEqual(db.get_facts(), [])
         self.assertEqual(db.get_facts_tagged("sport"), [])
         self.assertEqual(db.restore_fact(fact)["stage"], "confirmed")
-        edited = db.edit_fact(fact, "Marcus runs on Saturdays")
-        self.assertEqual((edited["text"], edited["stage"], edited["tags"]), ("Marcus runs on Saturdays", "confirmed", ["learned", "sport"]))
+        edited = db.edit_fact(fact, "Robin runs on Saturdays")
+        self.assertEqual((edited["text"], edited["stage"], edited["tags"]), ("Robin runs on Saturdays", "confirmed", ["learned", "sport"]))
         self.assertIsNotNone(edited["edited"])
         with self.assertRaises(ValueError):
             db.let_go(fact, "bored")
@@ -72,7 +72,7 @@ class TestStages(Case):
         self.assertIsNone(db.confirm_fact(4242))
 
     def test_sources_keep_the_newest_eight(self):
-        fact = db.add_fact("Marcus drinks tea", [], source=1)
+        fact = db.add_fact("Robin drinks tea", [], source=1)
         for message in range(2, 12):
             db.hear_fact(fact, message)
         self.assertEqual(db.get_fact(fact)["sources"], list(range(4, 12)))
@@ -109,8 +109,8 @@ class TestSearch(Case):
         self.assertEqual(len(db.get_facts(q="e")), 4)
 
     def test_search_finds_tags_and_scopes(self):
-        kept = db.add_fact("Marcus likes his coffee black", ["drinks"])
-        gone = db.add_fact("Marcus drinks a lot of soda", ["drinks"])
+        kept = db.add_fact("Robin likes his coffee black", ["drinks"])
+        gone = db.add_fact("Robin drinks a lot of soda", ["drinks"])
         db.let_go(gone, "stale")
         self.assertEqual([f["id"] for f in db.get_facts(q="drinks")], [kept])
         self.assertEqual([f["id"] for f in db.get_facts(q="drinks", scope="let_go")], [gone])
@@ -160,10 +160,10 @@ class TestRoutes(Case):
         self.assertEqual(self.client.get("/v1/facts/4242", headers=HEADERS).status_code, 404)
 
     def test_edit_forget_restore_and_confirm(self):
-        fact = db.add_fact("Marcus drinks coffee black", ["learned"])
-        edited = self.client.patch(f"/v1/facts/{fact}", json={"text": "  Marcus drinks  tea "}, headers=HEADERS)
+        fact = db.add_fact("Robin drinks coffee black", ["learned"])
+        edited = self.client.patch(f"/v1/facts/{fact}", json={"text": "  Robin drinks  tea "}, headers=HEADERS)
         self.assertEqual(edited.status_code, 200)
-        self.assertEqual((edited.json()["fact"]["text"], edited.json()["fact"]["stage"]), ("Marcus drinks tea", "confirmed"))
+        self.assertEqual((edited.json()["fact"]["text"], edited.json()["fact"]["stage"]), ("Robin drinks tea", "confirmed"))
         self.assertEqual(self.client.patch(f"/v1/facts/{fact}", json={"text": " "}, headers=HEADERS).status_code, 400)
         self.assertEqual(self.client.patch("/v1/facts/4242", json={"text": "x"}, headers=HEADERS).status_code, 404)
         self.assertEqual(self.client.post(f"/v1/facts/{fact}/forget", json={"reason": "bored"}, headers=HEADERS).status_code, 400)
@@ -178,20 +178,20 @@ class TestRoutes(Case):
         self.assertEqual([e["change"] for e in self.events], ["edited", "let_go", "restored", "confirmed"])
 
     def test_a_fact_posted_as_learned_is_heard_not_confirmed(self):
-        first = self.client.post("/v1/facts", json={"text": "Marcus runs on Sundays", "tags": ["learned"]}, headers=HEADERS).json()["id"]
+        first = self.client.post("/v1/facts", json={"text": "Robin runs on Sundays", "tags": ["learned"]}, headers=HEADERS).json()["id"]
         self.assertEqual(db.get_fact(first)["stage"], "mentioned")
-        self.client.post("/v1/facts", json={"text": "marcus runs on sundays", "tags": ["learned"]}, headers=HEADERS)
+        self.client.post("/v1/facts", json={"text": "robin runs on sundays", "tags": ["learned"]}, headers=HEADERS)
         self.assertEqual(db.get_fact(first)["stage"], "learned")
-        wrong = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        wrong = db.add_fact("Robin lives in Exampletown", ["learned"])
         db.let_go(wrong, "contradicted")
-        self.assertEqual(self.client.post("/v1/facts", json={"text": "Marcus lives in Exampletown", "tags": ["learned"]}, headers=HEADERS).json(), {"id": wrong})
+        self.assertEqual(self.client.post("/v1/facts", json={"text": "Robin lives in Exampletown", "tags": ["learned"]}, headers=HEADERS).json(), {"id": wrong})
         self.assertEqual(db.get_fact(wrong)["stage"], "let_go")
-        told = self.client.post("/v1/facts", json={"text": "Marcus lives in Exampletown", "tags": ["learned"], "told": True}, headers=HEADERS).json()["id"]
+        told = self.client.post("/v1/facts", json={"text": "Robin lives in Exampletown", "tags": ["learned"], "told": True}, headers=HEADERS).json()["id"]
         self.assertEqual((told, db.get_fact(wrong)["stage"]), (wrong, "confirmed"))
 
     def test_posting_a_fact_again_confirms_it(self):
-        fact = db.add_fact("Marcus drinks tea", ["learned"])
-        self.assertEqual(self.client.post("/v1/facts", json={"text": "marcus drinks tea"}, headers=HEADERS).json(), {"id": fact})
+        fact = db.add_fact("Robin drinks tea", ["learned"])
+        self.assertEqual(self.client.post("/v1/facts", json={"text": "robin drinks tea"}, headers=HEADERS).json(), {"id": fact})
         self.assertEqual(db.get_fact(fact)["stage"], "confirmed")
         self.assertEqual(self.client.post("/v1/facts", json={"text": "  "}, headers=HEADERS).status_code, 400)
         listed = self.client.get("/v1/facts", params={"scope": "all"}, headers=HEADERS).json()
@@ -242,9 +242,9 @@ class TestBrainTools(Case):
 
     def test_recall_shows_ids_and_forget_and_confirm_reach_the_hub(self):
         self.through_hub()
-        fact = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        fact = db.add_fact("Robin lives in Exampletown", ["learned"])
         listing = agent._call_tool("recall_facts", {"query": "Exampletown"})
-        self.assertEqual(listing, f"[{fact}] Marcus lives in Exampletown ({memory.STAGE['mentioned'].lower()})")
+        self.assertEqual(listing, f"[{fact}] Robin lives in Exampletown ({memory.STAGE['mentioned'].lower()})")
         with mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
             self.assertTrue(mcp_server.call("forget_fact", {"id": fact, "reason": "contradicted"}).startswith("let go"))
             self.assertEqual(mcp_server.call("forget_fact", {"id": 4242, "reason": "stale"}), "no fact 4242")
@@ -255,7 +255,7 @@ class TestBrainTools(Case):
         self.assertLessEqual({"forget_fact", "confirm_fact"}, names)
 
     def test_with_the_hub_away_the_write_goes_straight_to_the_store(self):
-        fact = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        fact = db.add_fact("Robin lives in Exampletown", ["learned"])
         published = []
 
         def away(*args, **kwargs):
@@ -267,14 +267,14 @@ class TestBrainTools(Case):
         self.assertEqual(published, [{"kind": "memory", "change": "let_go", "id": fact}])
 
     def test_a_refusal_is_said_and_nothing_is_written(self):
-        fact = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        fact = db.add_fact("Robin lives in Exampletown", ["learned"])
         refused = mock.Mock(status_code=503, text="standby")
         with mock.patch.object(mcp_server.httpx, "post", return_value=refused), mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
             self.assertTrue(mcp_server.call("forget_fact", {"id": fact, "reason": "stale"}).startswith("the hub refused that"))
         self.assertEqual(db.get_fact(fact)["stage"], "mentioned")
 
     def test_the_api_brain_changes_the_store_and_tells_the_apps(self):
-        fact = db.add_fact("Marcus lives in Exampletown", ["learned"])
+        fact = db.add_fact("Robin lives in Exampletown", ["learned"])
         published = []
         with mock.patch.object(memory.events, "publish", published.append):
             self.assertTrue(agent._call_tool("confirm_fact", {"id": fact}).startswith("confirmed"))

@@ -1,7 +1,7 @@
-"""A watch asks to pair and Marcus approves it with one tap.
+"""A watch asks to pair and the owner approves it with one tap.
 
 The watch has no token and no keyboard. It calls POST /v1/pair/ask and shows a four digit match
-number; the hub puts a question to Marcus in the apps naming the watch and that number. His tap runs
+number; the hub puts a question to the owner in the apps naming the watch and that number. His tap runs
 decide() through hub/deliver.py: a yes mints an ordinary pairing code and keeps its link with the
 request, which the watch reads with GET /v1/pair/ask/{id} and redeems with POST /v1/pair.
 
@@ -62,7 +62,7 @@ def _waiting(request, now):
 
 
 def ask(name="", now=None):
-    """A new request and the question that asks Marcus. Returns (request for the watch, question).
+    """A new request and the question that asks the owner. Returns (request for the watch, question).
     Raises Busy past WAITING_MAX waiting at once or PER_HOUR in the last hour."""
     now = time.time() if now is None else now
     name = clean_name(name)
@@ -93,7 +93,7 @@ def ask(name="", now=None):
 
 
 def decide(key, decision, now=None):
-    """Marcus's tap on the question: pair or deny. The line to show him. Raises LookupError with that
+    """The owner's tap on the question: pair or deny. The line to show him. Raises LookupError with that
     line when the request is gone or ran out."""
     now = time.time() if now is None else now
     with _lock:

@@ -26,7 +26,7 @@ import random
 import re
 import time
 
-from . import answerwindow, coach, cues, japanese, personas, sentences, settings, threads
+from . import answerwindow, coach, cues, japanese, owner, personas, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -38,7 +38,7 @@ MAX_CHARS = 160
 HEARD_CHARS = 600
 
 RULES = (
-    "You write the first thing said aloud the moment Marcus stops speaking, while the real work on his words "
+    f"You write the first thing said aloud the moment {owner.called()} stops speaking, while the real work on his words "
     "starts elsewhere. You get his words, a speech to text transcript that may mishear a word; read it as the "
     "nearest thing that makes sense. Reply with one short spoken sentence, twelve words at most, that shows you "
     "understood and names what he asked for, such as \"Of course, adding that to the settings page now.\" or "
@@ -64,7 +64,7 @@ VOICES = {
         "a faint smugness. Never call him my lord. "
     ),
     personas.MILIM: (
-        "You speak as Milim, his cheerful, quick and warm second assistant. Sir and my lord are the butler's "
+        "You speak as Milim, his cheerful, quick and warm second assistant. " + owner.fill("{Title}") + " and my lord are the butler's "
         "words, never yours. "
     ),
 }
@@ -82,8 +82,8 @@ CUES = {
     ),
 }
 
-SIR = "(You may address him as sir in this line.)"
-NO_SIR = "(Do not call him sir in this line.)"
+SIR = f"(You may address him as {owner.title()} in this line.)"
+NO_SIR = f"(Do not call him {owner.title()} in this line.)"
 
 _quick = {}
 
@@ -130,7 +130,7 @@ def prepare():
 
 
 def prompt(text, persona, sir=None, nihongo=None, asked=None):
-    """The user message: his words, for Diablo whether this line may say sir, so it stays rare,
+    """The user message: his words, for Diablo whether this line may use his title, so it stays rare,
     whether it may open with one of his green Japanese words (hub/japanese.py), and with asked
     the question asked aloud that his words answer (hub/answerwindow.py)."""
     persona = personas.valid(persona) or personas.DIABLO
