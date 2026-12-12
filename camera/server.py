@@ -288,12 +288,12 @@ class Camera:
         """
         if self.off:
             return None
-        self.want()
         started = self.clock()
         end = started + timeout
         with self.cond:
             floor = self.seq if after is None else after
             self.waiting += 1
+            self.want()
             try:
                 while self.seq <= floor or self.jpeg is None:
                     if self.off:
