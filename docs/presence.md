@@ -30,6 +30,9 @@ app/src/tokens.ts; `node --test tests/presence/speakers.test.mjs` keeps Style.qm
 equal to it). When the other persona takes over, her words start a card of their own instead of
 growing the one on screen.
 
+A due reminder's card is pinned: it has no time limit, newer cards never push it out, and its answers
+(Done, In 10 minutes, Dismiss) are buttons on it. Its close button answers Dismiss.
+
 A card is never placed at the cursor. It opens next to the orb, below it or above it when the
 screen runs out, lined up with his side, and scales up from the point nearest him
 (`presence/place.js`, `cardRect`). While a card is up the orb is up too, holding it out with his
@@ -132,7 +135,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | File | Written by | Holds |
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
-| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
+| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three and every due reminder; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |

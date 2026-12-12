@@ -429,10 +429,12 @@ class ReminderCase(StoreBase):
 
         with mock.patch.object(server.delivery, "deliver", sent):
             self.assertEqual(post()["id"], 1)
+            again = "A word, as promised. " + checkins.LINES["creatine_reminder"]
             with mock.patch.object(checkins, "creatine_done", return_value="said"):
                 answer = post()
                 self.assertTrue(answer["ok"])
                 self.assertIsNone(answer["id"])
+                self.assertIsNone(post(text=again, client_id="remind-task-7-100-100")["id"])
                 self.assertEqual(sent.await_count, 1)
                 self.assertEqual(post(text="A word, as promised. Buy creatine")["id"], 1)
 

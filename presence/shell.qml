@@ -444,8 +444,40 @@ ShellRoot {
         return c.id in root.dismissed && root.dismissed[c.id] >= (c.at ?? 0);
     }
 
+    // An answer on a card that carries a question (a due reminder): the card goes at once, and comes
+    // back when the hub did not take the answer, unless the question is settled already.
+    function answerCard(id: string, index: int) {
+        const c = root.allCards.find(k => k?.id === id);
+        if (!c?.question || root.hubUrl === "" || root.wasPutAway(c))
+            return;
+        root.putAway(id);
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE || (xhr.status >= 200 && xhr.status < 300))
+                return;
+            console.log(`answer ${index} on card ${id} refused: ${xhr.status} ${xhr.responseText}`);
+            if ([404, 409, 410].includes(xhr.status))
+                return;
+            const next = Object.assign({}, root.dismissed);
+            delete next[id];
+            root.dismissed = next;
+        };
+        xhr.open("POST", `${root.hubUrl.replace(/\/$/, "")}/v1/questions/${encodeURIComponent(c.question)}/answer`);
+        xhr.setRequestHeader("X-Diablo-Token", root.hubToken);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ choices: [index], source: "desktop" }));
+    }
+
+    // Putting a card with a question away is an answer too, the one it names as dismiss.
+    function dismissCard(id: string) {
+        const c = root.allCards.find(k => k?.id === id);
+        if (c?.question && c.dismiss !== undefined)
+            root.answerCard(id, c.dismiss);
+    }
+
     // The close button on a card: down at once, its command stopped.
     function closeCard(id: string) {
+        root.dismissCard(id);
         root.putAway(id);
         cardCommands.forget(id, 0);
     }
@@ -1430,10 +1462,12 @@ ShellRoot {
 
                         onAct: verb => root.callAct(verb)
                         onClose: id => root.closeCard(id)
+                        onPick: (id, index) => root.answerCard(id, index)
                         onDismiss: id => {
                             if (cardCommands.running(id))
                                 return;
                             cardCommands.release(id);
+                            root.dismissCard(id);
                             root.putAway(id);
                         }
                     }

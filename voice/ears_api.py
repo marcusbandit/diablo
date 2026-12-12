@@ -20,11 +20,12 @@
     POST /v1/ears/duck               {"on", "level"} the setting for turning other sound down
                                      while he talks; {"keep_up": bool} keeps it up for this
                                      conversation (voice/duck.py)
-    POST /v1/ears/say                {"text", "ask", "interview", "persona"} an offer the hub makes on its
+    POST /v1/ears/say                {"text", "ask", "interview", "persona", "key"} an offer the hub makes on its
                                      own, said once he is quiet, in the persona's voice ("diablo" or
                                      "milim"), with the question window after it unless ask is false (a
                                      new mail); interview true keeps Jev's desktop commands out of his
-                                     answers; 409 with why when he is busy
+                                     answers; a key already taken answers ok and says nothing; 409
+                                     with why when he is busy
     POST /v1/ears/clip               {"paths": [...]} plays audio files on this box in order, through
                                      his own speaker queue, so a reply waits until the last clip is
                                      over (voice/clips.py); answers at once with their seconds
@@ -348,7 +349,8 @@ class Controller:
         persona = str(body.get("persona") or "").strip().lower() or None
         extra = {**({"ask": False} if body.get("ask") is False else {}),
                  **({"interview": True} if body.get("interview") else {}),
-                 **({"persona": persona} if persona else {})}
+                 **({"persona": persona} if persona else {}),
+                 **({"key": str(body["key"])[:120]} if body.get("key") else {})}
         ok, why = self.on_offer(text, **extra)
         return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
 
