@@ -1,13 +1,17 @@
 import json
 import logging
 import os
+import re
+import shlex
+import socket
+import subprocess
 import sys
 import time
 import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, questions, settings, skillbook, t3link, tasks, tts
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -18,7 +22,8 @@ SERVER_INFO = {"name": "diablo", "version": "2.0"}
 SHARED = (
     "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
     "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
-    "ask_user", "cancel_question", "now", "room_camera",
+    "ask_user", "cancel_question", "now", "room_camera", "choose_voice", "catalogue_voice", "japanese_level",
+    "japanese_coach",
 )
 # Loaded into the prompt up front instead of behind the claude CLI's tool search, so a quick turn
 # answers without a round trip to load them: what quick questions, small errands and handing work
@@ -26,7 +31,7 @@ SHARED = (
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
-    "room_camera", "desk_call",
+    "room_camera", "desk_call", "choose_voice", "japanese_coach",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
@@ -121,6 +126,30 @@ EXTRA = [
         },
     },
     {
+        "name": "play_at_desk",
+        "description": "Play audio files on Marcus's desk speakers, such as Fish voice samples you generated: files on this box or on the desktop box (wav, mp3, ogg, opus or flac), played in the order given through the ears' own speaker queue. Your spoken reply waits until the last clip has played, so it never talks over them, and his name cuts them off. It answers at once with their total length. Never play sound on the desk with pw-play, paplay, aplay or mpv over ssh; use this.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "files": {"type": "array", "items": {"type": "string"},
+                          "description": "absolute paths of the clips, on this box or already on the desktop box, in the order to play them (at most 20)"},
+            },
+            "required": ["files"],
+        },
+    },
+    {
+        "name": "review_wake_clips",
+        "description": "Go through the low-confidence recordings of Marcus's wake words with him, by voice at his desk: moments that sounded a little like Diablo or Milim but woke neither of you. Each call plays one clip on his desk speakers, the most promising first, and your spoken reply waits until it is over. next starts, or carries on where he left off. Then ask him in one short line whether that was him saying the name the answer gives, and end your turn. His answer decides and nothing else does: yes keeps the clip as training for that name, no keeps it as an example of what is not the name, skip leaves it for later; each needs the id of the clip he just heard, files it and plays the next one in the same call. again plays the same clip once more, stop ends for now, status says how many wait without playing anything. Only file yes or no when he said so about that clip; when his answer is unclear, ask again.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["next", "yes", "no", "skip", "again", "stop", "status"]},
+                "id": {"type": "string", "description": "for yes, no and skip: the id of the clip he just heard, from the last answer"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "stage_window",
         "description": "Put a window on the stage on Marcus's desktop, the centerpiece of his layout, exactly as his Super+Shift+Enter does, when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window. It focuses the window and moves his cursor to it too.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string", "description": "app name or part of the title; leave out for the focused window"}}},
@@ -193,7 +222,7 @@ EXTRA = [
     },
     {
         "name": "watch_t3_thread",
-        "description": "Ask the hub to watch a T3 Code thread you launched or messaged. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, and when partner work finishes; finished self-improvement work only updates its card. Call it right after t3_thread_launch or t3_thread_send for anything that runs longer than a minute.",
+        "description": "Ask the hub to watch a T3 Code thread you launched or messaged. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, when only Marcus can say how it ends, and when partner work finishes; finished self-improvement work only updates its card. The hub then carries the thread to its end: it has an open pull request finished and settles the thread. Call it right after every t3_thread_launch and t3_thread_send, however short the work.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -217,6 +246,74 @@ EXTRA = [
 ]
 
 
+TALK = {
+    personas.DIABLO: {
+        "name": "talk_to_milim",
+        "description": "Talk to Milim, his other assistant, directly, and get her answer back. She answers from her own session and memory, in her own voice; nothing either of you says here is spoken to Marcus or sent to his phone. Use it when he tells you to talk to her or ask her something, when she handled something you need to know more about, or when the two of you should agree on something. Say it plainly, as one message. Her answer comes back as this tool's result; tell Marcus what came of it only when it matters to him. One turn may send her at most three messages.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"message": {"type": "string", "description": "what you say to Milim"}},
+            "required": ["message"],
+        },
+    },
+    personas.MILIM: {
+        "name": "talk_to_diablo",
+        "description": "Talk to Diablo, his demon butler and your other half, directly, and get his answer back. He answers from his own session and memory, in his own voice; nothing either of you says here is spoken to Marcus or sent to his phone. Use it when he tells you to talk to Diablo or ask him something, when Diablo handled something you need to know more about, or when the two of you should agree on something. Say it plainly, as one message. His answer comes back as this tool's result; tell Marcus what came of it only when it matters to him. One turn may send him at most three messages.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"message": {"type": "string", "description": "what you say to Diablo"}},
+            "required": ["message"],
+        },
+    },
+}
+TALK_NAMES = {spec["name"]: who for who, spec in TALK.items()}
+
+
+def me():
+    return personas.of(os.environ.get("DIABLO_PERSONA"))
+
+
+def turn_stamp():
+    """Which turn of this session is running, so the hub can count the messages one turn sends."""
+    path = os.environ.get("DIABLO_TURN_FILE")
+    if not path:
+        return ""
+    try:
+        with open(path) as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return path
+    return f"{path}:{data.get('ts') if isinstance(data, dict) else ''}"
+
+
+def talk_to(name, arguments, post=None):
+    """A message to the other persona through the hub, which runs her own turn and hands back her answer."""
+    caller = me()
+    if TALK_NAMES.get(name) != caller:
+        return f"{name} is not yours; you are {personas.name(caller)}."
+    callee = personas.name(personas.other(caller))
+    text = str(arguments.get("message") or arguments.get("text") or "").strip()
+    if not text:
+        return f"Say what to tell {callee}."
+    post = post or httpx.post
+    token = str(get_config().get("hub_token") or "")
+    body = {"persona": caller, "text": text[:4000], "conv": os.environ.get("DIABLO_CONVERSATION") or "main",
+            "turn": turn_stamp()}
+    try:
+        response = post(f"{devices.public_url()}/v1/personas/talk", headers={"X-Diablo-Token": token}, json=body,
+                        timeout=talk.TIMEOUT_S + 30)
+    except httpx.HTTPError as error:
+        return f"Could not reach the hub to talk to {callee}: {error}"
+    if response.status_code != 200:
+        return f"The hub refused the talk with {callee} ({response.status_code})."
+    data = response.json()
+    if data.get("refused"):
+        return data["refused"]
+    if data.get("reply"):
+        return f"{callee} answered: {data['reply']}"
+    return f"{callee} could not answer: {data.get('error') or 'no reply'}"
+
+
 def tools():
     listed = []
     for entry in agent.TOOLS:
@@ -228,7 +325,7 @@ def tools():
                 "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
             })
     return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool
-            for tool in listed + EXTRA + skillbook.TOOLS]
+            for tool in listed + EXTRA + [TALK[me()]] + skillbook.TOOLS]
 
 
 def turn_origin():
@@ -347,6 +444,22 @@ def save_task(task_id, fields):
     return tasks.save(task_id, fields)
 
 
+MEANT = re.compile(r"did you mean\W+([\w:-]+)", re.IGNORECASE)
+
+
+def real_thread_id(env, thread_id):
+    """The id T3 knows the thread by. One given without its prefix could never be read, so T3's own
+    correction is taken over it."""
+    if ":" in thread_id:
+        return thread_id
+    try:
+        t3link.call_tool(env, "t3_thread_read", {"threadId": thread_id, "limit": 1, "maxCharsPerItem": 1, "runLimit": 1}, 10)
+    except Exception as error:
+        found = MEANT.search(str(error)) if "thread_not_found" in str(error) else None
+        return found.group(1) if found else thread_id
+    return thread_id
+
+
 def watch(arguments):
     env = str(arguments.get("environment") or "").strip()
     thread_id = str(arguments.get("thread_id") or "").strip()
@@ -354,6 +467,7 @@ def watch(arguments):
         return "environment and thread_id are both needed"
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
     title = str(arguments.get("title") or "").strip()
+    thread_id = real_thread_id(env, thread_id)
     db.add_watch(thread_id, env, title, conv)
     kind = str(arguments.get("kind") or "").strip()
     source = "arg"
@@ -615,6 +729,123 @@ def desk_call(arguments):
     if action in ("mute", "unmute"):
         return "muted" if got.get("muted") else "unmuted"
     return {"answer": "answered", "decline": "declined", "hangup": "hung up"}[action]
+
+
+CLIP_TYPES = (".wav", ".mp3", ".ogg", ".oga", ".opus", ".flac", ".m4a", ".aac")
+CLIPS_MAX = 20
+CLIPS_MAX_BYTES = 100 * 1024 * 1024
+DESK_CLIPS = ".cache/diablo/clips"
+
+
+def play_at_desk(arguments, run=None):
+    """Copies clips from this box to the desktop box and hands them to the ears (voice.quiet clip),
+    which play them through the same speaker queue as his replies. A path not on this box is taken
+    as one already on the desktop box; the ears say when it is not there either."""
+    from . import desktop
+
+    files = arguments.get("files")
+    if isinstance(files, str):
+        files = [files]
+    if not isinstance(files, list) or not files:
+        return "give files, the clips to play"
+    if len(files) > CLIPS_MAX:
+        return f"at most {CLIPS_MAX} clips at once"
+    paths = []
+    for raw in files:
+        path = os.path.abspath(os.path.expanduser(str(raw)))
+        if not path.lower().endswith(CLIP_TYPES):
+            return f"{os.path.basename(path)} is not an audio file this can play"
+        paths.append(path)
+    here = [p for p in paths if os.path.isfile(p)]
+    if sum(os.path.getsize(p) for p in here) > CLIPS_MAX_BYTES:
+        return "the clips are over 100 MB together"
+    run = run or subprocess.run
+    host = desktop.desktop_host()
+    if socket.gethostname() == host or not here:
+        targets = paths
+    else:
+        folder = f"{DESK_CLIPS}/{uuid.uuid4().hex[:12]}"
+        ssh = ["-o", "ConnectTimeout=8", "-o", "BatchMode=yes"]
+        targets = []
+        try:
+            made = run(["ssh", *ssh, host, f"mkdir -p {shlex.quote(folder)}"], capture_output=True, text=True, timeout=20)
+            if made.returncode != 0:
+                return f"could not reach {host}: {(made.stderr or '').strip()[-200:]}"
+            for i, path in enumerate(paths):
+                if path not in here:
+                    targets.append(path)
+                    continue
+                safe = re.sub(r"[^\w.-]", "_", os.path.basename(path))
+                target = f"{folder}/{i:02d}-{safe}"
+                sent = run(["scp", "-q", *ssh, path, f"{host}:{target}"], capture_output=True, text=True, timeout=120)
+                if sent.returncode != 0:
+                    return f"could not copy {os.path.basename(path)} to {host}: {(sent.stderr or '').strip()[-200:]}"
+                targets.append(f"~/{target}")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return f"could not copy the clips to {host}: {error}"
+    try:
+        done = desktop.desktop_run(["python3", "-m", "voice.quiet", "clip", *targets], timeout=40, run=run)
+    except desktop.Unreachable as error:
+        return str(error)
+    line = desktop.last_json(done.stdout)
+    try:
+        got = json.loads(line) if line else {}
+    except ValueError:
+        got = {}
+    if not got.get("ok"):
+        return f"not played: {got.get('why') or (done.stderr or 'the desk said nothing').strip()[-200:]}"
+    seconds = float(got.get("seconds") or 0)
+    count = f"{len(paths)} clips" if len(paths) > 1 else "the clip"
+    return f"playing {count} at the desk, {seconds:.1f} s in all; your spoken reply waits until they are over"
+
+
+def review_wake_clips(arguments, run=None):
+    """One step of the near miss review, run in the ears on the desktop box (voice/nearmiss.py), which
+    hold the clips: they never leave that box."""
+    from . import desktop
+
+    action = str(arguments.get("action") or "next")
+    clip = str(arguments.get("id") or "").strip()
+    if action in ("yes", "no", "skip") and not clip:
+        return f"{action} needs the id of the clip he just heard"
+    try:
+        done = desktop.desktop_run(["python3", "-m", "voice.quiet", "review", action, *([clip] if clip else [])],
+                                   timeout=40, run=run)
+    except desktop.Unreachable as error:
+        return str(error)
+    line = desktop.last_json(done.stdout)
+    try:
+        got = json.loads(line) if line else {}
+    except ValueError:
+        got = {}
+    if not got:
+        return f"not done: {(done.stderr or 'the desk said nothing').strip()[-200:]}"
+    return review_text(action, got)
+
+
+def review_text(action, got):
+    """What the ears answered to one step, as the model reads it."""
+    said, name = [], lambda word: str(word or "").capitalize()
+    if got.get("filed"):
+        said.append(f"filed as {'him saying' if got['filed'] == 'yes' else 'not'} {name(got.get('word'))}")
+    elif action == "skip" and got.get("ok"):
+        said.append("left for later")
+    clip, left, skipped = got.get("clip") or {}, int(got.get("left") or 0), int(got.get("skipped") or 0)
+    if not got.get("ok"):
+        said.append(f"{'the next clip did not play' if got.get('filed') else 'not done'}: {got.get('why') or 'the ears refused'}")
+        if clip:
+            said.append(f"the clip he heard last is {clip['id']}, heard as {name(clip.get('word'))}, and waits for his answer")
+        return "; ".join(said)
+    if clip:
+        why = "the name was clear but the voice check doubted it was him" if clip.get("why") == "voice" else \
+            f"score {float(clip.get('score') or 0):.2f}"
+        said.append(f"playing clip {clip['id']}, heard as {name(clip.get('word'))}, {why}, {left} left counting this one. "
+                    f"Ask him if that was him saying {name(clip.get('word'))}")
+    elif got.get("done"):
+        said.append(f"nothing new left to play, {skipped} skipped for later" if skipped else "no recordings are waiting")
+    else:
+        said.append(f"{left} waiting, {skipped} of them skipped" if skipped else f"{left} waiting")
+    return "; ".join(said)
 
 
 def window_verb(verb, arguments):
@@ -1170,6 +1401,10 @@ def call(name, arguments):
                                      os.environ.get("DIABLO_CONVERSATION") or "main")
     if name == "desk_call":
         return desk_call(arguments)
+    if name == "play_at_desk":
+        return play_at_desk(arguments)
+    if name == "review_wake_clips":
+        return review_wake_clips(arguments)
     if name in ("focus_window", "stage_window"):
         return window_verb(name.split("_")[0], arguments)
     if name in HANDS_COMMANDS:
@@ -1193,6 +1428,8 @@ def call(name, arguments):
         return threads.history(arguments.get("query"), persona=os.environ.get("DIABLO_PERSONA"))
     if name == "restart_self":
         return restart(arguments)
+    if name in TALK_NAMES:
+        return talk_to(name, arguments)
     if name in skillbook.TOOL_NAMES:
         return skillbook.call(name, arguments)
     if name in ("ask_user", "cancel_question"):
@@ -1204,6 +1441,11 @@ def call(name, arguments):
         return modules.call(name, arguments)
     if name in memory.TOOLS:
         return memory.tool(name, arguments, source=turn_message(), write=write_fact, persona=os.environ.get("DIABLO_PERSONA"))
+    if name == "choose_voice":
+        spoken = bool(lockguard.armed(conv).get("spoken"))
+        return voicebook.choose(arguments, os.environ.get("DIABLO_PERSONA"), turn=turn_message() if spoken else None)
+    if name == "catalogue_voice":
+        return voicebook.add(arguments, os.environ.get("DIABLO_PERSONA"))
     if name in SHARED:
         return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch"})
     return f"unknown tool {name}"

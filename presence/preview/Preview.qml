@@ -42,6 +42,15 @@ Window {
         ];
     }
     readonly property var linkText: ["Checking whether the last step went through. The page is up, and the link example.com/someone/a-rather-long-project-name/pulls/42 is on your clipboard."]
+    readonly property var rubyText: ["Good evening, sir. 今日はいい天気ですね。大丈夫、すぐに行きます。 Shall I put the kettle on?", "The lights stay as they are."]
+    function rubyLines(grabS) {
+        const now = win.t0 + grabS;
+        return [
+            { text: "Good evening, sir.", at: now - 4, words: [[0, 0.3], [0.3, 0.6], [0.6, 1.0]] },
+            { text: "今日はいい天気ですね。 大丈夫、すぐに行きます。", at: now - 1.2, words: [[0, 0.5], [0.5, 9]] },
+            { text: "Shall I put the kettle on?", at: now + 6, words: [[0, 0.2], [0.2, 0.3], [0.3, 0.5], [0.5, 0.6], [0.6, 0.9], [0.9, 1.0]] }
+        ];
+    }
     readonly property var replyText: ["Good evening, sir. The build finished and every test passed on the first try. Shall I open the pull request?"]
 
     readonly property bool panelScene: scene.startsWith("panel")
@@ -51,6 +60,13 @@ Window {
     height: s.screen?.[1] ?? (panelScene ? 860 : marksScene ? 800 : 560)
     visible: true
     color: "#2a2f36"
+
+    Furigana {
+        id: furigana
+
+        hubUrl: win.hub
+        hubToken: "preview-token"
+    }
 
     Style {
         id: theme
@@ -129,6 +145,8 @@ Window {
         "two-cards": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] },
             { id: "b", title: "Diablo", persona: "diablo", big: "", lines: ["Here is the weather for today, sir."] }] },
         "card-diablo": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["The lights are dimmed in the living room, sir."] }] },
+        "card-reminder": { mood: "speaking", at: [240, 100], cards: [{ id: "reminder-q1", kind: "reminder", title: "Reminder", big: "", lines: ["Stretch your legs and refill the water bottle."],
+            question: "q1", choices: ["Done", "In 10 minutes", "Dismiss"], dismiss: 2 }] },
         "card-milim": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Milim", persona: "milim", big: "", lines: ["Done! Your lights are down, now go relax!"] }] },
         "cards-switch": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Your build passed, sir. Shall I merge it?"] },
             { id: "b", kind: "reply", title: "Milim", persona: "milim", big: "", lines: ["I already did! It is merged and shipping now."] }] },
@@ -154,10 +172,20 @@ Window {
         "panel-hub": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "calm" } },
         "panel-hub-away": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "away" } },
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },
+        "panel-voice-recordings": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice" } },
+        "panel-voice-training": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice", keys: [Qt.Key_PageDown] } },
         "panel-voice-waiting": { mood: "speaking", panel: { view: "settings", page: "voice", short: true } },
         "panel-training": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-learning": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-history": { mood: "asleep", panel: { view: "history" } },
+        "panel-history-ruby": { mood: "asleep", screen: [1280, 1300], panel: { view: "history" } },
+        "panel-now-ruby": { mood: "asleep", panel: { view: "now", card: { title: "Diablo", persona: "diablo", lines: win.rubyText } } },
+        "card-ruby": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: win.rubyText }] },
+        "card-ruby-captions": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: [win.rubyText[0]], said: win.rubyLines(2) }] },
+        "card-ruby-practice": { mood: "listening", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "practice", title: "Japanese", persona: "diablo", big: "", lines: [],
+            practice: { ask: "明日は雨です", say: "", right: 11, missed: 2, was: { line: "天気", meaning: "weather", right: true } } }] },
+        "card-ruby-practice-say": { mood: "listening", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "practice", title: "Japanese", persona: "milim", big: "", lines: [],
+            practice: { ask: "", say: "see you tomorrow", right: 11, missed: 3, was: { line: "明日は雨です", meaning: "it will rain tomorrow", right: false } } }] },
         "panel-history-search": { mood: "asleep", panel: { view: "history", query: "basil" } },
         "panel-tasks": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "all" } },
         "panel-tasks-calm": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "calm" } },
@@ -442,6 +470,7 @@ Window {
                     info: modelData
                     labelled: win.s.labelled === true
                     commands: win.sampleRuns
+                    readings: furigana
                     tail: index === (cards.spot.below ? 0 : (win.s.cards ?? []).length - 1) ? cards.spot.corner : ""
                 }
             }
@@ -467,11 +496,19 @@ Window {
         facesDir: win.faces
         hubUrl: win.hub
         hubToken: "preview-token"
+        readings: furigana
         tasks: win.sampleTasks(win.s.panel?.tasks ?? "none")
         hubLoad: win.sampleLoad(win.s.panel?.hub ?? "")
         commands: win.sampleRuns
         Component.onCompleted: if (win.s.panel?.query)
             historySearch(win.s.panel.query)
+    }
+
+    // Keys pressed on the panel before the shot, such as Page Down to scroll a page.
+    Timer {
+        interval: 1500
+        running: (win.s.panel?.keys ?? []).length > 0
+        onTriggered: win.s.panel.keys.forEach(key => previewPanel.pageKey({ key: key, accepted: false }))
     }
 
     Timer {

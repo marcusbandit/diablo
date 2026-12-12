@@ -9,16 +9,29 @@
     POST /v1/ears/train/done         ends the name step and keeps every name it heard
     POST /v1/ears/train/stop         stops it, or the start still waiting; takes saved are kept
     POST /v1/ears/listen             {"on": bool} turns listening for the name on or off
+    GET  /v1/ears/clips?word=        a name's recordings, newest first: "activation", every real
+                                     call from everyday use with its score, and "training", the
+                                     takes from the guided setup (voice/wakeclips.py)
+    POST /v1/ears/clips/delete       {"word", "group", "id"} deletes one of those recordings
     POST /v1/ears/play               {"kind": "wake", "id"} or {"kind": "talk", "clip", "end_s"}
-                                     plays back what woke him, through the speakers
+                                     plays back what woke him, through the speakers;
+                                     {"kind": "activation" or "training", "word", "id"} one of a
+                                     name's recordings
+    POST /v1/ears/review             {"action", "id"} one step through the near misses, sounds that came
+                                     close to a name and woke nobody (voice/nearmiss.py): next, yes,
+                                     no, skip, again, stop or status; yes, no and skip name the clip
     POST /v1/ears/duck               {"on", "level"} the setting for turning other sound down
                                      while he talks; {"keep_up": bool} keeps it up for this
                                      conversation (voice/duck.py)
-    POST /v1/ears/say                {"text", "ask", "interview", "persona"} an offer the hub makes on its
+    POST /v1/ears/say                {"text", "ask", "interview", "persona", "key"} an offer the hub makes on its
                                      own, said once he is quiet, in the persona's voice ("diablo" or
                                      "milim"), with the question window after it unless ask is false (a
                                      new mail); interview true keeps Jev's desktop commands out of his
-                                     answers; 409 with why when he is busy
+                                     answers; a key already taken answers ok and says nothing; 409
+                                     with why when he is busy
+    POST /v1/ears/clip               {"paths": [...]} plays audio files on this box in order, through
+                                     his own speaker queue, so a reply waits until the last clip is
+                                     over (voice/clips.py); answers at once with their seconds
 
 POSTs need the header X-Diablo-Ears: 1. A web page cannot send a custom header to another
 origin without a preflight, which this server never answers. Requests whose Host is not
@@ -33,9 +46,10 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import chime, duck, wake
+from . import chime, clips, duck, nearmiss, wake, wakeclips
 
 log = logging.getLogger("diablo.ears.api")
 
@@ -133,7 +147,7 @@ class Controller:
     """Glue between the HTTP handlers and the service loop."""
 
     def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None,
-                 on_offer=None, busy=None):
+                 on_offer=None, busy=None, on_clip=None):
         self.live = live
         self.loop_busy = busy or (lambda: "")
         self.start_session = start_session
@@ -146,6 +160,7 @@ class Controller:
         self.waiting = None
         self.on_wait = on_wait
         self.on_offer = on_offer
+        self.on_clip = on_clip
         # Why a setup asked for during a turn could not start, until the next press.
         self.failed = ""
         self.lock = threading.Lock()
@@ -186,7 +201,8 @@ class Controller:
         for name in wake.WORDS:
             own = wake.meta(name) if wake.trained(name) else None
             words[name] = {"trained": own is not None, "model": own, "samples": ears_train.saved(name),
-                           "live_wakes": wake.live_counts(_model_since(own or {}), name)}
+                           "live_wakes": wake.live_counts(_model_since(own or {}), name),
+                           "newest_call": wake.newest_live(name)}
         diablo = words["diablo"]
         info = diablo["model"]
         return {
@@ -336,9 +352,41 @@ class Controller:
         persona = str(body.get("persona") or "").strip().lower() or None
         extra = {**({"ask": False} if body.get("ask") is False else {}),
                  **({"interview": True} if body.get("interview") else {}),
-                 **({"persona": persona} if persona else {})}
+                 **({"persona": persona} if persona else {}),
+                 **({"key": str(body["key"])[:120]} if body.get("key") else {})}
         ok, why = self.on_offer(text, **extra)
         return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
+
+    def clip(self, body):
+        paths = body.get("paths")
+        if isinstance(paths, str):
+            paths = [paths]
+        if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p.strip() for p in paths):
+            return 400, {"error": "paths is a list of audio files"}
+        if len(paths) > CLIPS_MAX:
+            return 400, {"error": f"at most {CLIPS_MAX} clips at once"}
+        if self.on_clip is None:
+            return 503, {"error": "the ears play no clips"}
+        paths = [p.strip() for p in paths]
+        try:
+            with self.lock:
+                session = self.session
+                setup = self.waiting is not None or (session is not None and session.active
+                                                     and (session.holds_mic or not session.quiet))
+            if setup:
+                return 409, {"ok": False, "why": "a voice setup is running"}
+            ok, why, seconds = self.on_clip(paths)
+        finally:
+            clips.drop_inbox(paths)
+        return (200, {"ok": True, "seconds": round(seconds, 2)}) if ok else (409, {"ok": False, "why": why})
+
+    def review(self, body):
+        def play(path):
+            code, found = self.clip({"paths": [str(path)]})
+            return code == 200, str(found.get("why") or found.get("error") or "")
+
+        found = nearmiss.review(str(body.get("action") or "next"), clip=body.get("id"), play=play)
+        return (200 if found.get("ok") else 409), found
 
     def playing(self):
         """True while a clip plays back, so its own "Diablo" never wakes him."""
@@ -356,10 +404,33 @@ class Controller:
             audio, error = self._talk_piece(body)
             if error:
                 return 404, {"error": error}
+        elif kind in wakeclips.GROUPS:
+            path = wakeclips.path(body.get("word") or "diablo", kind, body.get("id"))
+            if path is None:
+                return 404, {"error": "That recording is gone."}
+            audio = wake.read_wav(path)
         else:
-            return 400, {"error": "kind must be wake or talk"}
+            return 400, {"error": "kind must be wake, talk, activation or training"}
         self._play(audio)
         return 200, {"ok": True, "seconds": round(len(audio) / wake.RATE, 2)}
+
+    @staticmethod
+    def clips(query):
+        word = str((query.get("word") or ["diablo"])[0]).strip().lower()
+        if word not in wake.WORDS:
+            return 400, {"error": f"No name {word!r}."}
+        return 200, {"word": word, **wakeclips.all_listed(word)}
+
+    @staticmethod
+    def delete_clip(body):
+        word = str(body.get("word") or "diablo").strip().lower()
+        group = str(body.get("group") or "")
+        if word not in wake.WORDS or group not in wakeclips.GROUPS:
+            return 400, {"error": "word must be a name he wakes on and group activation or training"}
+        if not wakeclips.delete(word, group, body.get("id")):
+            return 404, {"error": "That recording is gone."}
+        log.info("deleted %s recording %s of %s", group, body.get("id"), word)
+        return 200, {"ok": True}
 
     @staticmethod
     def _talk_piece(body):
@@ -397,6 +468,7 @@ class Controller:
                              daemon=True).start()
 
 
+CLIPS_MAX = 20
 AUTO_LEARN_AFTER = 20
 AUTO_LEARN_EVERY_S = 6 * 3600
 AUTO_LEARN_FILE = Path.home() / ".local/state/diablo/autolearn.json"
@@ -477,9 +549,15 @@ def handler_for(controller):
         def do_GET(self):
             if not self._local():
                 return self._send(403, {"error": "local only"})
-            path = self.path.split("?")[0]
+            path, _, query = self.path.partition("?")
             if path == "/v1/ears/live":
                 return self._send(200, controller.levels())
+            if path == "/v1/ears/clips":
+                try:
+                    return self._send(*controller.clips(parse_qs(query)))
+                except Exception as error:
+                    log.exception("listing the recordings failed")
+                    return self._send(500, {"error": str(error)})
             if path != "/v1/ears":
                 return self._send(404, {"error": "not found"})
             try:
@@ -510,10 +588,16 @@ def handler_for(controller):
                     return self._send(*controller.listen(body))
                 if path == "/v1/ears/play":
                     return self._send(*controller.play(body))
+                if path == "/v1/ears/clips/delete":
+                    return self._send(*controller.delete_clip(body))
                 if path == "/v1/ears/duck":
                     return self._send(*controller.duck(body))
                 if path == "/v1/ears/say":
                     return self._send(*controller.say(body))
+                if path == "/v1/ears/review":
+                    return self._send(*controller.review(body))
+                if path == "/v1/ears/clip":
+                    return self._send(*controller.clip(body))
             except Exception as error:
                 log.exception("request failed")
                 return self._send(500, {"error": str(error)})

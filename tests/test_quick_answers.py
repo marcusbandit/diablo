@@ -35,8 +35,8 @@ class TestCheckFirst(unittest.TestCase):
         text = charter.CHARTER
         self.assertIn("Check before you say you do not know.", text)
         self.assertIn("Weather and temperature: one standard WebSearch", text)
-        self.assertIn("that line comes before the first tool call and before loading any tool", text)
-        self.assertIn("first say in one short line what you are checking", text)
+        self.assertNotIn("first say in one short line what you are checking", text)
+        self.assertIn("Only your final message, the one after your last tool call, is spoken", text)
         self.assertIn("Never call phone_status for the weather", text)
         self.assertIn("Ask which town only when no home town is saved", text)
         self.assertIn("keep them to a few plain sentences", text)

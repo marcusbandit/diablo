@@ -1,8 +1,8 @@
 """The hold on other sound while Diablo speaks aloud (speakers.SoundHold, tts.Speaker).
 
 A World stands in for playerctl, busctl and pactl, so gvoice's real media.py plans,
-applies and undoes against it. What the tests assert is what Spotify and the other
-players would have heard.
+applies and undoes against it, and for PipeWire's soft volume, which the hold dims through
+(voice/duck.py). What the tests assert is what Spotify and the other players would have heard.
 """
 
 import io
@@ -18,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from voice import speakers, tts
+from voice import duck, speakers, tts
 
 FULL = 65536
 MEDIA = speakers.gvoice_media()
@@ -37,11 +37,31 @@ class World:
         return self
 
     def stream(self, index, app, pid, volume=FULL, muted=False, corked=False):
-        self.streams[index] = {"app": app, "pid": pid, "volume": [volume, volume], "muted": muted, "corked": corked}
+        self.streams[index] = {"app": app, "pid": pid, "volume": [volume, volume], "muted": muted, "corked": corked,
+                               "heard": [volume, volume]}
         return self
 
     def volume(self, index):
+        """What the stream is heard at: the mixer volume or the soft one, whichever came last."""
+        return self.streams[index]["heard"][0]
+
+    def mixer(self, index):
         return self.streams[index]["volume"][0]
+
+    def pipewire(self):
+        world = self
+
+        class Backend:
+            def streams(self):
+                return [{"index": i, "app": s["app"], "binary": s["app"], "node": "", "pid": s["pid"], "title": "x",
+                         "volume": list(s["volume"]), "soft": None} for i, s in world.streams.items()]
+
+            def set_soft(self, index, values):
+                values = [int(round(v)) for v in values]
+                world.log.append(("volume", index, values))
+                world.streams[index]["heard"] = values
+
+        return Backend()
 
     def commands(self, word):
         return [entry for entry in self.log if entry[0] == word]
@@ -73,7 +93,7 @@ class World:
                 } for i, s in self.streams.items()])
             if cmd[1] == "set-sink-input-volume":
                 self.log.append(("volume", int(cmd[2]), [int(v) for v in cmd[3:]]))
-                self.streams[int(cmd[2])]["volume"] = [int(v) for v in cmd[3:]]
+                self.streams[int(cmd[2])]["volume"] = self.streams[int(cmd[2])]["heard"] = [int(v) for v in cmd[3:]]
             if cmd[1] == "set-sink-input-mute":
                 self.log.append(("mute", int(cmd[2]), cmd[3]))
                 self.streams[int(cmd[2])]["muted"] = cmd[3] == "1"
@@ -101,6 +121,15 @@ class FakeTimer:
             self.fn()
 
 
+def ducking(world, root):
+    """The duck the hold dims through, on the World's soft volumes, with no ramp waits and its
+    files in the test's own directory."""
+    ducker = duck.Ducker(backend=world.pipewire(), config_file=Path(root) / "duck.json",
+                         state_file=Path(root) / "ducked.json")
+    return (mock.patch.object(duck, "DUCK", ducker),
+            mock.patch.object(duck, "DUCK_SECONDS", 0), mock.patch.object(duck, "RESTORE_SECONDS", 0))
+
+
 @unittest.skipIf(MEDIA is None, "no gvoice checkout")
 class HoldCase(unittest.TestCase):
     rules = {"media": {"players": "pause", "others": "nothing", "dim_to": 20,
@@ -120,6 +149,7 @@ class HoldCase(unittest.TestCase):
             mock.patch.object(MEDIA, "RESTORE_SECONDS", 0.0),
             mock.patch.object(speakers, "HELD_FILE", root / "held.json"),
             mock.patch.object(speakers, "_playerctl", lambda *a, **k: ""),
+            *ducking(self.world, root),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -136,9 +166,12 @@ class TestDim(HoldCase):
         self.spotify()
         self.hold.acquire()
         self.assertEqual(self.world.volume(7), round(FULL * 35 / 100))
+        self.assertEqual(self.world.mixer(7), FULL)
         self.assertTrue(speakers.HELD_FILE.exists())
         self.hold.release(0)
         self.assertEqual(self.world.volume(7), FULL)
+        self.assertEqual(self.world.commands("volume")[-1], ("volume", 7, [FULL, FULL]))
+        self.assertEqual([e for e in self.world.log if e[0] == "volume" and e[1] != 7], [])
         self.assertFalse(speakers.HELD_FILE.exists())
 
     def test_dim_mode_uses_its_own_level_over_the_app_rule(self):
@@ -556,7 +589,10 @@ class TestSpeakerHolds(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(MEDIA, "run", world.run), \
                 mock.patch.object(MEDIA, "SETTINGS_FILE", Path(tmp) / "s.json"), \
                 mock.patch.object(MEDIA, "DIM_SECONDS", 0.0), mock.patch.object(MEDIA, "RESTORE_SECONDS", 0.0), \
-                mock.patch.object(speakers, "HELD_FILE", Path(tmp) / "held.json"):
+                mock.patch.object(speakers, "HELD_FILE", Path(tmp) / "held.json"), \
+                mock.patch.multiple(duck, DUCK=duck.Ducker(backend=world.pipewire(), config_file=Path(tmp) / "d.json",
+                                                           state_file=Path(tmp) / "ducked.json"),
+                                    DUCK_SECONDS=0, RESTORE_SECONDS=0):
             Path(tmp, "s.json").write_text(json.dumps({"media": {"players": "dim", "dim_to": 20}}))
             FakeTimer.instances = []
             hold = speakers.SoundHold(MEDIA, gap=1.5, timer=FakeTimer)

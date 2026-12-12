@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, db, fleet, fleetview, flights, hue, llm, lockguard, memory, modules, persona, personas, questions
+from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, questions, settings, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -179,11 +179,87 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "set_speech_rate",
-            "description": "Change how fast the desktop voice speaks. A multiplier, 1.0 is normal, 1.1 is ten percent faster. Clamp between 0.5 and 2.0",
+            "description": "Change how fast the desktop voice speaks. A multiplier of the calibrated normal pace: 1.0 is normal, 1.1 is ten percent faster than normal. Clamp between 0.5 and 2.0",
             "parameters": {
                 "type": "object",
                 "properties": {"speed": {"type": "number"}},
                 "required": ["speed"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "choose_voice",
+            "description": "Pick the voice your next spoken reply goes out in, from the catalogue of Fish voices: male ones are Diablo's, female ones Milim's, and you only pick from your own. Name a mood (sexiest, calm, dramatic, playful, formal and the others listed) or a voice's name or id; \"default\" goes back to the usual voice. On a spoken turn call it before you write the reply, and that reply is said in the voice; on a typed turn it is for his next spoken reply within 15 minutes. The reply after goes back to your default. keep true makes it your default from then on, only when Marcus asks for that. With no mood or voice it lists your voices and their moods.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "mood": {"type": "string", "description": "a mood tag, such as sexiest, calm, dramatic, playful or formal"},
+                    "voice": {"type": "string", "description": "a voice's name or Fish id from the catalogue, or default"},
+                    "keep": {"type": "boolean", "description": "make it the default voice from now on"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "catalogue_voice",
+            "description": "Add a Fish Audio voice to the voice catalogue by its id, the 32 hex characters at the end of its fish.audio page (a whole link works too), when Marcus hands you one, or change its gender and moods. gender is male for Diablo's voices and female for Milim's; it defaults to what Fish tags the voice with. moods are short tags like sexiest, calm, dramatic, playful, formal. Its name and languages come from Fish and its pace is measured to 200 words a minute. remove true takes a voice out.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fish_id": {"type": "string"},
+                    "gender": {"type": "string", "enum": ["male", "female"]},
+                    "moods": {"type": "array", "items": {"type": "string"}},
+                    "name": {"type": "string"},
+                    "language": {"type": "string", "description": "language notes, such as \"ja, reads English with an accent\""},
+                    "remove": {"type": "boolean"},
+                },
+                "required": ["fish_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "japanese_level",
+            "description": "Marcus's Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say. 0 is single words he already knows, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "step": {"type": "string", "enum": ["up", "down"]},
+                    "level": {"type": "integer", "minimum": 0, "maximum": 5},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "japanese_coach",
+            "description": "Coach mode, Marcus's spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. status says whether it is on, how many words he has learned by ear and to say, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["on", "off", "status", "mark"]},
+                    "marks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "word": {"type": "string", "description": "the word as written, in kana or kanji"},
+                                "reading": {"type": "string"},
+                                "meaning": {"type": "string"},
+                                "right": {"type": "boolean"},
+                                "how": {"type": "string", "enum": ["heard", "said"]},
+                            },
+                            "required": ["word", "right"],
+                        },
+                    },
+                },
+                "required": ["action"],
             },
         },
     },
@@ -734,11 +810,20 @@ def _call_tool(name, arguments, ctx=None):
         return memory.tool(name, arguments, source=(ctx or {}).get("message"), persona=(ctx or {}).get("persona"))
     if name == "set_speech_rate":
         try:
-            speed = max(0.5, min(2.0, float(arguments.get("speed", 1.0))))
+            written = voices.paced(settings.get, arguments.get("speed", 1.0), (ctx or {}).get("persona"))
         except (TypeError, ValueError):
             return "invalid speed"
-        db.set_setting("speech_rate", f"{speed:.2f}")
-        return f"speech rate now {speed:.2f}x"
+        for key, value in written.items():
+            db.set_setting(key, value)
+        return f"speech rate now {written['speech_rate']}x of normal"
+    if name == "choose_voice":
+        return voicebook.choose(arguments, (ctx or {}).get("persona"))
+    if name == "catalogue_voice":
+        return voicebook.add(arguments, (ctx or {}).get("persona"))
+    if name == "japanese_level":
+        return japanese.tool(arguments)
+    if name == "japanese_coach":
+        return coach.tool(arguments)
     if name == "set_voice":
         db.set_setting("tts_voice_id", arguments.get("voice_id", ""))
         return "voice changed"

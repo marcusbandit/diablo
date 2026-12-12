@@ -30,6 +30,7 @@ import numpy as np
 from . import state as vstate
 
 log = logging.getLogger("diablo.mouth")
+logging.getLogger("phonemizer").setLevel(logging.ERROR)
 
 TRACK_FILE = vstate.STATE_DIR / "mouth.json"
 MODEL = "facebook/wav2vec2-lv-60-espeak-cv-ft"
