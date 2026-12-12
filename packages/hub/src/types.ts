@@ -170,6 +170,8 @@ export type UsageSpan = {
   tokens_out?: number;
   cost: number | null;
   failed?: number;
+  /** Calls that went through without a price, so `cost` is short by them. */
+  unpriced?: number;
 };
 
 export type UsageLimit = {
@@ -191,11 +193,23 @@ export type UsageModelRow = {
   units: number;
   tokens: number;
   cost: number | null;
+  unpriced?: number;
 };
 
 export type UsageDay = {
   day: string;
   value: number;
+  calls?: number;
+  cost?: number | null;
+  tokens?: number;
+};
+
+export type UsageHour = {
+  /** Epoch seconds the hour starts. */
+  at: number;
+  calls: number;
+  cost: number | null;
+  tokens: number;
 };
 
 export type UsageService = {
@@ -218,7 +232,11 @@ export type UsageService = {
   month: UsageSpan;
   /** Since the report's `since`, or null when none was asked for. */
   session?: UsageSpan | null;
+  /** Over the days asked for, or null when none were. */
+  window?: UsageSpan | null;
   history: UsageDay[];
+  /** Today by the hour so far, oldest first. */
+  hours?: UsageHour[];
   history_unit: string;
   models: UsageModelRow[];
 };

@@ -202,12 +202,18 @@ def practice_silence(cfg, item_id):
     return response.json()
 
 
-def report_usage(cfg, service, model, unit, units, origin, ok=True, failure=""):
+def report_usage(cfg, service, model, unit, units, origin, ok=True, failure="", tokens_in=0, tokens_out=0,
+                 cost=None):
     """Tells the hub about one paid call made here, on a thread so speech never waits on it. failure
-    "credits" says the provider refused it for want of credits, so the hub can tell Marcus."""
+    "credits" says the provider refused it for want of credits, so the hub can tell Marcus. cost is what
+    the provider said the call cost, in USD."""
     body = {"service": service, "model": model, "unit": unit, "units": units, "origin": origin, "ok": ok}
     if failure:
         body["failure"] = failure
+    if tokens_in or tokens_out:
+        body["tokens_in"], body["tokens_out"] = int(tokens_in or 0), int(tokens_out or 0)
+    if cost is not None:
+        body["cost"] = cost
 
     def send():
         try:

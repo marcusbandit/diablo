@@ -410,6 +410,9 @@ class UsageIn(BaseModel):
     origin: str = ""
     ok: bool = True
     failure: str = ""
+    tokens_in: int = Field(0, ge=0, le=100_000_000)
+    tokens_out: int = Field(0, ge=0, le=100_000_000)
+    cost: Optional[float] = Field(None, ge=0, le=1000)
 
 
 class TaskIn(BaseModel):
@@ -2261,7 +2264,9 @@ def usage_add(body: UsageIn, _: None = Depends(require_token)):
     if not 0 <= body.units <= 1_000_000:
         raise HTTPException(status_code=400, detail="units out of range")
     cost = usage.call_cost(body.service, body.model, body.unit, body.units) if body.ok else None
-    usage.record(body.service, body.model, body.unit, body.units, cost=cost, origin=body.origin or "client", ok=body.ok)
+    if cost is None and body.ok:
+        cost = body.cost
+    usage.record(body.service, body.model, body.unit, body.units, body.tokens_in, body.tokens_out, cost, origin=body.origin or "client", ok=body.ok)
     if body.failure == "credits" and body.service in usage.OUT_TRACKED:
         usage.mark_out(body.service, body.origin or "client")
     return {"ok": True}
