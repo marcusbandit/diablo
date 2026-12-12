@@ -151,6 +151,19 @@ def record_chat(base_url, model, body, ok=True, origin="hub"):
     record(service_for(base_url), model, "tokens", tokens_in + tokens_out, tokens_in, tokens_out, None, origin, ok)
 
 
+def record_decision(model, answer, origin="jev"):
+    """One Jev decision, with the tokens and the cost OpenRouter sends back with it."""
+    used = {}
+    if answer.is_success:
+        try:
+            used = answer.json().get("usage") or {}
+        except (ValueError, AttributeError):
+            used = {}
+    cost = used.get("cost")
+    record("openrouter", model, "calls", 1, used.get("input_tokens"), used.get("output_tokens"),
+           float(cost) if isinstance(cost, (int, float)) else None, origin, answer.is_success)
+
+
 def audio_seconds(data, filename=""):
     """Length of an Ogg Opus or WAV clip from its own headers; 0 when it cannot tell."""
     try:
@@ -465,14 +478,16 @@ def _span(row, unit):
     }
 
 
-def _history(days, service, field, start):
+def _history(days, service, field, start, count=DAYS):
     by_day = {row["day"]: row for row in days if row["service"] == service}
     out = []
-    for n in range(DAYS):
+    for n in range(count):
         day = (start + datetime.timedelta(days=n)).strftime("%Y-%m-%d")
         row = by_day.get(day) or {}
         value = row.get(field)
-        out.append({"day": day, "value": round(float(value or 0), 4), "calls": int(row.get("calls") or 0)})
+        out.append({"day": day, "value": round(float(value or 0), 4), "calls": int(row.get("calls") or 0),
+                    "cost": round(float(row["cost"]), 6) if row.get("cost") is not None else None,
+                    "tokens": int(row.get("tokens") or 0)})
     return out
 
 
@@ -518,9 +533,10 @@ def topped_up(start, spent, at, adds):
     return left, level
 
 
-def _credit_limit(left, level):
+def _credit_limit(left, level, bought):
     level = max(left, level)
-    return _limit("Credit used", round(level - left, 4), round(level, 4), "usd", pace=False, renews=True)
+    return _limit("Credit used", round(level - left, 4), round(level, 4), "usd", pace=False, renews=True,
+                  period=f"credits-{bought:.2f}")
 
 
 def _claude(now):
@@ -580,7 +596,7 @@ def _openrouter(wait=False, now=None):
             out = left <= 0 and not data.get("free_tier")
             at, adds = _number("usage.openrouter.topup_at"), _number("usage.openrouter.topup_adds")
             if adds and left > 0:
-                limits.append(_credit_limit(left, min(float(data["credits"]), at + adds)))
+                limits.append(_credit_limit(left, min(float(data["credits"]), at + adds), float(data["credits"])))
             elif data["credits"]:
                 week = float(data.get("week") or 0)
                 limits.append(_limit("Credits used", round(float(data["credits_used"]), 4), float(data["credits"]), "usd",
@@ -739,7 +755,7 @@ def _fish(now, wait=False):
         balance = {"label": "Credit left", "value": round(credit, 4), "unit": "usd"}
         at, adds = _number("usage.fish.topup_at"), _number("usage.fish.topup_adds")
         if adds and credit > 0:
-            limits.append(_credit_limit(credit, min(topped or credit, at + adds)))
+            limits.append(_credit_limit(credit, min(topped or credit, at + adds), topped))
         elif topped > 0:
             limits.append(_limit("API credit used", round(max(0.0, topped - credit), 4), round(topped, 4), "usd",
                                  period=f"credits-{topped:.2f}", rate=rate))
@@ -749,7 +765,7 @@ def _fish(now, wait=False):
         left, level = topped_up(start, spent, _number("usage.fish.topup_at"), _number("usage.fish.topup_adds"))
         left = max(0.0, left)
         balance = {"label": "Credit left", "value": round(left, 4), "unit": "usd"}
-        limits.append(_credit_limit(left, level) if _number("usage.fish.topup_adds") else
+        limits.append(_credit_limit(left, level, left + spent) if _number("usage.fish.topup_adds") else
                       _limit("Credit used", round(start - left, 4), start, "usd", period=f"credits-{start:.2f}", rate=rate))
     if own and own.get("limit"):
         reset = own.get("reset") or "never"
@@ -791,16 +807,20 @@ HISTORY_UNIT = {"claude": "usd", "openrouter": "calls", "fireworks": "tokens", "
                 "fish": "bytes"}
 
 
-def report(since=None, now=None, wait=False):
+def report(since=None, now=None, wait=False, days=None):
+    """The report GET /v1/usage answers with. days, when named, sets how far history and models reach
+    back, today counted, and adds each service's `window` over the same days."""
     now = now or time.time()
+    reach = min(KEEP_DAYS, max(1, int(days))) if days else None
     midnight = _midnight(now)
     month = midnight.replace(day=1)
-    start = midnight - datetime.timedelta(days=DAYS - 1)
+    start = midnight - datetime.timedelta(days=(reach or DAYS) - 1)
     session = db.usage_totals(float(since)) if since else {}
     today = db.usage_totals(midnight.timestamp())
     this_month = db.usage_totals(month.timestamp())
-    days = db.usage_days(start.timestamp())
-    models = db.usage_models(month.timestamp())
+    by_day = db.usage_days(start.timestamp())
+    models = db.usage_models(start.timestamp() if reach else month.timestamp())
+    window = db.usage_totals(start.timestamp()) if reach else {}
     services = [_claude(now), _openrouter(wait, now), _fireworks(wait, now), _groq(now), _cartesia(now, wait),
                 _fish(now, wait)]
     for service in services:
@@ -812,7 +832,8 @@ def report(since=None, now=None, wait=False):
         period = service.pop("period_start", None)
         span = db.usage_totals(period) if period and period != month.timestamp() else this_month
         service["month"] = _span(span.get(sid), unit)
-        service["history"] = _history(days, sid, HISTORY_FIELD[sid], start)
+        service["window"] = _span(window.get(sid), unit) if reach else None
+        service["history"] = _history(by_day, sid, HISTORY_FIELD[sid], start, reach or DAYS)
         service["history_unit"] = HISTORY_UNIT[sid]
         service["models"] = [
             {"model": row["model"] or "unknown", "calls": row["calls"], "units": round(float(row["units"] or 0), 1),
@@ -824,11 +845,7 @@ def report(since=None, now=None, wait=False):
 
 def warm():
     try:
-        before = time.time() - KEEP_DAYS * 86400
-        gone = float((db.usage_totals(0, before).get("fish") or {}).get("cost") or 0)
-        if gone:
-            db.set_setting("usage.fish.spent_before", str(round(_number("usage.fish.spent_before") + gone, 6)))
-        db.prune_usage(before)
+        db.prune_usage(time.time() - KEEP_DAYS * 86400, {"fish": "usage.fish.spent_before"})
     except Exception as error:
         logger.warning("could not prune the usage log: %s", type(error).__name__)
     for name in FETCHERS:

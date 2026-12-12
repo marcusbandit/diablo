@@ -2219,8 +2219,8 @@ async def phone_hook_names_make(request: Request, _: dict = Depends(require_toke
 
 
 @app.get("/v1/usage")
-def usage_report(since: Optional[float] = None, _: None = Depends(require_token)):
-    return usage.report(since, wait=True)
+def usage_report(since: Optional[float] = None, days: Optional[int] = None, _: None = Depends(require_token)):
+    return usage.report(since, wait=True, days=days)
 
 
 @app.post("/v1/usage")

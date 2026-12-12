@@ -188,6 +188,23 @@ class TestTopUps(UsageCase):
         self.assertAlmostEqual(self.service("fish")["balance"]["value"], 30 - spent, places=3)
 
 
+class TestWindow(UsageCase):
+    def test_a_decision_keeps_its_cost_and_tokens(self):
+        answer = mock.Mock(is_success=True)
+        answer.json.return_value = {"usage": {"input_tokens": 300, "output_tokens": 30, "cost": 0.00002}}
+        usage.record_decision("jev", answer)
+        answer.json.return_value = ["odd"]
+        usage.record_decision("jev", answer)
+        found = next(s for s in usage.report(days=7)["services"] if s["id"] == "openrouter")
+        self.assertEqual((found["window"]["calls"], found["window"]["tokens_in"], found["window"]["cost"]), (2, 300, 0.00002))
+        self.assertEqual((len(found["history"]), found["history"][-1]["tokens"], found["history"][-1]["cost"]), (7, 330, 0.00002))
+        self.assertEqual((found["history"][0]["cost"], found["models"][0]["tokens"]), (None, 330))
+
+    def test_without_days_it_is_the_fortnight(self):
+        found = usage.report()["services"][0]
+        self.assertEqual((len(found["history"]), found["window"]), (usage.DAYS, None))
+
+
 class TestLimits(UsageCase):
     def test_reset_headers_read_as_seconds(self):
         self.assertEqual(usage.reset_seconds("7m59.5s"), 479.5)

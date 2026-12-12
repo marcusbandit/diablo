@@ -1079,7 +1079,7 @@ background.
 
 ## Usage
 
-`GET /v1/usage?since=<unix time>` says how much of every paid service behind Diablo has been used.
+`GET /v1/usage?since=<unix time>&days=<1 to 400>` says how much of every paid service behind Diablo has been used.
 `since` is optional; with it, each service also counts a `session` from that moment, which is how
 the desktop app shows usage since it opened. No key ever appears in it. Provider reads are cached
 for `ttl` seconds (five minutes), so polling it costs no provider call.
@@ -1099,8 +1099,9 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `balance` | `{label, value, unit}` or null, like OpenRouter's credit left |
 | `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one, `renews` true for credit that tops itself up, which is never `near` and never warned about |
 | `out` | `{at, origin}` while the service refuses calls for want of credits (Cartesia), else null |
-| `history`, `history_unit` | the last 14 days, oldest first, `[{day, value, calls}]` |
-| `models` | this month's model mix through the hub, `[{model, calls, units, tokens, cost}]` |
+| `history`, `history_unit` | the last 14 days, or `days` of them, oldest first, `[{day, value, calls, cost, tokens}]`; `cost` is null on a day nothing had a price |
+| `window` | what the hub counted over `days`, shaped like `today`, else null |
+| `models` | this month's model mix, or that of `days`, through the hub, `[{model, calls, units, tokens, cost}]` |
 | `checked`, `error` | when the provider was last read, and why the last read failed if it did |
 
 `POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure"}` records one call made outside

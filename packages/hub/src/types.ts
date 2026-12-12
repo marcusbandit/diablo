@@ -181,6 +181,8 @@ export type UsageLimit = {
   /** Epoch seconds the window starts over, when the provider says. */
   resets_at?: number | null;
   note?: string;
+  /** Credit that tops itself up, so running low is no warning. */
+  renews?: boolean;
 };
 
 export type UsageModelRow = {
