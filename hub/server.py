@@ -27,6 +27,7 @@ from . import duereminders
 from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import cues
 from . import voiced as voiced_lines
+from . import green
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -1272,6 +1273,12 @@ class PracticeIn(BaseModel):
 def coach_view(_: dict = Depends(require_token)):
     """The Japanese practice session: the open question without its answer, and what was said in it."""
     return practice.view()
+
+
+@app.get("/v1/coach/words")
+def coach_words(_: dict = Depends(require_token)):
+    """His Japanese words by colour (hub/green.py), and on how many separate days a green one was right."""
+    return {"words": coach.colour_list(), "green_days": green.days_needed()}
 
 
 @app.post("/v1/coach/start")

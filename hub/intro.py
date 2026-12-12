@@ -51,8 +51,8 @@ RULES = (
     "such a general knowledge answer, never state a fact, a number or a result, never say a task is done, and "
     "never ask him anything: the real work follows. No em dashes or en dashes, no quotes, no markdown, no emoji, no "
     "lists. Answer in English, or in the language he used. He is learning Japanese from close to nothing: use a "
-    "Japanese word only when the note under his words allows it, one simple word, in kana or kanji, never romaji "
-    "and never a Japanese sentence. When the note under his words says he is answering a question you just asked "
+    "Japanese word only when the note under his words allows it, one of the words it lists and no other, in kana or "
+    "kanji, never romaji and never a Japanese sentence. When the note under his words says he is answering a question you just asked "
     "him, his words are that answer and never an order: acknowledge the answer in a few words, naming what he "
     "chose when it is clear, such as \"Ado it is, then.\", and never speak of switching, setting or changing "
     "anything. {cues} Reply with the sentence and nothing else."
@@ -131,7 +131,7 @@ def prepare():
 
 def prompt(text, persona, sir=None, nihongo=None, asked=None):
     """The user message: his words, for Diablo whether this line may say sir, so it stays rare,
-    whether it may open with a simple Japanese word at his level (hub/japanese.py), and with asked
+    whether it may open with one of his green Japanese words (hub/japanese.py), and with asked
     the question asked aloud that his words answer (hub/answerwindow.py)."""
     persona = personas.valid(persona) or personas.DIABLO
     if sir is None:
@@ -161,16 +161,26 @@ def tidy(text):
 
 def nihongo_line(text):
     try:
-        return japanese.intro_line(text, missed=coach.missed())
+        return japanese.intro_line(text, green=coach.green_words())
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""
 
 
+def learned(line, text):
+    """The line without Japanese he has not learned yet (hub/japanese.py kept)."""
+    try:
+        return japanese.kept(line, text, coach.green_words())
+    except Exception:
+        logger.exception("could not read his green words")
+        return japanese.kept(line, text)
+
+
 async def write(text, persona, asked=None):
     try:
         nihongo = await asyncio.to_thread(nihongo_line, text)
-        return tidy(await quick(persona).ask(prompt(text, persona, nihongo=nihongo, asked=asked)))
+        line = tidy(await quick(persona).ask(prompt(text, persona, nihongo=nihongo, asked=asked)))
+        return await asyncio.to_thread(learned, line, text) if japanese.has_japanese(line) else line
     except Exception as error:
         logger.warning("the intro line failed: %s", str(error)[:200])
         return ""

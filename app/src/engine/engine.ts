@@ -541,6 +541,12 @@ export class Engine {
     return this.hub.practice().catch(() => null);
   }
 
+  /** His words by colour as the hub has them, or null while no hub answers. */
+  async practiceWords(): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practiceWords().catch(() => null);
+  }
+
   async startPractice(persona?: string | null): Promise<boolean> {
     if (!this.hub || !this.token) return false;
     return this.hub.startPractice(persona).then(() => true, () => false);
