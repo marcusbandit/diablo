@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, lockguard, origin, server
+from hub import brains, db, devices, lockguard, origin, questions, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -117,6 +117,56 @@ class TestRecord(Base):
         self.assertIs(origin.with_screen(rec, "nonsense"), rec)
 
 
+class TestWindowAndHost(Base):
+    MASTER = {"master": True}
+
+    def launcher(self, caller=None, **sent):
+        return origin.record(caller or self.MASTER, "desktop", client="launcher", **sent)
+
+    def test_the_launcher_names_its_computer_and_window(self):
+        rec = self.launcher(machine="lapbox", window="detached")
+        self.assertEqual((rec["client"], rec["device"], rec["window"]), ("launcher", "lapbox", "detached"))
+        self.assertEqual(rec["title"], "Detached launcher on lapbox")
+        self.assertEqual(rec["rows"], [{"label": "Device", "value": "lapbox"}, {"label": "Client", "value": "Launcher"},
+                                       {"label": "Window", "value": "Detached"}, {"label": "Input", "value": "Typed"}])
+        rec = self.launcher(machine="lapbox", window="attached")
+        self.assertEqual((rec["title"], rec["window"]), ("Launcher on lapbox", "attached"))
+
+    def test_an_older_launcher_reads_as_before(self):
+        rec = self.launcher()
+        self.assertEqual((rec["device"], rec["title"]), ("", "Launcher"))
+        self.assertNotIn("window", rec)
+        self.assertEqual(rec["rows"], [{"label": "Client", "value": "Launcher"}, {"label": "Input", "value": "Typed"}])
+        self.assertEqual(origin.bracket("launcher", rec), "launcher")
+
+    def test_claims_are_cleaned(self):
+        rec = self.launcher(machine="LapBox.example.com", window=" Detached ")
+        self.assertEqual((rec["device"], rec["window"]), ("lapbox", "detached"))
+        rec = self.launcher(machine="x], spoken aloud [y" * 20, window="floating")
+        self.assertRegex(rec["device"], r"^[\w-]{1,40}$")
+        self.assertNotIn("window", rec)
+
+    def test_only_the_launcher_has_a_window(self):
+        rec = origin.record(self.MASTER, "desktop", machine="lapbox", window="detached")
+        self.assertEqual(rec["title"], "Desktop app on lapbox")
+        self.assertNotIn("window", rec)
+
+    def test_a_paired_name_wins_over_the_claim(self):
+        rec = self.launcher({"master": False, "device": {"name": "deskbox shell"}}, machine="lapbox", window="detached")
+        self.assertEqual(rec["title"], "Detached launcher on deskbox shell")
+        self.assertEqual(origin.bracket("launcher on deskbox shell", rec), "detached launcher on deskbox shell")
+
+    def test_the_ears_keep_their_own_host(self):
+        rec = origin.record(self.MASTER, "voice", machine="lapbox", window="detached")
+        self.assertEqual(rec["device"], "deskbox")
+        self.assertEqual(origin.bracket(devices.KINDS["voice"], rec), devices.KINDS["voice"])
+
+    def test_the_bracket_names_both(self):
+        self.assertEqual(origin.bracket("launcher", self.launcher(machine="lapbox", window="detached")), "detached launcher on lapbox")
+        self.assertEqual(origin.bracket("launcher", self.launcher(machine="lapbox", window="attached")), "launcher on lapbox")
+        self.assertEqual(origin.bracket("launcher", None), "launcher")
+
+
 class TestReplyLine(unittest.TestCase):
     def test_each_client_names_where_the_answer_goes(self):
         self.assertEqual(origin.reply_line({"client": "launcher", "device": "lapbox", "input": "typed"}),
@@ -177,6 +227,43 @@ class TestChat(Base):
         stored = db.get_message(out["user_id"])
         self.assertEqual(stored["meta"]["origin"]["client"], "launcher")
         self.assertEqual(stored["meta"]["origin"]["title"], "Launcher on deskbox shell")
+
+    def test_the_window_and_host_reach_the_brain_and_the_record_only(self):
+        kwargs, out = self.chat(HEADERS, source="desktop", client="launcher", host="lapbox", window="detached")
+        self.assertEqual(kwargs["origin"], "launcher")
+        self.assertEqual(kwargs["shown_origin"], "detached launcher on lapbox")
+        self.assertEqual(kwargs["notes"][0], "(Came in typed through the detached launcher on lapbox. "
+                                             "Your answer goes back to the detached launcher on lapbox, as text.)")
+        stored = db.get_message(out["user_id"])["meta"]["origin"]
+        self.assertEqual((stored["device"], stored["window"], stored["title"]),
+                         ("lapbox", "detached", "Detached launcher on lapbox"))
+        kwargs, _ = self.chat(HEADERS, source="desktop", client="launcher")
+        self.assertNotIn("shown_origin", kwargs)
+
+    def test_a_claimed_host_never_loosens_the_lock(self):
+        for sent in ({}, {"host": "lapbox", "window": "attached"}, {"host": "lapbox", "window": "detached"}):
+            kwargs, _ = self.chat(HEADERS, source="desktop", client="launcher", **sent)
+            guard = lockguard.for_turn(kwargs["origin"], look=lambda: "locked")
+            self.assertTrue(guard.restricted, sent)
+
+    def test_a_locked_desk_refuses_a_tap_that_claims_another_host(self):
+        with mock.patch.object(lockguard, "host", return_value="deskbox"), mock.patch.object(lockguard, "screen", return_value="locked"):
+            asked = questions.ask("main", {"question": "Delete it?", "options": [{"label": "Yes"}, {"label": "No"}]})
+            response = self.client.post(f"/v1/questions/{asked['id']}/answer", headers=HEADERS, json={
+                "choices": [0], "source": "desktop", "client": "launcher", "host": "lapbox", "window": "detached"})
+        self.assertEqual(response.status_code, 423, response.text)
+
+    def test_a_tap_on_a_card_carries_the_window_and_host(self):
+        asked = questions.ask("main", {"question": "Tea or coffee?", "options": [{"label": "Tea"}, {"label": "Coffee"}]})
+        ask = mock.AsyncMock(return_value=brains.Turn(text="Tea it is.", backend="claude"))
+        unlocked = mock.patch.object(lockguard, "screen", return_value="unlocked")
+        with unlocked, mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+            response = self.client.post(f"/v1/questions/{asked['id']}/answer", headers=HEADERS, json={
+                "choices": [0], "source": "desktop", "client": "launcher", "host": "lapbox", "window": "detached"})
+        self.assertEqual(response.status_code, 200, response.text)
+        stored = db.get_message(response.json()["user_id"])["meta"]["origin"]
+        self.assertEqual(stored["title"], "Detached launcher on lapbox")
+        self.assertEqual(ask.call_args.kwargs["shown_origin"], "detached launcher on lapbox")
 
     def test_history_shows_origin_on_his_lines_only(self):
         _, out = self.chat(self.pair("Test Fold"), source="phone")

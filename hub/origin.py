@@ -31,6 +31,8 @@ TRANSCRIBERS = {"hub": "Hub", "whisper": "Whisper", "device": "Device"}
 
 LOCK_WORDS = {"locked": "Locked", "unlocked": "Unlocked", "unknown": "Unknown"}
 
+WINDOWS = {"attached": "Attached", "detached": "Detached"}
+
 FIELD_CHARS = 60
 VALUE_CHARS = 400
 ITEMS_MAX = 12
@@ -59,6 +61,18 @@ def client_of(source, client=""):
 
 def client_label(client):
     return CLIENTS.get(client) or (client.replace("-", " ").replace("_", " ").capitalize() + " app")
+
+
+def window_of(client, window):
+    """attached or detached for a launcher line that said so, else empty."""
+    window = _slug(window)
+    return window if client == "launcher" and window in WINDOWS else ""
+
+
+def shown_client(rec):
+    """The client as the title, the bracket and the reply line name it: a detached launcher says so."""
+    label = client_label(rec["client"])
+    return f"Detached {label.lower()}" if rec.get("window") == "detached" else label
 
 
 def laptops():
@@ -161,7 +175,7 @@ def phone_place(now=None):
 
 
 def title(rec):
-    client = client_label(rec["client"])
+    client = shown_client(rec)
     device = rec.get("device") or ""
     if rec["client"] == "ears":
         return f"Spoken at {device}" if device else "Spoken"
@@ -172,19 +186,22 @@ def title(rec):
 
 
 def record(caller, source, *, client="", host="", input_mode="", kind="", spoken=False, context=None,
-           images=0, where=None, attached=None, desktop=None, transcript="", phone_device=False, now=None):
+           images=0, where=None, attached=None, desktop=None, transcript="", phone_device=False, now=None,
+           machine="", window=""):
     """The origin of one line, ready to store on the message.
 
     caller is the token's owner (a paired device names the device), host the box whose ears heard
     a spoken line. Everything a client sends is trimmed here, so no client can flood the record.
     phone_device says the caller is the phone that posts the phone report, whose last place may go
-    on its line.
+    on its line. machine is the computer the client says it runs on, used only when no paired device
+    names one, and window whether the launcher sent the line attached or detached. Both are words to
+    show: the lock guard reads devices.origin_for, which never sees them.
     """
-    client = client_of(source, client)
-    device = _plain(((caller or {}).get("device") or {}).get("name"))
-    if client == "ears":
-        from . import devices
+    from . import devices
 
+    client = client_of(source, client)
+    device = _plain(((caller or {}).get("device") or {}).get("name")) or devices.clean_host(machine)
+    if client == "ears":
         device = devices.clean_host(host) or devices.desk_host()
     rec = {
         "client": client,
@@ -192,6 +209,9 @@ def record(caller, source, *, client="", host="", input_mode="", kind="", spoken
         "kind": device_kind(client, device, kind),
         "input": input_of(client, source, input_mode, spoken),
     }
+    window = window_of(client, window)
+    if window:
+        rec["window"] = window
     things = []
     lines = [_plain(line, VALUE_CHARS) for line in (context or [])]
     lines = [line for line in lines if line]
@@ -213,10 +233,10 @@ def record(caller, source, *, client="", host="", input_mode="", kind="", spoken
 
 
 def finish(rec):
-    """Adds the words a client shows: the sheet's title and its device, client and input rows."""
+    """Adds the words a client shows: the sheet's title and its device, client, window and input rows."""
     rec["title"] = title(rec)
     rows = [("Device", rec.get("device") or ""), ("Client", client_label(rec["client"])),
-            ("Input", INPUTS.get(rec.get("input"), ""))]
+            ("Window", WINDOWS.get(rec.get("window"), "")), ("Input", INPUTS.get(rec.get("input"), ""))]
     rec["rows"] = [{"label": label, "value": value} for label, value in rows if value]
     return rec
 
@@ -243,11 +263,22 @@ def with_screen(rec, screen):
     return out
 
 
+def bracket(trusted, rec):
+    """The origin as the turn bracket names it: the trusted one from devices.origin_for, with the window
+    and computer the client claimed added to a typed line. Only the brain reads it. The lock guard and
+    every other rule keep the trusted one, so a claim can never loosen them."""
+    if not isinstance(rec, dict) or rec.get("client") in (None, "ears", "telegram"):
+        return trusted
+    device = rec.get("device") or ""
+    named = trusted if not device or " on " in trusted else f"{trusted} on {device}"
+    return f"detached {named}" if rec.get("window") == "detached" else named
+
+
 def reply_line(rec):
     """One line for the turn bracket: where the line came from and where his answer goes."""
     if not isinstance(rec, dict) or not rec.get("client"):
         return None
-    client = client_label(rec["client"]).lower()
+    client = shown_client(rec).lower()
     device = rec.get("device") or ""
     on = f" on {device}" if device else ""
     how = {"voice": "spoken", "voice note": "a voice note"}.get(rec.get("input"), "typed")

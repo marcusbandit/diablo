@@ -339,7 +339,7 @@ A line that answers a question asked aloud says so (hub/answerwindow.py, 2026-12
 ### Where a line came from
 
 Every line he sends through `POST /v1/chat` (and every Telegram line) is stored with
-`meta.origin`, built by hub/origin.py when the hub takes it. A client may add four optional fields to
+`meta.origin`, built by hub/origin.py when the hub takes it. A client may add six optional fields to
 the chat body; each is a short word, and anything else is cleaned or dropped:
 
 - `"client"`: which program sent it, when `source` alone does not say. The banditshell launcher
@@ -355,19 +355,32 @@ the chat body; each is a short word, and anything else is cleaned or dropped:
 - `"transcript"`: what turned speech into the words: `hub` (the hub's speech to text), `whisper`,
   `device` (the phone's own recognizer, when the hub could not hear the clip), or a short name of its
   own. The phone assistant sends `input: typed` and no transcript for a line typed in its bar.
+- `"host"`: the short hostname of the computer the client runs on, such as `lapbox`. It becomes the
+  line's device when the token has no paired device name of its own; a paired name always wins. It is
+  cut to its first label and cleaned to letters, digits, `-` and `_`, at most 40. On a spoken line
+  (`source` `voice`) `host` keeps its older meaning, the box whose ears heard it.
+- `"window"`: `attached` or `detached`, which of its windows the launcher sent the line from, read
+  when the line is sent. Counts only for the launcher; anything else is dropped.
+
+`host` and `window` are claims, so they are only ever shown: in the record, in the turn's bracket
+(`[detached launcher on lapbox, ...]`, `[launcher on lapbox, ...]`) and in the line below it. The
+lock guard, the check on who may answer a question and reply routing read the origin without them, so a line from the
+machine token counts as coming from the locked box whatever host it names. A launcher that sends
+neither reads `[launcher, ...]` as before. `POST /v1/questions/{id}/answer` takes `client`, `host`
+and `window` too, with the same meaning.
 
 The record, as stored and as `GET /v1/history` returns it under `origin` on his lines (`GET
 /v1/sections/{id}/messages` returns it inside `meta`):
 
 ```json
-{"client": "launcher", "device": "lapbox shell", "kind": "laptop", "input": "typed",
- "title": "Launcher on lapbox shell",
- "rows": [{"label": "Device", "value": "lapbox shell"}, {"label": "Client", "value": "Launcher"},
-          {"label": "Input", "value": "Typed"}],
+{"client": "launcher", "device": "lapbox", "kind": "laptop", "input": "typed", "window": "detached",
+ "title": "Detached launcher on lapbox",
+ "rows": [{"label": "Device", "value": "lapbox"}, {"label": "Client", "value": "Launcher"},
+          {"label": "Window", "value": "Detached"}, {"label": "Input", "value": "Typed"}],
  "attached": [{"kind": "lock", "label": "Screen lock", "value": "Unlocked"}]}
 ```
 
-`attached` holds what came with the line, each kind at most once: `lock` (the screen lock read for
+`window` is there only when the launcher sent it. `attached` holds what came with the line, each kind at most once: `lock` (the screen lock read for
 lines from the locked box before the line is stored; a spoken line takes it only from a reading
 under three seconds old, so the ears never wait on it), `screen_text` (the `context` lines), `screenshot` (that
 one was sent; the picture itself is not kept), `place` (`where`), `files`, `desktop` (how many
@@ -378,7 +391,7 @@ coordinates). The words in `title`,
 `origin`; clients show no badge for it.
 
 The brain reads one line of it at the top of the turn's notes, such as "(Came in typed through the
-launcher on lapbox shell. Your answer goes back to the launcher on lapbox shell, as text.)", so he
+detached launcher on lapbox. Your answer goes back to the detached launcher on lapbox, as text.)", so he
 knows where his answer lands.
 
 `POST /v1/turns/stop {"section"}` ends the turn running in that section's conversation, the way
@@ -428,7 +441,7 @@ its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, s
 newer one in the same conversation; only one is pending at a time). The stored block is kept up
 to date, so a client that fetches the message later sees the current state.
 
-- `POST /v1/questions/{id}/answer {"choices": [0], "text": "", "source", "client_id"}` answers it
+- `POST /v1/questions/{id}/answer {"choices": [0], "text": "", "source", "client_id", "client", "host", "window"}` answers it
   with option indices from 0, his own words, or both. The hub stores his message (the labels he
   picked, with `meta.answers` naming the question) and runs Diablo's turn in the same conversation
   and thread with the line `[answer to question <id>: <label>]`, then answers like `POST /v1/chat`.
