@@ -30,7 +30,7 @@ import re
 import threading
 import time
 
-from . import cues, furigana, localenv, personas, romaji, settings
+from . import cues, fleet, furigana, localenv, owner, personas, romaji, settings, t3link
 
 MAX = 5
 TIME_CAP = 2
@@ -142,10 +142,10 @@ def _not_japanese():
             if word:
                 words.add(word)
     try:
-        hosts = settings.get("t3.environments") or ""
+        hosts = t3link.environments()
     except Exception:
-        hosts = ""
-    words.update(part.strip().lower() for part in str(hosts).split(",") if part.strip())
+        hosts = []
+    words.update(host.lower() for host in [*hosts, *fleet.hosts()])
     return words
 
 
@@ -268,12 +268,13 @@ def intro_line(text, get=settings.get, rng=random, now=None, green=()):
 
 def kept(line, text, green=()):
     """The intro line without Japanese he has not learned. A word of it that opens the line is cut off,
-    and a line with one anywhere else is "". When he asks about Japanese, the line stays as it is."""
+    and a line with one anywhere else is "". His own name and title may be Japanese. When he asks about
+    Japanese, the line stays as it is."""
     line = line or ""
     if asks(text):
         return line
     mine = {word["word"] for word in green} | {furigana.hiragana(word.get("reading") or "") for word in green}
-    said = set(_SCRIPT.findall(str(text or ""))) | {part for word in words_in(text) for part in word.split()}
+    said = set(_SCRIPT.findall(f"{text or ''} {owner.title()} {owner.name()}")) | {part for word in words_in(text) for part in word.split()}
     allowed = "|".join(re.escape(word) for word in sorted({word for word in mine if len(word) > 1 or furigana.has_kanji(word)} | said,
                                                             key=len, reverse=True) if word)
     allowed = re.compile(f"(?:{allowed}|です|[はがをにのともかね])+" if allowed else "(?!)")

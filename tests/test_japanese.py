@@ -93,6 +93,16 @@ class TestWords(unittest.TestCase):
                          "Kaguya-sama is a good show", "ask Milim about dinner"):
                 self.assertEqual(japanese.words_in(line), [], line)
 
+    def test_a_box_of_the_fleet_or_one_he_paired_is_not_his_japanese(self):
+        line = "move the thread from hoshizora to wasureru"
+        with mock.patch.object(japanese.settings, "get", lambda key: ""):
+            with mock.patch.object(japanese.t3link, "load", lambda: {"hoshizora": {}, "wasureru": {}}), \
+                    mock.patch.object(japanese.fleet, "boxes", lambda: []):
+                self.assertEqual(japanese.words_in(line), [])
+            with mock.patch.object(japanese.t3link, "load", dict), \
+                    mock.patch.object(japanese.fleet, "hosts", lambda: ["hoshizora", "wasureru"]):
+                self.assertEqual(japanese.words_in(line), [])
+
     def test_a_romaji_phrase_counts(self):
         self.assertEqual(japanese.words_in("sugoi desu ne"), ["すごい です ね"])
         self.assertEqual(japanese.words_in("ok, arigatou"), ["ありがとう"])
@@ -227,6 +237,13 @@ class TestIntro(unittest.TestCase):
         self.assertEqual(japanese.kept("きて, I have it.", "show it", short), "I have it.")
         often = [{"word": "時々", "reading": "ときどき", "meaning": "sometimes"}]
         self.assertEqual(japanese.kept("時々, it happens.", "does it fail", often), "時々, it happens.")
+
+    def test_his_own_title_may_be_japanese(self):
+        line = "Of course, adding that now, ご主人様."
+        self.assertEqual(japanese.kept(line, "add it", GREEN), "")
+        with mock.patch.object(japanese.owner, "title", lambda: "ご主人様"):
+            self.assertEqual(japanese.kept(line, "add it", GREEN), line)
+            self.assertEqual(japanese.kept("Adding it, もちろん.", "add it", GREEN), "")
 
     def test_the_cue_a_line_opens_with_stays(self):
         line = japanese.kept(cues.read("[calm] すぐに, adding it now."), "add it", GREEN)
