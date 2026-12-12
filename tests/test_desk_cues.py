@@ -77,7 +77,6 @@ class TestSpeaker(DeskCase):
         wav = self.speaker._fish(cues.read("[calm] <soft>Sleep well.</soft>"), CFG)
         self.assertEqual(wav.sent, {"text": "[calm] Sleep well.", "engine": "fish", "model": "s2.1-pro-free"})
 
-
     def test_the_card_gets_the_cues_by_word_and_the_voice(self):
         self.fish(FakeStream(lines=fish_events("The lamp is off, sir.")))
         with mock.patch.object(eyes, "tag_soon", return_value=lambda wait: None), \
@@ -104,9 +103,17 @@ class TestCard(unittest.TestCase):
         self.assertNotIn("cues", plain[0])
 
     def test_cues_are_placed_by_word(self):
-        self.assertEqual(cues.placed(cues.read("[calm] The <soft>lamp</soft>, [break] sir.")),
-                         [[0, "[calm]"], [1, "<soft>"], [2, "</soft>"], [2, "[break]"]])
-        self.assertEqual(cues.placed("Plain."), [])
+        raw = "[calm] The <soft>lamp</soft>, [break] sir."
+        self.assertEqual(cues.placed(cues.read(raw), raw), [[0, "[calm]"], [1, "<soft>"], [2, "</soft>"], [2, "[break]"]])
+        self.assertEqual(cues.placed("Plain.", "Plain."), [])
+
+    def test_only_the_cues_that_were_sent_are_placed(self):
+        line = cues.read("[sigh] The <soft>lamp</soft> is off. [chuckling] Truly, [break] sir.")
+        self.assertEqual(cues.placed(line, cues.voiced(line, "diablo")),
+                         [[0, "[sigh]"], [1, "<soft>"], [2, "</soft>"], [5, "[break]"]])
+        self.assertEqual(cues.placed(line, cues.for_model(cues.voiced(line, "diablo"), "s2.1-pro-free")),
+                         [[0, "[sigh]"], [5, "[break]"]])
+        self.assertEqual(cues.placed(line, str(line)), [])
 
 
 class TestReading(unittest.TestCase):

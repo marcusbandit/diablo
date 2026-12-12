@@ -194,6 +194,37 @@ Item {
         });
     }
 
+    // The ears say which voice spoke a reply only once it is said, after the reply is shown here: the
+    // rows of the last minutes still without one are asked for again.
+    function voices() {
+        const since = Date.now() / 1000 - 300;
+        let first = 0;
+        for (let i = 0; i < Math.min(rows.count, 20); i++) {
+            const one = rows.get(i);
+            if (one.ts >= since && one.role === "assistant" && !one.voice)
+                first = one.mid;
+        }
+        if (!first || !history.loaded)
+            return;
+        history.fetch({ after: first - 1, q: history.query, channel: history.channel, persona: history.persona }, reply => {
+            for (const m of reply.messages ?? []) {
+                const at = Cues.voiceName(m.voice) ? history.rowOf(m.id) : -1;
+                if (at < 0)
+                    continue;
+                const now = history.row(m);
+                rows.setProperty(at, "voice", now.voice);
+                rows.setProperty(at, "dropped", now.dropped);
+            }
+        });
+    }
+
+    function rowOf(mid: var): int {
+        for (let i = 0; i < Math.min(rows.count, 60); i++)
+            if (rows.get(i).mid === mid)
+                return i;
+        return -1;
+    }
+
     function searchFor(text: string) {
         search.text = text;
         history.query = text.trim();
@@ -250,6 +281,7 @@ Item {
             if (history.behind)
                 history.older();
             history.newer();
+            history.voices();
         }
     }
 

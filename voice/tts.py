@@ -771,10 +771,11 @@ class Speaker:
         sent = getattr(wav, "sent", None)
         if not sent:
             return {}
-        written = cues.placed(cues.mapped(text, interrupt.scrub)) if isinstance(text, cues.Line) else []
-        acted = cues.has(sent["text"])
-        return {"voice": {"engine": sent["engine"], "model": sent["model"], "dropped": bool(written) and not acted},
-                **({"cues": written} if written and acted else {})}
+        line = scrubbed(text)
+        written = cues.placed(line, sent["text"])
+        dropped = cues.has(cues.expressive(line)) and not cues.has(sent["text"])
+        return {"voice": {"engine": sent["engine"], "model": sent["model"], "dropped": dropped},
+                **({"cues": written} if written else {})}
 
     def play_wav(self, wav, interruptible=False, on_heard=None):
         """Plays audio already in hand, such as a cached acknowledgement."""
