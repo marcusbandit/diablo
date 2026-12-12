@@ -274,17 +274,20 @@ class TestService(unittest.TestCase):
             self.assertIsNotNone(self.camera.frame(timeout=8))
 
     def test_the_retry_keeps_saying_what_broke(self):
+        self.settings.idle_s = 0.05
         calls = []
+        answered = threading.Event()
+        self.addCleanup(answered.set)
 
-        def slow_second(stream):
+        def held_second(stream):
             calls.append(1)
             if len(calls) > 1:
-                time.sleep(3)
+                answered.wait(10)
             raise ValueError("odd part")
 
-        with mock.patch.object(server, "read_parts", slow_second):
+        with mock.patch.object(server, "read_parts", held_second):
             with self.assertRaises(urllib.error.HTTPError) as caught:
-                self.get("/frame.jpg?wait=2.5")
+                self.get("/frame.jpg?wait=4")
         told = json.loads(caught.exception.read())
         self.assertEqual(told["state"], "starting")
         self.assertIn("odd part", told["detail"])
