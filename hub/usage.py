@@ -570,6 +570,7 @@ def _claude(now):
         "source": "both", "unit": "tokens",
         "source_note": "Plan windows from the Claude CLI, tokens and model mix counted by us. Cost is the API value; the subscription covers it.",
         "cost_kind": "api value", "limits": limits, "status": _status(limits, on, rejected),
+        "plan_month": _number("usage.claude.plan_month") or None,
         "checked": stored.get("at"), "provider": None, "error": "",
     }
 
@@ -827,6 +828,7 @@ def report(since=None, now=None, wait=False, days=None):
         sid, unit = service["id"], service["unit"]
         service.setdefault("balance", None)
         service.setdefault("out", None)
+        service.setdefault("plan_month", None)
         service["session"] = _span(session.get(sid), unit) if since else None
         service["today"] = _span(today.get(sid), unit)
         period = service.pop("period_start", None)

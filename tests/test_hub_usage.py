@@ -105,6 +105,12 @@ class TestCounting(UsageCase):
 
 
 class TestStatus(UsageCase):
+    def test_claude_carries_the_price_of_its_plan(self):
+        self.assertIsNone(self.service("claude")["plan_month"])
+        db.set_setting("usage.claude.plan_month", "90")
+        self.assertEqual(self.service("claude")["plan_month"], 90)
+        self.assertIsNone(self.service("fish")["plan_month"])
+
     def test_claude_windows_set_the_state(self):
         later = time.time() + 3600
         db.set_setting("limits.claude", json.dumps({"windows": {

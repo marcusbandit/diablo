@@ -109,6 +109,7 @@ DEFAULTS = {
     "proactive.after_turn_min": "5",
     "usage.watch": "on",
     "usage.watch_min": "15",
+    "usage.claude.plan_month": "",
     "usage.fish.credit_start": "",
     "usage.fish.topup_at": "",
     "usage.fish.topup_adds": "",
