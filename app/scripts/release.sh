@@ -17,7 +17,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=1 ;;
     --no-build) build=0 ;;
     --notes) notes="${2:?--notes needs a text}"; shift ;;
-    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "release.sh: unknown argument $1" >&2; exit 1 ;;
   esac
   shift

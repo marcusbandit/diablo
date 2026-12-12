@@ -22,8 +22,14 @@ async function load() {
   const [last, welcomed] = await Promise.all([lastVersion.read(), welcome.seen()]);
   if (last === installed) return;
   const found = openingLines(changeList(byVersion), last, installed, welcomed);
-  await lastVersion.write(installed);
   if (found.length) set(found);
+  else await lastVersion.write(installed);
+}
+
+/** The card has been seen, so the next launch leaves it out. */
+export function seenWhatChanged() {
+  const installed = installer.installed()?.name;
+  if (installed) void lastVersion.write(installed).catch(() => undefined);
 }
 
 const subscribe = (fn: () => void) => {
@@ -33,7 +39,10 @@ const subscribe = (fn: () => void) => {
   };
 };
 
-export const closeWhatChanged = () => set(NONE);
+export function closeWhatChanged() {
+  seenWhatChanged();
+  set(NONE);
+}
 
 /** What changed since the version opened before this one, until it is closed; empty every time after. */
 export function useWhatChanged(): string[] {

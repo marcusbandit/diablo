@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, answers, brains, charter, coach, db, green, intro, japanese, lockguard, mcp_server, practice
+from hub import agent, answers, brains, charter, coach, db, furigana, green, intro, japanese, lockguard, mcp_server, practice
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -239,6 +239,12 @@ class ColourCase(CoachCase):
         names = [row["word"] for rows in listed.values() for row in rows]
         self.assertEqual(len(names), len(set(names)))
         self.assertIn("犬", [row["word"] for row in listed["new"]])
+
+    def test_a_word_stored_without_a_kana_reading_never_gets_another_one_over_it(self):
+        coach.mark("鳥", False, "tori", "bird", now=NOW)
+        with mock.patch.object(furigana, "in_kana", return_value="とり"):
+            row = next(row for row in coach.colour_list()["red"] if row["word"] == "鳥")
+        self.assertEqual(row["ruby"], [["鳥", "とり"]])
 
 
 class SpellingCase(CoachCase):

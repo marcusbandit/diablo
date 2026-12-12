@@ -46,6 +46,11 @@ describe("the card on opening", () => {
 describe("the release's own lines", () => {
   const run = (version: string) => Bun.spawnSync(["node", `${import.meta.dir}/../scripts/what-changed.mjs`, version]);
 
+  test("the app and its package say the same version", async () => {
+    const config = await Bun.file(`${import.meta.dir}/../app.config.ts`).text();
+    expect(config.match(/^  version: "([^"]+)"/m)?.[1]).toBe(pkg.version);
+  });
+
   test("this version has short plain lines, so it can be released", () => {
     const out = run(pkg.version);
     expect(out.stderr.toString()).toBe("");

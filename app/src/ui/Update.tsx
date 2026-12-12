@@ -1,3 +1,5 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { linesBetween } from "../changes";
@@ -5,9 +7,12 @@ import { S } from "../strings";
 import { color, font, radius, space, type } from "../tokens";
 import type { UpdateState } from "../update";
 import { updates } from "../useUpdate";
-import { closeWhatChanged } from "../useWhatChanged";
+import { closeWhatChanged, seenWhatChanged } from "../useWhatChanged";
 import { Chip } from "./Ask";
 import { Cross } from "./Icon";
+
+/** How long the What changed card stands on screen before it counts as seen. */
+const SEEN_MS = 2000;
 
 /** Whether the den offers the update: a newer build, not put away with Later in this run. */
 export function offered(u: UpdateState): boolean {
@@ -39,6 +44,13 @@ function Changes({ lines }: { lines: string[] }) {
 
 /** What the version just opened for the first time changed, with a cross to close it. */
 export function WhatChanged({ lines }: { lines: string[] }) {
+  // Seen only once it has stood uncovered for a moment: an introduction may open over it.
+  useFocusEffect(
+    useCallback(() => {
+      const wait = setTimeout(seenWhatChanged, SEEN_MS);
+      return () => clearTimeout(wait);
+    }, []),
+  );
   return (
     <View style={{ gap: space(1.5) }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
