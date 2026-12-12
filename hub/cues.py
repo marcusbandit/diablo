@@ -68,7 +68,7 @@ CATALOGUE = tuple(
         Cue("audience_laughing", SOUND, "audience laughing", NOBODY),
         Cue("background_laughter", SOUND, "background laughter", NOBODY),
         Cue("crowd_laughing", SOUND, "crowd laughing", NOBODY),
-        Cue("break", PAUSE, "break", also=("pause", "short pause")),
+        Cue("break", PAUSE, "break", also=("short break",)),
         Cue("long_break", PAUSE, "long-break", also=("long break", "long pause")),
     ]
     + [Cue(f"scoped_{name}", SCOPED, name) for name in
@@ -78,15 +78,19 @@ CATALOGUE = tuple(
 BY_ID = {cue.id: cue for cue in CATALOGUE}
 _BRACKETS = {name: cue for cue in CATALOGUE if cue.kind != SCOPED for name in (cue.tag, *cue.also)}
 _PAIRS = {cue.tag: cue for cue in CATALOGUE if cue.kind == SCOPED}
+OPENERS = "\"'([“‘「『"
 STRENGTHS = ("slightly", "very", "extremely")
 
 _TOKEN = re.compile(
-    r"(?P<code>```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|`[^`\n]*`)"
+    r"(?P<code>```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|(?<!`)(?P<tick>`+)(?!`)[^\n]*?(?<!`)(?P=tick)(?!`))"
     r"|\[(?P<strength>(?:" + "|".join(STRENGTHS) + r")[ ])?(?P<name>"
     + "|".join(re.escape(name) for name in sorted(_BRACKETS, key=len, reverse=True)) + r")\](?!\()"
     r"|<(?P<close>/?)(?P<pair>" + "|".join(_PAIRS) + r")>",
     re.IGNORECASE | re.DOTALL)
 _GLUED = re.compile(r"[A-Za-z0-9_)\]]")
+_GLUED_ENDS = re.compile(r"\s+[^\W\d_]|[,;!?]|\.(?:\s|\Z)|\s*\Z")
+_STARTS = re.compile(r"(?:\A|[\n.!?…。！？、]|(?:\n|\A)[ \t]*(?:[-*+•]|\d{1,3}[.)]))[\"')”’*_]*\s*\Z")
+_NAMED = re.compile(r"\s*(?:\Z|[.,;:!?)]|(?:and|or)\b)")
 _WORD = re.compile(r"\w")
 
 
@@ -117,14 +121,29 @@ def expressive(text):
     return str(getattr(text, "expressive", text) or "")
 
 
+def _meant(raw, found, after_cue):
+    """Whether a bracketed catalogue name is a cue here and not a word of the reply: a button called
+    [Break], items[break], or the mood was [happy]. A cue is lower case, or capitalised where a sentence
+    starts; only a sound or a pause may touch the word before it; and a feeling named at the end of a
+    sentence, or beside an and, is a word."""
+    cue = _BRACKETS[found.group("name").lower()]
+    before = raw[:found.start()]
+    starts = after_cue or bool(_STARTS.search(before[-12:] if len(before) > 12 else before))
+    inner = found.group(0)[1:-1]
+    if not inner.islower() and not (starts and inner[1:].islower()):
+        return False
+    if before and not after_cue and _GLUED.match(before[-1]):
+        return cue.kind in (SOUND, PAUSE) and bool(_GLUED_ENDS.match(raw, found.end()))
+    return starts or cue.kind in (SOUND, PAUSE) or not _NAMED.match(raw, found.end())
+
+
 def _parts(raw):
     out, at, cue_end = [], 0, -1
     for found in _TOKEN.finditer(raw):
         if found.group("code") is not None:
             continue
         if found.group("name"):
-            before = raw[found.start() - 1:found.start()]
-            if before and found.start() != cue_end and _GLUED.match(before):
+            if not _meant(raw, found, found.start() == cue_end):
                 continue
             cue = _BRACKETS[found.group("name").lower()]
             part = _Part(found.group(0), cue, (found.group("strength") or "").strip().lower())
@@ -178,12 +197,54 @@ def used(text):
     return list(dict.fromkeys(part.cue.id for part in _parts(expressive(text)) if part.cue))
 
 
+def lead(raw):
+    """How much of raw is the cues it opens with, and the space around them."""
+    at = 0
+    for part in _parts(raw):
+        if part.cue is None:
+            return at + len(part.text) - len(part.text.lstrip()) if at else 0
+        at += len(part.text)
+    return at
+
+
 def mapped(line, change):
     """change(text) done to a line without touching its cues: to the words, and to each stretch of words
     between the cues. A plain str is only changed."""
     if not isinstance(line, Line):
         return change(line)
     return Line(change(str(line)), between(line.expressive, change))
+
+
+def over(words, line):
+    """`words` with the cues of `line` put where they fall in it, for an app that sends a reply back
+    without its Markdown. Counted in letters, so only the same words can match: others stay plain."""
+    letters = [at for at, char in enumerate(words) if char.isalnum()]
+    marks, count = [], 0
+    for part in _parts(expressive(line)):
+        if part.cue is None:
+            count += sum(char.isalnum() for char in part.text)
+        else:
+            marks.append((count, part))
+    if not marks or count != len(letters):
+        return words
+    out, last = "", 0
+    for count, part in marks:
+        ends = part.close or count == len(letters)
+        at = (letters[count - 1] + 1 if count else 0) if ends else letters[count]
+        while not ends and at > last and words[at - 1] in OPENERS:
+            at -= 1
+        while part.close and words[at:at + 1] and words[at] in ".!?…。！？":
+            at += 1
+        at = max(at, last)
+        if part.cue.kind == SCOPED:
+            tag = part.text
+        elif count == len(letters):
+            at, tag = len(words), " " + part.text
+        else:
+            tag = part.text + " "
+        out += words[last:at] + tag
+        last = at
+    return Line(words, out + words[last:])
 
 
 def between(raw, change):
@@ -217,20 +278,21 @@ class Reader:
     def line(self, raw):
         raw = f"{self.held} {raw}".strip() if self.held else str(raw)
         before = "".join(f"<{name}>" for name in self.open)
+        still = list(self.open)
         for part in _parts(raw):
             if part.cue is None or part.cue.kind != SCOPED:
                 continue
             if not part.close:
-                self.open.append(part.cue.tag)
-            elif part.cue.tag in self.open:
-                self.open.remove(part.cue.tag)
+                still.append(part.cue.tag)
+            elif part.cue.tag in still:
+                still.remove(part.cue.tag)
         said = read(raw)
         if not _WORD.search(said):
             self.held = raw
             return Line("", "")
-        self.held = ""
+        self.held, self.open = "", still
         after = "".join(f"</{name}>" for name in reversed(self.open))
-        return Line(said, before + raw + after)
+        return Line(str(said).strip(), before + raw + after)
 
 
 def allowed(cue, persona):
@@ -270,6 +332,10 @@ def for_model(text, model):
     """Fish documents the pairs for S3 Pro only, so an S2 model gets the brackets without them."""
     if not str(model or "").startswith("s2"):
         return text
+    return unpaired(text)
+
+
+def unpaired(text):
     return "".join(part.text for part in _parts(str(text)) if part.cue is None or part.cue.kind != SCOPED)
 
 

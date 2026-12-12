@@ -15,13 +15,14 @@ from . import cues, db
 PENDING_S = 900
 LINES = 80
 LINE_CHARS = 2000
+WHOLE_CHARS = 12000
 
 _lock = threading.Lock()
 _pending = {}
 
 
 def row(text, engine, model="", where="", at=None):
-    return {"text": str(text or "")[:LINE_CHARS], "engine": str(engine or "")[:40], "model": str(model or "")[:80],
+    return {"text": str(text or "")[:WHOLE_CHARS], "engine": str(engine or "")[:40], "model": str(model or "")[:80],
             "where": str(where or "")[:20], "at": round(time.time() if at is None else float(at), 3)}
 
 
@@ -35,7 +36,7 @@ def clean(rows):
             at = float(item.get("at") or time.time())
         except (TypeError, ValueError):
             at = time.time()
-        out.append(row(item["text"], item["engine"], item.get("model"), item.get("where"), at))
+        out.append(row(str(item["text"])[:LINE_CHARS], item["engine"], item.get("model"), item.get("where"), at))
     return out
 
 

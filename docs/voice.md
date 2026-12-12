@@ -90,7 +90,8 @@ added or taken from a persona in one place. Diablo has no laughing cue; Milim ma
   the normal text: captions, notifications, Telegram, pushes, threads, summaries, history, search and
   every voice but Fish.
 - Only a tag in the catalogue is a cue. `[1]`, `[x](link)`, `items[break]`, checkboxes, other tags and
-  anything in code stay in the reply.
+  anything in code stay in the reply. So does a catalogue word used as a word: a button called
+  `[Break]`, or a mood that was `[happy]` at the end of a sentence.
 - Sentences keep their own cues when a reply streams. A pair open over a sentence end is closed there
   and opened again on the next one, and a cue alone on a line goes to the line after it.
 - `pronunciation.acted` swaps readings and kana in between the cues. A cue the persona never uses, and

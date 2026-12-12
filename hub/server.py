@@ -608,7 +608,7 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     said = said if said and said["role"] == "assistant" else None
     acted = cues.read((body.expressive.strip() or (said or {}).get("expressive") or "")[:SPEECH_MAX_CHARS * 2])
     if acted and sentences.key(acted) == sentences.key(text):
-        text = cues.Line(text, acted.expressive)
+        text = cues.over(text, acted)
     sent = []
     try:
         audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona, sent)
@@ -948,6 +948,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         if answered is not None:
             return {
                 "reply": answered["text"],
+                **({"expressive": answered["expressive"]} if answered.get("expressive") else {}),
                 "backend": (answered["meta"] or {}).get("backend"),
                 "id": answered["id"],
                 "section": section["id"],

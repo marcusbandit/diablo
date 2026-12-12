@@ -54,6 +54,16 @@ class TestRead(unittest.TestCase):
                     "List[int] and dict[str, int].", "- [ ] one\n- [x] two", "if a < slow and b > 2:"):
             self.check(raw, raw)
 
+    def test_a_word_in_brackets_is_not_a_cue(self):
+        for raw in ("Press [Pause] to stop.", "Press [pause] to stop.", "Press [Break] to stop.", "Status: [moved] and [confused].",
+                    "The mood was [happy].", "Options: [calm], [happy].", "``[break]`` and ``x [break] y``", "`` ` [sighing] ``"):
+            self.check(raw, raw)
+
+    def test_a_cue_may_touch_the_word_before_it(self):
+        self.check("It is done[break] next one.", "It is done next one.", "break")
+        self.check("(finally)[sighing], sir.", "(finally), sir.", "sighing")
+        self.check("Well, [sarcastic] lovely.", "Well, lovely.", "sarcastic")
+
     def test_nothing_and_none(self):
         self.check("", "")
         self.assertEqual(cues.read(None), "")
@@ -102,7 +112,7 @@ class TestCatalogue(unittest.TestCase):
 
 class TestVoiced(unittest.TestCase):
     def test_fish_gets_its_own_spelling(self):
-        self.assertEqual(cues.voiced(cues.read("It [pause] worked, [sigh] sir."), "diablo"), "It [break] worked, [sighing] sir.")
+        self.assertEqual(cues.voiced(cues.read("It [short break] worked, [sigh] sir."), "diablo"), "It [break] worked, [sighing] sir.")
 
     def test_a_pair_without_its_other_half_is_left_out(self):
         self.assertEqual(cues.voiced(cues.read("A <whisper>secret."), "diablo"), "A secret.")
@@ -112,6 +122,14 @@ class TestVoiced(unittest.TestCase):
         said = "[happy] A <whisper>secret</whisper>."
         self.assertEqual(cues.for_model(said, "s2.1-pro-free"), "[happy] A secret.")
         self.assertEqual(cues.for_model(said, "s3-pro"), said)
+
+    def test_the_cues_go_into_the_same_words_without_their_markdown(self):
+        line = cues.read('[calm] **Off**, sir.\n\n- `lamp`\n- [break] "the <soft>door</soft>" [sigh]')
+        said = cues.over('Off, sir. lamp. "the door"', line)
+        self.assertEqual(said.expressive, '[calm] Off, sir. lamp. [break] "the <soft>door</soft>" [sigh]')
+        self.assertEqual(str(said), 'Off, sir. lamp. "the door"')
+        self.assertEqual(cues.over("今日は元気です。", cues.read("[happy] 今日は[break]元気です。")).expressive, "[happy] 今日は[break] 元気です。")
+        self.assertNotIsInstance(cues.over("Other words.", line), cues.Line)
 
     def test_kana_and_readings_still_go_in_between_the_cues(self):
         with mock.patch("hub.pronunciation.PATH", Path("/nonexistent.toml")), mock.patch("hub.localenv.get", return_value=None):
@@ -143,6 +161,23 @@ class TestSentences(unittest.TestCase):
         lines = sentences.split(cues.read("- <soft>the lamp.</soft>\n- <slow>the door</slow>"))
         self.assertEqual(lines, ["the lamp.", "the door."])
 
+    def test_a_pair_opened_on_its_own_line_still_closes(self):
+        lines = sentences.split(cues.read("<whisper>\n\nSecret.</whisper>\n\nPlain. Again."))
+        self.assertEqual([str(line) for line in lines], ["Secret.", "Plain.", "Again."])
+        self.assertEqual([cues.voiced(line) for line in lines], ["<whisper> Secret.</whisper>", "Plain.", "Again."])
+
+    def test_a_cue_before_a_list_a_heading_or_code_changes_none_of_them(self):
+        raw = "[calm] 1. First thing\n[break] 2. Second\n[calm] ## Heading\n[calm] ```\ncode\n```\nDone."
+        for size in (1, 3, len(raw)):
+            splitter, lines = sentences.Splitter(), []
+            for at in range(0, len(raw), size):
+                lines += splitter.feed(raw[at:at + size])
+            self.assertEqual(lines + splitter.flush(), ["[calm] First thing.", "[break] Second.", "Done."])
+
+    def test_an_abbreviation_in_a_pair_does_not_end_the_sentence(self):
+        self.assertEqual([str(line) for line in sentences.split(cues.read("<emphasis>Dr. Example</emphasis> called."))],
+                         ["Dr. Example called."])
+
     def test_a_cue_alone_goes_to_the_next_line(self):
         lines = sentences.split(cues.read("[happy]\nGood news."))
         self.assertEqual(lines, ["Good news."])
@@ -172,6 +207,10 @@ class TestTurn(unittest.TestCase):
             self.assertEqual([h[0] for h in heard], ["The lights are off.", "Good night, sir."])
             self.assertEqual([h[0].expressive for h in heard], ["[satisfied] The lights are off.", "[break] Good night, sir."])
             self.assertEqual((result.text, result.text.expressive), ("The lights are off. Good night, sir.", text))
+
+    def test_a_pair_in_the_quick_line_goes_whole(self):
+        line = intro.tidy("<whisper>On it</whisper>, sir.")
+        self.assertEqual((str(line), line.expressive), ("On it, sir.", "On it, sir."))
 
     def test_the_quick_line_keeps_the_cue_it_opens_with(self):
         line = intro.tidy('"[curious] Looking into it."')
@@ -289,6 +328,9 @@ class TestChat(HubCase):
                                           "text": "[calm] The lights are off. All nine."})
         self.assertEqual([r["where"] for r in db.get_message(done["id"])["voiced"]], ["desk", "desk"])
 
+    def test_a_long_line_the_hub_said_is_kept_whole(self):
+        self.assertEqual(len(voiced.row("a" * 3500, "fish")["text"]), 3500)
+
     def test_only_the_hub_token_reports(self):
         server.app.dependency_overrides[server.require_token] = lambda: {"device": "phone"}
         self.addCleanup(server.app.dependency_overrides.clear)
@@ -350,7 +392,7 @@ class TestHubVoices(HubCase):
         reply = db.add_message("phone", "assistant", cues.read("[calm] **Off**, sir."), {"section": "diablo"})
         with mock.patch.object(server, "publish") as publish:
             self.client.post("/v1/speech", headers=HEADERS, json={"text": "Off, sir.", "persona": "diablo", "message": reply})
-        self.assertTrue(client.calls[0]["json"]["text"].startswith("[calm] "))
+        self.assertEqual(client.calls[0]["json"]["text"], "[calm] Off, sir.")
         event = publish.call_args.args[0]
         self.assertEqual((event["kind"], event["id"], event["section"], event["voice"]["model"]), ("voiced", reply, "diablo", "s3-pro"))
 

@@ -148,7 +148,7 @@ def prompt(text, persona, sir=None, nihongo=None, asked=None):
 def tidy(text):
     """One plain spoken sentence, with the cue it may open with beside it (hub/cues.py), or "" when the
     model gave nothing usable."""
-    text = re.sub(r"[*_#>`|]+", "", str(text or ""))
+    text = re.sub(r"[*_#>`|]+", "", cues.unpaired(str(text or "")))
     text = re.sub("\\s*[" + chr(8212) + chr(8211) + "]\\s*", ", ", text)
     text = " ".join(text.split()).strip().strip('"').strip()
     if not text or text.endswith("?"):

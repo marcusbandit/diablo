@@ -14,6 +14,7 @@ LIMIT = 220
 CLOSED = r"(?:</(?:" + "|".join(cue.tag for cue in cues.CATALOGUE if cue.kind == cues.SCOPED) + r")>)*"
 END = re.compile(r"[.!?]+[\"')\]”’]*" + CLOSED + r"(?=\s)", re.I)
 CUE_CHARS = 30
+OPENING = re.compile(r"\[[^\]\n]{0,%d}|</?[a-z]{0,10}" % CUE_CHARS, re.I)
 ABBREVIATIONS = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "st", "approx", "cf"}
 FENCES = ("```", "~~~")
 LIST = re.compile(r"(?:[-*+•]|\d{1,3}[.)])\s")
@@ -27,11 +28,16 @@ LINK = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)", re.I)
 
 
 def _kind(line, ended):
-    """What a line is from its start: prose, item (a list item), fence, skip (a table row or a
-    heading), or None while too little of it has arrived to tell."""
+    """What a line is from its start, behind any cues it opens with: prose, item (a list item), fence,
+    skip (a table row or a heading), or None while too little of it has arrived to tell."""
     head = line.lstrip()
     if not head:
         return "blank" if ended else None
+    head = head[cues.lead(head):]
+    if not head:
+        return "prose" if ended else None
+    if not ended and OPENING.fullmatch(head):
+        return None
     if head.startswith(FENCES):
         return "fence"
     if LIST.match(head):
@@ -46,7 +52,8 @@ def _kind(line, ended):
 
 def _unbullet(line):
     head = line.lstrip()
-    return head[LIST.match(head).end():]
+    at = cues.lead(head)
+    return head[:at] + head[at + LIST.match(head[at:]).end():]
 
 
 def _speakable(text):
@@ -131,7 +138,7 @@ class Splitter:
     def _boundary(self):
         for found in END.finditer(self.prose):
             before = self.prose[:found.start()]
-            word = re.split(r"[\s(\[]", before)[-1].lower() if before else ""
+            word = re.split(r"[\s(\[\]>]", before)[-1].lower() if before else ""
             if word in ABBREVIATIONS or before.count("`") % 2:
                 continue
             return found.end()
