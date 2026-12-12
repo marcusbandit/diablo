@@ -190,7 +190,6 @@ def test_a_temperature_is_checked_after_the_lamps_own_range():
 def test_checked_lights_retries_once_then_reports_what_still_failed(monkeypatch):
     sent = []
     monkeypatch.setattr(brains.hue, "hue_light", lambda word, target, **o: sent.append((word, target)) or "ok")
-    monkeypatch.setattr(brains, "VERIFY_PAUSE_S", 0)
     reads = iter([lamps(right={"on": True}, left={"on": False}), lamps(right={"on": False}, left={"on": False})])
     monkeypatch.setattr(brains, "lamps_now", lambda age=3.0: next(reads))
     result, problems = brains.checked_lights([("all", "off", {})])
@@ -205,7 +204,6 @@ def test_checked_lights_retries_once_then_reports_what_still_failed(monkeypatch)
 def test_run_direct_says_plainly_when_a_light_did_not_take(monkeypatch):
     monkeypatch.setattr(brains, "lamps_now", lambda age=3.0: lamps(right={"reachable": False}, left={"reachable": False}))
     monkeypatch.setattr(brains.hue, "hue_light", lambda *a, **k: "ok")
-    monkeypatch.setattr(brains, "VERIFY_PAUSE_S", 0)
     decision = route.Decision(subject="home_control", tier="fast", reason="", path=[])
     decision.direct = {"kind": "hue", "action": "lights_on", "target": "all", "amount": "normal", "color": "none"}
     turn = asyncio.run(brains.run_direct("main", "lights on", decision))
@@ -303,7 +301,6 @@ def test_a_partly_failed_change_names_what_did_change(monkeypatch):
         return lamps(right={"reachable": False})
     monkeypatch.setattr(brains, "lamps_now", gone)
     monkeypatch.setattr(brains.hue, "hue_light", lambda *a, **k: "ok")
-    monkeypatch.setattr(brains, "VERIFY_PAUSE_S", 0)
     decision = route.Decision(subject="home_control", tier="fast", reason="", path=[])
     decision.direct = {"kind": "hue", "action": "lights_on", "target": "all", "amount": "normal", "color": "none"}
     turn = asyncio.run(brains.run_direct("main", "lights on", decision))

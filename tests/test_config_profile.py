@@ -185,3 +185,28 @@ def test_mail_sorted_under_the_old_labels_gets_the_new_ones(monkeypatch, tmp_pat
     row = sqlite3.connect(path).execute("SELECT category, kind FROM mails").fetchone()
     mailbox.reset_for_tests()
     assert row == ("peer", "for_owner")
+
+
+def _fresh(code, env):
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, check=True)
+    return done.stdout
+
+
+def test_a_thread_asks_for_the_owner_by_his_configured_name():
+    code = ("from hub import t3settle as t; print(t.MARK); print(t.MESSAGES['ship']); "
+            "print(t.NEEDS.findall('Done.\\n\\n**' + t.MARK + ': Ship it?**\\nNEEDS OWNER: Or not?'))")
+    named = _fresh(code, {**os.environ, **PROFILE})
+    assert "NEEDS ROBIN" in named and "Robin was asked whether to merge {prs}" in named
+    assert "['Ship it?', 'Or not?']" in named and "{owner}" not in named.lower()
+    unnamed = _fresh(code, {**os.environ, **PROFILE, "DIABLO_OWNER_NAME": ""})
+    assert "NEEDS OWNER: <one short" in unnamed and "Your owner was asked" in unnamed
+
+
+def test_spoken_prompts_and_replies_carry_the_configured_name_and_title():
+    code = ("from hub import answers, duereminders, intro, practice, talk; "
+            "print(intro.RULES, intro.SIR, intro.VOICES, practice.JUDGE, talk.ORIGIN, talk.NOTE, duereminders.LINES['done'], duereminders.ZONE.key); "
+            "print('tail:' + answers._TAIL.sub('', 'weather boss'))")
+    said = _fresh(code, {**os.environ, **PROFILE})
+    assert "the moment Robin stops speaking" in said and "address him as boss" in said and "Boss and my lord" in said
+    assert "practice for Robin, a beginner" in said and "not from Robin" in said and "Robin hears none of it" in said
+    assert "Very good, boss. Marked done." in said and "America/Toronto" in said and "tail:weather\n" in said

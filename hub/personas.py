@@ -33,6 +33,21 @@ NAMES = {DIABLO: "Diablo", MILIM: "Milim"}
 
 # The settings key that holds each voice. Diablo keeps the key every client already reads.
 VOICE_KEYS = {DIABLO: "tts_voice_id", MILIM: "milim.voice_id"}
+FISH_KEYS = {DIABLO: "fish.voice_id", MILIM: "milim.fish_voice_id"}
+FISH_DEFAULTS = {DIABLO: "678035d6b95945398596c1137bbde937", MILIM: "91f2fedea8bc4465a6c668b2776be809"}
+# Each Fish voice has its own pace (prosody.speed), calibrated so a spoken reply runs at about
+# 200 words a minute (docs/voice.md). The two voices read at different natural speeds.
+FISH_SPEED_KEYS = {DIABLO: "fish.speed", MILIM: "milim.fish_speed"}
+FISH_SPEED_DEFAULTS = {DIABLO: "1.22", MILIM: "1.15"}
+# The calibrated pace of the voice each persona speaks in by default, once a kept catalogue voice
+# replaced the built in one (hub/voicebook.py): her Fish pace over it is how much faster than normal
+# she speaks.
+FISH_BASE_KEYS = {DIABLO: "fish.base_speed", MILIM: "milim.fish_base_speed"}
+
+KOKORO_KEYS = {DIABLO: "kokoro.voice", MILIM: "milim.kokoro_voice"}
+KOKORO_DEFAULTS = {DIABLO: "bm_george", MILIM: "af_heart"}
+KOKORO_JA_KEYS = {DIABLO: "kokoro.ja_voice", MILIM: "milim.kokoro_ja_voice"}
+KOKORO_JA_DEFAULTS = {DIABLO: "jm_kumo", MILIM: "jf_alpha"}
 
 # How Whisper writes each name. The owner's Danish accent gives Milim as Melim, Mellim, Milym
 # and the like; the second vowel is never an e, so the Danish "mellem" stays a word.
@@ -151,11 +166,46 @@ def voice(settings, persona):
     return own or str(settings.get(VOICE_KEYS[DIABLO]) or "").strip()
 
 
+def kokoro_voice(settings, persona, japanese=False):
+    """The persona's local Kokoro voice (or her Japanese one), from the settings or the default."""
+    persona = valid(persona) or DIABLO
+    keys, defaults = (KOKORO_JA_KEYS, KOKORO_JA_DEFAULTS) if japanese else (KOKORO_KEYS, KOKORO_DEFAULTS)
+    return str(settings.get(keys[persona]) or "").strip() or defaults[persona]
+
+
+def fish_voice(settings, persona):
+    """The persona's Fish Audio voice. Milim falls back to Diablo's while hers is unset."""
+    persona = valid(persona) or DIABLO
+    own = str(settings.get(FISH_KEYS[persona]) or "").strip()
+    if own:
+        return own
+    if persona == MILIM and not str(settings.get(FISH_KEYS[DIABLO]) or "").strip():
+        return FISH_DEFAULTS[MILIM]
+    return str(settings.get(FISH_KEYS[DIABLO]) or "").strip() or FISH_DEFAULTS[DIABLO]
+
+
+def fish_speed(settings, persona):
+    """The persona's Fish pace as the setting holds it, a string; her own default while unset."""
+    persona = valid(persona) or DIABLO
+    return str(settings.get(FISH_SPEED_KEYS[persona]) or "").strip() or FISH_SPEED_DEFAULTS[persona]
+
+
+def fish_base(settings, persona):
+    """The calibrated pace of the persona's default voice, a float: 1.0 of set_speech_rate."""
+    persona = valid(persona) or DIABLO
+    try:
+        return float(str(settings.get(FISH_BASE_KEYS[persona]) or "").strip() or FISH_SPEED_DEFAULTS[persona])
+    except (TypeError, ValueError):
+        return float(FISH_SPEED_DEFAULTS[persona])
+
+
 def voiced(settings, persona):
-    """A copy of the settings with tts_voice_id set to this persona's voice, for code that reads
-    tts_voice_id directly (the phrase bank, lip sync)."""
+    """A copy of the settings with tts_voice_id, fish.voice_id and fish.speed set to this
+    persona's, for code that reads them directly (the phrase bank, lip sync)."""
     out = dict(settings)
     out[VOICE_KEYS[DIABLO]] = voice(settings, persona)
+    out[FISH_KEYS[DIABLO]] = fish_voice(settings, persona)
+    out[FISH_SPEED_KEYS[DIABLO]] = fish_speed(settings, persona)
     return out
 
 

@@ -116,6 +116,7 @@ for a message to that person. docs/mail.md has the rest.
 |---|---|---|
 | `DIABLO_SELFTEST_UNITS` | none | The units checked on every box (docs/selftest.md). |
 | `DIABLO_SELFTEST_FIX_ENVS` | none | The T3 boxes fix threads start on, best first. |
+| `FISH_API_KEY` | none | The Fish Audio key, when neither the `fish.api_key` setting nor config.toml holds one (docs/voice.md). |
 | `DIABLO_SAY_AS` | none | `word=reading` pairs for the voice. |
 | `DIABLO_SAY_ENGLISH` | none | Words the voice keeps English. |
 | `DIABLO_SAY_JAPANESE` | none | Words the voice reads as romaji. |
@@ -134,7 +135,8 @@ These rarely change; the hub's units and the tests set them.
 | `DIABLO_PERSONA_MD` | `~/Projects/diablo/PERSONA.md` |
 | `DIABLO_HIMALAYA` | `/usr/local/bin/himalaya` |
 | `DIABLO_T3_TOKENS` | `~/.local/state/diablo/t3-mcp.json` |
-| `DIABLO_AUTOSHIP`, `DIABLO_SELFTEST` | on; `0` turns them off |
+| `DIABLO_VOICES` | `~/.config/diablo/voices.json` |
+| `DIABLO_AUTOSHIP`, `DIABLO_SELFTEST`, `DIABLO_SPENDWATCH` | on; `0` turns them off |
 
 The keys the desktop box, the apps and the room camera read are in the other sections of
 `deploy/local.env.example`.

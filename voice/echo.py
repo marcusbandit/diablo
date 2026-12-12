@@ -1,0 +1,355 @@
+"""His own voice taken out of the mic, so Marcus can cut him off with the name while he talks.
+
+The mic hears the room, and while a reply plays the room is mostly Diablo. A score the wake
+detector gives that mix says little: his own line with his name in it fired the mic at 1.000
+(2026-12-09), which is why voice/ownsound.py closes the detector while the ears play. This
+module opens it again for the one case that matters, Marcus saying the name over a reply.
+
+The reference is the speaker tap (voice/speakers.py), the default sink's monitor: exactly what
+goes out, his voice and anything else playing. Both it and the mic are PipeWire streams on the
+same graph clock, so once the two are lined up they stay lined up sample for sample. Speex's
+echo canceller (libspeexdsp, through ctypes) learns the path from the speakers to the mic and
+subtracts it; its preprocessor takes out what is left of the echo. The canceller keeps what it
+learned between replies, since the room does not move.
+
+Echo.clean(piece, at) takes a raw mic piece, before the noise filter, and returns it with the
+speakers taken out, or None when it could not be cleaned (no tap, no libspeexdsp, not lined up
+yet). The mic then marks the block as not cleaned and the gate stays shut for it, as before.
+"""
+
+import collections
+import ctypes
+import ctypes.util
+import logging
+import threading
+
+import numpy as np
+
+log = logging.getLogger("diablo.echo")
+
+RATE = 16000
+FRAME = 160
+FILTER_S = 0.35
+# The mic hears a sample later than the monitor carries it: the device's output latency, the
+# air, the mic's input latency. The reference is taken this much earlier than the mic block's
+# stamp, and the filter's length covers the rest.
+LEAD_S = 0.05
+# Seconds of the tap kept, enough for a reply's first block to find its reference.
+KEEP_S = 8.0
+ECHO_STATE = 24
+SAMPLING_RATE = 24
+SET_DENOISE = 0
+SET_AGC = 2
+SET_VAD = 4
+SET_DEREVERB = 8
+SET_ECHO_SUPPRESS = 20
+SET_ECHO_SUPPRESS_ACTIVE = 22
+ECHO_SUPPRESS_DB = -45
+ECHO_SUPPRESS_ACTIVE_DB = -20
+ORIGINS = 50
+# Lining the mic up with the tap: how much of both is compared, how far either way of where the
+# clocks put it the echo is looked for, how sharp its peak must stand out, how quiet the sound
+# may be, and how often it is checked again while the ears play.
+ALIGN_S = 1.5
+SEARCH_S = 1.5
+ALIGN_SHARP = 20.0
+BAND = (200.0, 3500.0)
+ALIGN_MIN_DB = -65.0
+RETRY_S = 0.5
+CHECK_S = 6.0
+MOVE = 16
+
+_LIB = {}
+
+
+def library():
+    """libspeexdsp, or None when this box has none."""
+    if "lib" in _LIB:
+        return _LIB["lib"]
+    lib = None
+    for name in (ctypes.util.find_library("speexdsp"), "libspeexdsp.so.1", "libspeexdsp.so"):
+        if not name:
+            continue
+        try:
+            lib = ctypes.CDLL(name)
+            break
+        except OSError:
+            continue
+    if lib is not None:
+        lib.speex_echo_state_init.restype = ctypes.c_void_p
+        lib.speex_echo_state_init.argtypes = [ctypes.c_int, ctypes.c_int]
+        lib.speex_echo_state_destroy.argtypes = [ctypes.c_void_p]
+        lib.speex_echo_state_reset.argtypes = [ctypes.c_void_p]
+        lib.speex_echo_ctl.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+        lib.speex_echo_cancellation.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        lib.speex_preprocess_state_init.restype = ctypes.c_void_p
+        lib.speex_preprocess_state_init.argtypes = [ctypes.c_int, ctypes.c_int]
+        lib.speex_preprocess_state_destroy.argtypes = [ctypes.c_void_p]
+        lib.speex_preprocess_ctl.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+        lib.speex_preprocess_run.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    _LIB["lib"] = lib
+    return lib
+
+
+def available():
+    return library() is not None
+
+
+def _pcm(audio):
+    return np.ascontiguousarray(np.clip(audio, -1.0, 1.0) * 32767.0, dtype=np.int16)
+
+
+class Speex:
+    """One echo canceller with its residual echo suppressor, fed in FRAME sized steps."""
+
+    def __init__(self, rate=RATE, frame=FRAME, filter_s=FILTER_S, suppress=True):
+        lib = library()
+        if lib is None:
+            raise OSError("libspeexdsp is not installed")
+        self.lib, self.frame = lib, frame
+        self.state = lib.speex_echo_state_init(frame, int(filter_s * rate))
+        value = ctypes.c_int(rate)
+        lib.speex_echo_ctl(self.state, SAMPLING_RATE, ctypes.byref(value))
+        self.pre = None
+        if suppress:
+            self.pre = lib.speex_preprocess_state_init(frame, rate)
+            for key, number in ((SET_DENOISE, 0), (SET_AGC, 0), (SET_VAD, 0), (SET_DEREVERB, 0),
+                                (SET_ECHO_SUPPRESS, ECHO_SUPPRESS_DB),
+                                (SET_ECHO_SUPPRESS_ACTIVE, ECHO_SUPPRESS_ACTIVE_DB)):
+                value = ctypes.c_int(number)
+                lib.speex_preprocess_ctl(self.pre, key, ctypes.byref(value))
+            lib.speex_preprocess_ctl(self.pre, ECHO_STATE, ctypes.c_void_p(self.state))
+        self._lock = threading.Lock()
+
+    def process(self, mic, ref):
+        """The mic with the reference's echo taken out. Both float, the same length, a whole
+        number of frames."""
+        mic, ref = _pcm(mic), _pcm(ref)
+        out = np.empty_like(mic)
+        frame = self.frame
+        with self._lock:
+            for at in range(0, len(mic) - frame + 1, frame):
+                near = mic[at:at + frame]
+                far = ref[at:at + frame]
+                clean = np.empty(frame, dtype=np.int16)
+                self.lib.speex_echo_cancellation(self.state, near.ctypes.data, far.ctypes.data, clean.ctypes.data)
+                if self.pre is not None:
+                    self.lib.speex_preprocess_run(self.pre, clean.ctypes.data)
+                out[at:at + frame] = clean
+        return out.astype(np.float32) / 32768.0
+
+    def reset(self):
+        """Forgets the learned echo path, after the line up moved."""
+        with self._lock:
+            if self.state is not None:
+                self.lib.speex_echo_state_reset(self.state)
+
+    def close(self):
+        with self._lock:
+            if self.pre is not None:
+                self.lib.speex_preprocess_state_destroy(self.pre)
+                self.pre = None
+            if self.state is not None:
+                self.lib.speex_echo_state_destroy(self.state)
+                self.state = None
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+class Reference:
+    """The speaker tap's samples, counted from when the tap opened, and an estimate of the
+    monotonic time of sample 0. A block's stamp is when it arrived, so its last sample is taken
+    to be at that stamp; the median over the last blocks irons out how late each read was."""
+
+    def __init__(self, keep_s=KEEP_S, rate=RATE):
+        self.rate = rate
+        self.size = int(keep_s * rate)
+        self._lock = threading.Lock()
+        self.restart()
+
+    def restart(self):
+        with self._lock:
+            self.ring = np.zeros(self.size, dtype=np.float32)
+            self.count = 0
+            self.origins = collections.deque(maxlen=ORIGINS)
+            self.epoch = getattr(self, "epoch", 0) + 1
+
+    def feed(self, block, stamp):
+        block = np.asarray(block, dtype=np.float32)
+        with self._lock:
+            n = len(block)
+            if n >= self.size:
+                block, n = block[-self.size:], self.size
+            at = self.count % self.size
+            first = min(n, self.size - at)
+            self.ring[at:at + first] = block[:first]
+            self.ring[:n - first] = block[first:]
+            self.count += len(block)
+            self.origins.append(stamp - self.count / self.rate)
+
+    def origin(self):
+        with self._lock:
+            return float(np.median(self.origins)) if self.origins else None
+
+    def take(self, start, n):
+        """Samples start..start+n, or None when they are not all in hand."""
+        with self._lock:
+            if start < 0 or start + n > self.count or start < self.count - self.size:
+                return None
+            at = start % self.size
+            first = min(n, self.size - at)
+            return np.concatenate([self.ring[at:at + first], self.ring[:n - first]])
+
+
+REFERENCE = Reference()
+
+
+def lag(near, far, search, rate=RATE):
+    """Where near sits in far, by GCC-PHAT over the speech band: the shift s with near[i] lined
+    up on far[i + s], and how sharply it stands out. far is near's length plus 2 * search."""
+    n = len(far)
+    size = 1 << int(np.ceil(np.log2(2 * n)))
+    cross = np.fft.rfft(far, size) * np.conj(np.fft.rfft(near, size))
+    freqs = np.fft.rfftfreq(size, 1.0 / rate)
+    cross = cross / (np.abs(cross) + 1e-12) * ((freqs > BAND[0]) & (freqs < BAND[1]))
+    corr = np.fft.irfft(cross, size)[:2 * search + 1]
+    best = int(np.argmax(corr))
+    spread = float(np.median(np.abs(corr))) + 1e-12
+    return best, float(corr[best]) / spread
+
+
+class Echo:
+    """Cleans the mic against a Reference. Feed every mic piece in order, active or not, so the
+    two streams stay counted; only active pieces are cleaned.
+
+    The two are lined up by measuring, not by the clocks: on the desk box the stamps put the tap
+    780 ms off (2026-12-11), which leaves nothing cancelled. While the ears play, a worker
+    thread finds the echo of the tap in the mic (GCC-PHAT over ALIGN_S of both, around where the
+    stamps say it should be) and the reference is then taken LEAD_S ahead of it. Both are
+    PipeWire streams on one clock, so the line holds by counting samples; it is checked again
+    every CHECK_S of playing. Until the first line up, nothing is cleaned and the gate stays
+    shut. A mic overflow or a reopened tap starts over."""
+
+    def __init__(self, reference=None, lead_s=LEAD_S, rate=RATE, canceller=None, worker=True):
+        self.reference = REFERENCE if reference is None else reference
+        self.mic = Reference(keep_s=KEEP_S, rate=rate)
+        self.lead_s = lead_s
+        self.rate = rate
+        self.canceller = canceller
+        self.offset = None
+        self.seen = None
+        self.epoch = self.reference.epoch
+        self.active_s = 0.0
+        self.checked_at = None
+        self.tried_at = -1e9
+        self._wake = threading.Event()
+        self._busy = False
+        if worker:
+            threading.Thread(target=self._work, name="echo-align", daemon=True).start()
+
+    @property
+    def count(self):
+        return self.mic.count
+
+    def lost(self):
+        """Mic samples went missing: line the streams up again."""
+        self.offset = self.seen = None
+        self.mic.restart()
+
+    def clean(self, piece, at, active=True):
+        """piece with the speakers taken out, or None when it was not cleaned. at is when the
+        piece's last sample was captured."""
+        first = self.mic.count
+        self.mic.feed(piece, at)
+        if not active or len(piece) % FRAME:
+            return None
+        self.active_s += len(piece) / self.rate
+        if self.epoch != self.reference.epoch:
+            self.offset, self.seen, self.epoch = None, None, self.reference.epoch
+        due = self.offset is None or self.checked_at is None or self.active_s - self.checked_at >= CHECK_S
+        if due and self.active_s - self.tried_at >= RETRY_S and not self._busy:
+            self.tried_at = self.active_s
+            self._wake.set()
+        offset = self.offset
+        if offset is None:
+            return None
+        ref = self.reference.take(first + offset, len(piece))
+        if ref is None:
+            return None
+        canceller = self._canceller()
+        if canceller is None:
+            return None
+        return canceller.process(piece, ref)
+
+    def _canceller(self):
+        if self.canceller is None:
+            try:
+                self.canceller = Speex(rate=self.rate)
+            except OSError as error:
+                log.warning("no echo canceller, the ears stay shut while they talk: %s", error)
+                self.canceller = False
+        return self.canceller or None
+
+    def _work(self):
+        while True:
+            self._wake.wait()
+            self._wake.clear()
+            self._busy = True
+            try:
+                self.align()
+            except Exception:
+                log.exception("lining the mic up with the speakers failed")
+            finally:
+                self._busy = False
+
+    def align(self):
+        """Measures where the speakers' sound sits in the mic and lines the two up. True when it
+        found it."""
+        rate, epoch = self.rate, self.reference.epoch
+        span, search = int(ALIGN_S * rate), int(SEARCH_S * rate)
+        end = self.mic.count
+        near = self.mic.take(end - span, span)
+        mic_origin, ref_origin = self.mic.origin(), self.reference.origin()
+        if near is None or mic_origin is None or ref_origin is None:
+            return False
+        guess = int(round((mic_origin - ref_origin) * rate))
+        if self.offset is not None:
+            guess = self.offset + int(round(self.lead_s * rate))
+        start = end - span + guess - search
+        if start + span + 2 * search > self.reference.count:
+            start = self.reference.count - span - 2 * search
+        far = self.reference.take(start, span + 2 * search)
+        if far is None or _db(far) < ALIGN_MIN_DB or _db(near) < ALIGN_MIN_DB:
+            return False
+        shift, sharp = lag(near, far, search, rate)
+        if sharp < ALIGN_SHARP or epoch != self.reference.epoch:
+            return False
+        offset = start + shift - (end - span) - int(round(self.lead_s * rate))
+        # A first line up, or one that moved, must be found twice in a row before it is used.
+        seen, self.seen = self.seen, offset
+        if (self.offset is None or abs(offset - self.offset) > MOVE) and (seen is None or abs(offset - seen) > MOVE):
+            self.tried_at = -1e9
+            return False
+        self.checked_at = self.active_s
+        if self.offset is None or abs(offset - self.offset) > MOVE:
+            log.info("mic lined up with the speakers, %+.0f ms from the clocks (sharpness %.0f)",
+                     (offset - guess) * 1000 / rate if self.offset is None else (offset - self.offset) * 1000 / rate,
+                     sharp)
+            if self.offset is not None and self.canceller:
+                self.canceller.reset()
+            self.offset = offset
+        return True
+
+
+def _db(audio):
+    return 10.0 * np.log10(float(np.mean(np.square(audio))) + 1e-12)
+
+
+def level_db(blocks):
+    """The loudest 80 ms in blocks, in dB of full scale."""
+    loudest = max((float(np.mean(np.square(b))) for b in blocks if len(b)), default=0.0)
+    return 10.0 * np.log10(loudest + 1e-12)

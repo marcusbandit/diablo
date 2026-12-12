@@ -12,6 +12,7 @@ POLL_SECONDS = 45
 REFRESH_SECONDS = 6 * 3600
 GRACE_SECONDS = 120
 EXPIRE_SECONDS = 36 * 3600
+GONE_AFTER_S = 300
 ACTIVE = {"running", "queued", "pending", "starting", "requested", "preparing"}
 
 
@@ -28,12 +29,14 @@ def judge(watch, data):
     thread = (data or {}).get("thread") or {}
     runs = (data or {}).get("recentRuns") or []
     pending = int(thread.get("pendingRequestCount") or 0)
-    if pending and watch["state"] != "asking":
+    if pending and watch["state"] == "asking":
+        return None, None
+    if pending:
         return "asking", f"it waits on {pending} pending request{'s' if pending != 1 else ''} (an approval or a question)"
     from .t3threads import waits_on_itself
 
     busy = bool(thread.get("activeRunId")) or str(thread.get("status") or "") in ACTIVE or waits_on_itself(thread)
-    if not pending and watch["state"] == "asking" and busy:
+    if watch["state"] == "asking" and busy:
         return "open", None
     if busy or not runs:
         return None, None
@@ -64,6 +67,10 @@ ASKS = {
     "failed": f"Read it with t3_thread_read and tell {owner.called()} in one short line what failed and what you will do about it.",
     "done": f"Tell {owner.called()} in one short line that it is done, with its pull request link if it made one.",
     "stopped": f"Tell {owner.called()} in one short line that it stopped before it finished, and why if the thread says.",
+    "held": (f"Tell {owner.called()} in one short line what it needs from him, with no question card of your own, and do nothing "
+             "to the thread before he answers. A tap on its card is carried to the thread by the hub. If he answers you "
+             "in his own words, pass them on with t3_thread_send and call watch_t3_thread again, or settle the thread "
+             "with t3_thread_organize if he lets it go."),
 }
 SPOKEN_WAITING = (f"Tell {owner.called()} in one short line what it asks, with no question card of your own: at his desk the hub "
                   "offers to read it out and answers it from his spoken pick. If he answers you instead, respond to it.")
@@ -73,7 +80,7 @@ TAIL_PAGES = 3
 
 def event_text(watch, what, state="done", ask=None):
     title = watch["title"] or "untitled"
-    asked = f" It asks: {tasks.ask_line(ask)}" if state == "waiting" and ask else ""
+    asked = f" It asks: {tasks.ask_line(ask)}" if state in ("waiting", "held") and ask else ""
     return (
         f"[t3 event] The thread \"{title}\" ({watch['thread_id']}) on {watch['env']}: {what}.{asked} "
         f"Its task card already shows this to {owner.called()}. {instruction(state)}"
@@ -119,7 +126,8 @@ async def check_once(deliver):
     tasks.prune()
     try:
         await _check_watches(deliver)
-        await asyncio.to_thread(t3settle.recheck, read_thread)
+        for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
+            await tell_held(deliver, watch, step)
     finally:
         try:
             for card in await asyncio.to_thread(tasks.sweep):
@@ -131,31 +139,80 @@ async def check_once(deliver):
             logger.exception("task sweep failed")
 
 
+HELD = {
+    "ship": "its run ended with a pull request still open",
+    "thread": "its run ended and it needs his word to go on",
+    "failed": "its run failed",
+    "stopped": "its run was stopped before it finished",
+    "overdue": "it has been left undone for a week",
+    "unsent": "its run ended with a pull request still open and the hub could not message it",
+    "lost": "its machine has not let the hub read it for a long time",
+}
+
+
+async def tell_held(deliver, watch, step):
+    """One turn for a thread that now waits on the owner's answer to the hub's question."""
+    await tell(deliver, watch, HELD.get(step.reason, "it needs his answer"), "held", step.ask)
+
+
+async def tell(deliver, watch, what, card, ask=None):
+    logger.info("t3 event for %s: %s", watch["thread_id"], what)
+    try:
+        turn = await brains.ask(watch["conv"] or brains.MAIN, event_text(watch, what, card, ask), origin="t3 watcher", machine=True)
+    except Exception:
+        logger.exception("event turn failed")
+        return
+    await deliver(turn.text.strip() or f"{watch['title'] or 'A thread'} on {watch['env']}: {what}.", watch)
+
+
+async def _unread(deliver, watch, error):
+    """An open watch whose thread could not be read: gone from T3, out of reach too long, or tried again."""
+    logger.info("watch %s on %s not readable yet: %s", watch["thread_id"], watch["env"], error)
+    if t3settle.not_found(error) and time.time() - watch["created"] > GONE_AFTER_S:
+        await asyncio.to_thread(t3settle.gone, watch)
+    elif await asyncio.to_thread(t3settle.unread_for, watch) > EXPIRE_SECONDS:
+        step = await asyncio.to_thread(t3settle.lost, watch)
+        if step.ask:
+            await tell_held(deliver, watch, step)
+
+
 async def _check_watches(deliver):
     for watch in db.open_watches():
-        if time.time() - watch["created"] > EXPIRE_SECONDS:
-            db.set_watch(watch["thread_id"], "expired")
+        old = time.time() - watch["created"] > EXPIRE_SECONDS
+        if old and not t3settle.enabled():
+            db.set_watch(watch["thread_id"], "expired", watch["created"])
             continue
         try:
             data, step = await asyncio.to_thread(read_thread, watch)
         except Exception as error:
-            logger.info("watch %s on %s not readable yet: %s", watch["thread_id"], watch["env"], error)
+            await _unread(deliver, watch, error)
             continue
+        await asyncio.to_thread(t3settle.read_again, watch)
         try:
             task = await asyncio.to_thread(tasks.observe, watch, data, step)
         except Exception:
             logger.exception("task card for %s failed", watch["thread_id"])
             task = None
         state, what = judge(watch, data)
-        if state is None:
+        if state is None and old and t3settle.at_rest(data):
+            state, what = "done", "it came to rest"
+        if state is None or (state == "done" and t3settle.not_begun(watch, data)):
             continue
-        db.set_watch(watch["thread_id"], state)
+        kind = (task or {}).get("kind") or "partner"
         if state == "done":
-            await asyncio.to_thread(t3settle.try_settle, watch, data, (task or {}).get("kind"))
+            followed = t3settle.followed_up(watch)
+            out = await asyncio.to_thread(t3settle.advance, watch, data, (task or {}).get("kind"))
+            if out.ask:
+                await tell_held(deliver, watch, out)
+                continue
+            if out == "open" or (followed and (task or {}).get("state") == "done"):
+                logger.info("t3 thread %s is being finished, no turn", watch["thread_id"])
+                continue
+        else:
+            db.set_watch(watch["thread_id"], state, watch["created"])
         if what is None:
             continue
         card = "waiting" if state == "asking" else (task or {}).get("state") or "done"
-        kind = (task or {}).get("kind") or "partner"
         if card == "waiting":
             try:
                 await asyncio.to_thread(checkins.t3_waiting, watch)
@@ -166,15 +223,7 @@ async def _check_watches(deliver):
             continue
         if card == "done" and (task or {}).get("step") == tasks.STOPPED_STEP:
             card = "stopped"
-        logger.info("t3 event for %s: %s", watch["thread_id"], what)
-        try:
-            turn = await brains.ask(watch["conv"] or brains.MAIN, event_text(watch, what, card, (task or {}).get("ask")),
-                                    origin="t3 watcher", machine=True)
-        except Exception:
-            logger.exception("event turn failed")
-            continue
-        text = turn.text.strip() or f"{watch['title'] or 'A thread'} on {watch['env']}: {what}."
-        await deliver(text, watch)
+        await tell(deliver, watch, what, card, (task or {}).get("ask"))
 
 
 WAKE_KEY = "wake.pending"

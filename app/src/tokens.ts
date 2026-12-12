@@ -40,7 +40,7 @@ export const color = {
 export const state = {
   resting: "#545d67",
   listening: "#7fb3d4",
-  thinking: "#e8975f",
+  thinking: "#e0915a",
   speaking: "#6fc49a",
   trouble: "#f29ba8",
 } as const;
@@ -57,6 +57,13 @@ export const group = {
   pull: "#00a888",
   legs: "#d28e05",
   core: "#9887ef",
+} as const;
+
+/** The three macros in the Meals room's day bar, from the same checked steps as the training groups. */
+export const macro = {
+  protein_g: group.push,
+  carbs_g: group.legs,
+  fat_g: group.core,
 } as const;
 
 /** Who is speaking: each assistant's stripe and name colour in the conversation. The desktop cards
@@ -128,7 +135,7 @@ export const motion = {
 
 /** The faces he has, by state; each is a folder under assets/faces. */
 export const faceFor: Record<State, string> = {
-  resting: "resting",
+  resting: "asleep",
   listening: "listening",
   thinking: "thinking",
   speaking: "talking",

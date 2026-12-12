@@ -38,6 +38,7 @@ KINDS = MARKS_KINDS + CARD_KINDS
 EDITABLE = ("diagram", "timeline", "card", "panel")
 KEEP = 200
 KEEP_CARDS = 3
+PINNED = ("reminder",)
 PANEL_S = 600.0
 SHOW_S = 120.0
 MAX_SHOW_S = 600.0
@@ -244,7 +245,8 @@ def _card(conn, card, kind, now):
     if kind == "panel":
         _hide_where(conn, "id != ? AND kind = 'panel'", (item["id"],), now)
     else:
-        rows = conn.execute("SELECT id FROM screen_items WHERE visible = 1 AND kind = 'card' ORDER BY shown DESC, id DESC").fetchall()
+        rows = conn.execute("SELECT id, data FROM screen_items WHERE visible = 1 AND kind = 'card' ORDER BY shown DESC, id DESC").fetchall()
+        rows = [row for row in rows if (json.loads(row["data"] or "{}").get("card") or {}).get("kind") not in PINNED]
         for row in rows[KEEP_CARDS:]:
             _hide_where(conn, "id = ?", (row["id"],), now)
     card["item"] = tag(item)

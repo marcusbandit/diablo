@@ -31,27 +31,21 @@ class TestDue(unittest.TestCase):
         self.mc = load_mealcard(Path(self.tmp.name))
         self.cfg = dict(self.mc.DEFAULTS)
 
-    def test_due_after_hours_since_the_last_meal(self):
-        due = self.mc.next_due(self.cfg, at(12), None, at(9))
-        self.assertEqual(due, at(16, 30))
-
-    def test_again_after_a_not_yet(self):
-        due = self.mc.next_due(self.cfg, at(10), at(15), at(9))
-        self.assertEqual(due, at(16, 30))
+    def test_due_once_he_is_past_his_usual_time(self):
+        self.assertEqual(self.mc.next_due(self.cfg, at(20), None, at(9)), at(20))
+        self.assertEqual(self.mc.next_due(self.cfg, at(20), at(19, 30), at(9)), at(21))
 
     def test_milim_asking_aloud_counts_as_a_card(self):
         self.assertIsNone(self.mc.last_card_ts({"last": None}))
-        self.assertEqual(self.mc.last_card_ts({"asked_at": at(15)}), at(15))
-        due = self.mc.next_due(self.cfg, at(10), self.mc.last_card_ts({"asked_at": at(15)}), at(9))
-        self.assertEqual(due, at(16, 30))
+        self.assertEqual(self.mc.last_card_ts({"asked_at": at(20)}), at(20))
+        due = self.mc.next_due(self.cfg, at(20), self.mc.last_card_ts({"asked_at": at(20)}), at(9))
+        self.assertEqual(due, at(21, 30))
 
-    def test_a_meal_told_to_milim_counts(self):
-        self.assertEqual(self.mc.last_meal_ts({"last": {"ts": at(9)}, "ate_at": at(12)}), at(12))
-        self.assertEqual(self.mc.last_meal_ts({"last": {"ts": at(9)}}), at(9))
-        self.assertIsNone(self.mc.last_meal_ts({"last": None}))
-
-    def test_nothing_logged_waits_for_an_hour_of_activity(self):
-        self.assertEqual(self.mc.next_due(self.cfg, None, None, at(10)), at(11))
+    def test_the_hub_says_when_he_is_past_his_usual_time(self):
+        self.assertEqual(self.mc.ask_from_ts({"last": {"ts": at(9)}, "ask_from": at(20)}), at(20))
+        for state in (None, {}, {"ask_from": None}, {"ask_from": "soon"}):
+            self.assertIsNone(self.mc.ask_from_ts(state))
+        self.assertIsNone(self.mc.next_due(self.cfg, None, None, at(10)))
 
     def test_away_means_no_card(self):
         self.assertIsNone(self.mc.next_due(self.cfg, at(10), None, None))
@@ -60,7 +54,7 @@ class TestDue(unittest.TestCase):
         self.assertEqual(self.mc.next_due(self.cfg, at(6), None, at(14)), at(14, 5))
 
     def test_night_waits_for_the_window(self):
-        due = self.mc.next_due(self.cfg, at(21), None, at(9))
+        due = self.mc.next_due(self.cfg, at(1, 30, day=9), None, at(9))
         self.assertEqual(due, at(9, day=9))
 
     def test_window_past_midnight(self):
@@ -70,10 +64,10 @@ class TestDue(unittest.TestCase):
 
     def test_bad_config_falls_back(self):
         path = Path(self.tmp.name) / "c.toml"
-        path.write_text('window = "late"\ndue_after_h = -1\nagain_after_min = 30\n')
+        path.write_text('window = "late"\npoll_min = -1\nagain_after_min = 30\n')
         cfg = self.mc.load_config(path)
         self.assertEqual(cfg["window"], "09:00-01:00")
-        self.assertEqual(cfg["due_after_h"], 4.5)
+        self.assertEqual(cfg["poll_min"], 5)
         self.assertEqual(cfg["again_after_min"], 30)
 
     def test_settle_keeps_a_draft_when_the_hub_is_down(self):

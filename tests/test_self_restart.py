@@ -416,6 +416,7 @@ class TestEndpoints(RestartCase):
 
     def test_ears_report_feeds_the_check(self):
         response = self.client.post("/v1/ears/report", headers=HEADERS, json={"state": "listening"})
+        self.assertIs(response.json()["guests"], False)
         self.assertEqual(response.status_code, 200)
         verdict = self.client.post("/v1/restart", headers=HEADERS, json={"reason": "x", "dry_run": True}).json()
         self.assertFalse(verdict["safe"])
@@ -468,6 +469,7 @@ class TestEarsClient(unittest.TestCase):
         from voice import hubclient
 
         with mock.patch.object(hubclient.httpx, "post") as post:
+            post.return_value.json.return_value = {"ok": True, "guests": False}
             self.assertTrue(hubclient.report_ears({"hub_url": "http://hub/", "hub_token": "tok"}, "speaking"))
         args, kwargs = post.call_args
         self.assertEqual(args[0], "http://hub/v1/ears/report")

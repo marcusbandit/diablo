@@ -24,7 +24,9 @@ host is in, when the last snapshot came, and how many writes wait for the Pi.
 
 In mirror the standby pulls `GET /v1/standby/snapshot` from the Pi every 60 s. The Pi answers
 with a `VACUUM INTO` copy of diablo.db, or 304 when the database files have not changed, and
-the standby swaps the copy in. A standby that never got a snapshot never goes active.
+the standby swaps the copy in. The copy comes in chunks with its full size in `X-Snapshot-Size`:
+a Pi that starts stopping mid-send ends it early, or answers 503 with `X-Hub-Restarting` before it
+starts one, and the standby throws a short copy away or skips that pull, and pulls again next minute. A standby that never got a snapshot never goes active.
 
 Going active, the standby moves its message id counter to the next whole million at least a
 million above the highest id it has seen. The phone keys messages by hub id and pulls with an

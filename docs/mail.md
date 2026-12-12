@@ -38,7 +38,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
    same thread (In-Reply-To or References naming the mail that pinged) within six hours pings once. Nothing else pings. Verification codes stay with mail-code-monitor.
 6. An important mail that pinged gets a nudge (table `nudges`). It pings once more, "Still unread", after
    `mail.nudge_hours` (3), or two hours before its deadline when that comes first, never inside
-   `mail.quiet_hours` (23-8, Copenhagen) unless the deadline would pass first. Every five minutes the hub
+   `mail.quiet_hours` (23-8, the owner's time zone) unless the deadline would pass first. Every five minutes the hub
    asks IMAP what is still unread since the oldest open nudge; a mail he opened, moved or deleted closes its
    nudge. When the list is too long to read in full, nothing closes. A ping that fails tries again ten minutes later.
 7. Until he opens it, the brain's next turn carries one bracket line naming it, so Diablo says it in
