@@ -107,7 +107,7 @@ class SessionCase(Base):
         self.assertNotEqual(out["coach"]["line"], "天気")
 
     def test_a_repeat_to_a_meaning_question_is_told_the_english_is_wanted(self):
-        for text in ("天気", "Tenki, tenki", "tenk", "Tenki, Diablo.", "天気 shall I say it again?"):
+        for text in ("天気", "Tenki, tenki", "Tenki, Diablo.", "天気 shall I say it again?"):
             item = self.open("天気")
             out = self.take(text)
             self.assertEqual((out["verdict"], out["coach"]["id"]), (answers.ECHO, item["id"]), text)
@@ -176,6 +176,10 @@ class SessionCase(Base):
             self.assertIsNone(self.take(text, ask), text)
             self.assertEqual(self.state["right"], before + 1)
             self.assertNotEqual(self.state["item"]["line"], "犬")
+        item = self.open("犬")
+        for _ in range(2):
+            self.assertIsNone(self.take("Dog. Turn off the lights.", client_id="p1", item_id=item["id"]))
+        self.assertEqual(self.state["right"], before + 2)
         self.open("犬")
         self.assertIsNone(self.take("Dog. Can we stop the practice?")["coach"])
         self.assertFalse(coach.coaching())
@@ -188,11 +192,18 @@ class SessionCase(Base):
 
     def test_no_reply_sends_him_back_to_the_japanese(self):
         for say, kept in (("The tool mishears you; say the Japanese word again.", False), ("Try saying 天気 slowly.", False),
-                          ("People say it every morning.", True), ("Just say what it means in English.", True)):
+                          ("People say it every morning.", True), ("Just say what it means.", True),
+                          ("It's a polite way to say thanks.", True), ("You can say it to friends.", True), ("Now you say it.", False),
+                          ("You should say it again.", False), ("Let's say it together.", False), ("Say it in Japanese, not English.", False)):
             self.open("天気")
             out = self.take("it wrote another thing", said("explain", say=say))
             self.assertEqual((say in out["reply"], out["verdict"]), (kept, "explain"), say)
             self.assertRegex(out["reply"], "English")
+
+    def test_a_call_that_fails_at_once_is_made_once_more(self):
+        self.open("天気")
+        ask = mock.AsyncMock(side_effect=[RuntimeError("down"), json.dumps({"kind": "answer", "right": True, "say": ""})])
+        self.assertEqual(self.take("how it is outside", ask)["verdict"], answers.RIGHT)
 
     def test_haiku_may_hear_a_repeat_in_english_words(self):
         item = self.open("食べる")

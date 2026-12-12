@@ -42,6 +42,8 @@ KIND = "coach"
 MODEL = "claude-haiku-5-5"
 EFFORT = "medium"
 JUDGE_S = 7.0
+RETRY_S = 4.0
+KINDS = ("answer", "explain", "lost", "repeat", "hint", "thinking", "other")
 FAILS = 2
 ROUNDS = 4
 OPEN_S = 180
@@ -65,7 +67,10 @@ START = re.compile(
 )
 _STARTING = re.compile(r"\b(?:on|start|begin|enable|resume|continue|practi[cs]\w*|lesson|session|let us)\b")
 
-_SAY_IT = re.compile(r"(?:^|[,;.:]\s*|\b(?:and|to|just|please|then|can|try) )(?:say|saying|repeat|repeating|pronounce)\b", re.I)
+_SAY_IT = re.compile(
+    r"(?:^|[.;:,]\s*|\band )(?:(?:just|please|now|so|then|you|let's|try|try to|go ahead and|you (?:should|must|need to|have to)) )*"
+    r"(?:say|saying|repeat|repeating|pronounce)\b(?! (?:what|the (?:english|meaning)|(?:it )?in english))", re.I)
+_YOU_SAY = re.compile(r"^you say\b", re.I)
 
 JUDGE = (
     "You help run a quick spoken Japanese practice for Marcus, a beginner. You get the open question and what he said, through "
@@ -525,17 +530,21 @@ def _bare(say):
 
 
 async def decide(item, text, tries, ask=None, settled=False):
-    """Haiku's reading of his line as {kind, right, say}, or None when it did not come."""
-    try:
-        raw = await asyncio.wait_for((ask or _model("judge", JUDGE).ask)(judge_prompt(item, text, tries, settled)), JUDGE_S)
-        found = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
-        kind = str(found.get("kind") or "").strip().lower()
-        if kind not in ("answer", "explain", "lost", "repeat", "hint", "thinking", "other"):
+    """Haiku's reading of his line as {kind, right, say}, or None when it did not come. A call that fails
+    at once is made once more, inside the same JUDGE_S."""
+    prompt, until = judge_prompt(item, text, tries, settled), time.monotonic() + JUDGE_S
+    for _ in range(2):
+        try:
+            raw = await asyncio.wait_for((ask or _model("judge", JUDGE).ask)(prompt), max(0.1, until - time.monotonic()))
+            found = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+            kind = str(found.get("kind") or "").strip().lower()
+            if kind in KINDS:
+                return {"kind": kind, "right": coach.truthy(found.get("right")), "say": _bare(_spoken(found.get("say")))}
+        except Exception as error:
+            logger.warning("the practice judge failed: %s", (str(error) or type(error).__name__)[:200])
+        if until - time.monotonic() < RETRY_S:
             return None
-        return {"kind": kind, "right": coach.truthy(found.get("right")), "say": _bare(_spoken(found.get("say")))}
-    except Exception as error:
-        logger.warning("the practice judge failed: %s", str(error)[:200])
-        return None
+    return None
 
 
 def _reading(item, text):
@@ -563,7 +572,7 @@ def peek(item_id, text, ask=None):
 
 def _steers(item, say):
     """Whether a reply to a meaning question sends him back to saying the Japanese."""
-    return item["kind"] == answers.MEAN and "english" not in say.lower() and bool(_SAY_IT.search(say))
+    return item["kind"] == answers.MEAN and not _YOU_SAY.match(say) and bool(_SAY_IT.search(say))
 
 
 def _elsewhere(question):
@@ -650,7 +659,7 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
     late answer to another is dropped."""
     earlier = answered(client_id)
     if earlier:
-        return earlier
+        return None if earlier.get("passed") else earlier
     stamp = _now(now)
     session, state = _open()
     bare, called = _unnamed(text)
@@ -687,8 +696,9 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
         found = None if _elsewhere(asks) else await _decided(item, asks, ask, settled=True)
         if _elsewhere(asks) or found and found["kind"] == "other":
             # His answer counts, and what he asked is for the main brain, or ends practice.
-            await asyncio.to_thread(_taken, session, item["id"], bare, source, None, verdict, "", stamp, rng)
-            if answers.control(asks) != answers.STOP:
+            ends = answers.control(asks) == answers.STOP
+            await asyncio.to_thread(_taken, session, item["id"], bare, source, None if ends else client_id, verdict, "", stamp, rng, True)
+            if not ends:
                 return None
             return await asyncio.to_thread(_stopped, asks, source, client_id, stamp, rng)
         aside = found and found["say"] or lines.vary(lines.NO_ANSWER, state["phrases"], rng)
@@ -708,7 +718,9 @@ def _stopped(text, source, client_id, now, rng):
         return stop(now, rng, source=source, client_id=client_id) or _stale(None)
 
 
-def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng):
+def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, passed=False):
+    """Settles his line. passed says the rest of it goes elsewhere, so nothing is said here; a line sent
+    again goes there again."""
     with _lock:
         earlier = answered(client_id)
         if earlier:
@@ -718,7 +730,9 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng):
             return _stale(state)
         item = state["item"]
         said = settle(state, verdict, now, rng, aside)
-        result = _result(state, said, verdict)
+        if passed:
+            said = []
+        result = dict(_result(state, said, verdict), **({"passed": True} if passed else {}))
         if state["item"]["id"] != item_id:
             result["was"] = {"line": item["answer"] or item["line"], "meaning": item["meaning"], "right": verdict == answers.RIGHT}
         _keep(session, state, said, verdict, now, text, source, client_id, result)

@@ -104,10 +104,12 @@ _GUESS = re.compile(r"^(?:(?:and|also|but|so|oh|wait|or|okay|then) )*(?:is|was|c
 _TAG = re.compile(r"^(?:(?:is|was) (?:it|that|this) (?:right|correct|it|okay|good|not)|(?:is|was|does|do|are|did) (?:not )?(?:it|that|he|she|you|they)(?: not)?|"
                   r"did i (?:say|get) (?:it|that)(?: right)?)$")
 _FILLERS = re.compile(r"^(?:\W*\b(?:um+|uh+|er+m?|hm+|oh|ah+|okay|ok|so)\b\W*)+", re.I)
+_QUESTION = re.compile(r"^(?:(?:and|also|but|so|oh|wait|okay) )*(?:is|does|did|can|could|would|should|what|which|why|how|who|where|when)\b")
+_ORDER = re.compile(r"^(?:(?:and|also|oh|okay|now|then|please) )*(?:turn|switch|set|open|close|play|pause|start|remind|tell|call|send|add|"
+                    r"show|put|check|read|stop|end)\b")
+_NOT_THAT = re.compile(r"\W*(?:or|no|not|means?)\b", re.I)
+_TOLD = re.compile(r"^(?:(?:but|and|well|oh|no|yes|yeah) )*i (?:just |already |did )*(?:say|said)\b")
 _ASIDE_WORDS = 3
-_EVERYDAY = frozenset("name game table job milk today now fine train got done same tiny tea tie key guy sun son moon king can kind time "
-                      "mean may day die dye tall call car care air near here nice mice rice shoe show sure toe toy tomorrow mine money "
-                      "honey any many army area idea item ready rainy sunny funny me need knee neck note cane coat cow cat cut".split())
 _SAYS_IT = re.compile(
     r"^(?:(?:um+|uh+|oh|well|so|okay|and|but|no|wait) )*"
     r"(?:(?:shall|should|must|do|did|can|could|may|am) (?:i|you want me to)(?: (?:have|need) to)?|(?:you )?want me to|"
@@ -332,14 +334,15 @@ def said_right(text, accepted):
 
 
 def asked(text):
-    """(what he said before it, the question he put besides his answer), or (text, "") when there is
-    none. It begins a sentence, or follows the Japanese: "犬. Is that the kanji for it?"."""
+    """(what he said before it, the question or order he put besides his answer), or (text, "") when
+    there is none. It begins a sentence, or follows the Japanese: "犬. Is that the kanji for it?"."""
     text = str(text or "")
     starts = [found.end() for found in re.finditer(r"[.?!,;。？！、]+\s*", text)]
     starts += [found.end() for found in re.finditer(rf"{SCRIPT.pattern}\s*(?=[A-Za-z])", text)]
     for at in sorted(set(starts)):
         words = plain(text[at:], fold=False)
-        if len(words.split()) >= _ASIDE_WORDS and _ASKS.match(words) and _TOKEN.search(text[:at].lower()) and not SCRIPT.match(text[at:]):
+        asks = len(words.split()) >= _ASIDE_WORDS and (_ASKS.match(words) or _ORDER.match(words)) or _STOP.match(words)
+        if asks and _TOKEN.search(text[:at].lower()) and not SCRIPT.match(text[at:]):
             return text[:at], text[at:].strip()
     return text, ""
 
@@ -349,7 +352,7 @@ def _first_said(text):
     words = _FILLERS.sub("", text)
     found = re.match("[^A-Za-z0-9]+", words)
     rest = words[found.end():] if found else ""
-    if not found or not SCRIPT.search(found[0]) or re.match(r"or\b", rest, re.I) or control(rest):
+    if not found or not SCRIPT.search(found[0]) or _NOT_THAT.match(rest) or control(rest):
         return ""
     return found[0]
 
@@ -359,6 +362,9 @@ def _spoken_answer(text, accepted):
     before a question, counts as well. Japanese in the middle of an English line does not, since "what
     does 犬 mean" is no answer."""
     found = said_right(text, accepted)
+    words = plain(text, fold=False)
+    if len(_tokens(text)) > 1 and (not SCRIPT.match(text.lstrip()) and _QUESTION.match(words) or re.search(r"\bmeans? what\b", words)):
+        return ""
     if found == RIGHT or not re.search("[A-Za-z]", text):
         return found
     if any(said_right(part, accepted) == RIGHT for part in (_first_said(text), asked(text)[0]) if part and part != text):
@@ -384,7 +390,15 @@ def aside(verdict, text, item):
 def _common():
     """English words he is likely to mean as English, also when they sound like a piece of Japanese."""
     from . import practice_words
-    return frozenset(word for item in practice_words.BANK for answer in item["accept"] for word in plain(answer, fold=False).split()) | _EVERYDAY
+    return frozenset(word for item in practice_words.BANK for answer in item["accept"] for word in plain(answer, fold=False).split())
+
+
+def _one_word_off(text, left, line):
+    """Whether all that was taken for the line is one word in English letters that does not sound just
+    like it: a guess such as "phone" for 本 as likely as a repeat, so the model decides."""
+    left = left.split()
+    taken = {word for word in _tokens(text) if word not in left}
+    return len(taken) == 1 and sound(next(iter(taken))) != sound(line)
 
 
 def judge(text, item):
@@ -413,6 +427,12 @@ def judge(text, item):
     keep = {word for answer in accepted for word in f"{answer.lower()} {plain(answer, fold=False)}".split()}
     line = item.get("reading") or item.get("line") or ""
     left = without_line(text, line, keep)
+    if not SCRIPT.search(text) and _one_word_off(text, left, line):
+        return UNSURE, text
+    if len(left.split()) < len(_tokens(text)) and _TOLD.match(plain(text, fold=False)):
+        return ECHO, ""
+    if _SAYS_IT.match(plain(text, fold=False)):
+        return ECHO, ""
     if _nothing_said(left):
         if len(left.split()) < len(_tokens(text)):
             return ECHO, ""

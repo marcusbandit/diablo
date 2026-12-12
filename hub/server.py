@@ -1247,7 +1247,7 @@ async def practice_turn(text, body, source, aloud=None):
     client_id = None if body.client_id is None else str(body.client_id)
     earlier = await asyncio.to_thread(practice.answered, client_id)
     if earlier:
-        return practice_out(earlier)
+        return None if earlier.get("passed") else practice_out(earlier)
     persona = body.persona or (aloud.persona if aloud is not None else None)
     found = None
     if await asyncio.to_thread(practice.waits, bool(body.practice), "voice" if aloud_now else source):
