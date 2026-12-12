@@ -996,8 +996,9 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   is `created`, `updated` or `seen` and `task` is the whole card as in `GET /v1/tasks`, so a client
   can patch its list without a fetch. Fetch the list again after a reconnect.
 - `busy`: every turn the hub runs right now, whatever started it (chat, the ears, Telegram, a T3
-  or wake watcher, a scheduled task). `{"kind": "busy", "turns": [{id, conv, origin, since, words,
-  step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.
+  or wake watcher, a scheduled task). `{"kind": "busy", "turns": [{id, conv, origin, persona, since,
+  words, step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.
+  `persona` is whose turn it is, `diablo` or `milim`.
   `words` is what it is doing in a word or two (`thinking`, `searching the web`,
   `launching on banditbox`). `GET /v1/busy` returns the same snapshot for a client that just
   connected. A turn older than 30 minutes is left out, so nothing reads as busy forever. The orb
