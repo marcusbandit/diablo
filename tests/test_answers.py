@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import answers, practice_words
-from hub.answers import CLOSE, ECHO, GIVE_UP, HINT, MEAN, REPEAT, REPLY, RIGHT, SAY, SAY_AFTER, STOP, UNSURE, WAIT
+from hub.answers import CLOSE, ECHO, GIVE_UP, HINT, HUM, MEAN, REPEAT, REPLY, RIGHT, SAY, SAY_AFTER, STOP, UNSURE, WAIT
 
 
 def asked(line, kind=MEAN):
@@ -37,7 +37,22 @@ class MeaningCase(unittest.TestCase):
 
     def test_fillers_and_fragments_are_not_an_answer(self):
         for said in ("", "Um.", "Hmm...", "uh, so", "えっと"):
-            self.assertIn(self.judged("天気", said), (ECHO, WAIT), said)
+            self.assertIn(self.judged("天気", said), (HUM, WAIT), said)
+
+    def test_asking_whether_to_say_it_is_the_repeat_it_comes_with(self):
+        for said in ("天気 shall I say it again?", "Tenki. Do I have to repeat it?", "I just said it", "天気. What do you want me to say?"):
+            self.assertEqual(self.judged("天気", said), ECHO, said)
+        for said in ("Can I say it to my boss?", "How do I say it?", "When do you say it?"):
+            self.assertEqual(self.judged("天気", said), UNSURE, said)
+
+    def test_a_question_after_the_answer_leaves_it_an_answer(self):
+        for line, said, aside in (("天気", "Weather. Why is it two kanji?", "Why is it two kanji?"),
+                                  ("天気", "Tenki, weather. What is the first kanji?", "What is the first kanji?")):
+            self.assertEqual((self.judged(line, said), answers.asked(said)[1]), (RIGHT, aside))
+        self.assertEqual(self.judged("天気", "Weather? Or is it the train?"), UNSURE)
+        self.assertEqual(self.judged("天気", "Weather, is it the train?"), UNSURE)
+        for said in ("Is it weather?", "what does it mean", "天気", "the sun"):
+            self.assertEqual(answers.asked(said), (said, ""))
 
     def test_the_meaning_after_a_repeat_is_judged_alone(self):
         self.assertEqual(answers.judge("Tenki, tenki. Weather.", asked("天気"))[0], RIGHT)
@@ -97,6 +112,15 @@ class BankCase(unittest.TestCase):
             for repeat in (item["line"], item["reading"]):
                 self.assertEqual(answers.judge(repeat, open_item)[0], ECHO, repeat)
                 self.assertEqual(answers.judge(repeat, dict(item, kind=SAY, accept=[item["line"], item["reading"]]))[0], RIGHT, repeat)
+
+
+class AsideCase(unittest.TestCase):
+    def test_japanese_with_english_around_it_is_still_the_answer(self):
+        item = dict(practice_words.BY_LINE["犬"], kind=SAY_AFTER, accept=["犬", "いぬ"])
+        for said in ("イヌ Also, is that the kanji for a dog?", "Inu. Is that the kanji for a dog?", "犬, what does it mean?", "いぬ I like that one."):
+            self.assertEqual(answers.judge(said, item)[0], RIGHT, said)
+        self.assertEqual(answers.asked("イヌ Also, is that the kanji for a dog?"), ("イヌ ", "Also, is that the kanji for a dog?"))
+        self.assertEqual(answers.judge("What is the kanji for a dog?", item)[0], UNSURE)
 
 
 class SmallWordsCase(unittest.TestCase):

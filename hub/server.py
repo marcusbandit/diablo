@@ -1289,6 +1289,7 @@ class PracticeIn(BaseModel):
     text: str = ""
     persona: Optional[str] = None
     item: str = ""
+    spoke: bool = False
     source: str = "app"
     client_id: Optional[str] = None
 
@@ -1337,8 +1338,8 @@ async def coach_peek(body: PracticeIn, _: dict = Depends(require_token)):
 
 @app.post("/v1/coach/silence")
 async def coach_silence(body: PracticeIn, _: dict = Depends(require_token)):
-    """The ears heard nothing in the question's window."""
-    found = await asyncio.to_thread(practice.silence, body.item)
+    """The ears heard nothing in the question's window, or with spoke, talk but no words in it."""
+    found = await asyncio.to_thread(practice.silence, body.item, spoke=body.spoke)
     return practice_out(found) if found else {"reply": "", "coach": None}
 
 

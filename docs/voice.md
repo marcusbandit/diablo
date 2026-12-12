@@ -300,16 +300,26 @@ hub/practice_words.py carry every meaning a beginner could rightly give, and hub
 fillers around them, near spellings and what speech to text makes of them. Japanese he says is
 matched by its sound. The reply to a right answer and the next question are made with the question
 itself (`ahead`), so the ears have their audio before he answers. Haiku 5.5 (effort medium) is asked
-only about what the matcher cannot settle: a new synonym, a wrong answer that needs a hint, a
+only about what the matcher cannot settle: a new synonym, whether a guess is near enough, a
 question about the word. It starts as soon as the ears have an unsettled line, while they still
 wait to hear whether he goes on. Opus takes no part.
 
-**Thinking aloud is not an answer.** While a question asks what a line means, a line that only repeats it
-or part of it, in Japanese, in romaji or as whatever English it sounds like, and fillers, are kept
-by the ears: nothing is sent, said or marked, and the mic stays open. Said together with a meaning,
-only the meaning is judged. Where he is asked to speak Japanese, his Japanese is the answer. "I
-don't know", "again" and "a hint" are taken at once. A hint is never offered up front, only after a
-first miss; a second miss gets the answer, and the word comes back a few questions later.
+**Every question says what it wants.** The lines for each kind (hub/practice_lines.py) say in words whether
+the English meaning or the Japanese is asked for, the first time and every time after: a repeat, a hint, a long
+quiet, a return from another topic. A bare word with a question mark sounds the same for both, so there is none.
+
+**Every line he says gets something said back.** A repeat of the line to a meaning question, in Japanese, in
+romaji or as whatever English it sounds like, with "shall I say it again" or not, is told that the English is
+wanted. It is no wrong answer and marks nothing. Said together with a meaning, only the meaning is judged.
+Where he is asked to speak Japanese, his Japanese is the answer. A question he puts after an answer ("犬. Is
+that the kanji for it?") leaves the answer an answer and gets a short reply before the next question. Hints are
+made here, not by Haiku, and point at what is asked for: the first letter of the English, or the first sound
+of the Japanese. None is offered up front, only after a first miss or when he asks.
+
+**No word goes on for long.** A second try that did not get there, a wrong answer or a repeat, gets the answer
+and the next question, and so does a fourth round of anything else: a hum, a moment to think, a line nothing
+could be made of. "I don't know" gets it at once. The word comes back a few questions later; it is
+marked as missed only when he gave a wrong answer or said he does not know it.
 
 **Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for
 hearing it and one for saying it (`japanese_cards`): when it is due, and how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,

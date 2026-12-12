@@ -142,9 +142,12 @@ it, or he goes quiet.
 
 - The audio for a right answer and the next question is made while he thinks.
 - A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
-  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, and 9 s after a
-  line that only repeats the question or hums, so the meaning can still follow. That first unsettled
-  reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, 3 s after a
+  line that only repeats the question, so the meaning can still follow, and 9 s after a hum. That first
+  unsettled reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+- Every line of his goes to the hub, which always has something to say to it. Only a window without words
+  is silence. When the hub needs the model, which takes 1 to 5 s, the `filler` of the question is said
+  after 0.8 s, so he hears that he was heard.
 - An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
   silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
   voice. Every question window uses it, not only practice.

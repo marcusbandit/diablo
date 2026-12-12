@@ -7,9 +7,10 @@ name over it, or goes quiet.
 
 What makes it quick: the audio for a right answer and the next question is made while he still thinks,
 and a clear answer ends his turn after a third of a second of quiet, judged by the same matcher the hub
-uses (hub/answers.py). What gives him time: while he only repeats the line to himself or hums, nothing is
-sent and the mic stays open, so the meaning can follow in the same go, and an answer the matcher cannot
-settle waits for a longer quiet. An answer that starts before the question has ended is not lost either:
+uses (hub/answers.py). What gives him time: after a repeat of the line the mic stays open for ECHO_S of
+quiet, so the meaning can follow in the same go, and an answer the matcher cannot settle waits for a
+longer quiet. Every line of his goes to the hub, which always has something to say to it; only a window
+without words is told as silence. When the hub has to think about a line, a filler is said after FILL_S. An answer that starts before the question has ended is not lost either:
 the ears pass on what the mic held, with their own voice taken out (Tail).
 """
 
@@ -30,7 +31,9 @@ LISTEN_S = 12.0
 CLOSE_S = 0.9
 UNSURE_S = 1.5
 TRAILING_S = 2.6
+ECHO_S = 3.0
 THINKING_S = 9.0
+FILL_S = 0.8
 TALK_MAX_S = 40
 EARLY_TALK_S = 30.0
 REFUSED_MAX = 3
@@ -116,20 +119,28 @@ def verdict(item, text):
 def settled(item, text):
     """The verdict when his words so far already answer the question, else None."""
     found = verdict(item, text) if str(text or "").strip() else None
-    return found if found in SETTLED else None
+    return found if found in SETTLED and not aside(found, text) else None
+
+
+def aside(found, text):
+    """Whether he put a question of his own after an answer, which the hub needs a moment for and he may
+    not have finished."""
+    return found in (answers.RIGHT, answers.CLOSE) and bool(answers.asked(text)[1])
 
 
 def ends(item, quiet, text):
-    """Whether the quiet after these words ends his turn: at once after a clear answer, after a while
-    when he only said the line to himself, and in between for anything else."""
+    """Whether the quiet after these words ends his turn: at once after a clear answer, later when he
+    only said the line to himself, last when he only hums, and in between for anything else."""
     if text is None:
         return quiet >= TRAILING_S
-    found = verdict(item, text) if text.strip() else answers.ECHO
-    if found in SETTLED:
+    found = verdict(item, text) if text.strip() else answers.HUM
+    if found in SETTLED and not aside(found, text):
         return True
-    if found in (answers.ECHO, answers.WAIT):
+    if found == answers.HUM:
         return quiet >= THINKING_S
-    if found == answers.CLOSE:
+    if found == answers.ECHO:
+        return quiet >= ECHO_S
+    if found == answers.CLOSE and not aside(found, text):
         return quiet >= CLOSE_S
     return quiet >= (TRAILING_S if endturn.trails_off(text) else UNSURE_S)
 
@@ -217,8 +228,8 @@ def run(desk):
                     continue
                 break
             refused = 0
-            if heard.why or verdict(item, heard.text) in (answers.ECHO, answers.WAIT):
-                desk.silence(item)
+            if heard.why or not heard.text.strip():
+                desk.silence(item, spoke=heard.why in ("", "failed"))
             else:
                 sent = desk.send(item, heard)
                 if sent == CUT:

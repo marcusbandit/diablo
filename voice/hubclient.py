@@ -193,10 +193,10 @@ def practice_stop(cfg):
     threading.Thread(target=send, name="practice-stop", daemon=True).start()
 
 
-def practice_silence(cfg, item_id):
-    """Tells the hub a practice question got no answer (POST /v1/coach/silence); gives what practice says
-    to that, the question once more or nothing."""
-    response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/silence", headers=_headers(cfg), json={"item": item_id},
+def practice_silence(cfg, item_id, spoke=False):
+    """Tells the hub a practice question got no answer (POST /v1/coach/silence), or with spoke that he
+    said something no words came out of; gives what practice says to that."""
+    response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/silence", headers=_headers(cfg), json={"item": item_id, "spoke": spoke},
                           timeout=8)
     response.raise_for_status()
     return response.json()

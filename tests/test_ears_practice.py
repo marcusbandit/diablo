@@ -3,6 +3,7 @@ answer that starts before the question is over."""
 
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -38,10 +39,16 @@ class EndsCase(unittest.TestCase):
 
     def test_the_line_said_to_himself_keeps_the_mic_open(self):
         item = question()
-        for text in ("天気", "tenki tenki", "um", ""):
+        for text, wait in (("天気", practice.ECHO_S), ("tenki tenki", practice.ECHO_S), ("um", practice.THINKING_S), ("", practice.THINKING_S)):
             self.assertIsNone(practice.settled(item, text), text)
-            self.assertFalse(practice.ends(item, 4.0, text), text)
-            self.assertTrue(practice.ends(item, practice.THINKING_S, text), text)
+            self.assertFalse(practice.ends(item, wait - 0.5, text), text)
+            self.assertTrue(practice.ends(item, wait, text), text)
+
+    def test_a_question_after_an_answer_may_be_finished(self):
+        item, text = question("犬", answers.SAY_AFTER), "イヌ Also, is that the"
+        self.assertIsNone(practice.settled(item, text))
+        self.assertFalse(practice.ends(item, 1.6, text))
+        self.assertTrue(practice.ends(item, 1.6, "イヌ Also, is that the kanji for a dog?"))
 
     def test_an_unsettled_answer_waits_a_little_and_a_half_sentence_longer(self):
         item = question()
@@ -62,7 +69,7 @@ class EndsCase(unittest.TestCase):
 class Desk:
     def __init__(self, hears, cut_at=None, answers_back=()):
         self.hears, self.back, self.cut_at = list(hears), list(answers_back), cut_at
-        self.said, self.sent, self.silences, self.shown, self.ready, self.on = [], [], 0, [], [], True
+        self.said, self.sent, self.silences, self.shown, self.ready, self.on = [], [], [], [], [], True
 
     def may(self):
         return self.on
@@ -85,8 +92,8 @@ class Desk:
         self.sent.append(heard.text)
         return self.next()
 
-    def silence(self, item):
-        self.silences += 1
+    def silence(self, item, spoke=False):
+        self.silences.append(spoke)
         self.next()
 
     def next(self):
@@ -113,15 +120,20 @@ class RunCase(unittest.TestCase):
         self.assertIsNone(desk.shown[-1])
         self.assertFalse(practice.WAITING.running)
 
-    def test_saying_the_line_to_himself_is_never_sent(self):
-        desk = Desk(["tenki"], answers_back=[reply(dict(question(), status="paused"))])
-        self.run_desk(desk, reply(question(), "天気?"))
-        self.assertEqual((desk.sent, desk.silences), ([], 1))
+    def test_every_line_is_sent_and_only_no_words_are_silence(self):
+        for heard in ("tenki", "let me think", "um"):
+            desk = Desk([heard], answers_back=[reply(None, "Right.")])
+            self.run_desk(desk, reply(question(), "天気?"))
+            self.assertEqual((desk.sent, desk.silences, desk.said), ([heard], [], ["天気?", "Right."]))
+        for heard, spoke in (("", True), (practice.Answer(why="failed"), True), (practice.Answer(why="silence"), False)):
+            desk = Desk([heard], answers_back=[reply(None)])
+            self.run_desk(desk, reply(question(), "天気?"))
+            self.assertEqual((desk.sent, desk.silences), ([], [spoke]))
 
     def test_silence_is_told_and_a_paused_practice_lets_go(self):
         desk = Desk([practice.Answer(why="silence")], answers_back=[reply(dict(question(), status="paused"))])
         self.assertFalse(self.run_desk(desk, reply(question(), "天気?")))
-        self.assertEqual((desk.silences, desk.said), (1, ["天気?"]))
+        self.assertEqual((desk.silences, desk.said), ([False], ["天気?"]))
 
     def test_his_name_over_the_question_gives_a_turn(self):
         self.assertTrue(self.run_desk(Desk([], cut_at=1), reply(question(), "天気?")))
@@ -153,7 +165,7 @@ class RunCase(unittest.TestCase):
     def test_a_ready_answer_of_the_main_conversation_goes_first(self):
         desk = Desk([practice.Answer(why="other")])
         self.assertFalse(self.run_desk(desk, reply(question(), "天気?")))
-        self.assertEqual((desk.sent, desk.silences), ([], 0))
+        self.assertEqual((desk.sent, desk.silences), ([], []))
         self.assertEqual(practice.WAITING.take()["say"], ["天気?"])
 
     def test_the_answer_a_question_came_with_is_said_before_it(self):
@@ -258,9 +270,9 @@ class RecordCase(unittest.TestCase):
         self.assertLess(took, 0.9 + 0.9)
 
     def test_the_meaning_may_follow_the_repeat_after_a_long_think(self):
-        heard, took = self.record(question(), [(0.1, 0.8), (4.0, 4.8)], [(0, ""), (0.3, "Tenki."), (1.1, "Tenki. Weather.")])
+        heard, took = self.record(question(), [(0.1, 0.8), (3.2, 4.0)], [(0, ""), (0.3, "Tenki."), (1.1, "Tenki. Weather.")])
         self.assertEqual(heard.text, "Tenki. Weather.")
-        self.assertGreater(took, 4.8)
+        self.assertGreater(took, 4.0)
 
 
 class CarryOnCase(unittest.TestCase):
@@ -322,6 +334,33 @@ class SendCase(unittest.TestCase):
             words = ears.answer_words({}, "weather", None, None, None, timeline.Timeline(), practised="q1")
         self.assertEqual((words, sent["practised"], sent["text"]), ("", "q1", "weather"))
         self.assertTrue(practice.waiting())
+        practice.WAITING.take()
+
+    def test_a_slow_answer_gets_one_word_while_he_waits(self):
+        said = []
+        for takes, fills in ((0.3, 1), (0.0, 0)):
+            said.clear()
+            words = ears.answer_or_background(lambda say: time.sleep(takes) or "", timeline.Timeline(), "the train",
+                                              until=threading.Event(), until_s=2.0, fill=lambda: said.append("One moment."), fill_s=0.1)
+            self.assertEqual((words, len(said)), ("", fills))
+
+    def test_the_desk_says_the_filler_of_the_question_while_the_hub_thinks(self):
+        practice.WAITING.found = None
+        speaker = mock.Mock()
+        desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), speaker, None)
+        desk.seen = mock.Mock(desktop=None, get=lambda: (None, None))
+        item = question(filler="One moment.")
+        desk.prepare(item)
+        self.assertIn("One moment.", speaker.keep_ready.call_args.args[0])
+
+        def slow(*rest, **more):
+            time.sleep(0.3)
+            return reply(question("駅"), "Yes!")
+
+        with mock.patch.object(ears, "ask", side_effect=slow), mock.patch.object(practice, "FILL_S", 0.05):
+            self.assertTrue(desk.send(item, practice.Answer("the sky or so", tl=timeline.Timeline("practice"))))
+        speaker.say_stream.assert_called_once()
+        self.assertEqual(speaker.say_stream.call_args.args[0], ["One moment."])
         practice.WAITING.take()
 
     def test_a_restart_waits_for_practice(self):
