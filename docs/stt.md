@@ -62,13 +62,13 @@ voice. A Japanese line counts as right when its kana reading is right.
 | --- | --- | --- | --- | --- | --- | --- |
 | English, made (40) | 35 | 35 | | | 0.16 s | 0.17 s |
 | English, his own (175) | | | | | 0.24 s | 0.03 s more on average |
-| Japanese, English voice (40) | 7 | 27 | 9 | 34 | 0.17 s | 0.44 s |
+| Japanese, English voice (40) | 7 | 27 | 9 | 32 | 0.17 s | 0.44 s |
 | Japanese, Japanese voice (20) | 16 | 16 | 17 | 19 | 0.15 s | 0.40 s |
 | mixed, English voice (28) | 1 | 16 | 2 | 20 | 0.18 s | 0.45 s |
 | mixed, Japanese voice (14) | 4 | 11 | 4 | 11 | 0.16 s | 0.39 s |
 
-Of his own 200 clips 175 kept every word, 24 that hold Japanese changed, and one English clip gained a
-Japanese word he may not have said. One word alone is still the hardest: 犬 was heard
+Of his own 200 clips about 25 changed, nearly all of them holding Japanese. One
+English clip gained a Japanese word he may not have said. One word alone is still the hardest: 犬 was heard
 as English in every voice. `stt_japanese = "off"` in config.toml turns the second look off. It needs a
 gvoice whose `/file` takes `words`, `pieces` and `detect`; an older one keeps the English pass.
 
