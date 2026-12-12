@@ -150,11 +150,11 @@ LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
 TURN_MESSAGE = contextvars.ContextVar("turn_message", default=None)
 
 
-async def line_origin(body, caller, source, attached):
+async def line_origin(body, caller, source, attached, wait=True):
     """The origin record stored on his line (hub/origin.py), with the screen lock state when the
     line came from the locked box, or None when it cannot be made. A typed line asks the box, which
-    the turn's own guard then finds in its cache; a spoken line takes only a fresh cached reading,
-    so the ears never wait on it."""
+    the turn's own guard then finds in its cache; a spoken line, or any with wait off, takes only a
+    fresh cached reading, so the ears and a tap on a card never wait on it."""
     try:
         host = voice_host(caller, body.host)
         came = origin_mod.record(
@@ -168,7 +168,7 @@ async def line_origin(body, caller, source, attached):
         return None
     try:
         said = devices.origin_for(caller, source, host, body.client)
-        if source == "voice":
+        if source == "voice" or not wait:
             screen = lockguard.last_seen(said, time.monotonic() - lockguard.CACHE_SECONDS)
         else:
             screen = (await asyncio.to_thread(read_lock, said)).screen
@@ -1489,9 +1489,13 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
     if body.always and not (found.get("approval") or {}).get("always"):
         raise HTTPException(status_code=400, detail="this question cannot be answered always")
     choices = [found["approval"]["approve"]] if body.always and not body.choices else body.choices
-    sent = {"source": source, "client_id": body.client_id, "client": body.client, "host": body.host, "window": body.window}
+    # A tap is typed whatever the client; on a voice source the host would pick whose lock guards the
+    # turn, and may_answer above read the desk's.
+    heard = source == "voice"
+    sent = {"source": source, "client_id": body.client_id, "client": body.client, "window": body.window,
+            "host": "" if heard else body.host, "input": "" if heard else "typed"}
     if found.get("action"):
-        came = await line_origin(ChatIn(text=body.text, **sent), caller, source, None)
+        came = await line_origin(ChatIn(text=body.text, **sent), caller, source, None, wait=False)
         try:
             return await delivery.answer_action(found, choices, body.text, source, body.client_id, always=body.always, origin=came)
         except questions.Problem as problem:

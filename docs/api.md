@@ -364,10 +364,12 @@ the chat body; each is a short word, and anything else is cleaned or dropped:
 
 `host` and `window` are claims, so they are only ever shown: in the record, in the turn's bracket
 (`[detached launcher on lapbox, ...]`, `[launcher on lapbox, ...]`) and in the line below it. The
-lock guard, the check on who may answer a question and reply routing read the origin without them, so a line from the
-machine token counts as coming from the locked box whatever host it names. A launcher that sends
-neither reads `[launcher, ...]` as before. `POST /v1/questions/{id}/answer` takes `client`, `host`
-and `window` too, with the same meaning.
+lock guard, the check on who may answer a question and reply routing read the origin without them,
+so a line from the machine token counts as coming from the locked box whatever host it names. When
+such a line names another computer, the `lock` item says whose screen was read ("Unlocked on
+deskbox"). A launcher that sends neither reads `[launcher, ...]` as before. `POST
+/v1/questions/{id}/answer` takes `client`, `host` and `window` too, with the same meaning, except that
+`host` is dropped on source `voice`.
 
 The record, as stored and as `GET /v1/history` returns it under `origin` on his lines (`GET
 /v1/sections/{id}/messages` returns it inside `meta`):

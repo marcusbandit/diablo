@@ -161,6 +161,15 @@ class TestWindowAndHost(Base):
         self.assertEqual(rec["device"], "deskbox")
         self.assertEqual(origin.bracket(devices.KINDS["voice"], rec), devices.KINDS["voice"])
 
+    def test_the_lock_item_says_whose_screen_was_read(self):
+        def lock(rec):
+            return origin.with_screen(rec, "unlocked")["attached"][0]["value"]
+
+        self.assertEqual(lock(self.launcher(machine="lapbox")), "Unlocked on deskbox")
+        self.assertEqual(lock(self.launcher(machine="deskbox")), "Unlocked")
+        self.assertEqual(lock(self.launcher()), "Unlocked")
+        self.assertEqual(lock(origin.record(self.MASTER, "voice", host="lapbox")), "Unlocked")
+
     def test_the_bracket_names_both(self):
         self.assertEqual(origin.bracket("launcher", self.launcher(machine="lapbox", window="detached")), "detached launcher on lapbox")
         self.assertEqual(origin.bracket("launcher", self.launcher(machine="lapbox", window="attached")), "launcher on lapbox")
@@ -264,6 +273,38 @@ class TestChat(Base):
         stored = db.get_message(response.json()["user_id"])["meta"]["origin"]
         self.assertEqual(stored["title"], "Detached launcher on lapbox")
         self.assertEqual(ask.call_args.kwargs["shown_origin"], "detached launcher on lapbox")
+
+    def test_a_spoken_tap_never_picks_whose_lock_guards_it(self):
+        asked = questions.ask("main", {"question": "Tea or coffee?", "options": [{"label": "Tea"}, {"label": "Coffee"}]})
+        ask = mock.AsyncMock(return_value=brains.Turn(text="Tea it is.", backend="claude"))
+        with mock.patch.object(server.selfrestart, "ears_known", return_value=True), \
+                mock.patch.object(lockguard, "screen", return_value="unlocked"), \
+                mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+            response = self.client.post(f"/v1/questions/{asked['id']}/answer", headers=HEADERS,
+                                        json={"choices": [0], "source": "voice", "host": "lapbox"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(ask.call_args.kwargs["origin"], devices.KINDS["voice"])
+
+    def test_a_tap_in_the_assistant_is_not_speech(self):
+        asked = questions.ask("main", {"question": "Tea or coffee?", "options": [{"label": "Tea"}, {"label": "Coffee"}]})
+        ask = mock.AsyncMock(return_value=brains.Turn(text="Tea it is.", backend="claude"))
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+            out = self.client.post(f"/v1/questions/{asked['id']}/answer", headers=self.pair("Test Fold"),
+                                   json={"choices": [0], "source": "phone", "client": "assist"}).json()
+        self.assertEqual(db.get_message(out["user_id"])["meta"]["origin"]["title"], "Phone assistant on Test Fold")
+
+    def test_a_tap_on_an_action_card_keeps_its_origin_and_never_waits_on_the_lock(self):
+        asked = questions.ask("main", {"question": "Done?", "options": [{"label": "Yes"}, {"label": "No"}]},
+                              action={"kind": "test"})
+        answer = mock.AsyncMock(return_value={"reply": "ok"})
+        with mock.patch.object(server, "may_answer", mock.AsyncMock(return_value=True)), \
+                mock.patch.object(server.delivery, "answer_action", answer), \
+                mock.patch.object(server, "read_lock", side_effect=AssertionError("waited on the lock")) as read:
+            response = self.client.post(f"/v1/questions/{asked['id']}/answer", headers=HEADERS, json={
+                "choices": [0], "source": "desktop", "client": "launcher", "host": "lapbox", "window": "attached"})
+        self.assertEqual(response.status_code, 200, response.text)
+        read.assert_not_called()
+        self.assertEqual(answer.call_args.kwargs["origin"]["title"], "Launcher on lapbox")
 
     def test_history_shows_origin_on_his_lines_only(self):
         _, out = self.chat(self.pair("Test Fold"), source="phone")

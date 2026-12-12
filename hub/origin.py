@@ -253,10 +253,17 @@ def telegram(voice=False, images=0):
 
 
 def with_screen(rec, screen):
-    """The record with the lock state the turn's guard read, for a line from the locked box."""
+    """The record with the lock state the turn's guard read, for a line from the locked box. A typed line
+    that names another computer says whose screen was read, since the guard reads the lock host's."""
     word = LOCK_WORDS.get(str(screen or "").strip().lower())
     if not word or not isinstance(rec, dict):
         return rec
+    from . import devices
+
+    device = str(rec.get("device") or "").lower()
+    read = devices.desk_host()
+    if device and rec.get("client") != "ears" and read not in device:
+        word = f"{word} on {read}"
     out = dict(rec)
     out["attached"] = [thing for thing in rec.get("attached") or [] if thing.get("kind") != "lock"]
     out["attached"].insert(0, item("lock", "Screen lock", word))
