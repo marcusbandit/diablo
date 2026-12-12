@@ -1,0 +1,701 @@
+"""Due reminders reach him: said aloud at his desk, a card on the desktop, and a ping on his phone.
+
+Found on 2026-12-12: a reminder set by voice at the desk ("remind me again in 10 minutes") came due
+mid conversation, the reminder service logged it sent, and it only landed as a line in the app. Nothing
+said it, and the app has no notifier of its own, so nothing pinged the phone either.
+
+The reminder service hands every due reminder to POST /v1/notify with kind reminder and a client id
+`remind-task-<reminder>-<due>-<claimed>`. arrive() takes that before the line is stored:
+
+    ledger    one entry per client id in STATE, so a retry or a hub restart never makes a second one
+    card      a question in its own conv with Done, In 10 minutes and Dismiss, attached to the stored line, so
+              the apps show the same choice; a newer occurrence of a reminder replaces the card before it
+    phone     push() sends the phone a notify command (the bedtime nudge's road), at the desk or away
+
+The loop (run) looks every TICK_S seconds at the entries still waiting to be said:
+
+    at desk   ears reporting and not off, screen unlocked, and the desk touched in the last
+              proactive.active_min minutes, a spoken turn in that time, or the ears in a conversation
+    away      the ears off or the screen locked for AWAY_GRACE_S: the phone ping alone is right
+    still     unlocked with the ears on, but nothing moved: typing looks like that too, so a touch within
+              STILL_S still gets it said, and after that it counts as away
+    card      at the desk the reminder goes up as a card beside the orb that stays until it is done,
+              snoozed, dismissed or the question expires (QUESTION_TTL_S)
+    spoken    once the ears are asleep (the gap after a conversation), no call, no dictation, no guests,
+              unlocked, and at night only while he is plainly working; the ears say it and open the
+              question window, so "done", "snooze" or "in ten minutes" answer it right after (reply_choice)
+
+A reminder he set himself skips every nudge limit: no cooldown after a turn, no gap after a check-in,
+no daily cap, and a fullscreen window does not hold it. Once he was seen at the desk it is kept until it is
+said, answered or its card expires. The client id goes to the ears as the line's key, and the ears take a
+key once, so a timeout, a retry or a hub restart never says it twice.
+
+A snooze sets a real reminder through the remind CLI (modules/reminders.py), and every outcome, spoken,
+shown, pushed and the answer, stays in the ledger, which list_reminders with include_past reads.
+"""
+
+import asyncio
+import datetime as dt
+import json
+import logging
+import os
+import re
+import threading
+import time
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from . import proactive, settings
+
+logger = logging.getLogger(__name__)
+
+STATE = Path(os.environ.get("DIABLO_DUE_REMINDERS_STATE") or Path.home() / ".local" / "state" / "diablo" / "due-reminders.json")
+CONV = "reminders"
+KIND = "reminder"
+CLIENT_RE = re.compile(r"^remind-task-(\d+)-(\d+)-(\d+)$")
+COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+
+TICK_S = 10
+PROBE_S = 20
+AWAY_GRACE_S = 180
+STILL_S = 15 * 60
+REPLY_S = 180
+QUESTION_TTL_S = 12 * 3600
+CARD_TTL_S = QUESTION_TTL_S
+EARS_FRESH_S = 60
+EARS_AWAY = ("off", "untrained")
+NIGHT_ACTIVE_S = 120
+KEEP_S = 14 * 24 * 3600
+KEEP_MOST = 300
+SNOOZE_DEFAULT_MIN = 10
+SNOOZE_MAX_MIN = 24 * 60
+REPLY_WORDS = 8
+SNOOZE_REPLY_WORDS = 24
+PUSH_TEXT = 400
+
+LINES = {
+    "header": "Reminder",
+    "push_title": "Reminder due",
+    "done": "Very good, sir. Marked done.",
+    "snoozed": "I will remind you again in {when}.",
+    "dismissed": "As you wish. I have cleared it.",
+    "snooze_failed": "I could not reschedule it: {why}",
+    "nothing": "I did not catch that.",
+}
+LABELS = ("Done", "In 10 minutes", "Dismiss")
+DONE, SNOOZE, DISMISS = 0, 1, 2
+
+WORD_RE = re.compile(r"[a-z0-9æøå']+")
+DONE_WORDS = {"done", "did", "finished", "took", "taken", "yes", "yeah", "yep", "yup", "complete", "completed", "ja"}
+DONE_FILL = DONE_WORDS | {"i", "it", "i've", "ive", "have", "already", "just", "now", "sir", "thanks", "thank", "you",
+                          "that", "all", "is", "it's", "its", "and", "ok", "okay"}
+SNOOZE_WORDS = {"snooze", "later", "again", "remind", "postpone", "delay"}
+SNOOZE_CUES = SNOOZE_WORDS | {"in", "give", "after", "another", "more", "wait"}
+NOT_YET = ("not", "yet")
+DISMISS_WORDS = {"dismiss", "cancel", "skip", "stop", "forget", "ok", "okay", "thanks", "got", "noted", "understood",
+                 "alright", "mind"}
+NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+           "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+           "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
+           "fifty": 50, "sixty": 60, "ninety": 90, "couple": 2, "few": 3}
+TENS = {"twenty", "thirty", "forty", "fifty"}
+AMOUNT = r"(\d+(?:[.,]\d+)?|(?:twenty|thirty|forty|fifty)[\s-](?:one|two|three|four|five|six|seven|eight|nine)|" \
+         r"a\s+couple\s+of|a\s+few|couple\s+of|few|" + "|".join(sorted(NUMBERS, key=len, reverse=True)) + r")"
+UNIT = r"(min|mins|minute|minutes|hr|hrs|hour|hours)\b"
+DURATION_RE = re.compile(rf"\b{AMOUNT}\s+(?:more\s+)?{UNIT}")
+HALF_HOUR_RE = re.compile(r"\bhalf\s+(?:an\s+)?hour\b")
+QUARTER_RE = re.compile(r"\bquarter\s+(?:of\s+)?(?:an\s+)?hour\b")
+HOUR_HALF_RE = re.compile(r"\b(?:an|one)\s+hour\s+and\s+a\s+half\b")
+
+_lock = threading.RLock()
+
+
+def on(value):
+    return proactive.on(value)
+
+
+def config():
+    return {
+        "speak": on(settings.get("reminders.speak") or settings.DEFAULTS.get("reminders.speak", "on")),
+        "active_min": proactive.config()["active_min"],
+        "night": str(settings.get("proactive.night") or ""),
+    }
+
+
+def parse_client(client_id):
+    """(reminder id, due epoch) from the reminder service's client id, or None for anything else."""
+    found = CLIENT_RE.match(str(client_id or ""))
+    if not found:
+        return None
+    return int(found.group(1)), int(found.group(2))
+
+
+def load(path=None):
+    try:
+        found = json.loads(Path(path or STATE).read_text())
+    except (OSError, ValueError):
+        return {"entries": {}}
+    if not isinstance(found, dict) or not isinstance(found.get("entries"), dict):
+        return {"entries": {}}
+    return found
+
+
+def save(state, path=None):
+    path = Path(path or STATE)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state))
+        tmp.replace(path)
+    except OSError:
+        logger.exception("could not keep the due reminders")
+
+
+def update(change, path=None):
+    with _lock:
+        state = load(path)
+        out = change(state)
+        save(state, path)
+        return out
+
+
+def prune(state, now):
+    entries = state["entries"]
+    keep = sorted(entries.items(), key=lambda kv: float(kv[1].get("at") or 0))
+    keep = [(k, v) for k, v in keep if now - float(v.get("at") or 0) <= KEEP_S or v.get("state") == "waiting"]
+    state["entries"] = dict(keep[-KEEP_MOST:])
+
+
+def entry(client_id, path=None):
+    return load(path)["entries"].get(str(client_id))
+
+
+def own_row(reminder_id):
+    """The reminder as the remind CLI holds it, for its own words and its kind; {} when unread."""
+    from .modules import reminders
+
+    try:
+        reply = reminders.run(["list", "--all"])
+    except Exception:
+        logger.exception("could not read reminder %s", reminder_id)
+        return {}
+    for row in reply.get("result") or [] if reply.get("ok") else []:
+        if isinstance(row, dict) and row.get("id") == reminder_id:
+            return row
+    return {}
+
+
+def arrive(client_id, said, now=None, path=None):
+    """A due reminder from the reminder service. Its ledger entry and question, made once per client id:
+    a retry or a restart gets the same ones back. None for a notify that is not a due reminder, the word
+    about a task that came too late to run among them."""
+    from . import questions
+
+    parsed = parse_client(client_id)
+    if parsed is None:
+        return None
+    now = time.time() if now is None else now
+    found = entry(client_id, path)
+    if found is not None:
+        return found
+    reminder_id, due = parsed
+    row = own_row(reminder_id)
+    if row.get("kind") == "task":
+        return None
+    text = str(row.get("text") or "").strip() or " ".join(str(said or "").split())
+    asked = questions.ask(f"{CONV}-{reminder_id}-{due}", {
+        "header": LINES["header"], "question": text[:300], "allow_text": True, "harmless": True,
+        "options": [{"label": label} for label in LABELS], "recommended": None,
+    }, now=now, ttl_s=QUESTION_TTL_S, action={"kind": KIND, "client_id": str(client_id)}, origin="reminder")
+    made = {"client_id": str(client_id), "reminder": reminder_id, "due": due, "text": text, "said": str(said or ""),
+            "at": now, "question": asked["id"], "state": "waiting"}
+
+    def kept(state):
+        prune(state, now)
+        earlier = state["entries"].get(str(client_id))
+        if earlier is not None:
+            return earlier
+        state["entries"][str(client_id)] = made
+        return made
+
+    out = update(kept, path)
+    if out is not made:
+        questions.cancel(question_id=asked["id"])
+        return out
+    replace_earlier(made, path)
+    return out
+
+
+def replace_earlier(made, path=None):
+    """A repeating reminder keeps one card: the occurrence before, still unanswered, goes."""
+    from . import questions
+
+    for found in load(path)["entries"].values():
+        if found["client_id"] == made["client_id"] or found.get("reminder") != made["reminder"] or found.get("answer"):
+            continue
+        asked = questions.get(found.get("question") or "")
+        if asked is None or asked.get("state") != "pending":
+            continue
+        questions.cancel(question_id=asked["id"])
+        fields = {"answer": "unanswered"}
+        if found.get("state") == "waiting":
+            fields.update(state="settled", why="it came due again before it was said")
+        note(found["client_id"], path, **fields)
+        if found.get("shown_at"):
+            drop_card(found)
+
+
+def question_block(found):
+    from . import questions
+
+    asked = questions.get((found or {}).get("question") or "")
+    return questions.public(asked) if asked else None
+
+
+def note(client_id, path=None, **fields):
+    def changed(state):
+        found = state["entries"].get(str(client_id))
+        if found is None:
+            return None
+        found.update(fields)
+        return dict(found)
+
+    return update(changed, path)
+
+
+async def push(client_id, send, path=None):
+    """The phone ping: the notify command the bedtime nudge uses, once per entry."""
+    found = entry(client_id, path)
+    if found is None or found.get("pushed"):
+        return found
+    note(client_id, path, pushed={"state": "sending", "at": time.time()})
+    text = " ".join(str(found.get("said") or found.get("text") or "").split())[:PUSH_TEXT]
+    try:
+        answer = await send({"op": "notify", "title": LINES["push_title"], "text": text, "label": "reminder"})
+    except Exception as error:
+        logger.warning("reminder %s: the phone ping failed: %s", found.get("reminder"), error)
+        answer = {"state": "failed", "detail": str(error)[:200]}
+    answer = answer if isinstance(answer, dict) else {}
+    state = answer.get("state")
+    if state == "done":
+        pushed = "shown"
+    elif state == "pending" and answer.get("claimed"):
+        pushed = "shown"
+    elif state == "pending":
+        pushed = "queued"
+    else:
+        pushed = "failed"
+    detail = str(answer.get("detail") or "")[:200]
+    logger.info("reminder %s: phone ping %s %s", found.get("reminder"), pushed, detail)
+    return note(client_id, path, pushed={"state": pushed, "at": time.time(), **({"detail": detail} if detail else {})})
+
+
+def recover(path=None):
+    """After a restart, a phone ping that was cut off is kept as unsure and not sent again."""
+    def fixed(state):
+        for found in state["entries"].values():
+            if (found.get("pushed") or {}).get("state") == "sending":
+                found["pushed"] = dict(found["pushed"], state="unsure")
+
+    update(fixed, path)
+
+
+def presence(ctx, cfg, now, last_spoken_s=None):
+    """"desk", "away" or "still" (unlocked, the ears on, but no sign of him lately) from what the hub
+    knows. A conversation with the ears is the desk, whatever the pointer does."""
+    ears, age = ctx.get("ears"), ctx.get("ears_age")
+    if age is None or age > EARS_FRESH_S or not ears or ears in EARS_AWAY:
+        return "away"
+    if ctx.get("screen") == "locked":
+        return "away"
+    if ears != "asleep":
+        return "desk"
+    window = cfg["active_min"] * 60
+    idle = (ctx.get("desk") or {}).get("idle_s")
+    if idle is not None and idle <= window:
+        return "desk"
+    if last_spoken_s is not None and last_spoken_s <= window:
+        return "desk"
+    return "still"
+
+
+def holds(ctx, cfg, now, moment=None):
+    """Why the ears may not say a due reminder right now; empty when they may."""
+    out = []
+    if not cfg["speak"]:
+        out.append("spoken reminders are off")
+    if ctx.get("guests"):
+        out.append("guests are over")
+    if ctx.get("screen") != "unlocked":
+        out.append(f"the screen is {ctx.get('screen') or 'unknown'}")
+    ears = ctx.get("ears")
+    if ears != "asleep":
+        out.append(f"the ears are {ears or 'not reporting'}")
+    desk = ctx.get("desk") or {}
+    if desk.get("call"):
+        out.append(f"he is in a call ({desk['call']})")
+    if desk.get("dictating"):
+        out.append("he is dictating")
+    idle = desk.get("idle_s")
+    if proactive.at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
+        if idle is None or idle > NIGHT_ACTIVE_S:
+            out.append("it is night")
+    return out
+
+
+def card(found):
+    return {"id": f"reminder-{found['question']}", "kind": KIND, "title": LINES["header"], "big": "",
+            "lines": [found.get("text") or found.get("said") or ""], "ttl": float(CARD_TTL_S),
+            "question": found["question"], "choices": list(LABELS), "dismiss": DISMISS}
+
+
+def show_card(found):
+    from . import events
+
+    events.publish({"kind": "screen", "card": card(found), "size": "small"})
+
+
+def drop_card(found):
+    """The desktop card down, in the screen store too, once the reminder is settled."""
+    from . import events, onscreen
+
+    card_id = f"reminder-{found.get('question')}"
+    try:
+        for item in onscreen.items():
+            full = onscreen.get(item["id"]) or {}
+            if str(full.get("show") or "") == card_id:
+                onscreen.hide(item["id"])
+                return
+    except Exception:
+        logger.exception("could not find the reminder card in the screen store")
+    events.publish({"kind": "screen", "drop": card_id})
+
+
+def say(line, key):
+    return proactive.desk_call(["say", line], persona="diablo", key=key)
+
+
+def last_spoken_s(now):
+    """Seconds since his last spoken line at the desk, or None."""
+    from . import db
+
+    try:
+        rows = db.messages_since(now - 3600, limit=200)
+    except Exception:
+        return None
+    times = [float(m["ts"]) for m in rows if m.get("source") == "voice" and m.get("role") == "user" and m.get("ts")
+             and (((m.get("meta") or {}).get("origin") or {}).get("client") or "ears") == "ears"]
+    return max(0.0, now - max(times)) if times else None
+
+
+class Loop:
+    def __init__(self, path=None):
+        self.path = path
+        self.desk = proactive.Desk()
+        self.probed_at = 0.0
+        self.snapshot = {}
+        self.recovered = False
+        self.looking = {}
+        self.last = {}
+
+    def context(self, now):
+        from . import character, lockguard, selfrestart
+
+        ears = selfrestart.ears_view()
+        ctx = {"guests": character.guests(), "ears": ears["state"], "ears_age": ears["age"]}
+        if ears["age"] is None or ears["age"] > EARS_FRESH_S or not ears["state"] or ears["state"] in EARS_AWAY:
+            return dict(ctx, screen=None, desk={})
+        ctx["screen"] = lockguard.screen()
+        if now - self.probed_at >= PROBE_S:
+            self.snapshot = self.desk.observe(proactive.desk_call(["probe"]), now, gap_s=3 * PROBE_S)
+            self.probed_at = now
+        ctx["desk"] = self.snapshot
+        return ctx
+
+    def settle(self, waiting, now):
+        """Entries whose question was answered elsewhere, or expired, stop waiting."""
+        from . import questions
+
+        left = []
+        for found in waiting:
+            asked = questions.get(found.get("question") or "", now)
+            if asked is not None and asked.get("state") == "pending":
+                left.append(found)
+                continue
+            gone = (asked or {}).get("state") or "gone"
+            held = f", held because {found['why']}" if found.get("why") else ""
+            note(found["client_id"], self.path, state="settled", why=f"the card was {gone} before it was said{held}")
+            if found.get("shown_at"):
+                drop_card(found)
+        return left
+
+    def tick(self, now=None):
+        """Synchronous, in a worker thread. The client id it said, or None."""
+        now = time.time() if now is None else now
+        if not self.recovered:
+            recover(self.path)
+            self.recovered = True
+        cfg = config()
+        waiting = [dict(f) for f in load(self.path)["entries"].values() if f.get("state") == "waiting"]
+        waiting = self.settle(sorted(waiting, key=lambda f: float(f.get("at") or 0)), now)
+        self.last = {"at": now, "waiting": len(waiting)}
+        if not waiting:
+            return None
+        ctx = self.context(now)
+        where = presence(ctx, cfg, now, last_spoken_s(now))
+        why = holds(ctx, cfg, now)
+        self.last.update(where=where, why=why)
+        for found in waiting:
+            if where != "desk":
+                looked = now - self.looking.setdefault(found["client_id"], now)
+                if not found.get("seen_desk_at") and looked > (AWAY_GRACE_S if where == "away" else STILL_S):
+                    note(found["client_id"], self.path, state="away", why="he was away from the desk")
+                continue
+            if ctx.get("guests"):
+                note(found["client_id"], self.path, why="guests are over")
+                continue
+            if not found.get("shown_at"):
+                show_card(found)
+                found = note(found["client_id"], self.path, shown_at=now, seen_desk_at=found.get("seen_desk_at") or now)
+            elif not found.get("seen_desk_at"):
+                found = note(found["client_id"], self.path, seen_desk_at=now)
+            if why:
+                note(found["client_id"], self.path, why=", ".join(why))
+                continue
+            if self.speak(found, now):
+                return found["client_id"]
+            return None
+        return None
+
+    def speak(self, found, now):
+        from . import personas
+
+        if not self.settle([found], now):
+            return False
+        said = say(found.get("said") or found.get("text") or "", found["client_id"])
+        if not said.get("ok"):
+            note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
+            logger.info("reminder %s not said yet: %s", found.get("reminder"), said.get("why"))
+            return False
+        note(found["client_id"], self.path, state="spoken", spoken_at=now, why=None)
+        personas.spoke(personas.DIABLO)
+        logger.info("reminder %s said at the desk", found.get("reminder"))
+        return True
+
+
+def awaiting_reply(now=None, path=None):
+    """The question of the reminder said last, while its reply window is open and it is still pending."""
+    from . import questions
+
+    now = time.time() if now is None else now
+    spoken = [f for f in load(path)["entries"].values()
+              if f.get("spoken_at") and not f.get("answer") and now - float(f["spoken_at"]) <= REPLY_S]
+    for found in sorted(spoken, key=lambda f: float(f["spoken_at"]), reverse=True):
+        asked = questions.get(found.get("question") or "", now)
+        if asked is not None and asked.get("state") == "pending":
+            return asked
+    return None
+
+
+def plain(text):
+    low = proactive.WAKE_RE.sub("", " ".join(str(text or "").replace("’", "'").lower().split()), count=1)
+    return WORD_RE.findall(low)
+
+
+def _amount(raw):
+    raw = raw.strip().replace(",", ".")
+    try:
+        return float(raw)
+    except ValueError:
+        pass
+    words = raw.replace("-", " ").split()
+    if len(words) == 2 and words[0] in TENS and words[1] in NUMBERS:
+        return NUMBERS[words[0]] + NUMBERS[words[1]]
+    for word in reversed(words):
+        if word in NUMBERS:
+            return NUMBERS[word]
+    return None
+
+
+def snooze_minutes(text):
+    """The time named in a reply ("in ten minutes", "half an hour", "2 hours") in whole minutes, or None."""
+    low = " ".join(str(text or "").lower().split())
+    if re.search(r"\bago\b", low):
+        return None
+    if HOUR_HALF_RE.search(low):
+        return 90
+    if HALF_HOUR_RE.search(low):
+        return 30
+    if QUARTER_RE.search(low):
+        return 15
+    found = DURATION_RE.search(low)
+    if not found:
+        return None
+    amount = _amount(found.group(1))
+    if amount is None or amount <= 0:
+        return None
+    minutes = amount * 60 if found.group(2).startswith("h") else amount
+    return int(max(1, min(SNOOZE_MAX_MIN, round(minutes))))
+
+
+def reply_choice(text):
+    """A spoken or typed answer to a reminder: (option index, minutes or None), or (None, None)."""
+    words = plain(text)
+    if not words:
+        return None, None
+    minutes = snooze_minutes(text)
+    cued = len(words) <= 4 or SNOOZE_CUES.intersection(words)
+    if minutes is not None and len(words) <= SNOOZE_REPLY_WORDS and cued:
+        return SNOOZE, minutes
+    if len(words) > REPLY_WORDS or str(text).strip().endswith("?"):
+        return None, None
+    pairs = set(zip(words, words[1:]))
+    if NOT_YET in pairs or SNOOZE_WORDS.intersection(words):
+        return SNOOZE, None
+    if DONE_WORDS.intersection(words) and all(w in DONE_FILL for w in words):
+        return DONE, None
+    if DISMISS_WORDS.intersection(words) or ("never", "mind") in pairs or ("got", "it") in pairs:
+        return DISMISS, None
+    return None, None
+
+
+def minutes_words(minutes):
+    minutes = int(minutes)
+    if minutes % 60 == 0 and minutes >= 60:
+        hours = minutes // 60
+        return "an hour" if hours == 1 else f"{hours} hours"
+    if minutes == 30:
+        return "half an hour"
+    if minutes == 90:
+        return "an hour and a half"
+    return "a minute" if minutes == 1 else f"{minutes} minutes"
+
+
+def set_again(text, minutes):
+    """A new reminder through the remind CLI. (id or None, the CLI's line)."""
+    from .modules import reminders
+
+    said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m"})
+    if said.startswith("not set"):
+        return None, said
+    found = re.search(r"#(\d+)", said)
+    return (int(found.group(1)) if found else None), said
+
+
+def answer(question, now=None, path=None, again=None):
+    """A pick or words on a reminder's card. The line to say back."""
+    now = time.time() if now is None else now
+    action = question.get("action") or {}
+    found = entry(action.get("client_id"), path)
+    given = question.get("answer") or {}
+    picked = (given.get("choices") or [None])[0]
+    minutes = snooze_minutes(given.get("text"))
+    if picked is None and given.get("text"):
+        picked, spoken = reply_choice(given["text"])
+        minutes = minutes or spoken
+    if found is None or picked is None:
+        return LINES["nothing"]
+    fields = {"answered_at": now}
+    if picked == DONE:
+        line, fields["answer"] = LINES["done"], "done"
+        settle_creatine(found["text"], now)
+    elif picked == SNOOZE:
+        minutes = int(minutes or SNOOZE_DEFAULT_MIN)
+        made, said = (again or set_again)(found["text"], minutes)
+        if made is None and said.startswith("not set"):
+            line, fields["answer"] = LINES["snooze_failed"].format(why=said.removeprefix("not set: ")), "snooze failed"
+        else:
+            line = LINES["snoozed"].format(when=minutes_words(minutes))
+            fields.update(answer="snoozed", snoozed_min=minutes, snoozed_to=made)
+    else:
+        line, fields["answer"] = LINES["dismissed"], "dismissed"
+    if found.get("state") == "waiting":
+        fields.update(state="settled", why="answered before it was said")
+    note(found["client_id"], path, **fields)
+    if found.get("shown_at"):
+        drop_card(found)
+    logger.info("reminder %s answered: %s", found.get("reminder"), fields["answer"])
+    return line
+
+
+def settle_creatine(text, now):
+    """Done on a creatine reminder counts as the day's yes for the creatine check-in."""
+    from . import checkins
+
+    if checkins.creatine_named(text):
+        try:
+            checkins.creatine_done("reminder", now)
+        except Exception:
+            logger.exception("could not log the creatine reminder's done")
+
+
+def local_time(at):
+    return dt.datetime.fromtimestamp(float(at), COPENHAGEN).strftime("%H:%M")
+
+
+def outcome(found):
+    """One entry in words for list_reminders: what was said, shown, pushed and answered."""
+    parts = []
+    if found.get("spoken_at"):
+        parts.append(f"spoken at the desk {local_time(found['spoken_at'])}")
+    elif found.get("state") == "waiting":
+        parts.append("waiting to be said" + (f": {found['why']}" if found.get("why") else ""))
+    else:
+        parts.append("not spoken" + (f": {found['why']}" if found.get("why") else ""))
+    if found.get("shown_at"):
+        parts.append(f"shown on the desktop {local_time(found['shown_at'])}")
+    pushed = found.get("pushed") or {}
+    if pushed:
+        words = {"shown": "pushed to the phone", "queued": "phone ping queued", "failed": "phone ping failed",
+                 "sending": "phone ping sending", "unsure": "phone ping cut off by a restart"}
+        parts.append(words.get(pushed.get("state"), "phone ping " + str(pushed.get("state")))
+                     + (f" ({pushed['detail']})" if pushed.get("detail") and pushed.get("state") != "shown" else ""))
+    else:
+        parts.append("not pushed to the phone")
+    if found.get("answer"):
+        answered = found["answer"]
+        if answered == "snoozed":
+            answered = f"snoozed {found.get('snoozed_min')} min" + (f" to #{found['snoozed_to']}" if found.get("snoozed_to") else "")
+        parts.append(answered)
+    return ", ".join(parts)
+
+
+def outcomes(path=None):
+    """The newest entry's outcome per reminder id."""
+    out = {}
+    for found in sorted(load(path)["entries"].values(), key=lambda f: float(f.get("at") or 0)):
+        if found.get("reminder") is not None:
+            out[int(found["reminder"])] = outcome(found)
+    return out
+
+
+def annotate(message, path=None):
+    """The remind CLI's list with each reminder's last outcome added after its status."""
+    found = outcomes(path)
+    if not found:
+        return message
+    lines = []
+    for line in str(message or "").splitlines():
+        head = re.match(r"^#(\d+) ", line)
+        if head and int(head.group(1)) in found and ": " in line:
+            status, text = line.split(": ", 1)
+            line = f"{status} ({found[int(head.group(1))]}): {text}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def status():
+    return _loop.last
+
+
+_loop = Loop()
+
+
+async def run():
+    """The loop the hub starts: one look every TICK_S seconds, never two at once."""
+    while True:
+        try:
+            await asyncio.to_thread(_loop.tick)
+        except Exception:
+            logger.exception("due reminder look failed")
+        await asyncio.sleep(TICK_S)

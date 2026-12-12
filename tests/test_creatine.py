@@ -216,26 +216,47 @@ class CreatineLoopCase(LoopBase):
         self.assertEqual(out, [None] * 8)
         self.assertIn("creatine came up in the conversation lately", loop.last["held"]["creatine"])
 
-    def test_a_no_brings_one_reminder_and_every_answer_is_logged(self):
+    def test_a_no_sets_one_real_reminder_and_every_answer_is_logged(self):
         loop = self.loop()
         self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
         card = proactive.pending_offer()
-        line = checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
+        with mock.patch("hub.duereminders.set_again", return_value=(41, "Reminder #41 set")) as again:
+            line = checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
+        again.assert_called_once_with(checkins.LINES["creatine_reminder"], 30.0)
         self.assertEqual(line, "Then I shall remind you in half an hour.")
         self.said.clear()
-        out, _ = self.ticks([NOON + (7 + i) * MINUTE for i in range(28)], loop=loop)
+        out, _ = self.ticks([NOON + (7 + i * 5) * MINUTE for i in range(12)], loop=loop)
+        self.assertNotIn("creatine", out)
         self.assertEqual(self.said, [])
+        self.assertEqual(json.loads(self.state.read_text())["creatine"]["reminder_id"], 41)
+        checkins.creatine_done("reminder", NOON + 40 * MINUTE, path=self.state)
+        self.assertEqual([(a["day"], a["answer"], a["reminder"]) for a in self.answers()],
+                         [("2026-12-10", "no", False), ("2026-12-10", "yes", True)])
+        self.assertEqual(self.answers()[-1]["source"], "reminder")
+
+    def test_a_spoken_not_yet_with_minutes_sets_that_reminder(self):
+        self.ticks([NOON + i * MINUTE for i in range(6)], loop=self.loop())
+        card = proactive.pending_offer()
+        said = "Not yet, I am still making tea. Could you remind me again in 10 minutes?"
+        self.assertEqual(checkins.reply_choice(card, said), 1)
+        with mock.patch("hub.duereminders.set_again", return_value=(42, "Reminder #42 set")) as again:
+            line = checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
+        again.assert_called_once_with(checkins.LINES["creatine_reminder"], 10)
+        self.assertEqual(line, "Then I shall remind you in 10 minutes.")
+
+    def test_a_reminder_that_cannot_be_set_falls_back_to_asking_again(self):
+        loop = self.loop()
+        self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
+        card = proactive.pending_offer()
+        with mock.patch("hub.duereminders.set_again", return_value=(None, "not set: the store is down")):
+            checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
+        self.said.clear()
         out, _ = self.ticks([NOON + (36 + i) * MINUTE for i in range(4)], loop=loop)
         self.assertEqual(out.count("creatine"), 1)
         self.assertEqual(self.said[0][1], checkins.LINES["creatine_again"])
         card = proactive.pending_offer()
         line = checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 40 * MINUTE, path=self.state)
         self.assertEqual(line, checkins.LINES["creatine_no_again"])
-        out, _ = self.ticks([NOON + (41 + i * 10) * MINUTE for i in range(12)], loop=loop)
-        self.assertNotIn("creatine", out)
-        self.assertEqual([(a["day"], a["answer"], a["reminder"]) for a in self.answers()],
-                         [("2026-12-10", "no", False), ("2026-12-10", "no", True)])
-        self.assertEqual(len(checkins.creatine_log(now=NOON + 3600)), 2)
 
     def test_creatine_in_todays_meal_log_settles_the_day(self):
         db.add_meal(at(2026, 12, 10, 8, 0), "matcha with creatine", 40, {"what": "matcha with creatine"}, "milim")

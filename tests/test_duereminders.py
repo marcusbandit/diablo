@@ -1,0 +1,460 @@
+import asyncio
+import datetime as dt
+import importlib.util
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fastapi.testclient import TestClient
+
+from hub import brains, db, devices, duereminders, events, proactive, questions, server, settings, standby
+from hub.modules import reminders
+
+TOKEN = "test-token"
+HEADERS = {"X-Diablo-Token": TOKEN}
+NOON = float(int(time.time()))
+DAY = dt.datetime(2026, 12, 7, 14, 0).timestamp()
+NIGHT = dt.datetime(2026, 12, 8, 2, 0).timestamp()
+CLIENT = f"remind-task-31-{int(NOON)}-{int(NOON)}"
+SAID = "A word, as promised. Stretch your legs."
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+        self.state = Path(self.tmp.name) / "due.json"
+        self.published = []
+        self.row = {"text": "Stretch your legs.", "kind": "remind"}
+        self.keys = []
+        for patch in (mock.patch.object(duereminders, "STATE", self.state),
+                      mock.patch.object(events, "publish", side_effect=self.published.append),
+                      mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        settings.set_setting("proactive.night", "off")
+        self.said = []
+        self.moves = 0
+        self.ears = "asleep"
+        self.ears_age = 3
+        self.screen = "unlocked"
+        self.guests = False
+        self.still = False
+        self.refuse = None
+        self.desk_extra = {}
+
+    def desk(self, args, timeout=0, persona=None, key=None):
+        if args[0] == "probe":
+            if not self.still:
+                self.moves += 1
+            return {"cursor": f"{self.moves}, 0", "window": "w", "fullscreen": False, "call": None,
+                    "dictating": False, "sound": [], **self.desk_extra}
+        if self.refuse:
+            return {"ok": False, "why": self.refuse}
+        self.said.append((args[0], args[1], persona))
+        self.keys.append(key)
+        return {"ok": True}
+
+    def arrive(self, client=CLIENT, at=NOON):
+        return duereminders.arrive(client, SAID, now=at)
+
+    def ticks(self, times, loop=None):
+        loop = loop or duereminders.Loop(path=self.state)
+        out = []
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk), \
+                mock.patch("hub.lockguard.screen", side_effect=lambda: self.screen), \
+                mock.patch("hub.selfrestart.ears_view", side_effect=lambda: {"state": self.ears, "age": self.ears_age}), \
+                mock.patch("hub.character.guests", side_effect=lambda: self.guests), \
+                mock.patch.object(duereminders, "last_spoken_s", return_value=None):
+            for at in times:
+                out.append(loop.tick(at))
+        return out, loop
+
+    def entry(self, client=CLIENT):
+        return duereminders.entry(client, self.state)
+
+    def cards(self, kind="card"):
+        return [e for e in self.published if e.get("kind") == "screen" and kind in e]
+
+
+class ParseCase(unittest.TestCase):
+    def test_minutes_in_his_words(self):
+        cases = {"in ten minutes": 10, "remind me again in 10 minutes": 10, "give me twenty five minutes": 25,
+                 "in half an hour": 30, "an hour": 60, "in 2 hours": 120, "a couple of minutes": 2,
+                 "a quarter of an hour": 15, "an hour and a half": 90, "five more minutes": 5, "done": None,
+                 "snooze": None}
+        for text, minutes in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(duereminders.snooze_minutes(text), minutes)
+
+    def test_replies(self):
+        S, D, X = duereminders.SNOOZE, duereminders.DONE, duereminders.DISMISS
+        cases = {"done": (D, None), "I did it": (D, None), "yes, already done": (D, None), "snooze": (S, None),
+                 "not yet": (S, None), "later": (S, None), "in ten minutes": (S, 10),
+                 "Not yet, I am still making tea. Could you remind me again in 10 minutes?": (S, 10),
+                 "Diablo, snooze it for half an hour": (S, 30), "I took it ten minutes ago": (None, None), "got it": (X, None), "thanks": (X, None),
+                 "never mind": (X, None), "what is the weather like tomorrow in the city": (None, None),
+                 "the pasta takes ten minutes to cook and then we eat": (None, None), "": (None, None),
+                 "did I already do it?": (None, None)}
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(duereminders.reply_choice(text), expected)
+
+    def test_only_the_reminder_services_client_ids_count(self):
+        self.assertEqual(duereminders.parse_client(CLIENT), (31, int(NOON)))
+        for other in ("remind-7", "task-31-1-1", "notify-abc", None, ""):
+            self.assertIsNone(duereminders.parse_client(other))
+
+
+class DeskCase(Base):
+    def test_due_at_the_desk_is_shown_and_said_once(self):
+        self.arrive()
+        out, _ = self.ticks([NOON + i * 10 for i in range(6)])
+        self.assertEqual([x for x in out if x], [CLIENT])
+        self.assertEqual(self.said, [("say", SAID, "diablo")])
+        card = self.cards()[0]["card"]
+        self.assertEqual((card["kind"], card["lines"]), ("reminder", ["Stretch your legs."]))
+        self.assertGreaterEqual(card["ttl"], 3600)
+        found = self.entry()
+        self.assertEqual(found["state"], "spoken")
+        self.assertTrue(found["shown_at"] and found["spoken_at"])
+        self.assertEqual(questions.get(found["question"])["state"], "pending")
+
+    def test_away_from_the_desk_is_left_to_the_phone(self):
+        self.arrive()
+        self.ears = "off"
+        out, _ = self.ticks([NOON + i * 30 for i in range(10)])
+        self.assertEqual(self.said, [])
+        self.assertEqual(self.cards(), [])
+        self.assertEqual(self.entry()["state"], "away")
+        self.ears = "asleep"
+        self.ticks([NOON + 400 + i * 10 for i in range(4)])
+        self.assertEqual(self.said, [])
+
+    def test_a_still_pointer_with_no_talk_counts_as_away(self):
+        self.arrive()
+        self.still = True
+        _, loop = self.ticks([NOON + i * 20 for i in range(60)])
+        self.assertEqual(self.said, [])
+        self.assertEqual(self.entry()["state"], "away")
+
+    def test_typing_with_a_still_pointer_is_said_on_the_next_touch(self):
+        self.arrive()
+        self.still = True
+        _, loop = self.ticks([NOON + i * 20 for i in range(20)])
+        self.assertEqual(self.entry()["state"], "waiting")
+        self.still = False
+        self.ticks([NOON + 400, NOON + 420], loop=loop)
+        self.assertEqual(len(self.said), 1)
+
+    def test_a_locked_screen_is_away(self):
+        self.arrive()
+        self.screen = "locked"
+        self.ticks([NOON + i * 30 for i in range(8)])
+        self.assertEqual((self.said, self.entry()["state"]), ([], "away"))
+
+    def test_mid_conversation_it_waits_for_the_gap_then_speaks(self):
+        self.arrive()
+        self.ears = "thinking"
+        self.ticks([NOON + i * 10 for i in range(30)])
+        self.assertEqual(self.said, [])
+        self.assertEqual(len(self.cards()), 1)
+        self.assertIn("the ears are thinking", self.entry()["why"])
+        self.ears = "asleep"
+        self.refuse = "busy (speaking)"
+        self.ticks([NOON + 300 + i * 10 for i in range(3)])
+        self.assertEqual(self.said, [])
+        self.assertIn("busy (speaking)", self.entry()["why"])
+        self.refuse = None
+        out, _ = self.ticks([NOON + 400 + i * 10 for i in range(3)])
+        self.assertEqual(self.said, [("say", SAID, "diablo")])
+        self.assertEqual(len(self.cards()), 1)
+
+    def test_nudge_limits_do_not_hold_his_own_reminder(self):
+        db.add_message("voice", "user", "what is on today", {"section": "diablo"})
+        self.desk_extra = {"fullscreen": True}
+        self.arrive()
+        self.ticks([NOON + i * 10 for i in range(3)])
+        self.assertEqual(len(self.said), 1)
+
+    def test_guests_hold_the_card_and_the_line(self):
+        self.arrive()
+        self.guests = True
+        self.ticks([NOON + i * 10 for i in range(5)])
+        self.assertEqual((self.said, self.cards()), ([], []))
+        self.assertEqual(self.entry()["why"], "guests are over")
+        self.guests = False
+        self.ticks([NOON + 60 + i * 10 for i in range(4)])
+        self.assertEqual(len(self.said), 1)
+
+    def test_answered_on_the_phone_before_it_was_said(self):
+        found = self.arrive()
+        self.ears = "thinking"
+        self.ticks([NOON, NOON + 10])
+        questions.choose(questions.get(found["question"]), [0], "", "phone")
+        self.ears = "asleep"
+        self.ticks([NOON + 30, NOON + 40])
+        self.assertEqual(self.said, [])
+        self.assertEqual(self.entry()["state"], "settled")
+        self.assertEqual([e["drop"] for e in self.cards("drop")], [f"reminder-{found['question']}"])
+
+    def test_a_call_of_hours_never_drops_it(self):
+        self.arrive()
+        self.ears = "listening"
+        self.ticks([NOON + i * 600 for i in range(30)])
+        self.assertEqual(self.entry()["state"], "waiting")
+        self.ears = "asleep"
+        self.ticks([NOON + 18100 + i * 10 for i in range(4)])
+        self.assertEqual(len(self.said), 1)
+
+    def test_an_expired_card_ends_it_with_the_reason(self):
+        self.arrive()
+        self.ears = "listening"
+        self.ticks([NOON, NOON + 10])
+        self.ticks([NOON + duereminders.QUESTION_TTL_S + 10])
+        self.assertEqual(self.entry()["state"], "settled")
+        self.assertIn("the ears are listening", self.entry()["why"])
+
+    def test_spoken_reminders_switched_off(self):
+        settings.set_setting("reminders.speak", "off")
+        self.arrive()
+        self.ticks([NOON + i * 10 for i in range(4)])
+        self.assertEqual(self.said, [])
+        self.assertIn("spoken reminders are off", self.entry()["why"])
+
+
+class HoldsCase(unittest.TestCase):
+    CFG = {"speak": True, "active_min": 5, "night": "23:00-09:00"}
+
+    def ctx(self, **desk):
+        return {"guests": False, "ears": "asleep", "ears_age": 3, "screen": "unlocked",
+                "desk": {"call": None, "dictating": False, "fullscreen": True, "idle_s": 30, **desk}}
+
+    def test_only_the_house_rules_hold_it(self):
+        self.assertEqual(duereminders.holds(self.ctx(), self.CFG, DAY), [])
+        self.assertEqual(duereminders.holds(self.ctx(call="vesktop"), self.CFG, DAY), ["he is in a call (vesktop)"])
+        self.assertEqual(duereminders.holds(self.ctx(dictating=True), self.CFG, DAY), ["he is dictating"])
+
+    def test_at_night_only_while_he_is_plainly_working(self):
+        self.assertEqual(duereminders.holds(self.ctx(idle_s=30), self.CFG, NIGHT), [])
+        self.assertEqual(duereminders.holds(self.ctx(idle_s=200), self.CFG, NIGHT), ["it is night"])
+
+    def test_presence(self):
+        ctx = self.ctx(idle_s=None)
+        self.assertEqual(duereminders.presence(ctx, self.CFG, DAY), "still")
+        self.assertEqual(duereminders.presence(ctx, self.CFG, DAY, last_spoken_s=60), "desk")
+        self.assertEqual(duereminders.presence(dict(ctx, ears="speaking"), self.CFG, DAY), "desk")
+        self.assertEqual(duereminders.presence(self.ctx(idle_s=900), self.CFG, DAY), "still")
+        self.assertEqual(duereminders.presence(dict(ctx, ears_age=600), self.CFG, DAY), "away")
+
+
+class RestartCase(Base):
+    def test_a_retry_makes_no_second_entry_or_question(self):
+        first = self.arrive()
+        again = self.arrive()
+        self.assertEqual(first["question"], again["question"])
+        self.assertEqual(len(questions.pending()), 1)
+
+    def test_a_restart_never_says_it_twice(self):
+        self.arrive()
+        self.ticks([NOON + i * 10 for i in range(3)])
+        self.ticks([NOON + 60 + i * 10 for i in range(3)], loop=duereminders.Loop(path=self.state))
+        self.assertEqual(len(self.said), 1)
+
+    def test_the_ears_get_the_same_key_again_after_an_answer_that_was_lost(self):
+        self.arrive()
+        self.refuse = "could not reach the desk: timed out"
+        self.ticks([NOON + i * 10 for i in range(4)])
+        self.refuse = None
+        self.ticks([NOON + 50 + i * 10 for i in range(4)], loop=duereminders.Loop(path=self.state))
+        self.assertEqual(self.keys, [CLIENT])
+
+    def test_a_task_that_came_too_late_is_no_reminder(self):
+        self.row = {"text": "Mail the landlord", "kind": "task"}
+        self.assertIsNone(self.arrive())
+        self.assertEqual(questions.pending(), [])
+
+    def test_a_repeating_reminder_keeps_one_card(self):
+        first = self.arrive()
+        self.ticks([NOON + i * 10 for i in range(3)])
+        later = f"remind-task-31-{int(NOON) + 3600}-{int(NOON) + 3600}"
+        self.arrive(later, NOON + 3600)
+        self.assertEqual([q["id"] for q in questions.pending()], [self.entry(later)["question"]])
+        self.assertEqual(self.entry()["answer"], "unanswered")
+        self.assertIn(f"reminder-{first['question']}", [e.get("drop") for e in self.published])
+
+    def test_two_reminders_at_once_are_both_said_and_both_stay_open(self):
+        self.arrive()
+        other = f"remind-task-32-{int(NOON)}-{int(NOON)}"
+        self.arrive(other)
+        self.ticks([NOON + i * 10 for i in range(30)])
+        self.assertEqual(sorted(self.keys), sorted([CLIENT, other]))
+        self.assertEqual(len(questions.pending()), 2)
+
+    def test_a_waiting_reminder_survives_a_restart(self):
+        self.arrive()
+        self.ears = "thinking"
+        self.ticks([NOON, NOON + 10])
+        self.ears = "asleep"
+        self.ticks([NOON + 30 + i * 10 for i in range(4)], loop=duereminders.Loop(path=self.state))
+        self.assertEqual(len(self.said), 1)
+        self.assertEqual(len(self.cards()), 1)
+
+
+class PushCase(Base):
+    def test_the_phone_is_pinged_once(self):
+        self.arrive()
+        send = mock.AsyncMock(return_value={"state": "done", "claimed": True})
+        asyncio.run(duereminders.push(CLIENT, send, self.state))
+        asyncio.run(duereminders.push(CLIENT, send, self.state))
+        send.assert_awaited_once()
+        spec = send.await_args.args[0]
+        self.assertEqual((spec["op"], spec["text"]), ("notify", SAID))
+        self.assertEqual(self.entry()["pushed"]["state"], "shown")
+
+    def test_a_phone_that_refuses_is_recorded(self):
+        self.arrive()
+        send = mock.AsyncMock(return_value={"state": "failed", "detail": "notifications are off for the app"})
+        asyncio.run(duereminders.push(CLIENT, send, self.state))
+        self.assertEqual(self.entry()["pushed"], {"state": "failed", "at": mock.ANY, "detail": "notifications are off for the app"})
+
+
+class ServerCase(Base):
+    def setUp(self):
+        super().setUp()
+        for target in (server, devices, standby):
+            config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
+            config.start()
+            self.addCleanup(config.stop)
+        self.client = TestClient(server.app)
+        self.sends = []
+
+        async def phone_send(spec, wait=0, checked=False):
+            self.sends.append(spec)
+            return {"state": "done", "claimed": True}
+
+        patch = mock.patch.object(server, "phone_send", side_effect=phone_send)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def notify(self):
+        with mock.patch.object(server, "publish"):
+            return self.client.post("/v1/notify", headers=HEADERS,
+                                    json={"text": SAID, "kind": "reminder", "client_id": CLIENT}).json()
+
+    def test_notify_stores_the_card_and_pings_the_phone_once(self):
+        first = self.notify()
+        again = self.notify()
+        self.assertTrue(again["repeat"])
+        stored = db.get_message(first["id"])
+        block = stored["meta"]["objects"][0]
+        self.assertEqual((block["kind"], [o["label"] for o in block["options"]]), ("question", list(duereminders.LABELS)))
+        self.assertEqual(len(self.sends), 1)
+        self.assertEqual(self.entry()["pushed"]["state"], "shown")
+
+    def test_a_plain_notify_is_untouched(self):
+        with mock.patch.object(server, "publish"):
+            self.client.post("/v1/notify", headers=HEADERS, json={"text": "Built.", "kind": "report", "client_id": "notify-1"})
+        self.assertEqual((self.sends, duereminders.load(self.state)["entries"]), ([], {}))
+
+    def spoken(self):
+        self.notify()
+        self.ticks([NOON + i * 10 for i in range(3)])
+        self.assertEqual(len(self.said), 1)
+
+    def chat(self, text, at):
+        ask = mock.AsyncMock(return_value=brains.Turn(text="Brain.", backend="claude"))
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
+                mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=False)), \
+                mock.patch("hub.duereminders.time.time", return_value=at):
+            body = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "voice"}).json()
+        return body, ask
+
+    def test_a_spoken_snooze_sets_a_real_reminder(self):
+        self.spoken()
+        with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #40 set for 14:12"}) as run:
+            body, ask = self.chat("remind me again in ten minutes", NOON + 40)
+        ask.assert_not_called()
+        self.assertEqual(body["reply"], "I will remind you again in 10 minutes.")
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[:2], ["add", "--repeat"])
+        self.assertEqual(argv[-2:], ["+10m", "Stretch your legs."])
+        found = self.entry()
+        self.assertEqual((found["answer"], found["snoozed_to"], found["snoozed_min"]), ("snoozed", 40, 10))
+        drops = [e for e in self.published if e.get("drop") == f"reminder-{found['question']}"]
+        self.assertEqual(len(drops), 1)
+
+    def test_a_spoken_done_closes_it(self):
+        self.spoken()
+        body, ask = self.chat("done", NOON + 40)
+        ask.assert_not_called()
+        self.assertEqual(body["reply"], duereminders.LINES["done"])
+        self.assertEqual(self.entry()["answer"], "done")
+        self.assertEqual(questions.get(self.entry()["question"])["state"], "answered")
+
+    def test_a_bare_snooze_is_ten_minutes(self):
+        self.spoken()
+        with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #41 set"}) as run:
+            self.chat("snooze", NOON + 40)
+        self.assertEqual(run.call_args.args[0][-2], "+10m")
+
+    def test_after_the_window_a_line_goes_to_the_brain(self):
+        self.spoken()
+        body, ask = self.chat("done", NOON + 40 + duereminders.REPLY_S + 60)
+        ask.assert_called_once()
+        self.assertFalse(self.entry().get("answer"))
+
+    def test_another_subject_goes_to_the_brain_and_the_card_stays(self):
+        self.spoken()
+        body, ask = self.chat("what is the weather like tomorrow in the city", NOON + 40)
+        ask.assert_called_once()
+        self.assertEqual(questions.get(self.entry()["question"])["state"], "pending")
+
+    def test_a_tap_in_the_app_snoozes_too(self):
+        self.notify()
+        found = self.entry()
+        with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #42 set"}), \
+                mock.patch.object(server, "publish"):
+            reply = self.client.post(f"/v1/questions/{found['question']}/answer", headers=HEADERS,
+                                     json={"choices": [1], "source": "phone"}).json()
+        self.assertEqual(reply["reply"], "I will remind you again in 10 minutes.")
+        self.assertEqual(self.entry()["state"], "settled")
+
+    def test_list_reminders_shows_what_happened(self):
+        self.spoken()
+        listing = {"ok": True, "message": "#31 done, last delivery sent: Stretch your legs.\n#5 cancelled: Old one."}
+        with mock.patch.object(reminders, "run", return_value=listing):
+            said = reminders.call("list_reminders", {"include_past": True})
+        first, second = said.splitlines()
+        self.assertIn("spoken at the desk", first)
+        self.assertIn("shown on the desktop", first)
+        self.assertIn("pushed to the phone", first)
+        self.assertTrue(first.endswith(": Stretch your legs."))
+        self.assertEqual(second, "#5 cancelled: Old one.")
+        with mock.patch.object(reminders, "run", return_value=listing):
+            self.assertEqual(reminders.call("list_reminders", {}), listing["message"])
+
+
+class PinnedCardCase(unittest.TestCase):
+    def test_a_reminder_card_outlives_the_three_card_cap(self):
+        spec = importlib.util.spec_from_file_location("presence_feed_pins", Path(__file__).resolve().parents[1] / "presence" / "busy.py")
+        busy = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(busy)
+        cards = [{"id": "r", "kind": "reminder"}] + [{"id": str(i), "kind": "reply"} for i in range(5)]
+        self.assertEqual([c["id"] for c in busy.kept_cards(cards)], ["r", "2", "3", "4"])
+
+    def test_the_ears_keep_it_too(self):
+        from voice import presence
+
+        cards = [{"id": "r", "kind": "reminder"}] + [{"id": str(i), "kind": "reply"} for i in range(5)]
+        self.assertEqual([c["id"] for c in presence.kept(cards)], ["r", "2", "3", "4"])
+
+
+if __name__ == "__main__":
+    unittest.main()

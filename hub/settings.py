@@ -145,6 +145,7 @@ DEFAULTS = {
     "checkins.meal_talk_min": "90",
     "checkins.github_poll_min": "5",
     "checkins.github_self": "",
+    "reminders.speak": "on",
     "bedtime.reading": "on",
     "bedtime.browsers": "on",
     "bedtime.after_min": "15",

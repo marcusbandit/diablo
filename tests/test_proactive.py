@@ -458,6 +458,12 @@ class EarsSayCase(unittest.TestCase):
         status, body = self.controller(lambda text: (got.append(text), (True, ""))[1]).say({"text": "  Quiet in here?  "})
         self.assertEqual((status, body, got), (200, {"ok": True}, ["Quiet in here?"]))
 
+    def test_a_key_is_handed_on(self):
+        got = []
+        controller = self.controller(lambda text, key=None: (got.append(key), (True, ""))[1])
+        controller.say({"text": "Stretch.", "key": "remind-task-1-2-3"})
+        self.assertEqual(got, ["remind-task-1-2-3"])
+
     def test_a_line_without_ask_is_handed_on_without_the_question_window(self):
         got = []
         status, _ = self.controller(lambda text, ask=True: (got.append((text, ask)), (True, ""))[1]).say(

@@ -53,6 +53,15 @@ def _write(cards):
 
 
 _SPOKEN_KEYS = ("said", "voiced", "spoken", "until")
+PINNED = ("reminder",)
+
+
+def kept(cards):
+    """The newest KEEP cards, and every pinned one (a due reminder from the hub, presence/busy.py) besides."""
+    pinned = [c for c in cards if c.get("kind") in PINNED]
+    rest = [c for c in cards if c.get("kind") not in PINNED][-KEEP:]
+    keep = {id(c) for c in pinned + rest}
+    return [c for c in cards if id(c) in keep]
 
 
 def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False, persona=None):
@@ -75,7 +84,7 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
         if at is not None and (cards[at].get("persona") or None) != (persona or None):
             card["id"], at = uuid.uuid4().hex[:10], None
         if at is None:
-            cards = (cards + [card])[-KEEP:]
+            cards = kept(cards + [card])
         else:
             old = cards[at]
             card.update({k: old[k] for k in _SPOKEN_KEYS if k in old})

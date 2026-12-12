@@ -855,6 +855,19 @@ class TestPersonaOfLines(unittest.TestCase):
         self.assertEqual(job["tl"].info.get("persona"), "milim")
         self.assertEqual(ears.ADDRESSED["persona"], "milim")
 
+    def test_a_key_is_taken_once(self):
+        from unittest import mock
+
+        ears._last_state = "asleep"
+        self.addCleanup(ears.OFFERED.clear)
+        with mock.patch.object(ears, "listening", return_value=True), mock.patch.object(ears, "asking"), \
+                mock.patch.object(ears.PENDING, "start") as start:
+            self.assertEqual(ears.offer("Stretch.", key="remind-task-1-2-3"), (True, ""))
+            ears._last_state = "speaking"
+            self.assertEqual(ears.offer("Stretch.", key="remind-task-1-2-3"), (True, ""))
+            self.assertFalse(ears.offer("Stretch.", key="remind-task-4-5-6")[0])
+        start.assert_called_once()
+
     def test_a_reply_takes_the_persona_the_hub_picked(self):
         from unittest import mock
 

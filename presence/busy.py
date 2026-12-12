@@ -52,6 +52,7 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) / "diablo" / "config.toml"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")) / "diablo"
 KEEP_CARDS = 3
+PINNED = ("reminder",)
 DROPPED_KEEP_S = 600
 DROPPED_MOST = 20
 KEEP_PAGES = 20
@@ -600,8 +601,17 @@ def show(event, now=None):
         body = read_json(STATE / "presence.json", {"cards": []})
         cards = [c for c in body.get("cards") or []
                  if isinstance(c, dict) and c.get("id") != card["id"] and now < number(c.get("at"), now) + number(c.get("ttl"), 10)]
-        write_json(STATE / "presence.json", {**body, "cards": (cards + [card])[-KEEP_CARDS:]})
+        write_json(STATE / "presence.json", {**body, "cards": kept_cards(cards + [card])})
     return "small"
+
+
+def kept_cards(cards):
+    """The newest KEEP_CARDS cards, and every pinned one (a due reminder) besides them, in order: a
+    reminder stays until it is answered or taken down, however many replies come after it."""
+    pinned = [c for c in cards if c.get("kind") in PINNED]
+    rest = [c for c in cards if c.get("kind") not in PINNED][-KEEP_CARDS:]
+    keep = {id(c) for c in pinned + rest}
+    return [c for c in cards if id(c) in keep]
 
 
 def dropped_ids(body, card_id, now):

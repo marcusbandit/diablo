@@ -151,6 +151,10 @@ async def run_action(question):
         from . import proactive
 
         return await asyncio.to_thread(proactive.answer, question)
+    if action.get("kind") == "reminder":
+        from . import duereminders
+
+        return await asyncio.to_thread(duereminders.answer, question)
     picked = (question.get("answer") or {}).get("choices") or []
     decisions = action.get("decisions") or []
     if not picked or not 0 <= picked[0] < len(decisions):
