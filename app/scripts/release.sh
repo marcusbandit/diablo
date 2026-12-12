@@ -2,7 +2,8 @@
 # Publish the app as a GitHub release the in-app updater finds: tag app-vX.Y.Z on a commit that
 # is on origin/main, the release APK attached as diablo-next-X.Y.Z.apk. Refuses a version or a
 # versionCode that is not higher than the last release's, and an APK not signed with the key
-# the phone's install has (DIABLO_RELEASE_CERT in ~/.config/diablo/local.env).
+# the phone's install has (DIABLO_RELEASE_CERT in ~/.config/diablo/local.env). Also refuses a version
+# without its What changed lines in changes.json.
 # Usage: scripts/release.sh [--dry-run] [--no-build] [--notes TEXT]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,6 +31,7 @@ code=$(field versionCode app.config.ts)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version '$version' in app.config.ts is not X.Y.Z"
 [[ "$code" =~ ^[0-9]+$ ]] || die "versionCode '$code' in app.config.ts is not a number"
 tag="app-v$version"
+changed=$(node scripts/what-changed.mjs "$version") || die "app/changes.json needs the What changed lines for $version"
 
 git fetch -q --tags origin main
 git merge-base --is-ancestor HEAD origin/main || die "HEAD is not on origin/main; release after the merge, from main"
@@ -63,6 +65,7 @@ want=$({ sed -n 's/^DIABLO_RELEASE_CERT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/
 out="android/app/build/outputs/apk/release/diablo-next-$version.apk"
 cp "$apk" "$out"
 [ -n "$notes" ] || notes=$(git log -1 --format=%s)
+notes="$changed"$'\n\n## Notes\n\n'"$notes"
 if [ "$dry" = 1 ]; then
   echo "release.sh: would publish $tag at $(git rev-parse --short HEAD) with $out"
   exit 0

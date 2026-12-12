@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Switch, Text, View } from "react-native";
+import { Platform, Switch, Text, View } from "react-native";
 
 import { assist } from "../../modules/diablo-assist";
 import { phone } from "../../modules/diablo-phone";
@@ -13,13 +13,17 @@ import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
 import { useEars, useFocused, usePhoneLines } from "../../src/useSettings";
 import { updates, useUpdate } from "../../src/useUpdate";
+import { showVoiceCues, useVoiceCues } from "../../src/useVoiceCues";
+
+// Only the browser's switch knows this one; without it the thumb is teal there.
+const WEB_THUMB = Platform.OS === "web" ? { activeThumbColor: color.text } : null;
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/settings"));
 
 /** One category of Settings, opened from its row on the first page. */
 export default function SettingsCategory() {
   const { page } = useLocalSearchParams<{ page: string }>();
-  if (page === "voice" && assist.available) return <Voice />;
+  if (page === "voice") return <Voice />;
   if (page === "phone" && phone.available) return <Phone />;
   if (page === "hub") return <Hub />;
   if (page === "app") return <App />;
@@ -28,17 +32,27 @@ export default function SettingsCategory() {
 
 function Voice() {
   const ears = useEars();
+  const cues = useVoiceCues();
   return (
     <SettingsPage title={S.settings.voice} label={S.settings.title} onBack={back}>
+      {assist.available ? (
+        <Group>
+          <Line
+            label={S.settings.wake}
+            value={ears.on ? ears.hearing : null}
+            warn={ears.trouble}
+            right={<Switch value={ears.on} onValueChange={() => void ears.toggle()} trackColor={{ false: color.press, true: state.listening }} thumbColor={ears.on ? color.text : color.sub} accessibilityLabel={S.settings.wake} />}
+            onPress={() => void ears.toggle()}
+          />
+          <Line label={S.assist} onPress={() => router.push("/assistant")} />
+        </Group>
+      ) : null}
       <Group>
         <Line
-          label={S.settings.wake}
-          value={ears.on ? ears.hearing : null}
-          warn={ears.trouble}
-          right={<Switch value={ears.on} onValueChange={() => void ears.toggle()} trackColor={{ false: color.press, true: state.listening }} thumbColor={ears.on ? color.text : color.sub} accessibilityLabel={S.settings.wake} />}
-          onPress={() => void ears.toggle()}
+          label={S.voiceCues.title}
+          right={<Switch value={cues} onValueChange={showVoiceCues} trackColor={{ false: color.press, true: state.listening }} thumbColor={cues ? color.text : color.sub} accessibilityLabel={S.voiceCues.title} {...WEB_THUMB} />}
+          onPress={() => showVoiceCues(!cues)}
         />
-        <Line label={S.assist} onPress={() => router.push("/assistant")} />
       </Group>
     </SettingsPage>
   );

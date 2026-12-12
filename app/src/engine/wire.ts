@@ -13,7 +13,7 @@ export type Reminder = { id: number | string; text: string; kind?: string; repea
 /** The nearest flight still to leave, from GET /v1/flights/next: the booking, the reply it came in and the leg that is next. */
 export type Trip = { flight: Record<string, unknown>; message: number; section: string; leg: number; departs: number };
 /** The newest build of the app, from `GET /v1/app/release`. The APK comes from `GET /v1/app/apk/<tag>`. */
-export type AppRelease = { tag: string; version: string; name: string; notes: string; published: string | null; apk: { name: string; size: number | null } };
+export type AppRelease = { tag: string; version: string; name: string; notes: string; published: string | null; apk: { name: string; size: number | null }; changes: { version: string; lines: string[] }[] };
 
 /**
  * Claude's sign-in on the hub (GET /v1/claude/auth). `needed` while the login ran out and Gemini

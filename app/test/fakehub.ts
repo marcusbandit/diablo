@@ -66,21 +66,34 @@ export class FakeCoach {
   ];
 
   words() {
-    const word = (line: string, reading: string, meaning: string, days: number) => ({ word: line, reading, meaning, days });
+    const word = (line: string, reading: string, meaning: string, days: number, ruby: [string, string][] = []) => ({ word: line, reading, ruby, meaning, days });
     return {
       green_days: 3,
       words: {
-        green: [word("ありがとう", "ありがとう", "thank you", 4), word("水", "みず", "water", 3), word("もちろん", "もちろん", "of course", 3)],
-        yellow: [word("天気", "てんき", "weather", 2), word("お疲れ様", "おつかれさま", "good work", 1), word("友達", "ともだち", "friend", 2), word("行きましょう", "いきましょう", "let's go, shall we go", 1)],
-        red: [word("駅", "えき", "train station", 0), word("すぐに", "すぐに", "right away", 0), word("いらっしゃいませ", "いらっしゃいませ", "welcome, said by the staff when you walk into a shop", 1), ...this.more("red", 14)],
+        green: [word("ありがとう", "ありがとう", "thank you", 4), word("水", "みず", "water", 3, [["水", "みず"]]), word("もちろん", "もちろん", "of course", 3)],
+        yellow: [word("天気", "てんき", "weather", 2, [["天気", "てんき"]]),
+          word("お疲れ様", "おつかれさま", "good work", 1, [["疲", "つか"], ["様", "さま"]]),
+          word("友達", "ともだち", "friend", 2, [["友達", "ともだち"]]),
+          word("行きましょう", "いきましょう", "let's go, shall we go", 1, [["行", "い"]]),
+          word("ちょっと待って", "ちょっとまって", "wait a moment", 1, [["待", "ま"]]),
+          word("行きます", "いきます", "I go, I will go", 1, [["行", "い"]]),
+          word("安い", "やすい", "cheap", 2, [["安", "やす"]]),
+          word("ちょっと待ってください、今行きます", "ちょっとまってください、いまいきます", "please wait a moment, I am coming now", 1, [["待", "ま"], ["今", "いま"], ["行", "い"]]),
+        ],
+        red: [word("駅", "えき", "train station", 0, [["駅", "えき"]]), word("すぐに", "すぐに", "right away", 0), word("いらっしゃいませ", "いらっしゃいませ", "welcome, said by the staff when you walk into a shop", 1), ...this.more("red", 14)],
         new: this.more("new", 120),
       },
     };
   }
 
   private more(colour: string, n: number) {
-    const some = [["犬", "いぬ", "dog"], ["雨", "あめ", "rain"], ["大きい", "おおきい", "big"], ["こんばんは", "こんばんは", "good evening"]];
-    return Array.from({ length: n }, (_, i) => ({ word: some[i % 4][0], reading: some[i % 4][1], meaning: some[i % 4][2], days: colour === "red" ? i % 2 : 0 }));
+    const some: { word: string; reading: string; ruby: [string, string][]; meaning: string }[] = [
+      { word: "犬", reading: "いぬ", ruby: [["犬", "いぬ"]], meaning: "dog" },
+      { word: "雨", reading: "あめ", ruby: [["雨", "あめ"]], meaning: "rain" },
+      { word: "大きい", reading: "おおきい", ruby: [["大", "おお"]], meaning: "big" },
+      { word: "こんばんは", reading: "こんばんは", ruby: [], meaning: "good evening" },
+    ];
+    return Array.from({ length: n }, (_, i) => ({ ...some[i % 4], days: colour === "red" ? i % 2 : 0 }));
   }
 
   get item() {

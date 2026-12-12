@@ -109,7 +109,12 @@ when it is a GitHub release with the APK attached. Make every release the same w
 
 1. In the PR, bump `version` and `versionCode` in app/app.config.ts (and `version` in
    app/package.json). Both only ever go up: the updater offers only a higher version and Android
-   installs only a higher versionCode.
+   installs only a higher versionCode. In the same PR add the version to app/changes.json with its
+   What changed lines: one short line per change, five at most, in plain words Marcus understands,
+   with no PR numbers, commit hashes or technical terms. Small things share one line, "Minor UI
+   fixes". The app shows them in the update offer and once when the new version first opens, with
+   those of any version he skipped. No version ships without them: the app's tests, the release
+   workflow and `release.sh` all refuse a version that has none (`app/scripts/what-changed.mjs`).
 2. The merge publishes it. `.github/workflows/app-release.yml` runs on every push to main that
    touches app/: when the version is new it builds the release APK on GitHub, signed with the
    phone's key from the repo secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,

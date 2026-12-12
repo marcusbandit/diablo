@@ -193,10 +193,14 @@ Bun.serve({
       return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
     }
     if (url.pathname === "/v1/app/release") {
-      if (!offer) return Response.json({ release: null, checked: Date.now() / 1000, ok: true });
+      if (!offer) return Response.json({ release: null, changes: [], checked: Date.now() / 1000, ok: true });
       const size = Bun.file(offer.path).size;
       return Response.json({
         release: { tag: offer.tag, version: offer.version, name: `Diablo next ${offer.version}`, notes: "", published: new Date().toISOString(), apk: { name: offer.name, size } },
+        changes: [
+          { version: offer.version, lines: ["Reminders can repeat every week", "Groceries remember the shop"] },
+          { version: "0.49.5", lines: ["The example card is easier to read"] },
+        ],
         checked: Date.now() / 1000,
         ok: true,
       });

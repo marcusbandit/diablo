@@ -466,8 +466,8 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   they would give it away. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
   session.
 - `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
-  much Japanese he speaks"). Each is `{word, reading, meaning, colour, days, right, missed, last}`, the last one asked
-  first. `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
+  much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked
+  first. `ruby` is the word's `[base, reading]` pairs, one per kanji run and none over kana (Furigana above). `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
   make a word green.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
@@ -1212,7 +1212,9 @@ keeps the last list it had.
 `GET /v1/app/release` (device token) is how the phone app learns of a new build. It reads the
 newest published `app-vX.Y.Z` release of this repo that has an `.apk` asset, with the same GitHub
 access, cache and failure rules as the desktop feed, and answers `{"release", "checked", "ok"}`
-with `release` as `{tag, version, name, notes, published, apk: {name, size}}` or null. The
+with `release` as `{tag, version, name, notes, published, apk: {name, size}}` or null, and `changes`,
+`[{version, lines}]` newest first: the one-liners under "## What changed" in each release's notes, so a
+phone that skipped versions can show them all. The
 phone downloads the APK from the hub with `GET /v1/app/apk/<tag>` (device token): the hub fetches
 it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/app-releases/`,
 and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release

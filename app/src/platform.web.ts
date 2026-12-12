@@ -71,6 +71,11 @@ export async function assistLink(_current: string | null): Promise<{ hubs: strin
   return { hubs: [], token: null };
 }
 
+export const lastVersion = {
+  read: async (): Promise<string | null> => null,
+  write: async (_version: string) => undefined,
+};
+
 export const welcome = {
   seen: async () => true,
   mark: async () => undefined,

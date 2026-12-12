@@ -314,17 +314,19 @@ def green_words(get=settings.get):
 
 
 def colour_list(get=settings.get):
-    """Every word by colour for a screen, {colour: [word]}, the practice words he has not met under new."""
+    """Every word by colour for a screen, {colour: [word]}, the practice words he has not met under new.
+    ruby holds the [kanji, reading] pairs of the word, so a screen puts nothing over its kana."""
     found = words(get)
     out = {colour: [] for colour in green.COLOURS}
     for row in sorted(found, key=lambda row: -(row["last"] or 0)):
-        out[row["colour"]].append(row)
+        out[row["colour"]].append({**row, "ruby": furigana.align(row["word"], row["reading"])})
     met = {row["word"] for row in found}
     for item in bank():
         for word in item["words"]:
             if word["word"] not in met:
                 met.add(word["word"])
                 out[green.NEW].append({**{key: word[key] for key in ("word", "reading", "meaning")}, "colour": green.NEW,
+                                       "ruby": furigana.align(word["word"], word["reading"]),
                                        "days": 0, "right": 0, "missed": 0, "last": None})
     return out
 

@@ -315,7 +315,8 @@ export class Hub {
 
   /** The newest build of this app the hub knows of, or null when there is none. */
   async appRelease(): Promise<AppRelease | null> {
-    return (await this.call<{ release?: AppRelease | null }>("GET", "/v1/app/release", undefined, { timeoutMs: RELEASE })).release ?? null;
+    const out = await this.call<{ release?: AppRelease | null; changes?: AppRelease["changes"] }>("GET", "/v1/app/release", undefined, { timeoutMs: RELEASE });
+    return out.release ? { ...out.release, changes: out.changes ?? [] } : null;
   }
 
   /** The APK of the release with `tag`, served by the hub, with the token header it wants. */

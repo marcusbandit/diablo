@@ -233,6 +233,9 @@ class ColourCase(CoachCase):
         self.assertEqual(list(listed), ["green", "yellow", "red", "new"])
         self.assertEqual([row["word"] for row in listed["green"]], ["猫"])
         self.assertEqual([(row["word"], row["reading"], row["meaning"]) for row in listed["red"]], [("水", "みず", "water")])
+        self.assertEqual(listed["red"][0]["ruby"], [["水", "みず"]])
+        for row in (row for rows in listed.values() for row in rows):
+            self.assertFalse([base for base, _ in row["ruby"] if any("ぁ" <= char <= "ゖ" for char in base)], row["word"])
         names = [row["word"] for rows in listed.values() for row in rows]
         self.assertEqual(len(names), len(set(names)))
         self.assertIn("犬", [row["word"] for row in listed["new"]])

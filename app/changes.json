@@ -1,0 +1,8 @@
+{
+  "0.50.0": [
+    "Kana readings sit only above kanji, not the whole word",
+    "Tidier, grouped sidebar with an icon on every entry",
+    "Taste moved to Meals and Voice cues to Settings",
+    "Every app update now tells you what changed"
+  ]
+}

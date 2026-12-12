@@ -1,10 +1,13 @@
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
+import { linesBetween } from "../changes";
 import { S } from "../strings";
 import { color, font, radius, space, type } from "../tokens";
 import type { UpdateState } from "../update";
 import { updates } from "../useUpdate";
+import { closeWhatChanged } from "../useWhatChanged";
 import { Chip } from "./Ask";
+import { Cross } from "./Icon";
 
 /** Whether the den offers the update: a newer build, not put away with Later in this run. */
 export function offered(u: UpdateState): boolean {
@@ -21,14 +24,43 @@ function Bar({ progress }: { progress: number }) {
   );
 }
 
+function Changes({ lines }: { lines: string[] }) {
+  return (
+    <View style={{ gap: space(1) }}>
+      {lines.map((line) => (
+        <View key={line} style={{ flexDirection: "row", gap: space(2) }}>
+          <Text style={{ color: color.dim, fontFamily: font.regular, ...type.body }}>•</Text>
+          <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.regular, ...type.body }}>{line}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** What the version just opened for the first time changed, with a cross to close it. */
+export function WhatChanged({ lines }: { lines: string[] }) {
+  return (
+    <View style={{ gap: space(1.5) }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
+        <Text style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.medium, ...type.body }}>{S.update.changed}</Text>
+        <Pressable onPress={closeWhatChanged} accessibilityRole="button" accessibilityLabel={S.update.close} style={({ pressed }) => ({ width: 44, height: 44, margin: -space(3), alignItems: "center", justifyContent: "center", opacity: pressed ? 0.5 : 1 })}>
+          <Cross ink={color.sub} />
+        </Pressable>
+      </View>
+      <Changes lines={lines} />
+    </View>
+  );
+}
+
 /**
  * A newer build of the app: its version and one tap to download it and hand it to Android's
- * installer, the download's progress, and Android's yes when it wants one. `later` adds Later.
+ * installer, what changed since the installed one, the download's progress, and Android's yes when it wants one. `later` adds Later.
  */
 export function UpdateOffer({ u, later = false }: { u: UpdateState; later?: boolean }) {
   const release = u.release;
   if (!release) return null;
   const v = release.version;
+  const changes = u.installed ? linesBetween(release.changes, u.installed.name, v) : [];
   const line =
     u.phase === "downloading"
       ? S.update.downloading(v, u.progress >= 0 ? Math.round(u.progress * 100) : null)
@@ -52,6 +84,12 @@ export function UpdateOffer({ u, later = false }: { u: UpdateState; later?: bool
   return (
     <View style={{ gap: space(2.5) }}>
       <Text style={{ color: u.phase === "failed" ? color.attention : color.text, fontFamily: font.medium, ...type.body }}>{line}</Text>
+      {changes.length ? (
+        <View style={{ gap: space(1.5) }}>
+          <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{S.update.changed}</Text>
+          <Changes lines={changes} />
+        </View>
+      ) : null}
       {u.phase === "downloading" ? <Bar progress={u.progress} /> : null}
       {action || later ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>

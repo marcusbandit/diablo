@@ -100,8 +100,7 @@ const WordRow = memo(function WordRow({ w, colour, need }: { w: Word; colour: Co
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space(3), paddingVertical: space(2.5), borderBottomWidth: 1, borderBottomColor: color.line }}>
       <View style={{ flex: 1, minWidth: 0 }}>
-        {w.reading ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.small }}>{w.reading}</Text> : null}
-        <Text style={{ color: color.text, fontFamily: font.medium, ...type.title }}>{w.word}</Text>
+        <RubyText text={w.word} known={w.ruby} style={{ color: color.text, fontFamily: font.medium, ...type.title }} />
       </View>
       <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.regular, ...type.body }}>{w.meaning}</Text>
       {colour === "yellow" || colour === "red" ? (
