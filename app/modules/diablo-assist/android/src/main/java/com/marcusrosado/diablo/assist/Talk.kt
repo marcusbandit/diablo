@@ -565,7 +565,7 @@ object Talk {
       HubLink.release(app, out.clientId)
       if (mine != turn) return@execute
       reply.persona?.let { persona = it }
-      main.post { say(app, if (reply.quiet) "" else reply.text.ifBlank { "Done, sir." }, reply.asks, mine) }
+      main.post { say(app, if (reply.quiet) "" else reply.text.ifBlank { "Done, sir." }, reply.asks, mine, reply.id) }
     }
   }
 
@@ -659,7 +659,7 @@ object Talk {
    * Speaks the reply in the voice the hub renders and shows it the moment the sound starts, so the
    * words and his voice arrive together. Without the voice, the reply shows silently.
    */
-  private fun say(context: Context, reply: String, asks: Boolean, mine: Int) {
+  private fun say(context: Context, reply: String, asks: Boolean, mine: Int, id: Long? = null) {
     if (mine != turn) return
     val heard = now.heard
     val show = {
@@ -684,7 +684,7 @@ object Talk {
     voice.execute {
       if (mine != turn) return@execute
       val file = try {
-        val wav = HubLink.speech(context, words, persona)
+        val wav = HubLink.speech(context, words, persona, message = id)
         if (mine != turn) return@execute
         envelope = envelopeOf(wav)
         File(context.cacheDir, "diablo-reply.wav").apply { writeBytes(wav) }

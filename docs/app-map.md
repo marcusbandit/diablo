@@ -68,6 +68,12 @@ a dot in the attention orange while something needs you, the menu on Home too, a
 a thin line sweeps along the bar's bottom edge in the orb's state colours: blue listening, orange
 thinking, green speaking, pink trouble. The voice dots use the same colours.
 
+## Voice cues
+
+A switch under the persona filter in the drawer and the overview, off until he turns it on and kept on
+the device. On, every reply that has expression cues shows them as they were written, with the voice
+that said it below, and "Cues not spoken" when a backup voice left them out.
+
 ## What the bar follows
 
 - **The live line**: under his name on Home and in the drawer, what he is doing right now and for

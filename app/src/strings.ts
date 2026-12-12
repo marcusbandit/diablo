@@ -611,6 +611,8 @@ export const S = {
     filter: "Show the conversation with",
   },
 
+  voiceCues: { title: "Voice cues", dropped: "Cues not spoken" },
+
   chat: {
     greeting: "How may I help, sir?",
     latest: "Scroll to latest",
