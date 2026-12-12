@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, mcp_server, server
+from hub import db, devices, mcp_server, server, standby
 
 TOKEN = "master-token-for-tests-0123456789abcdef"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -124,6 +124,39 @@ class TestRedeem(PairCase):
     def test_the_stored_name_is_the_one_returned(self):
         body = self.pair(self.mint()["code"], "  Pixel   10 " + "x" * 80).json()
         self.assertEqual(body["device"]["name"], ("Pixel 10 " + "x" * 80)[:60])
+
+
+class TestHubs(PairCase):
+    PRIMARY = "http://100.64.0.1:8755"
+    STANDBY = "http://100.64.0.2:8755"
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict("os.environ", {"DIABLO_HUB_URL": self.PRIMARY + "/", "DIABLO_STANDBY_URL": self.STANDBY})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_the_pair_reply_names_the_primary_then_the_standby(self):
+        body = self.pair(self.mint()["code"]).json()
+        self.assertEqual(body["hubs"], [self.PRIMARY, self.STANDBY])
+
+    def test_whoami_names_them_too_so_a_paired_app_learns_them(self):
+        token = self.pair(self.mint()["code"]).json()["token"]
+        me = self.client.get("/v1/whoami", headers={"X-Diablo-Token": token}).json()
+        self.assertEqual(me["hubs"], [self.PRIMARY, self.STANDBY])
+
+    def test_no_standby_names_the_primary_alone(self):
+        with mock.patch.dict("os.environ", {"DIABLO_STANDBY_URL": ""}):
+            self.assertEqual(devices.hubs(), [self.PRIMARY])
+
+    def test_the_standby_names_its_primary_first(self):
+        table = {"hub_token": TOKEN, "standby": {"primary": "http://100.64.0.3:8755/"}}
+        with mock.patch.object(standby, "get_config", return_value=table):
+            self.assertEqual(devices.hubs(), ["http://100.64.0.3:8755", self.STANDBY])
+
+    def test_the_same_address_twice_is_named_once(self):
+        with mock.patch.dict("os.environ", {"DIABLO_STANDBY_URL": self.PRIMARY}):
+            self.assertEqual(devices.hubs(), [self.PRIMARY])
 
 
 class TestDevices(PairCase):

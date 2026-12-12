@@ -42,6 +42,17 @@ def public_url():
     return url.rstrip("/")
 
 
+def hubs():
+    from . import standby
+
+    out = []
+    for url in (standby.primary_url() or public_url(), os.environ.get("DIABLO_STANDBY_URL", "")):
+        url = str(url or "").strip().rstrip("/")
+        if url and url not in out:
+            out.append(url)
+    return out
+
+
 def hub_name():
     return socket.gethostname()
 

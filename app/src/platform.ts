@@ -1,6 +1,5 @@
 // The phone's side of the engine: SQLite for the store, the keystore for the token, expo/fetch
 // so the event stream arrives as it is sent. The browser's side is platform.web.ts.
-import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as SecureStore from "expo-secure-store";
 import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
@@ -36,12 +35,10 @@ const keystore: Secrets = {
   set: (token) => (token ? SecureStore.setItemAsync(TOKEN, token) : SecureStore.deleteItemAsync(TOKEN)),
 };
 
-/** The hubs this build knows: Metro's EXPO_PUBLIC_DIABLO_HUBS for a dev hub, else app.config's. */
-function hubs(): string[] {
-  const dev = process.env.EXPO_PUBLIC_DIABLO_HUBS;
-  if (dev) return dev.split(",").map((h: string) => h.trim()).filter(Boolean);
-  const listed = (Constants.expoConfig?.extra as { hubs?: unknown } | undefined)?.hubs;
-  return Array.isArray(listed) ? listed.filter((h): h is string => typeof h === "string" && h.length > 0) : [];
+/** A development build's hubs from Metro's EXPO_PUBLIC_DIABLO_HUBS. A release knows the hubs pairing names, and nothing else. */
+function devHubs(): string[] {
+  const dev = __DEV__ ? process.env.EXPO_PUBLIC_DIABLO_HUBS : undefined;
+  return dev ? dev.split(",").map((h: string) => h.trim()).filter(Boolean) : [];
 }
 
 function deviceName(): string {
@@ -55,15 +52,16 @@ export function platform(): EngineOptions {
     disk: sqliteDisk("diablo-next.db"),
     secrets: keystore,
     fetch: expoFetch as unknown as Fetch,
-    hubs: hubs(),
+    hubs: devHubs(),
+    learnHubs: true,
     deviceName: deviceName(),
     source: "phone",
   };
 }
 
 /** The hubs and this device's token, for the assistant, which talks to the hub on its own. */
-export async function assistLink(current: string | null): Promise<{ hubs: string[]; token: string | null }> {
-  const all = [current, ...hubs()].filter((h): h is string => !!h);
+export async function assistLink(known: (string | null)[]): Promise<{ hubs: string[]; token: string | null }> {
+  const all = known.filter((h): h is string => !!h);
   return { hubs: [...new Set(all)], token: await SecureStore.getItemAsync(TOKEN) };
 }
 

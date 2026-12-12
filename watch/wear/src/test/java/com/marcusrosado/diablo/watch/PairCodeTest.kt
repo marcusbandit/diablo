@@ -26,4 +26,12 @@ class PairCodeTest {
         assertEquals("http://hub.example.com:8755", page?.host)
         assertNull(PairCode.parse("diablo://pair?host=javascript:x&code=ABCDEFGH"))
     }
+
+    @Test
+    fun hubsAHubNames() {
+        assertEquals(
+            listOf("http://100.64.0.1:8755", "https://hub.example.com"),
+            PairCode.hubs(listOf("http://100.64.0.1:8755/", "http://100.64.0.1:8755", "javascript:x", null, "https://hub.example.com/app", "https://hub.example.com")),
+        )
+    }
 }

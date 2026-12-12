@@ -82,12 +82,8 @@ jobs:
         if: steps.v.outputs.build == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          HUB_URL: ${{ secrets.DIABLO_HUB_URL }}
-          STANDBY_URL: ${{ secrets.DIABLO_STANDBY_URL }}
         run: |
           [ -n "$KEYSTORE_B64" ] || { echo "::error::the ANDROID_KEYSTORE_B64 secret is missing"; exit 1; }
-          # Without them app.config.ts falls back to the default hub and no standby, and the phone loses its failover.
-          [ -n "$HUB_URL" ] && [ -n "$STANDBY_URL" ] || { echo "::error::the DIABLO_HUB_URL or DIABLO_STANDBY_URL secret is missing"; exit 1; }
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
       - name: build the release APK
@@ -98,8 +94,6 @@ jobs:
           DIABLO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           DIABLO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           DIABLO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          DIABLO_HUB_URL: ${{ secrets.DIABLO_HUB_URL }}
-          DIABLO_STANDBY_URL: ${{ secrets.DIABLO_STANDBY_URL }}
         run: scripts/build.sh release
 
       - name: check the APK
@@ -108,6 +102,7 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
           CODE: ${{ steps.v.outputs.code }}
           LAST: ${{ steps.v.outputs.last }}
+          RELEASE_CERT: ${{ vars.DIABLO_RELEASE_CERT }}
         run: |
           set -euo pipefail
           rm -f "$RUNNER_TEMP/release.keystore"
@@ -119,12 +114,23 @@ jobs:
           certof() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/.*certificate SHA-256 digest: //p' | sed -n 1p; }
           cert=$(certof "$apk")
           echo "signed with SHA-256 $cert"
-          if [ -n "$LAST" ]; then
-            mkdir -p "$RUNNER_TEMP/last"
-            gh release download "app-v$LAST" -R "$GITHUB_REPOSITORY" -p '*.apk' -D "$RUNNER_TEMP/last"
-            want=$(certof "$(ls "$RUNNER_TEMP"/last/*.apk | head -1)")
-            [ "$cert" = "$want" ] || { echo "::error::the APK is signed with ${cert:0:8}, app-v$LAST with ${want:0:8}; Android would refuse the update"; exit 1; }
-            echo "same key as app-v$LAST"
+          want=$(printf '%s' "$RELEASE_CERT" | tr -d ' :' | tr 'A-F' 'a-f')
+          from="the DIABLO_RELEASE_CERT variable"
+          if [ -z "$want" ]; then
+            apks='.[] | select(.tag_name | test("^app-v[0-9]+\\.[0-9]+\\.[0-9]+$")) | .tag_name[5:] as $v | first(.assets[] | select((.name | endswith(".apk")) and ((.state // "uploaded") == "uploaded"))) | "\($v) \(.id)"'
+            newest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "$apks" | sort -V | tail -1)
+            if [ -n "$newest" ]; then
+              gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/${newest#* }" > "$RUNNER_TEMP/last.apk"
+              want=$(certof "$RUNNER_TEMP/last.apk")
+              from="app-v${newest%% *}"
+            elif [ -n "$LAST" ]; then
+              echo "::error::no app-v release has an APK, published or draft, and the DIABLO_RELEASE_CERT repo variable is not set, so the signature cannot be checked. Set it to the SHA-256 of the phone's signing certificate"
+              exit 1
+            fi
+          fi
+          if [ -n "$want" ]; then
+            [ "$cert" = "$want" ] || { echo "::error::the APK is signed with ${cert:0:8}, $from with ${want:0:8}; Android would refuse the update"; exit 1; }
+            echo "same key as $from"
           fi
           mv "$apk" "$RUNNER_TEMP/diablo-next-$VERSION.apk"
 
@@ -143,7 +149,8 @@ jobs:
           LAST: ${{ steps.v.outputs.last }}
         run: |
           set -euo pipefail
-          if gh release view "app-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if git ls-remote --exit-code --tags origin "refs/tags/app-v$VERSION" >/dev/null 2>&1 \
+            || gh release view "app-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::notice::app-v$VERSION was published while this ran (release.sh from a box); leaving it"
             exit 0
           fi
