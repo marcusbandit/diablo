@@ -64,6 +64,11 @@ class TestRunning(BusyCase):
         self.assertEqual([[t["words"] for t in e["turns"]] for e in shots], [["thinking"], ["searching the web"], []])
         self.assertEqual(shots[0]["turns"][0]["origin"], "banditbox desktop app")
 
+    def test_a_turn_says_whose_it_is(self):
+        busy.start("main", "telegram", "milim")
+        busy.start("main", "telegram")
+        self.assertEqual([t["persona"] for t in busy.snapshot()["turns"]], ["milim", "diablo"])
+
     def test_a_turn_older_than_the_cap_is_left_out(self):
         key = busy.start("main", "voice")
         busy.running[key]["since"] = time.time() - busy.MAX_AGE_S - 1
