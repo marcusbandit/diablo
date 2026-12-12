@@ -20,7 +20,7 @@ class RollingCase(Case):
         brains._sessions.clear()
         self.addCleanup(brains._sessions.clear)
 
-    def ask(self, text, message_id, picked, origin="telegram"):
+    def ask(self, text, message_id, picked, origin="telegram", **more):
         db.set_setting("brain.backend", "claude")
         db.set_setting("jev.enabled", "off")
         sent = {}
@@ -38,9 +38,24 @@ class RollingCase(Case):
              mock.patch.object(route, "LOG", self.folder / "route.jsonl"), \
              mock.patch.object(brains, "ClaudeSession", FakeSession), \
              mock.patch.object(rolling, "fold_soon"), \
-             mock.patch.object(brains.lockguard, "for_turn", return_value=brains.lockguard.Guard()):
-            turn = asyncio.run(brains.ask("main", text, origin=origin, message_id=message_id))
+             mock.patch.object(brains.lockguard, "for_turn", return_value=brains.lockguard.Guard()) as guarding:
+            turn = asyncio.run(brains.ask("main", text, origin=origin, message_id=message_id, **more))
+        self.guarded = [call.args for call in guarding.call_args_list]
         return turn, sent["text"]
+
+
+class TestShownOrigin(RollingCase):
+    def test_the_bracket_shows_the_claims_and_the_guard_never_sees_them(self):
+        said = db.add_message("desktop", "user", "turn on my lights", None)
+        _, text = self.ask("turn on my lights", said, self.lights, origin="launcher",
+                           shown_origin="detached launcher on lapbox")
+        self.assertTrue(text.startswith("[detached launcher on lapbox, "), text[:80])
+        self.assertEqual(self.guarded, [("launcher",)])
+
+    def test_without_claims_the_bracket_is_the_origin(self):
+        said = db.add_message("desktop", "user", "turn on my lights", None)
+        _, text = self.ask("turn on my lights", said, self.lights, origin="launcher")
+        self.assertTrue(text.startswith("[launcher, "), text[:80])
 
 
 class TestASubjectRightAfterAnother(RollingCase):

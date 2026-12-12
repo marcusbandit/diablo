@@ -406,7 +406,9 @@ def fix_running(fix, task_of=None):
     from . import db
 
     task = (task_of or db.get_task)(fix.get("thread")) if fix.get("thread") else None
-    return bool(task) and task.get("state") in ("queued", "working", "waiting")
+    if not task or (db.get_watch(fix["thread"]) or {}).get("state") == "held":
+        return False
+    return task.get("state") in ("queued", "working", "waiting")
 
 
 def may_fix(fix, now, cfg, task_of=None):

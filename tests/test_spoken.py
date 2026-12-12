@@ -27,9 +27,29 @@ class Kept(unittest.TestCase):
 
     def test_a_line_comes_back_with_its_word_times(self):
         self.assertTrue(spoken.keep("Good evening.", "diablo", self.wav()))
-        pcm, rate, words = spoken.load("good evening", "diablo")
+        pcm, rate, words = spoken.load("**good** evening.", "diablo")
         self.assertAlmostEqual(len(pcm) / 2 / rate, 1.0, delta=0.05)
         self.assertEqual(words[1], ("evening.", 0.3, 0.9))
+
+    def test_a_sign_or_a_currency_is_another_line(self):
+        spoken.keep("It is -5 degrees.", "diablo", self.wav())
+        self.assertIsNone(spoken.load("It is 5 degrees.", "diablo"))
+        self.assertNotEqual(spoken.name("That is $5.", "diablo"), spoken.name("That is €5.", "diablo"))
+
+    def test_a_stand_in_voice_is_kept_but_never_read_back(self):
+        spoken.keep("Good evening.", "diablo", self.wav())
+        standin = self.wav(2.0)
+        standin.local = True
+        self.assertTrue(spoken.keep("Good evening.", "diablo", standin))
+        pcm, rate, _ = spoken.load("Good evening.", "diablo")
+        self.assertAlmostEqual(len(pcm) / 2 / rate, 1.0, delta=0.05)
+        spoken.keep("New line.", "milim", standin)
+        self.assertIsNone(spoken.load("New line.", "milim"))
+
+    def test_a_long_message_is_split_without_trying_every_run(self):
+        with mock.patch.object(spoken, "has", return_value=False) as has:
+            self.assertEqual(len(spoken.lines("Yes it is. " * 400, "diablo")), 400)
+        self.assertLess(has.call_count, 400 * spoken.JOIN_MOST)
 
     def test_each_persona_has_her_own(self):
         spoken.keep("Good evening.", "diablo", self.wav())
@@ -90,7 +110,7 @@ class Read(unittest.TestCase):
         first = ears.READING["job"]
         ears._last_state = "speaking"
         self.assertEqual(ears.read_aloud("Two.", message="2"), (True, ""))
-        self.assertTrue(first["cancel"].is_set())
+        self.assertTrue(first["tl"].cancel.is_set())
         self.assertEqual(ears.READING["job"]["lines"], ["Two."])
 
     def test_a_stop_before_the_first_word_says_nothing(self):
@@ -100,14 +120,24 @@ class Read(unittest.TestCase):
             self.assertFalse(ears.say_read(None, mock.Mock(), {}, None, None))
         self.assertIsNone(ears.READING["job"])
 
-    def test_the_stop_reaches_what_is_being_said(self):
+    def test_the_hub_waits_until_he_has_read(self):
         ears.read_aloud("One.")
-        tl = ears.READING["job"]["tl"]
-        cancel = ears.reading_cancel(tl)
-        ears.stop_reading()
-        self.assertTrue(cancel.is_set())
-        self.assertIsInstance(ears.reading_cancel(None), threading.Event)
-        self.assertFalse(ears.reading_cancel(None).is_set())
+        self.assertEqual(ears.offer("Lunch?"), (False, "busy (reading a message aloud)"))
+        self.assertEqual(ears.busy(), "reading a message aloud")
+
+    def test_one_replaced_as_it_starts_still_stops(self):
+        ears.read_aloud("One.", message="1")
+
+        def replaced(mic, speaker, words, cfg, detector, tap, tl):
+            ears.read_aloud("Two.", message="2")
+            self.assertTrue(tl.cancel.is_set())
+            self.assertEqual(list(words), ["One."])
+            return False
+
+        with mock.patch.object(ears, "say_answer", side_effect=replaced):
+            ears.say_read(None, mock.Mock(), {}, None, None)
+        self.assertEqual(ears.READING["job"]["lines"], ["Two."])
+        self.assertFalse(ears.READING["job"]["tl"].cancel.is_set())
 
     def test_the_panel_passes_it_on(self):
         read = mock.Mock(return_value=(False, "he is muted"))

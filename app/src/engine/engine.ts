@@ -69,6 +69,8 @@ export type EngineState = {
   panelTick: Record<string, number>;
   /** Goes up each time his memory changed on the hub, from any client or his own learning. */
   memoryTick: number;
+  /** Goes up each time the Japanese practice moved on the hub, spoken at the desk or typed here. */
+  practiceTick: number;
   /** Claude's sign-in on the hub, or null until a hub that has one answered. */
   claude: ClaudeAuth | null;
   pairing: Pairing;
@@ -168,6 +170,7 @@ export class Engine {
     speaking: false,
     panelTick: {},
     memoryTick: 0,
+    practiceTick: 0,
     claude: null,
     pairing: { working: false, error: null, confirm: null },
     hubWatch: emptyWatch(),
@@ -530,6 +533,28 @@ export class Engine {
   async furigana(texts: string[]): Promise<[string, string][][] | null> {
     if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
     return this.hub.furigana(texts);
+  }
+
+  /** The practice session as the hub has it, or null while no hub answers. */
+  async practice(): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practice().catch(() => null);
+  }
+
+  async startPractice(persona?: string | null): Promise<boolean> {
+    if (!this.hub || !this.token) return false;
+    return this.hub.startPractice(persona).then(() => true, () => false);
+  }
+
+  async stopPractice(): Promise<boolean> {
+    if (!this.hub || !this.token) return false;
+    return this.hub.stopPractice().then(() => true, () => false);
+  }
+
+  /** "chat" when the line is not practice and belongs in the conversation, null when no hub took it. */
+  async answerPractice(text: string, item: string): Promise<"practice" | "chat" | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.answerPractice(text, item, newClientId(this.o.source), this.o.source).then((other) => (other ? "chat" : "practice"), () => null);
   }
 
   async setting(key: string): Promise<string | null | undefined> {
@@ -1048,6 +1073,9 @@ export class Engine {
         if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
         break;
       }
+      case "coach":
+        this.set({ practiceTick: this.state.practiceTick + 1 });
+        break;
       case "claude_auth": {
         const needed = (event as { needed?: unknown }).needed;
         if (typeof needed === "boolean") this.set({ claude: { ...(this.state.claude ?? { since: null, token: false, signing_in: false, url: "" }), needed } });

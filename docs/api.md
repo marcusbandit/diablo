@@ -246,7 +246,7 @@ makes anyway. When it is sure enough (`route.desktop_threshold` 0.8 to close a w
 `"act": {"kind": "desktop", "action", "did", ...}` with `window`, `workspace` or `player` as the
 action needs. The ears run it on banditbox. Anything else goes on to Claude as before.
 
-"New thread", "new thread in AniBeam" and the like, spoken or typed, never reach a model
+"New thread", "new thread in Anibeam" and the like, spoken or typed, never reach a model
 (hub/newthread.py). A named project is matched against `t3_project_list` on every T3 box that is
 up, without regard to case, spaces or hyphens; with no name, the project is the part before " / " in a
 focused T3 Code window's title (from `desktop` or the turn's `context` note). A name on two boxes goes
@@ -339,7 +339,7 @@ A line that answers a question asked aloud says so (hub/answerwindow.py, 2026-12
 ### Where a line came from
 
 Every line he sends through `POST /v1/chat` (and every Telegram line) is stored with
-`meta.origin`, built by hub/origin.py when the hub takes it. A client may add four optional fields to
+`meta.origin`, built by hub/origin.py when the hub takes it. A client may add six optional fields to
 the chat body; each is a short word, and anything else is cleaned or dropped:
 
 - `"client"`: which program sent it, when `source` alone does not say. The banditshell launcher
@@ -355,19 +355,34 @@ the chat body; each is a short word, and anything else is cleaned or dropped:
 - `"transcript"`: what turned speech into the words: `hub` (the hub's speech to text), `whisper`,
   `device` (the phone's own recognizer, when the hub could not hear the clip), or a short name of its
   own. The phone assistant sends `input: typed` and no transcript for a line typed in its bar.
+- `"host"`: the short hostname of the computer the client runs on, such as `lapbox`. It becomes the
+  line's device when the token has no paired device name of its own; a paired name always wins. It is
+  cut to its first label and cleaned to letters, digits, `-` and `_`, at most 40. On a spoken line
+  (`source` `voice`) `host` keeps its older meaning, the box whose ears heard it.
+- `"window"`: `attached` or `detached`, which of its windows the launcher sent the line from, read
+  when the line is sent. Counts only for the launcher; anything else is dropped.
+
+`host` and `window` are claims, so they are only ever shown: in the record, in the turn's bracket
+(`[detached launcher on lapbox, ...]`, `[launcher on lapbox, ...]`) and in the line below it. The
+lock guard, the check on who may answer a question and reply routing read the origin without them,
+so a line from the machine token counts as coming from the locked box whatever host it names. When
+such a line names another computer, the `lock` item says whose screen was read ("Unlocked on
+deskbox"). A launcher that sends neither reads `[launcher, ...]` as before. `POST
+/v1/questions/{id}/answer` takes `client`, `host` and `window` too, with the same meaning, except that
+`host` is dropped on source `voice`.
 
 The record, as stored and as `GET /v1/history` returns it under `origin` on his lines (`GET
 /v1/sections/{id}/messages` returns it inside `meta`):
 
 ```json
-{"client": "launcher", "device": "lapbox shell", "kind": "laptop", "input": "typed",
- "title": "Launcher on lapbox shell",
- "rows": [{"label": "Device", "value": "lapbox shell"}, {"label": "Client", "value": "Launcher"},
-          {"label": "Input", "value": "Typed"}],
+{"client": "launcher", "device": "lapbox", "kind": "laptop", "input": "typed", "window": "detached",
+ "title": "Detached launcher on lapbox",
+ "rows": [{"label": "Device", "value": "lapbox"}, {"label": "Client", "value": "Launcher"},
+          {"label": "Window", "value": "Detached"}, {"label": "Input", "value": "Typed"}],
  "attached": [{"kind": "lock", "label": "Screen lock", "value": "Unlocked"}]}
 ```
 
-`attached` holds what came with the line, each kind at most once: `lock` (the screen lock read for
+`window` is there only when the launcher sent it. `attached` holds what came with the line, each kind at most once: `lock` (the screen lock read for
 lines from the locked box before the line is stored; a spoken line takes it only from a reading
 under three seconds old, so the ears never wait on it), `screen_text` (the `context` lines), `screenshot` (that
 one was sent; the picture itself is not kept), `place` (`where`), `files`, `desktop` (how many
@@ -378,7 +393,7 @@ coordinates). The words in `title`,
 `origin`; clients show no badge for it.
 
 The brain reads one line of it at the top of the turn's notes, such as "(Came in typed through the
-launcher on lapbox shell. Your answer goes back to the launcher on lapbox shell, as text.)", so he
+detached launcher on lapbox. Your answer goes back to the detached launcher on lapbox, as text.)", so he
 knows where his answer lands.
 
 `POST /v1/turns/stop {"section"}` ends the turn running in that section's conversation, the way
@@ -414,6 +429,32 @@ along the text as they draw it: at each place, the next pair whose base starts t
 piece, and the walk carries across the spans of one message. The app, the phone app and the desktop
 presence draw them natively.
 
+## Japanese practice
+
+The coach mode session (docs/voice.md). Nothing of it is in the messages.
+
+- `GET /v1/coach`: `{on, session, last}`. `session` is null when none is open, else `{id, persona, status
+  ("asking" or "paused"), started, right, missed, item, lines}`. `item` is the open question without its
+  answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
+  they would give it away. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
+  session.
+- `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
+  `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
+- `POST /v1/coach/answer` `{text, client_id, source}` answers the open question. `other` true means the
+  line is not practice and belongs in the chat.
+- `POST /v1/coach/silence` `{item}`: the ears heard nothing. `POST /v1/coach/peek` `{item, text}`: what they
+  have so far of an answer, so the judging can start.
+
+A spoken `POST /v1/chat` reaches practice by itself while a question is open. The ears send `practice`, the
+id of the question it answers. Such a reply has `backend` `coach` and `id` null, and adds `coach` (the
+open question with its accepted answers and `ahead`, the words for a right answer and the next question,
+or null when it is over), `say_parts` (what to say, line by line), `verdict`, `was` (the question just
+answered) and `quiet`, true when nothing is to be said and the mic should simply stay open. A reply of the
+main brain while practice is on carries `coach` and `say_parts` too, for the question to ask after it, with
+`later` true when the reply asks something itself and his answer to that comes first. A phone gets the
+question at the end of `reply`. An answer to a question that is no longer open is never judged against the
+new one: its `verdict` is `stale`, with the open question to ask, or `ended`.
+
 ## Questions
 
 Diablo asks Marcus a question with choices through the `ask_user` tool, the way a form does:
@@ -428,7 +469,7 @@ its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, s
 newer one in the same conversation; only one is pending at a time). The stored block is kept up
 to date, so a client that fetches the message later sees the current state.
 
-- `POST /v1/questions/{id}/answer {"choices": [0], "text": "", "source", "client_id"}` answers it
+- `POST /v1/questions/{id}/answer {"choices": [0], "text": "", "source", "client_id", "client", "host", "window"}` answers it
   with option indices from 0, his own words, or both. The hub stores his message (the labels he
   picked, with `meta.answers` naming the question) and runs Diablo's turn in the same conversation
   and thread with the line `[answer to question <id>: <label>]`, then answers like `POST /v1/chat`.
@@ -1012,6 +1053,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `phone_command`: a command for the phone. `{"kind": "phone_command", "id", "spec", "expires"}`. A
   phone claims it with `POST /v1/phone/commands/{id}/claim` before it runs the spec, and posts how it
   went to `.../result`.
+- `coach`: Japanese practice moved. `{"kind": "coach", "state": "asking" | "paused" | "ended"}`. Read
+  `GET /v1/coach` again.
 - `memory`: a fact was changed through the API. `{"kind": "memory", "change": "edited" | "let_go" |
   "restored" | "confirmed", "id"}`. Read the memory page or the fact again.
 
@@ -1134,8 +1177,8 @@ watched T3 thread is a task whose `id` is the thread id, so it matches a row of
 `GET /v1/t3/threads`; hub/watch.py and hub/t3threads.py keep it up to date from the thread. Other
 work is a card Diablo keeps with the `update_task` tool.
 
-`GET /v1/tasks` answers `{"tasks": [...], "now": <hub time>}`: every `queued`, `working` or
-`waiting` task touched in the last 48 hours, every `failed` task not yet seen from the last 7
+`GET /v1/tasks` answers `{"tasks": [...], "now": <hub time>}`: every `waiting` task with an `ask`,
+every other `queued`, `working` or `waiting` task touched in the last 48 hours, every `failed` task not yet seen from the last 7
 days, and the rest that finished in the last 12 hours. Waiting first, then failed, working,
 queued, then the finished ones newest first, at most 50. `?state=working,waiting` keeps only
 those states; `?since=<unix time>` moves the 12 hour window. Finished tasks older than 30 days are
@@ -1165,13 +1208,22 @@ once.
 A finished self-improvement thread only updates its card: Diablo gets a turn, and the app a
 message, only when a watched thread waits on Marcus, fails, or is partner work that finished.
 
+The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). When only
+Marcus can say how it ends, the thread's card goes back to `waiting` with the hub's own question in
+`ask`: merge the pull request, resume a failed or stopped run, finish work that stayed undone for a
+week, or keep checking a machine that stopped answering, each with `Let it go` beside it. Its `id`
+starts with `finish-`, and a new id means it is asked anew. The apps answer it as they answer any
+card, with a line in the main conversation (`About "<title>": <label>`); the hub recognises the tap,
+carries it to the thread and replies with backend `t3`, with no model turn. Anything else he says
+about it goes to Diablo. These cards stay until he answers or the thread moves on by itself.
+
 A waiting card never outlives its reason. A T3 card follows its thread while the watch is open and
 goes back to working, done, failed or `Stopped` the poll after the thread does. After every poll
 the hub finishes a waiting T3 card whose watch has closed, and a waiting card with no `ask` that
 has not changed for `tasks.waiting_bare_s` seconds (default 3600) is done with the step
 `Expired: nothing was asked`; an `update_task` card whose question has gone unanswered for 12
 hours is done with `Expired: no answer came`. A T3 card with an open request stays while its watch
-does, up to 36 hours. They finish at that moment, so `list_tasks` still reports them for 12
+does, and one with the hub's own question stays until it is answered. They finish at that moment, so `list_tasks` still reports them for 12
 hours, and the hub logs each one. `update_task` refuses `waiting` without a question and two to four
 options, and a question on any other state; a question with no state makes the card waiting.
 

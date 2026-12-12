@@ -161,6 +161,17 @@ Rectangle {
             elide: Text.ElideRight
         }
 
+        Loader {
+            width: parent.width
+            active: card.info.kind === "practice"
+            visible: active
+            sourceComponent: PracticeCard {
+                style: card.style
+                readings: card.readings
+                info: card.info.practice ?? ({})
+            }
+        }
+
         // A take Diablo acted out: plays once with its sound, a click on it plays it again.
         Item {
             width: parent.width

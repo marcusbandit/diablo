@@ -56,6 +56,22 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
 
     monkeypatch.setattr(checkins, "STATE", tmp_path / "checkins.json")
     monkeypatch.setattr(checkins, "CREATINE_LOG", tmp_path / "creatine.jsonl")
+    from hub import t3settle
+
+    monkeypatch.setattr(t3settle, "STATE", tmp_path / "t3-finish.json")
+    monkeypatch.setattr(t3settle, "_revived", [0.0])
+
+
+@pytest.fixture(autouse=True)
+def github_out_of_reach(monkeypatch):
+    """No test asks GitHub about a pull request; tests about them patch pulls.fetch themselves."""
+    import httpx
+    from hub import pulls
+
+    def offline(repo, number):
+        raise httpx.ConnectError("no GitHub in tests")
+
+    monkeypatch.setattr(pulls, "fetch", offline)
 
 
 @pytest.fixture(autouse=True)

@@ -57,7 +57,8 @@ object HubLink {
    * His answer, whether it waits on Marcus (a question card he asked, or a line ending in a
    * question), and who gave it: "diablo" or "milim".
    */
-  data class Reply(val text: String, val asks: Boolean, val persona: String? = null)
+  /** quiet: he only said a practice line to himself, so nothing is said and he is heard again. */
+  data class Reply(val text: String, val asks: Boolean, val persona: String? = null, val quiet: Boolean = false)
 
   /**
    * One line he said, fixed when he said it: its client id stays the same on every try, so the
@@ -154,7 +155,9 @@ object HubLink {
     val out = JSONObject(post(context, "/v1/chat", "application/json", body.toString().toByteArray(), readMs = 10 * 60_000))
     val reply = out.optString("reply", "")
     val who = out.optString("persona", "").ifBlank { null }
-    return Reply(reply, asksQuestion(out.optJSONArray("objects")) || reply.trimEnd().endsWith("?"), who)
+    val practising = out.optJSONObject("coach")?.optString("status") == "asking"
+    val asks = practising || asksQuestion(out.optJSONArray("objects")) || reply.trimEnd().endsWith("?")
+    return Reply(reply, asks, who, quiet = practising && out.optBoolean("quiet"))
   }
 
   private fun asksQuestion(objects: JSONArray?): Boolean {

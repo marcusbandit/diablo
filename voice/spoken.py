@@ -1,7 +1,8 @@
 """Everything he has said at this desk, kept to be heard again (docs/ears.md, Reading a message aloud).
 
 One Opus file per line under $XDG_DATA_HOME/diablo/spoken, named by the persona and the line's words,
-with a json beside it holding the text, when it was said and the time of every word. Nothing here
+with a json beside it holding the text, when it was said and the time of every word. A line the local
+voice stood in for is kept as `-local` and never read back, so an outage is not replayed. Nothing here
 leaves the box. Past CAP_BYTES the lines heard longest ago go first. DIABLO_SPOKEN moves it (a path)
 or turns it off (`off`).
 """
@@ -29,6 +30,9 @@ CAP_BYTES = 8 * 1024 ** 3
 MIN_BYTES = 200
 TIMEOUT_S = 20
 READ_CHARS = 12000
+JOIN_CHARS = 800
+JOIN_MOST = 8
+_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _URL = re.compile(r"https?://\S+")
 _MARKS = re.compile(r"\*\*|__|`|(?<!\w)[*_](?=\w)|(?<=\w)[*_](?!\w)")
@@ -46,9 +50,9 @@ def root():
 
 
 def name(text, persona):
-    words = sentences.key(text)
-    if not words:
+    if not sentences.key(text):
         return None
+    words = " ".join(_MARKS.sub("", str(text).translate(_QUOTES).lower()).split())
     who = personas.valid(persona) or personas.DIABLO
     return f"{who}-{hashlib.sha256(words.encode()).hexdigest()[:32]}"
 
@@ -75,6 +79,8 @@ def keep(text, persona, wav):
     folder, key = root(), name(text, persona)
     if not folder or not key or not wav:
         return False
+    if getattr(wav, "local", False):
+        key += "-local"
     sound = _ffmpeg(["-i", "pipe:0", "-c:a", "libopus", "-b:a", BITRATE, "-f", "ogg", "pipe:1"], bytes(wav))
     if sound is None or len(sound) < MIN_BYTES:
         return False
@@ -147,7 +153,8 @@ def lines(text, persona):
     parts = sentences.split(bare(text)[:READ_CHARS])
     out, at = [], 0
     while at < len(parts):
-        end = next((to for to in range(len(parts), at + 1, -1) if has(" ".join(parts[at:to]), persona)), at + 1)
-        out.append(" ".join(parts[at:end]))
-        at = end
+        runs = [" ".join(parts[at:to]) for to in range(at + 1, min(at + JOIN_MOST, len(parts)) + 1)]
+        count = next((n for n in range(len(runs), 1, -1) if len(runs[n - 1]) <= JOIN_CHARS and has(runs[n - 1], persona)), 1)
+        out.append(runs[count - 1])
+        at += count
     return out

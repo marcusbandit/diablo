@@ -59,6 +59,13 @@ class OwnSound:
             return any(start <= at and at <= (start + limit if end is None else end) + tail
                        for _, start, end, limit in self._spans)
 
+    def ended(self):
+        """When the last sound that is over ended, or None when there was none or one still plays."""
+        with self._lock:
+            if not self._spans or any(end is None for _, _, end, _ in self._spans[-1:]):
+                return None
+            return max(end for _, _, end, _ in self._spans if end is not None)
+
     def _prune(self, now):
         self._spans = [s for s in self._spans if (s[1] + s[3] if s[2] is None else s[2]) >= now - KEEP_S]
 

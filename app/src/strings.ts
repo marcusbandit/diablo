@@ -133,7 +133,7 @@ export const S = {
     offline: "Can't reach the hub to show these.",
   },
 
-  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera", taste: "Taste", meals: "Meals" },
+  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera", taste: "Taste", meals: "Meals", practice: "Japanese" },
 
   /** The Meals room: today's calories and nutrients, the meals by day, logging by text or photo. */
   meals: {
@@ -202,6 +202,29 @@ export const S = {
     secondHand: "Second hand",
     guessed: "Guessed",
     you: "You",
+    offline: "I can't reach the hub, sir.",
+  },
+
+  /** The Japanese practice room. */
+  practice: {
+    ask: {
+      mean: "What does this mean?",
+      repeat: "Say it after me",
+      say: "Say in Japanese",
+      reply: "Answer in Japanese",
+    } as Record<string, string>,
+    right: "right",
+    missed: "missed",
+    start: "Start",
+    stop: "Stop",
+    resume: "Resume",
+    last: "Last session",
+    said: "What was said",
+    hint: "Hint",
+    unknown: "Don't know",
+    placeholder: "Type an answer",
+    send: "Send",
+    empty: "No practice yet, sir.",
     offline: "I can't reach the hub, sir.",
   },
   ears: { label: "Listening", on: "On", talking: "On", trouble: "Stopped", off: "Off" },

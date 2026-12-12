@@ -47,6 +47,8 @@ def _wav_seconds(path):
 # Silence he leaves between one utterance ending and the next beginning.
 # Varied so back to back replies breathe like speech instead of a tape deck.
 GAP_SECONDS = (1.5, 2.5)
+# How long a line asked to be ready waits for its audio, which is on its way, before it is fetched anew.
+READY_WAIT_S = 4.0
 
 # Jev tags the eyes while the speech is fetched and is usually back first (about 0.3 s against
 # 0.5 s). Once the audio is in, he waits at most this much longer, then speaks with neutral eyes.
@@ -61,6 +63,7 @@ class TimedWav(bytes):
 
     words = None
     model = None
+    local = False
 
 
 def _wav(pcm, rate):
@@ -148,6 +151,7 @@ class Speaker:
         self.voices = {}
         self._once = set()
         self.reading = False
+        self._ready = {}
 
     def use_voice(self, spec):
         persona = personas.valid(spec.get("persona"))
@@ -167,6 +171,33 @@ class Speaker:
         one reply ends and a default changed in the app is not held back."""
         self.voices.clear()
         self._once.clear()
+
+    def follow_on(self):
+        """He has spoken since the last line, so the next one needs no pause before it."""
+        self._clear_at = 0.0
+
+    def keep_ready(self, lines, cfg):
+        """Makes the audio of lines likely to be said next, on threads of their own, so saying one of them
+        starts at once. Only the newest set is kept."""
+        ready = {}
+        for line in lines:
+            key = (self.persona, line)
+            ready[key] = ready.get(key) or self._ready.get(key) or self._make_ready(line, cfg)
+        self._ready = ready
+
+    def _make_ready(self, line, cfg):
+        made = {"done": threading.Event(), "face": None}
+
+        def make():
+            try:
+                made["face"] = self.fetch_face(line, cfg, made_ready=False)
+            except Exception:
+                log.exception("could not make a line ahead of time")
+            finally:
+                made["done"].set()
+
+        threading.Thread(target=make, daemon=True, name="ready").start()
+        return made
 
     def voiced(self, cfg):
         """The settings narrowed to the speaking persona, with the voice the hub named for her."""
@@ -553,8 +584,13 @@ class Speaker:
             wav = None
         if wav is None and "kokoro" in voices.wanted(cfg.get):
             wav = self._kokoro_wav(text, cfg)
+            if wav is not None:
+                wav.local = True
         if wav is None:
             wav = self._piper_wav(text, cfg)
+            if wav:
+                wav = TimedWav(wav)
+                wav.local = True
         return wav
 
     def _enter_hold(self, cfg):
@@ -685,12 +721,15 @@ class Speaker:
         log.info("read from what he said before: %d characters", len(line))
         return wav
 
-    def fetch_face(self, text, cfg, eyes_wait=EYES_WAIT):
+    def fetch_face(self, text, cfg, eyes_wait=EYES_WAIT, made_ready=True):
         """(wav, face track) for one line: the speech, with the mouth measured from it and the
         eyes Jev picked for its clauses, or None when the fetch gave nothing. Every reply goes
         through here, so the mouth plays the measured sounds, not just the loudness. A model
         still loading is not waited for; that line follows the loudness. eyes_wait 0 takes the
         eyes only when they are already in, so the first line of a reply never waits on them."""
+        made = self._ready.get((self.persona, text)) if made_ready else None
+        if made is not None and made["done"].wait(READY_WAIT_S) and made["face"] is not None:
+            return made["face"]
         line = interrupt.scrub(text)
         looks = eyes.tag_soon(line)  # beside the speech fetch, so the reply does not wait for it
         persona = self.persona

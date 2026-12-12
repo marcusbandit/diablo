@@ -239,7 +239,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "japanese_coach",
-            "description": "Coach mode, Marcus's Japanese listening practice. action on or off when he says coach mode on or off (on also tells you the words due again, and you start practising in the same reply); status says whether it is on, his level and the words due. While it is on, after each practice exchange call mark with every Japanese word you checked: right true when he understood it (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning. Missed words come back the next day, words he gets right come back later and later.",
+            "description": "Coach mode, Marcus's spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. status says whether it is on, how many words he has learned by ear and to say, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
             "parameters": {
                 "type": "object",
                 "properties": {
