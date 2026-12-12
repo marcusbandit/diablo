@@ -66,7 +66,7 @@ REFRACTORY = 25
 PATIENCES = (PATIENCE, 3, 4, 5)
 # No model runs under THRESHOLD_MIN. It goes higher when the audio it is checked on needs that: by
 # MARGIN_LOGIT over the highest moment there, on the raw score, which still tells 0.999 from 0.9999.
-THRESHOLD_MIN, THRESHOLD_MAX = 0.97, 0.9999
+THRESHOLD_MIN, THRESHOLD_MAX = 0.97, 0.99999
 MARGIN_LOGIT = 0.15
 # Models averaged into one. What each gets wrong by chance differs, so the average keeps the name
 # and loses most of the false wakes.

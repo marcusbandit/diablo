@@ -788,14 +788,17 @@ kept as wake features and resemblyzer pieces under `wake/dictation/`. The audio 
 stays with gvoice.
 
 A clip is left out when its text says Diablo, when it has under a second of speech or no
-text, or when its voice sits under 0.70 against the average of all his clips. The text
-gvoice writes down misses words, so every usable clip is also scored by a wake model that
-never trained on it, and the 3 s around its five highest moments go back through whisper
-(`double_check`). The first scan, 902 clips and 9.2 h, kept 798 clips and 8.3 h: 43 said
-the name (9 of them only found by listening again), 46 had too little speech, and 15 did
-not sound like him.
+text, or when its voice sits under 0.70 against the average of all his clips. One that says
+Milim is left out for her. The text gvoice writes down misses words, so every usable clip is
+also scored by the name's own model, and the 4 s around its five highest moments go back
+through whisper (`double_check`), once per name. The piece runs 0.8 s past the moment the
+model fired: cut where the name ends, whisper leaves the name out, and a clip that said both
+names counted as two false wakes against Milim's model (2026-12-12). A held out clip a newly
+trained model wakes on is listened to again the same way before it counts.
+The first scan, 902 clips and 9.2 h, kept 798 clips and 8.3 h: 43 said the name (9 of them
+only found by listening again), 46 had too little speech, and 15 did not sound like him.
 
-- Four in five clips train as negatives, a window every 0.32 s. The fifth is held out.
+- Four in five clips train as negatives, a window every 0.16 s. The fifth is held out.
   The threshold must give zero wakes on it too, and `talk_fires` in the metrics counts them.
 - A second voiceprint, `talk.npy`, is the average of up to 20,000 1.6 s pieces of his
   talk. It checks the request he speaks after the chime, before anything goes to speech
@@ -814,15 +817,21 @@ Everything lives in `~/.local/share/diablo/wake/`:
 | his recordings of the name | `samples/pos/*.wav` |
 | wakes from everyday use | `samples/live-pos`, `samples/live-neg` |
 | his near miss sentences, the room | `samples/speech`, `samples/room` |
-| near misses in the piper voice | `samples/confusable` |
-| 214 h of other audio as features, negatives | `acav_head.bin`, the first 600k rows of openWakeWord's ACAV100M set |
+| near misses in the piper voice, and in many Kokoro voices | `samples/confusable`, `samples/voices` |
+| 850 h of other audio as features, negatives | `acav_head.bin`, 7.4 GB, the first 2.4M rows of openWakeWord's ACAV100M set |
 | 11 h more, never trained on | `validation_set_features.npy` |
 | his dictations, as features | `dictation/*.wake.npy`, `*.voice.npy`, `index.json` |
 | the model and its numbers | `diablo.onnx`, `diablo.json`, `speaker.npy` |
 
 Each recording is placed 60 times into 2 s clips with speed, gain, reverb and room or pink
-noise. The model is a small MLP over 16 openWakeWord embedding frames, trained on the GPU.
-A fifth of the recordings are held out first to measure recall. The threshold is the lowest
-one that never fires on the 11 h validation set or on any hard negative, plus 0.05, so the
+noise. The model is a small network over 16 openWakeWord embedding frames, trained on the GPU.
+Training goes in rounds (`wake._fit_mined`): after the first, the negatives it liked most, out of
+all 850 h and his own talk, go into every batch of the next, twice over. Three of these from
+different seeds are averaged into the one model that is installed, which loses false wakes each
+made by chance.
+A fifth of the recordings are held out first to measure recall, and to pick how many 80 ms
+blocks in a row the score has to hold (`patience`). The threshold is then the lowest one, never
+under 0.97, that never fires on the 11 h validation set or on his held out dictations, with a
+little to spare on the raw score (`wake.quiet_threshold`), so the
 measured false wakes are zero by construction. `diablo-ears status` prints the numbers and
 `diablo-ears meter` shows the live score.
