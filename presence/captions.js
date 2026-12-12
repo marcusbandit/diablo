@@ -40,16 +40,31 @@ function endsAt(lines) {
     return (last.at ?? 0) + (words.length ? words[words.length - 1][1] : 0);
 }
 
-// A line's words as the pieces the caption lays out, [{text, word, first, last}], `word` the index of
+// A line's words with its expression cues between them, [{text, word, cue}]. A cue has word -1, so the
+// mark never lands on it. `tight` has no space after it: an opening <soft>, and what a closing one
+// follows. Without `shown`, or on a line with no cues, only the words.
+function acted(tokens, cues, shown) {
+    const out = [];
+    const at = i => shown ? (cues || []).filter(c => c[0] === i).map(c => ({ text: c[1], word: -1, cue: true })) : [];
+    (tokens || []).forEach((token, i) => out.push(...at(i), { text: token, word: i, cue: false }));
+    out.push(...at((tokens || []).length));
+    return out.map((item, i) => item.cue && /^<[^/]/.test(item.text) || out[i + 1]?.cue && out[i + 1].text.startsWith("</")
+        ? Object.assign({}, item, { tight: true }) : item);
+}
+
+// A line's words as the pieces the caption lays out, [{text, word, first, last, cue}], `word` the index of
 // the word each piece belongs to. A word wider than the line, a long link or path, is cut into
 // pieces that each fit, cut between characters and never inside one, so it breaks across rows
 // instead of running past the card. `measure`
 // gives a string's width in pixels.
 function pieces(tokens, measure, width) {
     const out = [];
-    (tokens || []).forEach((token, word) => {
+    (tokens || []).forEach((given, index) => {
+        const token = given.text ?? given;
+        const word = given.word ?? index;
+        const extra = Object.assign({}, given.cue ? { cue: true } : {}, given.tight ? { tight: true } : {});
         if (width <= 0 || measure(token) <= width) {
-            out.push({ text: token, word: word, first: true, last: true });
+            out.push(Object.assign({ text: token, word: word, first: true, last: true }, extra));
             return;
         }
         const chars = Array.from(token);
@@ -64,7 +79,7 @@ function pieces(tokens, measure, width) {
                 else
                     hi = mid - 1;
             }
-            out.push({ text: chars.slice(start, start + lo).join(""), word: word, first: start === 0, last: start + lo === chars.length });
+            out.push(Object.assign({ text: chars.slice(start, start + lo).join(""), word: word, first: start === 0, last: start + lo === chars.length }, extra));
             start += lo;
         }
     });

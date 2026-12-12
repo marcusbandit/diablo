@@ -161,10 +161,12 @@ def _hold_until(card, until):
     card["ttl"] = round(max(float(card.get("ttl") or TTL_S), until - float(card.get("at") or until)), 3)
 
 
-def add_said(card_id, said, linger=8.0):
-    """Lines of the card heard aloud, each {text, at, words}: the card stays up until a little
-    after the last of them."""
+def add_said(card_id, said, linger=8.0, voice=None):
+    """Lines of the card heard aloud, each {text, at, words, cues?}: the card stays up until a little
+    after the last of them. voice is who said them, {engine, model, dropped}."""
     def change(card):
+        if voice:
+            card["voice"] = dict(voice, dropped=bool(voice.get("dropped") or (card.get("voice") or {}).get("dropped")))
         card["said"] = (card.get("said") or []) + said
         card["voiced"] = True
         card["spoken"] = "speaking"

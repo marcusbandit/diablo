@@ -55,6 +55,10 @@ ShellRoot {
     // Settings in the central card flip it; it is kept in presence-settings.json.
     property bool followCursor: true
 
+    // Replies shown with the expression cues their voice was sent, on the cards and in History. Kept
+    // in presence-settings.json too.
+    property bool expressive: false
+
     // The central card (Panel.qml): Diablo opened up in the middle of the screen. panel.json
     // holds {open, view, card, page}; the ears write it for "open up", "go to your settings",
     // "train your voice", "enlarge this" and "close", busy.py for what the brain shows or opens,
@@ -94,7 +98,16 @@ ShellRoot {
 
     function setFollow(on: bool) {
         root.followCursor = on;
-        settingsFile.setText(JSON.stringify({ follow: on }));
+        root.saveSettings();
+    }
+
+    function setExpressive(on: bool) {
+        root.expressive = on;
+        root.saveSettings();
+    }
+
+    function saveSettings() {
+        settingsFile.setText(JSON.stringify({ follow: root.followCursor, expressive: root.expressive }));
     }
 
     // For scripts/presence-shots.sh: a fixed cursor ("x,y" in global coordinates) instead of
@@ -770,7 +783,9 @@ ShellRoot {
         printErrors: false
         onLoaded: {
             settingsFile.seen = true;
-            root.followCursor = root.parse(settingsFile.text(), { follow: true }).follow !== false;
+            const kept = root.parse(settingsFile.text(), { follow: true });
+            root.followCursor = kept.follow !== false;
+            root.expressive = kept.expressive === true;
         }
     }
 
@@ -1350,6 +1365,8 @@ ShellRoot {
             onCloseRequested: root.setPanel({ open: false, page: "" })
             onViewRequested: view => root.setPanel({ view: view, page: "" })
             onFollowChanged: on => root.setFollow(on)
+            expressive: root.expressive
+            onExpressiveToggled: on => root.setExpressive(on)
             mouthDelayMs: root.mouthDelayMs
             onTuneMouthRequested: {
                 root.setPanel({ open: false, page: "" });
@@ -1442,6 +1459,8 @@ ShellRoot {
 
                         style: theme
                         labelled: root.labelled
+                        expressive: root.expressive
+                        onExpressiveToggled: on => root.setExpressive(on)
                         lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
                         commands: cardCommands

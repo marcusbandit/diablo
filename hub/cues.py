@@ -247,6 +247,19 @@ def over(words, line):
     return Line(words, out + words[last:])
 
 
+def placed(line):
+    """Where the cues of a line sit among its words: [[index of the word the cue comes before, the cue as
+    written], ...], for a card that shows them while it follows the words. Empty when there are none."""
+    out, text = [], ""
+    for part in _parts(expressive(line)):
+        if part.cue is None:
+            text += part.text
+        else:
+            out.append([len(text.split()), part.text])
+            text += " " if text.endswith(" ") else ""
+    return out if len(text.split()) == len(str(line).split()) else []
+
+
 def between(raw, change):
     out = []
     for part in _parts(raw):

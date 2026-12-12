@@ -17,6 +17,7 @@ Item {
     property real maxHeight: 420
     property real clock: Date.now() / 1000 - root.delay
     property bool following: true
+    property bool expressive: false   // the expression cues the voice was sent, between the words
     property var readings: null   // Furigana.qml: a line with kanji reads along with their readings over them
 
     readonly property int count: Cap.shownCount(root.lines, root.clock, root.lead)
@@ -58,7 +59,8 @@ Item {
         while (rows.count > same)
             rows.remove(rows.count - 1);
         for (let i = same; i < lines.length; i++)
-            rows.append({ text: String(lines[i].text ?? ""), at: Number(lines[i].at ?? 0), words: JSON.stringify(lines[i].words ?? []) });
+            rows.append({ text: String(lines[i].text ?? ""), at: Number(lines[i].at ?? 0), words: JSON.stringify(lines[i].words ?? []),
+                cues: JSON.stringify(lines[i].cues ?? []) });
     }
 
     onLinesChanged: root.sync()
@@ -109,14 +111,16 @@ Item {
                     required property string text
                     required property real at
                     required property string words
+                    required property string cues
                     readonly property var info: ({ at: line.at, words: JSON.parse(line.words) })
                     readonly property bool shown: line.index < root.count
                     readonly property bool inFocus: line.index === root.current
-                    readonly property var tokens: line.text.split(" ").filter(t => t.length > 0)
+                    readonly property bool acted: root.expressive && line.cues !== "[]"
+                    readonly property var tokens: Cap.acted(line.text.split(" ").filter(t => t.length > 0), JSON.parse(line.cues), line.acted)
                     property var parts: []
                     readonly property int firstPart: line.word < 0 ? -1 : line.parts.findIndex(p => p.word === line.word)
                     readonly property int word: line.inFocus ? Cap.wordAt(line.info, root.clock, root.until) : -1
-                    readonly property bool lit: ruby.lit
+                    readonly property bool lit: ruby.lit && !line.acted
 
                     // Laid out again only when the cut changes, so a resize that moves no cut
                     // keeps the words on screen and the mark on its word.
@@ -140,6 +144,7 @@ Item {
                         id: ruby
 
                         width: parent.width
+                        visible: !line.acted
                         plain: false
                         text: line.text
                         readings: root.readings
@@ -173,9 +178,9 @@ Item {
 
                                 text: part.modelData.text
                                 width: Math.min(part.implicitWidth, flow.width + part.rightPadding)
-                                rightPadding: part.modelData.last ? space.advanceWidth : 0
+                                rightPadding: part.modelData.last && !part.modelData.tight ? space.advanceWidth : 0
                                 wrapMode: Text.Wrap
-                                color: line.inFocus ? root.style.strong : root.style.text
+                                color: part.modelData.cue ? root.style.speaking : line.inFocus ? root.style.strong : root.style.text
                                 font.family: root.style.family
                                 font.pixelSize: root.size
                                 textFormat: Text.PlainText

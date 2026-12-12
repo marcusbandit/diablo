@@ -31,6 +31,11 @@ Window {
             { text: "Shall I open the pull request?", at: now + 6, words: spans(6) }
         ];
     }
+    // The same reply with its expression cues, for the expressive text.
+    function cuedLines(grabS) {
+        const cues = [[[0, "[calm]"]], [[0, "[satisfied]"], [3, "[break]"], [9, "<slow>"], [11, "</slow>"]], [[0, "[curious]"]]];
+        return win.captionLines(grabS).map((line, i) => Object.assign(line, { cues: cues[i] }));
+    }
     // A reply with a link wider than the card, so the caption has to break inside it, the link
     // being said at the moment of the grab.
     function linkLines(grabS) {
@@ -157,6 +162,10 @@ Window {
         "card-code-plain": { mood: "asleep", at: [240, 120], cards: [{ id: "a", title: "Greeting", code: [win.snippet] }] },
         "panel-code": { mood: "asleep", panel: { view: "now", card: { title: "Back up the pictures", code: win.commands.concat([win.snippet]) } } },
         "card-captions": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4) }] },
+        "card-cues": { mood: "speaking", at: [240, 100], expressive: true, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.replyText, said: win.cuedLines(1.4), voice: { engine: "fish", model: "s3-pro", dropped: false } }] },
+        "card-cues-off": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.replyText, said: win.cuedLines(1.4), voice: { engine: "fish", model: "s3-pro", dropped: false } }] },
+        "card-cues-dropped": { mood: "speaking", at: [240, 100], expressive: true, cards: [{ id: "a", kind: "reply", title: "Milim", persona: "milim", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4), voice: { engine: "cartesia", model: "sonic-latest", dropped: true } }] },
+        "panel-history-cues": { mood: "asleep", expressive: true, panel: { view: "history" } },
         "card-captions-link": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.linkText, said: win.linkLines(1.4) }] },
         "panel-captions-link": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", persona: "diablo", voiced: true, lines: win.linkText, said: win.linkLines(2.6) } } },
         "panel-captions": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", persona: "diablo", voiced: true, lines: win.replyText, said: win.captionLines(2.6) } } },
@@ -469,6 +478,7 @@ Window {
                     style: theme
                     info: modelData
                     labelled: win.s.labelled === true
+                    expressive: win.s.expressive === true
                     commands: win.sampleRuns
                     readings: furigana
                     tail: index === (cards.spot.below ? 0 : (win.s.cards ?? []).length - 1) ? cards.spot.corner : ""
@@ -487,6 +497,7 @@ Window {
         y: win.panelSpot.y
         width: win.panelSpot.w
         style: theme
+        expressive: win.s.expressive === true
         view: win.s.panel?.view ?? "settings"
         card: win.s.panel?.card ?? null
         page: win.s.panel?.page ?? ""

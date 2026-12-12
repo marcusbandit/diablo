@@ -762,8 +762,19 @@ class Speaker:
         wait = 0.0 if self._killed.is_set() else eyes_wait
         face = dict(mouth.face_for(line, wav, looks(wait), load=False))
         words, source = captions.timings(line, mouth.seconds(wav), face.get("starts"), getattr(wav, "words", None))
-        face["caption"] = {"text": line, "words": words, "source": source}
+        face["caption"] = {"text": line, "words": words, "source": source, **self._acted(text, wav)}
         return wav, face
+
+    @staticmethod
+    def _acted(text, wav):
+        """For the reply card's expressive text: which voice says the line, and the cues it was sent."""
+        sent = getattr(wav, "sent", None)
+        if not sent:
+            return {}
+        written = cues.placed(cues.mapped(text, interrupt.scrub)) if isinstance(text, cues.Line) else []
+        acted = cues.has(sent["text"])
+        return {"voice": {"engine": sent["engine"], "model": sent["model"], "dropped": bool(written) and not acted},
+                **({"cues": written} if written and acted else {})}
 
     def play_wav(self, wav, interruptible=False, on_heard=None):
         """Plays audio already in hand, such as a cached acknowledgement."""
