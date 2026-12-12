@@ -51,6 +51,9 @@ Window {
             { text: "Shall I put the kettle on?", at: now + 6, words: [[0, 0.2], [0.2, 0.3], [0.3, 0.5], [0.5, 0.6], [0.6, 0.9], [0.9, 1.0]] }
         ];
     }
+    function saying(persona: string): var {
+        return [{ id: "said", kind: "reply", title: persona === "milim" ? "Milim" : "Diablo", persona: persona, big: "", voiced: true, lines: win.replyText, said: win.captionLines(2.6) }];
+    }
     readonly property var replyText: ["Good evening, sir. The build finished and every test passed on the first try. Shall I open the pull request?"]
 
     readonly property bool panelScene: scene.startsWith("panel")
@@ -155,6 +158,28 @@ Window {
         "card-run": { mood: "asleep", at: [240, 20], screen: [760, 760], run: "running", cards: [{ id: "a", title: "Back up the pictures", code: win.commands }] },
         "panel-run": { mood: "asleep", run: "terminal", panel: { view: "now", card: { id: "a", title: "Back up the pictures", code: win.commands } } },
         "card-code-plain": { mood: "asleep", at: [240, 120], cards: [{ id: "a", title: "Greeting", code: [win.snippet] }] },
+        "panel-said": { mood: "speaking", screen: [1920, 1080], cards: win.saying("diablo"), panel: { view: "now", tasks: "all", card: { title: "Packing list", sections: win.packing } } },
+        "panel-said-milim": { mood: "speaking", persona: "milim", screen: [1920, 1080], cards: win.saying("milim"), panel: { view: "now", tasks: "all", card: { title: "Weather", big: "7°", lines: ["Cloudy, feels like 4°. Rain from 16:00.", "Tomorrow 4 to 8 degrees, light rain."] } } },
+        "panel-said-left": { mood: "speaking", screen: [1920, 1080], place: { x: 0, y: 0.5 }, cards: win.saying("diablo"), panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "panel-said-right": { mood: "speaking", screen: [1920, 1080], place: { x: 1, y: 0.5 }, cards: win.saying("diablo"), panel: { view: "tasks", tasks: "all" } },
+        "panel-said-top": { mood: "speaking", screen: [1920, 1080], place: { x: 0.5, y: 0 }, cards: win.saying("milim"), persona: "milim", panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "panel-said-bottom": { mood: "speaking", screen: [1920, 1080], place: { x: 0.5, y: 1 }, cards: win.saying("diablo"), panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "panel-said-small": { mood: "speaking", cards: win.saying("diablo"), panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "panel-tile-narrow": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "now", tasks: "all", card: { title: "Packing list", sections: win.packing } } },
+        "panel-tile-half": { mood: "asleep", tile: true, screen: [960, 1060], panel: { view: "now", tasks: "all", card: { title: "Packing list", sections: win.packing } } },
+        "panel-tile-wide": { mood: "asleep", tile: true, screen: [2540, 1400], panel: { view: "now", tasks: "all", card: { title: "Spring cleaning", sections: win.chores } } },
+        "panel-tile-short": { mood: "asleep", tile: true, screen: [900, 340], panel: { view: "now", tasks: "all", card: { title: "Packing list", sections: win.packing } } },
+        "panel-tile-figure": { mood: "asleep", tile: true, screen: [420, 700], panel: { view: "now", card: { title: "Weather", big: "7°", lines: ["Cloudy, feels like 4°. Rain from 16:00.", "Tomorrow 4 to 8 degrees, light rain."] } } },
+        "panel-tile-code": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "now", card: { title: "Back up the pictures", code: win.commands } } },
+        "panel-tile-tasks": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "tasks", tasks: "all" } },
+        "panel-tile-tasks-wide": { mood: "asleep", tile: true, screen: [1900, 900], panel: { view: "tasks", tasks: "all" } },
+        "panel-tile-history": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "history" } },
+        "panel-tile-history-wide": { mood: "asleep", tile: true, screen: [1900, 900], panel: { view: "history" } },
+        "panel-tile-voice": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "settings", page: "voice" } },
+        "panel-tile-own": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "settings", page: "own" } },
+        "panel-tile-screen": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "settings", page: "screen" } },
+        "panel-tile-hub": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "settings", page: "hub", hub: "calm" } },
+        "panel-tile-settings-wide": { mood: "asleep", tile: true, screen: [1900, 900], panel: { view: "settings", page: "voice" } },
         "panel-code": { mood: "asleep", panel: { view: "now", card: { title: "Back up the pictures", code: win.commands.concat([win.snippet]) } } },
         "card-captions": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4) }] },
         "card-captions-link": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.linkText, said: win.linkLines(1.4) }] },
@@ -283,13 +308,20 @@ Window {
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(s.mood)
 
     // The orb and its pill, as shell.qml groups them, beside the cursor.
-    readonly property var panelSpot: Place.panelRect({ w: win.width, h: win.height }, 12, previewPanel.want)
+    // A scene's `place` is where the card was dragged to; with cards, his words stand beside it.
+    // A `tile` scene is the card as a window, filling the whole picture.
+    readonly property bool tile: win.s.tile === true
+    readonly property var size: ({ w: win.width, h: win.height })
+    readonly property var panelHome: Place.panelRect(win.size, 12, previewPanel.want, win.s.place)
+    readonly property var panelSpot: win.tile ? ({ x: 0, y: 0, w: win.width, h: win.height })
+        : win.cardsUp ? Place.makeRoom(win.panelHome, win.size, 12, 12) : win.panelHome
     Item {
         id: group
 
         x: win.panelScene ? win.panelSpot.x + 18 : Math.max(12, Math.min(win.width - width - 12, win.orbSpot.x))
         y: win.panelScene ? win.panelSpot.y + 4 : Math.max(12, Math.min(win.height - height - 12, win.orbSpot.y))
         z: 2
+        visible: !win.tile
         readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
         readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
         width: orbBox.width + (sideWidth > 0 ? 8 + sideWidth : 0)
@@ -443,20 +475,22 @@ Window {
     Item {
         id: cards
 
-        readonly property var spot: Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
+        readonly property var side: Place.bubbleSide(win.panelSpot, win.size, 12, 12, theme.cardWidth)
+        readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, Math.max(1, column.implicitHeight), win.panelSpot.y + 54, win.size, 12, 12)
+            : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
                 r: win.disc / 2, side: group.sideHeight / 2 },
-            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, { w: win.width, h: win.height }, 12, 12, { x: win.flipX, y: win.flipY })
+            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, win.size, 12, 12, { x: win.flipX, y: win.flipY })
 
         visible: win.cardsUp
         x: spot.x
         y: spot.y
-        width: theme.cardWidth
+        width: win.panelScene ? cards.side.w : theme.cardWidth
         height: column.implicitHeight
 
         Column {
             id: column
 
-            width: theme.cardWidth
+            width: cards.width
             spacing: 10
 
             Repeater {
@@ -467,6 +501,7 @@ Window {
                     required property int index
 
                     style: theme
+                    width: cards.width
                     info: modelData
                     labelled: win.s.labelled === true
                     commands: win.sampleRuns
@@ -481,6 +516,7 @@ Window {
         id: previewPanel
 
         visible: win.panelScene
+        windowed: win.tile
         base: Place.panelRect({ w: win.width, h: win.height }, 12)
         room: Place.panelRoom({ w: win.width, h: win.height }, 12)
         x: win.panelSpot.x

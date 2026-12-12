@@ -101,6 +101,12 @@ export const bedtimeIntro = {
   mark: async () => undefined,
 };
 
+/** Whether replies show their voice cues. */
+export const voiceCues = {
+  read: async () => window.localStorage.getItem("diablo-voice-cues") === "1",
+  write: async (on: boolean) => window.localStorage.setItem("diablo-voice-cues", on ? "1" : "0"),
+};
+
 /** The browser shares the file where it can, and otherwise saves it. */
 export async function shareText(name: string, text: string): Promise<void> {
   const file = new File([text], name, { type: "text/markdown" });

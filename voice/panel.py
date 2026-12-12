@@ -62,11 +62,24 @@ CLOSE = re.compile(
 )
 
 
-def intent(text, state=None, cards=None):
+NAMED = re.compile(r"\b(?:yourself|card|settings)\b", re.I)
+
+
+def windowed():
+    """Whether he keeps the central card as a window (presence/prefs.js)."""
+    try:
+        kept = json.loads((presence.STATE_DIR / "presence-settings.json").read_text())
+        return kept["panel"]["window"] is True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def intent(text, state=None, cards=None, window=None):
     """open, settings, voice, history, tasks, enlarge or close for a line that asks for one, else None.
     "Close it" and "make it bigger" mean the window to every other command, so they only count
     here while the central card is open or a card is on screen. "Expand" alone opens him up;
-    "expand it" enlarges."""
+    "expand it" enlarges. As a window the central card may stay open all day beside his others, so
+    "close it" is the window he is in, and only a line that names him or the card closes it here."""
     text = str(text or "")
     state = read() if state is None else state
     cards = presence._read() if cards is None else cards
@@ -83,7 +96,8 @@ def intent(text, state=None, cards=None):
     if OPEN.match(text):
         return "open"
     if CLOSE.match(text):
-        return "close" if state.get("open") else None
+        window = windowed() if window is None else window
+        return "close" if state.get("open") and (not window or NAMED.search(text)) else None
     return None
 
 

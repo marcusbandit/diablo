@@ -1,3 +1,4 @@
+import type { Voice } from "../cues";
 import type { Disk, Secrets } from "./disk";
 import { Hub, HubError, type Fetch, type HookNaming, type HookRecipe, type HookRecipeBody } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
@@ -8,6 +9,10 @@ import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, Claud
 
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
+
+/** How far back a reply's voice is asked for again. */
+const UNVOICED_S = 24 * 3600;
+const UNVOICED_LINES = 30;
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
@@ -31,6 +36,8 @@ export type Shown = {
   state: "sent" | "queued" | "sending" | "failed";
   clientId: string | null;
   error: string | null;
+  expressive?: string | null;
+  voice?: Voice | null;
 };
 
 /** A turn running in one section, from the event stream. `since` is when it began, unix seconds. */
@@ -878,8 +885,10 @@ export class Engine {
 
   /** Fetches a section past its cursor; the first pull takes the newest page. */
   private async pull(hub: Hub, section: string) {
-    let cursor = this.store.cursor(section);
-    const first = cursor == null;
+    const held = this.store.cursor(section);
+    const first = held == null;
+    const unvoiced = this.unvoiced(section);
+    let cursor = held != null && unvoiced != null ? Math.min(held, unvoiced - 1) : held;
     let fresh = false;
     for (let page = 0; page < 10; page++) {
       const batch = await hub.messages(section, cursor == null ? { limit: 200 } : { after: cursor, limit: 200 });
@@ -888,12 +897,19 @@ export class Engine {
       this.store.addMessages(section, batch);
       if (batch.some((m) => m.role === "assistant" && !before.has(m.id))) fresh = true;
       cursor = Math.max(...batch.map((m) => m.id));
-      this.store.setCursor(section, cursor);
+      this.store.setCursor(section, Math.max(cursor, held ?? 0));
       if (batch.length < 200) break;
     }
     this.show(section);
     if (fresh && !first) this.speak();
     this.saveSoon();
+  }
+
+  /** The oldest of the latest replies with cues whose voice is not known here: it may have been said while the app was away. */
+  private unvoiced(section: string): number | null {
+    const since = Date.now() / 1000 - UNVOICED_S;
+    const waiting = this.store.messages(section).slice(-UNVOICED_LINES).filter((m) => m.expressive && !m.voice && m.ts >= since);
+    return waiting.length ? Math.min(...waiting.map((m) => m.id)) : null;
   }
 
   private async flushOutbox() {
@@ -1020,6 +1036,16 @@ export class Engine {
       case "message":
         if (section) void this.pull(hub, section).catch(() => undefined);
         break;
+      case "voiced": {
+        // The desk says which voice spoke a reply after the reply itself is stored.
+        const e = event as { id?: unknown; voice?: Voice | null };
+        const held = section ? this.store.messages(section).find((m) => m.id === e.id) : undefined;
+        if (!section || !held) break;
+        this.store.addMessages(section, [{ ...held, voice: e.voice ?? null }]);
+        this.show(section);
+        this.saveSoon();
+        break;
+      }
       case "restarting": {
         const reason = (event as { reason?: unknown }).reason;
         this.watch((w) => restarting(w, typeof reason === "string" ? reason : "", Date.now()));
@@ -1133,7 +1159,7 @@ export class Engine {
       if (meta?.superseded_by != null) continue;
       const clientId = meta?.client_id != null ? String(meta.client_id) : null;
       const persona = typeof m.persona === "string" && m.persona ? m.persona : typeof meta?.persona === "string" ? meta.persona : null;
-      out.push({ key: `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null });
+      out.push({ key: `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null, expressive: m.expressive ?? null, voice: m.voice ?? null });
     }
     for (const l of this.store.outbox) {
       if (l.section !== section) continue;
