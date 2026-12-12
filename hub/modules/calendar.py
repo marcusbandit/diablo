@@ -172,18 +172,18 @@ def today():
 
 def _day(value, what="day"):
     try:
-        return datetime.date.fromisoformat(flat(value, 10)).isoformat()
+        return datetime.date.fromisoformat(flat(value, 40)).isoformat()
     except ValueError:
         raise PlanError(f"{what} must be a date like 2031-05-20, not {value!r}")
 
 
 def _time(value):
-    text = flat(value, 5)
+    text = flat(value, 40)
     if not text:
         return ""
     got = re.fullmatch(r"(\d{1,2})[:.](\d{2})", text)
     if not got or int(got[1]) > 23 or int(got[2]) > 59:
-        raise PlanError(f"time must be like 09:00, not {value!r}")
+        raise PlanError(f"time must be on the 24 hour clock, like 21:00, not {value!r}")
     return f"{int(got[1]):02}:{got[2]}"
 
 

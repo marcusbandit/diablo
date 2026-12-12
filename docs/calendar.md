@@ -24,8 +24,8 @@ total ECTS, a note, the terms and the courses.
   any of them), a state, and a term once it is placed. `optional` marks an elective that is only
   considered; `unconfirmed` marks a guess.
 - The **state** is `passed`, `failed`, `enrolled`, `planned` or `unplaced`, and it follows what he
-  says: a grade makes a course passed or failed, a term makes an unplaced one planned, and another
-  term for a failed one plans the retake and keeps the old try in `tries`.
+  says: a grade makes a course passed or failed, a term makes an unplaced one planned, and
+  another term or period for a failed one plans the retake and keeps the old try in `tries`.
 
 Nothing that can be computed is stored. `totals()` answers:
 
@@ -49,7 +49,9 @@ It is stored as the differences from the real plan and laid over it when it is r
 
 - nothing done to a what-if can change the real plan;
 - a change to the real plan, such as a result, shows in every what-if that did not decide otherwise
-  about that course, and a course really passed is passed in all of them;
+  about that course;
+- a result that comes in after a what-if moved the course wins there too, unless the what-if already
+  retakes it later. A what-if about a result that was already in (`over`) keeps its own answer;
 - `study_variant` `adopt` is the only way a what-if becomes the real plan. It needs `confirmed`, which
   Diablo gives only after Marcus said so, and the plan it replaces stays as "Before <name>".
 

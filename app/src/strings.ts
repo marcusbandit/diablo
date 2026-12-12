@@ -209,7 +209,7 @@ export const S = {
   calendar: {
     passedOf: (total: number) => (total ? `of ${total} ECTS passed` : "ECTS passed"),
     ects: (n: number) => `${n} ECTS`,
-    sums: { passed: "passed", enrolled: "enrolled", planned: "planned", unplaced: "unplaced", short: "short" },
+    sums: { passed: "passed", enrolled: "enrolled", planned: "planned", unplaced: "to place", short: "short" },
     real: "Real plan",
     coming: "Coming up",
     loose: "Passed",

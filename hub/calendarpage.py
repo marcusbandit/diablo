@@ -79,7 +79,7 @@ def page(calendar, plan):
         of = f" of {sums['total']} ECTS passed" if sums["total"] else " ECTS passed"
         body.append(f'<header><b>{sums["passed"]}</b><span>{of}</span>{"" if plan["real"] else f"<i>What-if: {escape(plan["name"])}</i>"}</header>')
         body.append(f'<div class="bar">{_bar(sums)}</div>')
-        key = [("passed", "passed"), ("enrolled", "enrolled"), ("planned", "planned"), ("unplaced", "unplaced")]
+        key = [("passed", "passed"), ("enrolled", "enrolled"), ("planned", "planned"), ("unplaced", "to place")]
         shown = [f'<span style="--c:{COLOURS[name]}">{sums[name]} {label}</span>' for name, label in key if sums[name]]
         if sums["total"]:
             shown.append(f'<span style="--c:#545d67">{sums["short"]} short</span>')

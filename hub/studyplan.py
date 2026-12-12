@@ -28,7 +28,7 @@ REAL = "Real plan"
 PLACE_FIELDS = ("state", "term", "period", "grade", "tries")
 COURSE_FIELDS = ("code", "name", "ects", "runs", "state", "term", "period", "grade", "tries", "optional", "unconfirmed", "note")
 DEGREE_FIELDS = ("degree", "total", "note")
-FAIL_GRADES = ("00", "-3", "ig", "ib", "em", "f", "ikke godkendt", "ikke bestået", "fail", "failed", "not passed")
+FAIL_GRADES = ("00", "0", "-3", "ig", "ib", "em", "f", "ikke godkendt", "ikke bestået", "fail", "failed", "not passed", "absent", "no show", "ikke mødt")
 MAX_NAME, MAX_NOTE, MAX_COURSES, MAX_TERMS = 80, 300, 200, 30
 
 SEASON_WORDS = {
@@ -164,18 +164,26 @@ def _settle(plan):
     return plan
 
 
+def _named(plan, name, new):
+    """The course a name without a code means: the one called exactly that, else, unless it comes with
+    ECTS and so may be a new course, the only one whose name holds it."""
+    same = [key for key, c in plan["courses"].items() if slug(c["name"]) == slug(name)]
+    return find(plan, name) if len(same) > 1 or not (same or new) else same[0] if same else None
+
+
 def put_course(plan, raw):
-    """Adds a course, or changes the one it names. Returns (key, what happened)."""
+    """Adds a course, or changes the one it names. Found by its code, a name given with it is its new
+    name. Returns (key, what happened)."""
     if not isinstance(raw, dict):
         raise PlanError("a course is an object with a code or a name")
     code, name = flat(raw.get("code"), 20), flat(raw.get("name"))
+    code = code if slug(code) else ""
     if code:
         key = next((k for k, c in plan["courses"].items() if slug(code) in (k, slug(c["code"]))), None)
+        if key is None and name:
+            key = next((k for k, c in plan["courses"].items() if not c["code"] and slug(c["name"]) == slug(name)), None)
     else:
-        key = find(plan, name) if name else None
-    if key is None and code and name:
-        same = [k for k, c in plan["courses"].items() if not c["code"] and slug(c["name"]) == slug(name)]
-        key = same[0] if same else None
+        key = _named(plan, name, new=raw.get("ects") is not None) if slug(name) else None
     old = plan["courses"].get(key)
     if old is None:
         if not name:
@@ -190,7 +198,9 @@ def put_course(plan, raw):
     course = dict(old) if old else {
         "code": "", "name": "", "ects": 0, "runs": [], "state": "unplaced", "term": "", "period": "", "grade": "",
         "tries": [], "optional": False, "unconfirmed": False, "note": ""}
-    course["code"], course["name"] = code or course["code"], name or course["name"]
+    course["code"] = code or course["code"]
+    if name and (code or not old):
+        course["name"] = name
     if raw.get("ects") is not None:
         course["ects"] = number(raw["ects"])
     if raw.get("runs") is not None:
@@ -208,7 +218,8 @@ def put_course(plan, raw):
 
 def _place(course, raw, old):
     """The course's state, term and grade after what he said, kept in step with each other. A failed
-    course given another term is a new try; given its own term again, a result taken back."""
+    course planned in another term or period, or given a result there, is a new try and keeps the old
+    one; planned where it was failed, it is a result taken back."""
     state = flat(raw.get("state")).lower() or None
     if state is not None and state not in STATES:
         raise PlanError(f"no state {raw['state']!r}; use one of {', '.join(STATES)}")
@@ -224,12 +235,14 @@ def _place(course, raw, old):
         said = flat(raw["term"]).lower()
         moved = ("", "") if said in ("", "none", "unplaced") else place_of(said)
     before = course["state"]
+    elsewhere = bool(moved and moved[0]) and moved != (course["term"], course["period"]) and moved != (course["term"], "")
     if state is None and moved is not None:
         if not moved[0]:
             state = before if before in ("passed", "failed") else "unplaced"
-        elif before == "unplaced" or (before in ("failed", "enrolled") and moved[0] != course["term"]):
+        elif before == "unplaced" or (before in ("failed", "enrolled") and elsewhere):
             state = "planned"
-    if state in PLACED and before == "failed" and moved and moved[0] and moved[0] != course["term"]:
+    again = state in PLACED or (grade is not None and (course["term"] or state == "passed"))
+    if before == "failed" and elsewhere and again:
         course["tries"] = [*course["tries"], {"term": course["term"], "period": course["period"], "grade": course["grade"]}]
     if moved is not None:
         course["term"], course["period"] = moved
@@ -345,7 +358,8 @@ def _bundle(course):
 
 
 def diff(base, plan):
-    """What a what-if changes, field by field, with a course's place and state always kept together."""
+    """What a what-if changes, field by field, with a course's place and state always kept
+    together, beside the ones of the real plan they were chosen over."""
     courses = {}
     for key, course in plan["courses"].items():
         old = base["courses"].get(key)
@@ -354,7 +368,7 @@ def diff(base, plan):
             continue
         changed = {name: course[name] for name in COURSE_FIELDS if name not in PLACE_FIELDS and course[name] != old[name]}
         if _bundle(course) != _bundle(old):
-            changed.update(_bundle(course))
+            changed.update(_bundle(course), over=_bundle(old))
         if changed:
             courses[key] = changed
     return {
@@ -367,10 +381,14 @@ def diff(base, plan):
 
 
 def _settled_since(old, changed):
-    """A result in the real plan that overtook what the what-if supposed for that course."""
+    """Whether the real plan got a result for the course after the what-if supposed something else."""
+    if _bundle(old) == changed.get("over"):
+        return False
     if old["state"] == "passed":
         return True
-    return old["state"] == "failed" and changed["state"] in PLACED and changed["term"] == old["term"]
+    if old["state"] != "failed" or changed["state"] not in PLACED:
+        return False
+    return changed["term"] == old["term"] and changed["period"] in ("", old["period"])
 
 
 def overlay(base, changes):
@@ -387,7 +405,7 @@ def overlay(base, changes):
             continue
         if "state" in changed and _settled_since(old, changed):
             changed = {name: value for name, value in changed.items() if name not in PLACE_FIELDS}
-        plan["courses"][key] = {**old, **changed}
+        plan["courses"][key] = {**old, **{name: value for name, value in changed.items() if name != "over"}}
     return _settle(plan)
 
 
@@ -411,9 +429,6 @@ def _pick(rows, name):
     for row in named:
         if slug(row["name"]) == wanted:
             return row
-    near = [row for row in named if wanted in slug(row["name"])]
-    if len(near) == 1:
-        return near[0]
     have = ", ".join(row["name"] for row in named)
     raise PlanError(f"no what-if called {flat(name)}; " + (f"there is {have}" if have else "there are none"))
 
@@ -496,5 +511,6 @@ def adopt(name):
             if not other["is_real"] and other["id"] != row["id"]:
                 store.put(other["id"], other["name"], diff(new, overlay(old, other["data"])))
         store.put_real(REAL, new)
-        store.put(row["id"], kept, diff(new, old))
+        store.drop(row["id"])
+        store.add(kept, diff(new, old))
         return row["name"], kept

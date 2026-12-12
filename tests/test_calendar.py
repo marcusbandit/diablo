@@ -52,6 +52,45 @@ class CalendarCase(unittest.TestCase):
         self.assertNotIn("not done", out)
 
 
+class CourseRulesTest(CalendarCase):
+    def setUp(self):
+        super().setUp()
+        self.fill()
+
+    def course(self, key):
+        return self.plan()["courses"][key]
+
+    def test_part_of_a_name_finds_a_course_and_leaves_its_name(self):
+        self.call("study_course", courses=[{"name": "kite", "term": "January 2031"}])
+        self.assertEqual((self.course("x200")["name"], self.course("x200")["period"]), ("Kite Design", "january"))
+
+    def test_a_new_course_whose_name_another_one_holds_is_added(self):
+        self.call("study_course", courses=[{"name": "River", "ects": 5}])
+        self.assertEqual(self.course("x300")["ects"], 7.5)
+        self.assertEqual(self.course("river")["ects"], 5)
+
+    def test_a_re_exam_in_the_same_term_is_a_new_try(self):
+        self.call("study_course", courses=[{"code": "X200", "grade": "00"}])
+        self.call("study_course", courses=[{"code": "X200", "term": "January 2031"}])
+        course = self.course("x200")
+        self.assertEqual((course["state"], course["tries"]), ("planned", [{"term": "2030-autumn", "period": "", "grade": "00"}]))
+
+    def test_a_retake_told_with_its_grade_keeps_the_old_try(self):
+        self.call("study_course", courses=[{"code": "X200", "grade": "00"}])
+        self.call("study_course", courses=[{"code": "X200", "term": "autumn 2031", "grade": "7"}])
+        course = self.course("x200")
+        self.assertEqual((course["state"], course["grade"], len(course["tries"])), ("passed", "7", 1))
+
+    def test_a_zero_and_a_missed_exam_are_failures(self):
+        for grade in ("0", "00", "-3", "absent", "no show", "ikke mødt"):
+            self.call("study_course", courses=[{"code": "X200", "grade": grade}])
+            self.assertEqual(self.course("x200")["state"], "failed", grade)
+
+    def test_a_code_of_only_signs_is_no_code(self):
+        self.call("study_course", courses=[{"code": "?", "name": "Sundials", "ects": 5}])
+        self.assertEqual(self.course("sundials")["code"], "")
+
+
 class PlacesTest(unittest.TestCase):
     def test_a_season_and_a_year_name_a_term_and_its_short_period(self):
         for said, want in (("autumn 2030", ("2030-autumn", "")), ("F31", ("2031-spring", "")), ("2031-spring", ("2031-spring", "")),
@@ -217,7 +256,7 @@ class VariantTest(CalendarCase):
         self.assertEqual(self.plan(), wanted)
         self.assertEqual(self.plan("Before Extra year"), self.real)
         self.assertEqual(self.plan("Lighter"), other)
-        self.assertEqual([row["name"] for row in studyplan.every()], ["Real plan", "Before Extra year", "Lighter"])
+        self.assertEqual([row["name"] for row in studyplan.every()], ["Real plan", "Lighter", "Before Extra year"])
 
     def test_names_start_from_another_one_and_dropping(self):
         self.call("study_course", courses=[{"code": "X300", "term": "spring 2032"}], variant="Extra year")
@@ -229,6 +268,38 @@ class VariantTest(CalendarCase):
         self.assertIn("never dropped", self.call("study_variant", action="drop", name="real plan"))
         self.assertIn("Dropped", self.call("study_variant", action="drop", name="Two extra years"))
         self.assertEqual(self.plan(), self.real)
+
+    def test_a_what_if_about_a_result_already_in_keeps_its_own_answer(self):
+        self.call("study_course", courses=[{"code": "X100", "term": "autumn 2031", "state": "planned"}], variant="Extra year")
+        self.assertEqual(self.plan("Extra year")["courses"]["x100"]["state"], "planned")
+        self.assertEqual(self.plan()["courses"]["x100"]["state"], "passed")
+
+    def test_a_real_result_that_comes_later_wins_in_the_what_if(self):
+        self.call("study_course", courses=[{"code": "X200", "term": "autumn 2031"}], variant="Extra year")
+        self.call("study_course", courses=[{"code": "X200", "grade": "7"}])
+        self.assertEqual(self.plan("Extra year")["courses"]["x200"]["state"], "passed")
+
+    def test_a_re_exam_in_the_same_term_outlives_the_real_failure(self):
+        self.call("study_course", courses=[{"code": "X200", "term": "January 2031"}], variant="Extra year")
+        self.call("study_course", courses=[{"code": "X200", "grade": "00"}])
+        course = self.plan("Extra year")["courses"]["x200"]
+        self.assertEqual((course["state"], course["period"]), ("planned", "january"))
+
+    def test_a_course_added_to_both_plans_still_reads(self):
+        new = {"code": "X600", "name": "Sundials", "ects": 5, "term": "autumn 2031"}
+        self.call("study_course", courses=[new], variant="Extra year")
+        self.call("study_course", courses=[{**new, "state": "passed", "grade": "7"}])
+        self.assertEqual(self.plan("Extra year")["courses"]["x600"]["state"], "passed")
+
+    def test_a_what_if_is_only_found_by_its_whole_name(self):
+        self.assertIn("no what-if called Extra;", self.call("study_variant", action="drop", name="Extra"))
+        self.assertIn("no what-if called", self.call("study_variant", action="adopt", name="year", confirmed=True))
+        self.assertEqual(self.plan(), self.real)
+
+    def test_after_adopting_the_adopted_row_is_gone(self):
+        old = studyplan.every()[1]["id"]
+        self.call("study_variant", action="adopt", name="Extra year", confirmed=True)
+        self.assertNotIn(old, [row["id"] for row in studyplan.every()])
 
     def test_a_write_to_an_unknown_what_if_is_refused(self):
         self.assertIn("no what-if called", self.call("study_course", courses=[{"code": "X300", "term": "none"}], variant="typo"))
@@ -259,6 +330,7 @@ class EntriesTest(CalendarCase):
 
     def test_bad_entries_are_refused(self):
         for bad in ({"title": "x"}, {"day": "2030-11-01"}, {"title": "x", "day": "soon"}, {"title": "x", "day": "2030-11-01", "time": "25:00"},
+                    {"title": "x", "day": "2030-11-01", "time": "9:00 PM"},
                     {"title": "x", "day": "2030-11-01", "until": "2030-10-01"}, {"title": "x", "day": "2030-11-01", "kind": "party"},
                     {"course": "nothing", "day": "2030-11-01"}, {"id": 99, "day": "2030-11-01"}):
             self.assertTrue(self.call("calendar_add", **bad).startswith("not done"), bad)

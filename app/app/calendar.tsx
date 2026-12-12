@@ -12,7 +12,7 @@ import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, learned, radius, space, state as hue, tone, type } from "../src/tokens";
 import { engine, useEngine } from "../src/useEngine";
-import { where } from "../src/where";
+import { useWhere } from "../src/where";
 
 const SECTION = "calendar";
 const MAX = 720;
@@ -189,7 +189,7 @@ export default function CalendarRoom() {
   const plan = c ? planOf(c, picked) : null;
   const named = plan && !plan.real ? plan.name : "";
   // A line he sends from here says which what-if he is looking at, so a change lands in that one.
-  useEffect(() => where.set(SECTION, [S.rooms.calendar, named ? `What-if ${named}` : ""], "/calendar"), [named]);
+  useWhere(SECTION, [S.rooms.calendar, named ? `What-if ${named}` : ""]);
 
   const soon = c ? coming(c) : [];
 
