@@ -177,11 +177,12 @@ class TestLiveWords(LiveCase):
         self.assertTrue(hub.until(lambda posts: posts[-1]["text"] == "I think よし"))
 
     def test_coach_mode_is_asked_of_the_service(self):
-        for coach, language in ((True, "coach"), (False, "auto")):
-            live = self.live(Hub(), coach=coach)
+        for more, asks in (({"coach": True}, {"language": "coach"}), ({}, {"language": "auto"}),
+                           ({"coach": True, "japanese": True}, {"language": "coach", "without_coach": "ja"})):
+            live = self.live(Hub(), **more)
             live.feed(BLOCK)
             self.far.settimeout(5)
-            self.assertEqual(json.loads(self.far.makefile("rb").readline()), {"language": language})
+            self.assertEqual(json.loads(self.far.makefile("rb").readline()), asks)
 
     def test_without_the_service_nothing_happens(self):
         hub = Hub()
@@ -283,14 +284,15 @@ class TestCoach(unittest.TestCase):
 
         recognizer, coached = mock.Mock(), object()
         server = livewords_server.Server(recognizer, lambda: coached)
-        self.assertIs(server.utterance(livewords.COACH), coached)
-        self.assertIsInstance(server.utterance("auto"), livewords_server.Utterance)
+        self.assertIs(server.utterance({"language": livewords.COACH}), coached)
+        self.assertIsInstance(server.utterance({"language": "auto"}), livewords_server.Utterance)
 
     def test_without_the_coach_model_coach_mode_reads_as_any_other(self):
         from voice import livewords_server
 
-        plain = livewords_server.Server(mock.Mock()).utterance(livewords.COACH)
-        plain.stream.set_option.assert_called_with("language", "auto")
+        for asked, language in (({}, "auto"), ({"without_coach": "ja"}, "ja")):
+            plain = livewords_server.Server(mock.Mock()).utterance({"language": livewords.COACH, **asked})
+            plain.stream.set_option.assert_called_with("language", language)
 
 
 if __name__ == "__main__":

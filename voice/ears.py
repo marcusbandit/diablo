@@ -3283,7 +3283,7 @@ class PracticeDesk:
                            ends=lambda quiet, words: practice.ends(item, quiet, words), early_talk_s=practice.EARLY_TALK_S,
                            noise=lambda words: False, no_speech_s=practice.LISTEN_S, interrupt=lambda: PENDING.has_speech() or not self.may(),
                            judge=own_voice(cfg, self.tap, 0.0),
-                           live=live_words(cfg, tl, section="practice"))
+                           live=live_words(cfg, tl, section="practice", japanese=japanese))
         audio, spoke = heard
         if not spoke:
             set_state("thinking", step="")

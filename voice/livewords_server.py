@@ -12,9 +12,11 @@ In coach mode ({"language": "coach"}) he mixes Japanese into English, which the 
 write: it picks one language for the whole utterance. There SenseVoice small (int8, CPU) reads the
 utterance phrase by phrase, cut at his pauses, so every phrase gets its own language. The words of the
 phrase he is still saying may change, so those lines carry "revise": true and replace what was shown.
-Without that model coach mode is read like any other utterance."""
+Without that model coach mode is read like any other utterance, in the language "without_coach" names
+when it does."""
 
 import asyncio
+import copy
 import json
 import logging
 import os
@@ -179,9 +181,12 @@ class Server:
     async def run(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(self.worker, fn, *args)
 
-    def utterance(self, language):
-        if language == livewords.COACH and self.coach:
-            return self.coach()
+    def utterance(self, asked):
+        language = str(asked.get("language") or "auto")
+        if language == livewords.COACH:
+            if self.coach:
+                return self.coach()
+            language = str(asked.get("without_coach") or "auto")
         return Utterance(self.recognizer, language)
 
     async def serve(self, reader, writer):
@@ -191,7 +196,7 @@ class Server:
         self.open += 1
         try:
             asked = json.loads(await asyncio.wait_for(reader.readline(), 5))
-            utterance = await self.run(self.utterance, str(asked.get("language") or "auto"))
+            utterance = await self.run(self.utterance, asked)
             held = b""
             while data := await reader.read(READ_BYTES * 16):
                 held += data
@@ -217,12 +222,17 @@ def coach_phrases(folder, silero):
         if decode is None:
             log.warning("no coach model, coach mode is read like any other utterance")
             return None
-        vad.SileroVAD(silero)
+        detector = vad.SileroVAD(silero)
         decode(np.zeros(livewords.RATE, dtype=np.float32))
     except Exception:
         log.exception("the coach model did not load")
         return None
-    return lambda: Phrases(decode, vad.SileroVAD(silero))
+    def phrases():
+        own = copy.copy(detector)
+        own.reset()
+        return Phrases(decode, own)
+
+    return phrases
 
 
 async def main(folder):

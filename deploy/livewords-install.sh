@@ -18,8 +18,8 @@ fetch() {
   mkdir -p "$(dirname "$model")"
   new="$(mktemp -d "$model.XXXXXX")"
   trap 'rm -rf "$new"' EXIT
-  curl -fL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$name.tar.bz2" -o "$new/model.tar.bz2"
-  tar -xjf "$new/model.tar.bz2" -C "$new" --strip-components=1
+  curl -fL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$name.tar.bz2" -o "$new/model.tar.bz2" || exit 1
+  tar -xjf "$new/model.tar.bz2" -C "$new" --strip-components=1 || exit 1
   rm "$new/model.tar.bz2"
   for file in "$@"; do
     [ -s "$new/$file" ] || { echo "livewords-install: the download has no $file" >&2; exit 1; }
@@ -33,8 +33,9 @@ fetch() {
 
 fetch "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-320ms-int8-2026-06-11" \
   "${DIABLO_LIVEWORDS_MODEL:-$data/livewords-model}" tokens.txt encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx
-fetch "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17" \
-  "${DIABLO_LIVEWORDS_COACH_MODEL:-$data/livewords-coach-model}" tokens.txt model.int8.onnx
+(fetch "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17" \
+  "${DIABLO_LIVEWORDS_COACH_MODEL:-$data/livewords-coach-model}" tokens.txt model.int8.onnx) ||
+  echo "livewords-install: no coach mode model, coach mode is read like any other line. Run this again." >&2
 
 mkdir -p "$HOME/.config/systemd/user"
 cp "$repo/deploy/diablo-livewords.service" "$HOME/.config/systemd/user/diablo-livewords.service"

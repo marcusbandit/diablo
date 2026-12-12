@@ -70,12 +70,16 @@ def connect():
 
 class LiveWords:
     """The words of one utterance as he says it. coach says coach mode is on, so he may mix Japanese
-    into it. shows(text), when given, says whether words may be shown at all yet."""
+    into it, and japanese that a Japanese answer was asked for. shows(text), when given, says whether
+    words may be shown at all yet."""
 
-    def __init__(self, cfg, persona="diablo", section="diablo", coach=False, shows=None, connect=connect, send=None):
+    def __init__(self, cfg, persona="diablo", section="diablo", coach=False, japanese=False, shows=None,
+                 connect=connect, send=None):
         self.id = f"ears-{uuid.uuid4()}"
         self.cfg, self.persona, self.section = cfg, persona, section
-        self.language = COACH if coach else LANGUAGE
+        self.asks = {"language": COACH if coach else LANGUAGE}
+        if japanese:
+            self.asks["without_coach"] = "ja"
         self.shows = shows
         self._connect, self._send = connect, send or hubclient.live_words
         self._blocks = queue.Queue(QUEUED)
@@ -147,7 +151,7 @@ class LiveWords:
         threading.Thread(target=self._read, args=(link,), name="livewords-read", daemon=True).start()
         threading.Thread(target=self._tell, name="livewords-tell", daemon=True).start()
         try:
-            link.sendall(json.dumps({"language": self.language}).encode() + b"\n")
+            link.sendall(json.dumps(self.asks).encode() + b"\n")
             while not self._over:
                 block = self._blocks.get()
                 if block is None:

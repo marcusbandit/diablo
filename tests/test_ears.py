@@ -185,7 +185,7 @@ class TestRecordLiveWords(unittest.TestCase):
 
 class TestCoachModeLiveWords(unittest.TestCase):
     def coached(self, cfg, **more):
-        return ears.live_words(cfg, timeline.Timeline(), **more).language
+        return ears.live_words(cfg, timeline.Timeline(), **more).asks["language"]
 
     def test_coach_mode_reaches_every_turn(self):
         self.assertEqual(self.coached({"japanese.coach": "on"}), "coach")
