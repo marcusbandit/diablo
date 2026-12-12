@@ -22,9 +22,17 @@ function mode(open, known, window) {
 }
 
 // The id of a card beside the orb that the central card shows already, so it is not drawn twice.
-// As a window it may be out of sight, so his words stay beside the orb then.
+// As a window it may be out of sight, so his words stay beside the orb then. A card with a question
+// stays there too: its answers are buttons on the small one only.
 function shownBig(mode, view, card) {
-    if (mode === "" || view !== "now" || !card || !card.id || (mode === "window" && card.voiced === true))
+    if (mode === "" || view !== "now" || !card || !card.id || card.question || (mode === "window" && card.voiced === true))
         return "";
     return card.id;
+}
+
+// Whether a newer panel.json asks for the central card to be seen: anything but the hub taking its
+// card down while another page is open.
+function news(before, after) {
+    const a = after || {}, b = before || {};
+    return !!a.open && (a.at || 0) > (b.at || 0) && !(b.card && !a.card && a.view === b.view);
 }

@@ -120,12 +120,23 @@ ShellRoot {
     readonly property string appId: "com.marcusrosado.diablo.card"
 
     function bringWindow() {
-        const t = root.panelToplevel;
-        const here = Hyprland.focusedMonitor?.activeWorkspace;
-        if (!root.windowOpen || !t || !here || t.workspace?.active)
-            return;
-        const at = `0x${String(t.address).replace(/^0x/, "")}`;
-        Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${here.id}, follow = false, window = "address:${at}" })`);
+        Hyprland.refreshMonitors();
+        bringSoon.restart();
+    }
+
+    // Once Hyprland has said which special workspace is open: there the window is in sight too.
+    Timer {
+        id: bringSoon
+
+        interval: 120
+        onTriggered: {
+            const t = root.panelToplevel;
+            const here = Hyprland.focusedMonitor?.activeWorkspace;
+            if (!root.windowOpen || !t || !here || !t.workspace || t.workspace.active || t.workspace.name === root.specialOn(t.monitor))
+                return;
+            const at = `0x${String(t.address).replace(/^0x/, "")}`;
+            Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${here.id}, follow = false, window = "address:${at}" })`);
+        }
     }
 
     function setFollow(on: bool) {
@@ -647,37 +658,76 @@ ShellRoot {
     // The web view for HTML pages (webcard.py, its own GTK process: Quickshell cannot host
     // Qt WebEngine). It starts with the first page and stays; it gets one JSON line per change:
     // which page, and where the spot kept free for it is, in the monitor's coordinates.
-    Process {
-        id: webview
+    component WebPage: Process {
+        id: web
+
+        property string sent: ""
+
+        function put(t: var) {
+            let msg = { page: "" };
+            if (t && t.item && t.item.width > 0) {
+                const p = t.item.mapToItem(null, 0, 0);
+                msg = { page: t.page, x: Math.round(t.x + p.x), y: Math.round(t.y + p.y), w: Math.round(t.item.width), h: Math.round(t.item.height),
+                    monitor: t.monitor };
+            }
+            const line = JSON.stringify(msg);
+            if (line === web.sent || (msg.page === "" && web.sent === ""))
+                return;
+            // Started on this tick, written on the next one, once it reads its stdin.
+            if (msg.page !== "" && !web.running) {
+                web.running = true;
+                return;
+            }
+            if (web.running)
+                web.write(line + "\n");
+            web.sent = msg.page === "" ? "" : line;
+        }
 
         command: ["env", "LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so", "python3", Quickshell.shellPath("webcard.py")]
         stdinEnabled: true
-        onExited: root.webSent = ""
+        onExited: web.sent = ""
     }
 
-    property string webSent: ""
+    WebPage {
+        id: webview
+    }
 
-    // The spot for the page that should show now: the central card's, else the newest card
-    // with a page, and only once it has finished growing, so the view never chases a scaling card.
-    function webTarget(): var {
-        const big = root.panelOpen && root.panelState.view === "now" ? (root.panelState.card?.page ?? "") : "";
-        if (big && root.windowOpen) {
-            const spot = root.windowSpot();
-            return spot ? Object.assign({ page: big, item: panel.pageArea }, spot) : null;
-        }
-        if (!follow.visible)
-            return null;
-        const on = { x: 0, y: 0, monitor: follow.screen?.name ?? "" };
-        if (big && root.floating)
-            return panelGrow.xScale < 0.999 ? null : Object.assign({ page: big, item: panel.pageArea }, on);
-        if (!cards.showing || grow.xScale < 0.999 || cardColumn.scale < 0.999)
+    // Only for a small card's page while the central card holds one of its own.
+    WebPage {
+        id: webBeside
+    }
+
+    readonly property bool webUp: webview.sent !== "" || webBeside.sent !== ""
+    readonly property string bigPage: root.panelOpen && root.panelState.view === "now" ? (root.panelState.card?.page ?? "") : ""
+
+    // The central card's page and where it goes, and only once the card has finished growing, so
+    // the view never chases a scaling card.
+    function bigTarget(): var {
+        const spot = root.windowOpen ? root.windowSpot()
+            : follow.visible && root.floating && panelGrow.xScale > 0.999 ? { x: 0, y: 0, monitor: follow.screen?.name ?? "" } : null;
+        return spot ? Object.assign({ page: root.bigPage, item: panel.pageArea }, spot) : null;
+    }
+
+    // The newest card beside him with a page.
+    function smallTarget(): var {
+        if (!follow.visible || !cards.showing || grow.xScale < 0.999 || cardColumn.scale < 0.999)
             return null;
         for (let i = cardColumn.children.length - 1; i >= 0; i--) {
             const c = cardColumn.children[i];
             if (c && c.page && c.visible && c.scale > 0.999)
-                return Object.assign({ page: c.page, item: c.pageSlot }, on);
+                return { page: c.page, item: c.pageSlot, x: 0, y: 0, monitor: follow.screen?.name ?? "" };
         }
         return null;
+    }
+
+    function sendWeb() {
+        webview.put(root.bigPage ? root.bigTarget() : root.smallTarget());
+        webBeside.put(root.bigPage ? root.smallTarget() : null);
+    }
+
+    // The name of the special workspace open on a monitor, "" for none.
+    function specialOn(monitor: var): string {
+        return monitor?.lastIpcObject?.specialWorkspace?.name ?? "";
     }
 
     // Where the card's window lies on its monitor, for the page drawn over it, or null while
@@ -687,7 +737,7 @@ ShellRoot {
         if (!row?.at || !row.workspace || !on)
             return null;
         const rows = Hyprland.toplevels.values.map(k => k.lastIpcObject).filter(k => k?.at && k.workspace);
-        if (Place.covered(row, rows, !!t.workspace?.active, on.lastIpcObject?.specialWorkspace?.id ?? 0))
+        if (Place.covered(row, rows, !!t.workspace?.active, root.specialOn(on)))
             return null;
         return { x: row.at[0] - on.x, y: row.at[1] - on.y, monitor: on.name };
     }
@@ -709,29 +759,8 @@ ShellRoot {
     Timer {
         interval: 50
         repeat: true
-        running: root.cardsUp || root.panelOpen || root.webSent !== ""
+        running: root.cardsUp || root.panelOpen || root.webUp
         onTriggered: root.sendWeb()
-    }
-
-    function sendWeb() {
-        const t = root.webTarget();
-        let msg = { page: "" };
-        if (t && t.item && t.item.width > 0) {
-            const p = t.item.mapToItem(null, 0, 0);
-            msg = { page: t.page, x: Math.round(t.x + p.x), y: Math.round(t.y + p.y), w: Math.round(t.item.width), h: Math.round(t.item.height),
-                monitor: t.monitor };
-        }
-        const line = JSON.stringify(msg);
-        if (line === root.webSent || (msg.page === "" && root.webSent === ""))
-            return;
-        // Started on this tick, written on the next one, once it reads its stdin.
-        if (msg.page !== "" && !webview.running) {
-            webview.running = true;
-            return;
-        }
-        if (webview.running)
-            webview.write(line + "\n");
-        root.webSent = msg.page === "" ? "" : line;
     }
 
     FileView {
@@ -796,7 +825,7 @@ ShellRoot {
             const before = root.panelState, was = root.windowOpen && panelFile.seen;
             panelFile.seen = true;
             root.panelState = root.parse(panelFile.text(), root.panelState);
-            if (was && (root.panelState.at ?? 0) > (before.at ?? 0))
+            if (was && Prefs.news(before, root.panelState))
                 root.bringWindow();
         }
     }
@@ -1098,6 +1127,7 @@ ShellRoot {
             follow.anchor = root.cursor;
             group.x = follow.targetX;
             group.y = follow.targetY;
+            follow.docked = root.floating;
             cards.x = cards.spot.x;
             cards.y = cards.spot.y;
         }
@@ -1110,9 +1140,10 @@ ShellRoot {
                 follow.docked = false;
                 follow.held = null;
                 cards.pop();
-                if (root.floating)
+                if (root.floating) {
+                    panel.on = follow.screen;
                     pointing.raise();
-                else if (root.up) {
+                } else if (root.up) {
                     follow.anchor = root.cursor;
                     follow.pin();
                 }
@@ -1151,11 +1182,15 @@ ShellRoot {
                 cards.x = cards.spot.x;
                 cards.y = cards.spot.y;
             }
-            if (root.webSent !== "")
+            if (root.webUp)
                 root.sendWeb();
         }
 
-        onScreenChanged: follow.snap()
+        onScreenChanged: {
+            if (root.floating)
+                panel.on = follow.screen;
+            follow.snap();
+        }
         onWidthChanged: if (!root.up || group.opacity < 0.05) follow.snap()
 
         Connections {
@@ -1201,7 +1236,7 @@ ShellRoot {
                     cards.x = cards.spot.x;
                     cards.y = cards.spot.y;
                 }
-                if (root.webSent !== "")
+                if (root.webUp)
                     root.sendWeb();
             }
         }
@@ -1426,6 +1461,8 @@ ShellRoot {
 
             readonly property var spot: follow.panelSpot
             property bool gliding: false
+            // The monitor it floats on: it shrinks away there, or is gone at once when the layer leaves it.
+            property var on: null
 
             function glide() {
                 panel.gliding = true;
@@ -1434,7 +1471,7 @@ ShellRoot {
 
             parent: root.panelWindow ? tileHome : floatHome
             windowed: root.panelTiled
-            x: root.panelWindow ? 0 : panel.spot.x + follow.aside
+            x: root.panelWindow ? 0 : panel.spot.x + (follow.held ? 0 : follow.aside)
             y: root.panelWindow ? 0 : panel.spot.y
             width: root.panelWindow ? tileHome.width : panel.spot.w
             height: root.panelWindow ? tileHome.height : panel.spot.h
@@ -1490,7 +1527,7 @@ ShellRoot {
             }
 
             style: theme
-            visible: root.panelMode !== "" || (!root.panelWindow && panelGrow.xScale > 0.05)
+            visible: root.panelMode !== "" || (!root.panelWindow && panelGrow.xScale > 0.05 && panel.on === follow.screen)
             opacity: root.floating || root.panelWindow ? 1 : 0
             view: root.panelState.view ?? "settings"
             card: root.liveCard(root.panelState.card ?? null)

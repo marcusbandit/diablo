@@ -72,6 +72,13 @@ Rectangle {
     // The colour of what is shown: the one asked for, the speaker's for his words, else its title's.
     readonly property int turn: panel.style.accentOrder.includes(panel.card?.color) ? panel.style.accentOrder.indexOf(panel.card.color)
         : panel.style.turnOf(panel.card?.title ?? "")
+    // A card he has not seen starts at its top, whatever the last one was scrolled to.
+    readonly property string showing: panel.card?.id ?? ""
+    onShowingChanged: {
+        listWheel.glide.stop();
+        listView.cancelFlick();
+        listView.contentY = 0;
+    }
     readonly property color accent: panel.card?.persona ? panel.style.speakerColor(panel.card.persona) : panel.style.accent("", panel.turn)
 
     color: panel.windowed ? panel.style.base : Qt.rgba(0.06, 0.07, 0.08, 0.99)

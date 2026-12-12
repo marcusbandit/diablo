@@ -35,8 +35,9 @@ LOOK = """
 :where(li)::marker { color: #a98fe0; }
 :where(table) { border-collapse: separate; border-spacing: 0; }
 :where(th, td) { padding: 7px 14px; text-align: start; border-bottom: 1px solid rgba(127, 179, 212, 0.18); }
-:where(thead th, tr:first-child > th:not(:only-of-type)) { background: rgba(127, 179, 212, 0.26); border-bottom: 2px solid #7fb3d4; }
-:where(tbody tr:nth-child(even) > td) { background: rgba(169, 143, 224, 0.13); }
+:where(thead tr, tr:first-child:has(> th + th)) { background: rgba(127, 179, 212, 0.26); }
+:where(thead th, tr:first-child > th:not(:only-of-type)) { border-bottom: 2px solid #7fb3d4; }
+:where(tbody tr:nth-child(even)) { background: rgba(169, 143, 224, 0.13); }
 :where(hr) { border: 0; height: 2px; background: rgba(169, 143, 224, 0.5); }
 :where(blockquote) { border-left: 3px solid #6fc49a; padding-left: 14px; margin-left: 0; }
 """

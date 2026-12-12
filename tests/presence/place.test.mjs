@@ -334,16 +334,23 @@ test("a card can not be lost off screen", () => {
 
 test("a page over the window hides under whatever covers the window", () => {
     const row = (address, more = {}) => ({ address, mapped: true, hidden: false, floating: false, pinned: false, fullscreen: 0,
-        focusHistoryID: 1, workspace: { id: 1 }, at: [100, 100], size: [400, 400], ...more });
+        focusHistoryID: 1, workspace: { id: 1, name: "1" }, at: [100, 100], size: [400, 400], ...more });
     const mine = row("a");
-    const seen = others => place.covered(mine, [mine, ...others], true, 0);
+    const seen = others => place.covered(mine, [mine, ...others], true, "");
     assert.equal(seen([]), false);
     assert.equal(seen([row("b", { at: [500, 100] })]), false);
     assert.equal(seen([row("b", { floating: true, at: [450, 450] })]), true);
     assert.equal(seen([row("b", { floating: true, at: [900, 900] })]), false);
-    assert.equal(seen([row("b", { floating: true, workspace: { id: 2 } })]), false);
-    assert.equal(seen([row("b", { floating: true, pinned: true, workspace: { id: 2 } })]), true);
+    assert.equal(seen([row("b", { floating: true, workspace: { id: 2, name: "2" } })]), false);
+    assert.equal(seen([row("b", { floating: true, pinned: true, workspace: { id: 2, name: "2" } })]), true);
     assert.equal(seen([row("b", { fullscreen: 2 })]), true);
-    assert.equal(place.covered(mine, [mine], false, 0), true);
-    assert.equal(place.covered(mine, [mine], true, -99), true);
+    assert.equal(place.covered(mine, [mine], false, ""), true);
+    assert.equal(place.covered(mine, [mine], true, "special:pad"), true);
+    const scratch = { ...mine, workspace: { name: "special:pad", type: "special" } };
+    assert.equal(place.covered(scratch, [scratch], false, "special:pad"), false);
+    assert.equal(place.covered(scratch, [scratch], false, "special:other"), true);
+    assert.equal(place.covered(scratch, [scratch], false, ""), true);
+    const whole = { ...mine, fullscreen: 2 };
+    assert.equal(place.covered(whole, [whole, row("b", { floating: true, at: [450, 450] })], true, ""), false);
+    assert.equal(place.covered(whole, [whole, row("b", { floating: true, pinned: true, at: [450, 450] })], true, ""), true);
 });

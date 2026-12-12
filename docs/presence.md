@@ -76,7 +76,7 @@ close button or a click anywhere outside puts him back.
 corner, on the right when the left has no room (`Place.bubbleSide`, `bubbleRect`), and never over
 the card. With room on neither side the card steps aside while the bubble is up (`makeRoom`), and
 `panelRoom` keeps 260 px of the monitor free for it. The card shown big is left out of the stack
-(`Prefs.shownBig`), so nothing is drawn twice.
+(`Prefs.shownBig`), so nothing is drawn twice; a question stays there as well, for its answers.
 
 **Its top bar drags it**, 1:1 with the pointer, to any monitor; the others show a picture of it
 where it reaches over them while it moves, since its layer ends at its own monitor. Let go partly
@@ -614,7 +614,7 @@ tests/presence/colour.test.mjs` checks the contrast of every accent on its own s
 A card or the central card can hold a whole HTML page (`page` on the card, a file under
 `pages/`). Quickshell cannot host Qt WebEngine (it crashes on start), so the page lives in its
 own small GTK process, `webcard.py`: a layer-shell window with WebKit in it, started with the
-first page and kept. `shell.qml` keeps a spot free for the page (`Card.pageSlot`, 190 px under
+first page and kept. A page in a small card beside one in the central card gets a second one. `shell.qml` keeps a spot free for the page (`Card.pageSlot`, 190 px under
 the title; `Panel.pageArea`, below the text in Now) and, once the card has finished growing,
 writes one JSON line to the web view's stdin with the page and that spot in the monitor's
 coordinates. It moves with the orb and hides when the card goes.

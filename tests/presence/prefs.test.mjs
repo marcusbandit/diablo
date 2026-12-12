@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/prefs.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const prefs = new Function(`${source}; return { read, write, mode, shownBig };`)();
+const prefs = new Function(`${source}; return { read, write, mode, shownBig, news };`)();
 
 test("a settings file from before the card could move reads as it was", () => {
     assert.deepEqual(prefs.read({ follow: false }), { follow: false, window: false, place: null });
@@ -42,4 +42,18 @@ test("his words stay beside the orb when the big card shows something else or is
     assert.equal(prefs.shownBig("window", "now", { id: "a", voiced: true }), "");
     assert.equal(prefs.shownBig("", "now", { id: "a" }), "");
     assert.equal(prefs.shownBig("float", "now", null), "");
+});
+
+test("a reminder shown big keeps its answers beside the orb", () => {
+    assert.equal(prefs.shownBig("window", "now", { id: "a", question: "q1" }), "");
+    assert.equal(prefs.shownBig("float", "now", { id: "a", question: "q1" }), "");
+});
+
+test("the window comes to him for something new, not when something is taken down", () => {
+    const before = { open: true, view: "history", card: { id: "a" }, at: 5 };
+    assert.equal(prefs.news(before, { ...before, card: null, at: 6 }), false);
+    assert.equal(prefs.news(before, { ...before, at: 5 }), false);
+    assert.equal(prefs.news(before, { ...before, at: 6 }), true);
+    assert.equal(prefs.news(before, { open: true, view: "now", card: { id: "b" }, at: 6 }), true);
+    assert.equal(prefs.news(before, { open: false, view: "history", card: { id: "a" }, at: 6 }), false);
 });

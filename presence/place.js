@@ -197,15 +197,17 @@ function makeRoom(panel, screen, edge, gap) {
 
 // Whether something covers the central card's window, so the page drawn over it must hide: it is
 // on a workspace nobody sees, under another fullscreen window or a special workspace, or under a
-// floating window. `mine` and `clients` are Hyprland's own rows; `special` is the id of the special
-// workspace open on its monitor, 0 for none.
+// floating window. Fullscreen itself, only a pinned one is over it. `mine` and `clients` are
+// Hyprland's own rows; `special` names the special workspace open on its monitor, "" for none.
+// Workspaces are told apart by name: Hyprland gives a special one no id.
 function covered(mine, clients, seen, special) {
-    if (!seen || (special && special !== mine.workspace.id))
+    const inSpecial = special !== "" && special === mine.workspace.name;
+    if (!inSpecial && (!seen || special))
         return true;
     const hit = c => c.at[0] < mine.at[0] + mine.size[0] && mine.at[0] < c.at[0] + c.size[0]
         && c.at[1] < mine.at[1] + mine.size[1] && mine.at[1] < c.at[1] + c.size[1];
-    return clients.some(c => c.address !== mine.address && c.mapped !== false && !c.hidden && (c.pinned || c.workspace?.id === mine.workspace.id)
-        && (c.fullscreen > 0 || (c.floating && hit(c) && (!mine.floating || c.focusHistoryID < mine.focusHistoryID))));
+    return clients.some(c => c.address !== mine.address && c.mapped !== false && !c.hidden && (c.pinned || c.workspace?.name === mine.workspace.name)
+        && (c.fullscreen > 0 || ((!(mine.fullscreen > 0) || c.pinned) && c.floating && hit(c) && (!mine.floating || c.focusHistoryID < mine.focusHistoryID))));
 }
 
 // How many columns of `width` fit side by side in `room`, `gap` apart; at least one.
@@ -217,8 +219,9 @@ function columnsIn(room, width, gap) {
 // block: `pad` above and below, its heading heads[s] high, then its items rows[s]; blocks in a
 // column sit `block` apart. Whole sections go into the columns when that keeps the tallest one
 // within maxH; past that a section breaks between items and its heading starts the rest in the
-// next column, unless the list scrolls either way and breaking saves little. `whole` true or false asks for one of the two only. Returns
-// {columns: [[{section, from, to}]], h}, `to` exclusive, h the tallest column.
+// next column, unless the list scrolls either way and breaking saves little. `whole` true or
+// false asks for one of the two only. Returns {columns: [[{section, from, to}]], h}, `to`
+// exclusive, h the tallest column.
 function listColumns(heads, rows, count, maxH, gaps, whole) {
     const g = Object.assign({ pad: 14, block: 14 }, gaps || {});
     count = Math.max(1, Math.floor(count));
