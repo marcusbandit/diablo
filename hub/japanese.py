@@ -30,7 +30,7 @@ import re
 import threading
 import time
 
-from . import furigana, localenv, personas, romaji, settings
+from . import cues, furigana, localenv, personas, romaji, settings
 
 MAX = 5
 TIME_CAP = 2
@@ -269,7 +269,7 @@ def intro_line(text, get=settings.get, rng=random, now=None, green=()):
 def kept(line, text, green=()):
     """The intro line without Japanese he has not learned. A word of it that opens the line is cut off,
     and a line with one anywhere else is "". When he asks about Japanese, the line stays as it is."""
-    line = str(line or "")
+    line = line or ""
     if asks(text):
         return line
     mine = {word["word"] for word in green} | {furigana.hiragana(word.get("reading") or "") for word in green}
@@ -286,8 +286,10 @@ def kept(line, text, green=()):
 
     opening = _SCRIPT.match(line)
     if opening and strange(opening.group(0)):
+        raw = cues.expressive(line)
         line = line[_LOOSE.match(line, opening.end()).end():]
         line = line[:1].upper() + line[1:]
+        line = cues.Line(line, raw[:cues.lead(raw)] + line) if line else ""
     return "" if any(strange(run) for run in _SCRIPT.findall(line)) else line
 
 

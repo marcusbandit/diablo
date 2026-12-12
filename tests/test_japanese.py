@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, charter, db, intro, japanese, lockguard, mcp_server, personas
+from hub import agent, charter, cues, db, intro, japanese, lockguard, mcp_server, personas
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -227,6 +227,12 @@ class TestIntro(unittest.TestCase):
         self.assertEqual(japanese.kept("きて, I have it.", "show it", short), "I have it.")
         often = [{"word": "時々", "reading": "ときどき", "meaning": "sometimes"}]
         self.assertEqual(japanese.kept("時々, it happens.", "does it fail", often), "時々, it happens.")
+
+    def test_the_cue_a_line_opens_with_stays(self):
+        line = japanese.kept(cues.read("[calm] すぐに, adding it now."), "add it", GREEN)
+        self.assertEqual((line, cues.expressive(line)), ("Adding it now.", "[calm] Adding it now."))
+        line = japanese.kept(cues.read("[calm] はい, adding it now."), "add it", GREEN)
+        self.assertEqual((line, cues.expressive(line)), ("はい, adding it now.", "[calm] はい, adding it now."))
 
     def test_the_writer_is_held_to_it(self):
         async def ask(_):
