@@ -7,6 +7,7 @@ import Animated, { FadeIn, FadeOut, runOnJS, type SharedValue, useAnimatedStyle,
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAsks } from "../answers";
+import { drawnWords, dropped, voiceName, written } from "../cues";
 import { clock, dayLabel, dayStarts } from "../days";
 import { doing } from "../engine/derive";
 import { MAIN, type Shown } from "../engine/engine";
@@ -23,6 +24,7 @@ import { color, font, radius, space, speaker, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
 import { drafts, useDraft } from "../useDraft";
 import { useNow } from "../useNow";
+import { useVoiceCues } from "../useVoiceCues";
 import { Blocks, drawn } from "./Blocks";
 import { bubble, His, Working } from "./Bubble";
 import { Composer } from "./Composer";
@@ -142,6 +144,7 @@ function Placed({ l, who, name, receipt, marked, joined, tail, onPlace, onReply,
 
 const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; tail: boolean }) {
   const section = useContext(BlockSection);
+  const cues = useVoiceCues();
   if (l.role === "user") {
     const failed = l.state === "failed";
     const waiting = l.state === "queued";
@@ -194,18 +197,20 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
   const said = l.text.trim().length > 0 && !rest.some((b) => b.kind === "mail" && drawsMail(b));
   const did = steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null;
   const stripe = speaker[who ?? "diablo"];
+  const voice = cues && said ? [voiceName(l.voice), dropped(l) ? S.voiceCues.dropped : ""].filter(Boolean).join(" · ") : "";
   return (
     <View style={{ gap: space(1.5), borderLeftWidth: 3, borderLeftColor: stripe, paddingLeft: space(3) }}>
       {name ? <Text style={{ color: stripe, fontFamily: font.medium, ...type.sub, letterSpacing: 0.2 }}>{S.persona.name[name]}</Text> : null}
       {said || rest.length ? (
         <His tail={tail && !asked.length} wide={rest.length > 0}>
           {did}
-          {said ? <Markdown text={l.text} /> : null}
+          {said ? <Markdown text={drawnWords(l, cues)} /> : null}
           {rest.length ? <Blocks blocks={rest} /> : null}
         </His>
       ) : (
         did
       )}
+      {voice ? <Text style={small}>{voice}</Text> : null}
       {asked.length ? <Blocks blocks={asked} /> : null}
     </View>
   );
@@ -216,7 +221,8 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
  * never crosses the fold: above the finger when there is room, else below.
  */
 function LineMenu({ held, size, top, onReply, onClose }: { held: Held & { ox: number; oy: number }; size: { w: number; h: number }; top: number; onReply: (l: Shown, who: Persona | null) => void; onClose: () => void }) {
-  const words = held.l.text.trim() && held.l.text !== NO_WORDS ? held.l.text : "";
+  const cues = useVoiceCues();
+  const words = held.l.text.trim() && held.l.text !== NO_WORDS ? written(held.l, cues) : "";
   const items: { label: string; run: () => void }[] = [{ label: S.reply.reply, run: () => onReply(held.l, held.who) }];
   if (words) items.push({ label: S.reply.copy, run: () => void Clipboard.setStringAsync(words).catch(() => undefined) });
   const tall = items.length * MENU_ROW + space(2);

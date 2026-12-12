@@ -1,5 +1,6 @@
 // What the hub sends, as docs/api.md describes it. Only the fields the app reads are typed;
 // everything else rides along untouched.
+import type { Voice } from "../cues";
 
 /** A block from a reply's `objects` or a panel, told apart by `kind`. Unknown kinds are skipped. */
 export type Block = { kind: string; [field: string]: unknown };
@@ -51,6 +52,10 @@ export type Message = {
   meta?: Record<string, unknown> | null;
   threads?: string[];
   persona?: string;
+  /** The reply with its expression cues, as it was written; null when it has no second version. */
+  expressive?: string | null;
+  /** The voice that said it and what it was sent; null when nothing was said. */
+  voice?: Voice | null;
 };
 
 export type QuestionState = "pending" | "answered" | "expired" | "cancelled" | "superseded";
