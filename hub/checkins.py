@@ -16,7 +16,8 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             with meal_log.
     github  Diablo tells him about a failed CI run on the default branch of one of his own repos, an
             issue a stranger opened on one, or a person asking for his review. Pull request mail and
-            his own activity never count. GitHub is read every checkins.github_poll_min minutes.
+            his own activity never count, and neither does a failed run in Diablo's own repo, which is
+            Diablo's to fix (hub/selftest.py). GitHub is read every checkins.github_poll_min minutes.
     t3      A watched T3 thread waits on his answer (hub/watch.py calls t3_waiting). Diablo says so even
             over a video, with the sound ducked, and offers to read it out. "Tell me" reads the question
             and its options; "option one" answers it in T3 with t3_pending_request.
@@ -597,11 +598,22 @@ def repo_of_url(url):
     return parts[1] if len(parts) > 1 else ""
 
 
+def own_ci(event):
+    """A queued line about a failed run in Diablo's own repo, which he is never told about. It goes by
+    the line, since one queued by an older hub carries nothing else that names the repo."""
+    from . import autoship
+
+    return (str(event.get("key") or "").startswith("ci:")
+            and str(event.get("line") or "").endswith(f" in {repo_name(autoship.REPO)}."))
+
+
 def github_events(me, get, now, own=()):
     """What on GitHub is worth a line right now, as {"key", "line"}: review requests from a person,
     issues a stranger opened on his repos, and the newest run of a workflow on a repo's default branch
-    when it failed. get(path, params) returns the decoded JSON or raises. Pull requests otherwise,
-    bots and his own doing never count."""
+    when it failed, except in Diablo's own repo. get(path, params) returns the decoded JSON or raises.
+    Pull requests otherwise, bots and his own doing never count."""
+    from . import autoship
+
     mine = {me.lower(), *(login.lower() for login in own)}
     out = []
     found = get("/search/issues", {"q": f"is:pr is:open archived:false review-requested:{me}", "per_page": 20})
@@ -623,6 +635,8 @@ def github_events(me, get, now, own=()):
     recent = [repo for repo in repos if isinstance(repo, dict) and not repo.get("fork") and not repo.get("archived")
               and now - watch_time(repo.get("pushed_at")) <= REPOS_PUSHED_S][:REPOS_MAX]
     for repo in recent:
+        if repo["full_name"].lower() == autoship.REPO.lower():
+            continue
         branch = repo.get("default_branch") or "main"
         runs = (get(f"/repos/{repo['full_name']}/actions/runs", {"branch": branch, "per_page": 20}) or {}).get("workflow_runs") or []
         newest = {}
@@ -952,7 +966,7 @@ class Loop:
         from .modules import meals
 
         state["t3"]["queue"] = [i for i in state["t3"]["queue"] if now - i["at"] <= T3_TTL_S]
-        state["github"]["queue"] = [i for i in state["github"]["queue"] if now - i["at"] <= GITHUB_TTL_S]
+        state["github"]["queue"] = [i for i in state["github"]["queue"] if now - i["at"] <= GITHUB_TTL_S and not own_ci(i)]
         meal = state["meal"]
         if meal.get("question"):
             state["meal"] = meal = settle(meal, questions.get(meal["question"]), now)
