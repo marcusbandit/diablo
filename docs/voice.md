@@ -101,6 +101,11 @@ added or taken from a persona in one place. Diablo has no laughing cue; Milim ma
   fallbacks, is kept in `voiced` with the engine and model (hub/voiced.py). Messages from before this
   have neither.
 
+At the desk the ears keep the cues through the stream, the follow-on lines and the rest of the answer.
+The reply card, the mouth and the eyes work from the normal words. A reply cut to its first sentences,
+one summed up, and several answers merged into one are said without cues. After each part of a reply the
+ears report what each clip was sent (`Speaker.sent`, `POST /v1/voice/sent`).
+
 The quick intro line may open with one cue. Lines the hub writes itself, such as reminders and the
 acknowledgement bank, carry none.
 
