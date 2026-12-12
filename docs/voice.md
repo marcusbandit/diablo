@@ -60,6 +60,7 @@ free of another dependency.
 | `tts.order` | `fish,cartesia,openai,kokoro,piper` | the order voices are tried in |
 | `voice.vibes` | `on` | now and then a spoken turn invites a mood voice that fits the reply |
 | `voice.vibes_chance` | `0.15` | how often, 0 to 1 |
+| `voice.cues` | `on` | expression cues go to Fish; `off` sends it the plain words |
 
 When the paid model refuses a line for want of credit (a 402), the line goes to Fish's free tier,
 `s3-pro-free`, then `s2.1-pro-free` (fair use, no `low` latency), before any other voice. The paid
@@ -73,6 +74,34 @@ The key is looked up in that order: the hub setting, `fish_api_key` in
 ```bash
 secret-tool store --label "Diablo Fish Audio" service diablo account fish-audio
 ```
+
+### Expression cues
+
+Both personas may write Fish's directions into a spoken reply: `[satisfied]` at the start of a
+sentence, `[sighing]` or `[break]` where it falls, `<whisper>...</whisper>` around a few words.
+hub/cues.py holds the one catalogue of them, taken on 2026-12-12 from Fish's documentation (Emotion
+control, and the S3 Pro page for the pairs). Each entry has an `id` that never changes, its kind, the
+tag Fish reads, who may use it, and `face`, empty for now, where an expression in assets/faces can be
+named. `GET /v1/voice/cues` serves it. The charters' section on cues is built from it, so a cue is
+added or taken from a persona in one place. Diablo has no laughing cue; Milim may laugh or chuckle.
+
+- A reply is read once, when the brain hands it over, into a `cues.Line`: a `str` holding the normal
+  text, with `expressive` beside it, exactly as written. Everything that does not ask for cues gets
+  the normal text: captions, notifications, Telegram, pushes, threads, summaries, history, search and
+  every voice but Fish.
+- Only a tag in the catalogue is a cue. `[1]`, `[x](link)`, `items[break]`, checkboxes, other tags and
+  anything in code stay in the reply.
+- Sentences keep their own cues when a reply streams. A pair open over a sentence end is closed there
+  and opened again on the next one, and a cue alone on a line goes to the line after it.
+- `pronunciation.acted` swaps readings and kana in between the cues. A cue the persona never uses, and
+  half a pair, are left out. The pairs are documented for S3 Pro only, so the `s2.1-pro-free` fallback
+  gets the brackets without them. Fish's word times leave cues out, so captions need no change.
+- The message keeps both: `text` and `expressive`. What a voice was really sent, after readings and
+  fallbacks, is kept in `voiced` with the engine and model (hub/voiced.py). Messages from before this
+  have neither.
+
+The quick intro line may open with one cue. Lines the hub writes itself, such as reminders and the
+acknowledgement bank, carry none.
 
 ### Pace
 

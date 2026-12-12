@@ -8,8 +8,12 @@ table rows and headings are for reading, not for the ear: their text never comes
 
 import re
 
+from . import cues
+
 LIMIT = 220
-END = re.compile(r"[.!?]+[\"')\]”’]*(?=\s)")
+CLOSED = r"(?:</(?:" + "|".join(cue.tag for cue in cues.CATALOGUE if cue.kind == cues.SCOPED) + r")>)*"
+END = re.compile(r"[.!?]+[\"')\]”’]*" + CLOSED + r"(?=\s)", re.I)
+CUE_CHARS = 30
 ABBREVIATIONS = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "st", "approx", "cf"}
 FENCES = ("```", "~~~")
 LIST = re.compile(r"(?:[-*+•]|\d{1,3}[.)])\s")
@@ -120,7 +124,7 @@ class Splitter:
         out = self._sentences()
         rest = _speakable(self.prose)
         self.prose = ""
-        if rest and closed and rest.rstrip(CLOSERS)[-1:] not in STOPS:
+        if rest and closed and re.sub(CLOSED + r"\Z", "", rest).rstrip(CLOSERS)[-1:] not in STOPS:
             rest += "."
         return out + ([rest] if rest else [])
 
@@ -134,6 +138,13 @@ class Splitter:
         return None
 
     def _runon(self):
+        end = self._runon_end()
+        opened = self.prose.rfind("[", 0, end or 0)
+        if opened > 0 and end - opened <= CUE_CHARS and "]" not in self.prose[opened:end]:
+            return opened
+        return end
+
+    def _runon_end(self):
         window = self.prose[:self.limit]
         best = max(window.rfind(mark) for mark in BREAKS)
         if best >= self.limit // 2:
@@ -162,9 +173,14 @@ class Splitter:
 
 
 def split(text):
-    """The spoken sentences of a whole text, the same ones a stream of it would give."""
+    """The spoken sentences of a whole text, the same ones a stream of it would give. A reply with its
+    expression cues (cues.Line) is split as it was written, and each sentence keeps its own."""
     splitter = Splitter()
-    return splitter.feed(text or "") + splitter.flush()
+    lines = splitter.feed(cues.expressive(text)) + splitter.flush()
+    if not isinstance(text, cues.Line):
+        return lines
+    reader = cues.Reader()
+    return [line for line in map(reader.line, lines) if line]
 
 
 def key(sentence):
@@ -175,4 +191,4 @@ def unsaid(text, said):
     """The sentences of text not among those already said, joined for speaking. A sentence counts
     as said only when a said line is the same sentence, by key, never when it is part of one."""
     gone = {key(line) for line in said or []}
-    return " ".join(line for line in split(text) if key(line) and key(line) not in gone)
+    return cues.join(line for line in split(text) if key(line) and key(line) not in gone)

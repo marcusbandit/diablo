@@ -9,7 +9,7 @@ from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Inp
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-from . import agent, brains, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import agent, brains, cues, db, devices, events, personas, questions, settings, stt, t3link, tts
 from . import answering as answerjudge
 from . import origin as origins
 
@@ -589,9 +589,11 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 **({"objects": turn.objects} if turn.objects else {})}
         asked = [questions.get(o["id"]) for o in turn.objects or [] if isinstance(o, dict) and o.get("kind") == "question"]
         try:
-            audio = await asyncio.to_thread(tts.speak, " ".join([reply] + [questions.spoken_text(q) for q in asked if q]), True,
-                                            language, "voice note", persona)
-            db.add_message("telegram", "assistant", reply, dict(kept, voice_reply=True))
+            sent = []
+            audio = await asyncio.to_thread(tts.speak, cues.join([reply] + [questions.spoken_text(q) for q in asked if q]), True,
+                                            language, "voice note", persona, sent)
+            reply_id = db.add_message("telegram", "assistant", reply, dict(kept, voice_reply=True))
+            db.add_voiced(reply_id, [dict(row, where="telegram") for row in sent])
             await message.reply_voice(InputFile(io.BytesIO(audio), filename="reply.ogg"))
         except Exception:
             logger.exception("tts failed, falling back to text")
