@@ -1610,7 +1610,7 @@ def usage_totals(since, until=None):
     query = (
         "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
         " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
-        " SUM(units * ok) AS units_ok FROM usage_calls WHERE ts >= ?"
+        " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced FROM usage_calls WHERE ts >= ?"
     )
     args = [since]
     if until is not None:
@@ -1632,11 +1632,24 @@ def usage_days(since):
     return [dict(row) for row in rows]
 
 
+def usage_hours(start):
+    """Each service's calls from a moment on, in whole hours counted from it: hour 0 is the first."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT service, CAST((ts - ?) / 3600 AS INTEGER) AS hour, COUNT(*) AS calls,"
+            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost"
+            " FROM usage_calls WHERE ts >= ? GROUP BY service, hour ORDER BY hour",
+            (start, start),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def usage_models(since):
     with _lock:
         rows = _conn.execute(
             "SELECT service, model, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) + SUM(tokens_out) AS tokens,"
-            " SUM(cost) AS cost FROM usage_calls WHERE ts >= ? GROUP BY service, model ORDER BY calls DESC",
+            " SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
+            " FROM usage_calls WHERE ts >= ? GROUP BY service, model ORDER BY calls DESC",
             (since,),
         ).fetchall()
     return [dict(row) for row in rows]

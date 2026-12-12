@@ -1123,7 +1123,7 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `source` | `provider` (the provider's own numbers), `ours` (no usage API, the hub counts each call) or `both` |
 | `source_note` | one sentence saying where each number comes from, to show beside them |
 | `status` | `ok`, `near` (a limit at 80% or more), `out` (a limit reached or no credit left) or `off` (not set up) |
-| `session`, `today`, `month` | what the hub counted: `{calls, units, unit, tokens_in, tokens_out, cost, failed}`. `session` is null without `since`. `cost` is null when nothing in the span has a price |
+| `session`, `today`, `month` | what the hub counted: `{calls, units, unit, tokens_in, tokens_out, cost, failed, unpriced}`. `session` is null without `since`. `cost` is null when nothing in the span has a price, and is short by the `unpriced` calls, the ones that went through without a price |
 | `cost_kind` | what `cost` is: `provider` spend, `api value` (Claude Code: what the turns would cost on the API, covered by the plan), `estimate` (list price) or `credits` |
 | `plan_month` | what a flat subscription costs in USD a month, from `usage.claude.plan_month` (empty by default), else null. It is what was really paid where `cost_kind` is `api value` |
 | `provider` | the provider's own figures, or null: OpenRouter `{today, week, month, total}` in USD; Fireworks `{today, month, today_tokens, month_tokens, models}` from its bill |
@@ -1131,13 +1131,15 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one, `renews` true for credit that tops itself up, which is never `near` and never warned about |
 | `out` | `{at, origin}` while the service refuses calls for want of credits (Cartesia), else null |
 | `history`, `history_unit` | the last 14 days, or `days` of them, oldest first, `[{day, value, calls, cost, tokens}]`; `cost` is null on a day nothing had a price |
+| `hours` | today by the hour so far, oldest first, `[{at, calls, cost, tokens}]`; `at` is the unix time the hour starts, counted from local midnight, and the last one is still running |
 | `window` | what the hub counted over `days`, shaped like `today`, else null |
-| `models` | this month's model mix, or that of `days`, through the hub, `[{model, calls, units, tokens, cost}]` |
+| `models` | this month's model mix, or that of `days`, through the hub, `[{model, calls, units, tokens, cost, unpriced}]` |
 | `checked`, `error` | when the provider was last read, and why the last read failed if it did |
 
-`POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure"}` records one call made outside
+`POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure", "tokens_in", "tokens_out", "cost"}` records one call made outside
 the hub, like the voice at the desk: `service` is one of the ids above, `unit` one of `calls`,
-`tokens`, `seconds`, `characters` or `bytes` (Fish Audio, priced at its list price). `failure` `"credits"` says the provider refused the call because
+`tokens`, `seconds`, `characters` or `bytes` (Fish Audio, priced at its list price). `cost` is what the provider said the call cost in USD, kept when the hub has no
+list price of its own for it. `failure` `"credits"` says the provider refused the call because
 the plan ran out, which marks the service out (above) and wakes the spend watch.
 
 Cartesia's month runs from the plan's renewal day, `usage.cartesia.renews_day` (the calendar month

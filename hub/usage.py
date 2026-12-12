@@ -144,11 +144,14 @@ def clear_out(service):
 
 
 def record_chat(base_url, model, body, ok=True, origin="hub"):
-    """One chat completion against an OpenAI style provider; tokens from its usage block."""
+    """One chat completion against an OpenAI style provider; tokens, and the cost where the provider
+    sends one, from its usage block."""
     used = (body or {}).get("usage") or {} if isinstance(body, dict) else {}
     tokens_in = int(used.get("prompt_tokens") or 0)
     tokens_out = int(used.get("completion_tokens") or 0)
-    record(service_for(base_url), model, "tokens", tokens_in + tokens_out, tokens_in, tokens_out, None, origin, ok)
+    cost = used.get("cost")
+    record(service_for(base_url), model, "tokens", tokens_in + tokens_out, tokens_in, tokens_out,
+           float(cost) if isinstance(cost, (int, float)) else None, origin, ok)
 
 
 def record_decision(model, answer, origin="jev"):
@@ -475,6 +478,7 @@ def _span(row, unit):
         "tokens_out": int(row.get("tokens_out") or 0),
         "cost": round(float(row["cost"]), 6) if row.get("cost") is not None and row.get("priced") else None,
         "failed": int(row.get("failed") or 0),
+        "unpriced": int(row.get("unpriced") or 0),
     }
 
 
@@ -486,6 +490,17 @@ def _history(days, service, field, start, count=DAYS):
         row = by_day.get(day) or {}
         value = row.get(field)
         out.append({"day": day, "value": round(float(value or 0), 4), "calls": int(row.get("calls") or 0),
+                    "cost": round(float(row["cost"]), 6) if row.get("cost") is not None else None,
+                    "tokens": int(row.get("tokens") or 0)})
+    return out
+
+
+def _hours(rows, service, midnight, now):
+    by_hour = {row["hour"]: row for row in rows if row["service"] == service}
+    out = []
+    for n in range(int((now - midnight) // 3600) + 1):
+        row = by_hour.get(n) or {}
+        out.append({"at": midnight + n * 3600, "calls": int(row.get("calls") or 0),
                     "cost": round(float(row["cost"]), 6) if row.get("cost") is not None else None,
                     "tokens": int(row.get("tokens") or 0)})
     return out
@@ -820,6 +835,7 @@ def report(since=None, now=None, wait=False, days=None):
     today = db.usage_totals(midnight.timestamp())
     this_month = db.usage_totals(month.timestamp())
     by_day = db.usage_days(start.timestamp())
+    by_hour = db.usage_hours(midnight.timestamp())
     models = db.usage_models(start.timestamp() if reach else month.timestamp())
     window = db.usage_totals(start.timestamp()) if reach else {}
     services = [_claude(now), _openrouter(wait, now), _fireworks(wait, now), _groq(now), _cartesia(now, wait),
@@ -836,10 +852,12 @@ def report(since=None, now=None, wait=False, days=None):
         service["month"] = _span(span.get(sid), unit)
         service["window"] = _span(window.get(sid), unit) if reach else None
         service["history"] = _history(by_day, sid, HISTORY_FIELD[sid], start, reach or DAYS)
+        service["hours"] = _hours(by_hour, sid, midnight.timestamp(), now)
         service["history_unit"] = HISTORY_UNIT[sid]
         service["models"] = [
             {"model": row["model"] or "unknown", "calls": row["calls"], "units": round(float(row["units"] or 0), 1),
-             "tokens": int(row["tokens"] or 0), "cost": round(float(row["cost"]), 6) if row["cost"] is not None else None}
+             "tokens": int(row["tokens"] or 0), "cost": round(float(row["cost"]), 6) if row["cost"] is not None else None,
+             "unpriced": int(row["unpriced"] or 0)}
             for row in models if row["service"] == sid
         ][:6]
     return {"services": services, "free": FREE, "generated": now, "since": since, "ttl": PROVIDER_TTL}
