@@ -1097,7 +1097,7 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `cost_kind` | what `cost` is: `provider` spend, `api value` (Claude Code: what the turns would cost on the API, covered by the plan), `estimate` (list price) or `credits` |
 | `provider` | the provider's own figures, or null: OpenRouter `{today, week, month, total}` in USD; Fireworks `{today, month, today_tokens, month_tokens, models}` from its bill |
 | `balance` | `{label, value, unit}` or null, like OpenRouter's credit left |
-| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one |
+| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one, `renews` true for credit that tops itself up, which is never `near` and never warned about |
 | `out` | `{at, origin}` while the service refuses calls for want of credits (Cartesia), else null |
 | `history`, `history_unit` | the last 14 days, oldest first, `[{day, value, calls}]` |
 | `models` | this month's model mix through the hub, `[{model, calls, units, tokens, cost}]` |
@@ -1119,6 +1119,12 @@ Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro 
 wallet's credit against what was topped up when the key may read the wallet, else the key's own spend
 limit; `balance` is the credit left. An empty wallet or a 402 marks it out, and his voice moves to the
 next one in `tts.order` (`falls_back: true`).
+
+A key that may not read the wallet still shows its credit once `usage.fish.credit_start` (USD put in
+first) is set: the hub takes off every line it priced. For an account that tops itself up,
+`usage.fish.topup_at` and `usage.fish.topup_adds` say when and by how much, and the sum follows each
+top-up. `usage.openrouter.topup_at` and `usage.openrouter.topup_adds` say the same for OpenRouter, which
+reports its own credit; its bar is then measured against the last top-up. All are empty by default.
 
 The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
 Marcus once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at
