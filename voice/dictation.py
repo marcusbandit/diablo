@@ -136,72 +136,103 @@ def import_new(progress=print, workers=None):
     return index
 
 
-def double_check(index, progress=print, model=None, floor=0.1, peaks=5):
+# A piece listened to again runs on this long past the moment the model fired. Cut right there, where
+# the name ends, whisper hears a word broken off and leaves the name out.
+HEAR_BEFORE_S, HEAR_AFTER_S = 3.2, 0.8
+# Raised when the listening changes, so every clip is listened to again.
+LISTENED = 2
+
+
+def double_check(index, progress=print, model=None, floor=0.1, peaks=5, word=None, score=None, clips=None):
     """Listens again wherever a wake model hears something like the name.
 
     The text in confidence.jsonl comes from gvoice's live pieces and misses words: on the
     first scan two clips held out as "not the name" said "Diablo" plainly. A clip trained
     as a negative while it says the name teaches him to ignore his own name, so each
-    usable clip is scored with a model that never trained on it, and the 3 s around its
-    highest moments go back through whisper. A name heard there takes the clip out.
+    usable clip is scored with the name's own model, and the 4 s around its highest
+    moments go back through whisper. Either name heard there is written down with the clip,
+    which takes it out of that name's negatives.
+
+    With score, a function from wake windows to scores, only the clips named in clips are
+    listened to, whatever was checked before: train asks this of a new model's own wakes.
     """
     import tempfile
 
     import onnxruntime as ort
 
+    from hub import personas
+
     from . import stt, wake
     from .config import load_config
 
-    model = Path(model or wake.MODEL)
-    if not model.exists():
-        return index
-    todo = [(n, e) for n, e in sorted(index["clips"].items()) if usable(e) and not e.get("checked")]
+    word = wake.word_of(word)
+    said = NAME if word.name == "diablo" else personas.SAID[word.name]
+    if score is None:
+        model = Path(model or word.model)
+        if not model.exists():
+            return index
+        session = ort.InferenceSession(str(model), providers=["CPUExecutionProvider"])
+        feed = session.get_inputs()[0].name
+
+        def score(windows):
+            return np.asarray(session.run(None, {feed: np.ascontiguousarray(windows)})[0]).reshape(-1)
+
+        todo = [(n, e) for n, e in sorted(index["clips"].items())
+                if usable(e) and (e.get("listened") or {}).get(word.name) != LISTENED and not says(e, said)]
+        remember = True
+    else:
+        todo = [(n, index["clips"][n]) for n in clips or ()]
+        remember = False
     if not todo:
         return index
-    progress(f"listening again to {len(todo)} dictations for the name")
+    progress(f"listening again to {len(todo)} dictations for {word.name.title()}")
     cfg = load_config()
-    session = ort.InferenceSession(str(model))
-    feed = session.get_inputs()[0].name
-    tmp = Path("/tmp/opencode")
-    tmp.mkdir(exist_ok=True)
-    for k, (name, entry) in enumerate(todo):
-        path = STORE / Path(name).with_suffix(".wake.npy").name
-        if path.exists():
-            frames = np.load(path).astype(np.float32)
-            scores = (session.run(None, {feed: np.ascontiguousarray(wake.stream_windows(frames))})[0].reshape(-1)
-                      if len(frames) >= wake.FRAMES else np.zeros(0))
-            audio = None
-            for i in _peaks(scores, floor, peaks):
-                if audio is None:
+    with tempfile.TemporaryDirectory(prefix="diablo-listen-") as tmp:
+        cut = Path(tmp) / "piece.wav"
+        for k, (name, entry) in enumerate(todo):
+            path = STORE / Path(name).with_suffix(".wake.npy").name
+            done = True
+            if path.exists():  # none under 2 s: never a wake window, never trained on
+                frames = np.load(path).astype(np.float32)
+                scores = score(wake.stream_windows(frames)) if len(frames) >= wake.FRAMES else np.zeros(0)
+                audio = None
+                for i in _peaks(scores, floor, peaks):
+                    if audio is None:
+                        try:
+                            audio = wake.read_wav(CLIPS / name)
+                        except OSError as error:
+                            log.warning("dictation %s gone: %s", name, error)
+                            break
                     try:
-                        audio = wake.read_wav(CLIPS / name)
-                    except OSError as error:
-                        log.warning("dictation %s gone: %s", name, error)
+                        stt.write_wav(_around(audio, wake.fire_end_s(i), wake.RATE), wake.RATE, str(cut))
+                        heard = stt.transcribe_file(str(cut), cfg, fallback=False)
+                    except Exception as error:
+                        log.warning("could not listen again to %s: %s", name, error)
+                        done = False
                         break
-                end = int((i + wake.FRAMES + 8) * 0.08 * wake.RATE)
-                piece = audio[max(0, end - int(3.2 * wake.RATE)): end]
-                with tempfile.NamedTemporaryFile(suffix=".wav", dir=tmp, delete=False) as handle:
-                    cut = Path(handle.name)
-                try:
-                    stt.write_wav(piece, wake.RATE, str(cut))
-                    heard = stt.transcribe_file(str(cut), cfg, fallback=False)
-                except Exception as error:
-                    log.warning("could not listen again to %s: %s", name, error)
-                    break
-                finally:
-                    cut.unlink(missing_ok=True)
-                if NAME.search(heard):
-                    entry["name"], entry["heard"] = True, heard
-                    break
-            else:
-                entry["checked"] = True
-        else:
-            entry["checked"] = True  # under 2 s: never a wake window, never trained on
-        if k % 100 == 99:
-            _save_index(index)
-            progress(f"  {k + 1}/{len(todo)} listened to again")
+                    if NAME.search(heard) or said.search(heard):
+                        entry["heard"] = " ".join(filter(None, [entry.get("heard"), heard]))
+                        entry["name"] = bool(entry.get("name") or NAME.search(heard))
+                        if said.search(heard):
+                            break
+            if done and remember:
+                entry["listened"] = {**(entry.get("listened") or {}), word.name: LISTENED}
+            if k % 100 == 99:
+                _save_index(index)
+                progress(f"  {k + 1}/{len(todo)} listened to again")
     _save_index(index)
     return index
+
+
+def says(entry, said):
+    """Whether the clip's text, or what was heard on listening again, matches a name's spellings."""
+    return bool(said.search(f"{entry.get('text', '')} {entry.get('heard', '')}"))
+
+
+def _around(audio, end_s, rate):
+    """The audio from HEAR_BEFORE_S before a moment to HEAR_AFTER_S after it."""
+    end = int(end_s * rate)
+    return audio[max(0, end - int(HEAR_BEFORE_S * rate)): end + int(HEAR_AFTER_S * rate)]
 
 
 def _peaks(scores, floor, most):
@@ -336,7 +367,7 @@ def wake_streams(index=None, names=False, said=None):
     train, check, check_names = [], [], []
     for name, entry in sorted(index["clips"].items()):
         path = STORE / Path(name).with_suffix(".wake.npy").name
-        if said is not None and said.search(f"{entry.get('text', '')} {entry.get('heard', '')}"):
+        if said is not None and says(entry, said):
             continue
         if usable(entry) and path.exists():
             stream = np.load(path).astype(np.float32)
