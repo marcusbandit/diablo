@@ -39,7 +39,7 @@ import numpy as np
 from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import spoken as kept
 from . import state as vstate
-from hub import personas, sentences
+from hub import cues, personas, sentences
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
 
@@ -850,10 +850,11 @@ def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_e
             continue
         if "say" in item:
             if on_say is not None and str(item["say"] or "").strip():
+                said = cues.Line(item["say"], item.get("expressive"))
                 if item.get("intro") and on_intro is not None:
-                    on_intro(str(item["say"]))
+                    on_intro(said)
                 else:
-                    on_say(str(item["say"]))
+                    on_say(said)
         elif "brain" in item:
             if on_expect is not None and item.get("intro_s"):
                 on_expect(item["intro_s"])
@@ -1157,7 +1158,7 @@ def _say_ready(mic, speaker, cfg, detector, tap):
     try:
         if merged is None:
             lines, last["early"] = [w for w in list(last["early"]) + [last["words"]] if w and w.strip()], []
-            return say_answer(mic, speaker, lines if len(lines) > 1 else " ".join(lines), cfg, detector, tap, tl)
+            return say_answer(mic, speaker, lines if len(lines) > 1 else (lines or [""])[0], cfg, detector, tap, tl)
         log.info("a burst of %d spoken as one reply", len(jobs))
         tl.note(burst=[job["said"][:120] for job in jobs])
         return say_answer(mic, speaker, merged, cfg, detector, tap, tl)
@@ -1695,7 +1696,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         words = spoken(line.strip())
         if words and beat and len(heard) == 1:
             # The beat said "very well" already; "On it, checking now" goes on with "Checking now".
-            words = phrases.after_beat(words)
+            words = cues.after(words, phrases.after_beat(words))
             if not words:
                 tl.note(ack_skipped=line[:120])
         if not words or capped:
@@ -1750,10 +1751,10 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         feedback.done(str(found.get("reply") or "Done").replace(", sir.", "").rstrip("."))
         tl.note(outcome=f"direct: {str(found.get('reply') or '')[:80]}")
         return ""
-    reply = str(found.get("reply") or "")
+    reply = cues.Line(found.get("reply") or "", found.get("expressive"))
     if first and found.get("spoken_first"):
         # The first line is said already; only the rest is left, never the first line again.
-        reply = str(found.get("rest") or "")
+        reply = cues.Line(found.get("rest") or "", found.get("rest_expressive"))
         tl.note(ack=first[0][:200])
     if reply.startswith("That failed: stopped"):
         # Cancelled on purpose ("never mind", a new request): nothing to say about it.
@@ -1766,7 +1767,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     reply, say = question_said(found, reply)
     asking(say)
     if not say and (capped or len(spoken(reply, None)) > left):
-        whole = str(found.get("reply") or "")
+        whole = cues.Line(found.get("reply") or "", found.get("expressive"))
         line = sum_up(cfg, whole, " ".join(first), found.get("persona") or CALLED["persona"], tl)
         if line:
             LONG.update(text=whole, at=time.monotonic())
@@ -1847,23 +1848,21 @@ def said_aloud(reply, say=None, limit=SPOKEN_CHARS):
     """The words to speak: the reply cut to a few sentences, then a question Diablo asked with its
     numbered options in full, so the options are never cut off. limit is what is left of
     SPOKEN_CHARS after the lines already streamed."""
-    words = spoken(str(reply or "").strip(), limit)
-    say = " ".join(str(say or "").split())
-    return f"{words} {say}".strip() if say else words
+    words = spoken((reply or "").strip(), limit)
+    if say and str(say).strip():
+        return cues.join([words, spoken(say, None) if isinstance(say, cues.Line) else " ".join(say.split())])
+    return words
 
 
 def spoken(reply, limit=SPOKEN_CHARS):
     """The part of a reply worth saying aloud: no code, no links, a few sentences at most, or all of
-    it with limit None. Under a limit lowered by lines already said, only whole sentences go before
+    it with limit None. Its expression cues (hub/cues.py) stay beside it, but a reply that is cut, or
+    that shows a cue in backticks, goes without. Under a limit lowered by lines already said, only whole sentences go before
     "the rest is in the chat", the cut used when the hub could not sum it up."""
-    import re
-
-    text = re.sub(r"```.*?```", " ", reply, flags=re.S)
-    text = re.sub(r"`([^`]*)`", r"\1", text)
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-    text = re.sub(r"https?://\S+", "", text)
-    text = re.sub(r"[*_#>|]+", "", text)
-    text = re.sub(r"\s+", " ", text).strip()
+    text = unmarked(str(reply))
+    if isinstance(reply, cues.Line) and (limit is None or len(text) <= limit):
+        acted = cues.Line(text, " ".join(cues.between(reply.expressive, unmarked).split()))
+        return acted if cues.used(acted) == cues.used(reply) else text
     if limit is None or len(text) <= limit:
         return text
     cut = text[:max(limit, 0)]
@@ -1873,6 +1872,15 @@ def spoken(reply, limit=SPOKEN_CHARS):
     elif limit < SPOKEN_CHARS:
         cut = ""
     return f"{cut} The rest is in the chat.".strip()
+
+
+def unmarked(text):
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"[*_#>|]+", "", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 class Settings:
@@ -2426,7 +2434,12 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     before plays. True when Marcus cut it off with the name. An answer said to the end opens the
     follow-up window (REPLIED)."""
     gen, began = REPLY_GEN["n"], time.monotonic()
-    cut = _say_answer(mic, speaker, words, cfg, detector, tap, tl, first)
+    if speaker is not None:
+        speaker.sent = []
+    try:
+        cut = _say_answer(mic, speaker, words, cfg, detector, tap, tl, first)
+    finally:
+        sent_report(cfg, tl, speaker)
     if cut is False and _spoke.get("any"):
         if gen == REPLY_GEN["n"]:
             said_now(began - QUESTION_KEEP_S)
@@ -2817,6 +2830,15 @@ def heard_lines(tl, speaker):
     if tl is not None:
         tl.info.setdefault("heard_lines", []).extend(line for line, state in lines if line and state == "done")
     return lines
+
+
+def sent_report(cfg, tl, speaker):
+    """Hands the hub what the voice was sent for this part of a reply."""
+    sent = list(getattr(speaker, "sent", None) or [])
+    if sent:
+        speaker.sent = []
+        if tl is not None:
+            hubclient.report_sent(cfg, tl.info.get("client_id"), sent)
 
 
 def cut_report(cfg, tl, speaker):
