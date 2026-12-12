@@ -1,3 +1,4 @@
+//@ pragma AppId com.marcusrosado.diablo.card
 // Diablo on the screen: an orb that shows what he is doing, and cards for what he answers.
 // A card grows out of the orb (presence/place.js works out where): the orb is up whenever a card
 // is, and the two are locked to the cursor, moved with it every tick at a fixed offset, with no
@@ -31,6 +32,7 @@ import Quickshell.Wayland
 import "place.js" as Place
 import "busy.js" as Busy
 import "faceuse.js" as FaceUse
+import "prefs.js" as Prefs
 
 ShellRoot {
     id: root
@@ -66,6 +68,17 @@ ShellRoot {
     // its stamp `page_at` ask Settings to glide to the top or to Your voice, once per stamp.
     property var panelState: ({ open: false, view: "settings", card: null })
     readonly property bool panelOpen: !!root.panelState.open
+    // It floats over everything, or it is a window Hyprland tiles (the button in its bar); his choice
+    // and where he left the floating one are kept in presence-settings.json.
+    property bool prefsKnown: false
+    property bool panelWindow: false
+    // What the card lays itself out as: follows once it has moved and has its new size.
+    property bool panelTiled: false
+    onPanelWindowChanged: Qt.callLater(() => root.panelTiled = root.panelWindow)
+    property var panelPlace: null
+    readonly property string panelMode: Prefs.mode(root.panelOpen, root.prefsKnown, root.panelWindow)
+    readonly property bool floating: root.panelMode === "float"
+    readonly property bool windowOpen: root.panelMode === "window"
 
     function setPanel(changes: var) {
         const next = Object.assign({}, root.panelState, changes, { at: Date.now() / 1000 });
@@ -96,18 +109,48 @@ ShellRoot {
         xhr.send(JSON.stringify({ on: on }));
     }
 
+    function keepPrefs() {
+        settingsFile.setText(Prefs.write({ follow: root.followCursor, expressive: root.expressive, window: root.panelWindow, place: root.panelPlace }));
+    }
+
+    function setPanelWindow(on: bool) {
+        root.panelWindow = on;
+        root.keepPrefs();
+    }
+
+    // Shown something new while its window sits on a workspace nobody sees: it comes to the one he is on.
+    // It never takes the focus.
+    readonly property var panelToplevel: Hyprland.toplevels.values.find(t => t.title === panelTile.title && (t.wayland?.appId ?? t.lastIpcObject?.class) === root.appId) ?? null
+    readonly property string appId: "com.marcusrosado.diablo.card"
+
+    function bringWindow() {
+        Hyprland.refreshMonitors();
+        bringSoon.restart();
+    }
+
+    // Once Hyprland has said which special workspace is open: there the window is in sight too.
+    Timer {
+        id: bringSoon
+
+        interval: 120
+        onTriggered: {
+            const t = root.panelToplevel;
+            const here = Hyprland.focusedMonitor?.activeWorkspace;
+            if (!root.windowOpen || !t || !here || !t.workspace || t.workspace.active || t.workspace.name === root.specialOn(t.monitor))
+                return;
+            const at = `0x${String(t.address).replace(/^0x/, "")}`;
+            Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${here.id}, follow = false, window = "address:${at}" })`);
+        }
+    }
+
     function setFollow(on: bool) {
         root.followCursor = on;
-        root.saveSettings();
+        root.keepPrefs();
     }
 
     function setExpressive(on: bool) {
         root.expressive = on;
-        root.saveSettings();
-    }
-
-    function saveSettings() {
-        settingsFile.setText(JSON.stringify({ follow: root.followCursor, expressive: root.expressive }));
+        root.keepPrefs();
     }
 
     // For scripts/presence-shots.sh: a fixed cursor ("x,y" in global coordinates) instead of
@@ -137,10 +180,10 @@ ShellRoot {
     // pointer all the time, so they can still be clicked.
     property bool ctrlHeld: false
     property bool ctrlKnown: true
-    readonly property bool frozen: root.ctrlHeld && root.followCursor && !root.panelOpen
+    readonly property bool frozen: root.ctrlHeld && root.followCursor && !root.floating
     // Whether the cards and the Needs you count take the pointer: held with Control, sitting in
     // the corner with following off, or Control unreadable.
-    readonly property bool reachable: !root.panelOpen && (root.frozen || !root.followCursor || !root.ctrlKnown)
+    readonly property bool reachable: !root.floating && (root.frozen || !root.followCursor || !root.ctrlKnown)
     readonly property string fixedCtrl: Quickshell.env("DIABLO_PRESENCE_CTRL") ?? ""
 
     Process {
@@ -230,7 +273,7 @@ ShellRoot {
     // Up only while he has a reason: talked to, working, a moment, lingering after those (with
     // following on; the corner goes at once), or showing a card.
     readonly property bool up: root.active || root.moment !== "" || (root.followCursor && lingerClock.running)
-        || root.cardsUp || root.panelOpen
+        || root.cardsUp || root.floating
     // The pointer has not moved for restMs: a media player hides it after about this long.
     readonly property int restMs: 2500
     property bool resting: false
@@ -245,7 +288,7 @@ ShellRoot {
         restClock.restart();
     }
     // What keeps him beside the cursor even while it rests.
-    readonly property bool needed: root.awake || root.moment !== "" || root.cardsUp || root.panelOpen || needsYou.hovered
+    readonly property bool needed: root.awake || root.moment !== "" || root.cardsUp || root.floating || needsYou.hovered
     // Done with what he was needed for, he stays beside a still pointer for one more rest.
     onNeededChanged: if (!root.needed) root.stirred()
     // The cursor's monitor shows a fullscreen window, as Hyprland reports it over its event socket.
@@ -433,7 +476,8 @@ ShellRoot {
 
     // A card whose command runs stays up, also once its file entry is gone or the central card closed.
     readonly property var allCards: root.callCard.concat(root.cards).concat(cardCommands.cards().filter(k => cardCommands.holds(k.id, root.now) && !root.cards.some(c => c?.id === k.id)))
-    readonly property var shown: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c))
+    readonly property string shownBig: Prefs.shownBig(root.panelMode, root.panelState.view ?? "settings", root.panelState.card)
+    readonly property var shown: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c) && c.id !== root.shownBig)
     readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
 
     // Cards the hub took down, {id: when} from presence.json: gone whatever their command does.
@@ -589,14 +633,14 @@ ShellRoot {
 
         // A terminal opened from the central card would be behind it.
         onOpened: card => {
-            if (root.panelOpen && root.panelState.card?.id === card)
+            if (root.floating && root.panelState.card?.id === card)
                 root.setPanel({ open: false, page: "" });
         }
     }
 
     // His terminal's colours, read when the shell starts and again while code is on screen, so a
     // theme change reaches the cards too.
-    readonly property bool codeUp: root.panelOpen ? (root.panelState.card?.code ?? []).length > 0 : root.shown.some(c => (c.code ?? []).length > 0)
+    readonly property bool codeUp: (root.panelOpen && (root.panelState.card?.code ?? []).length > 0) || root.shown.some(c => (c.code ?? []).length > 0)
 
     Process {
         id: terminalColors
@@ -623,35 +667,100 @@ ShellRoot {
     // The web view for HTML pages (webcard.py, its own GTK process: Quickshell cannot host
     // Qt WebEngine). It starts with the first page and stays; it gets one JSON line per change:
     // which page, and where the spot kept free for it is, in the monitor's coordinates.
-    Process {
-        id: webview
+    component WebPage: Process {
+        id: web
+
+        property string sent: ""
+
+        function put(t: var) {
+            let msg = { page: "" };
+            if (t && t.item && t.item.width > 0) {
+                const p = t.item.mapToItem(null, 0, 0);
+                msg = { page: t.page, x: Math.round(t.x + p.x), y: Math.round(t.y + p.y), w: Math.round(t.item.width), h: Math.round(t.item.height),
+                    monitor: t.monitor };
+            }
+            const line = JSON.stringify(msg);
+            if (line === web.sent || (msg.page === "" && web.sent === ""))
+                return;
+            // Started on this tick, written on the next one, once it reads its stdin.
+            if (msg.page !== "" && !web.running) {
+                web.running = true;
+                return;
+            }
+            if (web.running)
+                web.write(line + "\n");
+            web.sent = msg.page === "" ? "" : line;
+        }
 
         command: ["env", "LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so", "python3", Quickshell.shellPath("webcard.py")]
         stdinEnabled: true
-        onExited: root.webSent = ""
+        onExited: web.sent = ""
     }
 
-    property string webSent: ""
+    WebPage {
+        id: webview
+    }
 
-    // The spot for the page that should show now: the central card's, else the newest card
-    // with a page, and only once it has finished growing, so the view never chases a scaling card.
-    function webTarget(): var {
-        if (!follow.visible)
-            return null;
-        if (root.panelOpen) {
-            const card = root.panelState.card;
-            if (root.panelState.view !== "now" || !card?.page || panelGrow.xScale < 0.999)
-                return null;
-            return { page: card.page, item: panel.pageArea };
-        }
-        if (!cards.showing || grow.xScale < 0.999)
+    // Only for a small card's page while the central card holds one of its own.
+    WebPage {
+        id: webBeside
+    }
+
+    readonly property bool webUp: webview.sent !== "" || webBeside.sent !== ""
+    readonly property string bigPage: root.panelOpen && root.panelState.view === "now" ? (root.panelState.card?.page ?? "") : ""
+
+    // The central card's page and where it goes, and only once the card has finished growing, so
+    // the view never chases a scaling card.
+    function bigTarget(): var {
+        const spot = root.windowOpen ? root.windowSpot()
+            : follow.visible && root.floating && panelGrow.xScale > 0.999 ? { x: 0, y: 0, monitor: follow.screen?.name ?? "" } : null;
+        return spot ? Object.assign({ page: root.bigPage, item: panel.pageArea }, spot) : null;
+    }
+
+    // The newest card beside him with a page.
+    function smallTarget(): var {
+        if (!follow.visible || !cards.showing || grow.xScale < 0.999 || cardColumn.scale < 0.999)
             return null;
         for (let i = cardColumn.children.length - 1; i >= 0; i--) {
             const c = cardColumn.children[i];
             if (c && c.page && c.visible && c.scale > 0.999)
-                return { page: c.page, item: c.pageSlot };
+                return { page: c.page, item: c.pageSlot, x: 0, y: 0, monitor: follow.screen?.name ?? "" };
         }
         return null;
+    }
+
+    function sendWeb() {
+        webview.put(root.bigPage ? root.bigTarget() : root.smallTarget());
+        webBeside.put(root.bigPage ? root.smallTarget() : null);
+    }
+
+    // The name of the special workspace open on a monitor, "" for none.
+    function specialOn(monitor: var): string {
+        return monitor?.lastIpcObject?.specialWorkspace?.name ?? "";
+    }
+
+    // Where the card's window lies on its monitor, for the page drawn over it, or null while
+    // something covers the window.
+    function windowSpot(): var {
+        const t = root.panelToplevel, row = t?.lastIpcObject, on = t?.monitor;
+        if (!row?.at || !row.workspace || !on)
+            return null;
+        const rows = Hyprland.toplevels.values.map(k => k.lastIpcObject).filter(k => k?.at && k.workspace);
+        if (Place.covered(row, rows, !!t.workspace?.active, root.specialOn(on)))
+            return null;
+        return { x: row.at[0] - on.x, y: row.at[1] - on.y, monitor: on.name };
+    }
+
+    // Hyprland says nothing when a window moves, so it is asked while a page follows one.
+    Timer {
+        interval: 100
+        repeat: true
+        triggeredOnStart: true
+        running: root.windowOpen && root.panelState.view === "now" && !!root.panelState.card?.page
+        onTriggered: {
+            Hyprland.refreshToplevels();
+            Hyprland.refreshMonitors();
+        }
     }
 
     // Every 50 ms while a card could hold a page, and every frame while one glides, so the page
@@ -659,29 +768,8 @@ ShellRoot {
     Timer {
         interval: 50
         repeat: true
-        running: root.cardsUp || root.panelOpen || root.webSent !== ""
+        running: root.cardsUp || root.panelOpen || root.webUp
         onTriggered: root.sendWeb()
-    }
-
-    function sendWeb() {
-        const t = root.webTarget();
-        let msg = { page: "" };
-        if (t && t.item && t.item.width > 0) {
-            const p = t.item.mapToItem(null, 0, 0);
-            msg = { page: t.page, x: Math.round(p.x), y: Math.round(p.y), w: Math.round(t.item.width), h: Math.round(t.item.height),
-                monitor: follow.screen?.name ?? "" };
-        }
-        const line = JSON.stringify(msg);
-        if (line === root.webSent || (msg.page === "" && root.webSent === ""))
-            return;
-        // Started on this tick, written on the next one, once it reads its stdin.
-        if (msg.page !== "" && !webview.running) {
-            webview.running = true;
-            return;
-        }
-        if (webview.running)
-            webview.write(line + "\n");
-        root.webSent = msg.page === "" ? "" : line;
     }
 
     FileView {
@@ -743,8 +831,11 @@ ShellRoot {
         printErrors: false
         onFileChanged: panelFile.reload()
         onLoaded: {
+            const before = root.panelState, was = root.windowOpen && panelFile.seen;
             panelFile.seen = true;
             root.panelState = root.parse(panelFile.text(), root.panelState);
+            if (was && Prefs.news(before, root.panelState))
+                root.bringWindow();
         }
     }
 
@@ -783,10 +874,14 @@ ShellRoot {
         printErrors: false
         onLoaded: {
             settingsFile.seen = true;
-            const kept = root.parse(settingsFile.text(), { follow: true });
-            root.followCursor = kept.follow !== false;
-            root.expressive = kept.expressive === true;
+            const kept = Prefs.read(root.parse(settingsFile.text(), {}));
+            root.followCursor = kept.follow;
+            root.expressive = kept.expressive;
+            root.panelWindow = kept.window;
+            root.panelPlace = kept.place;
+            root.prefsKnown = true;
         }
+        onLoadFailed: root.prefsKnown = true
     }
 
     FileView {
@@ -961,19 +1056,21 @@ ShellRoot {
         // The point the orb sits beside: the cursor, except while Control holds him still.
         property point anchor: Qt.point(-1, -1)
 
-        screen: root.screenAt(follow.anchor)
+        // Where he left the central card while it floats, else the monitor the cursor is on.
+        readonly property var kept: root.floating && root.panelPlace ? (Quickshell.screens.find(s => s.name === root.panelPlace.screen) ?? null) : null
+        screen: follow.kept ?? root.screenAt(follow.anchor)
         visible: group.shown || group.opacity > 0.01
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: root.panelOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: root.floating ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         WlrLayershell.namespace: "diablo-orb"
         // Everything passes the pointer through, except while Control holds him still (or he
         // sits in the corner): then the cards and the Needs you count take it, so they can be
         // clicked. With the central card
         // open the whole screen takes it, so a click outside closes it.
         mask: Region {
-            item: root.panelOpen ? outside : root.reachable ? cards : null
+            item: root.floating ? outside : root.reachable ? cards : null
 
             Region {
                 item: root.reachable ? needsHit : null
@@ -1006,20 +1103,41 @@ ShellRoot {
             orbBox.width, follow.disc, follow.gap, { x: follow.flipX, y: follow.flipY })
         readonly property bool flipX: root.followCursor && follow.localX + follow.reachW > follow.width - follow.edge
         readonly property bool flipY: root.followCursor && follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
-        readonly property var panelSpot: Place.panelRect({ w: follow.width, h: follow.height }, follow.edge, panel.want)
-        readonly property real targetX: root.panelOpen ? follow.panelSpot.x + 18 : Math.max(follow.edge, Math.min(follow.width - group.width - follow.edge,
+        readonly property var size: ({ w: follow.width, h: follow.height })
+        // The central card, where he left it or in the middle, and under his hand while he drags it.
+        property var held: null
+        readonly property var panelHome: Place.panelRect(follow.size, follow.edge, panel.want, root.panelPlace)
+        readonly property var panelSpot: follow.held ? Object.assign({}, follow.panelHome, follow.held) : follow.panelHome
+        // It steps aside while his words are up and neither side of it has room for them.
+        property real aside: !follow.held && root.floating && cards.showing
+            ? Place.makeRoom(follow.panelHome, follow.size, follow.edge, root.cardGap).x - follow.panelHome.x : 0
+
+        Behavior on aside { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+        // He sits in the card's corner: once there he moves with it, in the same frame.
+        property bool docked: false
+        readonly property real targetX: root.floating ? panel.x + 18 : Math.max(follow.edge, Math.min(follow.width - group.width - follow.edge,
             root.cornered ? follow.width - group.width - 22
             : follow.spot.x))
-        readonly property real targetY: root.panelOpen ? follow.panelSpot.y + 4 : Math.max(follow.edge, Math.min(follow.height - group.height - follow.edge,
+        readonly property real targetY: root.floating ? panel.y + 4 : Math.max(follow.edge, Math.min(follow.height - group.height - follow.edge,
             root.cornered ? follow.height - group.height - 22
             : follow.spot.y))
+
+        property bool ready: false
+
+        Component.onCompleted: {
+            follow.ready = true;
+            follow.snap();
+        }
 
         // A fresh appearance, or a jump to another monitor, starts where he is, not where the
         // orb last was.
         function snap() {
+            if (!follow.ready)
+                return;
             follow.anchor = root.cursor;
             group.x = follow.targetX;
             group.y = follow.targetY;
+            follow.docked = root.floating;
             cards.x = cards.spot.x;
             cards.y = cards.spot.y;
         }
@@ -1027,9 +1145,15 @@ ShellRoot {
         Connections {
             target: root
 
-            // The central card closed: back beside the cursor, even with Control held.
-            function onPanelOpenChanged() {
-                if (!root.panelOpen && root.up) {
+            // The central card closed or became a window: back beside the cursor, even with Control held.
+            function onFloatingChanged() {
+                follow.docked = false;
+                follow.held = null;
+                cards.pop();
+                if (root.floating) {
+                    panel.on = follow.screen;
+                    pointing.raise();
+                } else if (root.up) {
                     follow.anchor = root.cursor;
                     follow.pin();
                 }
@@ -1050,17 +1174,17 @@ ShellRoot {
         // anchor moves with it and he and his cards are put there in the same tick, not a frame
         // later.
         function chase() {
-            if (root.panelOpen || root.frozen)
+            if (root.floating || root.frozen)
                 return;
             follow.anchor = root.cursor;
             follow.pin();
         }
 
         // Beside the cursor there is no glide: the orb and the cards go straight to their spots.
-        readonly property bool locked: !root.panelOpen && !root.cornered
+        readonly property bool locked: !root.floating && !root.cornered
 
         function pin() {
-            if (!follow.locked || !follow.visible)
+            if (!(follow.locked || follow.docked) || !follow.visible)
                 return;
             group.x = follow.targetX;
             group.y = follow.targetY;
@@ -1068,11 +1192,15 @@ ShellRoot {
                 cards.x = cards.spot.x;
                 cards.y = cards.spot.y;
             }
-            if (root.webSent !== "")
+            if (root.webUp)
                 root.sendWeb();
         }
 
-        onScreenChanged: follow.snap()
+        onScreenChanged: {
+            if (root.floating)
+                panel.on = follow.screen;
+            follow.snap();
+        }
         onWidthChanged: if (!root.up || group.opacity < 0.05) follow.snap()
 
         Connections {
@@ -1105,18 +1233,20 @@ ShellRoot {
         FrameAnimation {
             running: follow.visible && (Math.abs(group.x - follow.targetX) > 0.5 || Math.abs(group.y - follow.targetY) > 0.5 || follow.cardsAway)
             onTriggered: {
-                if (follow.locked) {
+                if (follow.locked || follow.docked) {
                     follow.pin();
                     return;
                 }
                 const k = 1 - Math.exp(-frameTime * (root.rest === "corner" && root.followCursor ? 5 : 16));
                 group.x += (follow.targetX - group.x) * k;
                 group.y += (follow.targetY - group.y) * k;
+                if (root.floating && Math.abs(group.x - follow.targetX) <= 1 && Math.abs(group.y - follow.targetY) <= 1)
+                    follow.docked = true;
                 if (cards.showing) {
                     cards.x = cards.spot.x;
                     cards.y = cards.spot.y;
                 }
-                if (root.webSent !== "")
+                if (root.webUp)
                     root.sendWeb();
             }
         }
@@ -1175,7 +1305,7 @@ ShellRoot {
                     thinkingBehind: root.busy
                     moons: root.moons
                     hovered: needsYou.hovered
-                    presenting: (root.cardsUp || root.panelOpen) && !root.awake && !root.busy
+                    presenting: (root.cardsUp || root.floating) && !root.awake && !root.busy
                     // He looks at the card he holds out: which side of him its middle is on.
                     cardSide: !cards.showing ? "" : (cards.x + cards.width / 2 < group.x + orbBox.x + orbBox.width / 2 ? "left" : "right")
                     moment: root.moment
@@ -1200,7 +1330,7 @@ ShellRoot {
                 id: pill
 
                 // Words only while he is doing something; holding out a card says it already.
-                visible: (root.awake || root.busy || root.moment !== "") && !root.panelOpen
+                visible: (root.awake || root.busy || root.moment !== "") && !root.floating
                 x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
                 y: (orbBox.height - group.sideHeight) / 2
                 width: label.implicitWidth + 24 + (dots.visible ? dots.width + 6 : 0)
@@ -1283,7 +1413,7 @@ ShellRoot {
                 turns: root.hubTurns
                 live: root.hubLive
                 heard: root.hubHeard
-                visible: liveLine.text !== "" && !root.panelOpen
+                visible: liveLine.text !== "" && !root.floating
                 x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
                 y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
             }
@@ -1295,7 +1425,7 @@ ShellRoot {
                 z: 3
                 style: theme
                 words: root.words
-                asks: root.panelOpen ? [] : root.hubNeeds
+                asks: root.floating ? [] : root.hubNeeds
                 flipX: follow.flipX
                 upwards: group.y + orbBox.height + 8 + needsYou.listHeight > follow.height - follow.edge
                 orbX: orbBox.x
@@ -1322,25 +1452,93 @@ ShellRoot {
 
             anchors.fill: parent
             z: -2
-            enabled: root.panelOpen
+            enabled: root.floating
             onClicked: root.setPanel({ open: false, page: "" })
         }
 
+        Item {
+            id: floatHome
+
+            anchors.fill: parent
+            z: -1
+        }
+
         // The central card, grown out of the orb: it scales up from where he was and he moves
-        // into its top left corner. Escape closes it.
+        // into its top left corner. Escape closes it. As a window it is the same card moved into
+        // panelTile, so its tab, scroll position and ticks go with it.
         Panel {
             id: panel
 
             readonly property var spot: follow.panelSpot
+            property bool gliding: false
+            // The monitor it floats on: it shrinks away there, or is gone at once when the layer leaves it.
+            property var on: null
 
-            x: panel.spot.x
-            y: panel.spot.y
-            width: panel.spot.w
-            height: panel.spot.h
-            z: -1
+            function glide() {
+                panel.gliding = true;
+                glideOver.restart();
+            }
+
+            parent: root.panelWindow ? tileHome : floatHome
+            windowed: root.panelTiled
+            x: root.panelWindow ? 0 : panel.spot.x + (follow.held ? 0 : follow.aside)
+            y: root.panelWindow ? 0 : panel.spot.y
+            width: root.panelWindow ? tileHome.width : panel.spot.w
+            height: root.panelWindow ? tileHome.height : panel.spot.h
+            onXChanged: follow.pin()
+            onYChanged: follow.pin()
+            onWindowRequested: on => {
+                root.setPanelWindow(on);
+                panel.forceActiveFocus();
+            }
+
+            Behavior on x {
+                enabled: panel.gliding
+                NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+            }
+            Behavior on y {
+                enabled: panel.gliding
+                NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+            }
+
+            Timer {
+                id: glideOver
+
+                interval: 260
+                onTriggered: panel.gliding = false
+            }
+
+            // Dragged by its bar: under the hand exactly, off the edge too, and back on screen when
+            // let go. Let go over another monitor it lives there.
+            property point from: Qt.point(0, 0)
+            onGrabbed: {
+                panel.gliding = false;
+                panel.from = Qt.point(panel.x, panel.y);
+                ghosts.lift();
+            }
+            onDragged: (dx, dy) => follow.held = { x: panel.from.x + dx, y: panel.from.y + dy }
+            onDropped: (px, py) => {
+                const here = follow.screen;
+                const there = root.screenAt(Qt.point(here.x + px, here.y + py)) ?? here;
+                const home = there === here ? follow.panelHome : Place.panelRect({ w: there.width, h: there.height }, follow.edge, panel.want);
+                const at = { x: here.x + panel.x - there.x, y: here.y + panel.y - there.y, w: home.w, h: home.h };
+                root.panelPlace = Object.assign({ screen: there.name }, Place.panelPlace(at, { w: there.width, h: there.height }, follow.edge));
+                if (there === here)
+                    panel.glide();
+                follow.held = null;
+                ghosts.drop();
+                root.keepPrefs();
+            }
+            onCentreRequested: {
+                panel.glide();
+                follow.anchor = Qt.point((follow.screen?.x ?? 0) + follow.width / 2, (follow.screen?.y ?? 0) + follow.height / 2);
+                root.panelPlace = null;
+                root.keepPrefs();
+            }
+
             style: theme
-            visible: root.panelOpen || panelGrow.xScale > 0.05
-            opacity: root.panelOpen ? 1 : 0
+            visible: root.panelMode !== "" || (!root.panelWindow && panelGrow.xScale > 0.05 && panel.on === follow.screen)
+            opacity: root.floating || root.panelWindow ? 1 : 0
             view: root.panelState.view ?? "settings"
             card: root.liveCard(root.panelState.card ?? null)
             lipsyncDelay: root.mouthDelayMs / 1000
@@ -1361,7 +1559,12 @@ ShellRoot {
             tasks: root.hubTasks
             hubLoad: root.hubLoad
             focus: root.panelOpen
-            Keys.onEscapePressed: root.setPanel({ open: false, page: "" })
+            Keys.onEscapePressed: event => {
+                if (root.floating)
+                    root.setPanel({ open: false, page: "" });
+                else
+                    event.accepted = false;
+            }
             onCloseRequested: root.setPanel({ open: false, page: "" })
             onViewRequested: view => root.setPanel({ view: view, page: "" })
             onFollowChanged: on => root.setFollow(on)
@@ -1369,7 +1572,8 @@ ShellRoot {
             onExpressiveToggled: on => root.setExpressive(on)
             mouthDelayMs: root.mouthDelayMs
             onTuneMouthRequested: {
-                root.setPanel({ open: false, page: "" });
+                if (root.floating)
+                    root.setPanel({ open: false, page: "" });
                 Quickshell.execDetached(["sh", "-c", 'pgrep -f "$1" >/dev/null || exec qs -n -p "$1"', "sh", `${Quickshell.shellDir}/tuner.qml`]);
             }
 
@@ -1380,11 +1584,13 @@ ShellRoot {
 
                 origin.x: group.x + orbBox.width / 2 - panel.x
                 origin.y: group.y + orbBox.height / 2 - panel.y
-                xScale: root.panelOpen ? 1 : 0.05
-                yScale: root.panelOpen ? 1 : 0.05
+                xScale: root.floating || root.panelWindow ? 1 : 0.05
+                yScale: panelGrow.xScale
 
-                Behavior on xScale { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                Behavior on yScale { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on xScale {
+                    enabled: !root.panelWindow
+                    NumberAnimation { duration: 380; easing.type: Easing.OutCubic }
+                }
             }
 
             // Clicks on the card itself stay in it.
@@ -1404,14 +1610,26 @@ ShellRoot {
             // Behind him, so a card swinging round to his other side passes behind the orb.
             z: -0.5
 
-            readonly property var spot: Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
+            // Beside the central card while it floats, on its left when there is room (Place.bubbleSide).
+            readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth)
+            readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, Math.max(1, cardColumn.implicitHeight),
+                    panel.y + 4 + orbBox.height / 2, follow.size, follow.edge, root.cardGap)
+                : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
                     r: follow.disc / 2, side: group.sideHeight / 2 },
-                { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, { w: follow.width, h: follow.height },
+                { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, follow.size,
                 follow.edge, root.cardGap, { x: follow.flipX, y: follow.flipY })
+            readonly property bool onRight: cards.spot.right
+            onOnRightChanged: if (root.floating) cards.pop()
 
-            width: theme.cardWidth
+            // A stack that changes sides grows out of him again there instead of sweeping over the card.
+            function pop() {
+                if (cards.showing)
+                    popUp.restart();
+            }
+
+            width: root.floating ? cards.side.w : theme.cardWidth
             height: cardColumn.implicitHeight
-            readonly property bool showing: root.cardsUp && !root.panelOpen
+            readonly property bool showing: root.cardsUp
 
             // A stack that appears starts on its spot and grows out of him from there.
             onShowingChanged: {
@@ -1449,6 +1667,14 @@ ShellRoot {
 
                 width: parent.width
                 spacing: 10
+                transformOrigin: cards.onRight ? Item.TopLeft : Item.TopRight
+
+                ParallelAnimation {
+                    id: popUp
+
+                    NumberAnimation { target: cardColumn; property: "scale"; from: 0.2; to: 1; duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                    NumberAnimation { target: cardColumn; property: "opacity"; from: 0; to: 1; duration: 180 }
+                }
 
                 Repeater {
                     model: cardModel
@@ -1458,6 +1684,7 @@ ShellRoot {
                         required property int index
 
                         style: theme
+                        width: cards.width
                         labelled: root.labelled
                         expressive: root.expressive
                         onExpressiveToggled: on => root.setExpressive(on)
@@ -1491,6 +1718,93 @@ ShellRoot {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // The central card as a normal window, tiled, moved, focused and closed like any other.
+    FloatingWindow {
+        id: panelTile
+
+        title: "Diablo card"
+        visible: false
+        color: theme.base
+        implicitWidth: 1240
+        implicitHeight: 900
+        minimumSize: Qt.size(340, 260)
+        onClosed: Qt.callLater(root.setPanel, { open: false, page: "" })
+
+        Item {
+            id: tileHome
+
+            anchors.fill: parent
+        }
+    }
+
+    // Set, not bound: closing the window from outside sets visible itself, which would end a binding.
+    onWindowOpenChanged: {
+        panelTile.visible = root.windowOpen;
+        if (root.windowOpen)
+            panel.forceActiveFocus();
+    }
+
+    // While the card is dragged its layer ends at its own monitor, so the others show a picture
+    // of it where it reaches over them.
+    QtObject {
+        id: ghosts
+
+        property string picture: ""
+        property var grab: null
+        property bool up: false
+
+        function lift() {
+            if (Quickshell.screens.length < 2)
+                return;
+            ghosts.up = true;
+            panel.grabToImage(got => {
+                if (!ghosts.up)
+                    return;
+                ghosts.grab = got;
+                ghosts.picture = got.url;
+            });
+        }
+
+        function drop() {
+            ghosts.up = false;
+            ghosts.picture = "";
+            ghosts.grab = null;
+        }
+    }
+
+    Variants {
+        model: ghosts.up ? Quickshell.screens.filter(s => s !== follow.screen) : []
+
+        PanelWindow {
+            id: ghost
+
+            required property var modelData
+
+            screen: ghost.modelData
+            color: "transparent"
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            WlrLayershell.namespace: "diablo-orb-drag"
+            mask: Region {}
+
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
+
+            Image {
+                x: (follow.screen?.x ?? 0) + panel.x - ghost.modelData.x
+                y: (follow.screen?.y ?? 0) + panel.y - ghost.modelData.y
+                width: panel.width
+                height: panel.height
+                source: ghosts.picture
             }
         }
     }

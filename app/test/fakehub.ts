@@ -841,6 +841,22 @@ export function seedMilim(hub: FakeHub) {
   hub.say("I will merge it the moment it is green, sir.", "diablo", "assistant", { persona: "diablo" });
 }
 
+/** Replies with expression cues: one Fish acted, one a backup voice said without them. Invented. */
+export function seedCues(hub: FakeHub) {
+  const fish = (text: string) => ({ engine: "fish", model: "s3-pro", cues: true, text });
+  const said = (text: string, expressive: string, persona: string, voice: object) =>
+    Object.assign(hub.say(text, "diablo", "assistant", { persona }), { expressive, voice });
+  hub.say("Is the example build done?", "diablo", "user");
+  const done = "[satisfied] It is, sir. All forty tests passed, [break] and <soft>nobody had to be woken</soft>.";
+  said("It is, sir. All forty tests passed, and nobody had to be woken.", done, "diablo", fish(done));
+  hub.say("Milim, what is left on the list?", "diablo", "user", { persona: "milim" });
+  const left = "[happy] Only two things! [chuckling] Oat milk, and the cake you keep forgetting.";
+  said("Only two things! Oat milk, and the cake you keep forgetting.", left, "milim", fish(left));
+  hub.say("Dim the lamp", "diablo", "user");
+  said("The lamp is at thirty percent, sir.", "[calm] The lamp is at thirty percent, sir.", "diablo",
+    { engine: "kokoro", model: "kokoro-v1.0", cues: false, text: "The lamp is at thirty percent, sir." });
+}
+
 /** Where a line came from, shaped the way hub/origin.py stores it. Every value is invented. */
 export const ORIGINS = {
   ears: {

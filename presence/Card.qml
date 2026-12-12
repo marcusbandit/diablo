@@ -37,6 +37,8 @@ Rectangle {
     readonly property bool isCall: card.info.kind === "call"
     // Who says it, for a reply: its header and outline take a little of that persona's colour.
     readonly property string persona: card.info.persona ?? ""
+    // What he shows, not says, takes a colour of its own: the one asked for, else its title's.
+    readonly property color accent: card.persona !== "" ? card.style.quiet : card.style.accent(card.info.color, card.style.turnOf(card.info.title ?? ""))
 
     width: style.cardWidth
     implicitHeight: column.implicitHeight + 36
@@ -184,7 +186,7 @@ Rectangle {
             width: parent.width - (closer.visible ? 28 : 0) - (cueChip.visible ? cueChip.width + 8 : 0)
             text: (card.info.title ?? "").toUpperCase() + (card.spokenBy ? "   " + (card.info.voice?.dropped ? "Cues not spoken" : card.spokenBy) : "")
             visible: text.length > 0
-            color: card.style.shade(card.style.quiet, card.persona, 0.7)
+            color: card.style.shade(card.accent, card.persona, 0.7)
             font.family: card.style.family
             font.pixelSize: card.style.caption - 1
             font.letterSpacing: 0.8
@@ -195,7 +197,7 @@ Rectangle {
             width: parent.width - (closer.visible && (card.info.title ?? "") === "" ? 28 : 0)
             text: card.info.big ?? ""
             visible: text.length > 0
-            color: card.style.strong
+            color: card.persona !== "" ? card.style.strong : card.accent
             font.family: card.style.family
             font.pixelSize: card.style.display
             font.weight: Font.DemiBold

@@ -120,7 +120,7 @@ def route(text, workspaces, threshold=None):
         except httpx.HTTPError:
             usage.record("openrouter", JEV_MODEL, origin="jev", ok=False)
             raise
-        usage.record("openrouter", JEV_MODEL, origin="jev", ok=r.is_success)
+        usage.record_decision(JEV_MODEL, r, origin="jev")
         r.raise_for_status()
         answers = r.json().get("answers", {})
         ws_answer = answers.get("workspace", {})
@@ -358,7 +358,7 @@ def ask(state, questions, key, timeout=None, origin="jev"):
         except httpx.HTTPError:
             usage.record("openrouter", JEV_MODEL, origin=origin, ok=False)
             raise
-        usage.record("openrouter", JEV_MODEL, origin=origin, ok=r.is_success)
+        usage.record_decision(JEV_MODEL, r, origin=origin)
         r.raise_for_status()
         answers = r.json().get("answers", {})
     except Exception:

@@ -318,6 +318,7 @@ class ScreenIn(BaseModel):
     html: str = ""
     sections: list = []
     code: list = []
+    color: str = ""
     size: str = "small"
     ttl: float = 0
     item: dict = {}
@@ -2226,8 +2227,8 @@ async def phone_hook_names_make(request: Request, _: dict = Depends(require_toke
 
 
 @app.get("/v1/usage")
-def usage_report(since: Optional[float] = None, _: None = Depends(require_token)):
-    return usage.report(since, wait=True)
+def usage_report(since: Optional[float] = None, days: Optional[int] = None, _: None = Depends(require_token)):
+    return usage.report(since, wait=True, days=days)
 
 
 @app.post("/v1/usage")
@@ -3004,6 +3005,8 @@ def screen_card(body):
     ttl = body.ttl if body.ttl > 0 else (300.0 if code else 60.0 if html or sections else max(10.0, min(60.0, 6 + sum(len(x) for x in lines) / 14)))
     card = {"id": uuid.uuid4().hex[:10], "kind": "shown", "title": body.title.strip()[:60], "big": body.big.strip()[:24],
             "lines": lines, "html": html, "ttl": min(ttl, 3600.0), "size": size}
+    if screen_color(body.color):
+        card["color"] = screen_color(body.color)
     if sections:
         card["sections"] = sections
         card["size"] = "large"
@@ -3051,9 +3054,15 @@ def screen_code(raw):
 SCREEN_SECTIONS, SCREEN_ITEMS = 16, 160
 
 
+def screen_color(name):
+    """The accent asked for, or "" for one the desktop does not have; it then picks its own."""
+    name = str(name or "").strip().lower()
+    return name if name in onscreen.COLORS else ""
+
+
 def screen_sections(raw):
-    """A list's sections as the central card draws them, [{title, items: [{text, done}]}]: an item
-    may come as plain text, empty ones are dropped, and the whole list stops at SCREEN_ITEMS."""
+    """A list's sections as the central card draws them, [{title, items: [{text, done}], color?}]: an
+    item may come as plain text, empty ones are dropped, and the whole list stops at SCREEN_ITEMS."""
     sections, left = [], SCREEN_ITEMS
     for section in raw[:SCREEN_SECTIONS] if isinstance(raw, list) else []:
         if not isinstance(section, dict) or left <= 0:
@@ -3071,6 +3080,8 @@ def screen_sections(raw):
                 items.append({"text": text, "done": done})
         if items:
             sections.append({"title": " ".join(str(section.get("title") or "").split())[:60], "items": items})
+            if screen_color(section.get("color")):
+                sections[-1]["color"] = screen_color(section.get("color"))
             left -= len(items)
     return sections
 

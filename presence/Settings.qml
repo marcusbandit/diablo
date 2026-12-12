@@ -326,10 +326,13 @@ Item {
     }
 
     // ---- the rail -----------------------------------------------------------------------------
-    Column {
+    // Beside the open section, or over it two by two when there is little width.
+    readonly property bool slim: settings.width < 720
+
+    Flow {
         id: rail
 
-        width: 232
+        width: settings.slim ? settings.width : 232
         spacing: 4
 
         Repeater {
@@ -345,7 +348,7 @@ Item {
                     : modelData.id === "hub" && settings.hubDown ? settings.style.trouble
                     : modelData.id === "voice" && settings.earsError !== "" ? settings.style.trouble : "transparent"
 
-                width: rail.width
+                width: settings.slim ? (rail.width - 4) / 2 : rail.width
                 height: 50
                 radius: 10
                 color: railItem.lit ? settings.style.raised : railMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.03) : "transparent"
@@ -353,7 +356,7 @@ Item {
                 border.color: settings.style.line
 
                 Shape {
-                    x: 16
+                    x: settings.slim ? 12 : 16
                     anchors.verticalCenter: parent.verticalCenter
                     width: 22
                     height: 22
@@ -369,9 +372,9 @@ Item {
                 }
 
                 Text {
-                    x: 52
+                    x: settings.slim ? 44 : 52
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - x - 34
+                    width: parent.width - x - (railItem.flag.a > 0 ? 34 : 10)
                     text: railItem.modelData.label
                     color: railItem.lit ? settings.style.strong : railMouse.containsMouse ? settings.style.text : settings.style.quiet
                     font.family: settings.style.family
@@ -411,9 +414,10 @@ Item {
         readonly property bool wide: pane.width >= 820
         readonly property real half: pane.wide ? (pane.width - pane.gap) / 2 : pane.width
 
-        x: rail.width + 36
+        x: settings.slim ? 0 : rail.width + 36
+        y: settings.slim ? rail.height + 16 : 0
         width: parent.width - x
-        height: parent.height
+        height: parent.height - y
         contentWidth: width
         contentHeight: paneColumn.implicitHeight + 20
         clip: true
@@ -1052,6 +1056,8 @@ Item {
             color: settings.style.strong
             font.family: settings.style.family
             font.pixelSize: settings.style.body
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
             elide: Text.ElideRight
         }
 

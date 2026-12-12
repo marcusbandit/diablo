@@ -1631,10 +1631,27 @@ def usage_models(since):
     return [dict(row) for row in rows]
 
 
-def prune_usage(before):
+def prune_usage(before, carry=None):
+    """Drops the calls before a moment. carry maps a service to the setting its dropped cost is added to,
+    in the same transaction, so a sum over all time never counts a call twice or loses one."""
     with _lock:
-        _conn.execute("DELETE FROM usage_calls WHERE ts < ?", (before,))
-        _conn.commit()
+        try:
+            for service, key in (carry or {}).items():
+                gone = _conn.execute("SELECT SUM(cost) FROM usage_calls WHERE service = ? AND ts < ?",
+                                     (service, before)).fetchone()[0]
+                if not gone:
+                    continue
+                kept = _conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+                _conn.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?)"
+                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, str(round(float((kept and kept[0]) or 0) + float(gone), 6))),
+                )
+            _conn.execute("DELETE FROM usage_calls WHERE ts < ?", (before,))
+            _conn.commit()
+        except Exception:
+            _conn.rollback()
+            raise
 THREAD_COLS = "id, title, descriptor, created, last_active, state, merged_into, named, described_upto"
 MAIN_MESSAGES = "(json_extract(meta, '$.section') = 'diablo' OR (json_extract(meta, '$.section') IS NULL AND source IN ({marks})))"
 IN_THREAD = "EXISTS (SELECT 1 FROM json_each(messages.meta, '$.threads') WHERE json_each.value = ?)"

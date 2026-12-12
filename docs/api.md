@@ -764,7 +764,9 @@ the call, `n` is the beat's place and `count` how many the call has. A mark is `
 `target: {text, window, near}` instead, to be found on the desktop when its turn comes. `{"clear":
 true}` takes every mark down. A beat with a target that is not lazy, or an `n` past 7, is a 400.
 An optional `item: {kind, title, source}` names what the beats draw for the on-screen store below;
-the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too.
+the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too. Its
+card and each of its `sections` may carry `color`: blue, orange, green, purple, yellow or pink, for
+the accent the desktop draws it in; an unknown one is dropped.
 
 ### What he has on screen
 
@@ -1083,7 +1085,7 @@ background.
 
 ## Usage
 
-`GET /v1/usage?since=<unix time>` says how much of every paid service behind Diablo has been used.
+`GET /v1/usage?since=<unix time>&days=<1 to 400>` says how much of every paid service behind Diablo has been used.
 `since` is optional; with it, each service also counts a `session` from that moment, which is how
 the desktop app shows usage since it opened. No key ever appears in it. Provider reads are cached
 for `ttl` seconds (five minutes), so polling it costs no provider call.
@@ -1099,12 +1101,14 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `status` | `ok`, `near` (a limit at 80% or more), `out` (a limit reached or no credit left) or `off` (not set up) |
 | `session`, `today`, `month` | what the hub counted: `{calls, units, unit, tokens_in, tokens_out, cost, failed}`. `session` is null without `since`. `cost` is null when nothing in the span has a price |
 | `cost_kind` | what `cost` is: `provider` spend, `api value` (Claude Code: what the turns would cost on the API, covered by the plan), `estimate` (list price) or `credits` |
+| `plan_month` | what a flat subscription costs in USD a month, from `usage.claude.plan_month` (empty by default), else null. It is what was really paid where `cost_kind` is `api value` |
 | `provider` | the provider's own figures, or null: OpenRouter `{today, week, month, total}` in USD; Fireworks `{today, month, today_tokens, month_tokens, models}` from its bill |
 | `balance` | `{label, value, unit}` or null, like OpenRouter's credit left |
-| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one |
+| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one, `renews` true for credit that tops itself up, which is never `near` and never warned about |
 | `out` | `{at, origin}` while the service refuses calls for want of credits (Cartesia), else null |
-| `history`, `history_unit` | the last 14 days, oldest first, `[{day, value, calls}]` |
-| `models` | this month's model mix through the hub, `[{model, calls, units, tokens, cost}]` |
+| `history`, `history_unit` | the last 14 days, or `days` of them, oldest first, `[{day, value, calls, cost, tokens}]`; `cost` is null on a day nothing had a price |
+| `window` | what the hub counted over `days`, shaped like `today`, else null |
+| `models` | this month's model mix, or that of `days`, through the hub, `[{model, calls, units, tokens, cost}]` |
 | `checked`, `error` | when the provider was last read, and why the last read failed if it did |
 
 `POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure"}` records one call made outside
@@ -1123,6 +1127,12 @@ Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro 
 wallet's credit against what was topped up when the key may read the wallet, else the key's own spend
 limit; `balance` is the credit left. An empty wallet or a 402 marks it out, and his voice moves to the
 next one in `tts.order` (`falls_back: true`).
+
+A key that may not read the wallet still shows its credit once `usage.fish.credit_start` (USD put in
+first) is set: the hub takes off every line it priced. For an account that tops itself up,
+`usage.fish.topup_at` and `usage.fish.topup_adds` say when and by how much, and the sum follows each
+top-up. `usage.openrouter.topup_at` and `usage.openrouter.topup_adds` say the same for OpenRouter, which
+reports its own credit; its bar is then measured against the last top-up. All are empty by default.
 
 The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
 Marcus once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at

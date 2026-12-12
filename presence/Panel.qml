@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Layouts
+import QtQuick.Shapes
 import "place.js" as Place
 import "tasks.js" as TaskRows
 
@@ -7,6 +7,8 @@ import "tasks.js" as TaskRows
 // asked to show big, and beside it Tasks, every task card the hub holds (Tasks.qml); History,
 // everything said to him and everything he answered (History.qml, from the hub); and Settings
 // (Settings.qml), the few things worth changing about him in a rail of sections, Your voice first.
+// It floats, dragged by its bar, or fills a window of its own (`windowed`), where it fits any size:
+// the tabs go under his name, the columns and rows get fewer.
 Rectangle {
     id: panel
 
@@ -49,9 +51,9 @@ Rectangle {
     readonly property bool listing: (panel.card?.sections ?? []).length > 0
     readonly property bool coding: (panel.card?.code ?? []).length > 0
     // Now's margins, which a list's size is worked out from: its sides, and above and below it.
-    readonly property int nowSide: 32
+    readonly property int nowSide: panel.windowed && panel.width < 560 ? 16 : 32
     readonly property real chrome: nowPage.y + nowPage.foot
-    readonly property var want: panel.view !== "now" ? null : panel.coding ? { w: 0, h: panel.chrome + nowPage.below + codeColumn.implicitHeight }
+    readonly property var want: panel.view !== "now" || panel.windowed ? null : panel.coding ? { w: 0, h: panel.chrome + nowPage.below + codeColumn.implicitHeight }
         : panel.listing ? { w: listGrid.implicitWidth + 2 * panel.nowSide, h: panel.chrome + nowPage.below + listGrid.implicitHeight } : null
     signal itemToggled(int section, int item, bool done)
     signal closeRequested
@@ -61,10 +63,29 @@ Rectangle {
     signal expressiveToggled(bool on)
     property int mouthDelayMs: 0
     signal tuneMouthRequested
+    property bool windowed: false
+    signal windowRequested(bool on)
+    // Its bar dragged: picked up, then how far from there, then let go with the pointer at x, y in
+    // the layer. A double click on the bar asks for the middle.
+    signal grabbed
+    signal dragged(real dx, real dy)
+    signal dropped(real x, real y)
+    signal centreRequested
+    // The colour of what is shown: the one asked for, the speaker's for his words, else its title's.
+    readonly property int turn: panel.style.accentOrder.includes(panel.card?.color) ? panel.style.accentOrder.indexOf(panel.card.color)
+        : panel.style.turnOf(panel.card?.title ?? "")
+    // A card he has not seen starts at its top, whatever the last one was scrolled to.
+    readonly property string showing: panel.card?.id ?? ""
+    onShowingChanged: {
+        listWheel.glide.stop();
+        listView.cancelFlick();
+        listView.contentY = 0;
+    }
+    readonly property color accent: panel.card?.persona ? panel.style.speakerColor(panel.card.persona) : panel.style.accent("", panel.turn)
 
-    color: Qt.rgba(0.06, 0.07, 0.08, 0.99)
-    radius: 20
-    border.width: 1
+    color: panel.windowed ? panel.style.base : Qt.rgba(0.06, 0.07, 0.08, 0.99)
+    radius: panel.windowed ? 0 : 20
+    border.width: panel.windowed ? 0 : 1
     border.color: panel.style.line
     clip: true
 
@@ -79,7 +100,7 @@ Rectangle {
             tasksPage.key(event);
         else if (panel.view === "settings")
             settingsPage.key(event);
-        else if (panel.view === "now" && (panel.listing || panel.coding))
+        else if (panel.view === "now")
             panel.listKey(event);
     }
 
@@ -97,16 +118,71 @@ Rectangle {
 
     Keys.onPressed: event => panel.pageKey(event)
 
-    // Header: his name, how many tasks wait on Marcus, the pages, and a way out.
-    RowLayout {
+    // The bar itself, under its buttons: dragging it moves the card, a double click centres it.
+    MouseArea {
+        id: bar
+
+        property point from: Qt.point(0, 0)
+        property bool moving: false
+
+        width: parent.width
+        height: header.y + header.height + 8
+        enabled: !panel.windowed
+        cursorShape: bar.moving ? Qt.ClosedHandCursor : Qt.ArrowCursor
+
+        function at(event): point {
+            return bar.mapToItem(null, event.x, event.y);
+        }
+
+        function letGo(p: point) {
+            if (!bar.moving)
+                return;
+            bar.moving = false;
+            panel.dropped(p.x, p.y);
+        }
+
+        onPressed: event => bar.from = bar.at(event)
+        onPositionChanged: event => {
+            const p = bar.at(event);
+            if (!bar.moving && Math.hypot(p.x - bar.from.x, p.y - bar.from.y) < 4)
+                return;
+            if (!bar.moving) {
+                bar.moving = true;
+                panel.grabbed();
+            }
+            panel.dragged(p.x - bar.from.x, p.y - bar.from.y);
+        }
+        onReleased: event => bar.letGo(bar.at(event))
+        onCanceled: bar.letGo(bar.mapToItem(null, bar.mouseX, bar.mouseY))
+        onDoubleClicked: panel.centreRequested()
+    }
+
+    // Header: his name, how many tasks wait on Marcus, the pages, window or floating, and a way out.
+    // Where it floats, the orb sits in its left end. Too narrow for all of it, the pages take a row
+    // of their own, and the count is a number alone before it goes.
+    Item {
         id: header
 
-        x: 136
+        readonly property real start: panel.windowed ? panel.nowSide : 136
+        readonly property real room: panel.width - header.start - (panel.windowed ? panel.nowSide - 10 : 22)
+        // Floating, the card is sized by its content below this bar, so the bar goes by the least
+        // width the card has, never by the width that comes out.
+        readonly property real sure: panel.windowed ? header.room : panel.base.w - header.start - 22
+        readonly property real bare: nameText.implicitWidth + buttons.width + 10
+        readonly property bool stacked: header.bare + pages.width + 10 > header.sure
+        readonly property real spare: header.room - header.bare - (header.stacked ? 0 : pages.width + 10) - 16
+        readonly property real drop: header.stacked ? 52 : 0
+
+        x: header.start
         y: 22
-        width: parent.width - x - 22
-        spacing: 10
+        width: header.room
+        height: 42 + header.drop
 
         Text {
+            id: nameText
+
+            height: 42
+            verticalAlignment: Text.AlignVCenter
             text: "Diablo"
             color: panel.style.strong
             font.family: panel.style.family
@@ -118,20 +194,32 @@ Rectangle {
         Rectangle {
             id: waitingChip
 
-            Layout.leftMargin: 6
-            implicitWidth: waitingText.implicitWidth + 30
-            implicitHeight: 36
+            readonly property string whole: panel.waiting > 0 ? panel.words.waitingChip.replace("{n}", panel.waiting) : panel.words.nothingWaitingChip
+            readonly property bool fits: wholeText.advanceWidth + 30 <= header.spare
+
+            x: nameText.implicitWidth + 16
+            y: 3
+            visible: waitingChip.fits || (panel.waiting > 0 && waitingChip.width <= header.spare)
+            width: waitingText.implicitWidth + 30
+            height: 36
             radius: 18
             color: panel.waiting > 0 ? Qt.rgba(panel.style.listening.r, panel.style.listening.g, panel.style.listening.b, waitingMouse.containsMouse ? 0.3 : 0.18)
                 : (waitingMouse.containsMouse ? panel.style.raised : "transparent")
             border.width: 1
             border.color: panel.waiting > 0 ? panel.style.listening : panel.style.line
 
+            TextMetrics {
+                id: wholeText
+
+                font: waitingText.font
+                text: waitingChip.whole
+            }
+
             Text {
                 id: waitingText
 
                 anchors.centerIn: parent
-                text: panel.waiting > 0 ? panel.words.waitingChip.replace("{n}", panel.waiting) : panel.words.nothingWaitingChip
+                text: waitingChip.fits || panel.waiting === 0 ? waitingChip.whole : String(panel.waiting)
                 color: panel.waiting > 0 ? panel.style.strong : panel.style.quiet
                 font.family: panel.style.family
                 font.pixelSize: panel.style.body - 1
@@ -148,71 +236,116 @@ Rectangle {
             }
         }
 
-        Item { Layout.fillWidth: true }
+        Row {
+            id: pages
 
-        Repeater {
-            model: [{ id: "now", label: "Now" }, { id: "history", label: "History" }, { id: "settings", label: "Settings" }]
+            x: header.stacked ? 0 : parent.width - buttons.width - 10 - width
+            y: header.drop
+            spacing: 10
 
-            Rectangle {
-                required property var modelData
-                readonly property bool lit: panel.view === modelData.id || (modelData.id === "now" && panel.view === "tasks")
+            Repeater {
+                model: [{ id: "now", label: "Now" }, { id: "history", label: "History" }, { id: "settings", label: "Settings" }]
 
-                implicitWidth: tabText.implicitWidth + 34
-                implicitHeight: 42
-                radius: 21
-                color: lit ? panel.style.line : (tabMouse.containsMouse ? panel.style.raised : "transparent")
-                border.width: 1
-                border.color: panel.style.line
+                Rectangle {
+                    id: tab
 
-                Text {
-                    id: tabText
+                    required property var modelData
+                    readonly property bool lit: panel.view === modelData.id || (modelData.id === "now" && panel.view === "tasks")
 
-                    anchors.centerIn: parent
-                    text: modelData.label
-                    color: parent.lit ? panel.style.strong : panel.style.text
-                    font.family: panel.style.family
-                    font.pixelSize: panel.style.body
-                }
+                    width: tabText.implicitWidth + 34
+                    height: 42
+                    radius: 21
+                    color: tab.lit ? panel.style.tint(panel.style.line, panel.style.control, 0.25) : (tabMouse.containsMouse ? panel.style.raised : "transparent")
+                    border.width: 1
+                    border.color: tab.lit ? panel.style.tint(panel.style.line, panel.style.control, 0.6) : panel.style.line
 
-                MouseArea {
-                    id: tabMouse
+                    Text {
+                        id: tabText
 
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: panel.viewRequested(modelData.id === "now" && panel.card === null ? "tasks" : modelData.id)
+                        anchors.centerIn: parent
+                        text: tab.modelData.label
+                        color: tab.lit ? panel.style.strong : panel.style.text
+                        font.family: panel.style.family
+                        font.pixelSize: panel.style.body
+                    }
+
+                    MouseArea {
+                        id: tabMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.viewRequested(tab.modelData.id === "now" && panel.card === null ? "tasks" : tab.modelData.id)
+                    }
                 }
             }
         }
 
-        Rectangle {
-            implicitWidth: 42
-            implicitHeight: 42
-            radius: 21
-            color: closeMouse.containsMouse ? panel.style.line : "transparent"
+        Row {
+            id: buttons
 
-            Text {
-                anchors.centerIn: parent
-                text: "✕"
-                color: panel.style.text
-                font.pixelSize: 19
+            anchors.right: parent.right
+
+            // Onto the grid: two tiles side by side; or off it again: one card over another.
+            BarButton {
+                Accessible.name: panel.windowed ? "Float" : "Tile"
+                strokes: panel.windowed ? "M 7 4 H 17 V 12 H 7 Z M 4 8 V 16 H 13" : "M 3 4 H 17 V 16 H 3 Z M 10 4 V 16 M 10 10 H 17"
+                onClicked: panel.windowRequested(!panel.windowed)
             }
 
-            MouseArea {
-                id: closeMouse
-
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+            BarButton {
+                Accessible.name: "Close"
+                strokes: "M 5 5 L 15 15 M 15 5 L 5 15"
                 onClicked: panel.closeRequested()
             }
         }
     }
 
+    // A round button in the bar, its sign drawn in a 20 by 20 box.
+    component BarButton: Rectangle {
+        id: barButton
+
+        property string strokes
+        signal clicked
+
+        width: 42
+        height: 42
+        radius: 21
+        color: barButtonMouse.containsMouse ? panel.style.line : "transparent"
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: barButton.clicked()
+
+        Shape {
+            anchors.centerIn: parent
+            width: 20
+            height: 20
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                strokeColor: barButtonMouse.containsMouse ? panel.style.strong : panel.style.text
+                strokeWidth: 1.6
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+
+                PathSvg { path: barButton.strokes }
+            }
+        }
+
+        MouseArea {
+            id: barButtonMouse
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: barButton.clicked()
+        }
+    }
+
     // Now holds two things: the card shown big, and Tasks.
     Row {
-        x: 136
-        y: 80
+        x: header.start
+        y: 80 + header.drop
         spacing: 22
         visible: panel.view === "now" || panel.view === "tasks"
 
@@ -242,9 +375,9 @@ Rectangle {
                 Rectangle {
                     anchors.bottom: parent.bottom
                     width: parent.width
-                    height: 2
-                    radius: 1
-                    color: subTab.lit ? panel.style.strong : "transparent"
+                    height: 3
+                    radius: 1.5
+                    color: !subTab.lit ? "transparent" : panel.view === "tasks" ? panel.style.thinking : panel.accent
                 }
 
                 MouseArea {
@@ -264,9 +397,9 @@ Rectangle {
     Tasks {
         id: tasksPage
 
-        x: 32
-        y: 124
-        width: parent.width - 64
+        x: panel.nowSide
+        y: 124 + header.drop
+        width: parent.width - 2 * panel.nowSide
         height: parent.height - y - 20
         visible: panel.view === "tasks"
         active: panel.visible && panel.view === "tasks"
@@ -282,9 +415,12 @@ Rectangle {
         // Where the list or the page starts: under the text, if there is any.
         readonly property real below: nowText.hasText ? nowText.implicitHeight + 16 : 0
         readonly property int foot: 28
+        // His text scrolls on its own, and with a list or code that a short window leaves no room for.
+        readonly property bool page: (panel.card?.page ?? "") !== ""
+        readonly property bool flows: !nowPage.page && (!(panel.listing || panel.coding) || nowPage.height - nowPage.below < 220)
 
         x: panel.nowSide
-        y: 124
+        y: 124 + header.drop
         width: parent.width - 2 * panel.nowSide
         height: parent.height - y - nowPage.foot
         visible: panel.view === "now"
@@ -292,11 +428,12 @@ Rectangle {
         Column {
             id: nowText
 
+            parent: nowPage.flows ? listView.contentItem : nowPage
             readonly property bool hasText: !!(panel.card?.title || panel.card?.big || (panel.card?.lines ?? []).length)
 
             // Over a list it keeps the card's usual width, so the lines wrap the same however
             // wide the list makes the card.
-            width: panel.listing ? panel.base.w - 2 * panel.nowSide : parent.width
+            width: panel.listing && !panel.windowed ? panel.base.w - 2 * panel.nowSide : nowPage.width
             spacing: 8
             visible: panel.card !== null
 
@@ -308,12 +445,12 @@ Rectangle {
 
             Text {
                 width: parent.width
-                text: (panel.card?.title ?? "").toUpperCase()
+                text: panel.card?.title ?? ""
                 visible: text.length > 0
-                color: panel.style.quiet
+                color: panel.listing || panel.coding ? panel.style.strong : panel.accent
                 font.family: panel.style.family
-                font.pixelSize: panel.style.body
-                font.letterSpacing: 1
+                font.pixelSize: 26
+                font.weight: Font.DemiBold
                 wrapMode: Text.Wrap
             }
 
@@ -321,9 +458,9 @@ Rectangle {
                 width: parent.width
                 text: panel.card?.big ?? ""
                 visible: text.length > 0
-                color: panel.style.strong
+                color: panel.accent
                 font.family: panel.style.family
-                font.pixelSize: 68
+                font.pixelSize: Math.max(40, Math.min(96, nowPage.width / 7))
                 font.weight: Font.DemiBold
                 wrapMode: Text.Wrap
             }
@@ -343,18 +480,51 @@ Rectangle {
             }
 
             Repeater {
+                id: shownLines
+
                 model: panel.spokenLines.length > 0 ? [] : (panel.card?.lines ?? [])
 
-                Ruby {
+                // What he shows as a list takes a colour a line; what he says is plain words.
+                Item {
+                    id: shownLine
+
                     required property string modelData
+                    required property int index
+                    readonly property bool marked: shownLines.count > 1 && !panel.card?.persona
+                    readonly property color hue: panel.style.accent("", panel.turn + shownLine.index)
 
                     width: nowText.width
-                    text: modelData
-                    readings: panel.readings
-                    color: panel.style.text
-                    family: panel.style.family
-                    size: 22
-                    format: Text.AutoText
+                    height: lineText.implicitHeight + (shownLine.marked ? 20 : 0)
+
+                    Rectangle {
+                        visible: shownLine.marked
+                        anchors.fill: parent
+                        radius: 10
+                        color: panel.style.tint(panel.style.raised, shownLine.hue, 0.17)
+
+                        Rectangle {
+                            x: 10
+                            y: 10
+                            width: 4
+                            height: parent.height - 20
+                            radius: 2
+                            color: shownLine.hue
+                        }
+                    }
+
+                    Ruby {
+                        id: lineText
+
+                        x: shownLine.marked ? 26 : 0
+                        y: shownLine.marked ? 10 : 0
+                        width: parent.width - x - (shownLine.marked ? 14 : 0)
+                        text: shownLine.modelData
+                        readings: panel.readings
+                        color: panel.style.text
+                        family: panel.style.family
+                        size: 22
+                        format: Text.AutoText
+                    }
                 }
             }
         }
@@ -363,12 +533,14 @@ Rectangle {
         Flickable {
             id: listView
 
-            y: nowPage.below
+            readonly property real above: nowPage.flows ? nowPage.below : 0
+
+            y: nowPage.flows ? 0 : nowPage.below
             width: parent.width
             height: parent.height - y
-            visible: panel.listing || panel.coding
+            visible: !nowPage.page
             contentWidth: width
-            contentHeight: panel.coding ? codeColumn.implicitHeight : listGrid.implicitHeight
+            contentHeight: listView.above + (panel.coding ? codeColumn.implicitHeight : listGrid.implicitHeight)
             interactive: contentHeight > height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -382,6 +554,7 @@ Rectangle {
             Column {
                 id: codeColumn
 
+                y: listView.above
                 width: listView.width
                 spacing: 16
 
@@ -397,7 +570,7 @@ Rectangle {
                         size: 21
                         owner: panel.card
                         commands: panel.commands
-                        outputMost: Math.max(160, Math.min(480, (panel.room.h - panel.chrome - nowPage.below) * 0.45))
+                        outputMost: Math.max(160, Math.min(480, ((panel.windowed ? panel.height : panel.room.h) - panel.chrome - nowPage.below) * 0.45))
                     }
                 }
             }
@@ -405,12 +578,30 @@ Rectangle {
             ListGrid {
                 id: listGrid
 
+                // Floating, the card grows to fit its columns; a window's columns fit the window. Both in
+                // one value, so going from one to the other never lays the list out half way.
+                readonly property var shape: panel.windowed ? listGrid.inWindow() : listGrid.floating()
+
+                function inWindow(): var {
+                    const columns = Place.columnsIn(listView.width, 300, listGrid.columnGap);
+                    return { width: Math.min(460, Math.floor((listView.width + listGrid.columnGap) / columns - listGrid.columnGap)),
+                        least: columns, most: columns, base: listView.height, room: listView.height };
+                }
+
+                function floating(): var {
+                    const above = panel.chrome + nowPage.below, side = 2 * panel.nowSide;
+                    return { width: 340, least: Place.columnsIn(panel.base.w - side, 340, listGrid.columnGap),
+                        most: Place.columnsIn(panel.room.w - side, 340, listGrid.columnGap), base: panel.base.h - above, room: panel.room.h - above };
+                }
+
+                y: listView.above
                 style: panel.style
                 sections: panel.listing ? panel.card.sections : []
-                minColumns: Place.columnsIn(panel.base.w - 2 * panel.nowSide, listGrid.columnWidth, listGrid.columnGap)
-                maxColumns: Place.columnsIn(panel.room.w - 2 * panel.nowSide, listGrid.columnWidth, listGrid.columnGap)
-                baseHeight: panel.base.h - panel.chrome - nowPage.below
-                roomHeight: panel.room.h - panel.chrome - nowPage.below
+                columnWidth: listGrid.shape.width
+                minColumns: listGrid.shape.least
+                maxColumns: listGrid.shape.most
+                baseHeight: listGrid.shape.base
+                roomHeight: listGrid.shape.room
                 onToggled: (section, item, done) => panel.itemToggled(section, item, done)
             }
         }
@@ -431,6 +622,9 @@ Rectangle {
 
         Text {
             anchors.centerIn: parent
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
             visible: panel.card === null
             text: "Nothing to show yet. Ask me to show you something, or to enlarge a card."
             color: panel.style.quiet
@@ -443,9 +637,9 @@ Rectangle {
     History {
         id: historyPage
 
-        x: 32
-        y: 104
-        width: parent.width - 64
+        x: panel.nowSide
+        y: 104 + header.drop
+        width: parent.width - 2 * panel.nowSide
         height: parent.height - y - 20
         visible: panel.view === "history"
         active: panel.visible && panel.view === "history"
@@ -461,9 +655,9 @@ Rectangle {
     Settings {
         id: settingsPage
 
-        x: 32
-        y: 104
-        width: parent.width - 64
+        x: panel.nowSide
+        y: 104 + header.drop
+        width: parent.width - 2 * panel.nowSide
         height: parent.height - y - 20
         visible: panel.view === "settings"
         active: panel.visible && panel.view === "settings"
