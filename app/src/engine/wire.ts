@@ -268,6 +268,20 @@ export type TurnEvent = {
   source?: string;
 };
 
+/** What he is saying at his desk right now; `final` is the full transcription taking its place. */
+export type LiveWords = {
+  kind: "live_words";
+  id: string;
+  text: string;
+  persona: string;
+  section: string;
+  state: "live" | "final" | "gone";
+  /** Heard nothing more for this long, the words go away on their own. */
+  ttl_s: number;
+  /** Unix seconds. */
+  since: number;
+};
+
 export type HubEvent =
   | { kind: "message"; section: string; id?: number }
   | { kind: "sections" }
@@ -278,6 +292,7 @@ export type HubEvent =
   | { kind: "busy"; turns: BusyTurn[]; at: number }
   | { kind: "memory"; change: string; id: number }
   | { kind: "coach"; state: string }
+  | LiveWords
   | { kind: "claude_auth"; needed: boolean }
   | { kind: "restarting"; reason: string; at: number; back_s?: number }
   | { kind: string; [field: string]: unknown };

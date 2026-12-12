@@ -285,6 +285,11 @@ line shows "Got it, after this step" for five seconds, so he knows he was heard 
 marks the turn that came in behind another one from him, never a watcher's, a schedule's or a
 background run's). The line then goes back to the running step.
 
+What Marcus is saying shows under the pill word by word while he says it (`WordsBox.qml`), up to four
+lines with the newest in view. The full transcription takes its place there and stands for 3.5 s. With
+History open in the central card the words are its newest row, which becomes the stored line once it is
+in the history. `busy.py` passes the hub's `live_words` on as its `words` line.
+
 A small blue count on his disc says how much waits on Marcus: every pending question
 (`GET /v1/questions` and the `question` event) and every task card waiting on him, as `busy.py`'s
 `needs` line (`NeedsYou.qml`). It only shows while he is up and never raises him on its own.

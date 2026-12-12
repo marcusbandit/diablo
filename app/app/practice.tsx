@@ -12,7 +12,7 @@ import { openTalk } from "../src/layout";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { useChosenPersona } from "../src/persona";
-import { bigSize, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Practice, readPractice, readWords, type Word, type Words } from "../src/practice";
+import { bigSize, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Practice, readPractice, readWords, withLive, type Word, type Words } from "../src/practice";
 import { S } from "../src/strings";
 import { color, font, learned, radius, space, state, type } from "../src/tokens";
 import { RubyText } from "../src/ui/Markdown";
@@ -134,7 +134,10 @@ export default function PracticeRoom() {
     const at = ++newest.current;
     const read = readPractice(await engine.practice());
     if (at !== newest.current) return;
-    if (read) setP(read);
+    if (read) {
+      setP(read);
+      engine.heardLive(read.session?.lines.map((l) => l.clientId ?? null) ?? null);
+    }
     setFailed(!read);
     if (!read || read.session?.open) return;
     void engine.practiceWords().then((listed) => {
@@ -191,7 +194,7 @@ export default function PracticeRoom() {
   const on = p?.session ?? null;
   const open = on?.open ?? null;
   const size = open ? bigSize(open.big) : 0;
-  const said = on ? exchanges(on.lines) : [];
+  const said = on ? exchanges(withLive(on.lines, s.practiceLive)) : [];
   const score = on ?? p?.last ?? null;
   // An open question hides the words, whose meanings would answer it.
   const shown = open ? null : words;
@@ -252,7 +255,7 @@ export default function PracticeRoom() {
                 <View>
                   <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.said}</Text>
                   {said.map((x) => (
-                    <Row key={x.id} x={x} />
+                    <Row key={x.key} x={x} />
                   ))}
                 </View>
               ) : null}

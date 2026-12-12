@@ -1,7 +1,7 @@
 /** The Japanese practice session as the hub tells it (GET /v1/coach), read into what the room draws. */
 
 export type Ask = "mean" | "repeat" | "say" | "reply";
-export type Said = { id: number; mine: boolean; text: string; verdict: string };
+export type Said = { id: number; mine: boolean; text: string; verdict: string; clientId?: string | null };
 /** big is what stands large: the Japanese line, or the English when he is to say it in Japanese. */
 export type Open = { id: string; ask: Ask; big: string; small: string };
 export type Session = { id: number; asking: boolean; right: number; missed: number; open: Open | null; lines: Said[] };
@@ -30,7 +30,7 @@ function lines(v: unknown): Said[] {
   return (Array.isArray(v) ? v : [])
     .map(obj)
     .filter((x): x is Raw => !!x && !!str(x.text))
-    .map((x) => ({ id: num(x.id), mine: x.role === "user", text: str(x.text), verdict: str(x.verdict) }));
+    .map((x) => ({ id: num(x.id), mine: x.role === "user", text: str(x.text), verdict: str(x.verdict), clientId: str(x.client_id) || null }));
 }
 
 export function readPractice(v: unknown): Practice | null {
@@ -45,16 +45,23 @@ export function readPractice(v: unknown): Practice | null {
   };
 }
 
-export type Exchange = { id: number; mine: string; verdict: string; his: string };
+export type Exchange = { key: string; mine: string; verdict: string; his: string };
+
+/** The lines with the answer he is still saying at the end, until the hub has that very answer. */
+export function withLive(said: Said[], live: { id: string; text: string } | null): Said[] {
+  if (!live || said.some((l) => l.clientId === live.id)) return said;
+  return [...said, { id: 0, mine: true, text: live.text, verdict: "", clientId: live.id }];
+}
 
 /** What was said as exchanges, his answer with what came back on it, the newest on top. */
 export function exchanges(said: Said[]): Exchange[] {
   const out: Exchange[] = [];
   for (const line of said) {
     const now = out[out.length - 1];
-    if (line.mine) out.push({ id: line.id, mine: line.text, verdict: line.verdict, his: "" });
+    const key = line.clientId ?? String(line.id);
+    if (line.mine) out.push({ key, mine: line.text, verdict: line.verdict, his: "" });
     else if (now) now.his = `${now.his} ${line.text}`.trim();
-    else out.push({ id: line.id, mine: "", verdict: "", his: line.text });
+    else out.push({ key, mine: "", verdict: "", his: line.text });
   }
   return out.reverse();
 }

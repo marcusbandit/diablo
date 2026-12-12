@@ -136,6 +136,9 @@ Window {
         "live-working": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }], pill: "working", live: ["Reading your mail", 40] },
         "live-thinking": { mood: "thinking", at: [240, 180], cards: [], pill: "thinking", live: ["Searching the web", 125] },
         "live-long": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }], pill: "working", live: ["Checking T3 on a-much-longer-machine-name", 3900] },
+        "words-short": { mood: "listening", at: [240, 180], cards: [], pill: "listening", said: "Turn the desk lamp" },
+        "words-milim": { mood: "listening", persona: "milim", at: [240, 180], cards: [], pill: "listening", said: "Remind me to water the basil when I get home and then put" },
+        "words-long": { mood: "listening", at: [240, 180], cards: [], pill: "listening", said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four" },
         "live-receipt": { mood: "listening", at: [240, 180], cards: [], pill: "listening", live: ["Reading your mail", 40], heard: 1 },
         "needs-count": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], pill: "working", live: ["Reading your mail", 40], needs: 3 },
         "needs-awake": { mood: "speaking", at: [240, 180], cards: [], pill: "speaking", needs: 1 },
@@ -212,6 +215,7 @@ Window {
         "panel-training": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-learning": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-history": { mood: "asleep", panel: { view: "history" } },
+        "panel-history-words": { mood: "listening", panel: { view: "history" }, said: "And could you move my dentist appointment to" },
         "panel-history-ruby": { mood: "asleep", screen: [1280, 1300], panel: { view: "history" } },
         "panel-now-ruby": { mood: "asleep", panel: { view: "now", card: { title: "Diablo", persona: "diablo", lines: win.rubyText } } },
         "card-ruby": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: win.rubyText }] },
@@ -331,8 +335,9 @@ Window {
         y: win.panelScene ? win.panelSpot.y + 4 : Math.max(12, Math.min(win.height - height - 12, win.orbSpot.y))
         z: 2
         visible: !win.tile
-        readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
+        readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0, wordsBox.visible ? wordsBox.width : 0)
         readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
+            + (wordsBox.visible ? (pill.visible || liveLine.visible ? 4 : 0) + wordsBox.height : 0)
         width: orbBox.width + (sideWidth > 0 ? 8 + sideWidth : 0)
         height: 100
 
@@ -398,7 +403,18 @@ Window {
             live: win.liveNow
             heard: win.s.heard ? Date.now() / 1000 - 0.5 : 0
             x: win.flipX ? group.sideWidth - width : orbBox.width + 8
-            y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
+            y: wordsBox.visible ? wordsBox.y + wordsBox.height + 4
+                : pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
+        }
+
+        WordsBox {
+            id: wordsBox
+
+            style: theme
+            words: win.s.said ? { id: "preview", text: win.s.said, state: "live" } : null
+            visible: wordsBox.text !== "" && !win.panelScene
+            x: win.flipX ? group.sideWidth - width : orbBox.width + 8
+            y: (orbBox.height - group.sideHeight) / 2 + (pill.visible ? pill.height + 4 : 0)
         }
 
         NeedsYou {
@@ -544,6 +560,7 @@ Window {
         hubUrl: win.hub
         hubToken: "preview-token"
         readings: furigana
+        spokenWords: win.s.said && win.panelScene ? { id: "preview", text: win.s.said, state: "live", section: "diablo", persona: "diablo", since: Date.now() / 1000, ttl_s: 60 } : null
         tasks: win.sampleTasks(win.s.panel?.tasks ?? "none")
         hubLoad: win.sampleLoad(win.s.panel?.hub ?? "")
         commands: win.sampleRuns

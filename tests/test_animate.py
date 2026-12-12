@@ -45,6 +45,9 @@ class AnimateFlowTest(unittest.TestCase):
                 return {}
 
         class Timeline:
+            def drop_live(self):
+                pass
+
             def mark(self, *a):
                 pass
 
