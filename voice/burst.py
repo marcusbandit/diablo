@@ -10,6 +10,7 @@ one is spoken the moment it is in, as before, and only a lone turn says its firs
 
 import itertools
 import logging
+import re
 import threading
 import time
 
@@ -252,10 +253,28 @@ def answer_of(job, intro=True):
     return cues.join(w for w in list(job["early"]) + [job["words"]] if w and w.strip() and w != opened).strip()
 
 
+STOPS = re.compile(r"[.!?][\"')\]\u201d\u2019]*(?=\s)|[\u3002\uff01\uff1f][\u300d\u300f\u201d\u2019)]*")
+
+
+def stop_in(text, room):
+    """Where the last sentence that fits in room characters ends, Japanese ones included, or 0."""
+    return max((found.end() for found in STOPS.finditer(text) if found.end() <= room), default=0)
+
+
+def lines_of(reply):
+    """A reply as its sentences, or as one line when splitting would lose words: "42. Yes." is no list."""
+    lines = sentences.split(reply)
+    return lines if lines and sentences.key(" ".join(lines)) == sentences.key(reply) else [reply]
+
+
 def opening(reply, room):
     """(lines, whether that is all of it): the sentences of a reply that fit in room characters, at least
-    one, and the question it ends on when the cut would have left that out."""
-    lines = sentences.split(reply)
+    one, and the question it ends on when the cut would have left that out. A Japanese paragraph without
+    spaces is one line, so a first line longer than the room is cut at the last stop inside it."""
+    lines = lines_of(reply)
+    end = stop_in(lines[0], room) if len(lines[0]) > room else 0
+    if end and lines[0][end:].strip():
+        return [str(lines[0][:end]).strip()], False
     size, fits = 0, 0
     for line in lines:
         size += len(line) + 1
@@ -282,7 +301,7 @@ def plan(jobs, whole=False):
             twin["same"].append(job)
             continue
         if not parts or whole:
-            lines, every = sentences.split(words) or [words], True
+            lines, every = lines_of(words), True
         elif room > 0:
             lines, every = opening(words, room)
             room -= sum(len(line) + 1 for line in lines)

@@ -173,6 +173,59 @@ class TestReplay(HubCase):
         self.aloud(LONG_JAPANESE, "all")
 
 
+class TestLongLines(unittest.TestCase):
+    """A Japanese paragraph without spaces comes from the hub as one long line."""
+
+    PARAGRAPH = "今日は朝から空が青くて、庭の花がきれいです。" * 80
+
+    def words(self, summary=""):
+        said, tl = [], timeline.Timeline()
+
+        def ask(cfg, text, *rest, on_say=None, **more):
+            on_say(self.PARAGRAPH)
+            return {"reply": self.PARAGRAPH, "spoken_first": self.PARAGRAPH, "rest": "", "backend": "claude"}
+
+        with mock.patch.object(ears, "ask", side_effect=ask), mock.patch.object(ears, "sum_up", return_value=summary):
+            words = ears.answer_words({}, "tell me", [], None, {}, tl, said.append)
+        return said, words, tl
+
+    def test_in_practice_it_is_said_whole(self):
+        self.addCleanup(practice.WAITING.drop)
+        practice.keep({"coach": {"id": "q1", "question": "天気?"}, "say_parts": ["天気?"]})
+        said, words, tl = self.words()
+        self.assertEqual((said, words, tl.info.get("unread")), ([self.PARAGRAPH], "", None))
+
+    def test_outside_practice_it_is_summed_up_or_cut_at_a_sentence_and_never_passed_for_whole(self):
+        practice.WAITING.drop()
+        said, words, tl = self.words("That ran long. Shall I read it all?")
+        self.assertEqual((said, words), ([], "That ran long. Shall I read it all?"))
+        said, words, tl = self.words()
+        self.assertEqual(said, [])
+        self.assertTrue(words.startswith("今日は"))
+        self.assertTrue(words.endswith("です。 The rest is in the chat."))
+        self.assertTrue(tl.info["unread"])
+
+
+class TestState(unittest.TestCase):
+    def state(self, *parts, **info):
+        tl = timeline.Timeline()
+        tl.note(client_id="ears-1", **info)
+        with mock.patch.object(ears.hubclient, "report_place") as sent:
+            for line, heard_of_it in parts:
+                ears.spoke(tl, line)
+                ears.place_heard({}, tl, False, False, heard=[line] if heard_of_it else [])
+        return sent.call_args.kwargs["state"], sent.call_args.args[2]
+
+    def test_an_answer_the_voice_could_not_say_after_its_first_line_is_partly_spoken(self):
+        self.assertEqual(self.state(("On the list:", True), ("The lamp is off.", False)), ("part", False))
+        self.assertEqual(self.state(("On the list:", True), ("The lamp is off.", True)), ("all", True))
+
+    def test_the_line_that_says_he_is_starting_is_no_part_of_the_reply(self):
+        opened = dict(intro="Let me look.", written="The lamp is off.")
+        self.assertEqual(self.state(("Let me look.", True), ("The lamp is off.", False), **opened), ("none", False))
+        self.assertEqual(self.state(("Let me look.", True), **dict(opened, written="Let me look. ")), ("all", True))
+
+
 class TestWhatTheChatSays(HubCase):
     def held(self, text, reply):
         self.ask(text, reply, hold=True)

@@ -178,7 +178,7 @@ SPOKEN_CHARS = 1200
 def say_room():
     """How long a reply may be before it is summed up instead: while practice is on he has no chat in front
     of him and the next question waits behind the reply, so there it is said in full."""
-    return kept.READ_CHARS if practice.WAITING.item is not None else SPOKEN_CHARS
+    return kept.READ_CHARS if practice.WAITING.on() else SPOKEN_CHARS
 
 
 SUM_UP_TIMEOUT_S = 25.0
@@ -1171,7 +1171,7 @@ def _say_ready(mic, speaker, cfg, detector, tap):
         if say_answer(mic, speaker, following(job, early), cfg, detector, tap, job["tl"], first=True):
             PENDING.drop(job)
             return True
-    jobs, parts = PENDING.take(whole=practice.WAITING.item is not None)
+    jobs, parts = PENDING.take(whole=practice.WAITING.on())
     if not jobs:
         return False
     thinking_changed()
@@ -1202,8 +1202,7 @@ def say_burst(mic, speaker, jobs, parts, cfg, detector, tap):
         if job["tl"] is not None:
             job["tl"].note(burst=[each["said"][:120] for each in jobs])
     voiced = [part for part in parts if part["lines"]]
-    if voiced and not all(part["all"] for part in parts):
-        voiced[-1]["lines"].append(REST_IN_CHAT)
+    closing = bool(voiced) and not all(part["all"] for part in parts)
     for job in jobs:
         if any(job is part["job"] or job in part["same"] for part in voiced):
             continue
@@ -1222,11 +1221,15 @@ def say_burst(mic, speaker, jobs, parts, cfg, detector, tap):
             if not part["all"]:
                 tl.note(unread=True)
             voice_of(tl)
-            MORE["on"] = at + 1 < len(voiced)
+            MORE["on"] = closing or at + 1 < len(voiced)
             lines = part["lines"]
             cut = bool(say_answer(mic, speaker, lines if len(lines) > 1 else lines[0], cfg, detector, tap, tl))
             for job in part["same"]:
                 same_heard(cfg, job["tl"], tl)
+        if closing and not cut:
+            # A reply of its own, so a cut in it is never taken for a cut in an answer.
+            MORE["on"] = False
+            cut = bool(say_answer(mic, speaker, REST_IN_CHAT, cfg, detector, tap, timeline.Timeline()))
     finally:
         MORE["on"] = False
         with _state_lock:
@@ -1774,9 +1777,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             tl.mark("ack_back")
             tl.mark("first_sentence")
         heard.append(line)
-        words = spoken(line.strip())
-        if intro and words:
-            tl.note(intro=words)
+        words = spoken(line.strip(), None)
         if words and beat and len(heard) == 1:
             # The beat said "very well" already; "On it, checking now" goes on with "Checking now".
             words = cues.after(words, phrases.after_beat(words))
@@ -1784,7 +1785,9 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
                 tl.note(ack_skipped=line[:120])
         if not words or capped:
             return
-        if first and sum(len(w) + 1 for w in first) + len(words) > room:
+        if intro:
+            tl.note(intro=words)
+        if sum(len(w) + 1 for w in first) + len(words) > room:
             # As long a reply as he says in one go; the rest is summed up once the answer is in.
             capped.append(words)
             return
@@ -1860,7 +1863,10 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             # The window opens after the offer however it ends, and however the line is split to say.
             asking(sentences_of(line)[-1])
             return line
-    return said_aloud(REST_IN_CHAT if capped else reply, say, left)
+    if capped and not first:
+        # Its one long line was held back for the sum-up that failed, so its opening is said instead.
+        reply = cues.Line(found.get("reply") or "", found.get("expressive"))
+    return said_aloud(REST_IN_CHAT if capped and first else reply, say, left)
 
 
 LONG = {"text": "", "at": 0.0, "client_id": ""}
@@ -1952,9 +1958,9 @@ def spoken(reply, limit=SPOKEN_CHARS):
     if limit is None or len(text) <= limit:
         return text
     cut = text[:max(limit, 0)]
-    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "), cut.rfind("\u3002"), cut.rfind("\uff1f"), cut.rfind("\uff01"))
+    end = burst.stop_in(cut + " ", len(cut))
     if end > min(100, limit // 2):
-        cut = cut[: end + 1]
+        cut = cut[:end]
     elif limit < SPOKEN_CHARS:
         cut = ""
     return f"{cut} The rest is in the chat.".strip()
@@ -2555,10 +2561,12 @@ def place_heard(cfg, tl, cut, first, speaker=None, handed=None, heard=None):
     if tl is None:
         return
     words = captions.words_heard() if heard is None else heard
-    if words:
+    if any(answers_him(tl, line) for line in words):
         tl.info["played"] = True
-    if getattr(speaker, "missed", None) and isinstance(speaker.missed, list):
+    told = len(tl.info.get("spoken") or [])
+    if told > tl.info.get("told", 0) and not words or isinstance(getattr(speaker, "missed", None), list) and speaker.missed:
         tl.info["missed"] = True
+    tl.info["told"] = told
     # A sum-up said in place of the rest shares words with the reply, so it is never counted.
     if first or not tl.info.get("summed"):
         tl.info.setdefault("heard_words", []).extend(words)
@@ -2566,7 +2574,15 @@ def place_heard(cfg, tl, cut, first, speaker=None, handed=None, heard=None):
     if first and not stopped:
         return
     tl.info["aloud"] = aloud(tl, stopped) if handed or tl.info.get("spoken") else ""
-    place_report(cfg, tl, over=not stopped and not tl.info.get("unread"), state=tl.info["aloud"])
+    over = tl.info["aloud"] == "all" if tl.info["aloud"] else not stopped and not tl.info.get("unread")
+    place_report(cfg, tl, over=over, state=tl.info["aloud"])
+
+
+def answers_him(tl, line):
+    """Whether a line heard is part of the reply. The line that only said he was starting is not, unless the
+    written reply holds it too."""
+    said, intro = sentences.key(line), sentences.key(tl.info.get("intro"))
+    return not intro or said not in intro or intro in sentences.key(tl.info.get("written"))
 
 
 def aloud(tl, stopped):
@@ -2613,7 +2629,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
             if len(words) <= 1:
                 words = words[0] if words else ""
     elif len(words) > SPOKEN_CHARS:
-        words = sentences.split(words)
+        words = burst.lines_of(words)
     tl = tl or timeline.Timeline()
     tl.drop_live()
     marks = ("ack_ready", "ack_spoken") if first else ("tts_ready", "spoken")

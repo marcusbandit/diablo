@@ -249,6 +249,17 @@ class TestPlan(unittest.TestCase):
         self.assertEqual([part["all"] for part in parts], [True, False, False])
         self.assertEqual(parts[2]["lines"], [])
 
+    def test_an_earlier_japanese_paragraph_stops_at_a_sentence_too(self):
+        paragraph = "今日は朝から空が青くて、庭の花がきれいです。" * 60
+        _, parts = self.plan(paragraph, "Done.")
+        self.assertFalse(parts[1]["all"])
+        self.assertTrue(said(parts)[1].endswith("です。"))
+        self.assertLessEqual(len(said(parts)[1]), burst.EARLIER_CHARS)
+        self.assertEqual(said(self.plan(paragraph, "Done.", whole=True)[1])[1], paragraph)
+
+    def test_an_answer_that_opens_with_a_number_keeps_it(self):
+        self.assertEqual(said(self.plan("The oven is off.", "42. Anything else?")[1])[0], "42. Anything else?")
+
     def test_whole_leaves_nothing_out(self):
         long = " ".join(f"Step {n} went well." for n in range(1, 80))
         _, parts = self.plan("The oven is off.", long, "Done.", whole=True)
@@ -274,8 +285,8 @@ class TestEarsSayEveryAnswer(unittest.TestCase):
         told, saved = [], []
 
         def speak(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
-            told.append((words, tl.info["who"], ears.MORE["on"]))
-            return tl.info["who"] == cut_on
+            told.append((words, tl.info.get("who"), ears.MORE["on"]))
+            return tl.info.get("who") == cut_on
 
         with mock.patch.object(ears, "PENDING", group), mock.patch.object(ears, "INLINE_WAIT_S", 0.05), \
                 mock.patch.object(ears, "say_answer", side_effect=speak), mock.patch.object(ears, "hubclient") as hub, \
@@ -318,9 +329,10 @@ class TestEarsSayEveryAnswer(unittest.TestCase):
         self.assertEqual(hub.report_place.call_args.kwargs["state"], "none")
 
     def test_what_did_not_fit_is_said_to_be_in_the_chat(self):
-        told, _, hub = self.burst({"A": "The oven is off.", "B": " ".join(f"Step {n} went well." for n in range(80)), "C": "Done."})
-        self.assertEqual([who for _, who, _ in told], ["C", "B"])
-        self.assertEqual(told[-1][0][-1], ears.REST_IN_CHAT)
+        told, _, hub = self.burst({"A": "The oven is off.", "B": " ".join(f"Step {n} went well." for n in range(80)) + " Shall I go on?", "C": "Done."})
+        self.assertEqual([who for _, who, _ in told], ["C", "B", None])
+        self.assertEqual(told[1][0][-1], "Shall I go on?")
+        self.assertEqual(told[-1], (ears.REST_IN_CHAT, None, False))
         self.assertEqual((hub.report_place.call_args.kwargs["client_id"], hub.report_place.call_args.kwargs["state"]), ("ears-A", "none"))
 
     def test_a_quick_lone_turn_still_answers_inline(self):
