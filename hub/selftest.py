@@ -25,7 +25,7 @@ the diablo project that fixes it; never two for a key at once, and after a threa
 still there, the next one waits selftest.fix_backoff_h times the attempts so far, up to
 selftest.fix_attempts. A fault that clears and comes back within selftest.quiet_h is not told again.
 
-Red CI on main is Diablo's own job, so Marcus is not told about it: the fix thread starts in silence, and
+Red CI on main is Diablo's own job, so he is not told about it: the fix thread starts in silence, and
 he hears only when that thread fails or asks him something (hub/watch.py), or once when every attempt is
 spent and CI is still red (gave_up).
 
@@ -357,7 +357,7 @@ def save(data, path=None):
 
 
 def silent(item):
-    """A fault that is Diablo's to fix without a word to Marcus."""
+    """A fault that is Diablo's to fix without telling his owner."""
     return item.get("check") == "ci"
 
 
@@ -378,7 +378,7 @@ def gave_up_item(item, fix):
 
 def fix_prompt(item):
     detail = "\n".join("> " + line for line in str(item.get("detail") or "").replace("`", "'")[:1200].splitlines())
-    asks = (" Marcus has not been told about this fault, so if it needs him, write that last line as "
+    asks = (" The owner has not been told about this fault, so if it needs him, write that last line as "
             "NEEDS MARCUS: <one short question he can answer with yes>") if silent(item) else ""
     return (
         "The hub's self-test found a fault with a code cause. Fix it.\n\n"
