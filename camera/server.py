@@ -319,6 +319,7 @@ class Camera:
         while True:
             with self.cond:
                 while self._idle():
+                    self.failures = 0
                     self.cond.wait(1.0)
             try:
                 if not self.present():
@@ -336,7 +337,7 @@ class Camera:
                 time.sleep(1)
 
     def _capture(self):
-        self._set("starting")
+        self._set("starting", self.detail if self.failures else "")
         self._controls()
         try:
             proc = subprocess.Popen(ffmpeg_args(self.s), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
