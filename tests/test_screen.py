@@ -315,9 +315,9 @@ class TestTool(unittest.TestCase):
     def test_the_charter_says_when_to_open_settings(self):
         from hub import charter
 
-        self.assertIn("open_settings with page voice", charter.CHARTER)
-        self.assertIn("open_settings with page history", charter.CHARTER)
-        self.assertIn("open_settings with page tasks", charter.CHARTER)
+        self.assertIn("open_settings with page voice", charter.whole())
+        self.assertIn("open_settings with page history", charter.whole())
+        self.assertIn("open_settings with page tasks", charter.whole())
 
 
 class TestHubPair(unittest.TestCase):

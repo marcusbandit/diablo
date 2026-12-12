@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, charter, footprint, lockguard, mcp_server, modules, personas
 
-CHARTER_CHARS = 33500
+CHARTER_CHARS = 25700
 LOADED_TOOL_CHARS = 15500
 DEFERRED_NAME_CHARS = 5000
 SKILL_CHARS = 3500
@@ -119,13 +119,13 @@ class TestNothingHeNeedsIsGone(unittest.TestCase):
             names = {tool["name"] for persona in personas.PERSONAS for tool in listed(persona)}
         for name in ("workout_log", "meal_status", "food_delivery_options", "phone_command", "phone_trip", "desk_call",
                      "room_camera", "emit_object", "restart_self", "review_wake_clips", "stage_window", "show_on_screen"):
-            self.assertIn(name, charter.CHARTER)
+            self.assertIn(name, charter.whole())
             self.assertIn(name, names)
 
     def test_rules_never_wait_for_a_tool(self):
         for text in (charter.CHARTER, charter.MILIM_CHARTER):
             for piece in ("is locked\n", "# Buying things for him", "guests", "say-so",
-                          "Never delete projects, threads or worktrees unless he says so"):
+                          "never delete projects, threads or worktrees unless he says so"):
                 self.assertIn(piece, text)
 
     def test_a_rule_kept_with_its_tool_is_still_there(self):

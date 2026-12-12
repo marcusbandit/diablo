@@ -294,7 +294,7 @@ class TestOwnSessions(Base):
             def __init__(self, conv, lane=False, fork_from=None, turn_key="main", persona=None):
                 self.conv, self.lane, self.used, self.tokens, self.busy = conv, None, False, 0, False
                 self.persona = personas.of(persona)
-                self.seen, self.tasks, self.session_id = {}, [], f"session-{self.persona}"
+                self.seen, self.compacted, self.tasks, self.session_id = {}, False, [], f"session-{self.persona}"
 
             def alive(self):
                 return True

@@ -210,7 +210,7 @@ class TestSideSession(Case):
         sent = []
 
         class Fake:
-            used, busy, tokens, tasks, said, session_id = True, False, 0, [], "", ""
+            used, busy, tokens, tasks, said, session_id, needed = True, False, 0, [], "", "", ()
 
             def __init__(self, *args, **kwargs):
                 self.seen, self.stderr, self.lost = dict(known), [], bool(known)

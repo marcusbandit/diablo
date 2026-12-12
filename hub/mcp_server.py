@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, packs, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -31,7 +31,7 @@ SHARED = (
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
     "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
-    "choose_voice", "japanese_coach",
+    "choose_voice", "japanese_coach", "load_pack",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
@@ -327,7 +327,7 @@ def tools():
                 "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
             })
     return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool
-            for tool in listed + EXTRA + [TALK[me()]] + skillbook.TOOLS]
+            for tool in listed + EXTRA + [packs.TOOL, TALK[me()]] + skillbook.TOOLS]
 
 
 def turn_origin():
@@ -1390,6 +1390,8 @@ def call(name, arguments):
         return refused
     if name == "t3_where":
         return t3link.where()
+    if name == "load_pack":
+        return packs.tool(arguments)
     if name == "pair_device":
         return devices.pair_text(devices.mint())
     if name == "list_devices":
