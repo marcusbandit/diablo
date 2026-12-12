@@ -459,6 +459,9 @@ class ClaudeSession:
             "--mcp-config", str(config_path),
             "--settings", lockguard.hook_settings(self.conv),
             "--append-system-prompt", charter.charter(self.persona),
+            # Claude otherwise records a conversation's first prompt and sends that on every resume, so
+            # a session older than a change to the charter would never hear of it.
+            "--system-prompt-snapshot", "off",
             *self.extra_args,
         ]
         if resume:

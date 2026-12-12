@@ -344,6 +344,7 @@ class TestQueueOrBeside(unittest.TestCase):
                 asyncio.run(session.spawn("m", "low", "abc", fork=True))
         self.assertIn("--fork-session", seen["argv"])
         self.assertEqual(seen["argv"][seen["argv"].index("--resume") + 1], "abc")
+        self.assertEqual(seen["argv"][seen["argv"].index("--system-prompt-snapshot") + 1], "off")
         self.assertTrue(session.side)
 
 
