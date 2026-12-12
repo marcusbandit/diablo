@@ -72,6 +72,13 @@ class TimedWav(bytes):
         return self
 
 
+def scrubbed(text):
+    """A line without what a voice would read out wrongly, its cues in place."""
+    if isinstance(text, cues.Line):
+        return cues.Line(interrupt.scrub(str(text)), cues.between(text.expressive, interrupt.tidy))
+    return interrupt.scrub(text)
+
+
 def _wav(pcm, rate):
     buf = io.BytesIO()
     with wave.open(buf, "wb") as handle:
@@ -584,7 +591,7 @@ class Speaker:
         default order Fish once a key is set, then Cartesia, then Kokoro when the order names it,
         with Piper always last. A voice out of credits is skipped for OUT_SKIP_S. None when nothing can
         speak."""
-        text = cues.mapped(text, interrupt.scrub)
+        text = scrubbed(text)
         if not text:
             return None
         try:

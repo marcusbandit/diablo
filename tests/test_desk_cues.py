@@ -9,7 +9,7 @@ from unittest import mock
 from hub import cues, fishaudio
 from tests.test_ears_stream import PipeSpeaker, Quiet, asked
 from tests.test_fish_tts import DeskCase, FakeClient, FakeStream, fish_events
-from voice import ears, eyes, mouth, timeline, tts
+from voice import burst, ears, eyes, mouth, timeline, tts
 
 RAW = "[satisfied] The lamp is off, [break] sir."
 LINE = cues.read(RAW)
@@ -42,6 +42,10 @@ class TestSpeaker(DeskCase):
         self.assertEqual(len(face["caption"]["words"]), 5)
         self.assertEqual(face["caption"]["source"], "service")
         self.assertEqual(wav.sent, {"text": RAW, "engine": "fish", "model": "s3-pro"})
+
+    def test_a_contraction_after_a_pair_keeps_its_apostrophe(self):
+        said = tts.scrubbed(cues.read('"<stress>I</stress>\'ll go, sir."'))
+        self.assertEqual((str(said), said.expressive), ("I'll go, sir.", '"<stress>I</stress>\'ll go, sir."'))
 
     def test_mixed_japanese_keeps_its_cues_and_kana(self):
         client = self.fish(FakeStream(lines=fish_events("Done.")))
@@ -100,6 +104,12 @@ class TestReading(unittest.TestCase):
         _, words = self.answer([], {"reply": "The lamp is off.", "expressive": "[calm] The lamp is off.", "backend": "claude"})
         self.assertEqual(words.expressive, "[calm] The lamp is off.")
 
+    def test_an_answer_put_together_from_its_parts_keeps_its_cues(self):
+        self.assertEqual(burst.answer_of({"early": [], "words": LINE}).expressive, RAW)
+        both = burst.answer_of({"early": [cues.read("[calm] On it.")], "words": LINE})
+        self.assertEqual((str(both), both.expressive), ("On it. The lamp is off, sir.", f"[calm] On it. {RAW}"))
+        self.assertEqual(burst.answer_of({"early": [], "words": ""}), "")
+
     def test_markdown_goes_and_the_cues_stay(self):
         line = ears.spoken(cues.read("[calm] **The lamp** is <soft>off</soft>, see [the log](https://example.com/x)."))
         self.assertEqual((line, line.expressive),
@@ -141,6 +151,14 @@ class TestReport(Quiet):
         self.assertEqual(report.call_args.args[1], "ears-1")
         self.assertEqual([(row["text"], row["engine"]) for row in report.call_args.args[2]],
                          [(RAW, "fish"), ("Plain.", "piper")])
+
+    def test_lines_said_outside_a_turn_are_not_reported_under_the_next_one(self):
+        speaker, tl = SentSpeaker(play_s=0.01), timeline.Timeline()
+        tl.note(client_id="ears-2")
+        speaker.sent = [{"text": "Practice.", "engine": "fish", "model": "m"}]
+        with mock.patch("voice.hubclient.report_sent") as report, mock.patch.object(ears, "set_state"):
+            ears.say_answer(None, speaker, "", {}, None, None, tl)
+        report.assert_not_called()
 
 
 if __name__ == "__main__":

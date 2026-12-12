@@ -1158,7 +1158,7 @@ def _say_ready(mic, speaker, cfg, detector, tap):
     try:
         if merged is None:
             lines, last["early"] = [w for w in list(last["early"]) + [last["words"]] if w and w.strip()], []
-            return say_answer(mic, speaker, lines if len(lines) > 1 else " ".join(lines), cfg, detector, tap, tl)
+            return say_answer(mic, speaker, lines if len(lines) > 1 else (lines or [""])[0], cfg, detector, tap, tl)
         log.info("a burst of %d spoken as one reply", len(jobs))
         tl.note(burst=[job["said"][:120] for job in jobs])
         return say_answer(mic, speaker, merged, cfg, detector, tap, tl)
@@ -2434,6 +2434,8 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     before plays. True when Marcus cut it off with the name. An answer said to the end opens the
     follow-up window (REPLIED)."""
     gen, began = REPLY_GEN["n"], time.monotonic()
+    if speaker is not None:
+        speaker.sent = []
     try:
         cut = _say_answer(mic, speaker, words, cfg, detector, tap, tl, first)
     finally:
