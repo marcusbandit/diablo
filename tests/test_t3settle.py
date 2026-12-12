@@ -564,14 +564,15 @@ class TestProtections(Case):
         self.tick()
         self.assertEqual((self.state(), len(self.world.sent)), ("kept", 1))
 
-    def test_one_he_wrote_in_during_its_first_run_is_his(self):
+    def test_one_he_steered_while_it_worked_is_still_finished(self):
         self.world.thread("mcp:a", HUB, [self.world.pr(7)])
         db.add_watch("mcp:a", "box-a", "Timer app", "main")
         self.world.run("mcp:a", "running")
         self.tick()
         self.world.run("mcp:a", by="user")
         self.tick()
-        self.assertEqual((self.state(), self.world.sent), ("kept", []))
+        self.tick(HOUR)
+        self.assertEqual((self.state(), len(self.world.sent)), ("open", 1))
 
     def test_one_he_wrote_in_while_it_could_not_be_read_is_his(self):
         self.launch(project=HUB, prs=[self.world.pr(7)])

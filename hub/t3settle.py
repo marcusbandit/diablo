@@ -236,8 +236,9 @@ def messages_since(watch, since, most=MESSAGE_PAGES, chars=1):
 
 
 def marcus_came_back(watch, data, since):
-    """True when Marcus wrote in the thread after since, when the hub last had it to itself: it is his again."""
-    since = float(since or watch["checked"] or 0)
+    """True when Marcus wrote in the thread after since, when the hub last had it at rest: it is his again.
+    A word of his while its work still ran only steered it, and the thread stays the hub's to finish."""
+    since = float(since or 0)
     run = latest_run(data)
     if max(_time(run.get("requestedAt") or run.get("startedAt")), _time(run.get("completedAt"))) <= since:
         return False
@@ -310,7 +311,7 @@ def _advance(watch, data, record, kind, now):
         return _mark(watch, "open", record)
     if found and found[1] == WAIT:
         return _mark(watch, "done", dict(record, since=now))
-    if marcus_came_back(watch, data, record.get("mine_at") or watch["created"]):
+    if record.get("mine_at") and marcus_came_back(watch, data, record["mine_at"]):
         logger.info("t3 thread %s on %s is Marcus's again, left unsettled", watch["thread_id"], watch["env"])
         return _finished(watch, "kept", WORDS["step_taken"])
     if record.get("let_go"):
@@ -585,11 +586,10 @@ def recheck(read, now=None):
 def _again(watch, read, now):
     record = record_of(watch)
     record.setdefault("since", now)
+    since = record.get("asked_at") if watch["state"] == "held" else record.get("seen_at") or watch["checked"]
     try:
         data, _ = read(watch)
-        if record.pop("unread_since", None):
-            keep_record(watch["thread_id"], record)
-        if watch["state"] == "held" and marcus_came_back(watch, data, record.get("asked_at")):
+        if marcus_came_back(watch, data, since):
             logger.info("t3 thread %s on %s is Marcus's again, left unsettled", watch["thread_id"], watch["env"])
             return _finished(watch, "kept", WORDS["step_taken"])
     except Exception as error:
@@ -597,12 +597,17 @@ def _again(watch, read, now):
             return gone(watch)
         logger.info("t3 thread %s on %s not readable for settling: %s", watch["thread_id"], watch["env"], error)
         return _out_of_reach(watch, record, now)
+    if record.pop("unread_since", None):
+        record.pop("seen_at", None)
+        keep_record(watch["thread_id"], record)
     return _held(watch, data, record, now) if watch["state"] == "held" else advance(watch, data, now=now)
 
 
 def _out_of_reach(watch, record, now):
-    """A thread its running box will not let the hub read. It stays as it is until that has gone on too long."""
+    """A thread its running box will not let the hub read. It stays as it is until that has gone on too long, and
+    the hub remembers when it last did read it."""
     record.setdefault("unread_since", now)
+    record.setdefault("seen_at", watch["checked"])
     if watch["state"] == "done" and now - record["unread_since"] > OVERDUE_S:
         return lost(watch, now)
     return _mark(watch, watch["state"], record)
