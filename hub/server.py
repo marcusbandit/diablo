@@ -1079,7 +1079,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     early = on_say if source == "voice" else None
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
-    gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud)
+    gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
@@ -1165,15 +1165,17 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     return out
 
 
-def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, text, persona, aloud=None):
+def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, text, persona, aloud=None, before=None):
     """The intro line's gate for a streamed spoken turn (hub/intro.py), or None: not for a typed
     line, an answer to an ask_user question, a line answered again, or with voice.intro off. A line
-    that answers a question asked aloud gets an intro that knows the question (aloud)."""
+    that answers a question asked aloud gets an intro that knows the question (aloud). before is the
+    id his line was stored under: the intro reads the conversation up to it."""
     if on_intro is None or on_brain is None or answering is not None or question is not None:
         return None
     if not spoken_turn(source, persona_asked or (aloud.persona if aloud is not None else None)) or not intro.enabled():
         return None
-    return intro.Gate(text, persona, on_intro, lambda beat, wait=None: on_brain(beat=beat, intro_s=wait), asked=aloud)
+    return intro.Gate(text, persona, on_intro, lambda beat, wait=None: on_brain(beat=beat, intro_s=wait), asked=aloud,
+                      before=before)
 
 
 def said_aloud(body, source):

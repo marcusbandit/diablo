@@ -277,7 +277,8 @@ goes to the full brain, after Jev found no plain command and no direct answer: n
 should come within `intro_s` seconds. An intro not written within `voice.intro_budget_ms` (2000) of the
 line's arrival is dropped and a second `{"brain": "claude", "beat": true}` asks the ears for the cached
 beat instead, for an order only; a line of the answer that is ready first drops the intro too, so two
-acknowledgements never play. The main brain's message waits on the intro at most that long, so it can
+acknowledgements never play. The fast model may also choose silence, for an answer or small talk: then a
+second `{"brain": "claude", "beat": false}` comes, no intro and no beat. The main brain's message waits on the intro at most that long, so it can
 carry the intro's exact words and never acknowledge again. With `voice.intro` off, or on a locked
 desk, there is no intro and the brain line asks for the beat at once; words before a tool call stay
 unsaid either way. The last line is
