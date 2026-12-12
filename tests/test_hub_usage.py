@@ -383,7 +383,7 @@ class TestApi(UsageCase):
                 desk = usage.record
                 with mock.patch.object(usage, "record", kept[0]):
                     desk("openrouter", "jev", "calls", 1, 90, 10, 0.0001, "jev eyes", True)
-                    desk("openrouter", "jev", origin="jev", ok=False)
+                    desk("openrouter", "jev", cost=0.5, origin="jev", ok=False)
                 reported = []
                 usage.record = lambda *args: reported.append(args)
                 usage.record_decision("jev", real, origin="jev eyes")

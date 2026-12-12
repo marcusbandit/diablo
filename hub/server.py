@@ -2264,7 +2264,7 @@ def usage_add(body: UsageIn, _: None = Depends(require_token)):
     if not 0 <= body.units <= 1_000_000:
         raise HTTPException(status_code=400, detail="units out of range")
     cost = usage.call_cost(body.service, body.model, body.unit, body.units) if body.ok else None
-    if cost is None:
+    if cost is None and body.ok:
         cost = body.cost
     usage.record(body.service, body.model, body.unit, body.units, body.tokens_in, body.tokens_out, cost, origin=body.origin or "client", ok=body.ok)
     if body.failure == "credits" and body.service in usage.OUT_TRACKED:

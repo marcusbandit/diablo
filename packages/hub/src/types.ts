@@ -199,6 +199,9 @@ export type UsageModelRow = {
 export type UsageDay = {
   day: string;
   value: number;
+  calls?: number;
+  cost?: number | null;
+  tokens?: number;
 };
 
 export type UsageHour = {
@@ -229,6 +232,8 @@ export type UsageService = {
   month: UsageSpan;
   /** Since the report's `since`, or null when none was asked for. */
   session?: UsageSpan | null;
+  /** Over the days asked for, or null when none were. */
+  window?: UsageSpan | null;
   history: UsageDay[];
   /** Today by the hour so far, oldest first. */
   hours?: UsageHour[];
