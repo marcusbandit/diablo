@@ -118,8 +118,15 @@ class TestNote(unittest.TestCase):
         line = japanese.note("turn on the lights", store.get, store.put, Dice(0.0), NOW)
         self.assertTrue(line.startswith("[japanese, level 0 of 5"))
         self.assertIn("at the start", line)
-        self.assertIn("single words only", line)
+        self.assertIn("one word in the whole reply", line)
         self.assertIn("never a phrase or a sentence", line)
+
+    def test_words_he_has_missed_are_not_offered_even_when_he_knows_none(self):
+        easy = japanese.LEVEL_WORDS[0]
+        line = japanese.note("turn on the lights", Store().get, Store().put, Dice(0.0), NOW, missed=easy[:2])
+        self.assertIn(easy[2], line)
+        self.assertNotIn(easy[0] + ",", line)
+        self.assertEqual(japanese.note("turn on the lights", Store().get, Store().put, Dice(0.0), NOW, missed=easy), "")
 
     def test_places_vary(self):
         self.assertEqual(set(japanese.PLACES), {"at the start", "in the middle", "at the end"})

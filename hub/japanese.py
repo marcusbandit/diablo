@@ -51,6 +51,21 @@ LEVELS = (
     "hard or important.",
 )
 
+SHAPES = (
+    "One word in the whole reply, never a phrase or a sentence, and the English around it carries the meaning.",
+    "One word or tiny set phrase in the reply, and the English around it carries the meaning.",
+    "One word or short phrase of two or three words in the reply, and the English around it carries the meaning.",
+    "One short, simple sentence in polite form, with its English after it.",
+    "A sentence or two of simple Japanese where the moment makes the meaning clear, and English for the rest.",
+    "Whole short replies in simple Japanese when he talks Japanese with you, and English for anything hard or important.",
+)
+LEVEL_WORDS = (
+    ("はい", "ありがとう", "大丈夫", "いいね", "おはよう", "おやすみ", "すごい", "よし"),
+    ("すぐに", "もちろん", "了解", "お疲れ様", "頑張って", "ちょっと待って", "かしこまりました"),
+    ("大丈夫です", "いい天気ですね", "行きましょう"),
+)
+KNOWN_SHOWN = 10
+
 INTRO_WORDS = (
     ("はい", "大丈夫", "いいね", "よし"),
     ("すぐに", "もちろん", "了解", "大丈夫", "よし"),
@@ -183,29 +198,45 @@ def track(text, get=settings.get, put=settings.set_setting, now=None):
     return current, used
 
 
-def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None):
+def allowance(level, known, rng=random, missed=()):
+    """How much Japanese a reply may hold at a level and which: some of the words he has completed
+    (hub/coach.py known), or the easiest words of all while he has completed none. "" when he has missed
+    even those."""
+    words = list(known)
+    which = " Use only words he has completed in practice, such as " if words else " Use only the easiest words: "
+    words = words or [word for word in LEVEL_WORDS[0] if word not in missed]
+    if not words:
+        return ""
+    words = words if len(words) <= KNOWN_SHOWN else rng.sample(words, KNOWN_SHOWN)
+    return SHAPES[level][0].lower() + SHAPES[level][1:] + which + ", ".join(words) + "."
+
+
+def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None, known=(), missed=()):
     """The [japanese] note for a turn of his, or "". His own Japanese raises the level and always
-    gets a note; otherwise one comes by chance, with a place in the reply for it. put None reads
-    without writing, as the standby does."""
+    gets a note; otherwise one comes by chance, with a place in the reply for it. known is the words he
+    has completed, missed the ones he has not got again. put None reads without writing, as the standby does."""
     if not mixing(get):
         return ""
     current, used = track(text, get, put, now)
+    allowed = allowance(int(current), known, rng, missed)
     if used:
         return (f"[japanese, level {int(current)} of {MAX}: he used some Japanese himself ("
-                + ", ".join(used[:4]) + "). Answer in kind at his level, " + LEVELS[int(current)]
-                + " The rest stays English.]")
-    if rng.random() >= CHANCES[int(current)]:
+                + ", ".join(used[:4]) + "). " + (f"Answer in kind at his level, {allowed} The rest stays English.]" if allowed else "Answer in English.]"))
+    if not allowed or rng.random() >= CHANCES[int(current)]:
         return ""
     return (f"[japanese, level {int(current)} of {MAX}: this reply may carry a little Japanese, best "
-            f"{rng.choice(PLACES)} if it fits, " + LEVELS[int(current)] + "]")
+            f"{rng.choice(PLACES)} if it fits, " + allowed + "]")
 
 
-def intro_line(text, get=settings.get, rng=random, now=None):
-    """The note for the intro line, or "": now and then it may open with one simple word."""
+def intro_line(text, get=settings.get, rng=random, now=None, missed=()):
+    """The note for the intro line, or "": now and then it may open with one simple word, never one of
+    the words he has missed."""
     if not mixing(get):
         return ""
     current = level(get, now)
-    words = INTRO_WORDS[current]
+    words = [word for word in INTRO_WORDS[current] if word not in missed]
+    if len(words) < 2:
+        return "(No Japanese in this line.)"
     if words_in(text):
         return ("(He used some Japanese. You may answer in kind with one simple Japanese word, such as "
                 + " or ".join(rng.sample(words, 2)) + ", in kana or kanji, then English.)")

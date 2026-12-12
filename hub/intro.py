@@ -26,7 +26,7 @@ import random
 import re
 import time
 
-from . import answerwindow, japanese, personas, sentences, settings, threads
+from . import answerwindow, coach, japanese, personas, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -142,7 +142,7 @@ def tidy(text):
 
 def nihongo_line(text):
     try:
-        return japanese.intro_line(text)
+        return japanese.intro_line(text, missed=coach.missed())
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""

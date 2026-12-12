@@ -565,7 +565,7 @@ object Talk {
       HubLink.release(app, out.clientId)
       if (mine != turn) return@execute
       reply.persona?.let { persona = it }
-      main.post { say(app, reply.text.ifBlank { "Done, sir." }, reply.asks, mine) }
+      main.post { say(app, if (reply.quiet) "" else reply.text.ifBlank { "Done, sir." }, reply.asks, mine) }
     }
   }
 

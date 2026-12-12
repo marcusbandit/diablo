@@ -1811,12 +1811,12 @@ def spoken(origin):
 
 def japanese_note(said):
     """The turn's [japanese coach] note while coach mode is on (hub/coach.py), else its chance
-    [japanese] note (hub/japanese.py), or "" when the level cannot be read."""
+    [japanese] note (hub/japanese.py) over the words he has completed, or "" when they cannot be read."""
     put = None if standby.is_standby() else settings.set_setting
     try:
         if coach.coaching():
             return coach.note(said, put=put)
-        return japanese.note(said, put=put)
+        return japanese.note(said, put=put, known=coach.known(), missed=coach.missed())
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""
@@ -1891,10 +1891,12 @@ _background = set()
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None):
-    """answers: the line answers a question (an ask_user pick, or an answerwindow.Asked for a line heard
-    in the window the ears reopen after a question asked aloud). Such a line runs no quick path: Jev is
-    not asked, and no desktop act, light change or boot fires on it, unless a name opens it."""
+               answers=None, shown_origin=""):
+    """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
+    (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
+    answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
+    Such a line runs no quick path: Jev is not asked, and no desktop act, light change or boot fires
+    on it, unless a name opens it."""
     started = time.time()
     quiet = bool(answers) and getattr(answers, "quiet", True)
     if intro_gate is not None:
@@ -2082,7 +2084,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 told = intro_gate.note()
                 if told:
                     notes = list(notes or []) + [told]
-            message = prefix(origin, notes) + "\n" + text
+            message = prefix(shown_origin or origin, notes) + "\n" + text
             pre["context"] = time.time()
             if notes:
                 text = "\n".join(notes) + "\n" + text
@@ -2096,10 +2098,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             elif chosen == "opencode":
                 turn = await run_opencode(conv, message, on_step, **mine)
             else:
-                turn = await run_api(conv, text, origin, **mine)
+                turn = await run_api(conv, text, shown_origin or origin, **mine)
             fallback = None
             if turn.error and not turn.text and chosen != "api" and turn.error != "stopped":
-                fallback = await run_fallback(conv, text, origin, turn, **mine)
+                fallback = await run_fallback(conv, text, shown_origin or origin, turn, **mine)
             if fallback is not None:
                 logger.warning("%s failed for %s (%s), %s answered instead", chosen, conv, turn.error, fallback.model or "the api brain")
                 failed, turn = turn, fallback
