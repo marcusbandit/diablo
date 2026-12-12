@@ -1,4 +1,5 @@
 import contextlib
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,7 @@ class QuietThreshold(unittest.TestCase):
         self.assertEqual(wake.quiet_threshold([self.stream(1.0)], 3), wake.THRESHOLD_MAX)
 
 
+@unittest.skipUnless(importlib.util.find_spec("torch"), "torch is not installed here")
 class Pool(unittest.TestCase):
     def test_weights_decide_how_often_a_row_is_drawn(self):
         import torch
@@ -205,7 +207,8 @@ class ListenAgain(unittest.TestCase):
         windows[40:46] = 0.99
         session = mock.MagicMock()
         session.run.return_value = [windows]
-        with mock.patch("onnxruntime.InferenceSession", return_value=session), \
+        runtime = mock.Mock(InferenceSession=mock.Mock(return_value=session))
+        with mock.patch.dict("sys.modules", onnxruntime=runtime), \
                 mock.patch("voice.config.load_config", lambda: {}):
             dictation.double_check(self.index, lambda s: None, model=model, word="milim")
         self.assertNotIn("listened", self.index["clips"][self.clip])

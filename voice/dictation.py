@@ -158,8 +158,6 @@ def double_check(index, progress=print, model=None, floor=0.1, peaks=5, word=Non
     """
     import tempfile
 
-    import onnxruntime as ort
-
     from hub import personas
 
     from . import stt, wake
@@ -171,6 +169,8 @@ def double_check(index, progress=print, model=None, floor=0.1, peaks=5, word=Non
         model = Path(model or word.model)
         if not model.exists():
             return index
+        import onnxruntime as ort
+
         session = ort.InferenceSession(str(model), providers=["CPUExecutionProvider"])
         feed = session.get_inputs()[0].name
 
