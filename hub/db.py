@@ -530,6 +530,14 @@ def set_voice_place(message_id, place):
         _conn.commit()
 
 
+def set_aloud(message_id, aloud):
+    """Writes meta.aloud on one reply, how much of it was played: {"state", "at"} (hub/heard.py)."""
+    with _lock:
+        _conn.execute("UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.aloud', json(?)) WHERE id = ?",
+                      (json.dumps(aloud), message_id))
+        _conn.commit()
+
+
 def reply_by_client_id(client_id):
     """The newest stored reply to the line a client sent with this id, or None."""
     with _lock:

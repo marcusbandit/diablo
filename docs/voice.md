@@ -102,8 +102,8 @@ added or taken from a persona in one place. Diablo has no laughing cue; Milim ma
   have neither.
 
 At the desk the ears keep the cues through the stream, the follow-on lines and the rest of the answer.
-The reply card, the mouth and the eyes work from the normal words. A reply cut to its first sentences,
-one summed up, and several answers merged into one are said without cues. After each part of a reply the
+The reply card, the mouth and the eyes work from the normal words. A reply cut to its first sentences
+and one summed up are said without cues. After each part of a reply the
 ears report what each clip was sent (`Speaker.sent`, `POST /v1/voice/sent`).
 
 On the desktop, Voice cues on a spoken card and in History switches both to the expressive text, kept in

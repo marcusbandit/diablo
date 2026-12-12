@@ -173,6 +173,14 @@ SPEECH_PROB = 0.5
 # A reply longer than this is not read aloud whole: the hub sums it up (POST /v1/voice/sum-up) and he
 # offers to read all of it or open the chat. The written reply is never cut.
 SPOKEN_CHARS = 1200
+
+
+def say_room():
+    """How long a reply may be before it is summed up instead: while practice is on he has no chat in front
+    of him and the next question waits behind the reply, so there it is said in full."""
+    return kept.READ_CHARS if practice.WAITING.item is not None else SPOKEN_CHARS
+
+
 SUM_UP_TIMEOUT_S = 25.0
 # "Read it out" and "open the chat" answer a sum-up this long after it was said.
 LONG_KEEP_S = 180.0
@@ -947,7 +955,7 @@ def answer_or_background(work, tl, said, until=None, until_s=0.0, fill=None, fil
     """Runs work(say) (the hub call and any act) and returns its words when it is quick and alone.
     Otherwise returns None and leaves it thinking: a lone turn says its first line as soon as it
     comes and its answer once it lands; a turn that starts while an earlier one is still thinking
-    or unsaid joins that one's burst, and the burst is spoken as one merged reply (voice/burst.py).
+    or unsaid joins that one's burst, whose answers are said one after the other (voice/burst.py).
     until, an Event, says the full brain has the turn: before that, up to until_s, the wait goes on, and
     fill() runs once when it has lasted fill_s."""
     if tl.live is not None:
@@ -1153,7 +1161,7 @@ def say_ready(mic, speaker, cfg, detector, tap):
 
 def _say_ready(mic, speaker, cfg, detector, tap):
     """Speaks what is ready: a lone job's sentences while it works, as one reply for as long as
-    they keep coming, a lone job's answer once it is in, or a burst's one merged reply. True when
+    they keep coming, a lone job's answer once it is in, or the answers of a burst. True when
     he cut it off with the name, so a turn follows. A cut reply is never said again, the lines
     queued behind it included; what a job still thinking writes after the cut is kept, for the
     reply after his next turn."""
@@ -1163,25 +1171,77 @@ def _say_ready(mic, speaker, cfg, detector, tap):
         if say_answer(mic, speaker, following(job, early), cfg, detector, tap, job["tl"], first=True):
             PENDING.drop(job)
             return True
-    jobs, merged = PENDING.take()
+    jobs, parts = PENDING.take(whole=practice.WAITING.item is not None)
     if not jobs:
         return False
     thinking_changed()
-    last = jobs[-1]
-    tl = last["tl"] or timeline.Timeline()
-    voice_of(tl)
     try:
-        if merged is None:
-            lines, last["early"] = [w for w in list(last["early"]) + [last["words"]] if w and w.strip()], []
-            return say_answer(mic, speaker, lines if len(lines) > 1 else (lines or [""])[0], cfg, detector, tap, tl)
-        log.info("a burst of %d spoken as one reply", len(jobs))
-        tl.note(burst=[job["said"][:120] for job in jobs])
-        return say_answer(mic, speaker, merged, cfg, detector, tap, tl)
+        if parts is not None:
+            return say_burst(mic, speaker, jobs, parts, cfg, detector, tap)
+        last = jobs[-1]
+        tl = last["tl"] or timeline.Timeline()
+        voice_of(tl)
+        lines, last["early"] = [w for w in list(last["early"]) + [last["words"]] if w and w.strip()], []
+        return say_answer(mic, speaker, lines if len(lines) > 1 else (lines or [""])[0], cfg, detector, tap, tl)
     finally:
         for job in jobs:
             if job["tl"] is not None and job not in PENDING.jobs:
                 job["tl"].mark("end")
                 job["tl"].save()
+
+
+MORE = {"on": False}
+
+
+def say_burst(mic, speaker, jobs, parts, cfg, detector, tap):
+    """Says the answers of a burst one after the other, each as its own reply: its own voice, card and
+    reports, so the chat shows what was said of every one. The state stays on speaking between them. True
+    when he cut one off with the name, and then the ones behind it are dropped, and told as never heard."""
+    log.info("a burst of %d, said newest first", len(jobs))
+    for job in jobs:
+        if job["tl"] is not None:
+            job["tl"].note(burst=[each["said"][:120] for each in jobs])
+    voiced = [part for part in parts if part["lines"]]
+    if voiced and not all(part["all"] for part in parts):
+        voiced[-1]["lines"].append(REST_IN_CHAT)
+    for job in jobs:
+        if any(job is part["job"] or job in part["same"] for part in voiced):
+            continue
+        left = any(job is part["job"] or job in part["same"] for part in parts)
+        if left and job["tl"] is not None:
+            job["tl"].note(unread=True)
+        place_heard(cfg, job["tl"], False, False, handed=left, heard=[])
+    cut = False
+    try:
+        for at, part in enumerate(voiced):
+            tl = part["job"]["tl"] or timeline.Timeline()
+            if cut:
+                for job in [part["job"], *part["same"]]:
+                    unsaid(cfg, job)
+                continue
+            if not part["all"]:
+                tl.note(unread=True)
+            voice_of(tl)
+            MORE["on"] = at + 1 < len(voiced)
+            lines = part["lines"]
+            cut = bool(say_answer(mic, speaker, lines if len(lines) > 1 else lines[0], cfg, detector, tap, tl))
+            for job in part["same"]:
+                same_heard(cfg, job["tl"], tl)
+    finally:
+        MORE["on"] = False
+        with _state_lock:
+            if _last_state == "speaking":
+                _set_state("listening" if STICKY.get("loop") else "asleep")
+    return cut
+
+
+def unsaid(cfg, job):
+    """Tells the hub an answer that was in was dropped before any of it was said, or before the rest of it."""
+    tl = job["tl"]
+    if tl is None or not burst.answer_of(job):
+        return
+    hubclient.report_cut(cfg, tl.info.get("client_id"), list(tl.info.get("heard_lines") or []), "")
+    place_heard(cfg, tl, True, False, handed=True, heard=[])
 
 
 def following(job, early):
@@ -1203,12 +1263,15 @@ def following(job, early):
 def cancel_thinking(cfg):
     """Stops the hub's running turns for the main conversation and drops their answers."""
     dropped = PENDING.drop_all()
+    for job in dropped:
+        if job["done"].is_set():
+            unsaid(cfg, job)
     try:
         httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/turns/stop", headers={"X-Diablo-Token": cfg.get("hub_token", "")},
                    json={"section": "", "persona": CALLED["persona"] or ""}, timeout=5)
     except httpx.HTTPError as error:
         log.warning("could not stop the hub's turn: %s", error)
-    return dropped
+    return len(dropped)
 
 
 def control(cfg, text, desktop):
@@ -1689,6 +1752,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         # "Milim, ..." after a Diablo turn: her turn, so an answer spoken later is in her voice.
         tl.note(persona=address(named))
     tl.mark("hub_sent")
+    room = say_room()
     LONG.update(text="", at=0.0)
     first, heard = [], []
     capped, beat = [], []
@@ -1711,6 +1775,8 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             tl.mark("first_sentence")
         heard.append(line)
         words = spoken(line.strip())
+        if intro and words:
+            tl.note(intro=words)
         if words and beat and len(heard) == 1:
             # The beat said "very well" already; "On it, checking now" goes on with "Checking now".
             words = cues.after(words, phrases.after_beat(words))
@@ -1718,7 +1784,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
                 tl.note(ack_skipped=line[:120])
         if not words or capped:
             return
-        if first and sum(len(w) + 1 for w in first) + len(words) > SPOKEN_CHARS:
+        if first and sum(len(w) + 1 for w in first) + len(words) > room:
             # As long a reply as he says in one go; the rest is summed up once the answer is in.
             capped.append(words)
             return
@@ -1780,7 +1846,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     if heard:
         reply = sentences.unsaid(reply, heard + first)
     tl.note(outcome=f"answered by {found.get('backend') or 'the hub'}")
-    left = SPOKEN_CHARS - sum(len(w) + 1 for w in first)
+    left = room - sum(len(w) + 1 for w in first)
     reply, say = question_said(found, reply)
     asking(say)
     long = bool(capped) or len(spoken(reply, None)) > left
@@ -1886,7 +1952,7 @@ def spoken(reply, limit=SPOKEN_CHARS):
     if limit is None or len(text) <= limit:
         return text
     cut = text[:max(limit, 0)]
-    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "), cut.rfind("\u3002"), cut.rfind("\uff1f"), cut.rfind("\uff01"))
     if end > min(100, limit // 2):
         cut = cut[: end + 1]
     elif limit < SPOKEN_CHARS:
@@ -2464,7 +2530,7 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     follow-up window (REPLIED)."""
     gen, began = REPLY_GEN["n"], time.monotonic()
     if speaker is not None:
-        speaker.sent = []
+        speaker.sent, speaker.missed = [], []
     if tl is not None and tl.info.get("unread"):
         place_report(cfg, tl, over=False)
     captions.begin()
@@ -2481,23 +2547,51 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     return cut
 
 
-def place_heard(cfg, tl, cut, first, speaker=None):
-    """Adds what was heard of this part of a reply to the turn and tells the hub how far that is. The first
-    lines of an answer still being written are told with the rest of it, unless he cut them off."""
+def place_heard(cfg, tl, cut, first, speaker=None, handed=None, heard=None):
+    """Adds what was heard of this part of a reply to the turn and tells the hub how far that is, and how
+    much of the reply was played (aloud). The first lines of an answer still being written are told with the
+    rest of it, unless he cut them off. heard is what was heard of this part, from the captions unless given;
+    handed says there was something to say, by default whether any line went to the voice."""
     if tl is None:
         return
+    words = captions.words_heard() if heard is None else heard
+    if words:
+        tl.info["played"] = True
+    if getattr(speaker, "missed", None) and isinstance(speaker.missed, list):
+        tl.info["missed"] = True
     # A sum-up said in place of the rest shares words with the reply, so it is never counted.
     if first or not tl.info.get("summed"):
-        tl.info.setdefault("heard_words", []).extend(captions.words_heard())
+        tl.info.setdefault("heard_words", []).extend(words)
     stopped = bool(cut) or getattr(speaker, "short", False) is True or bool(getattr(tl, "cancel", None) and tl.cancel.is_set())
     if first and not stopped:
         return
-    place_report(cfg, tl, over=not stopped and not tl.info.get("unread"))
+    tl.info["aloud"] = aloud(tl, stopped) if handed or tl.info.get("spoken") else ""
+    place_report(cfg, tl, over=not stopped and not tl.info.get("unread"), state=tl.info["aloud"])
 
 
-def place_report(cfg, tl, over):
+def aloud(tl, stopped):
+    """How much of a reply he really heard: none, cut (stopped part way), short (summed up), part (some of it
+    was left to the chat, or no voice could say it) or all."""
+    if not tl.info.get("played"):
+        return "none"
+    if stopped:
+        return "cut"
+    if tl.info.get("summed"):
+        return "short"
+    return "part" if tl.info.get("unread") or tl.info.get("missed") else "all"
+
+
+def same_heard(cfg, tl, other):
+    """A reply word for word the same as one just said: what was heard of that one was heard of this one."""
+    if tl is None:
+        return
+    tl.info.update({key: other.info[key] for key in ("heard_words", "aloud", "unread") if key in other.info})
+    place_report(cfg, tl, over=tl.info.get("aloud") == "all", state=tl.info.get("aloud") or "")
+
+
+def place_report(cfg, tl, over, state=""):
     hubclient.report_place(cfg, tl.info.get("heard_words"), over, message=tl.info.get("message") or "",
-                           client_id=tl.info.get("reads") or tl.info.get("client_id") or "")
+                           client_id=tl.info.get("reads") or tl.info.get("client_id") or "", state=state)
 
 
 def said_now(since):
@@ -2518,6 +2612,8 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
             words = [w for w in words if w and w.strip()]
             if len(words) <= 1:
                 words = words[0] if words else ""
+    elif len(words) > SPOKEN_CHARS:
+        words = sentences.split(words)
     tl = tl or timeline.Timeline()
     tl.drop_live()
     marks = ("ack_ready", "ack_spoken") if first else ("tts_ready", "spoken")
@@ -2543,7 +2639,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
 
     def done():
         with _state_lock:
-            if _last_state == "speaking":
+            if _last_state == "speaking" and not MORE["on"]:
                 _set_state(after)
 
     if LIVE is not None:
@@ -3049,7 +3145,6 @@ def run():
     atexit.register(REPORT.stop)
     timeline.ON_SAVE.append(lambda row: hubclient.report_timing(cfg, timeline.hub_report(row)))
     settings = Settings(cfg)
-    PENDING.merger = lambda turns: burst.merge(settings.get(), turns)
     # Jev straight from here for speech control and early ends, on the hub's own rules.
     try:
         jevfast.bind(settings)

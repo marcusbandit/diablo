@@ -1,4 +1,3 @@
-import asyncio
 import threading
 import time
 import unittest
@@ -15,36 +14,24 @@ class Clock:
         return self.now
 
 
-def wait_merged(group, timeout=2.0):
-    until = time.monotonic() + timeout
-    while time.monotonic() < until:
-        if group.merging is None or group.merging["done"].is_set():
-            return
-        time.sleep(0.01)
+def said(parts):
+    return [" ".join(part["lines"]) for part in parts]
 
 
 class BurstCase(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
-        self.merged = []
+        self.group = burst.Burst(clock=self.clock)
 
-        def merger(turns):
-            self.merged.append(turns)
-            return "Merged " + " / ".join(t["heard"] for t in reversed(turns)) + ".", "test"
-
-        self.group = burst.Burst(clock=self.clock, merger=merger)
-
-    def start(self, said):
-        return self.group.start(lambda say: "", None, said, run=False)
+    def start(self, heard):
+        return self.group.start(lambda say: "", None, heard, run=False)
 
     def finish(self, job, words):
         job["words"] = words
         self.group.finish(job)
 
     def ready(self):
-        speech = self.group.has_speech()
-        wait_merged(self.group)
-        return speech or self.group.has_speech()
+        return self.group.has_speech()
 
 
 class TestLoneTurn(BurstCase):
@@ -53,10 +40,7 @@ class TestLoneTurn(BurstCase):
         self.assertFalse(self.ready())
         self.finish(job, "Nine.")
         self.assertTrue(self.ready())
-        jobs, merged = self.group.take()
-        self.assertEqual(jobs, [job])
-        self.assertIsNone(merged)
-        self.assertEqual(self.merged, [])
+        self.assertEqual(self.group.take(), ([job], None))
 
     def test_a_lone_turn_says_its_first_line_while_it_works(self):
         job = self.start("launch it")
@@ -97,7 +81,7 @@ class TestExpectedLine(unittest.TestCase):
 
 
 class TestRapidTurns(BurstCase):
-    def test_five_rapid_turns_give_one_reply_after_the_last(self):
+    def test_five_rapid_turns_are_answered_after_the_last(self):
         jobs = [self.start(name) for name in "ABCDE"]
         for name, job in zip("ABCD", jobs):
             self.finish(job, f"Reply {name}.")
@@ -110,12 +94,10 @@ class TestRapidTurns(BurstCase):
         self.assertFalse(self.ready())
         self.clock.now += 0.2
         self.assertTrue(self.ready())
-        taken, merged = self.group.take()
+        taken, parts = self.group.take()
         self.assertEqual(taken, jobs)
-        self.assertEqual(merged, "Merged E / D / C / B / A.")
-        self.assertEqual(len(self.merged), 1)
-        self.assertEqual([t["heard"] for t in self.merged[0]], list("ABCDE"))
-        self.assertEqual([t["reply"] for t in self.merged[0]], [f"Reply {n}." for n in "ABCDE"])
+        self.assertEqual(said(parts), [f"Reply {n}." for n in "EDCBA"])
+        self.assertTrue(all(part["all"] for part in parts))
         self.assertEqual(self.group.take(), ([], None))
         self.assertEqual(self.group.size(), 0)
 
@@ -155,30 +137,28 @@ class TestRapidTurns(BurstCase):
         self.assertEqual(self.group.take_early(), [])
         self.assertFalse(self.group.has_speech())
 
-    def test_unsaid_first_lines_go_into_the_merge(self):
+    def test_unsaid_first_lines_go_with_the_answer(self):
         a, b = self.start("A"), self.start("B")
         a["early"].append("Launching the build.")
         self.finish(a, "It passed.")
         self.finish(b, "Lights off.")
         self.clock.now += burst.QUIET_S
         self.assertTrue(self.ready())
-        self.assertEqual(self.merged[0][0]["reply"], "Launching the build. It passed.")
+        self.assertEqual(said(self.group.take()[1]), ["Lights off.", "Launching the build. It passed."])
 
-    def test_a_turn_during_the_merge_puts_the_burst_back_and_joins_it(self):
+    def test_a_turn_in_the_quiet_after_the_answers_joins_them(self):
         a, b = self.start("A"), self.start("B")
         self.finish(a, "Reply A.")
         self.finish(b, "Reply B.")
         self.assertFalse(self.ready())
-        self.assertIsNotNone(self.group.merging)
         c = self.start("C")
-        self.assertIsNone(self.group.merging)
-        self.assertEqual(self.group.size(), 3)
+        self.clock.now += burst.QUIET_S
+        self.assertFalse(self.ready())
         self.finish(c, "Reply C.")
         self.clock.now += burst.QUIET_S
-        self.assertTrue(self.ready())
-        taken, merged = self.group.take()
+        taken, parts = self.group.take()
         self.assertEqual(taken, [a, b, c])
-        self.assertEqual(merged, "Merged C / B / A.")
+        self.assertEqual(said(parts), ["Reply C.", "Reply B.", "Reply A."])
 
     def test_a_straggler_is_left_behind_and_speaks_alone_later(self):
         a, b = self.start("A"), self.start("B")
@@ -187,8 +167,7 @@ class TestRapidTurns(BurstCase):
         self.assertFalse(self.ready())
         self.clock.now += burst.STRAGGLE_S
         self.assertTrue(self.ready())
-        taken, merged = self.group.take()
-        self.assertEqual(taken, [b])
+        self.assertEqual(self.group.take(), ([b], None))
         self.assertEqual(self.group.thinking(), 1)
         self.finish(a, "Reply A.")
         self.assertTrue(self.ready())
@@ -227,21 +206,11 @@ class TestRapidTurns(BurstCase):
         self.assertEqual(self.group.take(), ([a], None))
         self.assertEqual(burst.answer_of(a), "On it. Reply A.")
 
-    def test_a_rejoined_burst_keeps_the_order_the_turns_started_in(self):
-        a, b = self.start("A"), self.start("B")
-        self.finish(b, "Reply B.")
-        self.clock.now += burst.STRAGGLE_S
-        self.group.has_speech()
-        self.assertEqual(self.group.merging["jobs"], [b])
-        c = self.start("C")
-        self.assertEqual(self.group.jobs, [a, b, c])
-
-    def test_never_mind_drops_a_burst_being_merged(self):
+    def test_never_mind_drops_a_burst_waiting_to_be_said(self):
         a, b = self.start("A"), self.start("B")
         self.finish(a, "Reply A.")
         self.finish(b, "Reply B.")
-        self.group.has_speech()
-        self.assertEqual(self.group.drop_all(), 2)
+        self.assertEqual(self.group.drop_all(), [a, b])
         self.clock.now += 10
         self.assertFalse(self.ready())
         self.assertEqual(self.group.size(), 0)
@@ -254,95 +223,105 @@ class TestRapidTurns(BurstCase):
         self.assertEqual(burst.quiet_s({"ears.burst_quiet_s": 0}), 0.0)
 
 
-class TestFallback(unittest.TestCase):
-    def test_the_newest_comes_first_and_earlier_ones_briefly(self):
-        turns = [{"heard": "A", "reply": "The build passed. All 40 tests are green."},
-                 {"heard": "B", "reply": "The lights are off."}]
-        self.assertEqual(burst.fallback(turns), "The lights are off. The build passed.")
+class TestPlan(unittest.TestCase):
+    def plan(self, *replies, whole=False):
+        jobs = [{"tl": None, "early": [], "words": words} for words in replies]
+        return jobs, burst.plan(jobs, whole)
 
-    def test_a_repeated_answer_is_said_once(self):
-        turns = [{"heard": "A", "reply": "Centered."}, {"heard": "B", "reply": "Centered."}]
-        self.assertEqual(burst.fallback(turns), "Centered.")
+    def test_the_newest_comes_first_and_every_answer_keeps_its_own_words(self):
+        jobs, parts = self.plan("The build passed. All 40 tests are green.", "The lights are off.")
+        self.assertEqual(said(parts), ["The lights are off.", "The build passed. All 40 tests are green."])
+        self.assertEqual([part["job"] for part in parts], jobs[::-1])
 
-    def test_a_long_fallback_keeps_the_newest_whole(self):
-        newest = "Pick one. " + " ".join(f"Option {n} is a fine pick." for n in range(1, 30))
-        turns = [{"heard": str(n), "reply": f"Earlier reply number {n} is done."} for n in range(20)]
-        text = burst.fallback(turns + [{"heard": "x", "reply": newest}])
-        self.assertTrue(text.startswith(newest))
-        self.assertTrue(text.endswith("The rest is in the chat."))
+    def test_a_repeated_answer_is_said_once_for_both(self):
+        jobs, parts = self.plan("Centered.", "", "Centered.")
+        self.assertEqual(said(parts), ["Centered."])
+        self.assertEqual((parts[0]["job"], parts[0]["same"]), (jobs[2], [jobs[0]]))
 
-    def test_merge_without_the_hub_falls_back(self):
-        turns = [{"heard": "A", "reply": "One done."}, {"heard": "B", "reply": "Two done."}]
-        with mock.patch.object(burst.httpx, "post", side_effect=burst.httpx.ConnectError("down")):
-            self.assertEqual(burst.merge({"hub_url": "http://hub.example.com"}, turns),
-                             ("Two done. One done.", "fallback"))
+    def test_the_newest_is_whole_and_the_earlier_ones_share_the_room(self):
+        newest = " ".join(f"Option {n} is a fine pick." for n in range(1, 80))
+        long = " ".join(f"Step {n} went well." for n in range(1, 80)) + " Shall I go on?"
+        _, parts = self.plan("The oven is off.", long, newest)
+        self.assertEqual(said(parts)[0], newest)
+        self.assertTrue(said(parts)[1].startswith("Step 1 went well. Step 2"))
+        self.assertTrue(said(parts)[1].endswith("Shall I go on?"))
+        self.assertLess(len(said(parts)[1]), burst.EARLIER_CHARS + 40)
+        self.assertEqual([part["all"] for part in parts], [True, False, False])
+        self.assertEqual(parts[2]["lines"], [])
 
-    def test_one_answer_needs_no_merge(self):
-        turns = [{"heard": "A", "reply": ""}, {"heard": "B", "reply": "Two done."}]
-        with mock.patch.object(burst.httpx, "post") as post:
-            self.assertEqual(burst.merge({"hub_url": "http://hub.example.com"}, turns), ("Two done.", "single"))
-        post.assert_not_called()
+    def test_whole_leaves_nothing_out(self):
+        long = " ".join(f"Step {n} went well." for n in range(1, 80))
+        _, parts = self.plan("The oven is off.", long, "Done.", whole=True)
+        self.assertEqual(said(parts), ["Done.", long, "The oven is off."])
+        self.assertTrue(all(part["all"] for part in parts))
 
-    def test_merge_takes_the_hubs_words(self):
-        turns = [{"heard": "A", "reply": "One done."}, {"heard": "B", "reply": "Two done."}]
-        answer = mock.Mock(json=lambda: {"say": "Both done.", "via": "haiku"}, raise_for_status=lambda: None)
-        with mock.patch.object(burst.httpx, "post", return_value=answer) as post:
-            self.assertEqual(burst.merge({"hub_url": "http://hub.example.com/"}, turns), ("Both done.", "haiku"))
-        self.assertEqual(post.call_args.args[0], "http://hub.example.com/v1/voice/merge")
-        self.assertEqual(post.call_args.kwargs["json"], {"turns": turns})
+    def test_a_line_that_only_said_it_was_starting_is_not_said_once_it_is_done(self):
+        tl = timeline.Timeline()
+        tl.note(intro="Looking into it now.")
+        job = {"tl": tl, "early": ["Looking into it now."], "words": "The oven is off."}
+        self.assertEqual(said(burst.plan([job, {"tl": None, "early": [], "words": "Done."}])), ["Done.", "The oven is off."])
+        self.assertEqual(burst.answer_of(job), "Looking into it now. The oven is off.")
 
 
-class TestEarsSpeakOneReply(unittest.TestCase):
+class TestEarsSayEveryAnswer(unittest.TestCase):
     """Five turns, each slower than INLINE_WAIT_S, through the real answer_or_background and
-    say_ready: one say_answer, with the merged reply, after the last one is in."""
+    say_ready: every answer said as a reply of its own, after the last one is in."""
 
-    def test_rapid_turns_through_the_ears(self):
+    def burst(self, replies, cut_on=None):
         clock = Clock()
-        merges = []
-
-        def merger(turns):
-            merges.append(turns)
-            return "E first, then the rest.", "test"
-
-        group = burst.Burst(clock=clock, merger=merger)
-        gates = {name: threading.Event() for name in "ABCDE"}
-        said, saved = [], []
+        group = burst.Burst(clock=clock)
+        gates = {name: threading.Event() for name in replies}
+        told, saved = [], []
 
         def speak(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
-            said.append((words, first))
-            return False
+            told.append((words, tl.info["who"], ears.MORE["on"]))
+            return tl.info["who"] == cut_on
 
         with mock.patch.object(ears, "PENDING", group), mock.patch.object(ears, "INLINE_WAIT_S", 0.05), \
-                mock.patch.object(ears, "say_answer", side_effect=speak), \
+                mock.patch.object(ears, "say_answer", side_effect=speak), mock.patch.object(ears, "hubclient") as hub, \
                 mock.patch.object(ears, "thinking_changed"), mock.patch.object(ears, "feedback"), \
                 mock.patch.object(timeline.Timeline, "save", lambda tl: saved.append(tl)):
             jobs = []
-            for name in "ABCDE":
+            for name in replies:
                 def work(say, name=name):
                     if name == "A":
                         say("On it.")
                     gates[name].wait(2)
-                    return f"Reply {name}."
-                self.assertIsNone(ears.answer_or_background(work, timeline.Timeline(), f"order {name}"))
+                    return replies[name]
+                tl = timeline.Timeline()
+                tl.note(who=name, client_id=f"ears-{name}")
+                self.assertIsNone(ears.answer_or_background(work, tl, f"order {name}"))
                 jobs.append(group.jobs[-1])
                 clock.now += 1
-            for name in "ABCD":
+            for job, name in zip(jobs, replies):
+                self.assertEqual(told, [])
                 gates[name].set()
-                jobs["ABCD".index(name)]["done"].wait(2)
+                job["done"].wait(2)
                 self.assertFalse(ears.say_ready(None, None, {}, None, None))
-            self.assertEqual(said, [])
-            gates["E"].set()
-            jobs[-1]["done"].wait(2)
-            group.has_speech()
-            wait_merged(group)
-            self.assertFalse(ears.say_ready(None, None, {}, None, None))
             clock.now += burst.QUIET_S
-            self.assertFalse(ears.say_ready(None, None, {}, None, None))
-        self.assertEqual(said, [("E first, then the rest.", False)])
-        self.assertEqual(len(merges), 1)
-        self.assertEqual([t["heard"] for t in merges[0]], [f"order {n}" for n in "ABCDE"])
-        self.assertEqual(merges[0][0]["reply"], "On it. Reply A.")
-        self.assertEqual(len(saved), 5)
+            cut = ears.say_ready(None, None, {}, None, None)
+        self.assertEqual(len(saved), len(replies))
+        self.assertFalse(ears.MORE["on"])
+        return told, cut, hub
+
+    def test_rapid_turns_through_the_ears(self):
+        told, cut, _ = self.burst({name: f"Reply {name}." for name in "ABCDE"})
+        self.assertFalse(cut)
+        self.assertEqual(told, [("Reply E.", "E", True), ("Reply D.", "D", True), ("Reply C.", "C", True),
+                                ("Reply B.", "B", True), (["On it.", "Reply A."], "A", False)])
+
+    def test_his_name_drops_the_answers_behind_the_one_he_stopped(self):
+        told, cut, hub = self.burst({name: f"Reply {name}." for name in "ABC"}, cut_on="B")
+        self.assertTrue(cut)
+        self.assertEqual([who for _, who, _ in told], ["C", "B"])
+        hub.report_cut.assert_called_once_with({}, "ears-A", [], "")
+        self.assertEqual(hub.report_place.call_args.kwargs["state"], "none")
+
+    def test_what_did_not_fit_is_said_to_be_in_the_chat(self):
+        told, _, hub = self.burst({"A": "The oven is off.", "B": " ".join(f"Step {n} went well." for n in range(80)), "C": "Done."})
+        self.assertEqual([who for _, who, _ in told], ["C", "B"])
+        self.assertEqual(told[-1][0][-1], ears.REST_IN_CHAT)
+        self.assertEqual((hub.report_place.call_args.kwargs["client_id"], hub.report_place.call_args.kwargs["state"]), ("ears-A", "none"))
 
     def test_a_quick_lone_turn_still_answers_inline(self):
         group = burst.Burst()
@@ -375,63 +354,6 @@ class TestEarsSpeakOneReply(unittest.TestCase):
         self.assertEqual(words, "")
         cancel.assert_called_once()
         self.assertEqual(group.size(), 0)
-
-
-class TestHubMerge(unittest.TestCase):
-    def test_haiku_gets_every_turn_oldest_first(self):
-        from hub import voicemerge
-
-        seen = []
-
-        async def ask(text):
-            seen.append(text)
-            return "**The lights are off**, and the build passed."
-
-        turns = [{"heard": "run the build", "reply": "The build passed."},
-                 {"heard": "lights off", "reply": "Lights off."}]
-        with mock.patch.object(voicemerge.quick_merge, "ask", side_effect=ask):
-            found = asyncio.run(voicemerge.merge(turns))
-        self.assertEqual(found["say"], "The lights are off, and the build passed.")
-        self.assertEqual(found["via"], "haiku")
-        self.assertLess(seen[0].index("run the build"), seen[0].index("lights off"))
-
-    def test_a_failed_merge_says_nothing_so_the_ears_fall_back(self):
-        from hub import voicemerge
-
-        turns = [{"heard": "a", "reply": "One."}, {"heard": "b", "reply": "Two."}]
-        with mock.patch.object(voicemerge.quick_merge, "ask", side_effect=RuntimeError("claude is not installed")):
-            self.assertEqual(asyncio.run(voicemerge.merge(turns))["say"], "")
-
-    def test_one_reply_is_passed_through(self):
-        from hub import voicemerge
-
-        with mock.patch.object(voicemerge.quick_merge, "ask") as ask:
-            found = asyncio.run(voicemerge.merge([{"heard": "a", "reply": ""}, {"heard": "b", "reply": "Two."}]))
-        self.assertEqual(found["say"], "Two.")
-        ask.assert_not_called()
-
-    def test_the_endpoint(self):
-        import tempfile
-        from pathlib import Path
-
-        from fastapi.testclient import TestClient
-
-        from hub import db, server, voicemerge
-
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        db.init(str(Path(tmp.name) / "diablo.db"))
-        server.app.dependency_overrides[server.require_token] = lambda: {"master": True}
-        self.addCleanup(server.app.dependency_overrides.clear)
-
-        async def ask(text):
-            return "Both done."
-
-        with mock.patch.object(voicemerge.quick_merge, "ask", side_effect=ask):
-            answer = TestClient(server.app).post("/v1/voice/merge", json={"turns": [
-                {"heard": "a", "reply": "One."}, {"heard": "b", "reply": "Two."}]})
-        self.assertEqual(answer.status_code, 200)
-        self.assertEqual(answer.json()["say"], "Both done.")
 
 
 if __name__ == "__main__":

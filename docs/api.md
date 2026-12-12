@@ -107,10 +107,6 @@ lock guard asks that box whether its screen is locked. `POST /v1/ears/report` ca
 banditbox's ears fill the slot the restart check always read, ears elsewhere count only while their
 last report is under a minute old.
 
-`POST /v1/voice/merge` folds the replies of several spoken turns in a row into one spoken reply:
-`{"turns": [{"heard", "reply"}]}`, oldest first, gives `{"say", "via", "ms"}`. Haiku writes it through
-the claude CLI, newest order first; nothing is stored. An empty `say` means it failed. docs/ears.md.
-
 `POST /v1/voice/sum-up` turns a reply too long to read aloud into what is said instead:
 `{"text", "said", "persona"}` gives `{"say", "via", "ms"}`. `said` is the part already spoken while it
 streamed, so the sum-up covers only the rest. Haiku writes it in the persona's voice through the claude
@@ -130,14 +126,20 @@ at once or when that reply is stored (hub/voiced.py, up to 15 minutes). `{"ok", 
 Each change to a stored reply's record goes out as a `{"kind": "voiced", "section", "id", "voice"}` event.
 
 `POST /v1/voice/place` says how far into a reply the desk's voice got: `{"client_id", "message", "said",
-"over"}`, the hub token only. `client_id` names the spoken line the reply answers, or `message` the id of the
+"over", "state"}`, the hub token only. `client_id` names the spoken line the reply answers, or `message` the id of the
 message a read aloud was asked for. `said` is every line heard, the last one only up to the word he stopped
 on, and `over` is true when the whole reply was said. The hub finds the place in the written reply
 (hub/heard.py) and keeps it as `meta.voice_place`: `{"text", "word", "words", "at"}`, the last words heard, with
 enough of them to be found once in the reply, and how many of its words that is. Words that are not in the
 reply, such as a sum-up, move it nowhere, and a reply said to the end has none. `{"ok", "stored"}` says whether
 the reply was stored already; a report that comes first waits up to 15 minutes. Each change goes out as a
-`{"kind": "voice_place", "section", "id", "place"}` event.
+`{"kind": "voice_place", "section", "id", "place", "aloud"}` event.
+
+`state` is how much of the reply was really played: `all`, `part` (some of it was left to the chat, or no voice
+could say it), `short` (summed up), `cut` (he stopped it) or `none`. The reply keeps it as `meta.aloud`
+(`{"state", "at"}`), and `/v1/messages`, `/v1/search` and `/v1/history` give it as `aloud`, null when no desk told. A later
+report never takes back what was heard before, and reading the message aloud lifts it to `all`. Only `all` may be
+called spoken: in `/v1/history` the `spoken` of a reply is true for that alone, and of his own line when he said it.
 
 `GET /v1/voice/cues` lists every expression cue a reply may carry: `{"cues": [{"id", "kind", "tag",
 "personas", "face"}]}` (docs/voice.md, Expression cues).

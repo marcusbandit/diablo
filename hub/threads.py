@@ -873,9 +873,17 @@ async def migrate(pause=2.0):
         await asyncio.sleep(pause)
 
 
+def answer_to(message):
+    """The stored reply to one of his lines, or None when it has none."""
+    client_id = (message["meta"] or {}).get("client_id") if isinstance(message["meta"], dict) else None
+    reply = db.reply_by_client_id(client_id) if client_id else None
+    return db.get_message(reply["id"]) if reply is not None else None
+
+
 def history(query, limit=8, persona=None):
     """thread_history for the brain: matching turns from the whole main history, newest first. It
-    searches both personas' turns; with persona, the other one's lines name her instead of "you"."""
+    searches both personas' turns; with persona, the other one's lines name her instead of "you". A line of
+    his that matches comes with its answer, so an answer in other words is never taken for a missing one."""
     query = str(query or "").strip()
     if not query:
         return "Give a few words to search for."
@@ -892,6 +900,11 @@ def history(query, limit=8, persona=None):
             theirs = persona is not None and personas.of_message(message) != personas.of(persona)
             who = "he said" if message["role"] == "user" else (f"{personas.name(personas.of_message(message))} said" if theirs else "you said")
             lines.append(f"- {age_words(message['ts'])}: {who} \"{clip(message['text'], 220)}\"")
+            answer = answer_to(message) if message["role"] == "user" else None
+            if answer is not None and all(answer["id"] != hit["id"] for hit in hits):
+                mine = persona is None or personas.of_message(answer) == personas.of(persona)
+                lines.append(f"  {'you' if mine else personas.name(personas.of_message(answer))} answered "
+                             f"\"{clip(answer['text'], 220)}\"")
     if persona is not None:
         from . import talk
 

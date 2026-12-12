@@ -1,6 +1,7 @@
 import io
 import logging
 import queue
+import re
 import random
 import subprocess
 import tempfile
@@ -139,6 +140,7 @@ class Speaker:
         self.line = ""
         self.lines = []
         self.short = False
+        self.missed = []
         # What each clip of the last reply was sent to its voice as, with when it started.
         self.sent = []
         self._turn = threading.Lock()
@@ -685,6 +687,7 @@ class Speaker:
                     elapsed += took
                     duration += clip
                     if state == "interrupted":
+                        self.short = True
                         break
             finally:
                 self.line = ""
@@ -839,8 +842,15 @@ class Speaker:
                         break
                     text, cue = part if isinstance(part, tuple) else (part, None)
                     # Measured here, ahead of playback, while the previous line plays.
-                    fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
+                    try:
+                        fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
+                    except Exception:
+                        log.exception("a line of a reply could not be made")
+                        fetched = None
                     if fetched is None:
+                        if re.search(r"\w", scrubbed(text)):
+                            log.warning("no voice could say a line of a reply, %d characters", len(str(text)))
+                            self.missed.append(str(text))
                         continue
                     if first and on_ready is not None:
                         on_ready()

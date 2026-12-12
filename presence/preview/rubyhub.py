@@ -46,8 +46,9 @@ def history():
         mid += 1
         rows.append({"id": mid, "ts": at, "role": "user", "text": said, "channel": channel, "spoken": channel == "voice", "section": ""})
         mid += 1
-        rows.append({"id": mid, "ts": at + 4, "role": "assistant", "text": reply, "channel": channel, "spoken": channel == "voice",
-                     "section": "", "persona": "diablo"})
+        rows.append({"id": mid, "ts": at + 4, "role": "assistant", "text": reply, "channel": channel,
+                     "spoken": channel == "voice" and n % 5 == 0, "section": "", "persona": "diablo",
+                     "aloud": ("all", "cut", "none", "part", "short")[n % 5] if channel == "voice" else None})
     counts = {}
     for r in rows:
         counts[r["channel"]] = counts.get(r["channel"], 0) + 1

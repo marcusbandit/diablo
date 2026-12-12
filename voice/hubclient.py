@@ -153,12 +153,14 @@ def report_sent(cfg, client_id, lines):
     threading.Thread(target=send, name="sent-report", daemon=True).start()
 
 
-def report_place(cfg, said, over, client_id="", message=""):
+def report_place(cfg, said, over, client_id="", message="", state=""):
     """Tells the hub how far into a reply the voice got (POST /v1/voice/place), so the chat can mark the
-    place, or take the mark away once the whole reply was said. On a thread."""
-    if not said or not (client_id or message):
+    place, or take the mark away once the whole reply was said, and with state how much of it was played
+    (all, part, short, cut or none), so the chat says spoken only of what was. On a thread."""
+    if not (said or state) or not (client_id or message):
         return
-    body = {"client_id": client_id or "", "message": message or "", "said": list(said), "over": bool(over)}
+    body = {"client_id": client_id or "", "message": message or "", "said": list(said or []), "over": bool(over),
+            "state": state or ""}
 
     def send():
         try:
