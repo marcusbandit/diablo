@@ -119,13 +119,7 @@ def verdict(item, text):
 def settled(item, text):
     """The verdict when his words so far already answer the question, else None."""
     found = verdict(item, text) if str(text or "").strip() else None
-    return found if found in SETTLED and not aside(found, text) else None
-
-
-def aside(found, text):
-    """Whether he put a question of his own after an answer, which the hub needs a moment for and he may
-    not have finished."""
-    return found in (answers.RIGHT, answers.CLOSE) and bool(answers.asked(text)[1])
+    return found if found in SETTLED and not answers.aside(found, text, item) else None
 
 
 def ends(item, quiet, text):
@@ -134,13 +128,13 @@ def ends(item, quiet, text):
     if text is None:
         return quiet >= TRAILING_S
     found = verdict(item, text) if text.strip() else answers.HUM
-    if found in SETTLED and not aside(found, text):
+    if found in SETTLED and not answers.aside(found, text, item):
         return True
     if found == answers.HUM:
         return quiet >= THINKING_S
     if found == answers.ECHO:
         return quiet >= ECHO_S
-    if found == answers.CLOSE and not aside(found, text):
+    if found == answers.CLOSE and not answers.aside(found, text, item):
         return quiet >= CLOSE_S
     return quiet >= (TRAILING_S if endturn.trails_off(text) else UNSURE_S)
 

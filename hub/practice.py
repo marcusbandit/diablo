@@ -65,13 +65,16 @@ START = re.compile(
 )
 _STARTING = re.compile(r"\b(?:on|start|begin|enable|resume|continue|practi[cs]\w*|lesson|session|let us)\b")
 
+_SAY_IT = re.compile(r"(?:^|[,;.:]\s*|\b(?:and|to|just|please|then|can|try) )(?:say|saying|repeat|repeating|pronounce)\b", re.I)
+
 JUDGE = (
     "You help run a quick spoken Japanese practice for Marcus, a beginner. You get the open question and what he said, through "
     "speech to text that mishears him, above all his Japanese. The spelling and the script of his words are the tool's, so never "
     "remark on them: he sees the word as the question has it. Decide at once what his line is and reply with one JSON object and "
     "nothing else: {\"kind\": ..., \"right\": ..., \"say\": ...}.\n"
     "kind is \"answer\" when he tries to answer, a vague guess or a description included, \"lost\" only when he says "
-    "that he does not know, \"hint\" when he asks for help, \"explain\" when he asks something about this word, the line, Japanese or what he is to do, or complains that practice "
+    "that he does not know, \"repeat\" when he only says the Japanese of the question back, also when the tool wrote it as English "
+    "words that sound like it, \"hint\" when he asks for help, \"explain\" when he asks something about this word, the line, Japanese or what he is to do, or complains that practice "
     "does not answer him or is stuck, \"thinking\" when he is only thinking aloud or talking to himself, and \"other\" when it is "
     "not practice: an order, small talk, or a real question about his day or the world, also when it happens to hold the word, such "
     "as asking what the weather will be when the line means weather.\n"
@@ -498,7 +501,8 @@ def judge_prompt(item, text, tries, settled=False):
                 f"rightly, and that is done. Now he asks this about the word on his screen, so kind is explain, or other when it is "
                 f"not about Japanese: {threads.clip(text, 400)}")
     asked = {
-        answers.MEAN: f"He heard 「{item['line']}」 ({item['reading']}) and is to say what it means in English.",
+        answers.MEAN: f"He heard 「{item['line']}」 ({item['reading']}) and is to say what it means in English. He need "
+                      "not say the Japanese, so never tell him to say or repeat it.",
         answers.SAY: f"He is to say \"{item['meaning']}\" in Japanese.",
         answers.SAY_AFTER: f"He is to repeat 「{item['line']}」 ({item['reading']}), which means \"{item['meaning']}\".",
         answers.REPLY: f"He was asked 「{item['line']}」 ({item['reading']}, \"{item['meaning']}\") and is to answer it in Japanese; any "
@@ -526,7 +530,7 @@ async def decide(item, text, tries, ask=None, settled=False):
         raw = await asyncio.wait_for((ask or _model("judge", JUDGE).ask)(judge_prompt(item, text, tries, settled)), JUDGE_S)
         found = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
         kind = str(found.get("kind") or "").strip().lower()
-        if kind not in ("answer", "explain", "lost", "hint", "thinking", "other"):
+        if kind not in ("answer", "explain", "lost", "repeat", "hint", "thinking", "other"):
             return None
         return {"kind": kind, "right": coach.truthy(found.get("right")), "say": _bare(_spoken(found.get("say")))}
     except Exception as error:
@@ -546,11 +550,10 @@ def peek(item_id, text, ask=None):
         return False
     item, bare = state["item"], _unnamed(hearing.fix(text))[0]
     verdict, left = answers.judge(bare, item)
-    unsettled = verdict == answers.UNSURE and not an_order(bare, item) or _aside(verdict, bare)
-    if not unsettled or _unnamed(text)[1]:
-        return False
     settled = verdict != answers.UNSURE
-    words = answers.asked(bare)[1] if settled else left or bare
+    words = answers.aside(verdict, bare, item) if settled else left or bare
+    if not words or _unnamed(text)[1] or _elsewhere(words) if settled else _unnamed(text)[1] or an_order(bare, item):
+        return False
     key = _reading(item, words)
     if key not in _early:
         _early.clear()
@@ -558,9 +561,14 @@ def peek(item_id, text, ask=None):
     return True
 
 
-def _aside(verdict, text):
-    """Whether he put a question of his own after an answer that is settled already."""
-    return verdict in (answers.RIGHT, answers.CLOSE) and bool(answers.asked(text)[1])
+def _steers(item, say):
+    """Whether a reply to a meaning question sends him back to saying the Japanese."""
+    return item["kind"] == answers.MEAN and "english" not in say.lower() and bool(_SAY_IT.search(say))
+
+
+def _elsewhere(question):
+    """Whether what he asks after an answer is for someone else: an end to practice, or the main brain."""
+    return answers.control(question) == answers.STOP or an_order(question, {"accept": []})
 
 
 async def _decided(item, text, ask, settled=False):
@@ -586,7 +594,7 @@ def _missed_once(state, aside, now, rng):
     return [_line(lines.TRY_AGAIN, item, state, rng), hint, aside, _again(state, rng)]
 
 
-def _reveal(state, now, rng, missed=True):
+def _reveal(state, now, rng, aside="", missed=True):
     """The answer, and on to the next question. missed is False when nothing he said was a wrong answer,
     so the word is not marked as one he does not know."""
     item = state["item"]
@@ -595,7 +603,7 @@ def _reveal(state, now, rng, missed=True):
     state["missed"] += bool(missed or item["tries"])
     _comes_back(state)
     choices = lines.REVEAL if item["kind"] == answers.MEAN else lines.REVEAL_SAID
-    return [_line(choices, item, state, rng, line=item["answer"] or item["line"]), _onwards(state, now, rng)]
+    return [_line(choices, item, state, rng, line=item["answer"] or item["line"]), aside, _onwards(state, now, rng)]
 
 
 def settle(state, verdict, now, rng, aside=""):
@@ -619,9 +627,9 @@ def settle(state, verdict, now, rng, aside=""):
     if verdict == answers.REPEAT:
         return [_line(lines.REPEATED, item, state, rng)]
     if verdict == answers.GIVE_UP or verdict == answers.HINT and item.get("hinted"):
-        return _reveal(state, now, rng)
+        return _reveal(state, now, rng, aside)
     if _spent(state, failed=verdict in ("wrong", answers.ECHO)):
-        return _reveal(state, now, rng, missed=verdict == "wrong")
+        return _reveal(state, now, rng, aside, missed=verdict == "wrong")
     if verdict == "wrong":
         return _missed_once(state, aside, now, rng)
     if verdict == answers.ECHO:
@@ -654,7 +662,7 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
         return None
     item = state["item"]
     verdict, left = answers.judge(hearing.fix(bare) if source == "voice" else bare, item)
-    aside = ""
+    asks, aside = answers.aside(verdict, bare, item), ""
     if verdict == answers.UNSURE:
         if called or named or an_order(bare, item):
             return None
@@ -665,15 +673,25 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
             return None
         elif found["kind"] == "answer":
             verdict, aside = (answers.RIGHT if found["right"] else "wrong"), found["say"] if "?" in bare or answers.asked(bare)[1] else ""
+        elif found["kind"] == "repeat":
+            verdict = answers.ECHO if item["kind"] == answers.MEAN else "misheard"
         elif found["kind"] == "explain":
             verdict, aside = "explain", found["say"]
             if not aside:
                 return None
+            if _steers(item, aside):
+                aside = ""
         else:
             verdict = {"lost": answers.GIVE_UP, "hint": answers.HINT}.get(found["kind"], "thinking")
-    elif _aside(verdict, bare):
-        found = await _decided(item, answers.asked(bare)[1], ask, settled=True)
-        aside = found["say"] if found else ""
+    elif asks:
+        found = None if _elsewhere(asks) else await _decided(item, asks, ask, settled=True)
+        if _elsewhere(asks) or found and found["kind"] == "other":
+            # His answer counts, and what he asked is for the main brain, or ends practice.
+            await asyncio.to_thread(_taken, session, item["id"], bare, source, None, verdict, "", stamp, rng)
+            if answers.control(asks) != answers.STOP:
+                return None
+            return await asyncio.to_thread(_stopped, asks, source, client_id, stamp, rng)
+        aside = found and found["say"] or lines.vary(lines.NO_ANSWER, state["phrases"], rng)
     if verdict == answers.STOP:
         return await asyncio.to_thread(_stopped, bare, source, client_id, stamp, rng)
     return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, verdict, aside, stamp, rng)

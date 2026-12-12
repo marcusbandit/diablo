@@ -3272,7 +3272,7 @@ class PracticeDesk:
         def settled(words):
             found = practice.settled(item, words)
             heard_as = practice.verdict(item, words)
-            if not found and (heard_as == practice.answers.UNSURE or practice.aside(heard_as, words)):
+            if not found and (heard_as == practice.answers.UNSURE or practice.answers.aside(heard_as, words, item)):
                 hubclient.practice_peek(cfg, str(item.get("id") or ""), words)
             return {"settled": found} if found else None
 

@@ -68,6 +68,7 @@ ECHOED = ("That's the Japanese. I'm looking for the English. What does {line} me
 WAIT = ("Take your time.", "No rush.", "Whenever you're ready.")
 RESUME = ("Back to it.", "Where were we.", "Right, onwards.")
 MISHEARD = ("I didn't catch that.", "Sorry, I missed that.", "That didn't come through.")
+NO_ANSWER = ("I don't have an answer to that right now.",)
 HINT = {
     answers.MEAN: ("In English it starts with {first}.", "The English word starts with {first}."),
     answers.SAY: ("In Japanese it starts with {first}.",),

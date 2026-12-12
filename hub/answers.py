@@ -61,13 +61,14 @@ _LEAD = re.compile(
     r"(?:it|that) is like|means|you (?:just )?said|you are saying|something like|is (?:it|that)|is (?:it|that) like|"
     r"does (?:it|that) mean|it)\b\s*)+"
 )
+_UM = re.compile(r"^(?:u+[hm]+|e+r+m?|h+m+|m+h*m*|o+h+|a+h+)$")
 _TAIL = re.compile(
     r"(?:\s+(?:i think|i guess|i believe|i suppose|maybe|perhaps|probably|right|correct|or something|something like that|"
     r"is that (?:right|it|correct)|in english|of course|please|diablo|milim|sir|is it not|for sure|obviously|is it))+$"
 )
 _ARTICLES = re.compile(r"\b(?:a|an|the|some|very)\b\s*")
 _STOP = re.compile(
-    r"^(?:(?:ok(?:ay)?|all right|right|no|please|well|let us|can we|we can|i want to|i would like to|you can) )*"
+    r"^(?:(?:ok(?:ay)?|all right|right|no|please|well|let us|can we|could we|can i|could i|may i|we can|i want to|i would like to|you can) )*"
     r"(?:(?:stop|end|quit|finish|pause|turn off|switch off)(?: (?:it|this|that|now|here|there|please|for now|for today|"
     r"the|our|my|japanese|language|coach|coaching|practice|practise|practicing|practising|session|lesson|training|mode|"
     r"lessons|off))*"
@@ -100,7 +101,13 @@ _WAIT = re.compile(
 _ASKS = re.compile(r"^(?:(?:and|also|but|so|oh|wait|um+|uh+|okay|then|by the way|actually|just) )*"
                    r"(?:is|are|was|were|does|do|did|can|could|would|should|shall|what|which|why|how|who|where|when)\b")
 _GUESS = re.compile(r"^(?:(?:and|also|but|so|oh|wait|or|okay|then) )*(?:is|was|could|would|does) (?:it|that|this)(?: be| mean| like)*(?: \w+){0,2}$")
+_TAG = re.compile(r"^(?:(?:is|was) (?:it|that|this) (?:right|correct|it|okay|good|not)|(?:is|was|does|do|are|did) (?:not )?(?:it|that|he|she|you|they)(?: not)?|"
+                  r"did i (?:say|get) (?:it|that)(?: right)?)$")
+_FILLERS = re.compile(r"^(?:\W*\b(?:um+|uh+|er+m?|hm+|oh|ah+|okay|ok|so)\b\W*)+", re.I)
 _ASIDE_WORDS = 3
+_EVERYDAY = frozenset("name game table job milk today now fine train got done same tiny tea tie key guy sun son moon king can kind time "
+                      "mean may day die dye tall call car care air near here nice mice rice shoe show sure toe toy tomorrow mine money "
+                      "honey any many army area idea item ready rainy sunny funny me need knee neck note cane coat cow cat cut".split())
 _SAYS_IT = re.compile(
     r"^(?:(?:um+|uh+|oh|well|so|okay|and|but|no|wait) )*"
     r"(?:(?:shall|should|must|do|did|can|could|may|am) (?:i|you want me to)(?: (?:have|need) to)?|(?:you )?want me to|"
@@ -243,7 +250,8 @@ def _tokens(text):
 
 def without_line(text, line, keep=()):
     """The words left once every repeat of the practice line, or of a part of it, is taken out of his
-    words, however it was written down. keep holds English words that are never taken for Japanese."""
+    words, however it was written down. keep holds English words that are never taken for Japanese, and
+    nor are everyday ones: a guess at the meaning must not be called a repeat."""
     tokens = _tokens(text)
     wanted = sound(line)
     kept, at = [], 0
@@ -252,7 +260,7 @@ def without_line(text, line, keep=()):
         for end in range(min(len(tokens), at + ECHO_WORDS), at, -1):
             part = tokens[at:end]
             script = bool(SCRIPT.search(part[0]))
-            if any(word in keep or word in _ENGLISH or bool(SCRIPT.search(word)) != script for word in part):
+            if any(word in keep or word in _ENGLISH or word in _common() or bool(SCRIPT.search(word)) != script for word in part):
                 continue
             heard = sound(" ".join(part))
             if len(heard) < 2:
@@ -336,17 +344,47 @@ def asked(text):
     return text, ""
 
 
+def _first_said(text):
+    """The Japanese script a line opens with, past a filler, or "" when it opens in other words."""
+    words = _FILLERS.sub("", text)
+    found = re.match("[^A-Za-z0-9]+", words)
+    rest = words[found.end():] if found else ""
+    if not found or not SCRIPT.search(found[0]) or re.match(r"or\b", rest, re.I) or control(rest):
+        return ""
+    return found[0]
+
+
 def _spoken_answer(text, accepted):
-    """said_right() for a line that may hold more than the answer: the Japanese in it, or what comes
-    before a question, counts as well."""
+    """said_right() for a line that may go on after the answer: the Japanese it opens with, or what comes
+    before a question, counts as well. Japanese in the middle of an English line does not, since "what
+    does 犬 mean" is no answer."""
     found = said_right(text, accepted)
-    if found == RIGHT:
+    if found == RIGHT or not re.search("[A-Za-z]", text):
         return found
-    script = " ".join(SCRIPT.search(part) and part or "" for part in _TOKEN.findall(text)).strip()
-    for part in (script, asked(text)[0]):
-        if part.strip() and part != text:
-            found = max(found, said_right(part, accepted), key=("", CLOSE, RIGHT).index)
-    return found
+    if any(said_right(part, accepted) == RIGHT for part in (_first_said(text), asked(text)[0]) if part and part != text):
+        return RIGHT
+    return "" if SCRIPT.search(text) else found
+
+
+def aside(verdict, text, item):
+    """The question of his own he put after an answer that is settled, or "". Asking whether it was
+    right is none, nor is an answer that is a question itself."""
+    if verdict not in (RIGHT, CLOSE):
+        return ""
+    before, question = asked(text)
+    if not question or _TAG.match(plain(question, fold=False)):
+        return ""
+    accepted = item.get("accept") or ()
+    if item.get("kind") in SPEAKING:
+        return question if said_right(text, accepted) != RIGHT else ""
+    return question if not matches(text, accepted) and not matches(question, accepted) and judge(before, item)[0] == RIGHT else ""
+
+
+@lru_cache(maxsize=1)
+def _common():
+    """English words he is likely to mean as English, also when they sound like a piece of Japanese."""
+    from . import practice_words
+    return frozenset(word for item in practice_words.BANK for answer in item["accept"] for word in plain(answer, fold=False).split()) | _EVERYDAY
 
 
 def judge(text, item):
@@ -363,6 +401,9 @@ def judge(text, item):
         return control(text) or found or UNSURE, text
     if matches(text, accepted):
         return RIGHT, text
+    bare = " ".join(word for word in _tokens(text) if not _UM.match(word))
+    if any(plain(bare) == plain(answer) for answer in accepted):
+        return RIGHT, text
     before, question = asked(text)
     if question and not _GUESS.match(plain(question, fold=False)) and judge(before, item)[0] == RIGHT:
         return RIGHT, text
@@ -373,7 +414,9 @@ def judge(text, item):
     line = item.get("reading") or item.get("line") or ""
     left = without_line(text, line, keep)
     if _nothing_said(left):
-        return (ECHO if len(left.split()) < len(_tokens(text)) else HUM), ""
+        if len(left.split()) < len(_tokens(text)):
+            return ECHO, ""
+        return (UNSURE, left) if re.search(r"\bok(?:ay)?\b", left) else (HUM, "")
     if matches(left, accepted):
         return RIGHT, left
     steered = control(left)

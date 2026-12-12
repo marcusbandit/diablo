@@ -167,10 +167,40 @@ class SessionCase(Base):
         self.assertNotIn("イヌ", ask.await_args.args[0])
         self.open("犬", answers.SAY_AFTER)
         out = self.take("イヌ Also, is that the kanji for a dog?", mock.AsyncMock(side_effect=RuntimeError("down")))
-        self.assertEqual((out["verdict"], len(out["say"])), (answers.RIGHT, 2))
+        self.assertEqual((out["verdict"], len(out["say"])), (answers.RIGHT, 3))
+
+    def test_an_order_or_a_stop_after_the_answer_still_counts_both(self):
+        for text, ask in (("Dog. Can you turn off the lights?", None), ("Dog. What was the score last night?", said("other"))):
+            self.open("犬")
+            before = self.state["right"]
+            self.assertIsNone(self.take(text, ask), text)
+            self.assertEqual(self.state["right"], before + 1)
+            self.assertNotEqual(self.state["item"]["line"], "犬")
+        self.open("犬")
+        self.assertIsNone(self.take("Dog. Can we stop the practice?")["coach"])
+        self.assertFalse(coach.coaching())
+
+    def test_a_question_with_the_second_miss_is_answered_too(self):
+        self.open("犬")
+        self.take("the cat", said("answer"))
+        out = self.take("the cow. Is that the kanji for cow?", said("answer", say="No, that one is 牛."))
+        self.assertEqual((len(out["say"]), out["say"][1]), (3, "No, that one is 牛."))
+
+    def test_no_reply_sends_him_back_to_the_japanese(self):
+        for say, kept in (("The tool mishears you; say the Japanese word again.", False), ("Try saying 天気 slowly.", False),
+                          ("People say it every morning.", True), ("Just say what it means in English.", True)):
+            self.open("天気")
+            out = self.take("it wrote another thing", said("explain", say=say))
+            self.assertEqual((say in out["reply"], out["verdict"]), (kept, "explain"), say)
+            self.assertRegex(out["reply"], "English")
+
+    def test_haiku_may_hear_a_repeat_in_english_words(self):
+        item = self.open("食べる")
+        out = self.take("table", said("repeat"))
+        self.assertEqual((out["verdict"], out["coach"]["id"]), (answers.ECHO, item["id"]))
 
     def test_stuck_on_one_word(self):
-        """The evening of 2026-12-12: こんにちは after three words to say after the coach, and the English
+        """こんにちは after three words to say after the coach, and the English
         was never asked for, one line got a hint at the Japanese, and two got nothing."""
         item = self.open("こんにちは", persona="milim")
         self.assertRegex(self.state["question"], "(?i)english|mean")

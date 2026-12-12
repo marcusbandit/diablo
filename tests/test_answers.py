@@ -30,7 +30,7 @@ class MeaningCase(unittest.TestCase):
             self.assertEqual(self.judged(line, said), UNSURE, said)
 
     def test_repeating_the_line_is_not_an_answer(self):
-        for said in ("天気", "てんき", "tenki", "Tenki, tenki.", "Tenkey.", "天気、天気", "Um, tenki", "ten"):
+        for said in ("天気", "てんき", "tenki", "Tenki, tenki.", "Tenkey.", "天気、天気", "Um, tenki", "tenk"):
             self.assertEqual(self.judged("天気", said), ECHO, said)
         for said in ("猫が好きです", "neko ga suki", "Neko ga...", "猫が", "suki desu"):
             self.assertEqual(self.judged("猫が好きです", said), ECHO, said)
@@ -53,6 +53,17 @@ class MeaningCase(unittest.TestCase):
         self.assertEqual(self.judged("天気", "Weather, is it the train?"), UNSURE)
         for said in ("Is it weather?", "what does it mean", "天気", "the sun"):
             self.assertEqual(answers.asked(said), (said, ""))
+
+    def test_an_answer_that_is_a_question_is_no_question_of_his_own(self):
+        for line, said in (("駅はどこですか", "駅はどこですか。 Where is the station?"), ("駅はどこですか", "Um, where is the station?"),
+                           ("犬", "Dog. Is that right?"), ("犬", "Dog, isn't it?")):
+            self.assertEqual((self.judged(line, said), answers.aside(RIGHT, said, asked(line))), (RIGHT, ""), said)
+        self.assertEqual(answers.aside(RIGHT, "Dog. Why is it one kanji?", asked("犬")), "Why is it one kanji?")
+
+    def test_an_everyday_english_word_is_a_guess_and_not_a_repeat(self):
+        for line, said in (("食べる", "table"), ("いいね", "fine"), ("雨", "name"), ("友達", "today"), ("大丈夫", "job"), ("犬", "okay"), ("犬", "I'm okay")):
+            self.assertEqual(self.judged(line, said), UNSURE, (line, said))
+        self.assertEqual(self.judged("元気", "Um, well"), RIGHT)
 
     def test_the_meaning_after_a_repeat_is_judged_alone(self):
         self.assertEqual(answers.judge("Tenki, tenki. Weather.", asked("天気"))[0], RIGHT)
@@ -120,7 +131,10 @@ class AsideCase(unittest.TestCase):
         for said in ("イヌ Also, is that the kanji for a dog?", "Inu. Is that the kanji for a dog?", "犬, what does it mean?", "いぬ I like that one."):
             self.assertEqual(answers.judge(said, item)[0], RIGHT, said)
         self.assertEqual(answers.asked("イヌ Also, is that the kanji for a dog?"), ("イヌ ", "Also, is that the kanji for a dog?"))
-        self.assertEqual(answers.judge("What is the kanji for a dog?", item)[0], UNSURE)
+        for said in ("What is the kanji for a dog?", "What does 犬 mean?", "How do you write 犬?", "I can't say 犬", "Is it 猫 or 犬?",
+                     "犬 or 猫?", "Why is 犬 read like that?"):
+            self.assertEqual(answers.judge(said, item)[0], UNSURE, said)
+        self.assertNotEqual(answers.judge("犬 again please", item)[0], RIGHT)
 
 
 class SmallWordsCase(unittest.TestCase):
