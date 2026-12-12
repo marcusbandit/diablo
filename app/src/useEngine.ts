@@ -7,9 +7,10 @@ import { health } from "../modules/diablo-health";
 import { phone } from "../modules/diablo-phone";
 import { reportPhone, syncHealth } from "./healthSync";
 import { assistLink, platform } from "./platform";
+import { aloud } from "./useAloud";
 
 /** The one engine the whole app shares. */
-export const engine = new Engine(platform());
+export const engine = new Engine({ ...platform(), aloud });
 
 /** Starts the engine and follows the app in and out of the foreground. Mount once, at the root. */
 export function useEngineLifecycle() {
@@ -29,6 +30,7 @@ export function useEngineLifecycle() {
       }
     });
     engine.onPhoneRequest = () => void reportPhone(true);
+    const tick = assist.aloud.onTick(() => void engine.nudge());
     // The assistant talks to the hub on its own: hand it the hub and the token whenever they change.
     let handed = "";
     const hand = () => {
@@ -54,6 +56,7 @@ export function useEngineLifecycle() {
     const unsubscribe = engine.subscribe(hand);
     return () => {
       sub.remove();
+      tick.remove();
       engine.onPhoneRequest = null;
       unsubscribe();
     };

@@ -112,6 +112,12 @@ export const voiceCues = {
   write: async (on: boolean) => window.localStorage.setItem("diablo-voice-cues", on ? "1" : "0"),
 };
 
+/** Only the phone reads replies out loud. */
+export const readAloud = {
+  read: async () => false,
+  write: async (_on: boolean) => undefined,
+};
+
 /** The browser shares the file where it can, and otherwise saves it. */
 export async function shareText(name: string, text: string): Promise<void> {
   const file = new File([text], name, { type: "text/markdown" });

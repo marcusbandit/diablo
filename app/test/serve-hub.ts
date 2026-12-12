@@ -10,7 +10,9 @@
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 // --wake <dir> serves the wake word models in <dir> (melspectrogram.onnx, embedding_model.onnx,
 // diablo.onnx with diablo.json, milim.onnx with milim.json) the way GET /v1/wake does.
-// --heard "words" is what the fake speech to text hears in every clip; speech is a short hum.
+// --heard "words" is what the fake speech to text hears in every clip; speech is a short hum, or one of
+// --hum <seconds>. POST /fake/mute {"on": true} makes every voice fail. POST /fake/reply {"text": "..."}
+// is what the next reply says, and what the app tells of a reply it read aloud is printed.
 // The hook audit's upload is taken and dropped. Hook names are invented, or with --haiku made by the
 // real hub/hooknames.py with Haiku through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
@@ -120,10 +122,13 @@ async function wakeManifest(): Promise<unknown> {
   return { ready, files, words };
 }
 
-/** Half a second of a soft hum at 24 kHz, standing in for his voice. */
+const humS = Number(arg("--hum") ?? 0.5);
+let mute = false;
+
+/** A soft hum at 24 kHz, standing in for his voice. */
 function hum(): ArrayBuffer {
   const rate = 24000;
-  const n = rate / 2;
+  const n = Math.round(rate * humS);
   const out = new DataView(new ArrayBuffer(44 + n * 2));
   const text = (at: number, s: string) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
   text(0, "RIFF");
@@ -190,7 +195,25 @@ Bun.serve({
     if (url.pathname === "/v1/speech" && req.method === "POST") {
       const body = (await req.json()) as { text: string; persona?: string };
       if (process.env.DEBUG_HUB) console.log("speech", body.persona ?? "(whoever)", JSON.stringify(body.text));
+      if (mute) return Response.json({ detail: "no voice answers" }, { status: 502 });
       return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
+    }
+    if (url.pathname === "/v1/voice/sum-up" && req.method === "POST") {
+      const body = (await req.json()) as { text: string; place?: string };
+      console.log("sum up", body.place ?? "", body.text.length, "characters");
+      return Response.json({ say: mute ? "" : "That ran long. The shelf takes three oak boards. The rest is in the chat.", via: "fake", ms: 1 });
+    }
+    if (url.pathname === "/v1/voice/place" && req.method === "POST") {
+      console.log("played", JSON.stringify(await req.json()));
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/fake/mute") {
+      mute = ((await req.json().catch(() => ({}))) as { on?: boolean }).on === true;
+      return Response.json({ mute });
+    }
+    if (url.pathname === "/fake/reply") {
+      hub.replies.push(((await req.json()) as { text: string }).text);
+      return Response.json({ ok: true });
     }
     if (url.pathname === "/v1/app/release") {
       if (!offer) return Response.json({ release: null, changes: [], checked: Date.now() / 1000, ok: true });

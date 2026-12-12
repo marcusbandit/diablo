@@ -116,6 +116,12 @@ export const voiceCues = {
   write: (on: boolean) => SecureStore.setItemAsync("voice-cues", on ? "1" : "0"),
 };
 
+/** Whether replies to what he sends from here are read out loud. */
+export const readAloud = {
+  read: async () => (await SecureStore.getItemAsync("read-aloud")) === "1",
+  write: (on: boolean) => SecureStore.setItemAsync("read-aloud", on ? "1" : "0"),
+};
+
 /** Hands a text file to the share sheet: Markdown he can keep, send or save. */
 export async function shareText(name: string, text: string): Promise<void> {
   await Share.share({ message: text, title: name });

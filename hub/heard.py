@@ -1,7 +1,8 @@
 """How far into a written reply the voice got, so a chat can mark the place.
 
 The ears report every word of a reply that was really heard (POST /v1/voice/place), by the client id the
-spoken line was sent with or by the message a read aloud was asked for. A reply can stop part way: he
+spoken line was sent with or by the message a read aloud was asked for. The phone app reports the same for
+a reply it read aloud itself, by the reply's id. A reply can stop part way: he
 says the name, he stops a read aloud, or it runs long and a sum-up is said in place of the rest. Words
 that are not in the written reply, such as a sum-up, an intro or a beat, move the place nowhere. The
 reply then carries meta.voice_place, and loses it again once it is read to the end. A report can come
@@ -107,7 +108,7 @@ def _say(message_id, state, now):
 
 
 def aloud(meta):
-    """How much of a reply was played, from its meta, or None when no desk ever told."""
+    """How much of a reply was played, from its meta, or None when nothing that plays it ever told."""
     kept = (meta or {}).get("aloud") if isinstance(meta, dict) else None
     state = kept.get("state") if isinstance(kept, dict) else None
     return state if state in STATES else None

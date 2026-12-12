@@ -108,10 +108,11 @@ banditbox's ears fill the slot the restart check always read, ears elsewhere cou
 last report is under a minute old.
 
 `POST /v1/voice/sum-up` turns a reply too long to read aloud into what is said instead:
-`{"text", "said", "persona"}` gives `{"say", "via", "ms"}`. `said` is the part already spoken while it
+`{"text", "said", "persona", "place"}` gives `{"say", "via", "ms"}`. `said` is the part already spoken while it
 streamed, so the sum-up covers only the rest. Haiku writes it in the persona's voice through the claude
 CLI (hub/sumup.py): a varied line that it ran long, the gist, and a question offering to read the whole
-thing or open the chat. Nothing is stored; an empty `say` means it failed. docs/ears.md.
+thing or open the chat. With `"place": "phone"`, for a reply the phone app reads aloud, it ends by saying
+the whole answer is in the chat instead. Nothing is stored; an empty `say` means it failed. docs/ears.md.
 
 `POST /v1/voice/cut` says Marcus stopped a spoken reply mid way at his desk: `{"client_id", "heard",
 "cut_in"}` with the client id the ears sent the line with, the lines he heard to the end and the one he
@@ -126,7 +127,8 @@ at once or when that reply is stored (hub/voiced.py, up to 15 minutes). `{"ok", 
 Each change to a stored reply's record goes out as a `{"kind": "voiced", "section", "id", "voice"}` event.
 
 `POST /v1/voice/place` says how far into a reply the desk's voice got: `{"client_id", "message", "said",
-"over", "state"}`, the hub token only. `client_id` names the spoken line the reply answers, or `message` the id of the
+"over", "state"}`, the hub token only, except that a paired phone may report a reply to a phone's line by its
+`message` id, since it reads those aloud itself (`aloud` below). `client_id` names the spoken line the reply answers, or `message` the id of the
 message a read aloud was asked for. `said` is every line heard, the last one only up to the word he stopped
 on, and `over` is true when the whole reply was said. The hub finds the place in the written reply
 (hub/heard.py) and keeps it as `meta.voice_place`: `{"text", "word", "words", "at"}`, the last words heard, with
@@ -389,6 +391,15 @@ the chat body; each is a short word, and anything else is cleaned or dropped:
   (`source` `voice`) `host` keeps its older meaning, the box whose ears heard it.
 - `"window"`: `attached` or `detached`, which of its windows the launcher sent the line from, read
   when the line is sent. Counts only for the launcher; anything else is dropped.
+
+- `"aloud"`: true when the phone will read the reply aloud by itself, whether the line was typed or
+  dictated (the app's read aloud switch, #617). Counts only on source `phone`. The record then has
+  `"aloud": true` and the line in the turn's bracket says the answer is read aloud, so the brain
+  writes for the ear and may use voice cues, which the displayed text never shows. It is not a
+  spoken turn: the words are read as written, and routing, the model and the lock rules stay those of
+  a typed line. The hub sends no sound itself. Once the text is shown, the phone asks `POST
+  /v1/speech` for it (`POST /v1/voice/sum-up` first when it is over 1200 characters) and tells `POST
+  /v1/voice/place` what was played. `POST /v1/questions/{id}/answer` takes it too.
 
 `host` and `window` are claims, so they are only ever shown: in the record, in the turn's bracket
 (`[detached launcher on lapbox, ...]`, `[launcher on lapbox, ...]`) and in the line below it. The

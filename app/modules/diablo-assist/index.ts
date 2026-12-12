@@ -20,6 +20,9 @@ export type AssistStatus = {
 /** The voice conversation the phone holds with him, as the native side reports it. */
 export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking" | "trouble"; heard: string; reply: string; asks: boolean; queued?: boolean; dictating?: boolean };
 
+/** What reading replies aloud is doing: nothing, waiting for a reply or its voice, or speaking. */
+export type AloudPhase = "idle" | "waiting" | "speaking";
+
 type Native = {
   talkNow(): TalkNow;
   talkHear(): Promise<void>;
@@ -31,6 +34,13 @@ type Native = {
   talkLevel(): number;
   addListener(event: "onTalk", fn: (now: TalkNow) => void): { remove(): void };
   addListener(event: "onDictated", fn: (out: { text: string; why?: string | null }) => void): { remove(): void };
+  addListener(event: "onAloud", fn: (now: { phase: AloudPhase }) => void): { remove(): void };
+  addListener(event: "onAloudTick", fn: () => void): { remove(): void };
+  aloudNow?(): AloudPhase;
+  aloudWaiting?(on: boolean): Promise<void>;
+  aloudSay?(id: number, text: string, persona: string | null): Promise<void>;
+  aloudStop?(): Promise<void>;
+  aloudOff?(): Promise<void>;
   configure(hubs: string[], token: string | null): void;
   status(): AssistStatus;
   openAssistantSettings(): void;
@@ -72,5 +82,18 @@ export const assist = {
     dictate: () => void native?.talkDictate?.().catch(() => undefined),
     stopDictating: () => void native?.talkStopDictating?.().catch(() => undefined),
     dictated: (fn: (text: string, why: string | null) => void) => native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null)) ?? { remove() {} },
+  },
+  /** Replies to lines sent from the app itself, read out loud through the phone's media output. */
+  aloud: {
+    now: (): AloudPhase => native?.aloudNow?.() ?? "idle",
+    /** A line is on its way and its reply will be read, or none is any more. Keeps the app awake meanwhile. */
+    waiting: (on: boolean) => void native?.aloudWaiting?.(on).catch(() => undefined),
+    say: (reply: { id: number; text: string; persona: string | null }) => void native?.aloudSay?.(reply.id, reply.text, reply.persona).catch(() => undefined),
+    stop: () => void native?.aloudStop?.().catch(() => undefined),
+    /** Stops, and reads nothing more until a line is on its way again. */
+    off: () => void native?.aloudOff?.().catch(() => undefined),
+    watch: (fn: (phase: AloudPhase) => void) => native?.addListener("onAloud", (now) => fn(now.phase)) ?? { remove() {} },
+    /** Every few seconds while a line is on its way, also with the screen off, when the app's own timers stand still. */
+    onTick: (fn: () => void) => native?.addListener("onAloudTick", fn) ?? { remove() {} },
   },
 };
