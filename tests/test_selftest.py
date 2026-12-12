@@ -158,6 +158,9 @@ class RunCase(unittest.TestCase):
         self.envs.start()
         self.units = mock.patch.object(selftest, "units", return_value={"hubbox": ["system:diablo-hub"], "sleepbox": []})
         self.units.start()
+        watches = mock.patch.object(db, "get_watch", return_value=None)
+        watches.start()
+        self.addCleanup(watches.stop)
 
     def tearDown(self):
         self.envs.stop()
