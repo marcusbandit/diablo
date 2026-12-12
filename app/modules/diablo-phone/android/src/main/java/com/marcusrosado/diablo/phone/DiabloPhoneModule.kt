@@ -52,6 +52,15 @@ class DiabloPhoneModule : Module() {
       mapOf("contacts" to Calls.allowedContacts(context), "calls" to Calls.allowedCalls(context))
     }
 
+    Function("usageStatus") {
+      mapOf("access" to Front.allowed(context))
+    }
+
+    Function("openUsageAccess") {
+      open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))) ||
+        open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    }
+
     Function("openTripAccess") {
       val mine = ComponentName(context, TripListener::class.java)
       val detail = if (Build.VERSION.SDK_INT >= 30) {

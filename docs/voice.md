@@ -1,0 +1,264 @@
+# His voice: which provider says a line
+
+Every spoken line, at the desk (voice/tts.py) and on the hub (hub/tts.py: the phone's speech and
+Telegram voice notes), goes through the voices in the setting `tts.order`, first to last, until one
+says it (hub/voices.py). The default order is `fish,cartesia,openai,kokoro,piper`.
+
+- A cloud voice takes part only when it is set up. Fish Audio once a key is found, Cartesia or
+  OpenAI when `tts_provider` names it. With no Fish key the order is what it was before Fish.
+- A voice that fails hands the line to the next one. One that refuses for want of credits (a 402)
+  is skipped for ten minutes at a time, on the desk and on the hub, and the hub tells Marcus once.
+- On the desk the local voices always come after the cloud ones, whatever their place in
+  `tts.order`: Kokoro when it is installed and the order names it, then Piper, always last. The
+  hub has no local voice, so when every cloud voice fails the phone and Telegram get text.
+- The acknowledgement bank (voice/phrases.py) and the lip sync tuner are made in the first set up
+  cloud voice. Fish voices are kept apart from Cartesia ones (`fish-<voice id>` folders), so a
+  switch never mixes two voices.
+
+## Clips at the desk never sit under a reply
+
+A sound Diablo plays on the desk, such as a voice sample, is his own, and he never talks over it
+(voice/clips.py). On 2026-12-11 he played samples with `nohup pw-play` over ssh, ended his turn, and
+the reply came out on top of the third clip.
+
+- The proper way is the hub's `play_at_desk` tool. It copies the files from the hub's box to
+  `~/.cache/diablo/clips/` on the desktop box and runs `python3 -m voice.quiet clip FILE...`, which
+  posts them to the ears (`POST /v1/ears/clip`). The ears load them and play them through the same
+  Speaker as every reply, back to back with 0.6 s between. Queued clips go first: a reply asked for
+  while they wait or play starts after the last one. His name cuts them off, the queued ones too,
+  so his turn is not held up. The tool answers at once with their length. Paths not on the hub's
+  box are taken as already on the desktop box.
+- The safety net: before every line, the instant acknowledgement included, the Speaker looks for a
+  clip player started in the last 10 minutes outside the ears' own process tree: pw-play, pw-cat,
+  paplay, aplay, ffplay, mpv playing sound only with no terminal of its own, or a shell whose
+  command plays them in turn. It waits until none has run for 1.2 s, so the gap between two clips
+  of a loop does not let the reply in, for at most 3 minutes. His name ends the wait. A player still
+  going at the cap, and whatever its shell starts after, is not waited for again. The ears' own
+  chimes, a pw-play carrying `application.name = "Diablo"`, Spotify, the browser, music he plays
+  with mpv in a terminal and an mpv playing a video are never waited for; the duck turns those down
+  instead. With nothing playing the check costs a scan of /proc and no wait.
+
+## Fish Audio
+
+hub/fishaudio.py, model S3 Pro (`fish.model`, default `s3-pro`). One request per line on the
+documented streaming endpoint with word timestamps, `POST /v1/tts/stream/with-timestamp`: raw 16 bit
+PCM at 24 kHz and word times, so a line goes through the same splicing (docs/speech-switch.md),
+captions and mouth as Cartesia's. The connection is kept alive between lines. Fish's Python SDK wraps
+the same endpoint; plain httpx keeps the Pi's hub venv, which cannot install packages, and the ears
+free of another dependency.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `fish.api_key` | empty | the key; also `fish_api_key` in config.toml, `FISH_API_KEY`, or the keyring |
+| `fish.voice_id` | `678035d6b95945398596c1137bbde937` | Diablo's default Fish voice, deep and dramatic, Japanese |
+| `milim.fish_voice_id` | `91f2fedea8bc4465a6c668b2776be809` | Milim's Fish voice; falls back to his while empty |
+| `fish.model` | `s3-pro` | the Fish model |
+| `fish.latency` | `balanced` | `low`, `balanced` or `normal` (best quality) |
+| `fish.speed` | `1.22` | Diablo's Fish pace, `prosody.speed`, 0.5 to 2.0 |
+| `milim.fish_speed` | `1.15` | Milim's Fish pace |
+| `fish.volume` | `0` | Fish's loudness in decibels, `prosody.volume` |
+| `tts.order` | `fish,cartesia,openai,kokoro,piper` | the order voices are tried in |
+| `voice.vibes` | `on` | now and then a spoken turn invites a mood voice that fits the reply |
+| `voice.vibes_chance` | `0.15` | how often, 0 to 1 |
+
+When the paid model refuses a line for want of credit (a 402), the line goes to Fish's free tier,
+`s3-pro-free`, then `s2.1-pro-free` (fair use, no `low` latency), before any other voice. The paid
+model is asked again every ten minutes, so the voice goes back to it by itself once the account has
+credit. Free lines are logged under their own model at no cost, and are never kept in the clip cache
+or the acknowledgement bank, so the paid voice never plays free-tier audio.
+
+The key is looked up in that order: the hub setting, `fish_api_key` in
+`~/.config/diablo/config.toml`, the `FISH_API_KEY` environment variable, then the desktop keyring:
+
+```bash
+secret-tool store --label "Diablo Fish Audio" service diablo account fish-audio
+```
+
+### Pace
+
+Each Fish voice has its own pace, `fish.speed` for Diablo and `milim.fish_speed` for Milim, instead
+of sharing `speech_rate` with Cartesia, Kokoro and Piper: the same multiplier reads much faster on
+Fish, and the two Fish voices read at different natural speeds. Both are calibrated so a spoken reply
+runs at about 200 words a minute.
+
+Measured on 2026-12-11 through the desk's own fetch path: the test passage and three typical replies,
+each cut into sentences the way the ears cut a reply, every sentence fetched as the speaker fetches
+it, joined with the speaker's 0.25 s breath and trimmed of the silence at both ends. Words divided by
+that duration:
+
+| Voice | At 1.2 (the old `speech_rate`) | Calibrated |
+| --- | --- | --- |
+| Diablo then, `4ded8557` | 241 wpm | 0.98 gives 200 wpm |
+| Milim, `91f2fedea` | 209 wpm | 1.15 gives 202 wpm |
+
+S3 Pro follows `prosody.speed` almost linearly. Short lines read faster than whole replies, so the
+pace is calibrated on whole replies, never on the acknowledgement bank. Playback adds nothing: a clip
+of 3.0 s at 24 kHz plays for 3.005 s on the desk's stream, and the stream opens at each clip's own
+rate.
+
+The deep Japanese voice `678035d6`, Diablo's default since 2026-12-11, reads slowly: 181 words a minute at
+1.0 against the British voice's 233 by the catalogue's method (below), which gives 1.26. His live pace was
+set to 1.22 for this voice, and the default and the catalogue follow that.
+
+When he is asked to speak slower or faster, `set_speech_rate` takes a multiplier of the normal
+pace, 1.0 being normal. It writes `speech_rate` as given, for the other voices, and, while Fish is in
+`tts.order`, the speaking persona's Fish pace as her calibrated pace times it. So 1.1 makes Milim
+1.26 and Diablo 1.08, and 1.0 brings both back to 200 words a minute. The pace applies to English
+only; Danish and Japanese runs go out at 1.0, as on Cartesia. The acknowledgement bank folder carries
+the pace (`fish-<voice>-0.98x`), so a change records the bank again, and once the new bank is
+complete the same voice's banks at other paces are removed.
+
+### Changing the voice
+
+The voice and model are plain hub settings, no code change needed. Set them in the hub's Settings
+API or in the hub's settings table:
+
+```bash
+curl -X PUT "$HUB/v1/settings/fish.voice_id" -H "X-Diablo-Token: $TOKEN" \
+  -H "Content-Type: application/json" -d '{"value": "<reference id>"}'
+```
+
+`fish.voice_id` is the Fish reference id, the 32 hex characters at the end of a voice's page on
+fish.audio. `milim.fish_voice_id`, `fish.model`, `fish.speed`, `milim.fish_speed` and `fish.volume` work the
+same way. The hub reads them for
+every line and the desk picks them up within a minute, with no restart.
+
+The voices were picked by scoring Fish library voices against each persona's Cartesia voice with
+the same speaker encoder the ears use (resemblyzer), on the Cartesia voice's own sample and phrase
+bank. Any Fish voice id works; the library is at fish.audio.
+
+Fish S3 Pro reads English and Japanese mixed in one request, so a reply goes to Fish whole, never
+cut into runs (Marcus asked for this on 2026-12-11). Readings from hub/saying.py and kana for known
+romaji words such as wakaranai are swapped in place (`pronunciation.whole`), kana and kanji stay as
+written, and `language` is the reply's language. Sending `en`, `ja` or no language read a mixed line
+the same way, so the reply's language stays, which also keeps the persona's pace. The free
+fallback, s2.1-pro-free, reads a mixed line the same way. Words the lexicon lists under another
+language, such as a Danish place name, ride in the same request and Fish reads them as it can.
+Only Cartesia,
+which takes one language per request, still cuts a reply into runs and joins them
+(hub/speechjoin.py).
+
+### Usage
+
+Fish bills UTF-8 bytes of text, about $15 per million on S3 Pro. Every line is logged as service
+`fish`, unit `bytes`, priced at that list price (GET /v1/usage, docs/api.md). The hub reads the
+account every five minutes: the wallet's credit left and what was topped up when the key may read it,
+else the key's own spend limit (`GET /apikey/self`; Fish's default keys are scoped and cannot read
+the wallet). Those are the limits the spend watch warns on. Fish is marked out only when every Fish model refuses a line.
+
+### Setup
+
+The voice step of `diablo setup` (docs/setup.md) offers Fish Audio first: it plays the voice's sample,
+says what it costs, opens the API keys page, takes the key, says a test line with it and shows the
+time to first sound and the credit left. Enter skips it. A key on an account with no API credit is
+kept, and he speaks on the free tier until credit is added under API Billing.
+
+## The voice catalogue
+
+hub/voicebook.py keeps a catalogue of Fish voices sorted by gender and mood, so a reply's voice is
+chosen on purpose instead of being one setting the desk rereads once a minute. Male voices are
+Diablo's, female ones Milim's; neither picks from the other's.
+
+The catalogue is a JSON file outside the repo, `~/.config/diablo/voices.json` on the hub's box (the
+Pi and the standby; `DIABLO_VOICES` names another path). deploy/voices.example.json shows the shape:
+each voice has its Fish id, a name, a gender, mood tags (`sexiest`, `calm`, `dramatic`, `playful`,
+`formal`, `warm`, `mysterious`, `menacing`, `soft`, `cheerful`, or any other word), language notes
+and its calibrated pace. A missing file leaves each persona in her plain setting's voice.
+
+- `choose_voice` (mood, voice or neither): the persona's next spoken reply goes out in a voice of her
+  gender that the mood, name or id names; a mood several voices share picks one of them. The pick is
+  stored as `voice.pick.diablo` or `voice.pick.milim`. Picked on a spoken turn, it is bound to that
+  turn's message, so only that turn's reply is said in it, never a turn running beside it; picked on
+  a typed turn, it is for the next spoken reply. A pick nothing speaks within 15 minutes lapses.
+  `keep` writes it to the plain setting, `fish.voice_id` or `milim.fish_voice_id`, and moves her
+  pace with it: `fish.base_speed` (`milim.fish_base_speed`) takes the voice's calibrated pace, and
+  her Fish pace becomes that pace times her multiplier, so the phone, the acknowledgement bank and
+  `set_speech_rate` follow the new voice too. A locked desk may pick but not keep. With neither, it
+  lists her voices.
+- `catalogue_voice` (fish_id, gender, moods, name, language, remove): adds or changes a voice by its
+  Fish id or link. Name and languages default to what Fish says about the voice, the gender to Fish's
+  own tag, then to the speaking persona's. The pace is measured on adding: the new voice and the
+  British voice, whose pace is known (0.98), read the same passage at 1.0, and the known pace is
+  scaled by how much faster the new one reads. Measuring both the same way cancels the method's
+  bias; it puts Milim's British voice at 1.12 against the 1.15 measured above.
+- The pace a catalogue voice speaks at is its calibrated pace times the persona's multiplier, her
+  Fish pace over the calibrated pace of her default voice, so `set_speech_rate` moves every voice of
+  hers alike.
+- Vibes: with `voice.vibes` on, a spoken turn carries a `[voice vibes]` note about one time in
+  `voice.vibes_chance`, listing her moods; the brain picks a voice if one fits, or leaves it.
+
+How the voice reaches the desk: the hub sends it with the turn. The `{"persona"}` line of a streamed
+`/v1/chat` answer carries `voice` (`persona`, `id`, `name`, `speed`, and `once` for a pick), a pick
+made during the turn goes out as its own `{"voice"}` line before the next spoken line, and the done
+answer carries the voice the rest is said in. The speaker (voice/tts.py) says that persona's lines in
+it for the rest of the turn; when the next turn or an offer starts it goes back to its settings copy
+until the hub names a voice again. So a change of voice,
+a pick or a new default, is heard on the very next spoken reply.
+
+## How much Japanese he speaks
+
+Marcus is learning Japanese from close to nothing, so Diablo and Milim use it at his level
+(hub/japanese.py). The level runs from 0, single words he already knows such as はい or 大丈夫,
+to 5, short replies in simple Japanese. It is one number for both personas, in the setting
+`japanese.level` as `<level>@<epoch it was set>`. It rises one level every
+`japanese.days_per_level` days (21) up to level 2 on its own, and a little each time he writes or
+speaks Japanese himself, up to 5. He moves it by asking for more or less Japanese, which calls the
+`japanese_level` tool. A plain number written to the setting is a level set now. His own Japanese is
+Japanese script, a romaji phrase, or one of a list of everyday romaji words; a machine or a lamp
+scene with a Japanese name inside an English line does not count, and neither do mail or scheduled
+task turns. The standby reads the level and never raises it.
+
+Not every reply carries Japanese. A turn gets a `[japanese]` note in its bracket by chance, more
+often at a higher level, naming where in the reply the word could go, and always when he used
+Japanese himself, so the reply answers in kind. Without the note the reply stays English. The intro
+line gets the same treatment: now and then it may open with one simple word such as すぐに.
+`japanese.mix` off stops both.
+
+## Coach mode
+
+Coach mode is Japanese practice by voice that runs by itself (hub/practice.py). He turns it on and off
+by saying so ("let's practice Japanese", "stop"), in the app's Japanese room, or with the switch
+in its settings, which writes `japanese.coach` (`on` or `off`). It asks one question at a time and goes
+on to the next until he stops it.
+
+A session is a sub chat of its own: what is said in it is kept in `coach_sessions` and `coach_lines`,
+never in the messages, and the main conversation gets one line when it ends. Only what belongs to
+practice goes there. An order, or a question about anything else, goes to the main brain as ever,
+and the practice question is asked again after the reply.
+
+There are four kinds of question, most of them listening: what a line means, say it after me, say this in
+Japanese, and a small question in Japanese to answer in Japanese.
+
+**Judged here, with no model.** What counts as right is known before a question is asked: the lines in
+hub/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the
+fillers around them, near spellings and what speech to text makes of them. Japanese he says is
+matched by its sound. The reply to a right answer and the next question are made with the question
+itself (`ahead`), so the ears have their audio before he answers. Haiku 5.5 (effort medium) is asked
+only about what the matcher cannot settle: a new synonym, a wrong answer that needs a hint, a
+question about the word. It starts as soon as the ears have an unsettled line, while they still
+wait to hear whether he goes on. Opus takes no part.
+
+**Thinking aloud is not an answer.** While a question asks what a line means, a line that only repeats it
+or part of it, in Japanese, in romaji or as whatever English it sounds like, and fillers, are kept
+by the ears: nothing is sent, said or marked, and the mic stays open. Said together with a meaning,
+only the meaning is judged. Where he is asked to speak Japanese, his Japanese is the answer. "I
+don't know", "again" and "a hint" are taken at once. A hint is never offered up front, only after a
+first miss; a second miss gets the answer, and the word comes back a few questions later.
+
+**Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for
+hearing it and one for saying it (`japanese_cards`): new, learning or learned, when it is due, and
+how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,
+2, 4, 8, 16, 32 and then 64 days; a missed one drops to the first box and comes back after 20 hours.
+From box 3 it is learned. Due words come first, then a new one every second to fifth question, slower
+while he misses many, at half that pace while 15 or more are still on the way. Lines grow longer
+and harder as the number of learned words grows, whatever the level above says. Words practised
+before there were cards got theirs from their own tries (`japanese_tries`).
+
+**Completed words may be used anywhere.** The `[japanese]` note of an ordinary turn offers the words he has
+completed next to those below his level, for both personas, and never one he is still working on. A word
+he misses leaves the list until he has learned it again.
+
+The ears' side, quick turns, answers that start early, and the card on the desk, is in docs/ears.md.
+
+Every kanji a reply shows, in the app, the phone app and the desktop cards, carries its reading in
+small hiragana above it (`POST /v1/furigana`, docs/api.md).

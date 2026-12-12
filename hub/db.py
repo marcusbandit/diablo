@@ -223,6 +223,61 @@ CREATE TABLE IF NOT EXISTS tastes (
     updated REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS tastes_key ON tastes (person_key, category, item_key, context_key);
+CREATE TABLE IF NOT EXISTS japanese_words (
+    word TEXT PRIMARY KEY,
+    reading TEXT NOT NULL DEFAULT '',
+    meaning TEXT NOT NULL DEFAULT '',
+    box INTEGER NOT NULL DEFAULT 0,
+    due REAL NOT NULL,
+    right_count INTEGER NOT NULL DEFAULT 0,
+    wrong_count INTEGER NOT NULL DEFAULT 0,
+    last_right REAL,
+    last_wrong REAL,
+    added REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS japanese_words_due ON japanese_words (due);
+CREATE TABLE IF NOT EXISTS japanese_tries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    word TEXT NOT NULL,
+    at REAL NOT NULL,
+    right INTEGER NOT NULL,
+    how TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS japanese_tries_word ON japanese_tries (word, at);
+CREATE TABLE IF NOT EXISTS japanese_cards (
+    word TEXT NOT NULL,
+    how TEXT NOT NULL,
+    box INTEGER NOT NULL DEFAULT 0,
+    due REAL NOT NULL,
+    right_count INTEGER NOT NULL DEFAULT 0,
+    wrong_count INTEGER NOT NULL DEFAULT 0,
+    last_right REAL,
+    last_wrong REAL,
+    PRIMARY KEY (word, how)
+);
+CREATE TABLE IF NOT EXISTS coach_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started REAL NOT NULL,
+    ended REAL,
+    persona TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coach_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session INTEGER NOT NULL,
+    ts REAL NOT NULL,
+    role TEXT NOT NULL,
+    text TEXT NOT NULL,
+    meta TEXT NOT NULL DEFAULT '{}',
+    client_id TEXT
+);
+CREATE INDEX IF NOT EXISTS coach_lines_session ON coach_lines (session, id);
+CREATE INDEX IF NOT EXISTS coach_lines_client ON coach_lines (client_id);
+CREATE TABLE IF NOT EXISTS coach_bank (
+    line TEXT PRIMARY KEY,
+    item TEXT NOT NULL,
+    added REAL NOT NULL
+);
 """
 
 
@@ -252,10 +307,18 @@ def path():
     return _path
 
 
-def snapshot_to(target):
-    """A consistent copy of the whole database at target, which must not exist."""
+# SQLite steps between looks at stop() during a snapshot: a fraction of a second on the Pi.
+SNAPSHOT_CHECK_OPS = 100_000
+
+
+def snapshot_to(target, stop=None):
+    """A consistent copy of the whole database at target, which must not exist.
+
+    When stop() turns true the copy is abandoned with sqlite3.OperationalError."""
     reader = sqlite3.connect(_path, timeout=15)
     try:
+        if stop is not None:
+            reader.set_progress_handler(lambda: 1 if stop() else 0, SNAPSHOT_CHECK_OPS)
         reader.execute("VACUUM INTO ?", (target,))
     finally:
         reader.close()
@@ -410,6 +473,29 @@ def set_message_origin(message_id, origin):
             (json.dumps(origin), message_id),
         )
         _conn.commit()
+
+
+def set_message_cut(message_id, cut):
+    """Writes meta.cut_off on one reply: Marcus stopped it while it was spoken (hub/cutoffs.py)."""
+    with _lock:
+        _conn.execute(
+            "UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.cut_off', json(?)) WHERE id = ?",
+            (json.dumps(cut), message_id),
+        )
+        _conn.commit()
+
+
+def reply_by_client_id(client_id):
+    """The newest stored reply to the line a client sent with this id, or None."""
+    with _lock:
+        row = _conn.execute(
+            "SELECT id, meta FROM messages WHERE role = 'assistant' AND json_extract(meta, '$.client_id') = ?"
+            " ORDER BY id DESC LIMIT 1",
+            (str(client_id),),
+        ).fetchone()
+    if row is None:
+        return None
+    return {"id": row["id"], "meta": json.loads(row["meta"]) if row["meta"] else {}}
 
 
 def answers_to(question_id):
@@ -1114,6 +1200,45 @@ def meals(since=None, until=None, limit=None):
     return [_meal(row) for row in rows]
 
 
+def update_meal(meal_id, kcal, detail, text=None):
+    with _lock:
+        if text:
+            cur = _conn.execute("UPDATE meals SET kcal = ?, detail = ?, text = ? WHERE id = ?",
+                                (kcal, json.dumps(detail or {}), text, meal_id))
+        else:
+            cur = _conn.execute("UPDATE meals SET kcal = ?, detail = ? WHERE id = ?", (kcal, json.dumps(detail or {}), meal_id))
+        _conn.commit()
+        return cur.rowcount > 0
+
+
+def set_meal_kind(meal_id, kind, by, judged=None):
+    """Sets what an entry is (meal, snack or drink) and who said so, in its detail. judged is the row the
+    kind was judged from: when the entry changed since, nothing is written. The house tools run in a
+    process of their own, so the write only lands on the detail that was read. False when nothing changed."""
+    for _ in range(5):
+        with _lock:
+            row = _conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?", (meal_id,)).fetchone()
+            found = _meal(row)
+            if found is None or judged is not None and found != judged:
+                return False
+            detail = dict(found["detail"], kind=kind, kind_by=by)
+            cur = _conn.execute("UPDATE meals SET detail = ? WHERE id = ? AND detail IS ?",
+                                (json.dumps(detail), meal_id, row["detail"]))
+            _conn.commit()
+            if cur.rowcount:
+                return True
+    return False
+
+
+def meals_to_sort(limit):
+    """The entries whose kind no model and no person has judged yet, newest first."""
+    with _lock:
+        rows = _conn.execute(
+            f"SELECT {MEAL_COLUMNS} FROM meals WHERE detail IS NULL OR (detail NOT LIKE '%\"kind_by\": \"model\"%' "
+            "AND detail NOT LIKE '%\"kind_by\": \"him\"%') ORDER BY ts DESC LIMIT ?", (int(limit),)).fetchall()
+    return [_meal(row) for row in rows]
+
+
 def remove_meal(meal_id):
     with _lock:
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
@@ -1256,13 +1381,33 @@ def watch_is_open(thread_id):
     return row is not None
 
 
-def set_watch(thread_id, state):
+def get_watch(thread_id):
     with _lock:
-        _conn.execute(
-            "UPDATE t3_watches SET state = ?, checked = ? WHERE thread_id = ?",
-            (state, time.time(), thread_id),
-        )
+        row = _conn.execute("SELECT thread_id, env, title, conv, state, created, checked FROM t3_watches"
+                            " WHERE thread_id = ?", (thread_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def watches_in(*states):
+    """Every watch in one of these states, however old, newest first."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT thread_id, env, title, conv, state, created, checked FROM t3_watches"
+            f" WHERE state IN ({', '.join('?' * len(states))}) ORDER BY created DESC", states).fetchall()
+    return [dict(row) for row in rows]
+
+
+def set_watch(thread_id, state, created=None):
+    """Whether the watch took the state. With created, only while it is still that same watch: a thread
+    watched again meanwhile keeps its fresh one."""
+    query, args = "UPDATE t3_watches SET state = ?, checked = ? WHERE thread_id = ?", [state, time.time(), thread_id]
+    if created is not None:
+        query += " AND created = ?"
+        args.append(created)
+    with _lock:
+        done = _conn.execute(query, args).rowcount
         _conn.commit()
+    return done > 0
 
 
 TASK_COLS = ("id", "title", "kind", "kind_source", "machine", "state", "step", "started_at", "finished_at",
@@ -1434,8 +1579,8 @@ def add_usage(ts, service, model, unit, units, tokens_in, tokens_out, cost, orig
 def usage_totals(since, until=None):
     query = (
         "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
-        " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed"
-        " FROM usage_calls WHERE ts >= ?"
+        " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
+        " SUM(units * ok) AS units_ok FROM usage_calls WHERE ts >= ?"
     )
     args = [since]
     if until is not None:
@@ -1741,3 +1886,146 @@ def untagged_count(after, main_sources=()):
             " AND (meta IS NULL OR json_extract(meta, '$.threads') IS NULL)",
             (*main_sources, after),
         ).fetchone()[0]
+
+
+def japanese_word(word):
+    with _lock:
+        row = _conn.execute("SELECT * FROM japanese_words WHERE word = ?", (word,)).fetchone()
+    return dict(row) if row else None
+
+
+CARD_COLUMNS = ("word", "how", "box", "due", "right_count", "wrong_count", "last_right", "last_wrong")
+
+
+def japanese_cards():
+    """Every card, each with its word's reading, meaning and when it was first met."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word"
+            " ORDER BY c.box, c.due",
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def japanese_uncarded():
+    """[(word row, its tries oldest first)] for the words practised before there were cards."""
+    with _lock:
+        words = [dict(row) for row in _conn.execute(
+            "SELECT * FROM japanese_words WHERE word NOT IN (SELECT word FROM japanese_cards)")]
+        return [(word, [dict(row) for row in _conn.execute(
+            "SELECT * FROM japanese_tries WHERE word = ? ORDER BY at, id", (word["word"],))]) for word in words]
+
+
+def japanese_put_cards(cards):
+    marks = ", ".join("?" for _ in CARD_COLUMNS)
+    with _lock:
+        _conn.executemany(f"INSERT OR IGNORE INTO japanese_cards ({', '.join(CARD_COLUMNS)}) VALUES ({marks})",
+                          [tuple(card[column] for column in CARD_COLUMNS) for card in cards])
+        _conn.commit()
+
+
+def japanese_try(word, reading, meaning, right, how, box, due, now):
+    """Records one try at a word, adding the word and its card the first time, and sets when the card
+    is due again."""
+    column = "right" if right else "wrong"
+    with _lock:
+        _conn.execute(
+            "INSERT INTO japanese_words (word, reading, meaning, box, due, added) VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(word) DO UPDATE SET"
+            " reading = CASE WHEN excluded.reading != '' THEN excluded.reading ELSE reading END,"
+            " meaning = CASE WHEN excluded.meaning != '' THEN excluded.meaning ELSE meaning END",
+            (word, reading, meaning, box, due, now),
+        )
+        _conn.execute(
+            f"UPDATE japanese_words SET {column}_count = {column}_count + 1, last_{column} = ? WHERE word = ?",
+            (now, word),
+        )
+        _conn.execute(
+            f"INSERT INTO japanese_cards (word, how, box, due, {column}_count, last_{column}) VALUES (?, ?, ?, ?, 1, ?)"
+            f" ON CONFLICT(word, how) DO UPDATE SET box = excluded.box, due = excluded.due,"
+            f" {column}_count = {column}_count + 1, last_{column} = excluded.last_{column}",
+            (word, how, box, due, now),
+        )
+        _conn.execute("INSERT INTO japanese_tries (word, at, right, how) VALUES (?, ?, ?, ?)",
+                      (word, now, 1 if right else 0, how))
+        _conn.commit()
+        row = _conn.execute(
+            "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word"
+            " WHERE c.word = ? AND c.how = ?", (word, how)).fetchone()
+    return dict(row)
+
+
+def japanese_recent(limit):
+    with _lock:
+        rows = _conn.execute("SELECT * FROM japanese_tries ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def coach_session():
+    """The practice session still open, newest first, or None."""
+    with _lock:
+        row = _conn.execute("SELECT * FROM coach_sessions WHERE ended IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+    return dict(row, state=json.loads(row["state"])) if row else None
+
+
+def coach_open(persona, state, now):
+    with _lock:
+        _conn.execute("UPDATE coach_sessions SET ended = ? WHERE ended IS NULL", (now,))
+        cur = _conn.execute("INSERT INTO coach_sessions (started, persona, state) VALUES (?, ?, ?)",
+                            (now, persona, json.dumps(state, ensure_ascii=False)))
+        _conn.commit()
+        return cur.lastrowid
+
+
+def coach_save(session_id, persona, state, ended=None):
+    with _lock:
+        _conn.execute("UPDATE coach_sessions SET persona = ?, state = ?, ended = ? WHERE id = ?",
+                      (persona, json.dumps(state, ensure_ascii=False), ended, session_id))
+        _conn.commit()
+
+
+def coach_sessions(limit):
+    with _lock:
+        rows = _conn.execute("SELECT * FROM coach_sessions ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(row, state=json.loads(row["state"])) for row in rows]
+
+
+def coach_add_line(session_id, role, text, meta, now, client_id=None):
+    with _lock:
+        cur = _conn.execute("INSERT INTO coach_lines (session, ts, role, text, meta, client_id) VALUES (?, ?, ?, ?, ?, ?)",
+                            (session_id, now, role, text, json.dumps(meta or {}, ensure_ascii=False), client_id))
+        _conn.commit()
+        return cur.lastrowid
+
+
+def coach_lines(session_id, limit=200):
+    with _lock:
+        rows = _conn.execute("SELECT * FROM (SELECT * FROM coach_lines WHERE session = ? ORDER BY id DESC LIMIT ?)"
+                             " ORDER BY id", (session_id, limit)).fetchall()
+    return [dict(row, meta=json.loads(row["meta"])) for row in rows]
+
+
+def coach_answered(client_id):
+    """What practice answered to the line with this client id, or None."""
+    with _lock:
+        row = _conn.execute("SELECT meta FROM coach_lines WHERE client_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1",
+                            (client_id,)).fetchone()
+    return json.loads(row["meta"]).get("result") if row else None
+
+
+def coach_last_line():
+    with _lock:
+        return _conn.execute("SELECT MAX(ts) FROM coach_lines WHERE role = 'user'").fetchone()[0]
+
+
+def coach_bank():
+    """The practice lines Haiku wrote, oldest first."""
+    with _lock:
+        return [json.loads(row["item"]) for row in _conn.execute("SELECT item FROM coach_bank ORDER BY added, line")]
+
+
+def coach_bank_add(items, now):
+    with _lock:
+        _conn.executemany("INSERT OR IGNORE INTO coach_bank (line, item, added) VALUES (?, ?, ?)",
+                          [(item["line"], json.dumps(item, ensure_ascii=False), now) for item in items])
+        _conn.commit()

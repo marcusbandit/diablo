@@ -53,6 +53,15 @@ def _write(cards):
 
 
 _SPOKEN_KEYS = ("said", "voiced", "spoken", "until")
+PINNED = ("reminder",)
+
+
+def kept(cards):
+    """The newest KEEP cards, and every pinned one (a due reminder from the hub, presence/busy.py) besides."""
+    pinned = [c for c in cards if c.get("kind") in PINNED]
+    rest = [c for c in cards if c.get("kind") not in PINNED][-KEEP:]
+    keep = {id(c) for c in pinned + rest}
+    return [c for c in cards if id(c) in keep]
 
 
 def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False, persona=None):
@@ -75,7 +84,7 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
         if at is not None and (cards[at].get("persona") or None) != (persona or None):
             card["id"], at = uuid.uuid4().hex[:10], None
         if at is None:
-            cards = (cards + [card])[-KEEP:]
+            cards = kept(cards + [card])
         else:
             old = cards[at]
             card.update({k: old[k] for k in _SPOKEN_KEYS if k in old})
@@ -180,6 +189,28 @@ def clear(kind="reply"):
     """Takes his cards of one kind off the screen at once: he was sent away."""
     with _lock, _file_lock():
         _write([c for c in _read() if c.get("kind") != kind])
+
+
+PRACTICE_TTL_S = 90.0
+
+
+def show_practice(item, was=None, persona=None):
+    """The one card of a Japanese practice session (voice/practice.py): the question that is open, and
+    the line he answered before it. It stays in place from question to question and goes when practice
+    waits or ends, when item is None."""
+    if not item:
+        clear("practice")
+        return
+    say = item.get("kind") == "say"
+    with _lock, _file_lock():
+        cards = _read()
+        old = next((c for c in cards if c.get("kind") == "practice"), None)
+        card = {"id": old["id"] if old else uuid.uuid4().hex[:10], "kind": "practice", "title": "Japanese", "big": "", "lines": [],
+                "at": time.time(), "ttl": PRACTICE_TTL_S, "persona": persona or item.get("persona"),
+                "practice": {"ask": "" if say else item.get("line", ""), "say": item.get("meaning", "") if say else "",
+                             "right": item.get("right", 0), "missed": item.get("missed", 0),
+                             "was": was or ((old or {}).get("practice") or {}).get("was")}}
+        _write(kept([c for c in cards if c.get("kind") not in ("practice", "reply")] + [card]))
 
 
 def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None):

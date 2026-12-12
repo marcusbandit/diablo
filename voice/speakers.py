@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import duck, wake
+from . import duck, echo, wake
 
 log = logging.getLogger("diablo.speakers")
 
@@ -50,7 +50,7 @@ class Speakers:
     def __init__(self, detect=True):
         self.detect = detect and wake.trained()
         self.detector = wake.Detector() if self.detect else None
-        self.scores = collections.deque(maxlen=40)  # (time, score), about 3 s
+        self.scores = collections.deque(maxlen=125)  # (time, score), about 10 s: a near miss asks late
         self.levels = collections.deque(maxlen=250)  # (time, rms), about 20 s, a whole setup take
         self.proc = None
         self.sink = ""
@@ -72,6 +72,7 @@ class Speakers:
             self.proc = None
             log.warning("speaker tap failed, running without it: %s", error)
             return
+        echo.REFERENCE.restart()
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
         log.info("speaker tap on %s.monitor", self.sink)
 
@@ -105,7 +106,11 @@ class Speakers:
             raw = proc.stdout.read(size)
             if len(raw) < size:
                 break
-            self.feed(np.frombuffer(raw, dtype="<f4"))
+            block = np.frombuffer(raw, dtype="<f4")
+            if proc is self.proc:
+                # The reference his own voice is taken out of the mic against (voice/echo.py).
+                echo.REFERENCE.feed(block, time.monotonic())
+            self.feed(block)
 
     def feed(self, block):
         now = time.monotonic()
@@ -120,13 +125,13 @@ class Speakers:
             if score is not None:
                 self.scores.append((now, score))
 
-    def said_name(self, at=None, seconds=1.5):
+    def said_name(self, at=None, seconds=1.5, bar=ECHO_FACTOR):
         """True when the speakers carried something that scored as the name around `at`,
-        the mic block's own stamp, so a backed up mic queue still lines up with the tap."""
+        the mic block's own stamp, so a backed up mic queue still lines up with the tap. bar is the
+        share of the name's threshold that counts."""
         if self.detector is None:
             return False
         at = time.monotonic() if at is None else at
-        bar = ECHO_FACTOR
         with self.lock:
             return any(score >= bar for when, score in self.scores if at - seconds <= when <= at + 0.5)
 
@@ -366,12 +371,14 @@ class SoundHold:
             self.resumes = paused_sound(self.ops, sources)
             if self.ops:
                 _save_held(self.ops)
-            media.apply(self.ops)
+            media.apply(others(self.ops))
+            duck.DUCK.dim(dims(self.ops))
         except Exception as error:
             log.warning("gvoice hold failed: %s", error)
             taken, self.ops = self.ops, []
             try:
-                media.undo(taken)
+                duck.DUCK.lift(dims(taken))
+                media.undo(others(taken))
             except Exception:
                 pass
             HELD_FILE.unlink(missing_ok=True)
@@ -383,18 +390,29 @@ class SoundHold:
             log.info("held %s", ", ".join(f"{op['op']} {op.get('name')}" for op in self.ops))
 
     def _give_back(self):
+        """The ops stay in self.ops until the dims are lifted, so for that whole time the duck
+        reads them as the hold's (duck.DUCK.foreign): its sweep never takes a dimmed level for a
+        stream's own, and its safety net never mistakes a live dim for one left behind."""
         hush, ops, (names, streams) = self.hush, self.ops, self.resumes
-        self.hush, self.ops, self.taken, self.resumes = None, [], False, ([], [])
-        if (hush is not None and hush.paused) or any(op.get("op") == "pause" for op in ops):
-            try:
-                duck.DUCK.before_resume(names, streams)
-            except Exception as error:
-                log.warning("giving the sound back before playing failed: %s", error)
-        if hush is not None:
-            hush.__exit__(None, None, None)
+        self.hush, self.taken, self.resumes = None, False, ([], [])
+        try:
+            if (hush is not None and hush.paused) or any(op.get("op") == "pause" for op in ops):
+                try:
+                    duck.DUCK.before_resume(names, streams)
+                except Exception as error:
+                    log.warning("giving the sound back before playing failed: %s", error)
+            if hush is not None:
+                hush.__exit__(None, None, None)
+            if ops:
+                try:
+                    duck.DUCK.lift(dims(ops))
+                except Exception as error:
+                    log.warning("giving the dims back failed: %s", error)
+        finally:
+            self.ops = []
         if ops:
             try:
-                self.media.undo(ops)
+                self.media.undo(others(ops))
             except Exception as error:
                 log.warning("gvoice release failed: %s", error)
             log.info("gave back %d", len(ops))
@@ -413,6 +431,16 @@ def paused_sound(ops, sources):
             names += [n for n in src.get("names") or [] if n]
             streams += [s["index"] for s in src.get("streams") or [] if s.get("index") is not None]
     return names, streams
+
+
+def dims(ops):
+    """The hold's dims. The duck makes them on the soft volume (duck.Ducker.dim), never gvoice
+    through pactl, so WirePlumber never saves a dimmed level for the app."""
+    return [op for op in ops if op.get("op") == "dim"]
+
+
+def others(ops):
+    return [op for op in ops if op.get("op") != "dim"]
 
 
 def leave_to_duck(ops, ducked):
@@ -506,9 +534,16 @@ class Hold:
         HELD_FILE.unlink(missing_ok=True)
         if age > RECOVER_WITHIN:
             ops = [op for op in ops if op.get("op") != "pause"]
-        if media is not None and ops:
+        if ops:
             log.info("giving back %d left over from the last run", len(ops))
             try:
+                duck.DUCK.lift(dims(ops))
+            except Exception as error:
+                log.warning("giving the dims back failed: %s", error)
+        if media is not None and ops:
+            try:
+                # The dims go to gvoice too: a file from before the hold dimmed through the soft
+                # volume lowered the mixer volume, and gvoice gives that back where it still is.
                 media.undo(ops)
             except Exception as error:
                 log.warning("gvoice recover failed: %s", error)

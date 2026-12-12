@@ -20,6 +20,8 @@ STT_MODEL = "whisper-large-v3-turbo"
 DESK_UNITS = ("diablo-pool", "diablo-fast", "diablo-stagehand")
 PIPER_URL = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz"
 PIPER_VOICE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium"
+FISH_KEYS_URL = "https://fish.audio/app/api-keys/"
+FISH_TRIES = 3
 PIPER_VOICE_FILES = ((".onnx", "voice.onnx"), (".onnx.json", "voice.onnx.json"))
 
 
@@ -639,10 +641,60 @@ def desk_stt(ctx):
     return []
 
 
+def fish_tool(ctx, word, key=None):
+    python = ctx.paths.repo / ".venv-voice" / "bin" / "python"
+    ran = ctx.sys.run([python, ctx.paths.repo / "deploy" / "setup" / "fishvoice.py", word], input=key, timeout=120)
+    try:
+        found = json.loads(ran.out)
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def fish_voice(ctx):
+    ui, system = ctx.ui, ctx.sys
+    ui.note(t("voice.fish_sample"))
+    if not (fish_tool(ctx, "sample") or {}).get("ok"):
+        ui.note(t("voice.fish_no_sample"))
+    ui.note(t("voice.fish_cost"))
+    ui.note(t("voice.fish_where", url=FISH_KEYS_URL))
+    if system.graphical() and system.which("xdg-open"):
+        system.run(["xdg-open", FISH_KEYS_URL], timeout=20)
+    label = t("voice.fish_key")
+    for _ in range(FISH_TRIES):
+        key = ui.ask("voice.fish_key", label, secret=True)
+        if not key:
+            return [t("voice.fish_missing")]
+        ui.note(t("voice.fish_testing"))
+        found = fish_tool(ctx, "test", key)
+        if found is None:
+            ui.warn(t("voice.fish_unchecked"))
+            found = {}
+        elif not found.get("ok"):
+            label = t("voice.fish_failed", why=found.get("why", ""))
+            continue
+        else:
+            if found.get("ms"):
+                ui.ok(t("voice.fish_worked", ms=found["ms"]))
+            if found.get("credit"):
+                ui.note(t("voice.fish_balance", credit=found["credit"]))
+            elif found.get("no_credit"):
+                ui.note(t("voice.fish_no_credit"))
+        values = {"fish.api_key": key}
+        values.update({f"fish.{name}_id" if name == "voice" else f"fish.{name}": found[name]
+                       for name in ("voice", "model") if found.get(name)})
+        if not ctx.hub_up() or not ctx.put_settings(values):
+            return [t("voice.tts_not_saved")]
+        return []
+    return [t("voice.fish_missing")]
+
+
 def speaking_voice(ctx):
     ui, system = ctx.ui, ctx.sys
-    options = [("cartesia", t("voice.tts.cartesia")), ("none", t("voice.tts.none"))]
-    pick = ui.choose("voice.tts", t("voice.tts"), options, default="cartesia")
+    options = [("fish", t("voice.tts.fish")), ("cartesia", t("voice.tts.cartesia")), ("none", t("voice.tts.none"))]
+    pick = ui.choose("voice.tts", t("voice.tts"), options, default="fish")
+    if pick == "fish":
+        return fish_voice(ctx)
     if pick != "cartesia":
         return []
     key = ui.ask("voice.tts_key", t("voice.tts_key"), secret=True)

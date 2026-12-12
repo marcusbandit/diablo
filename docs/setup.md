@@ -39,7 +39,7 @@ and says what worked.
 | hub | hub, standby | Copies hub/, the web build and deploy/ into ~/diablo-hub, makes its venv with uv from requirements.txt, writes config.toml with a fresh `hub_token` (a standby fetches the hub's over ssh and adds `[standby] primary`), installs and starts the unit | `GET /v1/health` (`/v1/standby/status` on a standby) |
 | brain | all | Claude Code on the hub (`claude auth status`, or `claude auth login`), or an OpenAI compatible base URL, model and key for the api brain | a first real reply through `POST /v1/chat` |
 | talk | all | The web app's address and a pairing code with its link and QR, a cloud speech to text key for voice notes (Groq's endpoint by default), optionally a Telegram bot token with the BotFather steps | `/app/` answers, the key against `/models`, Telegram `getMe` |
-| voice | desktop | Microphone check with a level bar, `.venv-voice` from voice/requirements.txt, the ears (`deploy/ears-install.sh`, needs uv), the worker pool, fast panel and stagehand units, the piper voice in ~/.local/share/diablo/piper, wake words (`diablo-ears train --word`), local speech to text on an NVIDIA GPU (`deploy/stt-install.sh`), a Cartesia voice or the built in one | units active, piper files, STT health, voice id |
+| voice | desktop | Microphone check with a level bar, `.venv-voice` from voice/requirements.txt, the ears (`deploy/ears-install.sh`, needs uv), the worker pool, fast panel and stagehand units, the piper voice in ~/.local/share/diablo/piper, wake words (`diablo-ears train --word`), local speech to text on an NVIDIA GPU (`deploy/stt-install.sh`), a Fish Audio or Cartesia voice, or the built in one | units active, piper files, STT health, voice id |
 | phone | all | Where to get the app, then a pairing QR for it | `GET /v1/pair/status` |
 | orb | desktop | `diablo-presence` with Quickshell | unit active |
 | hue | all | Finds and pairs a Hue bridge with room's own pairing (room/room/hue.py), saves it for room and the hub, and on a desktop can install room | bridge key |
@@ -50,7 +50,7 @@ and says what worked.
 | standby | all | Points at the standby or names one | `GET /v1/standby/status` |
 | values | all | Every other key in deploy/local.env.example, a section at a time | |
 
-Settings that live on the hub (`brain.backend`, `llm_*`, `telegram_bot_token`, `tts_*`,
+Settings that live on the hub (`brain.backend`, `llm_*`, `telegram_bot_token`, `tts_*`, `fish.*`,
 `transcription.local.*`, `hue_bridge_ip`, `hue_app_key`) are written through
 `PUT /v1/settings/<key>` with the hub token. When the hub does not answer yet, the step stays open
 and says so; running it again later finishes it.

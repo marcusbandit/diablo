@@ -59,6 +59,13 @@ class OwnSound:
             return any(start <= at and at <= (start + limit if end is None else end) + tail
                        for _, start, end, limit in self._spans)
 
+    def ended(self):
+        """When the last sound that is over ended, or None when there was none or one still plays."""
+        with self._lock:
+            if not self._spans or any(end is None for _, _, end, _ in self._spans[-1:]):
+                return None
+            return max(end for _, _, end, _ in self._spans if end is not None)
+
     def _prune(self, now):
         self._spans = [s for s in self._spans if (s[1] + s[3] if s[2] is None else s[2]) >= now - KEEP_S]
 
@@ -84,17 +91,28 @@ def gated(cfg=None, at=None, gate=None):
 
 class Mute:
     """One per loop that feeds a wake detector: skip() says whether a mic block is left out, and
-    resets the detector on the first block after, so nothing it heard from the speakers lingers."""
+    resets the detector on the first block after, so nothing it heard from the speakers lingers.
+
+    A block the echo canceller cleaned (voice/echo.py) is let through even inside a sound, with
+    over set, so the caller can judge a name heard over its own voice more strictly. Moving
+    between left out, cleaned and plain blocks resets the detector, so what is left of his own
+    voice never carries into a gap where the stricter checks do not run."""
 
     def __init__(self, gate=None):
         self.gate = gate
         self.held = False
+        self.over = False
 
-    def skip(self, cfg, stamp, detector):
+    def skip(self, cfg, stamp, detector, cleaned=False):
         if gated(cfg, stamp, self.gate):
-            self.held = True
-            return True
-        if self.held:
-            self.held = False
+            if not cleaned:
+                self.held, self.over = True, False
+                return True
+            if self.held or not self.over:
+                detector.reset()
+            self.held, self.over = False, True
+            return False
+        if self.held or self.over:
             detector.reset()
+        self.held = self.over = False
         return False

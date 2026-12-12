@@ -17,6 +17,7 @@ Item {
     property real maxHeight: 420
     property real clock: Date.now() / 1000 - root.delay
     property bool following: true
+    property var readings: null   // Furigana.qml: a line with kanji reads along with their readings over them
 
     readonly property int count: Cap.shownCount(root.lines, root.clock, root.lead)
     readonly property int current: root.count - 1
@@ -115,6 +116,7 @@ Item {
                     property var parts: []
                     readonly property int firstPart: line.word < 0 ? -1 : line.parts.findIndex(p => p.word === line.word)
                     readonly property int word: line.inFocus ? Cap.wordAt(line.info, root.clock, root.until) : -1
+                    readonly property bool lit: ruby.lit
 
                     // Laid out again only when the cut changes, so a resize that moves no cut
                     // keeps the words on screen and the mark on its word.
@@ -128,16 +130,31 @@ Item {
                     Component.onCompleted: line.cut()
 
                     width: column.width
-                    height: flow.implicitHeight + 6
+                    height: (line.lit ? ruby.implicitHeight : flow.implicitHeight) + 6
                     visible: line.shown
                     opacity: line.shown ? (line.inFocus ? 1 : 0.42) : 0
 
                     Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
+                    Ruby {
+                        id: ruby
+
+                        width: parent.width
+                        plain: false
+                        text: line.text
+                        readings: root.readings
+                        marked: line.word
+                        markColor: root.style.speaking
+                        color: line.inFocus ? root.style.strong : root.style.text
+                        family: root.style.family
+                        size: root.size
+                    }
+
                     Flow {
                         id: flow
 
                         width: parent.width
+                        visible: !line.lit
                         onWidthChanged: line.cut()
 
                         Repeater {
@@ -218,7 +235,7 @@ Item {
                         height: 3
                         radius: 1.5
                         color: root.style.speaking
-                        opacity: mark.target ? 1 : 0
+                        opacity: mark.target && !line.lit ? 1 : 0
                         onTargetChanged: mark.place()
 
                         Connections {

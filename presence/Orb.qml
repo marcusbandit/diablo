@@ -194,10 +194,48 @@ Item {
     implicitWidth: 72
     implicitHeight: 72
 
+    // The phone's resting bob (Bubble.kt's Head): 2.5 px on screen up and down on a sine, once
+    // every 3.4 seconds, whatever scale shell.qml draws him at. Only what is drawn moves; the
+    // orb's own place, which the cards and the cursor offset are measured from, stays put.
+    // Asleep for 30 seconds he holds still where he is. A clock, not an animation, moves him: a
+    // sine 2.5 px high moves under a fifth of a pixel per tick at 30 a second, and the scene is
+    // not redrawn at the monitor's rate the whole time he is awake.
+    readonly property real bobPeriod: 3.4
+    property real bobT: 0
+    property real bobWas: 0
+    readonly property real bobAt: Math.sin(orb.bobT * 2 * Math.PI / orb.bobPeriod)
+    readonly property real bob: orb.bobAt * 2.5 / Math.max(orb.scale, 0.01)
+    property bool still: false
+    onAwakeChanged: {
+        orb.still = false;
+        if (orb.awake)
+            stillClock.stop();
+        else
+            stillClock.restart();
+    }
+    Timer {
+        id: stillClock
+
+        interval: 30000
+        onTriggered: orb.still = true
+    }
+    Timer {
+        interval: 33
+        repeat: true
+        running: orb.visible && !orb.still
+        onRunningChanged: orb.bobWas = Date.now()
+        onTriggered: {
+            const now = Date.now();
+            orb.bobT = (orb.bobT + Math.min(now - orb.bobWas, 200) / 1000) % orb.bobPeriod;
+            orb.bobWas = now;
+        }
+    }
+
     // A soft glow that breathes while he listens and quickens while he speaks: his colour at the
     // middle, fading out to nothing at its edge.
     Shape {
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: orb.bob
         width: 60
         height: 60
         preferredRendererType: Shape.CurveRenderer
@@ -231,6 +269,7 @@ Item {
         id: disc
 
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: orb.bob
         width: orb.awake || orb.hovered ? 56 : 46
         height: width
         radius: width / 2
@@ -453,6 +492,7 @@ Item {
         id: rings
 
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: orb.bob
         // Above the face only while the gap is cut; otherwise behind it, so nothing crosses horns.
         z: orb.hornsShown ? 0 : -1
         width: disc.width * 1.7
@@ -535,6 +575,8 @@ Item {
     Component.onCompleted: {
         orb.syncMoons();
         orb.noteUsage(true);
+        if (!orb.awake)
+            stillClock.start();
     }
 
     // The moons as a model, so one that ends fades out where it was and a new one fades in,
@@ -577,6 +619,8 @@ Item {
         id: moon
 
         anchors.fill: parent
+        anchors.topMargin: orb.bob
+        anchors.bottomMargin: -orb.bob
         visible: moonList.count > 0 && orb.mood !== "thinking"
 
         // Not the `on rotation` form: that one starts itself and keeps the whole scene rendering

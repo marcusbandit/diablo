@@ -57,6 +57,9 @@ class QuietSpeaker:
     def stop_now(self):
         return False
 
+    def cut_clips(self):
+        return False
+
 
 class Settings:
     def get(self):

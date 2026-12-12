@@ -64,11 +64,11 @@ class FaceRigTest {
     val rig = FaceRig(Random(4))
     var left = false
     var right = false
-    run(rig, FaceMood.RESTING, 60_000, { null }) {
+    run(rig, FaceMood.LISTENING, 60_000, { null }) {
       assertEquals("rest", rig.mouth)
       if (rig.eyes == "glance_left" && rig.shift == -FaceRig.SHIFT) left = true
       if (rig.eyes == "glance_right" && rig.shift == FaceRig.SHIFT) right = true
-      if (rig.eyes == "neutral" && rig.shift != 0f) assertTrue(kotlin.math.abs(rig.shift) <= FaceRig.SHIFT)
+      if (rig.eyes == "wide" && rig.shift != 0f) assertTrue(kotlin.math.abs(rig.shift) <= FaceRig.SHIFT)
     }
     assertTrue("mouth followed a left glance", left)
     assertTrue("mouth followed a right glance", right)
@@ -98,5 +98,56 @@ class FaceRigTest {
     val rig = FaceRig(Random(7))
     val next = rig.step(1_000, FaceMood.SPEAKING, 0.5f)
     assertTrue(next - 1_000 in 1..40)
+  }
+
+  @Test
+  fun atRestHeSleepsAndBoilsSlowly() {
+    val rig = FaceRig(Random(9))
+    var changes = 0
+    var last = rig.frame
+    run(rig, FaceMood.RESTING, 7_000, { null }) {
+      assertEquals("asleep", rig.whole)
+      assertEquals("rest", rig.mouth)
+      if (rig.frame != last) {
+        changes++
+        last = rig.frame
+      }
+    }
+    assertTrue("frames changed $changes times", changes in 9..11)
+  }
+
+  @Test
+  fun awakeHeIsAssembled() {
+    val rig = FaceRig(Random(10))
+    rig.step(0, FaceMood.RESTING, null)
+    rig.step(16, FaceMood.LISTENING, null)
+    assertEquals(null, rig.whole)
+    assertEquals("wide", rig.eyes)
+  }
+
+  @Test
+  fun wakingBoilsAtOnce() {
+    val rig = FaceRig(Random(11))
+    rig.step(0, FaceMood.RESTING, null)
+    val frame = rig.frame
+    val next = rig.step(100, FaceMood.LISTENING, null)
+    assertTrue("next change in ${next - 100} ms", next - 100 <= 250)
+    rig.step(350, FaceMood.LISTENING, null)
+    assertTrue(rig.frame != frame)
+  }
+
+  @Test
+  fun heldStillHeBoilsSlowly() {
+    val rig = FaceRig(Random(12))
+    rig.step(0, FaceMood.TROUBLE, null, slow = true)
+    var frames = 0
+    var last = rig.frame
+    var t = 16L
+    while (t <= 7_000) {
+      rig.step(t, FaceMood.TROUBLE, null, slow = true)
+      if (rig.frame != last) { frames++; last = rig.frame }
+      t += 16
+    }
+    assertTrue("frames changed $frames times", frames in 9..10)
   }
 }

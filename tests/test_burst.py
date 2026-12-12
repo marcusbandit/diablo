@@ -66,6 +66,36 @@ class TestLoneTurn(BurstCase):
         self.assertFalse(self.group.has_speech())
 
 
+class TestExpectedLine(unittest.TestCase):
+    def test_an_announced_first_line_keeps_the_turn_in_front_until_it_comes(self):
+        group = burst.Burst()
+        came = threading.Event()
+
+        def work(say):
+            say.expect(1.0)
+            time.sleep(0.4)
+            say("Of course, checking it.")
+            came.wait(2)
+            return "Done."
+
+        job = group.start(work, None, "check it")
+        started = time.monotonic()
+        settled = group.settle(job, 0.1, 0.05)
+        self.assertGreater(time.monotonic() - started, 0.3, "the short wait stretched to the announced line")
+        self.assertFalse(settled)
+        self.assertEqual(job["early"], ["Of course, checking it."])
+        came.set()
+
+    def test_without_an_announcement_the_wait_stays_short(self):
+        group = burst.Burst()
+        came = threading.Event()
+        job = group.start(lambda say: came.wait(2) and "Done.", None, "check it")
+        started = time.monotonic()
+        self.assertFalse(group.settle(job, 0.1, 0.05))
+        self.assertLess(time.monotonic() - started, 0.3)
+        came.set()
+
+
 class TestRapidTurns(BurstCase):
     def test_five_rapid_turns_give_one_reply_after_the_last(self):
         jobs = [self.start(name) for name in "ABCDE"]

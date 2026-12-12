@@ -27,6 +27,14 @@ project.copy {
       }
     }
   }
+  // The whole drawings he shows instead of the assembled face: asleep, while he rests.
+  ["asleep"].each { look ->
+    from("${repo}/assets/faces/${look}") {
+      include "*.png"
+      into "drawable-nodpi"
+      rename { name -> "diablo_face_${look}_${name}" }
+    }
+  }
   from("${repo}/app/assets/fonts") {
     include "BricolageGrotesque-Regular.ttf", "BricolageGrotesque-Medium.ttf"
     into "font"

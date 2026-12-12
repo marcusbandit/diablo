@@ -3,9 +3,13 @@ import { Linking, PixelRatio, Platform, Text, View, type TextStyle } from "react
 // Gesture handler's scroll view takes a sideways drag before the drawer's swipe can.
 import { ScrollView } from "react-native-gesture-handler";
 
+import { hasKanji, segments, walk, type Piece } from "../furigana";
 import { parse, type Md, type Span } from "../markdown";
 import { color, font, radius, space, type } from "../tokens";
+import { useReadings } from "../useReadings";
 import { Check } from "./Icon";
+import { Ruby } from "./Ruby";
+import { rubySize } from "./rubySize";
 
 const MONO = Platform.select({ android: "monospace", ios: "Menlo", default: "ui-monospace, monospace" });
 
@@ -14,8 +18,38 @@ export const Selectable = createContext(true);
 
 const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
 
-function Spans({ spans, base }: { spans: Span[]; base: TextStyle }) {
+type Marks = { pieces: (Piece[] | null)[] | null; reserve: boolean };
+
+const NONE: Marks = { pieces: null, reserve: false };
+
+export function reserved(base: TextStyle, reserve: boolean): TextStyle {
+  if (!reserve) return base;
+  const size = base.fontSize ?? 16;
+  const line = base.lineHeight ?? Math.round(size * 1.5);
+  return { ...base, lineHeight: line + rubySize(size, line).extra };
+}
+
+export function Pieces({ pieces, style }: { pieces: Piece[]; style: TextStyle }) {
+  return (
+    <>
+      {pieces.map((p, k) => ("base" in p ? <Ruby key={k} base={p.base} ruby={p.ruby} style={style} /> : p.text))}
+    </>
+  );
+}
+
+export function RubyText({ text, style, selectable }: { text: string; style: TextStyle; selectable?: boolean }) {
+  const { pairs, expect } = useReadings(text);
+  const pieces = useMemo(() => (pairs ? segments(text, pairs).pieces : null), [text, pairs]);
+  return (
+    <Text selectable={selectable} style={reserved(style, expect)}>
+      {pieces ? <Pieces pieces={pieces} style={style} /> : text}
+    </Text>
+  );
+}
+
+function Spans({ spans, base: plainBase, marks = NONE }: { spans: Span[]; base: TextStyle; marks?: Marks }) {
   const selectable = useContext(Selectable);
+  const base = reserved(plainBase, marks.reserve);
   return (
     <Text style={base} selectable={selectable}>
       {spans.map((s, i) => {
@@ -26,9 +60,10 @@ function Spans({ spans, base }: { spans: Span[]; base: TextStyle }) {
           ...(s.code ? { fontFamily: MONO, fontSize: (base.fontSize ?? 15) - 1 } : null),
           ...(s.link ? { textDecorationLine: "underline", color: color.text } : null),
         };
+        const pieces = marks.pieces?.[i];
         return (
           <Text key={i} style={style} onPress={s.link ? () => open(s.link!) : undefined} accessibilityRole={s.link ? "link" : undefined}>
-            {s.text}
+            {pieces ? <Pieces pieces={pieces} style={{ ...plainBase, ...style }} /> : s.text}
           </Text>
         );
       })}
@@ -42,19 +77,20 @@ const HEAD: Record<number, TextStyle> = {
   3: { fontFamily: font.medium, ...type.chat },
 };
 
-function Block({ b, ink }: { b: Md; ink: string }) {
+function Block({ b, ink, marks }: { b: Md; ink: string; marks: Marks[] }) {
+  const m = marks[0] ?? NONE;
   const body: TextStyle = { color: ink, fontFamily: font.regular, ...type.chat };
   switch (b.type) {
     case "p":
       return b.quote ? (
         <View style={{ borderLeftWidth: 3, borderLeftColor: color.hisLine, paddingLeft: space(3) }}>
-          <Spans spans={b.spans} base={{ ...body, color: color.sub }} />
+          <Spans spans={b.spans} base={{ ...body, color: color.sub }} marks={m} />
         </View>
       ) : (
-        <Spans spans={b.spans} base={body} />
+        <Spans spans={b.spans} base={body} marks={m} />
       );
     case "h":
-      return <Spans spans={b.spans} base={{ ...body, ...(HEAD[b.level] ?? HEAD[3]) }} />;
+      return <Spans spans={b.spans} base={{ ...body, ...(HEAD[b.level] ?? HEAD[3]) }} marks={m} />;
     case "li":
       return (
         <View style={{ flexDirection: "row", gap: space(1.5), paddingLeft: b.depth * space(4) + (b.quote ? space(3) : 0) }}>
@@ -66,14 +102,14 @@ function Block({ b, ink }: { b: Md; ink: string }) {
             <Text style={{ ...body, color: color.sub, minWidth: b.ordered ? space(5) : space(3) }}>{b.ordered ? `${b.n}.` : "•"}</Text>
           )}
           <View style={{ flexShrink: 1, minWidth: 0 }}>
-            <Spans spans={b.spans} base={{ ...body, ...(b.checked ? { color: color.sub, textDecorationLine: "line-through" } : null) }} />
+            <Spans spans={b.spans} base={{ ...body, ...(b.checked ? { color: color.sub, textDecorationLine: "line-through" } : null) }} marks={m} />
           </View>
         </View>
       );
     case "code":
       return <Code text={b.text} />;
     case "table":
-      return <Table head={b.head} rows={b.rows} ink={ink} />;
+      return <Table head={b.head} rows={b.rows} ink={ink} marks={marks} />;
     case "hr":
       return <View style={{ height: 1, backgroundColor: color.hisLine }} />;
   }
@@ -101,20 +137,21 @@ export function columns(rows: string[][]): number[] {
 
 const words = (spans: Span[]) => spans.map((s) => s.text).join("");
 
-function Table({ head, rows, ink }: { head: Span[][]; rows: Span[][][]; ink: string }) {
+function Table({ head, rows, ink, marks }: { head: Span[][]; rows: Span[][][]; ink: string; marks: Marks[] }) {
   const widths = columns([head, ...rows].map((r) => r.map(words)));
-  const cell = (spans: Span[], i: number, strong: boolean) => (
+  const at = (row: number, i: number) => marks[row === 0 ? i : head.length + rows.slice(0, row - 1).reduce((n, r) => n + r.length, 0) + i];
+  const cell = (spans: Span[], i: number, strong: boolean, row: number) => (
     <View key={i} style={{ width: widths[i], paddingVertical: space(1.5), paddingRight: space(3) }}>
-      <Spans spans={spans} base={{ color: strong ? ink : color.sub, fontFamily: strong ? font.heavy : font.regular, ...type.sub }} />
+      <Spans spans={spans} base={{ color: strong ? ink : color.sub, fontFamily: strong ? font.heavy : font.regular, ...type.sub }} marks={at(row, i)} />
     </View>
   );
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
       <View>
-        <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: color.hisLine }}>{head.map((c, i) => cell(c, i, true))}</View>
+        <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: color.hisLine }}>{head.map((c, i) => cell(c, i, true, 0))}</View>
         {rows.map((r, k) => (
           <View key={k} style={{ flexDirection: "row", borderBottomWidth: k === rows.length - 1 ? 0 : 1, borderBottomColor: color.hisLine }}>
-            {r.map((c, i) => cell(c, i, false))}
+            {r.map((c, i) => cell(c, i, false, k + 1))}
           </View>
         ))}
       </View>
@@ -133,13 +170,31 @@ function above(b: Md, before: Md | undefined): number {
 /** Markdown drawn as type and hairlines, inside his bubble. */
 export const Markdown = memo(function Markdown({ text, ink = color.text }: { text: string; ink?: string }) {
   const blocks = useMemo(() => parse(text), [text]);
+  const { pairs, expect } = useReadings(text);
+  const marks = useMemo(() => {
+    const lists = blocks.map(spanLists);
+    const flat = walk(lists.flat(), pairs);
+    let at = 0;
+    return lists.map((ls) =>
+      ls.map((spans): Marks => {
+        const pieces = flat[at++];
+        return { pieces: pieces.some(Boolean) ? pieces : null, reserve: expect && spans.some((s) => !s.code && hasKanji(s.text)) };
+      }),
+    );
+  }, [blocks, pairs, expect]);
   return (
     <View>
       {blocks.map((b, i) => (
         <View key={i} style={{ marginTop: above(b, blocks[i - 1]) }}>
-          <Block b={b} ink={ink} />
+          <Block b={b} ink={ink} marks={marks[i]} />
         </View>
       ))}
     </View>
   );
 });
+
+function spanLists(b: Md): Span[][] {
+  if (b.type === "p" || b.type === "h" || b.type === "li") return [b.spans];
+  if (b.type === "table") return [...b.head, ...b.rows.flat()];
+  return [];
+}

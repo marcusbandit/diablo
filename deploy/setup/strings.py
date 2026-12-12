@@ -209,8 +209,27 @@ TEXT = {
     "voice.stt_ok": "Local speech to text is running.",
     "voice.stt_waiting": "Local speech to text is starting. The hub will use it once it responds.",
     "voice.tts": "Which speaking voice should Diablo use?",
+    "voice.tts.fish": "Fish Audio: the most expressive, requires an API key",
     "voice.tts.cartesia": "Cartesia: fast and natural, requires an API key",
     "voice.tts.none": "Built-in voice: free and offline",
+    "voice.fish_sample": "Playing a short voice sample.",
+    "voice.fish_no_sample": "Could not play the sample.",
+    "voice.fish_cost": (
+        "It costs about 15 dollars per million characters of English, roughly a third of Cartesia. "
+        "It needs the internet, and without it he uses the voice on this computer."
+    ),
+    "voice.fish_where": "Sign in at {url}, click Create API key, and copy it.",
+    "voice.fish_key": "Fish Audio API key, or press Enter to skip",
+    "voice.fish_testing": "Testing your key with a short spoken line.",
+    "voice.fish_worked": "Your key works. First sound arrived in {ms} milliseconds.",
+    "voice.fish_balance": "You have {credit} dollars in credit left.",
+    "voice.fish_no_credit": (
+        "Your account has no credit yet, so he uses the free tier for now. "
+        "Add credit under API Billing to lift its limits."
+    ),
+    "voice.fish_failed": "That key did not work ({why}). Paste it again, or press Enter to skip",
+    "voice.fish_unchecked": "Could not test that key. Saved it anyway.",
+    "voice.fish_missing": "Fish Audio key not set",
     "voice.tts_key": "Cartesia API key",
     "voice.tts_voice": "Cartesia voice ID",
     "voice.tts_missing": "Cartesia API key or voice ID missing",

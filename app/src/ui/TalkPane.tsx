@@ -29,7 +29,7 @@ import { Composer } from "./Composer";
 import { ArrowDown, Back } from "./Icon";
 import { Sent } from "./Files";
 import { drawsMail } from "../mail";
-import { Markdown, Selectable } from "./Markdown";
+import { Markdown, RubyText, Selectable } from "./Markdown";
 import { Quote } from "./Quote";
 import { originOf } from "../origin";
 import { BADGE_ROOM, OriginBadge, OriginScope } from "./Origin";
@@ -175,9 +175,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
             {quoted ? <Quote link={quoted} ink={ink} onPress={() => focusLine(section, quoted.id)} /> : null}
             {files.length ? <Sent files={files} ink={ink} still={failed} /> : null}
             {said ? (
-              <Text selectable={WEB_SELECTS && !failed} style={{ color: ink, fontFamily: font.body, ...type.chat }}>
-                {said}
-              </Text>
+              <RubyText selectable={WEB_SELECTS && !failed} style={{ color: ink, fontFamily: font.body, ...type.chat }} text={said} />
             ) : null}
           </View>
           {came ? <OriginBadge origin={came} /> : null}

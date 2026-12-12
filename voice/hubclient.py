@@ -27,6 +27,8 @@ def post_message(cfg, source, role, text, meta=None):
 
 
 def report_ears(cfg, state, detail=""):
+    """Tells the hub the ears' state. What the hub answered, which says whether guests are over, or
+    None when it did not take the report."""
     try:
         response = httpx.post(
             f"{cfg['hub_url'].rstrip('/')}/v1/ears/report",
@@ -35,10 +37,11 @@ def report_ears(cfg, state, detail=""):
             timeout=5,
         )
         response.raise_for_status()
-        return True
+        found = response.json()
+        return found if isinstance(found, dict) else {}
     except (httpx.HTTPError, ValueError) as error:
         log.debug("ears report failed: %s", error)
-        return False
+        return None
 
 
 def get_context(cfg, limit=20):
@@ -118,9 +121,61 @@ def report_timing(cfg, body):
     threading.Thread(target=send, name="timing-report", daemon=True).start()
 
 
-def report_usage(cfg, service, model, unit, units, origin, ok=True):
-    """Tells the hub about one paid call made here, on a thread so speech never waits on it."""
+def report_cut(cfg, client_id, heard, cut_in=""):
+    """Tells the hub Marcus cut a spoken reply off (POST /v1/voice/cut): the lines he heard to the
+    end and the one he stopped, so the next turn knows he never heard the rest. On a thread."""
+    if not client_id:
+        return
+    body = {"client_id": client_id, "heard": list(heard or []), "cut_in": cut_in or ""}
+
+    def send():
+        try:
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/cut", headers=_headers(cfg), json=body, timeout=5)
+        except (httpx.HTTPError, KeyError, ValueError) as error:
+            log.warning("could not tell the hub the reply was cut off: %s", error)
+
+    threading.Thread(target=send, name="cut-report", daemon=True).start()
+
+
+def practice_peek(cfg, item_id, text):
+    """Hands the hub an answer it needs a model for while the ears still listen (POST /v1/coach/peek), on
+    a thread, so the judging is under way when he has finished."""
+    def send():
+        try:
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/peek", headers=_headers(cfg),
+                       json={"item": item_id, "text": text}, timeout=5)
+        except (httpx.HTTPError, KeyError, ValueError) as error:
+            log.info("the hub could not start on the answer: %s", error)
+
+    threading.Thread(target=send, name="practice-peek", daemon=True).start()
+
+
+def practice_stop(cfg):
+    """Ends practice on the hub when he sends the assistant away (POST /v1/coach/stop), on a thread."""
+    def send():
+        try:
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/stop", headers=_headers(cfg), timeout=10)
+        except (httpx.HTTPError, KeyError) as error:
+            log.info("the hub did not hear that practice is over: %s", error)
+
+    threading.Thread(target=send, name="practice-stop", daemon=True).start()
+
+
+def practice_silence(cfg, item_id):
+    """Tells the hub a practice question got no answer (POST /v1/coach/silence); gives what practice says
+    to that, the question once more or nothing."""
+    response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/silence", headers=_headers(cfg), json={"item": item_id},
+                          timeout=8)
+    response.raise_for_status()
+    return response.json()
+
+
+def report_usage(cfg, service, model, unit, units, origin, ok=True, failure=""):
+    """Tells the hub about one paid call made here, on a thread so speech never waits on it. failure
+    "credits" says the provider refused it for want of credits, so the hub can tell Marcus."""
     body = {"service": service, "model": model, "unit": unit, "units": units, "origin": origin, "ok": ok}
+    if failure:
+        body["failure"] = failure
 
     def send():
         try:

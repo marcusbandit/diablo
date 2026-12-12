@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, context, db, events, hue, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage
-from . import boot, diagram, learn, showcase, skillbook
+from . import agent, character, charter, claudeauth, coach, context, db, events, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +56,7 @@ class Turn:
     marks: dict = field(default_factory=dict)
     drawings: list = field(default_factory=list)
     auth: bool = False
+    intro: dict = None
 
     def mark(self, name):
         self.marks.setdefault(name, time.time())
@@ -290,6 +291,8 @@ def usage_log(turn, conv, origin, started, decision=None, extra=None, arrived=No
     if turn.first_said_at:
         turn.timing["first_say_ms"] = round((turn.first_said_at - started) * 1000)
     turn.timing.update(stage_times(turn, started, arrived))
+    if turn.intro:
+        turn.timing.update(turn.intro)
     try:
         STATE.mkdir(parents=True, exist_ok=True)
         row = {
@@ -315,7 +318,7 @@ def stage_times(turn, started, arrived=None):
     (thinking counts) and its first written word, and the first sentence handed on to be said."""
     base = arrived or started
     out = {"hub_start_ms": round((started - base) * 1000)}
-    for name in ("guarded", "picked", "locked", "context", "warmed", "sent", "first_token", "first_text_token"):
+    for name in ("guarded", "picked", "locked", "context", "warmed", "sent", "intro", "first_token", "first_text_token"):
         if name in turn.marks:
             out[f"{name}_ms"] = round((turn.marks[name] - base) * 1000)
     if turn.first_said_at:
@@ -664,13 +667,18 @@ class ClaudeSession:
     async def _read(self, result, on_step, on_say=None, mine=None):
         """Reads the turn for the user message whose uuid is mine. The CLI echoes each message it
         takes from stdin (--replay-user-messages); everything before that echo belongs to a turn
-        it ran on its own and is kept apart, so a late result is never read as this turn's."""
+        it ran on its own and is kept apart, so a late result is never read as this turn's.
+
+        Only the final message is said: the sentences of a message are held until it ends, said
+        when it ends the turn, and dropped when a tool call follows them, so nothing written
+        before or between tool calls is ever spoken."""
         acked = mine is None
         texts = []
         splitter = sentences.Splitter()
         partial = False
 
         muted = []
+        held = []
 
         async def say(lines):
             for line in lines:
@@ -682,6 +690,19 @@ class ClaudeSession:
                 result.first_said_at = result.first_said_at or time.time()
                 if on_say:
                     await on_say(line)
+
+        def hold(lines):
+            held.extend(line for line in lines if line)
+
+        def drop():
+            hold(splitter.flush())
+            held.clear()
+
+        async def release():
+            hold(splitter.flush())
+            lines = list(held)
+            held.clear()
+            await say(lines)
 
         while True:
             line = await self.proc.stdout.readline()
@@ -720,11 +741,15 @@ class ClaudeSession:
                     result.mark("first_token")
                     if delta.get("type") == "text_delta" and delta.get("text"):
                         result.mark("first_text_token")
-                        # Each sentence is said aloud the moment it ends, while he writes on.
-                        await say(splitter.feed(delta["text"]))
+                        hold(splitter.feed(delta["text"]))
+                elif step == "content_block_start" and (inner.get("content_block") or {}).get("type") == "tool_use":
+                    # Words written before a tool call were said before the work: never spoken.
+                    drop()
                 elif step == "content_block_start" or step == "content_block_stop":
-                    # A tool about to run cuts the sentence it interrupts loose at once.
-                    await say(splitter.flush())
+                    hold(splitter.flush())
+                elif step == "message_delta" and ((inner.get("delta") or {}).get("stop_reason") or "tool_use") != "tool_use":
+                    # The message ends the turn: its words are the answer, said now.
+                    await release()
             elif kind == "assistant":
                 if event.get("parent_tool_use_id"):
                     continue
@@ -739,13 +764,12 @@ class ClaudeSession:
                         if not result.first_text:
                             result.first_text, result.first_text_at = block["text"].strip(), time.time()
                         if partial:
-                            await say(splitter.flush())
+                            hold(splitter.flush())
                         else:
-                            # A CLI without partial messages hands over whole blocks: their
-                            # sentences are said once the block is done.
-                            await say(sentences.split(block["text"]))
+                            # A CLI without partial messages hands over whole blocks.
+                            hold(sentences.split(block["text"]))
                     elif block.get("type") == "tool_use":
-                        await say(splitter.flush())
+                        drop()
                         name = block.get("name", "tool")
                         arguments = block.get("input") or {}
                         label = step_label(name, arguments)
@@ -754,7 +778,7 @@ class ClaudeSession:
                         if on_step:
                             await on_step(label)
             elif kind == "result":
-                await say(splitter.flush())
+                await release()
                 result.cost = float(event.get("total_cost_usd") or 0.0)
                 self.spent = usage.record_claude(self.spent, event)
                 final = str(event.get("result") or "").strip()
@@ -995,7 +1019,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None):
     from . import deliver as delivery
 
     started = time.time()
-    shown = busy_turns.start(conv, DEEP_ORIGIN)
+    shown = busy_turns.start(conv, DEEP_ORIGIN, persona)
     turn = None
     try:
         again = await asyncio.to_thread(lockguard.for_turn, guard.origin)
@@ -1114,6 +1138,8 @@ async def keep_warm():
     await asyncio.to_thread(t3link.mcp_servers)
     if threads.enabled():
         threads.quick_pick.prepare()
+    if intro.enabled():
+        intro.prepare()
     if laned(MAIN):
         lanes = lanes_for(MAIN)
         async with lock(MAIN):
@@ -1463,7 +1489,7 @@ def light_plan(action, slot, lamps, before_event=None):
 
 
 def run_calls(calls):
-    return ", ".join(hue.hue_light(word, target, **options) for target, word, options in calls)
+    return ", ".join(hue.hue_light(word, target, verify=False, **options) for target, word, options in calls)
 
 
 def apply_light(action, slot, lamps, before_event=None):
@@ -1551,20 +1577,18 @@ def light_problems(calls, after):
     return problems, retry
 
 
-VERIFY_PAUSE_S = 0.4
-
-
 def checked_lights(calls):
-    """Runs the calls, reads the bridge back, retries what did not take once. (result text, problems left)."""
+    """Runs the calls, reads the bridge back once the lamps settle, retries what did not take once. (result text, problems left)."""
     result = run_calls(calls)
     if any(word in result for word in DIRECT_FAILURES):
         return result, []
+    time.sleep(hue.SETTLE_S)
     problems, retry = light_problems(calls, lamps_now(0))
     if not problems:
         return result, []
     logger.warning("lights did not take (%s), trying once more", "; ".join(problems))
     run_calls(retry)
-    time.sleep(VERIFY_PAUSE_S)
+    time.sleep(hue.SETTLE_S)
     problems, _ = light_problems(retry, lamps_now(0))
     return result, problems
 
@@ -1760,16 +1784,19 @@ def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs
 async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs):
     inflight[conv] += 1
     learn.heard(conv, text, kwargs.get("machine", False))
-    shown = busy_turns.start(conv, origin)
+    shown = busy_turns.start(conv, origin, kwargs.get("persona"))
 
     async def stepped(label):
         busy_turns.step(shown, label)
         if on_step:
             await on_step(label)
 
+    gate = kwargs.get("intro_gate")
     try:
         return await _ask(conv, text, origin, images, stepped, **kwargs)
     finally:
+        if gate is not None:
+            gate.cancel()
         busy_turns.end(shown)
         inflight[conv] -= 1
         if inflight[conv] <= 0:
@@ -1782,6 +1809,19 @@ def spoken(origin):
     return character.spoken(origin)
 
 
+def japanese_note(said):
+    """The turn's [japanese coach] note while coach mode is on (hub/coach.py), else its chance
+    [japanese] note (hub/japanese.py) over the words he has completed, or "" when they cannot be read."""
+    put = None if standby.is_standby() else settings.set_setting
+    try:
+        if coach.coaching():
+            return coach.note(said, put=put)
+        return japanese.note(said, put=put, known=coach.known(), missed=coach.missed())
+    except Exception:
+        logger.exception("could not read the Japanese level")
+        return ""
+
+
 def wants_beat(text):
     """Whether a spoken line is an order an acknowledgement fits: it asks for something done, and
     it is not a question."""
@@ -1790,6 +1830,21 @@ def wants_beat(text):
     except Exception:
         return False
     return bool(found.get("actions")) and not found.get("question")
+
+
+def intro_first(gate, on_say):
+    """on_say for a turn with an intro: the first line of the answer drops an intro still unsaid,
+    so the intro never plays after the answer has begun, and a line that only repeats the intro's
+    answer is not said again."""
+
+    async def said(line):
+        if gate.repeats(line):
+            # The intro already answered with these words; the chat keeps them, the voice says them once.
+            return
+        gate.answer_first()
+        await on_say(line)
+
+    return said
 
 
 def shows_drawings(origin):
@@ -1835,8 +1890,19 @@ _background = set()
 
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
-               thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None):
+               thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
+               answers=None, shown_origin=""):
+    """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
+    (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
+    answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
+    Such a line runs no quick path: Jev is not asked, and no desktop act, light change or boot fires
+    on it, unless a name opens it."""
     started = time.time()
+    quiet = bool(answers) and getattr(answers, "quiet", True)
+    if intro_gate is not None:
+        intro_gate.start()
+        if on_say is not None:
+            on_say = intro_first(intro_gate, on_say)
     persona = personas.of(persona)
     # Milim's brain is her own: her session, charter and history (hub/personas.py). Diablo's
     # calls stay exactly as they were, so only hers carry the persona.
@@ -1858,13 +1924,14 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         roomish = lit or route.features(text)["home"] > 0
         lamps = await asyncio.to_thread(lamps_now) if roomish else None
         card, labels = context.card(events, lamps)
-        asked = jev.desktop_questions(desktop) if desktop and not images and not machine else None
+        asked = jev.desktop_questions(desktop) if desktop and not images and not machine and not quiet else None
         if asked and spoken(origin):
             card = (card + "\n\n" if card else "") + jev.desktop_note(desktop)
-        queue_check = jev.after_question(running_said[conv]) if busy(conv) and spoken(origin) and parallel_ok() else None
+        queue_check = jev.after_question(running_said[conv]) if busy(conv) and spoken(origin) and parallel_ok() and \
+            not quiet else None
         if queue_check:
             asked = {**(asked or {}), **queue_check}
-        answer = await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, asked)
+        answer = None if quiet else await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, asked)
         event, needs_context = pick_event(conv, text, events, labels, answer)
         decision = pick_tier(conv, text, images, origin, answer,
                              recent_light=bool(event and event.get("device")), needs_context=needs_context,
@@ -1877,6 +1944,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             asked = None
         if decision is not None and decision.handoff and not tour:
             notes = [handoff_note(decision.handoff)] + list(notes or [])
+        if quiet and decision is not None and decision.direct:
+            logger.info("%s: %r answers a question, no %s", conv, text[:80], decision.direct.get("kind"))
+            decision.direct = None
     if decision is not None and decision.direct and decision.direct.get("kind") == "boot" and not tour:
         turn = await run_boot(conv, text, origin)
         if picking is not None:
@@ -1906,12 +1976,27 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             refresh_panels(turn)
             usage_log(turn, conv, origin, started, decision, arrived=arrived)
             return turn
-    if chosen == "claude" and on_brain is not None:
+    if intro_gate is not None and chosen == "claude" and (await looking).restricted:
+        # A locked desk refuses most tools: an intro naming the work would promise what the turn
+        # will not do, so the beat stands in as before.
+        intro_gate.cancel()
+        intro_gate = None
+    if intro_gate is not None and chosen == "claude":
+        # The full brain has the turn: the intro line goes out the moment it is written, and the
+        # cached beat plays only when it is not in time.
+        intro_gate.beat = wants_beat(text) and not quiet
+        try:
+            await intro_gate.open()
+        except Exception:
+            logger.exception("the intro could not start")
+    elif intro_gate is not None:
+        intro_gate.cancel()
+    if chosen == "claude" and on_brain is not None and intro_gate is None:
         # No plain command and no direct answer: the full brain has the turn, and the ears can
         # say a beat while he works, but only for an order: "At once." answering a question or a
         # "nah, it's fine" reads as a non sequitur.
         try:
-            await on_brain(beat=wants_beat(text))
+            await on_brain(beat=wants_beat(text) and not quiet)
         except Exception:
             logger.exception("the brain hook failed")
     guard = await looking
@@ -1924,6 +2009,12 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     guest_line = character.guest_line(origin)
     if guest_line:
         notes = [guest_line] + list(notes or [])
+    vibes = voicebook.vibes_line(persona) if spoken(origin) and not machine else ""
+    if vibes:
+        notes = list(notes or []) + [vibes]
+    nihongo = "" if machine or not japanese.his_turn(origin) else await asyncio.to_thread(japanese_note, said)
+    if nihongo:
+        notes = list(notes or []) + [nihongo]
     if decision is not None and decision.background:
         if guard.restricted:
             logger.info("%s: no background run for %r while the desk is locked", conv, said[:80])
@@ -1988,7 +2079,12 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             remembered = facts_note(conv, chosen, said, session, seeded, beside, persona)
             kept = [remembered.text] if remembered is not None and remembered.text else []
             notes = ([handover] if handover else []) + ([retrieved] if retrieved else []) + kept + list(notes or []) or None
-            message = prefix(origin, notes) + "\n" + text
+            if intro_gate is not None:
+                await intro_gate.settle()
+                told = intro_gate.note()
+                if told:
+                    notes = list(notes or []) + [told]
+            message = prefix(shown_origin or origin, notes) + "\n" + text
             pre["context"] = time.time()
             if notes:
                 text = "\n".join(notes) + "\n" + text
@@ -2002,10 +2098,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             elif chosen == "opencode":
                 turn = await run_opencode(conv, message, on_step, **mine)
             else:
-                turn = await run_api(conv, text, origin, **mine)
+                turn = await run_api(conv, text, shown_origin or origin, **mine)
             fallback = None
             if turn.error and not turn.text and chosen != "api" and turn.error != "stopped":
-                fallback = await run_fallback(conv, text, origin, turn, **mine)
+                fallback = await run_fallback(conv, text, shown_origin or origin, turn, **mine)
             if fallback is not None:
                 logger.warning("%s failed for %s (%s), %s answered instead", chosen, conv, turn.error, fallback.model or "the api brain")
                 failed, turn = turn, fallback
@@ -2059,6 +2155,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         learn.facts_seen(remembered, turn.session_id)
     learn.after_turn(conv, said, turn, machine, started=started)
     refresh_panels(turn)
+    if intro_gate is not None:
+        if intro_gate.said_epoch:
+            turn.marks.setdefault("intro", intro_gate.said_epoch)
+        turn.intro = intro_gate.timing()
     for name, at in pre.items():
         turn.marks.setdefault(name, at)
     usage_log(turn, conv, origin, started, decision, extra, arrived=arrived)

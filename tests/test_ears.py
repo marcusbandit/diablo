@@ -692,6 +692,9 @@ class FakeSpeaker:
         self.stopped.set()
         return True
 
+    def cut_clips(self):
+        return False
+
 
 class FiringDetector:
     """Fires on the given block index, like Marcus saying the name over the reply."""
@@ -802,7 +805,7 @@ class TestHubReport(unittest.TestCase):
         from unittest import mock
 
         sent = []
-        with mock.patch.object(ears.hubclient, "report_ears", lambda cfg, state, detail="": sent.append(state) or True), \
+        with mock.patch.object(ears.hubclient, "report_ears", lambda cfg, state, detail="": sent.append(state) or {"guests": False}), \
                 mock.patch.object(ears, "_last_state", "listening"):
             report = ears.HubReport({"hub_url": "http://hub"})
             report.poke()
@@ -810,6 +813,12 @@ class TestHubReport(unittest.TestCase):
                 if sent:
                     break
                 time.sleep(0.02)
+            for _ in range(50):
+                if report.alone():
+                    break
+                time.sleep(0.02)
+            self.assertTrue(report.alone())
+            self.assertTrue(report.thread.is_alive())
             report.stop()
             report.stop()
         self.assertEqual(sent[0], "listening")
@@ -851,6 +860,19 @@ class TestPersonaOfLines(unittest.TestCase):
         job = ears.PENDING.jobs[-1]
         self.assertEqual(job["tl"].info.get("persona"), "milim")
         self.assertEqual(ears.ADDRESSED["persona"], "milim")
+
+    def test_a_key_is_taken_once(self):
+        from unittest import mock
+
+        ears._last_state = "asleep"
+        self.addCleanup(ears.OFFERED.clear)
+        with mock.patch.object(ears, "listening", return_value=True), mock.patch.object(ears, "asking"), \
+                mock.patch.object(ears.PENDING, "start") as start:
+            self.assertEqual(ears.offer("Stretch.", key="remind-task-1-2-3"), (True, ""))
+            ears._last_state = "speaking"
+            self.assertEqual(ears.offer("Stretch.", key="remind-task-1-2-3"), (True, ""))
+            self.assertFalse(ears.offer("Stretch.", key="remind-task-4-5-6")[0])
+        start.assert_called_once()
 
     def test_a_reply_takes_the_persona_the_hub_picked(self):
         from unittest import mock

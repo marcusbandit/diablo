@@ -1,0 +1,16 @@
+[Unit]
+Description=Diablo's local voice: Kokoro-82M for the ears when Cartesia cannot speak
+After=default.target
+
+[Service]
+WorkingDirectory=%h/Projects/diablo
+ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m voice.kokoro_server 8769
+Restart=always
+RestartSec=3
+# Measured at about 2.1 GB resident with every voice loaded. Its own cap, apart from the ears:
+# an OOM here costs a line in Piper's voice, never the ears.
+MemoryMax=3G
+MemorySwapMax=0
+
+[Install]
+WantedBy=default.target

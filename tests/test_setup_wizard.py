@@ -418,6 +418,54 @@ def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world):
                if "/v1/" in url and method in ("PUT", "POST"))
 
 
+class FishSystem(FakeSystem):
+    def __init__(self, results):
+        super().__init__(replies=dict(HUB_REPLIES))
+        self.results = list(results)
+        self.keys = []
+
+    def run(self, argv, *, input=None, **rest):
+        argv = [str(part) for part in argv]
+        if argv[-1] == "sample" and "fishvoice.py" in argv[1]:
+            return Ran(0, json.dumps({"ok": True}))
+        if argv[-1] == "test" and "fishvoice.py" in argv[1]:
+            self.calls.append(argv)
+            self.keys.append(input)
+            return Ran(0, json.dumps(self.results.pop(0)))
+        return super().run(argv, input=input, **rest)
+
+
+def fish_puts(tmp_path, results):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_URL=http://100.64.0.1:8755\n")
+    (env.parent / "config.toml").write_text('hub_token = "token-from-the-hub-not-real"\n')
+    system = FishSystem(results)
+    answers = {"welcome.roles": "desktop", "voice.tts": "fish", "voice.fish_key": "fish-key-not-real"}
+    code, out = run_wizard(home, ["voice"], answers, system)
+    puts = {url.rsplit("/", 1)[1]: body for method, url, headers, body in system.requests if method == "PUT"}
+    assert "fish-key-not-real" not in out
+    assert not any("fish-key-not-real" in part for call in system.calls for part in call)
+    return system, puts, out
+
+
+def test_fish_audio_is_tested_with_a_spoken_line_and_saved(tmp_path, no_real_world):
+    system, puts, out = fish_puts(tmp_path, [
+        {"ok": True, "voice": "voice-example", "model": "s3-pro", "ms": 120, "credit": "4.50"}])
+    assert system.keys == ["fish-key-not-real"]
+    assert puts["fish.api_key"] == {"value": "fish-key-not-real"}
+    assert puts["fish.voice_id"] == {"value": "voice-example"}
+    assert puts["fish.model"] == {"value": "s3-pro"}
+    assert TEXT["voice.fish_worked"].format(ms=120) in out
+
+
+def test_a_refused_fish_key_is_never_saved(tmp_path, no_real_world):
+    system, puts, out = fish_puts(tmp_path, [{"ok": False, "why": "401"}] * 3)
+    assert len(system.keys) == 3
+    assert not any(name.startswith("fish.") for name in puts)
+
+
 def test_a_skipped_step_is_picked_up_later_and_the_rest_is_kept(tmp_path, no_real_world):
     home = tmp_path / "home"
     env = home / ".config/diablo/local.env"
