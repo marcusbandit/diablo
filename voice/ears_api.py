@@ -29,6 +29,11 @@
                                      new mail); interview true keeps Jev's desktop commands out of his
                                      answers; a key already taken answers ok and says nothing; 409
                                      with why when he is busy
+    POST /v1/ears/read               {"text", "persona", "message"} reads a chat message aloud, from
+                                     the audio he kept of it where there is any (voice/spoken.py);
+                                     the card it puts up carries the message's id and the orb
+                                     leaves it out; 409 with why when he cannot
+    POST /v1/ears/read/stop          ends it
     POST /v1/ears/clip               {"paths": [...]} plays audio files on this box in order, through
                                      his own speaker queue, so a reply waits until the last clip is
                                      over (voice/clips.py); answers at once with their seconds
@@ -147,7 +152,7 @@ class Controller:
     """Glue between the HTTP handlers and the service loop."""
 
     def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None,
-                 on_offer=None, busy=None, on_clip=None):
+                 on_offer=None, busy=None, on_clip=None, on_read=None, on_read_stop=None):
         self.live = live
         self.loop_busy = busy or (lambda: "")
         self.start_session = start_session
@@ -161,6 +166,8 @@ class Controller:
         self.on_wait = on_wait
         self.on_offer = on_offer
         self.on_clip = on_clip
+        self.on_read = on_read
+        self.on_read_stop = on_read_stop
         # Why a setup asked for during a turn could not start, until the next press.
         self.failed = ""
         self.lock = threading.Lock()
@@ -356,6 +363,23 @@ class Controller:
                  **({"key": str(body["key"])[:120]} if body.get("key") else {})}
         ok, why = self.on_offer(text, **extra)
         return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
+
+    def read(self, body):
+        text = str(body.get("text") or "").strip()
+        if not text:
+            return 400, {"error": "read what"}
+        if self.on_read is None:
+            return 503, {"error": "the ears read no messages"}
+        with self.lock:
+            setup = self.waiting is not None or (self.session is not None and self.session.active)
+        if setup:
+            return 409, {"ok": False, "why": "a voice setup is running"}
+        ok, why = self.on_read(text, persona=str(body.get("persona") or "").strip().lower() or None,
+                               message=str(body.get("message") or "").strip() or None)
+        return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
+
+    def read_stop(self):
+        return 200, {"ok": True, "stopped": bool(self.on_read_stop and self.on_read_stop())}
 
     def clip(self, body):
         paths = body.get("paths")
@@ -594,6 +618,10 @@ def handler_for(controller):
                     return self._send(*controller.duck(body))
                 if path == "/v1/ears/say":
                     return self._send(*controller.say(body))
+                if path == "/v1/ears/read":
+                    return self._send(*controller.read(body))
+                if path == "/v1/ears/read/stop":
+                    return self._send(*controller.read_stop())
                 if path == "/v1/ears/review":
                     return self._send(*controller.review(body))
                 if path == "/v1/ears/clip":

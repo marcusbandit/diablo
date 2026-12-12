@@ -37,6 +37,7 @@ import httpx
 import numpy as np
 
 from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import spoken as kept
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -1018,6 +1019,74 @@ def offer(text, ask=True, interview=False, persona=None, key=None):
     PENDING.start(lambda say: text, tl, "")
     log.info("offer: %s", text[:120])
     return True, ""
+
+
+READING = {"job": None}
+
+
+def read_aloud(text, persona=None, message=None):
+    """A chat message Marcus asked to hear (POST /v1/ears/read), said by the main loop in persona's
+    voice, from what he said before where that was kept (voice/spoken.py). (ok, why). A message asked
+    for while another is read takes its place."""
+    if not listening():
+        return False, "he is not listening"
+    if vstate.is_deaf() or vstate.is_muted():
+        return False, "he is muted"
+    job = READING["job"]
+    if job is None and (_last_state != "asleep" or PENDING.size() or STICKY.get("loop") or STICKY.get("dictation")):
+        return False, f"he is busy ({_last_state or 'starting'})"
+    voice = personas.valid(persona) or personas.DIABLO
+    lines = kept.lines(text, voice)
+    if not lines:
+        return False, "nothing in it to say"
+    stop_reading()
+    tl = timeline.Timeline("read")
+    tl.note(persona=voice, tell=True, message=str(message or "")[:80] or None)
+    READING["job"] = {"lines": lines, "tl": tl, "cancel": threading.Event(), "taken": False}
+    log.info("reading a message aloud, %d lines, %d of them kept", len(lines),
+             sum(1 for line in lines if kept.has(line, voice)))
+    return True, ""
+
+
+def stop_reading():
+    """Ends the message being read aloud, mid word. True when there was one."""
+    job = READING["job"]
+    if job is None:
+        return False
+    job["cancel"].set()
+    speaker = SPEAKER["speaker"]
+    if job["taken"] and speaker is not None:
+        speaker.stop_now()
+    return True
+
+
+def say_read(mic, speaker, cfg, detector, tap):
+    """Says the message waiting to be read. True when he cut it off with the name."""
+    job = READING["job"]
+    if job["cancel"].is_set():
+        READING["job"] = None
+        return False
+    job["taken"] = True
+    tl = job["tl"]
+    speaker.reading = True
+    try:
+        voice_of(tl)
+        return say_answer(mic, speaker, job["lines"], cfg, detector, tap, tl)
+    finally:
+        speaker.reading = False
+        if READING["job"] is job:
+            READING["job"] = None
+        address(ADDRESSED["persona"])
+        tl.mark("end")
+        tl.save()
+
+
+def reading_cancel(tl):
+    """The event that ends what tl says: the read message's own, else a fresh one."""
+    job = READING["job"]
+    if job is not None and tl is not None and job["tl"] is tl:
+        return job["cancel"]
+    return threading.Event()
 
 
 def play_clips(paths):
@@ -2366,7 +2435,8 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         if not first:
             tl.note(reply=words[:300])
         if shows:
-            presence.show_reply(words, voiced=True, persona=speaking_as(tl))
+            about = {"message": tl.info["message"]} if tl.info.get("message") else {}
+            presence.show_reply(words, voiced=True, persona=speaking_as(tl), **about)
     else:
         words = told(words, tl, first, shows, REPLY_GEN["n"])
     after = "listening" if STICKY.get("loop") else "asleep"
@@ -2422,6 +2492,7 @@ def told(lines, tl, first, shows, gen=None):
     """Hands the lines on as they come, logging each and growing the reply card with them. When
     the other persona takes over mid answer, her lines start a card of their own."""
     said, card, who = [], None, None
+    about = {"message": tl.info["message"]} if tl is not None and tl.info.get("message") else {}
     for line in lines:
         now = speaking_as(tl)
         if now != who:
@@ -2431,7 +2502,7 @@ def told(lines, tl, first, shows, gen=None):
         spoke(tl, line, gen)
         log.info("%s: %s", "first" if first else "reply", line[:200])
         if shows:
-            card = presence.show_reply(" ".join(shown), card_id=card, voiced=True, persona=who)
+            card = presence.show_reply(" ".join(shown), card_id=card, voiced=True, persona=who, **about)
         if not first:
             tl.note(reply=" ".join(said)[:300])
         yield line
@@ -2729,7 +2800,7 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
     """Speaks the reply while still listening for the name. True when Marcus said it."""
     import threading
 
-    done, cancel = threading.Event(), threading.Event()
+    done, cancel = threading.Event(), reading_cancel(tl)
 
     def talk():
         try:
@@ -2911,7 +2982,8 @@ def run():
         dictation = DictationWatch(cfg)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
-                                         on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy, on_clip=play_clips)
+                                         on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy, on_clip=play_clips,
+                                         on_read=read_aloud, on_read_stop=stop_reading)
         try:
             ears_api.serve(controller)
         except OSError as error:
@@ -3031,10 +3103,11 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             except Exception:
                 log.exception("the check for a learning from everyday wakes failed")
         tap = ears["tap"]
-        if PENDING.has_speech():
+        if PENDING.has_speech() or READING["job"] is not None:
             near.flush()
+            say = say_ready if PENDING.has_speech() else say_read
             try:
-                cut = say_ready(mic, speaker, settings.get(), detector, tap)
+                cut = say(mic, speaker, settings.get(), detector, tap)
                 while True:
                     go, window = again(cut, settings.get())
                     if not go:

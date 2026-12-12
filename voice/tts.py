@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, chime, clips, eyes, hubclient, interrupt, kokoro, mouth, ownsound, playback
+from . import captions, chime, clips, eyes, hubclient, interrupt, kokoro, mouth, ownsound, playback, spoken
 from . import state as vstate
 from hub import fishaudio, personas, pronunciation, saying, speechjoin, voices
 
@@ -147,6 +147,7 @@ class Speaker:
         # the settings copy: a voice picked for a reply is said in on that very reply.
         self.voices = {}
         self._once = set()
+        self.reading = False
 
     def use_voice(self, spec):
         persona = personas.valid(spec.get("persona"))
@@ -672,21 +673,37 @@ class Speaker:
             return ("unspoken", 0.0, 0.0)
         return self._speak([fetched], interruptible, cfg, on_heard=on_heard, on_done=on_done)
 
+    @staticmethod
+    def _kept(line, persona):
+        """The line as he said it before (voice/spoken.py), or None."""
+        found = spoken.load(line, persona)
+        if found is None:
+            return None
+        pcm, rate, words = found
+        wav = TimedWav(_wav(pcm, rate))
+        wav.words = words
+        log.info("read from what he said before: %d characters", len(line))
+        return wav
+
     def fetch_face(self, text, cfg, eyes_wait=EYES_WAIT):
         """(wav, face track) for one line: the speech, with the mouth measured from it and the
         eyes Jev picked for its clauses, or None when the fetch gave nothing. Every reply goes
         through here, so the mouth plays the measured sounds, not just the loudness. A model
         still loading is not waited for; that line follows the loudness. eyes_wait 0 takes the
         eyes only when they are already in, so the first line of a reply never waits on them."""
-        spoken = interrupt.scrub(text)
-        looks = eyes.tag_soon(spoken)  # beside the speech fetch, so the reply does not wait for it
-        wav = self._fetch(text, self.voiced(cfg))
-        if not wav:
-            return None
+        line = interrupt.scrub(text)
+        looks = eyes.tag_soon(line)  # beside the speech fetch, so the reply does not wait for it
+        persona = self.persona
+        wav = self._kept(line, persona) if self.reading else None
+        if wav is None:
+            wav = self._fetch(text, self.voiced(cfg))
+            if not wav:
+                return None
+            spoken.keep_soon(line, persona, wav)
         wait = 0.0 if self._killed.is_set() else eyes_wait
-        face = dict(mouth.face_for(spoken, wav, looks(wait), load=False))
-        words, source = captions.timings(spoken, mouth.seconds(wav), face.get("starts"), getattr(wav, "words", None))
-        face["caption"] = {"text": spoken, "words": words, "source": source}
+        face = dict(mouth.face_for(line, wav, looks(wait), load=False))
+        words, source = captions.timings(line, mouth.seconds(wav), face.get("starts"), getattr(wav, "words", None))
+        face["caption"] = {"text": line, "words": words, "source": source}
         return wav, face
 
     def play_wav(self, wav, interruptible=False, on_heard=None):
