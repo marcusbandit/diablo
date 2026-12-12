@@ -14,13 +14,13 @@ import { MoodBlock } from "../src/MoodBlock";
 import { useChosenPersona } from "../src/persona";
 import { bigSize, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Practice, readPractice, readWords, type Word, type Words } from "../src/practice";
 import { S } from "../src/strings";
-import { color, font, group, radius, space, state, type } from "../src/tokens";
+import { color, font, learned, radius, space, state, type } from "../src/tokens";
 import { RubyText } from "../src/ui/Markdown";
 import { engine, useEngine } from "../src/useEngine";
 
 const T = S.practice;
 const MARK: Record<string, string> = { right: state.speaking, wrong: state.trouble, give_up: state.trouble, close: color.attention };
-const DOT: Record<Colour, string> = { green: state.speaking, yellow: group.legs, red: state.trouble, new: color.dim };
+const DOT: Record<Colour, string> = { ...learned, new: color.dim };
 /** The two words a button sends are read by the hub like any answer he types. */
 const HINT = "Give me a hint";
 const UNKNOWN = "I don't know";
@@ -81,7 +81,7 @@ function Chip({ colour, n, on, onPress }: { colour: Colour; n: number; on: boole
         flexDirection: "row",
         alignItems: "center",
         gap: space(1.5),
-        paddingHorizontal: space(3),
+        paddingHorizontal: space(2.25),
         borderRadius: radius.control,
         borderWidth: 1,
         borderColor: on ? DOT[colour] : color.raised,
@@ -259,7 +259,7 @@ export default function PracticeRoom() {
             {shown ? (
               <View style={{ gap: space(2), paddingBottom: space(1) }}>
                 <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.words}</Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1.5) }}>
                   {COLOURS.map((one) => (
                     <Chip key={one} colour={one} n={shown.by[one].length} on={one === colour} onPress={() => setPicked(one)} />
                   ))}
