@@ -88,6 +88,15 @@ class TestUpload(FilesCase):
             got = self.client.get(f"/v1/files/{body['id']}", headers=HEADERS)
             self.assertEqual(got.content, b'{"mine": true}')
 
+    def test_where_a_file_is_kept(self):
+        body = self.upload(PNG, "lamp.png", "image/png").json()
+        got = self.client.get(f"/v1/files/{body['id']}/where", headers=HEADERS)
+        self.assertEqual(got.status_code, 200)
+        self.assertEqual(got.json()["path"], files.get(body["id"])["path"])
+        self.assertTrue(got.json()["host"])
+        self.assertEqual(self.client.get("/v1/files/" + "0" * 24 + "/where", headers=HEADERS).status_code, 404)
+        self.assertEqual(self.client.get(f"/v1/files/{body['id']}/where").status_code, 403)
+
     def test_old_files_are_pruned(self):
         body = self.upload(b"old", "old.txt").json()
         files.prune(now=time.time() + (files.KEEP_DAYS + 1) * 86400)
@@ -110,6 +119,21 @@ class TestChatWithFiles(FilesCase):
         stored = db.get_message(response.json()["user_id"])
         self.assertEqual([a["name"] for a in stored["meta"]["attachments"]], ["lamp.png", "levels.txt"])
         self.assertNotIn("path", stored["meta"]["attachments"][0])
+
+    def test_marks_in_his_words_say_where_each_picture_belongs(self):
+        first = self.upload(PNG, "image.png", "image/png").json()
+        second = self.upload(PNG + b"2", "image-2.png", "image/png").json()
+        _, ask = self.chat("Is [image-2.png] newer than [image.png]?", [first["id"], second["id"]])
+        kwargs = ask.call_args.kwargs
+        self.assertEqual([data for data, _ in kwargs["images"]], [PNG, PNG + b"2"])
+        joined = "\n".join(kwargs["notes"])
+        self.assertIn("in this order: image.png, image-2.png.", joined)
+        self.assertIn("In his words, [image-2.png], [image.png] stand for the file of that name", joined)
+
+    def test_files_without_marks_are_not_said_to_have_a_place(self):
+        picture = self.upload(PNG, "lamp.png", "image/png").json()
+        _, ask = self.chat("Look at lamp.png", [picture["id"]])
+        self.assertNotIn("In his words", "\n".join(ask.call_args.kwargs["notes"]))
 
     def test_files_alone_get_a_question_of_their_own(self):
         picture = self.upload(PNG, "lamp.png", "image/png").json()

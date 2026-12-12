@@ -1106,7 +1106,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if replied is not None:
         notes = list(notes or []) + [replies.note(replied, persona)]
     if attached:
-        file_notes, file_images = files.for_turn(attached)
+        file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
         images = images + file_images
     where = {"kind": "turn", "section": section["id"], "source": source}
@@ -1740,6 +1740,14 @@ async def upload_file(request: Request, name: str = "", caller: dict = Depends(r
     except files.FileProblem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
     return files.public(record)
+
+
+@app.get("/v1/files/{file_id}/where")
+def file_where(file_id: str, _: dict = Depends(require_token)):
+    record = files.get(file_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="no such file")
+    return files.where(record)
 
 
 @app.get("/v1/files/{file_id}")
