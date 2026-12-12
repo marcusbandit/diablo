@@ -114,6 +114,30 @@ named that persona ("Which of us should do it?", "Milim."); otherwise it opens t
 gvoice's file route takes no prompt of its own, so the names offered cannot reach Whisper as an
 initial prompt on the desk; the hub matches them by sound instead.
 
+## Japanese practice
+
+Practice (docs/voice.md, Coach mode) has turns of its own, with no name, no chime and no thinking sound
+(voice/practice.py). A hub reply that carries `coach` hands the ears a question; they say it, listen,
+send his answer with `practice` set to the question's id, and go on until it ends, he says a name over
+it, or he goes quiet.
+
+- The audio for a right answer and the next question is made while he thinks.
+- A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
+  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, and 9 s after a
+  line that only repeats the question or hums, so the meaning can still follow. That first unsettled
+  reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+- An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
+  silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
+  voice. Every question window uses it, not only practice.
+- The reply to an order comes first, even when it takes a while, then the question again. When that reply asks something, his answer to
+  it comes first too.
+- It runs inside speech control as well. Sending him away, or turning the ears off, ends it.
+- `diablo-ears restart` waits for practice to end.
+
+Measured on 2026-12-12 with made up speech played into the real ears code in real time, with the real
+speech to text and voice: from the end of his answer to the first sound 0.8 to 1.2 s for an answer
+settled here, 3.3 to 4.0 s for one Haiku judges. It was about 7.9 s for every answer before.
+
 ## Plain commands, no model
 
 The ears send the open windows and media players with every line. Jev, which reads every line

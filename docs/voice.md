@@ -216,19 +216,49 @@ line gets the same treatment: now and then it may open with one simple word such
 
 ## Coach mode
 
-Coach mode is his listening practice (hub/coach.py). He turns it on and off by saying so, which calls
-the `japanese_coach` tool, or with the switch on the app's settings, which writes `japanese.coach`
-(`on` or `off`). While it is on, every turn of his carries a `[japanese coach]` note in place of the
-chance `[japanese]` note: his level, what a practice line may hold at that level, and the words due
-again. Diablo or Milim then say a short line of simple Japanese, in kana or kanji, ask what it meant,
-check the meaning he says back in English, give it when he missed it, correct his own Japanese gently,
-and mark each word with the tool. It runs whatever `japanese.mix` says.
+Coach mode is Japanese practice by voice that runs by itself (hub/practice.py). He turns it on and off
+by saying so ("let's practice Japanese", "stop"), in the app's Japanese room, or with the switch
+in its settings, which writes `japanese.coach` (`on` or `off`). It asks one question at a time and goes
+on to the next until he stops it.
 
-Each word has a row in `japanese_words` (reading, meaning, box, when it is due, how often and when he
-last got it right and wrong) and each try a row in `japanese_tries`. A word he gets right moves up a
-box and comes back after 1, 2, 4, 8, 16, 32 and then 64 days; a missed word drops to the first box and
-comes back after 20 hours, so it is there the next day. The note offers the due words lowest box
-first, and a new word when none is due.
+A session is a sub chat of its own: what is said in it is kept in `coach_sessions` and `coach_lines`,
+never in the messages, and the main conversation gets one line when it ends. Only what belongs to
+practice goes there. An order, or a question about anything else, goes to the main brain as ever,
+and the practice question is asked again after the reply.
+
+There are four kinds of question, most of them listening: what a line means, say it after me, say this in
+Japanese, and a small question in Japanese to answer in Japanese.
+
+**Judged here, with no model.** What counts as right is known before a question is asked: the lines in
+hub/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the
+fillers around them, near spellings and what speech to text makes of them. Japanese he says is
+matched by its sound. The reply to a right answer and the next question are made with the question
+itself (`ahead`), so the ears have their audio before he answers. Haiku 5.5 (effort medium) is asked
+only about what the matcher cannot settle: a new synonym, a wrong answer that needs a hint, a
+question about the word. It starts as soon as the ears have an unsettled line, while they still
+wait to hear whether he goes on. Opus takes no part.
+
+**Thinking aloud is not an answer.** While a question asks what a line means, a line that only repeats it
+or part of it, in Japanese, in romaji or as whatever English it sounds like, and fillers, are kept
+by the ears: nothing is sent, said or marked, and the mic stays open. Said together with a meaning,
+only the meaning is judged. Where he is asked to speak Japanese, his Japanese is the answer. "I
+don't know", "again" and "a hint" are taken at once. A hint is never offered up front, only after a
+first miss; a second miss gets the answer, and the word comes back a few questions later.
+
+**Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for
+hearing it and one for saying it (`japanese_cards`): new, learning or learned, when it is due, and
+how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,
+2, 4, 8, 16, 32 and then 64 days; a missed one drops to the first box and comes back after 20 hours.
+From box 3 it is learned. Due words come first, then a new one every second to fifth question, slower
+while he misses many, at half that pace while 15 or more are still on the way. Lines grow longer
+and harder as the number of learned words grows, whatever the level above says. Words practised
+before there were cards got theirs from their own tries (`japanese_tries`).
+
+**Completed words may be used anywhere.** The `[japanese]` note of an ordinary turn offers the words he has
+completed next to those below his level, for both personas, and never one he is still working on. A word
+he misses leaves the list until he has learned it again.
+
+The ears' side, quick turns, answers that start early, and the card on the desk, is in docs/ears.md.
 
 Every kanji a reply shows, in the app, the phone app and the desktop cards, carries its reading in
 small hiragana above it (`POST /v1/furigana`, docs/api.md).

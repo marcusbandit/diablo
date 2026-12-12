@@ -414,6 +414,32 @@ along the text as they draw it: at each place, the next pair whose base starts t
 piece, and the walk carries across the spans of one message. The app, the phone app and the desktop
 presence draw them natively.
 
+## Japanese practice
+
+The coach mode session (docs/voice.md). Nothing of it is in the messages.
+
+- `GET /v1/coach`: `{on, session, last}`. `session` is null when none is open, else `{id, persona, status
+  ("asking" or "paused"), started, right, missed, item, lines}`. `item` is the open question without its
+  answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
+  they would give it away. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
+  session.
+- `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
+  `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
+- `POST /v1/coach/answer` `{text, client_id, source}` answers the open question. `other` true means the
+  line is not practice and belongs in the chat.
+- `POST /v1/coach/silence` `{item}`: the ears heard nothing. `POST /v1/coach/peek` `{item, text}`: what they
+  have so far of an answer, so the judging can start.
+
+A spoken `POST /v1/chat` reaches practice by itself while a question is open. The ears send `practice`, the
+id of the question it answers. Such a reply has `backend` `coach` and `id` null, and adds `coach` (the
+open question with its accepted answers and `ahead`, the words for a right answer and the next question,
+or null when it is over), `say_parts` (what to say, line by line), `verdict`, `was` (the question just
+answered) and `quiet`, true when nothing is to be said and the mic should simply stay open. A reply of the
+main brain while practice is on carries `coach` and `say_parts` too, for the question to ask after it, with
+`later` true when the reply asks something itself and his answer to that comes first. A phone gets the
+question at the end of `reply`. An answer to a question that is no longer open is never judged against the
+new one: its `verdict` is `stale`, with the open question to ask, or `ended`.
+
 ## Questions
 
 Diablo asks Marcus a question with choices through the `ask_user` tool, the way a form does:
@@ -1012,6 +1038,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `phone_command`: a command for the phone. `{"kind": "phone_command", "id", "spec", "expires"}`. A
   phone claims it with `POST /v1/phone/commands/{id}/claim` before it runs the spec, and posts how it
   went to `.../result`.
+- `coach`: Japanese practice moved. `{"kind": "coach", "state": "asking" | "paused" | "ended"}`. Read
+  `GET /v1/coach` again.
 - `memory`: a fact was changed through the API. `{"kind": "memory", "change": "edited" | "let_go" |
   "restored" | "confirmed", "id"}`. Read the memory page or the fact again.
 

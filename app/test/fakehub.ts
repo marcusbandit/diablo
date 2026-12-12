@@ -50,6 +50,63 @@ export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
   };
 }
 
+/** Japanese practice with a handful of fixed questions, judged by a plain match. */
+export class FakeCoach {
+  on = false;
+  at = 0;
+  right = 0;
+  missed = 0;
+  last: { right: number; missed: number } | null = null;
+  lines: { id: number; ts: number; role: string; text: string; verdict: string }[] = [];
+  readonly items = [
+    { kind: "mean", line: "天気", reading: "てんき", meaning: "weather", ask: "天気?", accept: ["weather"] },
+    { kind: "say", line: "水をください", reading: "みずをください", meaning: "water, please", ask: "How do you say water, please?", accept: ["水をください", "みずをください"] },
+    { kind: "repeat", line: "駅はどこですか", reading: "えきはどこですか", meaning: "where is the station", ask: "A new one. 駅はどこですか", accept: ["駅はどこですか"] },
+    { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"] },
+  ];
+
+  get item() {
+    return this.items[this.at % this.items.length];
+  }
+
+  private say(role: string, text: string, verdict = "") {
+    this.lines.push({ id: this.lines.length + 1, ts: Date.now() / 1000, role, text, verdict });
+  }
+
+  view() {
+    const it = this.item;
+    const hidden = it.kind === "say";
+    const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden || it.kind === "repeat" ? it.meaning : "" };
+    return this.on
+      ? { on: true, last: null, session: { id: 1, persona: "diablo", status: "asking", right: this.right, missed: this.missed, item, lines: this.lines } }
+      : { on: false, last: this.last, session: null };
+  }
+
+  take(what: string, text: string) {
+    if (what === "start") {
+      Object.assign(this, { on: true, right: 0, missed: 0, lines: [] });
+      this.say("assistant", `With pleasure. ${this.item.ask}`);
+    } else if (what === "stop") {
+      if (this.on) this.last = { right: this.right, missed: this.missed };
+      this.on = false;
+    } else if (/tokyo/i.test(text)) {
+      return { reply: "", coach: null, other: true };
+    } else if (/hint/i.test(text)) {
+      this.say("user", text, "hint");
+      this.say("assistant", "You look up to see it.");
+    } else {
+      const good = this.item.accept.some((a) => a === text.toLowerCase().trim());
+      this.say("user", text, good ? "right" : "give_up");
+      const was = this.item;
+      this.at += 1;
+      if (good) this.right += 1;
+      else this.missed += 1;
+      this.say("assistant", good ? `Just so. ${this.item.ask}` : `${was.line} means ${was.meaning}. ${this.item.ask}`);
+    }
+    return { reply: "", coach: {} };
+  }
+}
+
 export class FakeHub {
   server: Server<undefined>;
   role: "primary" | "standby" = "primary";
@@ -129,6 +186,7 @@ export class FakeHub {
   /** What he remembers: invented facts. */
   facts: MemoryFact[] = [];
   settings = new Map<string, string>();
+  coach = new FakeCoach();
   readings: Record<string, string> = { 今日: "きょう", 天気: "てんき", 大丈夫: "だいじょうぶ", 行: "い", 食: "た", 疲: "つか", 様: "さま", 日本語: "にほんご", 勉強: "べんきょう", 先生: "せんせい", 明日: "あした", 雨: "あめ" };
   readerMissing = false;
   furiganaMissing = false;
@@ -467,6 +525,14 @@ export class FakeHub {
       this.furiganaAsked.push(texts);
       if (this.readerMissing) return this.json({ ok: false, ruby: texts.map(() => []) });
       return this.json({ ok: true, ruby: texts.map((t) => this.ruby(t)) });
+    }
+    if (path === "/v1/coach") return this.json(this.coach.view());
+    const coach = path.match(/^\/v1\/coach\/(start|stop|answer)$/);
+    if (coach && req.method === "POST") {
+      const body = (await req.json().catch(() => ({}))) as { text?: string };
+      const out = this.coach.take(coach[1], body.text ?? "");
+      this.push({ kind: "coach", state: this.coach.on ? "asking" : "ended" });
+      return this.json(out);
     }
     const setting = path.match(/^\/v1\/settings\/([^/]+)$/);
     if (setting) {

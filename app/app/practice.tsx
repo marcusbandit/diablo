@@ -1,0 +1,222 @@
+import { router, useFocusEffect } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { doing, needsYou } from "../src/engine/derive";
+import { cause } from "../src/engine/hubload";
+import { openTalk } from "../src/layout";
+import { mood } from "../src/mood";
+import { MoodBlock } from "../src/MoodBlock";
+import { useChosenPersona } from "../src/persona";
+import { bigSize, type Exchange, exchanges, type Practice, readPractice } from "../src/practice";
+import { S } from "../src/strings";
+import { color, font, radius, space, state, type } from "../src/tokens";
+import { RubyText } from "../src/ui/Markdown";
+import { engine, useEngine } from "../src/useEngine";
+
+const T = S.practice;
+const MARK: Record<string, string> = { right: state.speaking, wrong: state.trouble, give_up: state.trouble, close: color.attention };
+/** The two words a button sends are read by the hub like any answer he types. */
+const HINT = "Give me a hint";
+const UNKNOWN = "I don't know";
+
+function Button({ label, onPress, strong, disabled }: { label: string; onPress: () => void; strong?: boolean; disabled?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      style={({ pressed }) => ({
+        minHeight: 44,
+        justifyContent: "center",
+        paddingHorizontal: space(4),
+        borderRadius: radius.control,
+        backgroundColor: strong ? color.text : pressed ? color.press : color.raised,
+        opacity: disabled ? 0.4 : strong && pressed ? 0.8 : 1,
+      })}
+    >
+      <Text style={{ color: strong ? color.bg : color.text, fontFamily: strong ? font.heavy : font.medium, ...type.body }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function Score({ n, label }: { n: number; label: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(1.5) }}>
+      <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{n}</Text>
+      <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{label}</Text>
+    </View>
+  );
+}
+
+function Row({ x }: { x: Exchange }) {
+  return (
+    <View style={{ gap: space(1), paddingVertical: space(3), borderBottomWidth: 1, borderBottomColor: color.line }}>
+      {x.mine ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: MARK[x.verdict] ?? color.dim }} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <RubyText text={x.mine} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
+          </View>
+        </View>
+      ) : null}
+      {x.his ? <RubyText text={x.his} style={{ color: color.text, fontFamily: font.regular, ...type.chat }} /> : null}
+    </View>
+  );
+}
+
+export default function PracticeRoom() {
+  const insets = useSafeAreaInsets();
+  const s = useEngine((x) => x);
+  const who = useChosenPersona();
+  const now = doing(s, false);
+  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
+
+  const [p, setP] = useState<Practice | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const newest = useRef(0);
+
+  const load = useCallback(async () => {
+    const at = ++newest.current;
+    const read = readPractice(await engine.practice());
+    if (at !== newest.current) return;
+    if (read) setP(read);
+    setFailed(!read);
+  }, []);
+  useEffect(() => void load(), [load, s.practiceTick, s.link]);
+
+  const run = async (call: () => Promise<unknown>) => {
+    setBusy(true);
+    const ok = await call();
+    setBusy(false);
+    await load();
+    if (!ok) setFailed(true);
+    return ok;
+  };
+  const start = () => void run(() => engine.startPractice(who));
+  const stop = () => void run(() => engine.stopPractice());
+  const answer = async (raw: string) => {
+    const text = raw.trim();
+    if (!text || busy) return;
+    const took = await run(() => engine.answerPractice(text, open?.id ?? ""));
+    if (!took) return setDraft((cur) => cur || text);
+    if (took === "chat") {
+      void engine.send(text);
+      openTalk();
+    }
+  };
+  const submit = () => {
+    const text = draft;
+    setDraft("");
+    void answer(text);
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS === "web") return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (router.canGoBack()) return false;
+        router.replace("/");
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
+
+  const keyboard = useReanimatedKeyboardAnimation();
+  const pad = space(3.5);
+  const inset = insets.bottom;
+  const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
+  const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
+
+  const on = p?.session ?? null;
+  const open = on?.open ?? null;
+  const size = open ? bigSize(open.big) : 0;
+  const said = on ? exchanges(on.lines) : [];
+  const score = on ?? p?.last ?? null;
+
+  return (
+    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
+      <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
+      <MoodBlock
+        mood={{ ...m, headline: S.rooms.practice }}
+        label={S.state[now]}
+        height={118}
+        inset={insets.top}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+        backLabel={S.back}
+      />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6), gap: space(5) }} keyboardShouldPersistTaps="handled">
+        {failed ? (
+          <Pressable onPress={() => void load()} accessibilityRole="button">
+            <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
+          </Pressable>
+        ) : null}
+        {open ? (
+          <View style={{ gap: space(1), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
+            <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{T.ask[open.ask]}</Text>
+            <RubyText text={open.big} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
+            {open.small ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{open.small}</Text> : null}
+          </View>
+        ) : null}
+        {p ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space(3) }}>
+            <View style={{ gap: space(1) }}>
+              {!on && p.last ? <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.last}</Text> : null}
+              {score ? (
+                <View style={{ flexDirection: "row", gap: space(4) }}>
+                  <Score n={score.right} label={T.right} />
+                  <Score n={score.missed} label={T.missed} />
+                </View>
+              ) : (
+                <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.empty}</Text>
+              )}
+            </View>
+            <View style={{ flexDirection: "row", gap: space(2) }}>
+              {on && !on.asking ? <Button label={T.resume} strong onPress={start} disabled={busy} /> : null}
+              {on ? <Button label={T.stop} onPress={stop} disabled={busy} /> : <Button label={T.start} strong onPress={start} disabled={busy} />}
+            </View>
+          </View>
+        ) : null}
+        {said.length ? (
+          <View>
+            <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.said}</Text>
+            {said.map((x) => (
+              <Row key={x.id} x={x} />
+            ))}
+          </View>
+        ) : null}
+      </ScrollView>
+      {open ? (
+        <Animated.View style={[{ gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
+            <Button label={T.hint} onPress={() => void answer(HINT)} disabled={busy} />
+            <Button label={T.unknown} onPress={() => void answer(UNKNOWN)} disabled={busy} />
+          </View>
+          <View style={{ flexDirection: "row", gap: space(2) }}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              onSubmitEditing={submit}
+              submitBehavior="submit"
+              returnKeyType="send"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder={T.placeholder}
+              placeholderTextColor={color.dim}
+              accessibilityLabel={T.placeholder}
+              style={{ flex: 1, minWidth: 0, backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
+            />
+            <Button label={T.send} strong onPress={submit} disabled={!draft.trim() || busy} />
+          </View>
+        </Animated.View>
+      ) : null}
+    </Animated.View>
+  );
+}

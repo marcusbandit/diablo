@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -125,6 +125,9 @@ class ChatIn(BaseModel):
     # The id of an earlier message in the same conversation that this line replies to. The hub keeps
     # the link in meta.reply_to and hands the brain the original in full (hub/replies.py).
     reply_to: Optional[int] = None
+    # The id of the Japanese practice question this line answers (hub/practice.py), from the ears or the
+    # app's practice page; the reply then carries "coach", the next question.
+    practice: str = ""
     # Which client sent the line when its source alone does not say (the banditshell launcher
     # sends source desktop with client "launcher", the phone assistant source phone with "assist"),
     # how he put it in ("typed", "voice"), what the device is ("phone", "desktop", "laptop") and
@@ -945,9 +948,10 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
             except replies.Problem as problem:
                 raise HTTPException(status_code=problem.status, detail=problem.detail)
-        return await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, arrived=arrived,
-                               text=text, attached=attached, section=section, source=source, edited=edited,
-                               again=again, question=question, replied=replied)
+        out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, arrived=arrived,
+                              text=text, attached=attached, section=section, source=source, edited=edited,
+                              again=again, question=question, replied=replied)
+        return await practice_after(out, body, source, section)
     finally:
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
@@ -962,7 +966,12 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     quiet = aloud is not None and aloud.quiet
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
-    if picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN:
+    plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN
+    if plain_line:
+        practised = await practice_turn(text, body, source, aloud)
+        if practised is not None:
+            return practised
+    if plain_line:
         interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
         if interviewed is not None:
             return interviewed
@@ -1154,6 +1163,115 @@ def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, t
     if not spoken_turn(source, persona_asked or (aloud.persona if aloud is not None else None)) or not intro.enabled():
         return None
     return intro.Gate(text, persona, on_intro, lambda beat, wait=None: on_brain(beat=beat, intro_s=wait), asked=aloud)
+
+
+def said_aloud(body, source):
+    return spoken_turn(source, body.persona) or (source == "phone" and body.input == "voice")
+
+
+def practice_out(found):
+    """A practice answer as a chat reply. Nothing of it is in the messages, so it has no id."""
+    return {"reply": found["reply"], "backend": practice.KIND, "id": None, "section": sections.MAIN_ID, "user_id": None,
+            "objects": [], "threads": [], "persona": found["persona"], "coach": found["coach"], "say_parts": found["say"],
+            "verdict": found["verdict"], "was": found.get("was"), "quiet": not found["reply"]}
+
+
+async def practice_turn(text, body, source, aloud=None):
+    """His line as part of Japanese practice (hub/practice.py): the first question when he asks for
+    practice, or what practice makes of his answer. None when the line is for the main brain."""
+    aloud_now = said_aloud(body, source)
+    if standby.is_standby() or not body.practice and (aloud is not None or not aloud_now):
+        return None
+    client_id = None if body.client_id is None else str(body.client_id)
+    earlier = await asyncio.to_thread(practice.answered, client_id)
+    if earlier:
+        return practice_out(earlier)
+    persona = body.persona or (aloud.persona if aloud is not None else None)
+    found = None
+    if await asyncio.to_thread(practice.waits, bool(body.practice), "voice" if aloud_now else source):
+        # A phone sends whoever answered last with every line; only the ears send it for a name he called.
+        named = bool(body.persona) and not body.practice and source != "phone"
+        found = await practice.take(text, source, client_id, named=named, item_id=body.practice)
+    if found is None and aloud_now and practice.starts(text):
+        found = await asyncio.to_thread(practice.start, persona or personas.named(text))
+    if found is None:
+        await asyncio.to_thread(practice.aside)
+        return None
+    practice.ready()
+    return practice_out(found)
+
+
+async def practice_after(out, body, source, section):
+    """The reply of a spoken turn the main brain took while practice is on, with the practice question to
+    go on with: in coach for the ears, at the end of the reply for a phone. A reply that asks him something
+    itself comes first: the ears keep the question (later), a phone gets it with the next reply."""
+    if standby.is_standby() or out.get("backend") == practice.KIND or section["id"] != sections.MAIN_ID or not said_aloud(body, source):
+        return out
+    try:
+        later = str(out.get("reply") or "").rstrip().endswith("?")
+        busy = out.get("interview") or out.get("say") or later and source == "phone"
+        found = None if busy and coach.coaching() else await asyncio.to_thread(practice.follow, out.get("persona"), later=later)
+    except Exception:
+        logger.exception("practice could not go on")
+        return out
+    if found is None:
+        return out
+    practice.ready()
+    out = dict(out, coach=found["coach"], say_parts=found["say"], later=later)
+    if source == "phone":
+        out["reply"] = f"{out['reply']} {found['reply']}".strip()
+    return out
+
+
+class PracticeIn(BaseModel):
+    text: str = ""
+    persona: Optional[str] = None
+    item: str = ""
+    source: str = "app"
+    client_id: Optional[str] = None
+
+
+@app.get("/v1/coach")
+def coach_view(_: dict = Depends(require_token)):
+    """The Japanese practice session: the open question without its answer, and what was said in it."""
+    return practice.view()
+
+
+@app.post("/v1/coach/start")
+async def coach_start(body: PracticeIn, _: dict = Depends(require_token)):
+    found = await asyncio.to_thread(practice.start, body.persona)
+    practice.ready()
+    return practice_out(found)
+
+
+@app.post("/v1/coach/stop")
+async def coach_stop(_: dict = Depends(require_token)):
+    found = await asyncio.to_thread(practice.stop)
+    return practice_out(found) if found else {"reply": "", "coach": None}
+
+
+@app.post("/v1/coach/answer")
+async def coach_answer(body: PracticeIn, _: dict = Depends(require_token)):
+    """An answer given on the practice page. other is true when the line is not practice, so the page
+    sends it to the chat instead."""
+    if not body.text.strip():
+        raise HTTPException(status_code=400, detail="empty text")
+    found = await practice.take(body.text.strip(), body.source, body.client_id, item_id=body.item)
+    practice.ready()
+    return practice_out(found) if found else {"reply": "", "coach": None, "other": True}
+
+
+@app.post("/v1/coach/peek")
+async def coach_peek(body: PracticeIn, _: dict = Depends(require_token)):
+    """What the ears have heard so far of an answer that needs the model, so it can start on it."""
+    return {"started": bool(body.text.strip()) and practice.peek(body.item, body.text.strip())}
+
+
+@app.post("/v1/coach/silence")
+async def coach_silence(body: PracticeIn, _: dict = Depends(require_token)):
+    """The ears heard nothing in the question's window."""
+    found = await asyncio.to_thread(practice.silence, body.item)
+    return practice_out(found) if found else {"reply": "", "coach": None}
 
 
 async def interview_turn(text, body, source, section, found=None):
@@ -2467,6 +2585,8 @@ def write_setting(key: str, body: SettingIn, _: None = Depends(require_token)):
     if character.protected(key):
         raise HTTPException(status_code=403, detail="his character changes only on the Character page")
     db.set_setting(key, body.value)
+    if key == "japanese.coach":
+        practice.start() if coach.coaching() else practice.stop(say=False)
     return {"ok": True}
 
 
@@ -3150,6 +3270,7 @@ async def on_startup():
     asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())
+    asyncio.create_task(practice.run())
     asyncio.create_task(purchase.run())
     if os.environ.get("DIABLO_SELFTEST", "1") != "0":
         from . import selftest
