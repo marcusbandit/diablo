@@ -83,6 +83,10 @@ class Waiting:
                 self.found["later"] = False
             return later
 
+    def on(self):
+        """Whether practice goes on: its question is being asked, or waits for the replies before it."""
+        return self.item is not None and (self.running or self.found is not None)
+
     def drop(self):
         """He sent the assistant away. True when there was a practice to end."""
         with self.lock:

@@ -329,17 +329,23 @@ A line to the other persona never waits, spoken or typed: while Diablo works, on
 fork of her own session, and the other way round (`brains.in_turn`). Her lines stay in order among
 themselves. Each side turn has a lock guard of its own (`lockguard.guard_key`).
 
-## Several things in a row, one reply
+## Several things in a row
 
 He often says several things in a row. A turn that starts while an earlier one is still thinking,
 or its answer is still unsaid, joins that turn's burst (`voice/burst.py`). Each turn still goes to
 the hub on its own and its reply lands in the chat, but nothing of the burst is spoken while it
 grows: no first lines past the first turn's, no answers in order. Once the newest turn is in and he
-has been quiet for `ears.burst_quiet_s` (2 s), the ears send every answer, oldest first, to
-`POST /v1/voice/merge`, and Haiku (`hub/voicemerge.py`) folds them into one short spoken reply,
-the newest order first and the rest briefly. The merge runs while the ears listen; a turn that
-starts meanwhile puts the burst back and joins it. When the hub cannot merge, the ears say the
-newest answer whole and the first sentence of each earlier one.
+has been quiet for `ears.burst_quiet_s` (2 s), the ears say the answers one after the other, newest first
+(`say_burst`), each in its own words, voice and card, so what he hears is what the chat holds. The newest is
+said whole. The earlier ones share `EARLIER_CHARS` (700): one that does not fit stops at a sentence, one with
+no room left is only in the chat, and "The rest is in the chat." ends the burst. An answer word for word like
+another is said once. His name over one drops the ones behind it. While practice is on every answer is said
+whole, and one reply may run to `spoken.READ_CHARS` instead of being summed up, and only then comes the next
+question.
+
+Until 2026-12-12 Haiku folded a burst into one short reply. It retold the answers instead of saying them: asked
+to introduce herself in Japanese behind another request, Milim said that she had done so, and the chat
+held neither what was heard nor a sign that the answer was not (#609).
 
 A turn alone is as before: a quick answer is spoken at once, a slow one says its sentences while
 it works and the rest when it lands. A reply he cuts off with the name stops and is never said

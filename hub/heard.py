@@ -6,6 +6,10 @@ says the name, he stops a read aloud, or it runs long and a sum-up is said in pl
 that are not in the written reply, such as a sum-up, an intro or a beat, move the place nowhere. The
 reply then carries meta.voice_place, and loses it again once it is read to the end. A report can come
 before the hub has stored the reply, so it waits here for up to PENDING_S.
+
+The report also says how much of the reply was played: all, part (some of it was left to the chat, or no
+voice could say it), short (summed up), cut (he stopped it) or none. The reply keeps that as meta.aloud, the
+only thing a client may call it spoken by. A later report never takes back what was heard before.
 """
 
 import difflib
@@ -16,6 +20,7 @@ import time
 from . import db
 
 PENDING_S = 900
+STATES = {"none": 0, "cut": 1, "short": 1, "part": 1, "all": 2}
 LINES = 200
 TAIL = 6
 NEAR = 4
@@ -84,21 +89,49 @@ def _write(message_id, said, over, now):
     return message_id
 
 
-def note(said, over, client_id="", message="", now=None):
+def _keep(message_id, waiting, now):
+    """Writes a report on a stored reply. Its id when that changed something, else None."""
+    placed = _write(message_id, waiting["said"], waiting["over"], now)
+    return message_id if _say(message_id, waiting["state"], now) or placed is not None else None
+
+
+def _say(message_id, state, now):
+    message = db.get_message(message_id) if state in STATES else None
+    if message is None or message["role"] != "assistant":
+        return False
+    had = aloud(message["meta"])
+    if had == state or had and STATES[had] > STATES[state]:
+        return False
+    db.set_aloud(message_id, {"state": state, "at": now})
+    return True
+
+
+def aloud(meta):
+    """How much of a reply was played, from its meta, or None when no desk ever told."""
+    kept = (meta or {}).get("aloud") if isinstance(meta, dict) else None
+    state = kept.get("state") if isinstance(kept, dict) else None
+    return state if state in STATES else None
+
+
+def note(said, over, client_id="", message="", state="", now=None):
     """Keeps a report. (whether the reply was stored already, the id of the reply it changed or None)."""
     now = time.time() if now is None else now
     said = [str(line) for line in (said or []) if str(line or "").strip()]
+    report = {"said": said, "over": over, "at": now, "state": state if state in STATES else ""}
     if str(message).isdigit():
-        return True, _write(int(message), said, over, now)
+        return True, _keep(int(message), report, now)
     if not str(client_id or "").strip():
         return False, None
     with _lock:
         reply = db.reply_by_client_id(client_id)
         if reply is not None:
-            return True, _write(reply["id"], said, over, now)
+            return True, _keep(reply["id"], report, now)
         for key in [k for k, waiting in _pending.items() if now - waiting["at"] > PENDING_S]:
             del _pending[key]
-        _pending[str(client_id)] = {"said": said, "over": over, "at": now}
+        before = (_pending.get(str(client_id)) or {}).get("state") or ""
+        if before and STATES[before] > STATES.get(report["state"], -1):
+            report["state"] = before
+        _pending[str(client_id)] = report
     return False, None
 
 
@@ -111,4 +144,4 @@ def stored(client_id, message_id, now=None):
         waiting = _pending.pop(str(client_id), None)
         if waiting is None or now - waiting["at"] > PENDING_S:
             return None
-        return _write(message_id, waiting["said"], waiting["over"], now)
+        return _keep(message_id, waiting, now)

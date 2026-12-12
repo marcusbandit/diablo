@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, wakepack, watch
 from . import cues
 from . import heard as heard_place
 from . import voiced as voiced_lines
@@ -1811,9 +1811,11 @@ def publish_voice(message_id):
 
 
 def spoken_versions(m):
-    """The two extra fields of a reply: expressive, as the model wrote it with its cues, and voice, what was
-    sent to which voice (hub/voiced.py). Both null for his own lines, and for replies from before they were kept."""
-    return {"expressive": m.get("expressive"), "voice": voiced_lines.summary(m.get("voiced"))}
+    """The extra fields of a reply: expressive, as the model wrote it with its cues, voice, what was sent to
+    which voice (hub/voiced.py), and aloud, how much of it was played (hub/heard.py). All null for his own
+    lines, and for replies from before they were kept."""
+    return {"expressive": m.get("expressive"), "voice": voiced_lines.summary(m.get("voiced")),
+            "aloud": heard_place.aloud(m["meta"]) if m["role"] == "assistant" else None}
 
 
 def message_out(m):
@@ -1901,7 +1903,8 @@ HISTORY_PAGE = 60
 def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
-            "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
+            "spoken": heard_place.aloud(meta) == "all" if m["role"] == "assistant"
+            else m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
             "persona": personas.of(meta.get("persona")), **spoken_versions(m),
             **({"client_id": str(meta["client_id"])} if meta.get("client_id") is not None else {}),
             **({"reply_to": meta["reply_to"]} if isinstance(meta.get("reply_to"), dict) else {}),
@@ -3182,17 +3185,6 @@ async def voice_control(body: ControlIn, caller: dict = Depends(require_token)):
             "choice": (answer or {}).get("desktop"), "confidence": (answer or {}).get("desktop_confidence")}
 
 
-class MergeIn(BaseModel):
-    turns: list[dict] = []
-
-
-@app.post("/v1/voice/merge")
-async def voice_merge(body: MergeIn, caller: dict = Depends(require_token)):
-    """One spoken reply for a burst of spoken turns: {"turns": [{"heard", "reply"}], oldest first}
-    gives {"say", "via", "ms"}. An empty say means the merge failed; the ears then make their own."""
-    return await voicemerge.merge(body.turns)
-
-
 class SumUpIn(BaseModel):
     text: str = ""
     said: str = ""
@@ -3250,21 +3242,23 @@ class VoicePlaceIn(BaseModel):
     message: str = ""
     said: list[str] = []
     over: bool = False
+    state: str = ""
 
 
 @app.post("/v1/voice/place")
 def voice_place(body: VoicePlaceIn, caller: dict = Depends(require_token)):
     """How far the desk's voice got in a reply: every line heard, the last one up to the word it stopped on,
-    and whether the whole reply was said. The reply gets meta.voice_place, or loses it (hub/heard.py)."""
+    and whether the whole reply was said. The reply gets meta.voice_place, or loses it. state is how much of
+    the reply was played, kept as meta.aloud (hub/heard.py)."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may report what was said")
     if not body.client_id.strip() and not body.message.strip():
         raise HTTPException(status_code=400, detail="client_id or message is needed")
-    stored, changed = heard_place.note(body.said, body.over, body.client_id.strip(), body.message.strip())
+    stored, changed = heard_place.note(body.said, body.over, body.client_id.strip(), body.message.strip(), body.state)
     if changed is not None:
         m = db.get_message(changed)
         publish({"kind": "voice_place", "section": (m["meta"] or {}).get("section") or sections.MAIN_ID, "id": changed,
-                 "place": (m["meta"] or {}).get("voice_place")})
+                 "place": (m["meta"] or {}).get("voice_place"), "aloud": heard_place.aloud(m["meta"])})
     return {"ok": True, "stored": stored}
 
 
