@@ -101,7 +101,12 @@ class ParseCase(unittest.TestCase):
                  "Diablo, snooze it for half an hour": (S, 30), "I took it ten minutes ago": (None, None), "got it": (X, None), "thanks": (X, None),
                  "never mind": (X, None), "what is the weather like tomorrow in the city": (None, None),
                  "the pasta takes ten minutes to cook and then we eat": (None, None), "": (None, None),
-                 "did I already do it?": (None, None)}
+                 "did I already do it?": (None, None), "stop the music": (None, None), "skip this song": (None, None),
+                 "got any new mail": (None, None), "Remind me to water the plants in two hours": (None, None),
+                 "stop the music and remind me again in ten minutes": (None, None), "cancel that reminder": (X, None),
+                 "Can you remind me again in an hour and a half?": (S, 90), "what is on in two hours": (None, None),
+                 "remind me later please": (S, None), "thank you": (X, None), "again?": (None, None),
+                 "not yet I am still cooking remind me again in ten minutes": (S, 10)}
         for text, expected in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(duereminders.reply_choice(text), expected)
@@ -143,6 +148,14 @@ class DeskCase(Base):
         _, loop = self.ticks([NOON + i * 20 for i in range(60)])
         self.assertEqual(self.said, [])
         self.assertEqual(self.entry()["state"], "away")
+
+    def test_one_dropout_of_the_ears_after_typing_gives_nothing_up(self):
+        self.arrive()
+        self.still = True
+        _, loop = self.ticks([NOON + i * 20 for i in range(12)])
+        self.ears = "off"
+        self.ticks([NOON + 250], loop=loop)
+        self.assertEqual(self.entry()["state"], "waiting")
 
     def test_typing_with_a_still_pointer_is_said_on_the_next_touch(self):
         self.arrive()
@@ -318,11 +331,42 @@ class PushCase(Base):
         self.assertEqual((spec["op"], spec["text"]), ("notify", SAID))
         self.assertEqual(self.entry()["pushed"]["state"], "shown")
 
+    def test_a_phone_out_of_reach_is_pinged_again_until_it_takes_one(self):
+        from hub.modules import phone
+
+        self.arrive()
+        sent = []
+
+        async def send(spec):
+            record = phone.queue.add(spec)
+            sent.append(record)
+            return phone.queue.answer(record)
+
+        asyncio.run(duereminders.push(CLIENT, send, self.state))
+        at = self.entry()["pushed"]["at"]
+        self.assertEqual(self.entry()["pushed"]["state"], "queued")
+        asyncio.run(duereminders.ping_again(send, at + 10, self.state))
+        self.assertEqual(len(sent), 1)
+        asyncio.run(duereminders.ping_again(send, at + 40, self.state))
+        self.assertEqual(len(sent), 2)
+        phone.queue.claim(sent[1]["id"])
+        asyncio.run(duereminders.ping_again(send, at + 500, self.state))
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(self.entry()["pushed"]["state"], "shown")
+
+    def test_an_answered_reminder_is_not_pinged_again(self):
+        self.arrive()
+        send = mock.AsyncMock(return_value={"state": "pending", "claimed": False})
+        asyncio.run(duereminders.push(CLIENT, send, self.state))
+        duereminders.note(CLIENT, self.state, answer="done")
+        asyncio.run(duereminders.ping_again(send, NOON + 4000, self.state))
+        send.assert_awaited_once()
+
     def test_a_phone_that_refuses_is_recorded(self):
         self.arrive()
         send = mock.AsyncMock(return_value={"state": "failed", "detail": "notifications are off for the app"})
         asyncio.run(duereminders.push(CLIENT, send, self.state))
-        self.assertEqual(self.entry()["pushed"], {"state": "failed", "at": mock.ANY, "detail": "notifications are off for the app"})
+        self.assertEqual(self.entry()["pushed"], {"state": "failed", "at": mock.ANY, "tries": 1, "detail": "notifications are off for the app"})
 
 
 class ServerCase(Base):
@@ -389,6 +433,42 @@ class ServerCase(Base):
         self.assertEqual((found["answer"], found["snoozed_to"], found["snoozed_min"]), ("snoozed", 40, 10))
         drops = [e for e in self.published if e.get("drop") == f"reminder-{found['question']}"]
         self.assertEqual(len(drops), 1)
+
+    def test_a_yes_to_a_newer_question_is_not_the_reminders(self):
+        self.spoken()
+        questions.ask("main", {"question": "Shall I merge it?", "options": [{"label": "Yes"}, {"label": "No"}]}, now=NOON + 30)
+        self.assertIsNone(duereminders.awaiting_reply(NOON + 40, self.state, "yes"))
+        self.assertIsNone(duereminders.awaiting_reply(NOON + 40, self.state, "done"))
+
+    def test_an_older_question_leaves_done_to_the_reminder(self):
+        questions.ask("main", {"question": "Shall I merge it?", "options": [{"label": "Yes"}, {"label": "No"}]}, now=NOON - 30)
+        self.spoken()
+        self.assertIsNone(duereminders.awaiting_reply(NOON + 40, self.state, "yes"))
+        self.assertIsNotNone(duereminders.awaiting_reply(NOON + 40, self.state, "done"))
+
+    def answer(self, body):
+        with mock.patch.object(server, "publish"):
+            return self.client.post(f"/v1/questions/{self.entry()['question']}/answer", headers=HEADERS, json=dict(body, source="phone"))
+
+    def test_a_snooze_that_could_not_be_stored_keeps_the_card(self):
+        self.spoken()
+        with mock.patch.object(reminders, "run", return_value={"ok": False, "error": "the store is down"}):
+            reply = self.answer({"choices": [1]})
+        self.assertEqual(reply.status_code, 503)
+        self.assertIn("the store is down", reply.json()["detail"])
+        self.assertFalse(self.entry().get("answer"))
+        self.assertEqual(questions.get(self.entry()["question"])["state"], "pending")
+
+    def test_words_that_are_no_answer_keep_the_card(self):
+        self.spoken()
+        self.assertEqual(self.answer({"text": "call them tomorrow instead"}).status_code, 422)
+        self.assertEqual(questions.get(self.entry()["question"])["state"], "pending")
+
+    def test_only_a_reminder_to_take_creatine_settles_the_day(self):
+        for text, counts in (("Time to take your creatine.", True), ("Order more creatine", False), ("Creatine", True)):
+            with self.subTest(text=text), mock.patch("hub.checkins.creatine_done") as done:
+                duereminders.settle_creatine(text, NOON, NOON)
+                self.assertEqual(done.called, counts)
 
     def test_a_spoken_done_closes_it(self):
         self.spoken()

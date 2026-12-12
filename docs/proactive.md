@@ -147,7 +147,8 @@ conversation: nothing said it at the desk, and the app has no notifier for such 
 unnoticed. hub/duereminders.py now takes every due reminder from the reminder service's `POST /v1/notify`
 (client id `remind-task-<reminder>-<due>-<claimed>`) and sees that it reaches him three ways:
 
-- The phone gets a `notify` command at once, at the desk or away.
+- The phone gets a `notify` command at once, at the desk or away. One no phone picked up is sent again, at
+  longer gaps up to five minutes, until a phone takes it or the reminder is answered.
 - The desktop gets a pinned card with Done, In 10 minutes and Dismiss that stays until it is answered.
 - The ears say it in Diablo's voice. The loop looks every 10 seconds and waits while the ears are awake,
   he is in a call or dictating, or it is night and the desk has not been touched for two minutes. It never
@@ -160,7 +161,9 @@ said. A task that came due (`task: true`) is none of this and runs as before.
 
 The answer works by voice for three minutes after it was said, and from any card until it expires after
 twelve hours: "done", "dismiss", "snooze" (ten minutes), "in half an hour". A snooze sets a new reminder
-in the service and says when. Anything else goes to the brain as usual.
+in the service and says when. Every word has to belong to
+the answer, so "stop the music" goes to the brain as usual, and so does a bare yes while another question
+is open. A snooze that could not be stored puts the card back.
 
 `~/.local/state/diablo/due-reminders.json` (`DIABLO_DUE_REMINDERS_STATE`) keeps one entry per client id:
 when it was spoken, shown and pushed, what held it, and the answer. `list_reminders` with `include_past`

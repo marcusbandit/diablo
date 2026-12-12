@@ -1287,7 +1287,7 @@ async def reminder_turn(text, body, source, caller=None):
     """ "Done", "snooze" or "in ten minutes" right after a due reminder was said at the desk
     (hub/duereminders.py): answered here with no brain turn. None when no reminder waits on a reply or
     the line is not one."""
-    found = await asyncio.to_thread(duereminders.awaiting_reply)
+    found = await asyncio.to_thread(duereminders.awaiting_reply, None, None, text)
     if found is None:
         return None
     choice, minutes = duereminders.reply_choice(text)
@@ -3142,7 +3142,7 @@ async def on_startup():
     asyncio.create_task(sweep_questions())
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
-    asyncio.create_task(duereminders.run())
+    asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())
     asyncio.create_task(purchase.run())

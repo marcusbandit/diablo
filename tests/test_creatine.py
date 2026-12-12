@@ -244,6 +244,25 @@ class CreatineLoopCase(LoopBase):
         again.assert_called_once_with(checkins.LINES["creatine_reminder"], 10)
         self.assertEqual(line, "Then I shall remind you in 10 minutes.")
 
+    def test_a_line_with_its_own_subject_is_no_snooze(self):
+        for said in ("Yes I took it, now remind me in ten minutes to stretch", "What's the weather in two hours?",
+                     "Yes, in ten minutes", "Set a timer for ten minutes"):
+            with self.subTest(said=said):
+                self.assertIsNone(checkins.creatine_snooze({"id": "q"}, said))
+
+    def test_done_before_the_desktop_is_up_counts_for_the_new_day(self):
+        self.state.write_text(json.dumps({"creatine": {"day": "2026-12-09", "up_at": NOON - 86400, "asked_at": NOON - 86000}}))
+        checkins.creatine_done("reminder", NOON, path=self.state)
+        record = json.loads(self.state.read_text())["creatine"]
+        self.assertEqual((record["day"], record["taken"]), ("2026-12-10", "reminder"))
+        self.assertEqual(checkins.creatine_due(checkins.creatine_seen(record, True, NOON + 60), CFG, NOON + 600), checkins.TAKEN_WHY)
+
+    def test_yesterdays_reminder_never_settles_today(self):
+        self.state.write_text(json.dumps({"creatine": {"day": "2026-12-10", "up_at": NOON}}))
+        checkins.creatine_done("reminder", NOON, path=self.state, due=NOON - 86400)
+        self.assertNotIn("taken", json.loads(self.state.read_text())["creatine"])
+        self.assertEqual(self.answers()[-1]["day"], "2026-12-09")
+
     def test_a_reminder_that_cannot_be_set_falls_back_to_asking_again(self):
         loop = self.loop()
         self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)

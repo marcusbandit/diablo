@@ -92,8 +92,17 @@ DONE_FILL = DONE_WORDS | {"i", "it", "i've", "ive", "have", "already", "just", "
 SNOOZE_WORDS = {"snooze", "later", "again", "remind", "postpone", "delay"}
 SNOOZE_CUES = SNOOZE_WORDS | {"in", "give", "after", "another", "more", "wait"}
 NOT_YET = ("not", "yet")
-DISMISS_WORDS = {"dismiss", "cancel", "skip", "stop", "forget", "ok", "okay", "thanks", "got", "noted", "understood",
-                 "alright", "mind"}
+SNOOZE_FILL = SNOOZE_CUES | {"not", "yet", "no", "nope", "could", "can", "would", "will", "you", "please", "me", "it", "that",
+                             "this", "about", "for", "by", "sir", "thanks", "thank", "ok", "okay", "just", "i", "i'll",
+                             "need", "the", "reminder", "time", "a", "bit", "little", "while", "haven't", "havent", "nej",
+                             "ikke", "tell", "ask", "and", "then", "now", "diablo"}
+NO_OPEN = {"no", "nope", "nah", "not", "haven't", "havent", "later", "nej", "ikke"}
+DISMISS_WORDS = {"dismiss", "cancel", "skip", "stop", "forget", "ok", "okay", "thanks", "thank", "got", "noted",
+                 "understood", "alright", "mind"}
+DISMISS_FILL = DISMISS_WORDS | {"it", "that", "this", "the", "reminder", "you", "never", "about", "sir", "please", "fine",
+                                "i", "just", "i've", "ive", "all", "right", "diablo"}
+VAGUE = {"yes", "yeah", "yep", "yup", "ja", "ok", "okay", "alright", "sir", "thanks", "thank", "you", "please", "just", "do",
+         "it", "that", "did", "i", "got"}
 NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
            "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
            "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
@@ -106,6 +115,14 @@ DURATION_RE = re.compile(rf"\b{AMOUNT}\s+(?:more\s+)?{UNIT}")
 HALF_HOUR_RE = re.compile(r"\bhalf\s+(?:an\s+)?hour\b")
 QUARTER_RE = re.compile(r"\bquarter\s+(?:of\s+)?(?:an\s+)?hour\b")
 HOUR_HALF_RE = re.compile(r"\b(?:an|one)\s+hour\s+and\s+a\s+half\b")
+SPAN = "(?:" + "|".join(found.pattern for found in (HOUR_HALF_RE, HALF_HOUR_RE, QUARTER_RE, DURATION_RE)) + ")"
+SPAN_RE = re.compile(SPAN)
+AGAIN_RE = re.compile(rf"\b(?:remind|tell|ask)\s+me\s+(?:about\s+(?:it|this|that)\s+)?again\s+(?:in\s+|after\s+)?{SPAN}"
+                      r"(?:[\s,]+(?:please|diablo|sir|thanks|thank\s+you|ok|okay))*[\s.!?]*$")
+TAKE_CREATINE_RE = re.compile(r"\b(?:take|drink|have|tag|drik)\s+(?:(?:your|my|the|some|din|min)\s+)?(?:creatine|kreatin)\b"
+                              r"|^\s*(?:creatine|kreatin)\W*$", re.IGNORECASE)
+PUSH_AGAIN_S = 30
+PUSH_AGAIN_MOST_S = 300
 
 _lock = threading.RLock()
 
@@ -268,7 +285,12 @@ async def push(client_id, send, path=None):
     found = entry(client_id, path)
     if found is None or found.get("pushed"):
         return found
-    note(client_id, path, pushed={"state": "sending", "at": time.time()})
+    return await ping(found, send, path)
+
+
+async def ping(found, send, path=None):
+    client_id, tries = found["client_id"], int((found.get("pushed") or {}).get("tries") or 0) + 1
+    note(client_id, path, pushed={"state": "sending", "at": time.time(), "tries": tries})
     text = " ".join(str(found.get("said") or found.get("text") or "").split())[:PUSH_TEXT]
     try:
         answer = await send({"op": "notify", "title": LINES["push_title"], "text": text, "label": "reminder"})
@@ -281,13 +303,39 @@ async def push(client_id, send, path=None):
         pushed = "shown"
     elif state == "pending" and answer.get("claimed"):
         pushed = "shown"
-    elif state == "pending":
+    elif state == "pending" or (state == "expired" and not answer.get("claimed")):
         pushed = "queued"
     else:
         pushed = "failed"
     detail = str(answer.get("detail") or "")[:200]
     logger.info("reminder %s: phone ping %s %s", found.get("reminder"), pushed, detail)
-    return note(client_id, path, pushed={"state": pushed, "at": time.time(), **({"detail": detail} if detail else {})})
+    command = {"command": answer["id"]} if pushed == "queued" and answer.get("id") else {}
+    return note(client_id, path, pushed={"state": pushed, "at": time.time(), "tries": tries, **command,
+                                         **({"detail": detail} if detail else {})})
+
+
+async def ping_again(send, now=None, path=None):
+    """The pings no phone picked up, sent again while the reminder is unanswered: an asleep or offline phone
+    drops one after seconds, so it would never ring. One the phone took after all counts as shown."""
+    from . import questions
+    from .modules import phone
+
+    now = time.time() if now is None else now
+    for found in load(path)["entries"].values():
+        pushed = found.get("pushed") or {}
+        if pushed.get("state") != "queued" or found.get("answer"):
+            continue
+        record = phone.queue.get(pushed.get("command"))
+        if record is not None and record["claimed"] is not None:
+            note(found["client_id"], path, pushed={"state": "shown", "at": float(record["claimed"]), "tries": pushed.get("tries")})
+            continue
+        if record is not None and now <= record["expires"]:
+            continue
+        if now - float(pushed.get("at") or 0) < min(PUSH_AGAIN_MOST_S, PUSH_AGAIN_S * 2 ** (int(pushed.get("tries") or 1) - 1)):
+            continue
+        asked = questions.get(found.get("question") or "", now)
+        if asked is not None and asked.get("state") == "pending":
+            await ping(found, send, path)
 
 
 def recover(path=None):
@@ -446,8 +494,11 @@ class Loop:
         why = holds(ctx, cfg, now)
         self.last.update(where=where, why=why)
         for found in waiting:
+            since = self.looking.get(found["client_id"])
+            if since is None or since[0] != where:
+                since = self.looking[found["client_id"]] = (where, now)
             if where != "desk":
-                looked = now - self.looking.setdefault(found["client_id"], now)
+                looked = now - since[1]
                 if not found.get("seen_desk_at") and looked > (AWAY_GRACE_S if where == "away" else STILL_S):
                     note(found["client_id"], self.path, state="away", why="he was away from the desk")
                 continue
@@ -483,8 +534,9 @@ class Loop:
         return True
 
 
-def awaiting_reply(now=None, path=None):
-    """The question of the reminder said last, while its reply window is open and it is still pending."""
+def awaiting_reply(now=None, path=None, text=""):
+    """The question of the reminder said last, while its reply window is open and it is still pending. None
+    when he was asked something since, or when text is a bare yes or ok and any other question is open."""
     from . import questions
 
     now = time.time() if now is None else now
@@ -493,6 +545,10 @@ def awaiting_reply(now=None, path=None):
     for found in sorted(spoken, key=lambda f: float(f["spoken_at"]), reverse=True):
         asked = questions.get(found.get("question") or "", now)
         if asked is not None and asked.get("state") == "pending":
+            others = [q for q in questions.pending(now=now) if (q.get("action") or {}).get("kind") != KIND
+                      and not str(q.get("conv") or "").startswith("web-")]
+            if any(float(q["created"]) > float(found["spoken_at"]) for q in others) or (others and vague(text)):
+                return None
             return asked
     return None
 
@@ -539,24 +595,36 @@ def snooze_minutes(text):
 
 
 def reply_choice(text):
-    """A spoken or typed answer to a reminder: (option index, minutes or None), or (None, None)."""
+    """A spoken or typed answer to a reminder: (option index, minutes or None), or (None, None). Every word
+    has to belong to the answer, so a line with a subject of its own ("stop the music", "remind me to
+    call in two hours") is the brain's."""
     words = plain(text)
-    if not words:
+    if not words or len(words) > SNOOZE_REPLY_WORDS:
         return None, None
     minutes = snooze_minutes(text)
-    cued = len(words) <= 4 or SNOOZE_CUES.intersection(words)
-    if minutes is not None and len(words) <= SNOOZE_REPLY_WORDS and cued:
-        return SNOOZE, minutes
-    if len(words) > REPLY_WORDS or str(text).strip().endswith("?"):
+    if minutes is not None:
+        low = " ".join(str(text).replace("’", "'").lower().split())
+        rest = plain(SPAN_RE.sub(" ", low))
+        if all(w in SNOOZE_FILL for w in rest) or (NO_OPEN.intersection(words[:3]) and AGAIN_RE.search(low)):
+            return SNOOZE, minutes
         return None, None
-    pairs = set(zip(words, words[1:]))
-    if NOT_YET in pairs or SNOOZE_WORDS.intersection(words):
+    if len(words) > REPLY_WORDS:
+        return None, None
+    if str(text).strip().endswith("?") and not {"remind", "snooze"}.intersection(words):
+        return None, None
+    if all(w in SNOOZE_FILL for w in words) and (NOT_YET in set(zip(words, words[1:])) or SNOOZE_WORDS.intersection(words)):
         return SNOOZE, None
     if DONE_WORDS.intersection(words) and all(w in DONE_FILL for w in words):
         return DONE, None
-    if DISMISS_WORDS.intersection(words) or ("never", "mind") in pairs or ("got", "it") in pairs:
+    if DISMISS_WORDS.intersection(words) and all(w in DISMISS_FILL for w in words):
         return DISMISS, None
     return None, None
+
+
+def vague(text):
+    """A bare yes or ok, which fits any open question as well as a reminder."""
+    words = plain(text)
+    return bool(words) and all(w in VAGUE for w in words)
 
 
 def minutes_words(minutes):
@@ -583,7 +651,10 @@ def set_again(text, minutes):
 
 
 def answer(question, now=None, path=None, again=None):
-    """A pick or words on a reminder's card. The line to say back."""
+    """A pick or words on a reminder's card. The line to say back. Raises questions.Problem for words that
+    are no answer and for a snooze that could not be stored, which puts the card back (deliver.answer_action)."""
+    from . import questions
+
     now = time.time() if now is None else now
     action = question.get("action") or {}
     found = entry(action.get("client_id"), path)
@@ -593,20 +664,22 @@ def answer(question, now=None, path=None, again=None):
     if picked is None and given.get("text"):
         picked, spoken = reply_choice(given["text"])
         minutes = minutes or spoken
-    if found is None or picked is None:
-        return LINES["nothing"]
+    if found is None:
+        raise questions.Problem(410, "that reminder is gone")
+    if picked is None:
+        raise questions.Problem(422, LINES["nothing"])
     fields = {"answered_at": now}
     if picked == DONE:
         line, fields["answer"] = LINES["done"], "done"
-        settle_creatine(found["text"], now)
+        settle_creatine(found["text"], now, float(found.get("at") or now))
     elif picked == SNOOZE:
         minutes = int(minutes or SNOOZE_DEFAULT_MIN)
         made, said = (again or set_again)(found["text"], minutes)
         if made is None and said.startswith("not set"):
-            line, fields["answer"] = LINES["snooze_failed"].format(why=said.removeprefix("not set: ")), "snooze failed"
-        else:
-            line = LINES["snoozed"].format(when=minutes_words(minutes))
-            fields.update(answer="snoozed", snoozed_min=minutes, snoozed_to=made)
+            logger.warning("reminder %s could not be snoozed: %s", found.get("reminder"), said)
+            raise questions.Problem(503, LINES["snooze_failed"].format(why=said.removeprefix("not set: ")))
+        line = LINES["snoozed"].format(when=minutes_words(minutes))
+        fields.update(answer="snoozed", snoozed_min=minutes, snoozed_to=made)
     else:
         line, fields["answer"] = LINES["dismissed"], "dismissed"
     if found.get("state") == "waiting":
@@ -618,13 +691,14 @@ def answer(question, now=None, path=None, again=None):
     return line
 
 
-def settle_creatine(text, now):
-    """Done on a creatine reminder counts as the day's yes for the creatine check-in."""
+def settle_creatine(text, now, due):
+    """Done on a reminder to take creatine counts as the yes of the day it came due for the creatine
+    check-in. One that only names it ("order more creatine") says nothing about that."""
     from . import checkins
 
-    if checkins.creatine_named(text):
+    if TAKE_CREATINE_RE.search(str(text or "")):
         try:
-            checkins.creatine_done("reminder", now)
+            checkins.creatine_done("reminder", now, due=due)
         except Exception:
             logger.exception("could not log the creatine reminder's done")
 
@@ -646,7 +720,7 @@ def outcome(found):
         parts.append(f"shown on the desktop {local_time(found['shown_at'])}")
     pushed = found.get("pushed") or {}
     if pushed:
-        words = {"shown": "pushed to the phone", "queued": "phone ping queued", "failed": "phone ping failed",
+        words = {"shown": "pushed to the phone", "queued": "phone out of reach, still pinging it", "failed": "phone ping failed",
                  "sending": "phone ping sending", "unsure": "phone ping cut off by a restart"}
         parts.append(words.get(pushed.get("state"), "phone ping " + str(pushed.get("state")))
                      + (f" ({pushed['detail']})" if pushed.get("detail") and pushed.get("state") != "shown" else ""))
@@ -691,11 +765,18 @@ def status():
 _loop = Loop()
 
 
-async def run():
-    """The loop the hub starts: one look every TICK_S seconds, never two at once."""
+async def run(send):
+    """What the hub starts: the desk look and the phone's second tries side by side, so a ping that waits
+    on the phone never holds up a line. send queues a command for the phone."""
+    await asyncio.gather(
+        every_tick(lambda: asyncio.to_thread(_loop.tick), "due reminder look failed"),
+        every_tick(lambda: ping_again(send), "could not ping the phone again"))
+
+
+async def every_tick(look, failed):
     while True:
         try:
-            await asyncio.to_thread(_loop.tick)
+            await look()
         except Exception:
-            logger.exception("due reminder look failed")
+            logger.exception(failed)
         await asyncio.sleep(TICK_S)

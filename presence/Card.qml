@@ -72,7 +72,7 @@ Rectangle {
 
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: if (!card.isCall) card.dismiss(card.info.id)
+        onClicked: if (!card.isCall && !card.info.question) card.dismiss(card.info.id)
     }
 
     // Its own way out: closes the card at once and stops a command it runs.

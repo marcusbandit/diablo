@@ -608,17 +608,15 @@ def reply_choice(question, text):
 
 
 _snoozes = {}
-SNOOZE_CUES = {"remind", "again", "later", "snooze", "in", "give", "yet", "not", "haven't", "havent"}
 
 
 def creatine_snooze(question, text):
     """A no that names when to ask again ("not yet, remind me in ten minutes"): 1, with the minutes kept
-    for creatine_answer. None for anything else."""
+    for creatine_answer. None for anything else, a line that opens with a yes among them."""
     from . import duereminders
 
-    minutes = duereminders.snooze_minutes(text)
-    words = plain(text)
-    if minutes is None or not SNOOZE_CUES.intersection(words) or len(words) > duereminders.SNOOZE_REPLY_WORDS:
+    picked, minutes = duereminders.reply_choice(text)
+    if picked != duereminders.SNOOZE or minutes is None or CREATINE_YES_OPEN.intersection(plain(text)[:1]):
         return None
     _snoozes[(question or {}).get("id")] = minutes
     return 1
@@ -1141,20 +1139,27 @@ def creatine_answer(picked, now, path=None, minutes=None, again=None):
     return LINES["creatine_no"].format(when=minutes_words(minutes))
 
 
-def creatine_done(source, now=None, path=None):
-    """He said done to a creatine reminder: the day's yes, so neither voice asks again today."""
+def creatine_done(source, now=None, path=None, due=None):
+    """He said done to a creatine reminder: the yes of the day it came due, so neither voice asks again that
+    day, also when the desktop has not come up yet. An earlier day's yes is only logged."""
     now = time.time() if now is None else now
+    day = creatine_day(now if due is None else due)
     out = {}
 
     def took(state):
         record = dict(state["creatine"])
+        if str(record.get("day") or "") > day:
+            out["reminder"] = True
+            return
+        if record.get("day") != day:
+            record = {"day": day, "up_at": now}
         record.pop("remind_at", None)
         record["taken"] = source
         state["creatine"] = record
-        out.update(day=record.get("day") or creatine_day(now), reminder=bool(record.get("reminded")))
+        out["reminder"] = bool(record.get("reminded"))
 
     update(took, path)
-    creatine_note({"day": out["day"], "at": now, "answer": "yes", "source": source, "reminder": out["reminder"]})
+    creatine_note({"day": day, "at": now, "answer": "yes", "source": source, "reminder": out["reminder"]})
 
 
 def minutes_words(minutes):
