@@ -306,6 +306,13 @@ came back) shows its whole text at once, and so does a voiced card with no line 
 `scripts/presence-shots.sh card-captions panel-captions` draws both mid-sentence, and
 `card-captions-link` and `panel-captions-link` draw them saying a link wider than the line.
 
+### The practice card
+
+Japanese practice keeps one card up (presence/PracticeCard.qml, kind `practice`) that changes with each
+question: the line large with its reading, the English instead when he is to say it in Japanese, how many
+were right and missed, and the last answer. It never shows what he is asked for. It goes when practice
+ends or pauses.
+
 ### Furigana over kanji
 
 Any kanji in a card, the central card's Now view, the read-along captions or a History row gets
