@@ -50,7 +50,7 @@ class Speakers:
     def __init__(self, detect=True):
         self.detect = detect and wake.trained()
         self.detector = wake.Detector() if self.detect else None
-        self.scores = collections.deque(maxlen=40)  # (time, score), about 3 s
+        self.scores = collections.deque(maxlen=125)  # (time, score), about 10 s: a near miss asks late
         self.levels = collections.deque(maxlen=250)  # (time, rms), about 20 s, a whole setup take
         self.proc = None
         self.sink = ""
@@ -125,13 +125,13 @@ class Speakers:
             if score is not None:
                 self.scores.append((now, score))
 
-    def said_name(self, at=None, seconds=1.5):
+    def said_name(self, at=None, seconds=1.5, bar=ECHO_FACTOR):
         """True when the speakers carried something that scored as the name around `at`,
-        the mic block's own stamp, so a backed up mic queue still lines up with the tap."""
+        the mic block's own stamp, so a backed up mic queue still lines up with the tap. bar is the
+        share of the name's threshold that counts."""
         if self.detector is None:
             return False
         at = time.monotonic() if at is None else at
-        bar = ECHO_FACTOR
         with self.lock:
             return any(score >= bar for when, score in self.scores if at - seconds <= when <= at + 0.5)
 

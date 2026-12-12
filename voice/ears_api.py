@@ -17,6 +17,9 @@
                                      plays back what woke him, through the speakers;
                                      {"kind": "activation" or "training", "word", "id"} one of a
                                      name's recordings
+    POST /v1/ears/review             {"action", "id"} one step through the near misses, sounds that came
+                                     close to a name and woke nobody (voice/nearmiss.py): next, yes,
+                                     no, skip, again, stop or status; yes, no and skip name the clip
     POST /v1/ears/duck               {"on", "level"} the setting for turning other sound down
                                      while he talks; {"keep_up": bool} keeps it up for this
                                      conversation (voice/duck.py)
@@ -46,7 +49,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import chime, clips, duck, wake, wakeclips
+from . import chime, clips, duck, nearmiss, wake, wakeclips
 
 log = logging.getLogger("diablo.ears.api")
 
@@ -367,13 +370,23 @@ class Controller:
         paths = [p.strip() for p in paths]
         try:
             with self.lock:
-                setup = self.waiting is not None or (self.session is not None and self.session.active)
+                session = self.session
+                setup = self.waiting is not None or (session is not None and session.active
+                                                     and (session.holds_mic or not session.quiet))
             if setup:
                 return 409, {"ok": False, "why": "a voice setup is running"}
             ok, why, seconds = self.on_clip(paths)
         finally:
             clips.drop_inbox(paths)
         return (200, {"ok": True, "seconds": round(seconds, 2)}) if ok else (409, {"ok": False, "why": why})
+
+    def review(self, body):
+        def play(path):
+            code, found = self.clip({"paths": [str(path)]})
+            return code == 200, str(found.get("why") or found.get("error") or "")
+
+        found = nearmiss.review(str(body.get("action") or "next"), clip=body.get("id"), play=play)
+        return (200 if found.get("ok") else 409), found
 
     def playing(self):
         """True while a clip plays back, so its own "Diablo" never wakes him."""
@@ -581,6 +594,8 @@ def handler_for(controller):
                     return self._send(*controller.duck(body))
                 if path == "/v1/ears/say":
                     return self._send(*controller.say(body))
+                if path == "/v1/ears/review":
+                    return self._send(*controller.review(body))
                 if path == "/v1/ears/clip":
                     return self._send(*controller.clip(body))
             except Exception as error:

@@ -2991,7 +2991,7 @@ def ears_report(body: EarsReportIn, caller: dict = Depends(require_token)):
         # He is about to say something: have the thread list warm for "go to the ... thread".
         t3threads.voice_threads()
     selfrestart.report_ears(body.state, body.detail, body.host)
-    return {"ok": True}
+    return {"ok": True, "guests": character.guests()}
 
 
 @app.post("/v1/ears/duck")
