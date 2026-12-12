@@ -102,6 +102,12 @@ export const bedtimeIntro = {
   mark: () => SecureStore.setItemAsync("bedtime-intro-seen", "1"),
 };
 
+/** Whether replies show their voice cues. */
+export const voiceCues = {
+  read: async () => (await SecureStore.getItemAsync("voice-cues")) === "1",
+  write: (on: boolean) => SecureStore.setItemAsync("voice-cues", on ? "1" : "0"),
+};
+
 /** Hands a text file to the share sheet: Markdown he can keep, send or save. */
 export async function shareText(name: string, text: string): Promise<void> {
   await Share.share({ message: text, title: name });

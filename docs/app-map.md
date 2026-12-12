@@ -51,7 +51,7 @@ room's name in large type, and the one number that matters as the biggest thing 
 | Groceries | Items to buy as the big number, adding with the field at the bottom, ticking in the shop and clearing the ticked rows, often bought chips from his own history, and what is at home marked used up or thrown away. | `groceries` |
 | Meals | Today's kcal as the big number, a bar of where the energy came from (protein, carbs, fat) with their grams, tiles for fibre, sugar, saturated fat, salt and four minerals and vitamins, then the meals by day, each with its time, kcal and macros. A meal from before nutrients has Estimate nutrients. The field at the bottom logs what he typed; the picture button picks a photo, the hub names each food on it with its weight and numbers, and a sheet lists them to correct (name, grams, remove, Add food) with the total before Log meal. A tap on a logged meal opens the same sheet with Save and Remove. Every number is the hub's estimate (docs/meals.md). | `meals` |
 | Taste | How many likes and dislikes are noted as the big number, then his own and each person's, by category: the item, its context (on pizza), the stance in green or red, and the note, goal and second hand marks. A row opens the editor (item, stance, context, category or a free one, person, goal, note) with Save and Remove; the field at the bottom starts a new entry. | `taste` |
-| Japanese | The open practice question with its word as the biggest thing, readings above kanji, how many were right and missed, Start, Stop and Resume, what was said with the newest on top, and a field with Hint and Don't know. Practice by voice at the desk shows here live. With none open, the last session's score. | `/v1/coach` |
+| Japanese | The open practice question with its word as the biggest thing, readings above kanji, how many were right and missed, Start, Stop and Resume, what was said with the newest on top, and a field with Hint and Don't know. Practice by voice at the desk shows here live. With none open, the last session's score and his words under Green, Yellow, Red and New, each with its reading, its meaning and, for yellow and red, how many of the separate days to green it has. | `/v1/coach`, `/v1/coach/words` |
 | Lights | The lamps and their colours. | `lights` |
 | Mail | Mail he sorted and what he wants to send. | `mail` |
 | Reminders | How many are set as the big number, each reminder with a live countdown, how it repeats, and Cancel. | `reminders` |
@@ -67,6 +67,12 @@ it in large type with its small line above. Colour means something or is not the
 a dot in the attention orange while something needs you, the menu on Home too, and while he works
 a thin line sweeps along the bar's bottom edge in the orb's state colours: blue listening, orange
 thinking, green speaking, pink trouble. The voice dots use the same colours.
+
+## Voice cues
+
+A switch under the persona filter in the drawer and the overview, off until he turns it on and kept on
+the device. On, every reply that has expression cues shows them as they were written, with the voice
+that said it below, and "Cues not spoken" when a backup voice left them out.
 
 ## What the bar follows
 

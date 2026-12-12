@@ -10,6 +10,7 @@ os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@exa
 os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.
 os.environ["DIABLO_SPEECH_CACHE"] = "off"
+os.environ["DIABLO_SPOKEN"] = "off"
 # Tests never find this box's Fish Audio key in the keyring or the environment.
 os.environ["DIABLO_KEYRING"] = "off"
 os.environ.pop("FISH_API_KEY", None)

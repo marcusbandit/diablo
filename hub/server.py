@@ -25,6 +25,9 @@ from . import voicebook
 from . import talk
 from . import duereminders
 from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import cues
+from . import voiced as voiced_lines
+from . import green
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -315,6 +318,7 @@ class ScreenIn(BaseModel):
     html: str = ""
     sections: list = []
     code: list = []
+    color: str = ""
     size: str = "small"
     ttl: float = 0
     item: dict = {}
@@ -583,6 +587,11 @@ class SpeechIn(BaseModel):
     language: str = "en"
     # Whose voice: "diablo" or "milim", the persona on the reply. Left out, whoever answered last.
     persona: Optional[str] = None
+    # The same words with their expression cues, when the reply named below is not enough. Only Fish gets
+    # them, and only when they are the same words.
+    expressive: str = ""
+    # The id of the reply being said: its cues go along, and what the voice was sent is kept with it.
+    message: Optional[int] = None
 
 
 @app.post("/v1/speech")
@@ -597,11 +606,19 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
         raise HTTPException(status_code=413, detail="text too long")
     if not tts.available():
         raise HTTPException(status_code=503, detail="no voice set up")
+    said = db.get_message(body.message) if body.message is not None else None
+    said = said if said and said["role"] == "assistant" else None
+    acted = cues.read((body.expressive.strip() or (said or {}).get("expressive") or "")[:SPEECH_MAX_CHARS * 2])
+    if acted and sentences.key(acted) == sentences.key(text):
+        text = cues.over(text, acted)
+    sent = []
     try:
-        audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona)
+        audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona, sent)
     except Exception:
         logger.exception("speech failed")
         raise HTTPException(status_code=502, detail="the voice failed")
+    if said and db.add_voiced(body.message, [dict(row, where="phone") for row in sent]):
+        publish_voice(body.message)
     return Response(content=tts.whole_wav(audio), media_type="audio/wav")
 
 
@@ -812,6 +829,12 @@ async def chat(body: ChatIn, caller: dict = Depends(require_token)):
 _streamed = set()
 
 
+def cued(key, text):
+    """{key: the text with its expression cues} for a reply that has any (hub/cues.py), else nothing."""
+    written = cues.expressive(text)
+    return {key: written} if written != str(text) else {}
+
+
 async def chat_lines(body, caller):
     """The turn as ndjson lines. The turn runs as its own task, so a client that hangs up
     early leaves it to finish and be filed like any other."""
@@ -833,10 +856,10 @@ async def chat_lines(body, caller):
 
     async def on_say(text):
         await voice_first()
-        lines.put_nowait({"say": text})
+        lines.put_nowait({"say": text, **cued("expressive", text)})
 
     async def on_intro(text):
-        lines.put_nowait({"say": text, "intro": True})
+        lines.put_nowait({"say": text, "intro": True, **cued("expressive", text)})
 
     async def on_brain(beat=True, intro_s=None):
         line = {"brain": "claude", "beat": bool(beat)}
@@ -927,6 +950,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         if answered is not None:
             return {
                 "reply": answered["text"],
+                **({"expressive": answered["expressive"]} if answered.get("expressive") else {}),
                 "backend": (answered["meta"] or {}).get("backend"),
                 "id": answered["id"],
                 "section": section["id"],
@@ -1117,7 +1141,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     meta = {"section": section["id"], "client_id": body.client_id, "objects": turn.objects, "backend": turn.backend,
             "did": turn.did, "persona": persona}
     if intro_said:
-        meta["intro"] = intro_said
+        meta["intro"] = str(intro_said)
+        meta.update(cued("intro_expressive", intro_said))
     if turn.act:
         meta["act"] = turn.act
     if turn.steps:
@@ -1129,12 +1154,14 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["question"] = user_id
     reply_id = db.add_message(source, "assistant", reply, meta)
     cutoffs.stored(body.client_id, reply_id)
+    voiced_lines.stored(body.client_id, reply_id)
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)
     publish(dict(where, state="failed" if turn.error and not turn.text.strip() else "done", id=reply_id))
     out = {
         "reply": reply,
+        **cued("expressive", reply),
         "backend": turn.backend,
         "id": reply_id,
         "section": section["id"],
@@ -1148,6 +1175,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if first:
         out["spoken_first"] = first
         out["rest"] = rest
+        out.update(cued("rest_expressive", rest))
     if intro_said:
         out["intro"] = intro_said
     if turn.timing:
@@ -1246,6 +1274,12 @@ class PracticeIn(BaseModel):
 def coach_view(_: dict = Depends(require_token)):
     """The Japanese practice session: the open question without its answer, and what was said in it."""
     return practice.view()
+
+
+@app.get("/v1/coach/words")
+def coach_words(_: dict = Depends(require_token)):
+    """His Japanese words by colour (hub/green.py), and on how many separate days a green one was right."""
+    return {"words": coach.colour_list(), "green_days": green.days_needed()}
 
 
 @app.post("/v1/coach/start")
@@ -1733,9 +1767,23 @@ def thread_refs(ids):
     return out
 
 
+def publish_voice(message_id):
+    """Tells the clients which voice said a reply they already hold."""
+    m = db.get_message(message_id)
+    if m:
+        publish({"kind": "voiced", "section": (m["meta"] or {}).get("section") or sections.MAIN_ID, "id": message_id,
+                 "voice": voiced_lines.summary(m.get("voiced"))})
+
+
+def spoken_versions(m):
+    """The two extra fields of a reply: expressive, as the model wrote it with its cues, and voice, what was
+    sent to which voice (hub/voiced.py). Both null for his own lines, and for replies from before they were kept."""
+    return {"expressive": m.get("expressive"), "voice": voiced_lines.summary(m.get("voiced"))}
+
+
 def message_out(m):
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "meta": m["meta"], "source": m["source"],
-            "threads": list((m["meta"] or {}).get("threads") or []), "persona": personas.of_message(m)}
+            **spoken_versions(m), "threads": list((m["meta"] or {}).get("threads") or []), "persona": personas.of_message(m)}
 
 
 @app.get("/v1/sections")
@@ -1819,7 +1867,7 @@ def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
             "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
-            "persona": personas.of(meta.get("persona")),
+            "persona": personas.of(meta.get("persona")), **spoken_versions(m),
             **({"reply_to": meta["reply_to"]} if isinstance(meta.get("reply_to"), dict) else {}),
             **({"origin": meta["origin"]} if m["role"] == "user" and isinstance(meta.get("origin"), dict) else {})}
 
@@ -2179,8 +2227,8 @@ async def phone_hook_names_make(request: Request, _: dict = Depends(require_toke
 
 
 @app.get("/v1/usage")
-def usage_report(since: Optional[float] = None, _: None = Depends(require_token)):
-    return usage.report(since, wait=True)
+def usage_report(since: Optional[float] = None, days: Optional[int] = None, _: None = Depends(require_token)):
+    return usage.report(since, wait=True, days=days)
 
 
 @app.post("/v1/usage")
@@ -2307,7 +2355,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
                 agent.run_agent, "\n".join(x for x in (recap, left_open, said) if x), get_config(), brain,
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
-            objects, did = list(objects) + questions.claim(conv, started), ""
+            reply, objects, did = cues.read(reply), list(objects) + questions.claim(conv, started), ""
         else:
             where = devices.origin_for(caller, "web")
             if device and device != (caller.get("device") or {}).get("name"):
@@ -2957,6 +3005,8 @@ def screen_card(body):
     ttl = body.ttl if body.ttl > 0 else (300.0 if code else 60.0 if html or sections else max(10.0, min(60.0, 6 + sum(len(x) for x in lines) / 14)))
     card = {"id": uuid.uuid4().hex[:10], "kind": "shown", "title": body.title.strip()[:60], "big": body.big.strip()[:24],
             "lines": lines, "html": html, "ttl": min(ttl, 3600.0), "size": size}
+    if screen_color(body.color):
+        card["color"] = screen_color(body.color)
     if sections:
         card["sections"] = sections
         card["size"] = "large"
@@ -3004,9 +3054,15 @@ def screen_code(raw):
 SCREEN_SECTIONS, SCREEN_ITEMS = 16, 160
 
 
+def screen_color(name):
+    """The accent asked for, or "" for one the desktop does not have; it then picks its own."""
+    name = str(name or "").strip().lower()
+    return name if name in onscreen.COLORS else ""
+
+
 def screen_sections(raw):
-    """A list's sections as the central card draws them, [{title, items: [{text, done}]}]: an item
-    may come as plain text, empty ones are dropped, and the whole list stops at SCREEN_ITEMS."""
+    """A list's sections as the central card draws them, [{title, items: [{text, done}], color?}]: an
+    item may come as plain text, empty ones are dropped, and the whole list stops at SCREEN_ITEMS."""
     sections, left = [], SCREEN_ITEMS
     for section in raw[:SCREEN_SECTIONS] if isinstance(raw, list) else []:
         if not isinstance(section, dict) or left <= 0:
@@ -3024,6 +3080,8 @@ def screen_sections(raw):
                 items.append({"text": text, "done": done})
         if items:
             sections.append({"title": " ".join(str(section.get("title") or "").split())[:60], "items": items})
+            if screen_color(section.get("color")):
+                sections[-1]["color"] = screen_color(section.get("color"))
             left -= len(items)
     return sections
 
@@ -3146,6 +3204,33 @@ def voice_cut(body: VoiceCutIn, caller: dict = Depends(require_token)):
         raise HTTPException(status_code=400, detail="client_id is needed")
     stored = cutoffs.note(body.client_id.strip(), body.heard, body.cut_in)
     return {"ok": True, "stored": stored}
+
+
+class VoiceSentIn(BaseModel):
+    client_id: str
+    lines: list[dict] = []
+
+
+@app.post("/v1/voice/sent")
+def voice_sent(body: VoiceSentIn, caller: dict = Depends(require_token)):
+    """What the desk's voice was sent for the reply to that client id, line by line: {"text", "engine",
+    "model", "at"}. Kept with the reply, so the apps can show it (hub/voiced.py)."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may report what was said")
+    if not body.client_id.strip():
+        raise HTTPException(status_code=400, detail="client_id is needed")
+    stored = voiced_lines.note(body.client_id.strip(), [dict(line, where="desk") for line in body.lines])
+    reply = db.reply_by_client_id(body.client_id.strip()) if stored else None
+    if reply:
+        publish_voice(reply["id"])
+    return {"ok": True, "stored": stored}
+
+
+@app.get("/v1/voice/cues")
+def voice_cues(_: dict = Depends(require_token)):
+    """Every expression cue a reply may carry (hub/cues.py), with who may use it."""
+    return {"cues": [{"id": cue.id, "kind": cue.kind, "tag": cue.tag, "personas": list(cue.who), "face": cue.face}
+                     for cue in cues.CATALOGUE]}
 
 
 @app.post("/v1/ears/report")
