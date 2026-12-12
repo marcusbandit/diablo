@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from voice import config, livewords, vad
+from voice import config, livewords
 
 log = logging.getLogger("livewords")
 THREADS = int(os.environ.get("DIABLO_LIVEWORDS_THREADS", "2"))
@@ -218,6 +218,8 @@ class Server:
 def coach_phrases(folder, silero):
     """A maker of Phrases, or None when coach mode has to do without its model."""
     try:
+        from voice import vad
+
         decode = load_coach(folder)
         if decode is None:
             log.warning("no coach model, coach mode is read like any other utterance")
