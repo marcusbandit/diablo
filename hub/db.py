@@ -1177,23 +1177,23 @@ def update_meal(meal_id, kcal, detail, text=None):
         return cur.rowcount > 0
 
 
-def set_meal_kind(meal_id, kind, by, over=None):
-    """Sets what an entry is (meal, snack or drink) and who said so, in its detail. over names the voices
-    it may overrule (None for a kind nobody set); left out, it always wins. False when nothing changed."""
-    with _lock:
-        row = _conn.execute("SELECT detail FROM meals WHERE id = ?", (meal_id,)).fetchone()
-        if row is None:
-            return False
-        try:
-            detail = json.loads(row["detail"]) if row["detail"] else {}
-        except ValueError:
-            detail = {}
-        if over is not None and detail.get("kind_by") not in over:
-            return False
-        detail.update(kind=kind, kind_by=by)
-        _conn.execute("UPDATE meals SET detail = ? WHERE id = ?", (json.dumps(detail), meal_id))
-        _conn.commit()
-        return True
+def set_meal_kind(meal_id, kind, by, judged=None):
+    """Sets what an entry is (meal, snack or drink) and who said so, in its detail. judged is the row the
+    kind was judged from: when the entry changed since, nothing is written. The house tools run in a
+    process of their own, so the write only lands on the detail that was read. False when nothing changed."""
+    for _ in range(5):
+        with _lock:
+            row = _conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?", (meal_id,)).fetchone()
+            found = _meal(row)
+            if found is None or judged is not None and found != judged:
+                return False
+            detail = dict(found["detail"], kind=kind, kind_by=by)
+            cur = _conn.execute("UPDATE meals SET detail = ? WHERE id = ? AND detail IS ?",
+                                (json.dumps(detail), meal_id, row["detail"]))
+            _conn.commit()
+            if cur.rowcount:
+                return True
+    return False
 
 
 def meals_to_sort(limit):

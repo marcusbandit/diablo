@@ -128,7 +128,8 @@ WORD_RE = re.compile(r"[a-z0-9æøå']+")
 REPLY_WORDS = 10
 LIGHT_CHARS = 40
 LONG_AGO_S = 36 * 3600
-YES_LOGGED_S = 1800
+YES_LOGGED_S = 180
+NIGHT_LEAD_S = 1800
 LOOK_WORDS = {"look", "myself", "later", "leave", "skip", "mine", "own"}
 READ_WORDS = {"tell", "read", "here", "out", "aloud", "loud"}
 YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "please", "ok", "okay", "go", "ahead", "alright", "ja"}
@@ -248,8 +249,8 @@ def usual_minutes(cfg, now):
 
 def meal_from(last_meal, cfg, now):
     """The moment from which an ask about food makes sense: past his usual time on the first meal day
-    whose usual time comes meal_gap_h hours or more after his last real meal. When the grace would push it
-    into the night, where nobody asks, the usual time itself holds."""
+    whose usual time comes meal_gap_h hours or more after his last real meal. Nobody asks in the night, so a
+    moment that falls in it moves back to his usual time, and at the latest to half an hour before it begins."""
     from .modules import meals
 
     usual = dt.timedelta(minutes=usual_minutes(cfg, now))
@@ -257,8 +258,10 @@ def meal_from(last_meal, cfg, now):
     start = dt.datetime.fromtimestamp(meals.day_start(now))
     while True:
         slot = start + usual + grace
-        if proactive.at_night(cfg["night"], slot) and not proactive.at_night(cfg["night"], start + usual):
-            slot = start + usual
+        if proactive.at_night(cfg["night"], slot):
+            night = dt.datetime.combine(start.date(), dt.datetime.strptime(cfg["night"].split("-")[0].strip(), "%H:%M").time())
+            if start < night <= slot:
+                slot = min(start + usual, night - dt.timedelta(seconds=NIGHT_LEAD_S))
         if last_meal is None or slot.timestamp() - last_meal >= cfg["meal_gap_h"] * 3600:
             return slot.timestamp()
         start += dt.timedelta(days=1)
@@ -398,16 +401,23 @@ def creatine_evidence(now, messages=None, meals_today=None):
     return None
 
 
-def creatine_done(now=None, path=None):
+def creatine_done(now=None, path=None, keep=True):
     """How today's creatine got its tick ("card", "meal" or "said"), or None while he has not taken it as
-    far as either voice knows. Evidence found here is kept, so the day is settled for both voices."""
+    far as either voice knows. Evidence found here is kept, so the day is settled for both voices, and a
+    tick from the meal log goes again when the entry was taken off or corrected. keep off only reads: the
+    house tools run in a process of their own, and the state and the cards belong to the hub's."""
     now = time.time() if now is None else now
     day = creatine_day(now)
     record = load(path).get("creatine") or {}
-    if record.get("day") == day and record.get("taken"):
-        return record["taken"]
+    ticked = record.get("taken") if record.get("day") == day else None
+    if ticked and ticked != "meal":
+        return ticked
     source = creatine_evidence(now)
-    if source and (record.get("day") == day or not record.get("question")):
+    if not keep or ticked and source:
+        return source
+    if ticked:
+        creatine_untick(now, path)
+    elif source and (record.get("day") == day or not record.get("question")):
         creatine_tick(source, now, path)
     return source
 
@@ -438,11 +448,30 @@ def creatine_tick(source, now, path=None):
     logger.info("creatine settled by %s", source)
 
 
+def creatine_untick(now, path=None):
+    """The entry that ticked the day was wrong, so the day is open again."""
+    out = {}
+
+    def opened(state):
+        record = dict(state["creatine"])
+        if record.get("day") == creatine_day(now) and record.get("taken") == "meal":
+            record.pop("taken")
+            state["creatine"] = record
+            out.update(day=record["day"], reminder=bool(record.get("reminded")))
+
+    update(opened, path)
+    if out:
+        creatine_note({"day": out["day"], "at": now, "answer": "withdrawn", "source": "meal", "reminder": out["reminder"]})
+
+
 def creatine_reminder(text):
-    """Whether a due reminder asks for nothing but taking his creatine. Anything more in it, such as buying
-    some or a second errand, makes it one he still needs."""
-    words = WORD_RE.findall(str(text or "").split("\n\n")[0].lower().replace("’", "'"))
-    return creatine_named(text) and all(word in CREATINE_REMINDER_WORDS or word.isdigit() for word in words)
+    """Whether a due reminder asks for nothing but taking his creatine, under the words the reminder service
+    puts around it. Anything more in it, such as buying some or a second errand, makes it one he still needs."""
+    said = str(text or "").replace("’", "'").split("\n\n")
+    body = said[1] if len(said) > 1 and said[0].startswith(REMINDER_LATE) else said[0]
+    body = REMINDER_OPENING_RE.sub("", body, count=1)
+    words = WORD_RE.findall(body.lower())
+    return creatine_named(body) and "?" not in body and all(word in CREATINE_REMINDER_WORDS or word.isdigit() for word in words)
 
 
 def creatine_seen(record, up, now):
@@ -453,6 +482,8 @@ def creatine_seen(record, up, now):
     day = creatine_day(now)
     if record.get("day") != day and up and not record.get("question"):
         record = {"day": day, "up_at": now}
+    elif record.get("day") == day and up and not record.get("up_at"):
+        record["up_at"] = now
     return record
 
 
@@ -465,6 +496,8 @@ def creatine_due(record, cfg, now):
         return TAKEN_WHY
     if record.get("question"):
         return "an ask is still open"
+    if not record.get("up_at"):
+        return "the desktop has not come up today"
     remind = float(record.get("remind_at") or 0)
     if remind:
         return None if now >= remind else "the reminder is not due yet"
@@ -698,9 +731,11 @@ CREATINE_SCAN = 5000
 CREATINE_REMINDER_WORDS = {
     "creatine", "kreatin", "take", "taking", "taken", "took", "have", "your", "my", "the", "a", "of", "dose", "daily",
     "it", "it's", "is", "time", "for", "to", "today", "today's", "now", "and", "don't", "dont", "not", "do", "forget",
-    "remember", "with", "water", "sir", "please", "g", "gram", "grams", "pardon", "interruption", "you", "asked", "me",
-    "remind", "hour", "named", "has", "arrived", "as", "requested", "gentle", "reminder", "word", "promised", "husk", "tag",
-    "dit", "din"}
+    "remember", "with", "water", "sir", "please", "g", "gram", "grams", "you", "tag", "dit", "din"}
+REMINDER_LATE = "My apologies, this reminder arrives late."
+REMINDER_OPENING_RE = re.compile(
+    r"^(?:Pardon the interruption\. You asked me to remind you:|The hour you named has arrived\.|"
+    r"As you requested, a gentle reminder:|A word, as promised\.)\s*")
 TAKEN_WHY = "he already told us he took it today"
 
 

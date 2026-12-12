@@ -274,7 +274,8 @@ SNACK_RE = re.compile(
     r"\b(?:licorice|liquorice|lakrids|cand(?:y|ies)|sweets|slik|chocolates?|chokolade|crisps|chips|popcorn|\w*nuts?|"
     r"almonds?|cashews?|pretzels?|crackers?|cookies?|biscuits?|brownies?|muffins?|(?<!fish )(?<!crab )cakes?|kage|"
     r"ice ?cream|gumm(?:y|ies)|gum|(?:protein|granola|energy|snack|muesli) bars?|apples?|bananas?|oranges?|pears?|"
-    r"grapes|\w*berr(?:y|ies)|fruit|frugt)\b")
+    r"grapes|\w*berr(?:y|ies)|fruit|frugt)"
+    r"(?:\s+(?:bars?|pieces?|slices?|chunks?|bits?))*$")
 AMOUNT_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:g|kg|ml|cl|dl|l|mg|grams?|gram)?\b")
 
 
@@ -285,16 +286,20 @@ def parts_of(text):
     return [part for part in found if part and not ADDITIVE_RE.search(part)]
 
 
+def is_drink(part):
+    return bool(DRINK_RE.search(part)) and " in " not in part
+
+
 def judge(text, foods=(), kcal=None):
     """Meal, snack or drink from the words and the calories alone, for an entry no model has judged."""
     names = [food.get("name") for food in foods or () if isinstance(food, dict) and food.get("name")]
     parts = [part for name in (names or [text]) for part in parts_of(name)]
-    other = [part for part in parts if not DRINK_RE.search(part) and not SNACK_RE.search(part)]
+    other = [part for part in parts if not is_drink(part) and not SNACK_RE.search(part)]
     if not parts:
         return SNACK
     if other:
         return SNACK if kcal is not None and kcal < SMALL_KCAL else MEAL
-    return DRINK if all(DRINK_RE.search(part) for part in parts) else SNACK
+    return DRINK if all(is_drink(part) for part in parts) else SNACK
 
 
 def kind_of(detail, text, kcal):
@@ -668,20 +673,22 @@ def sort_line(meal):
 
 def sort_waiting():
     """Has the model judge the entries only judged by their words so far, old ones included. How many it
-    settled; raises when the model could not be asked. One it left out keeps what its words gave."""
+    settled; raises when the model could not be asked. One it left out keeps what its words gave, and one that
+    changed while it looked waits for the next look."""
     from .. import mailbox
 
-    waiting = [shape(row) for row in db.meals_to_sort(SORT_BATCH)]
-    if not waiting:
+    rows = db.meals_to_sort(SORT_BATCH)
+    if not rows:
         return 0
+    waiting = [shape(row) for row in rows]
     out = mailbox.think(SORT_SYSTEM, "\n".join(sort_line(m) for m in waiting), SORT_SCHEMA, MODEL, EFFORT,
                         timeout=ESTIMATE_TIMEOUT)
     entries = out.get("entries") if isinstance(out, dict) else None
     if not isinstance(entries, list):
         raise MealError("the sorting gave no entries")
     said = {e.get("id"): e.get("kind") for e in entries if isinstance(e, dict) and e.get("kind") in KINDS}
-    for meal in waiting:
-        db.set_meal_kind(meal["id"], said.get(meal["id"], meal["kind"]), "model", over=(None, "rule"))
+    for row, meal in zip(rows, waiting):
+        db.set_meal_kind(meal["id"], said.get(meal["id"], meal["kind"]), "model", judged=row)
     log_.info("sorted %s meal log entries into meals, snacks and drinks", len(waiting))
     return len(waiting)
 
@@ -1000,7 +1007,7 @@ def status_text(now=None):
         lines.append(burned)
     from .. import checkins
 
-    lines.append("Creatine: taken today." if checkins.creatine_done(now) else "Creatine: not taken yet today.")
+    lines.append("Creatine: taken today." if checkins.creatine_done(now, keep=False) else "Creatine: not taken yet today.")
     rows = recent()
     if rows:
         lines.append("Recent: " + "; ".join(recent_line(m) for m in rows))

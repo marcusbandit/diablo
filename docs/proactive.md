@@ -81,15 +81,15 @@ all on).
   The usual time is the middle of when he ate each day's biggest real meal over the last 21 days
   (`meals.usual`), or `checkins.meal_usual` (19:00) until three days are logged. `checkins.meal_grace_min`
   (60) minutes after it she may ask, unless a real meal was less than `checkins.meal_gap_h` (12) hours
-  before that moment; then the next day's evening counts. When the grace would end in the night, the
-  usual time itself is the moment. Snacks and drinks (docs/meals.md) never count as having eaten: the
+  before that moment; then the next day's evening counts. A moment that falls in the night moves back to the
+  usual time, and at the latest to half an hour before the night begins. Snacks and drinks (docs/meals.md) never count as having eaten: the
   line says how long ago the last real meal was and names the snack or drink since, when there are one or
   two. After that at most every `checkins.meal_again_min` (120) minutes and
   `checkins.meal_daily_cap` (3) times a meal day, which rolls at 04:00 like the log. A bare yes or no
   answers the card (she asks what he had, or nudges him to eat); anything that names food goes to the
   brain, which logs it with meal_log. A bare yes with nothing logged after it counts as a meal at that
-  moment for both her and the meal card (`ate_at`), and stops counting when what he logs in the next half
-  hour is only a snack or a drink. `GET /v1/meals` carries `asked_at` and `ask_from`, so the desktop's
+  moment for both her and the meal card (`ate_at`), and stops counting when what he logs in the next three
+  minutes, his answer to what he had, is only a snack or a drink. `GET /v1/meals` carries `asked_at` and `ask_from`, so the desktop's
   meal card waits for the same moment and its usual 90 minutes after she asked.
 - GitHub, as Diablo. Every `checkins.github_poll_min` (5) minutes the hub reads GitHub with its own
   token (hub/releases.py): review requests from a person, issues a stranger opened on his own repos in
@@ -123,7 +123,8 @@ all on).
   kept as `taken` in that record. Four things set it: a yes on the card (`card`), creatine in anything logged
   since 04:00 (`meal`), a line of Marcus's to either persona that says he took it, or a yes to a creatine
   question from either of them (`said`). The loop looks for the last three every minute and the ask looks once
-  more before it is said; a tick takes an open card back and is logged as a `yes` with its `source`. The ask, its
+  more before it is said; a tick takes an open card back and is logged as a `yes` with its `source`.
+  A tick from the log goes again when that entry is removed or corrected, logged as `withdrawn`. The ask, its
   reminder, `meal_status` (which tells both personas, whose charters forbid asking once it is taken) and a due
   reminder that asks for nothing but creatine (`POST /v1/notify`) all read that tick and stay silent.
 

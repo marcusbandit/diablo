@@ -636,7 +636,7 @@ answers the same; `checkins` takes any of its four keys. A check-in card is answ
 offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
 
 `GET /v1/creatine?days=30` answers `{"answers": [{"day", "at", "answer", "reminder"}]}`, oldest first:
-every answer to the daily creatine question, `answer` being `yes`, `no`, `unanswered` (the card expired or was replaced) or `withdrawn` (it was taken back before he answered: he said something else while it was open, or dismissed it), and `reminder`
+every answer to the daily creatine question, `answer` being `yes`, `no`, `unanswered` (the card expired or was replaced) or `withdrawn` (it was taken back before he answered: he said something else while it was open, or dismissed it; with `source` `meal`, the logged entry that had ticked the day was taken off), and `reminder`
 true for the answer to the reminder after a no. A `yes` the check found on its own, before asking, carries
 `source`: `meal` when a meal logged that day names creatine, `said` when he told either persona. `day` is the asking day, which starts at 04:00 in
 Copenhagen, like the meal log.

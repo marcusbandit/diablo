@@ -49,7 +49,9 @@ class JudgeCase(unittest.TestCase):
                 ("Chocolate cake and coffee", 450, "snack"), ("An apple", None, "snack"), ("Creatine 5 g", 0, "snack"),
                 ("One small rice ball", 90, "snack"),
                 ("Chickpea curry", 700, "meal"), ("Fish and chips", 900, "meal"), ("Porridge with milk", 400, "meal"),
-                ("Chicken in cream", None, "meal"), ("A sandwich and a cola", 480, "meal"), ("Toast", None, "meal")):
+                ("Chicken in cream", None, "meal"), ("A sandwich and a cola", 480, "meal"), ("Toast", None, "meal"),
+                ("Peanut butter sandwich", 700, "meal"), ("Orange chicken", None, "meal"), ("Tuna in water", 250, "meal"),
+                ("Banana pancakes", 600, "meal"), ("Chocolate bar", 250, "snack")):
             with self.subTest(text=text):
                 self.assertEqual(meals.judge(text, kcal=kcal), want)
 
@@ -168,6 +170,19 @@ class SortCase(StoreBase):
         self.assertEqual(kinds(), ["meal", "drink"])
         self.assertEqual(db.meal(first)["detail"]["kind_by"], "him")
 
+    def test_an_entry_changed_during_the_sorting_is_judged_again(self):
+        latte = self.old(9, "Iced latte", 140)
+
+        def think(*args, **kwargs):
+            detail = {"what": "Pasta and a latte", "kind": "meal", "kind_by": "rule"}
+            db.update_meal(latte, 840, detail, text="pasta and a latte")
+            return {"entries": [{"id": latte, "kind": "drink"}]}
+
+        self.thought.side_effect = think
+        meals.sort_waiting()
+        self.assertEqual(kinds(), ["meal"])
+        self.assertEqual([row["id"] for row in db.meals_to_sort(10)], [latte])
+
     def test_a_failed_sorting_leaves_them_for_the_next_one(self):
         self.old(9, "Iced latte", 140)
         with self.assertRaises(RuntimeError):
@@ -214,6 +229,16 @@ class RhythmCase(StoreBase):
         for day in (1, 2, 3):
             self.eat(day, 22, 30)
         self.assertEqual(checkins.meal_from(at(3, 22, 30), CFG, at(4, 12)), at(4, 22, 30))
+
+    def test_a_usual_time_in_the_night_is_asked_before_it(self):
+        for day in (2, 3, 4):
+            self.eat(day, 0, 15)
+        self.assertEqual(checkins.meal_from(at(4, 0, 15), CFG, at(4, 12)), at(4, 22, 30))
+
+    def test_a_coffee_well_after_a_yes_keeps_the_yes(self):
+        record = {"ate_at": at(8, 20)}
+        db.add_meal(at(8, 20, 20), "Espresso", 5, {"kind": "drink", "kind_by": "model"}, "diablo", created=at(8, 20, 20))
+        self.assertEqual(checkins.meal_last(record, at(8, 21)), at(8, 20))
 
     def test_a_yes_that_turned_out_a_latte_is_no_meal(self):
         self.eat(7, 19)
@@ -290,6 +315,21 @@ class CreatineTickCase(StoreBase):
         self.assertEqual(self.tick(), "meal")
         self.assertIsNone(checkins.creatine_done(cph(9, 12)))
 
+    def test_a_wrong_entry_taken_off_opens_the_day_again(self):
+        wrong = db.add_meal(cph(8, 10), "berry shake with creatine", 140, {}, "app")
+        self.assertEqual(checkins.creatine_done(cph(8, 12)), "meal")
+        meals.remove(wrong)
+        self.assertIsNone(checkins.creatine_done(cph(8, 13)))
+        self.assertIsNone(self.tick())
+        self.assertEqual([a["answer"] for a in checkins.creatine_log(now=cph(8, 14))], ["yes", "withdrawn"])
+        record = checkins.creatine_seen(checkins.load()["creatine"], True, cph(8, 13))
+        self.assertIsNone(checkins.creatine_due(record, CFG, cph(8, 13, 5)))
+
+    def test_meal_status_reads_the_tick_without_writing_it(self):
+        db.add_meal(cph(8, 10), "berry shake with creatine", 140, {}, "app")
+        self.assertEqual(checkins.creatine_done(cph(8, 12), keep=False), "meal")
+        self.assertIsNone(self.tick())
+
     def test_telling_either_voice_ticks_it_once(self):
         for voice in (personas.DIABLO, personas.MILIM):
             with self.subTest(voice=voice):
@@ -310,13 +350,24 @@ class CreatineTickCase(StoreBase):
             self.assertIn("never once it says taken", said)
             self.assertIn("meal_kind", said)
 
+    def test_the_reminder_services_own_words_are_known(self):
+        from reminders.diablo_reminders import voice
+
+        now = dt.datetime(2026, 12, 8, 10, tzinfo=dt.timezone.utc)
+        for number in range(len(voice.ON_TIME)):
+            for late in (0, 600):
+                row = {"text": "Take your creatine", "due_at": now.timestamp() - late, "due_local": "2026-12-08T10:00",
+                       "reminder_id": number}
+                self.assertTrue(checkins.creatine_reminder(voice.render(row, now)), (number, late))
+
     def test_only_a_bare_creatine_reminder_goes_quiet(self):
         for text in ("A word, as promised. Take your creatine, sir.", "As you requested, a gentle reminder: creatine 5 g",
                      "Pardon the interruption. You asked me to remind you: Don't forget your creatine today\n\n"
                      "I shall remind you again tomorrow at 10:00."):
             self.assertTrue(checkins.creatine_reminder(text), text)
         for text in ("A word, as promised. Buy creatine", "The hour you named has arrived. Take your creatine and call Alex",
-                     "A word, as promised. Take the bins out"):
+                     "A word, as promised. Take the bins out", "A word, as promised. Has the creatine arrived?",
+                     "A word, as promised. Take creatine and husk"):
             self.assertFalse(checkins.creatine_reminder(text), text)
 
 
