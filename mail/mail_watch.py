@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mail_code_monitor import CHAT_ID, telegram_api  # noqa: E402
+from mail_code_monitor import chat_id, telegram_api  # noqa: E402
 
 HIMALAYA = '/usr/local/bin/himalaya'
 RULES = Path.home() / '.config/mail-watch/rules.json'
@@ -61,7 +61,7 @@ def notify(account_email, rule, env):
         f"From: {html.escape(sender)} &lt;{html.escape(frm.get('addr') or '')}&gt;\n"
         f"Subject: {html.escape(env.get('subject') or '(no subject)')}"
     )
-    telegram_api('sendMessage', {'chat_id': CHAT_ID, 'text': text, 'parse_mode': 'HTML'})
+    telegram_api('sendMessage', {'chat_id': chat_id(), 'text': text, 'parse_mode': 'HTML'})
 
 
 def main():
