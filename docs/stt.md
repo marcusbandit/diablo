@@ -7,6 +7,7 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | Desk voice loop (voice/__main__.py) | gvoice daemon on the desk box, `GET /file/<wav>` on 127.0.0.1:8756, Groq through the hub when it fails | large-v3-turbo int8_float16, RTX 3090, or Groq whisper-large-v3-turbo |
 | Ears, wake then request (voice/ears.py) | the same, with the same fallback | the same |
 | Ears end-of-turn checks and early reads | the gvoice daemon only | large-v3-turbo |
+| His words in the chat while he still says them (voice/livewords.py) | diablo-livewords on the desktop box, a Unix socket, on the CPU | Nemotron 3.5 ASR streaming 0.6B, int8, through sherpa-onnx |
 | Dictation checks (voice/dictation.py) | the gvoice daemon only | the same |
 | gvoice dictation itself | in process on banditbox | the same, two copies |
 | Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on banditbox, or Groq when it is not up |
@@ -32,6 +33,19 @@ they never pay for a cloud call.
 Each request logs one line from `diablo.stt`: `stt served by local in 0.24s`, or as a warning
 `stt served by hub cloud in 0.62s, local failed (ConnectError: ...)`. The turn's timeline in
 turns.jsonl carries `stt_via` (`local` or `hub cloud`), and `diablo-ears timings` prints it.
+
+## Live words (voice/livewords_server.py)
+
+`diablo-livewords.service` writes down the request while Marcus is still saying it, only so the
+screens can show it (docs/ears.md "His words while he says them"). It is apart from everything above:
+no other path waits for it, reads its text or shares a model with it, and it runs on two CPU cores, so
+the GPU stays with Whisper. The model is a streaming transducer, which reads each stretch of sound once
+and only ever adds to its text. That is what keeps a word in place once it shows; rolling Whisper
+passes over the growing clip would change their minds and would queue in front of the real request in
+gvoice, which handles one file at a time.
+
+Install it with `deploy/livewords-install.sh`. Without it, or with it stopped, the ears work the same
+and no words show.
 
 ## Language
 

@@ -1,0 +1,19 @@
+[Unit]
+Description=Diablo writes down what he says while he says it, for the chat
+After=default.target
+
+[Service]
+WorkingDirectory=%h/Projects/diablo
+ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m voice.livewords_server
+Restart=always
+RestartSec=3
+# Measured at about 1.2 GB resident. Its own cap, apart from the ears: an OOM here costs the
+# live words of one line, never the ears.
+MemoryMax=2G
+MemorySwapMax=0
+# Two cores at most, and a build on the same box does not make the words late.
+CPUQuota=200%
+CPUWeight=1000
+
+[Install]
+WantedBy=default.target

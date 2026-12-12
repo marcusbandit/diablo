@@ -314,6 +314,11 @@ ShellRoot {
         }
         root.hubSeen = Date.now();
         root.clock = root.hubSeen;
+        if (got.words !== undefined) {
+            root.hubWords = got.words;
+            wordsClock.interval = 1000 * (got.words?.ttl_s ?? 6);
+            wordsClock.restart();
+        }
         if (got.tasks !== undefined)
             root.hubTasks = got.tasks;
         if (got.needs !== undefined)
@@ -336,12 +341,21 @@ ShellRoot {
             onRead: line => root.hubLine(line)
         }
         onExited: {
+            root.hubWords = null;
             root.hubTurns = [];
             root.hubTasks = [];
             root.hubNeeds = [];
             if (!root.testRun)
                 feedAgain.restart();
         }
+    }
+
+    property var hubWords: null
+
+    Timer {
+        id: wordsClock
+
+        onTriggered: root.hubWords = null
     }
 
     Timer {
@@ -1255,8 +1269,9 @@ ShellRoot {
             id: group
 
             // The pill and the live line under it, on the orb's far side from the cursor.
-            readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
+            readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0, wordsBox.visible ? wordsBox.width : 0)
             readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
+                + (wordsBox.visible ? (pill.visible || liveLine.visible ? 4 : 0) + wordsBox.height : 0)
             width: orbBox.width + (group.sideWidth > 0 ? 8 + group.sideWidth : 0)
             height: orbBox.height
             readonly property bool shown: root.up && !root.tucked
@@ -1415,7 +1430,18 @@ ShellRoot {
                 heard: root.hubHeard
                 visible: liveLine.text !== "" && !root.floating
                 x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
-                y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
+                y: wordsBox.visible ? wordsBox.y + wordsBox.height + 4
+                    : pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
+            }
+
+            WordsBox {
+                id: wordsBox
+
+                style: theme
+                words: root.hubWords
+                visible: wordsBox.text !== "" && !root.floating
+                x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
+                y: (orbBox.height - group.sideHeight) / 2 + (pill.visible ? pill.height + 4 : 0)
             }
 
             // The count of what waits on Marcus, on his disc; hovering it lists the asks.
@@ -1556,6 +1582,7 @@ ShellRoot {
             hubUrl: root.hubUrl
             hubToken: root.hubToken
             readings: furigana
+            spokenWords: root.hubWords
             tasks: root.hubTasks
             hubLoad: root.hubLoad
             focus: root.panelOpen

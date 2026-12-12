@@ -31,6 +31,7 @@ Rectangle {
     property string hubUrl: ""
     property string hubToken: ""
     property var readings: null            // Furigana.qml, the readings over any kanji
+    property var spokenWords: null         // what Marcus is saying right now, for History
     // The task cards from busy.py, the feed the moons read too.
     property var tasks: []
     // The hub's last load snapshot, its last contact and recent outages, from busy.py (hub-load.json).
@@ -649,6 +650,7 @@ Rectangle {
         hubUrl: panel.hubUrl
         hubToken: panel.hubToken
         readings: panel.readings
+        words: panel.spokenWords
     }
 
     // ---- Settings: a rail of sections and the one open ---------------------------------------

@@ -664,6 +664,21 @@ def duck(event, opener=urllib.request.urlopen):
         return reply.status == 200
 
 
+WORDS_ID = [""]
+
+
+def words_line(event):
+    """His words while he says them (hub/livewords.py) as a line for shell.qml: {"words": ...}, with None
+    when those it shows are gone. None when the event is about others than the ones on screen."""
+    client_id = str(event.get("id") or "")
+    if event.get("state") == "gone" or not event.get("text"):
+        return {"words": None} if client_id == WORDS_ID[0] else None
+    WORDS_ID[0] = client_id
+    return {"words": {"id": client_id, "text": str(event["text"]), "persona": str(event.get("persona") or ""),
+                      "section": str(event.get("section") or ""), "state": str(event.get("state") or "live"),
+                      "since": number(event.get("since"), time.time()), "ttl_s": number(event.get("ttl_s"), 6)}}
+
+
 def check_load(base, headers, fresh=False):
     try:
         ask_load(base, headers, fresh)
@@ -752,6 +767,10 @@ def follow(cfg):
                             changed = track_question(event.get("question"))
                         if changed:
                             say_needs()
+                    elif isinstance(event, dict) and event.get("kind") == "live_words":
+                        words = words_line(event)
+                        if words is not None:
+                            say(words)
                     elif isinstance(event, dict) and event.get("kind") == "screen":
                         try:
                             show(event)
@@ -796,7 +815,7 @@ def main():
         with TURNS_LOCK:
             TURNS.clear()
             TURNS_AT[0] = 0.0
-        say({"turns": [], "tasks": [], "needs": [], "live": None, "heard": 0.0, "lost": True})
+        say({"turns": [], "tasks": [], "needs": [], "live": None, "heard": 0.0, "words": None, "lost": True})
         time.sleep(RETRY_S)
 
 

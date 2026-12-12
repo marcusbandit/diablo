@@ -90,6 +90,25 @@ the score of every 80 ms lands in logcat under DiabloWake.
    last word, so a long read-out keeps its question. `quiet tell` lines never open it.
    `ears.follow_s` is only the switch now: 0 turns both off.
 
+### His words while he says them
+
+From his first words after the name, what he says shows up in the chat word by word, as his own
+message growing: in the launcher, the app, beside the orb and in History. The full transcription then takes
+its place in the same bubble. `record()` hands each block of the turn to a `LiveWords`
+(voice/livewords.py), which has it written down by diablo-livewords (docs/stt.md) and posts the words
+so far to the hub (`POST /v1/ears/words`, docs/api.md).
+
+- The words are for the eye only. They are never stored, never reach the brain, and nothing is decided
+  on them. The turn's end, its transcription and its request are the same with and without them.
+- Nothing is written down before there is speech in a turn the name, a follow-up window, practice or
+  speech control opened, and nothing is sent before 0.2 s of it is his. Someone else's talk goes in as silence.
+- Words only get added (`livewords.grown`). What is shown never changes before the final.
+- They carry the client id of the chat request, so every screen knows which stored line is the same one.
+  `answer_or_background` hands them over; a turn that ends any other way (heard nothing, noise, a
+  misfire, a goodbye, a command done on the desktop) takes them down.
+- In speech control only a line said to him by name shows, the same test that decides what reaches Claude.
+  Dictation and "animate me" show nothing.
+
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's
 `POST /v1/ears/report` every 15 s and on each change, and `off` when it stops. The hub refuses to

@@ -28,6 +28,7 @@ from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords
 from . import cues
 from . import voiced as voiced_lines
 from . import green
+from . import livewords
 from . import origin as origin_mod
 from .modules import purchase
 from . import settings as app_settings
@@ -372,6 +373,15 @@ class EarsReportIn(BaseModel):
     host: str = ""
 
 
+class EarsWordsIn(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    text: str = ""
+    seq: int = 0
+    persona: str = personas.DIABLO
+    section: str = livewords.CHAT
+    over: bool = False
+
+
 class ProfileIn(BaseModel):
     name: str
     embedding: list[float]
@@ -468,6 +478,8 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
     async def gen():
         try:
             yield "retry: 3000\n\n"
+            for event in livewords.snapshot():
+                yield f"data: {json.dumps(event)}\n\n"
             while standby.serving():
                 if devices.authorized(token) is None:
                     break
@@ -964,6 +976,8 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         if earlier is not None:
             db.delete_message(earlier["id"])
         RUNNING.add(running)
+    practised = False
+    livewords.final(body.client_id, text, body.persona if body.persona in personas.PERSONAS else None)
     try:
         # A retry is answered from what is stored above, so a quoted line removed since cannot fail it.
         replied = None
@@ -980,8 +994,10 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
                               again=again, question=question, replied=replied)
+        practised = out.get("backend") == practice.KIND
         return await practice_after(out, body, source, section)
     finally:
+        livewords.settle(body.client_id, practised)
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
 
@@ -1868,6 +1884,7 @@ def history_out(m):
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
             "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
             "persona": personas.of(meta.get("persona")), **spoken_versions(m),
+            **({"client_id": str(meta["client_id"])} if meta.get("client_id") is not None else {}),
             **({"reply_to": meta["reply_to"]} if isinstance(meta.get("reply_to"), dict) else {}),
             **({"origin": meta["origin"]} if m["role"] == "user" and isinstance(meta.get("origin"), dict) else {})}
 
@@ -3244,6 +3261,19 @@ def ears_report(body: EarsReportIn, caller: dict = Depends(require_token)):
     return {"ok": True, "guests": character.guests()}
 
 
+@app.post("/v1/ears/words")
+async def ears_words(body: EarsWordsIn, caller: dict = Depends(require_token)):
+    """The words he has said so far, while he is still speaking (hub/livewords.py). taken is false once
+    the utterance is over, and the ears stop sending."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may send his words")
+    if body.over:
+        livewords.drop(body.id)
+        return {"ok": True, "taken": False}
+    persona = body.persona if body.persona in personas.PERSONAS else personas.DIABLO
+    return {"ok": True, "taken": livewords.take(body.id, body.text, body.seq, persona, body.section)}
+
+
 @app.post("/v1/ears/duck")
 async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
     """Keeps other sound up on Marcus's desktop for the rest of the spoken conversation
@@ -3362,6 +3392,7 @@ async def on_startup():
     load.start()
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
+    db.listeners.append(livewords.message_added)
     asyncio.create_task(brains.reap_idle())
     usage.warm()
     web_dir = os.environ.get(

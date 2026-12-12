@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { bigSize, exchanges, firstColour, readPractice, readWords } from "../src/practice";
+import { bigSize, exchanges, firstColour, readPractice, readWords, withLive } from "../src/practice";
 import { FakeCoach } from "./fakehub";
 
 describe("reading the session", () => {
@@ -53,4 +53,13 @@ test("a hub without the list reads as none, and an empty colour is skipped when 
   const words = readWords({ green_days: 3, words: { yellow: [{ word: "水", reading: "みず", meaning: "water", days: 2 }, { meaning: "nothing" }], red: "bad" } });
   expect(words?.by).toEqual({ green: [], yellow: [{ word: "水", reading: "みず", meaning: "water", days: 2 }], red: [], new: [] });
   expect(words && firstColour(words)).toBe("yellow");
+});
+
+test("the answer he is saying is a row until the hub has it, and then the same row", () => {
+  const said = [{ id: 1, mine: false, text: "How do you say water, please?", verdict: "" }];
+  const live = { id: "ears-1", text: "水を" };
+  expect(exchanges(withLive(said, live))[0]).toEqual({ key: "ears-1", mine: "水を", verdict: "", his: "" });
+  const stored = [...said, { id: 2, mine: true, text: "水をください", verdict: "right", clientId: "ears-1" }];
+  expect(withLive(stored, live)).toBe(stored);
+  expect(exchanges(stored)[0].key).toBe("ears-1");
 });

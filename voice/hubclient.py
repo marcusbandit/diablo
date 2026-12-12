@@ -200,3 +200,21 @@ def report_usage(cfg, service, model, unit, units, origin, ok=True, failure=""):
             log.debug("usage report failed: %s", error)
 
     threading.Thread(target=send, name="usage-report", daemon=True).start()
+
+
+_words = {"client": None}
+
+
+def live_words(cfg, client_id, text="", seq=0, persona="diablo", section="diablo", over=False):
+    """Sends the words he has said so far, or with over takes them down (voice/livewords.py). False when
+    the hub takes no more of them; raises when it could not be reached. The connection is kept, since
+    these go out several times a second while he speaks."""
+    if _words["client"] is None:
+        _words["client"] = httpx.Client(timeout=3)
+    response = _words["client"].post(
+        f"{cfg['hub_url'].rstrip('/')}/v1/ears/words", headers=_headers(cfg),
+        json={"id": client_id, "text": text, "seq": seq, "persona": persona, "section": section, "over": over})
+    if 400 <= response.status_code < 500:
+        return False
+    response.raise_for_status()
+    return bool(response.json().get("taken"))

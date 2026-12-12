@@ -38,6 +38,7 @@ import numpy as np
 
 from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import spoken as kept
+from . import livewords
 from . import state as vstate
 from hub import cues, personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -567,7 +568,7 @@ def early_sure(found):
 
 def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_speech_s=NO_SPEECH_S, tl=None,
            early=None, interrupt=None, interrupt_quiet_s=INTERRUPT_QUIET_S, judge=None, ends=None,
-           early_talk_s=None, noise=stt.is_noise):
+           early_talk_s=None, noise=stt.is_noise, live=None):
     """Audio from `after` (a monotonic time) until he has finished.
 
     A quiet of ears.silence_s ends the turn when the words so far read as finished, and
@@ -586,6 +587,7 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
     other people's talk is cut from the audio the probe and the caller get.
     ends(quiet, text), when given, decides the end in place of endturn.decide, early_talk_s is how much
     talk early still reads, and noise(text) names words early never gets.
+    live, a livewords.LiveWords, is handed every block as well, for the words on the screens.
     """
     policy = endturn.Policy.from_cfg(cfg)
     early_talk_s = EARLY_TALK_S if early_talk_s is None else early_talk_s
@@ -595,6 +597,8 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
         # Already heard before `after`: it counts like any other audio of the turn.
         pieces.append(np.asarray(start_audio, dtype=np.float32))
         pending = pieces[0].copy()
+        if live is not None:
+            live.feed(pieces[0], speech=False, spoke=False)
     spoke, quiet_s, heard_s, began = False, 0.0, 0.0, time.monotonic()
     # The cap on a turn counts from his first word: in speech control the ears may wait long
     # before he talks, and a cap from the start cut "Create a thread in T3 Code that makes it
@@ -642,6 +646,7 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
         pieces.append(block)
         samples += len(block)
         pending = np.concatenate([pending, block])
+        talk = mine = False
         while len(pending) >= 512:
             chunk = pending[:512]
             prob = vad.prob(chunk)
@@ -652,6 +657,7 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             speech = prob >= SPEECH_PROB
             his = judge.feed(frames, chunk, speech, until) if judge is not None else speech
             frames += 1
+            talk, mine = talk or speech, mine or his
             if speech:
                 heard_s += step
                 quiet_s = 0.0
@@ -667,6 +673,9 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
                     spoke = True
             else:
                 quiet_s += step
+        if live is not None:
+            live.feed(block if mine or not talk else np.zeros_like(block), speech=mine,
+                      spoke=spoke and (judge is None or judge.his_seconds() >= 0.2))
         quiet, talk_s = quiet_s, heard_s
         if judge is not None:
             if judge.version != seen:
@@ -940,6 +949,8 @@ def answer_or_background(work, tl, said, until=None, until_s=0.0):
     comes and its answer once it lands; a turn that starts while an earlier one is still thinking
     or unsaid joins that one's burst, and the burst is spoken as one merged reply (voice/burst.py).
     until, an Event, says the full brain has the turn: before that, up to until_s, the wait goes on."""
+    if tl.live is not None:
+        tl.live.hand_over()
     job = PENDING.start(work, tl, said)
     alone = PENDING.alone(job)
     if until is not None:
@@ -1489,6 +1500,7 @@ def _render_take(pieces):
 def animate(mic, settings, vad, tl, speaker=None, tap=None):
     """"Animate me": a beep, Marcus talks until "I'm done", a beep, he hears the last word,
     and the take comes back as Diablo acting it out, in a card beside the cursor."""
+    tl.drop_live()
     cfg = dict(settings.get())
     if speaker is not None:
         speaker.say("Sir, wait for the beep.", cfg, interruptible=False)
@@ -1550,6 +1562,7 @@ def dictate(mic, settings, vad, tl, speaker=None, first="", ended=False, since=N
     what he said in the same breath as "dictate", and ended that it already closed there:
     "dictate hello there, dictation done" types at once. since is where the line that started
     it stopped reading the mic, so words he goes straight on with are not lost."""
+    tl.drop_live()
     cfg = dict(settings.get())
     cfg.update({"ears.adaptive": "0", "ears.turn_max_s": DICTATION_PIECE_MAX_S,
                 "ears.silence_s": cfg.get("ears.dictation_pause_s") or DICTATION_PAUSE_S})
@@ -1713,7 +1726,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         if persona:
             tl.note(persona=address(persona))
 
-    client_id = f"ears-{uuid.uuid4()}"
+    client_id = tl.live.hand_over() if tl.live is not None else f"ears-{uuid.uuid4()}"
     tl.note(client_id=client_id)
     try:
         found = ask(cfg, text, context, shot, desktop, client_id=client_id,
@@ -1980,6 +1993,13 @@ def own_voice(cfg, tap=None, slack=0.0):
     return ownvoice.for_turn(cfg, slack=slack, sound=lambda since, until: sound_slack(tap, since=since, until=until))
 
 
+def live_words(cfg, tl, **more):
+    """His words on the screens while he says them (voice/livewords.py), kept on the turn's Timeline so
+    they end with it: answer_words hands them to the chat request, anything else takes them down."""
+    tl.live = livewords.LiveWords(cfg, persona=tl.info.get("persona") or ADDRESSED["persona"], **more)
+    return tl.live
+
+
 def notify_untrained():
     """One quiet pointer per boot that he can learn the name, never a nag."""
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -2088,6 +2108,7 @@ def tour_line(mic, speaker, cfg, detector, tap, tl, text):
 
 
 def run_tour(mic, speaker, cfg, detector, tap, tl):
+    tl.drop_live()
     tl.note(outcome="tour")
     log.info("tour")
     controls = {}
@@ -2329,7 +2350,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
                        probe=lambda clip: transcribe(clip, cfg), hold=set_holding, tl=tl,
                        early=lambda words: None if answer_to is not None and not opens_request(words) else
                        early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(), loop=in_loop),
-                       judge=own_voice(cfg, tap, slack), **({"no_speech_s": window} if window else {}))
+                       judge=own_voice(cfg, tap, slack), live=live_words(cfg, tl),
+                       **({"no_speech_s": window} if window else {}))
         audio, spoke = heard
     if not spoke:
         if window:
@@ -2466,6 +2488,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
             if len(words) <= 1:
                 words = words[0] if words else ""
     tl = tl or timeline.Timeline()
+    tl.drop_live()
     marks = ("ack_ready", "ack_spoken") if first else ("tts_ready", "spoken")
     shows = not tl.info.get("act", "").startswith("quick")
     if isinstance(words, str):
@@ -2558,18 +2581,26 @@ def loop_turn(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
     set_state("listening", holding=False, loop=True)
     new_reply()
     tl = timeline.Timeline("loop")
-    heard = record(mic, cfg, time.monotonic(), vad, probe=lambda clip: transcribe(clip, cfg),
-                   no_speech_s=LOOP_LISTEN_S, tl=tl,
-                   early=lambda words: early_read(cfg, words, commands.desktop_state, loop=True),
-                   interrupt=PENDING.has_speech, judge=own_voice(cfg, tap))
+    try:
+        heard = record(mic, cfg, time.monotonic(), vad, probe=lambda clip: transcribe(clip, cfg),
+                       no_speech_s=LOOP_LISTEN_S, tl=tl,
+                       early=lambda words: early_read(cfg, words, commands.desktop_state, loop=True),
+                       interrupt=PENDING.has_speech, judge=own_voice(cfg, tap),
+                       live=live_words(cfg, tl, shows=lambda words: loop_to_claude(cfg, words)
+                                       and not (dictation is not None and dictation.busy())))
+    except BaseException:
+        tl.drop_live()
+        raise
     audio, spoke = heard
     if not spoke:
+        tl.drop_live()
         return None
     # A loop line has no name: its clock starts when he started talking.
     tl.rebase("speech_start")
     try:
         return _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard, tl)
     finally:
+        tl.drop_live()
         if not tl.info.get("background"):
             tl.mark("end")
             tl.save()
@@ -2679,6 +2710,7 @@ NAME_CALLS = ("hey", "hi", "hello", "oi", "ok", "okay", "yo", "um", "uh", "hm", 
 def name_break(mic, settings, speaker, vad, detector, tap, heard, tl):
     """A speech control line that was only the name: its own timeline ends here, so it does not
     take in the request and the answer that follow, then the break."""
+    tl.drop_live()
     tl.note(outcome="name, listening for the request")
     tl.mark("end")
     tl.save()
@@ -3067,6 +3099,7 @@ def timed_turn(tl, *args, **kwargs):
         tl.note(outcome="failed")
         raise
     finally:
+        tl.drop_live()
         if not tl.info.get("background"):
             tl.mark("end")
             tl.save()
@@ -3184,6 +3217,15 @@ class PracticeDesk:
             self.tl = None
 
     def listen(self, item):
+        heard = None
+        try:
+            heard = self._listen(item)
+        finally:
+            if heard is None or heard.why:
+                self.tl.drop_live()
+        return heard
+
+    def _listen(self, item):
         cfg = dict(self.cfg())
         cfg["ears.turn_max_s"] = practice.TALK_MAX_S
         tl = self.tl = timeline.Timeline("practice")
@@ -3207,7 +3249,8 @@ class PracticeDesk:
                            probe=lambda clip: transcribe(clip, cfg, japanese=japanese), tl=tl, early=settled,
                            ends=lambda quiet, words: practice.ends(item, quiet, words), early_talk_s=practice.EARLY_TALK_S,
                            noise=lambda words: False, no_speech_s=practice.LISTEN_S, interrupt=lambda: PENDING.has_speech() or not self.may(),
-                           judge=own_voice(cfg, self.tap, 0.0))
+                           judge=own_voice(cfg, self.tap, 0.0),
+                           live=live_words(cfg, tl, section="practice", japanese=japanese))
         audio, spoke = heard
         if not spoke:
             set_state("thinking", step="")
@@ -3256,6 +3299,8 @@ class PracticeDesk:
 
     def silence(self, item):
         """Tells the hub nothing came. What it answers, the question once more or nothing, waits as usual."""
+        if self.tl is not None:
+            self.tl.drop_live()
         try:
             practice.keep(hubclient.practice_silence(self.cfg(), str(item.get("id") or "")))
         except (httpx.HTTPError, ValueError) as error:

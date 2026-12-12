@@ -689,7 +689,7 @@ def view():
         "id": session, "persona": state["persona"], "status": state["status"], "started": state["started"],
         "right": state["right"], "missed": state["missed"], "item": shown,
         "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": row["text"],
-                   "verdict": (row["meta"] or {}).get("verdict", "")} for row in db.coach_lines(session, 60) if row["text"]],
+                   "verdict": (row["meta"] or {}).get("verdict", ""), "client_id": row["client_id"]} for row in db.coach_lines(session, 60) if row["text"]],
     }}
 
 

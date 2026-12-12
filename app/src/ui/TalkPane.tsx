@@ -167,7 +167,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
               <Text style={{ color: color.attentionInk, fontFamily: font.heavy, ...type.body }}>!</Text>
             </View>
           ) : null}
-          <View style={came ? { flexShrink: 1, paddingTop: BADGE_ROOM.top, paddingRight: BADGE_ROOM.right } : { flexShrink: 1 }}>
+          <View style={came || l.state === "live" ? { flexShrink: 1, paddingTop: BADGE_ROOM.top, paddingRight: BADGE_ROOM.right } : { flexShrink: 1 }}>
           <View
             style={[
               bubble(true, tail),

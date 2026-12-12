@@ -5,7 +5,7 @@ import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarti
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
-import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
 
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
@@ -16,6 +16,8 @@ const UNVOICED_LINES = 30;
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
+/** Where live words go that answer the Japanese practice question. */
+const PRACTICE = "practice";
 
 /**
  * Where the app stands with the hub. `starting` until the first round has run, `unpaired`
@@ -33,7 +35,8 @@ export type Shown = {
   ts: number;
   meta: Record<string, unknown> | null;
   persona: string | null;
-  state: "sent" | "queued" | "sending" | "failed";
+  /** `live` is a line he is still saying at his desk. */
+  state: "sent" | "queued" | "sending" | "failed" | "live";
   clientId: string | null;
   error: string | null;
   expressive?: string | null;
@@ -78,6 +81,8 @@ export type EngineState = {
   memoryTick: number;
   /** Goes up each time the Japanese practice moved on the hub, spoken at the desk or typed here. */
   practiceTick: number;
+  /** The answer he is saying out loud to the practice question right now. */
+  practiceLive: LiveWords | null;
   /** Claude's sign-in on the hub, or null until a hub that has one answered. */
   claude: ClaudeAuth | null;
   pairing: Pairing;
@@ -149,6 +154,10 @@ export class Engine {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private speakTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What he is saying at his desk right now, by the client id its message will have. */
+  private live = new Map<string, { words: LiveWords; timer: ReturnType<typeof setTimeout> }>();
+  /** Stored lines that were shown while he said them keep the key they had then. */
+  private wasLive = new Set<string>();
   private stream: { controller: AbortController; base: string; watchdog: ReturnType<typeof setTimeout> | null } | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** The send on its way, aborted when the hub it went to is gone so the line goes again. */
@@ -178,6 +187,7 @@ export class Engine {
     panelTick: {},
     memoryTick: 0,
     practiceTick: 0,
+    practiceLive: null,
     claude: null,
     pairing: { working: false, error: null, confirm: null },
     hubWatch: emptyWatch(),
@@ -1028,6 +1038,38 @@ export class Engine {
     const turns: Record<string, Turn> = {};
     for (const l of this.store?.outbox ?? []) if (l.clientId === this.state.sending && this.state.turns[l.section]) turns[l.section] = this.state.turns[l.section];
     if (this.state.busy.length || Object.keys(this.state.turns).length !== Object.keys(turns).length) this.set({ busy: [], turns });
+    for (const id of [...this.live.keys()]) this.dropLive(id);
+  }
+
+  /** Words he is saying right now. They are only ever shown: no store, no outbox. */
+  private hearLive(e: LiveWords) {
+    if (typeof e.id !== "string" || typeof e.text !== "string") return;
+    if (e.state === "gone" || !e.text) return this.dropLive(e.id);
+    const was = this.live.get(e.id);
+    if (was) clearTimeout(was.timer);
+    const ttl = typeof e.ttl_s === "number" && e.ttl_s > 0 ? e.ttl_s : 6;
+    this.live.set(e.id, { words: e, timer: setTimeout(() => this.dropLive(e.id), ttl * 1000) });
+    this.showLive(e);
+  }
+
+  /** The practice has these answers in its own lines now, so they are no longer his live words. Null when no practice is on. */
+  heardLive(ids: (string | null)[] | null) {
+    for (const [id, { words }] of [...this.live]) if (words.section === PRACTICE && (!ids || ids.includes(id))) this.dropLive(id);
+  }
+
+  private dropLive(id: string) {
+    const was = this.live.get(id);
+    if (!was) return;
+    clearTimeout(was.timer);
+    this.live.delete(id);
+    this.showLive(was.words);
+  }
+
+  private showLive(e: LiveWords) {
+    if (e.section === PRACTICE) {
+      const now = [...this.live.values()].map((l) => l.words).filter((w) => w.section === PRACTICE);
+      this.set({ practiceLive: now[now.length - 1] ?? null });
+    } else if (this.store) this.show(e.section);
   }
 
   private onEvent(hub: Hub, event: HubEvent) {
@@ -1105,6 +1147,9 @@ export class Engine {
         if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
         break;
       }
+      case "live_words":
+        this.hearLive(event as LiveWords);
+        break;
       case "coach":
         this.set({ practiceTick: this.state.practiceTick + 1 });
         break;
@@ -1159,12 +1204,22 @@ export class Engine {
       if (meta?.superseded_by != null) continue;
       const clientId = meta?.client_id != null ? String(meta.client_id) : null;
       const persona = typeof m.persona === "string" && m.persona ? m.persona : typeof meta?.persona === "string" ? meta.persona : null;
-      out.push({ key: `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null, expressive: m.expressive ?? null, voice: m.voice ?? null });
+      const spoken = clientId != null ? this.live.get(clientId) : undefined;
+      if (spoken) {
+        clearTimeout(spoken.timer);
+        this.live.delete(clientId!);
+        this.wasLive.add(clientId!);
+      }
+      out.push({ key: clientId != null && m.role === "user" && this.wasLive.has(clientId) ? `w${clientId}` : `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null, expressive: m.expressive ?? null, voice: m.voice ?? null });
     }
     for (const l of this.store.outbox) {
       if (l.section !== section) continue;
       const state = l.state === "failed" ? "failed" : this.state.sending === l.clientId ? "sending" : "queued";
       out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: null, state, clientId: l.clientId, error: l.error });
+    }
+    for (const { words: w } of this.live.values()) {
+      if (w.section !== section) continue;
+      out.push({ key: `w${w.id}`, id: null, role: "user", text: w.text, ts: w.since, meta: null, persona: w.persona || null, state: "live", clientId: w.id, error: null });
     }
     return out;
   }

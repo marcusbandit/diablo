@@ -121,6 +121,12 @@ def ears_state_off_the_live_orb(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def live_words_off_the_real_service(tmp_path, monkeypatch):
+    """A turn in a test never has its audio written down by this box's diablo-livewords."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
 def diablo_speaks_first():
     """Who answered last is process state (hub/personas.py); each test starts with nobody, so a
     turn routed to Milim in one test never changes the voice another one hears."""
