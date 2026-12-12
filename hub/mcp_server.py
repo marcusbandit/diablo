@@ -1504,6 +1504,7 @@ def serve(stdin=sys.stdin, stdout=sys.stdout):
 
 
 def main():
+    owner.apply_zone()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     db.init(DB_PATH)
     serve()

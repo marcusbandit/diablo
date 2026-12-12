@@ -136,9 +136,9 @@ def _chosen(lamps, target):
         return list(lamps.items()), None
     chosen = []
     for word in wanted:
-        slot = TARGETS.get(word, word if word in NAMES else None)
-        if slot is None or slot not in lamps:
-            return None, f"unknown light {word}; known: {', '.join(NAMES.values())}"
+        slot = TARGETS.get(word, word)
+        if slot not in lamps:
+            return None, f"unknown light {word}; known: {', '.join(NAMES.get(slot, slot) for slot in lamps)}"
         if slot not in dict(chosen):
             chosen.append((slot, lamps[slot]))
     return chosen, None
@@ -371,7 +371,7 @@ def lamp_states():
     if not isinstance(every, dict):
         return []
     out = []
-    for slot in NAMES:
+    for slot in [*NAMES, *(slot for slot in lamps if slot not in NAMES)]:
         info = every.get(str(lamps.get(slot)))
         if not isinstance(info, dict):
             continue

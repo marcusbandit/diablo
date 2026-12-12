@@ -21,7 +21,7 @@ from functools import lru_cache
 
 from . import furigana, owner, romaji
 
-TITLES = "|".join(dict.fromkeys(("sir", re.escape(owner.title().lower()))))
+TITLES = "|".join(dict.fromkeys(filter(None, ("sir", " ".join(re.findall(r"[a-z0-9]+(?:'[a-z]+)?", owner.title().lower()))))))
 
 RIGHT, CLOSE, UNSURE, ECHO = "right", "close", "unsure", "echo"
 GIVE_UP, REPEAT, STOP, WAIT, HINT = "give up", "repeat", "stop", "wait", "hint"

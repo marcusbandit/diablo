@@ -215,7 +215,7 @@ class TestFollowUps(Case):
         thread_id, message, _ = self.world.sent[0]
         self.assertIn(f"https://github.com/{REPO}/pull/7 is still open", message)
         self.assertIn("not Robin's approval", message)
-        self.assertIn("NEEDS ROBIN:", message)
+        self.assertIn("NEEDS OWNER:", message)
         self.assertEqual((self.state(), self.card()["state"], self.card()["step"]), ("open", "working", "Finishing pull request 7"))
         self.world.merged(7)
         self.world.run("mcp:a")
@@ -266,13 +266,13 @@ class TestFollowUps(Case):
         self.assertEqual((len(self.world.sent), self.state()), (1, "held"))
 
     def test_the_threads_own_question_is_put_to_him(self):
-        self.launch(project=HUB, prs=[self.world.pr(7)], said="Ready.\n\n**NEEDS ROBIN: May I drop the old table?**")
+        self.launch(project=HUB, prs=[self.world.pr(7)], said="Ready.\n\n**NEEDS OWNER: May I drop the old table?**")
         self.assertEqual((self.state(), self.world.sent), ("held", []))
         self.assertEqual(self.card()["ask"]["question"], "May I drop the old table?")
         self.assertEqual(self.labels(), ["Yes", "Let it go"])
 
     def test_its_question_is_read_without_a_pull_request_too(self):
-        self.launch(project=HUB, said="NEEDS ROBIN: May I drop the old table?")
+        self.launch(project=HUB, said="NEEDS OWNER: May I drop the old table?")
         self.assertEqual((self.state(), self.card()["ask"]["question"]), ("held", "May I drop the old table?"))
         self.tap("Yes")
         self.world.run("mcp:a", said="Dropped.")
@@ -345,7 +345,7 @@ class TestBrokenOff(Case):
 
 class TestAnswers(Case):
     def held(self):
-        self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS ROBIN: Ship it?")
+        self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS OWNER: Ship it?")
 
     def test_yes_is_carried_back_with_his_approval(self):
         self.held()
@@ -428,7 +428,7 @@ class TestAnswers(Case):
 class TestHeld(Case):
     def setUp(self):
         super().setUp()
-        self.launch(project=HUB, prs=[self.world.pr(7)], said="NEEDS ROBIN: Ship it?")
+        self.launch(project=HUB, prs=[self.world.pr(7)], said="NEEDS OWNER: Ship it?")
 
     def test_it_settles_by_itself_once_merged(self):
         self.world.merged(7)
@@ -615,7 +615,7 @@ class TestProtections(Case):
         self.assertEqual((self.state("mcp:b"), self.world.sent), ("done", []))
 
     def test_new_work_in_a_watched_thread_starts_the_count_anew(self):
-        self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS ROBIN: Ship it?")
+        self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS OWNER: Ship it?")
         db.add_watch("mcp:a", "box-a", "Timer app", "main")
         self.assertEqual(t3settle.record_of(db.get_watch("mcp:a")), {"created": db.get_watch("mcp:a")["created"]})
 

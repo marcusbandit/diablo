@@ -16,8 +16,8 @@ apart from the owner's name.
 |---|---|---|
 | `DIABLO_OWNER_NAME` | none | His first name in prompts and on cards. Without it, prompts say "your owner" and cards say "You". |
 | `DIABLO_OWNER_FULL_NAME` | his first name | The name on mail sent from his own accounts and in the mail prompts. |
-| `DIABLO_OWNER_TITLE` | `sir` | How the butler addresses him, sparingly. |
-| `DIABLO_TIMEZONE` | `Europe/Copenhagen` | His day, reminders, quiet hours and check-ins. An unknown zone falls back to the default. |
+| `DIABLO_OWNER_TITLE` | `sir` | How the butler addresses him, sparingly. Not "my lord": the persona rules that one out. |
+| `DIABLO_TIMEZONE` | `Europe/Copenhagen` | His day, reminders, quiet hours and check-ins. Once set, the hub runs on this clock whatever the box's own is. An unknown zone falls back to the default. |
 | `DIABLO_CURRENCY` | `DKK` | Prices, purchase caps and the money word in prompts. |
 | `DIABLO_LOCALE` | `da-DK` | The language shops answer in. |
 | `DIABLO_OWNER_LANGUAGES` | `English,Japanese,Danish` | The languages he speaks, first one first. |
@@ -100,7 +100,7 @@ for a message to that person. docs/mail.md has the rest.
 
 | Key | Default | What it does |
 |---|---|---|
-| `DIABLO_HUE_NAMES` | `left=corner lamp,corner,the corner; up=ceiling panel,panel,ceiling,surimu,room; right=wood lamp,wood` | Each lamp slot's spoken name, then its nicknames. The slots are the keys of the `hue_lamps` setting. |
+| `DIABLO_HUE_NAMES` | `left=corner lamp,corner,the corner; up=ceiling panel,panel,ceiling,surimu,room; right=wood lamp,wood` | Each lamp slot's spoken name, then its nicknames. The slots are the keys of the `hue_lamps` setting; one left out goes by its slot. |
 | `DIABLO_MILIM_VOICE_ID` | the built-in Cartesia voice | Milim's voice. |
 | `DIABLO_DELIVERY_AT` | the phone's last location | Where Uber Eats delivers, as `lat,lon`. |
 | `DIABLO_UBEREATS_COOKIES` | `~/.config/diablo/ubereats-cookies.txt` | The Uber Eats login. |

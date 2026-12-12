@@ -3268,6 +3268,7 @@ def split_personas():
 
 @app.on_event("startup")
 async def on_startup():
+    owner.apply_zone()
     db.init(DB_PATH)
     if not standby.is_standby():
         await asyncio.to_thread(split_personas)

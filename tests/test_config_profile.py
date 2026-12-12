@@ -192,14 +192,53 @@ def _fresh(code, env):
     return done.stdout
 
 
-def test_a_thread_asks_for_the_owner_by_his_configured_name():
-    code = ("from hub import t3settle as t; print(t.MARK); print(t.MESSAGES['ship']); "
-            "print(t.NEEDS.findall('Done.\\n\\n**' + t.MARK + ': Ship it?**\\nNEEDS OWNER: Or not?'))")
+def test_a_thread_asks_with_one_marker_and_the_name_still_counts():
+    code = ("from hub import t3settle as t; print(t.MESSAGES['ship']); "
+            "print(t.NEEDS.findall('Done.\\n\\n**NEEDS ROBIN: Ship it?**\\nNEEDS OWNER: Or not?\\nNEEDS WORK: no'))")
     named = _fresh(code, {**os.environ, **PROFILE})
-    assert "NEEDS ROBIN" in named and "Robin was asked whether to merge {prs}" in named
+    assert "NEEDS OWNER: <one short" in named and "Robin was asked whether to merge {prs}" in named
     assert "['Ship it?', 'Or not?']" in named and "{owner}" not in named.lower()
     unnamed = _fresh(code, {**os.environ, **PROFILE, "DIABLO_OWNER_NAME": ""})
-    assert "NEEDS OWNER: <one short" in unnamed and "Your owner was asked" in unnamed
+    assert "NEEDS OWNER: <one short" in unnamed and "Your owner was asked" in unnamed and "['Or not?']" in unnamed
+
+
+def test_the_hub_runs_on_the_owners_clock():
+    code = ("import datetime as dt; from hub import owner; owner.apply_zone(); "
+            "print(dt.datetime.fromtimestamp(1765580400).strftime('%d %H:%M'))")
+    env = {**os.environ, **PROFILE, "TZ": "UTC"}
+    assert _fresh(code, env).strip() == "12 18:00"
+    assert _fresh(code, {**env, "DIABLO_TIMEZONE": ""}).strip() == "12 23:00"
+
+
+def test_a_reminder_goes_to_the_service_with_his_offset(monkeypatch):
+    from hub.modules import reminders
+
+    assert reminders._due("2026-11-20T13:00") == "2026-11-20T13:00"
+    monkeypatch.setenv("DIABLO_TIMEZONE", "America/Toronto")
+    assert reminders._due("2026-11-20T13:00") == "2026-11-20T13:00-05:00"
+    assert reminders._due("2026-11-20T13:00+01:00") == "2026-11-20T13:00+01:00"
+    assert [reminders._due(text) for text in ("+20m", "2026-11-20", "")] == ["+20m", "2026-11-20", ""]
+    assert reminders._due("13:00").endswith(("T13:00-05:00", "T13:00-04:00"))
+
+
+def test_a_lamp_with_no_configured_name_still_counts(monkeypatch):
+    from unittest import mock
+
+    monkeypatch.setattr(hue, "NAMES", {"left": "desk lamp"})
+    monkeypatch.setattr(hue, "TARGETS", {"left": "left", "desk lamp": "left"})
+    lamps = {"left": "1", "up": "2"}
+    assert hue._chosen(lamps, "up") == ([("up", "2")], None)
+    assert hue._chosen(lamps, "attic") == (None, "unknown light attic; known: desk lamp, up")
+    monkeypatch.setattr(hue, "_bridge", lambda: ("192.0.2.5", "key", lamps))
+    reply = mock.Mock(json=lambda: {"1": {"state": {"on": True}}, "2": {"state": {"on": False}}})
+    monkeypatch.setattr(hue.httpx, "get", lambda *a, **k: reply)
+    assert [(lamp["id"], lamp["name"]) for lamp in hue.lamp_states()] == [("left", "desk lamp"), ("up", "up")]
+
+
+def test_a_title_with_marks_is_still_filler():
+    code = ("from hub import answers, duereminders; print(answers._STOP.match(answers.plain('stop, mr. example')) is not None, "
+            "{'mr', 'example'} <= duereminders.DONE_FILL)")
+    assert _fresh(code, {**os.environ, **PROFILE, "DIABLO_OWNER_TITLE": "Mr. Example"}).strip() == "True True"
 
 
 def test_spoken_prompts_and_replies_carry_the_configured_name_and_title():

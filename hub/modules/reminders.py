@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 
 REMIND = os.environ.get("DIABLO_REMIND_BIN", os.path.expanduser("~/.local/bin/remind"))
@@ -10,11 +11,14 @@ from .. import owner
 from .common import ActFailed, Cache, unavailable
 
 ID = "reminders"
+SERVICE_ZONE = "Europe/Copenhagen"
 TITLE = "Reminders"
 NAMES = ("add_reminder", "list_reminders", "cancel_reminder")
 WRITES = ("add_reminder", "cancel_reminder")
 _cache = Cache(10, keep_none=True)
 CACHES = (_cache,)
+CLOCK_NOTE = "" if owner.zone_name() == SERVICE_ZONE else (
+    f" The due and next times it answers with are in {SERVICE_ZONE}; tell him them in his own time, {owner.zone_name()}.")
 
 TOOLS = [
     {
@@ -25,7 +29,7 @@ TOOLS = [
             "after a conversation), it shows as a card on his desktop and in the app, and his phone pings. One "
             "missed while the Pi was down arrives late, never not at all. Use this for every remind me order, "
             "never a session cron job, "
-            "which dies with the hub. Weekly repeats on the weekday of due. Confirm the time the tool returns."
+            "which dies with the hub. Weekly repeats on the weekday of due. Confirm the time the tool returns." + CLOCK_NOTE
         ),
         "inputSchema": {
             "type": "object",
@@ -53,7 +57,7 @@ TOOLS = [
         "description": (
             "The reminders that are set, with their ids and next times. include_past also shows fired and "
             "cancelled ones with how their last delivery went: whether it was spoken at his desk, shown on the "
-            "desktop, pushed to his phone, and what he answered."
+            "desktop, pushed to his phone, and what he answered." + CLOCK_NOTE
         ),
         "inputSchema": {
             "type": "object",
@@ -72,12 +76,32 @@ TOOLS = [
 ]
 
 
+def _due(text):
+    """A wall time in his zone with its UTC offset added, when that is not the zone the reminder
+    service reads wall times in. An offset, a relative time and anything unread pass as they are."""
+    text = str(text or "").strip()
+    if owner.zone_name() == SERVICE_ZONE:
+        return text
+    now = dt.datetime.now(owner.zone())
+    try:
+        if re.fullmatch(r"\d{1,2}:\d{2}", text):
+            wall = dt.datetime.combine(now.date(), dt.datetime.strptime(text, "%H:%M").time(), owner.zone())
+            wall += dt.timedelta(days=1) if wall <= now else dt.timedelta()
+        else:
+            wall = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return text
+    if len(text) == 10:
+        return text
+    return (wall if wall.utcoffset() is not None else wall.replace(tzinfo=owner.zone())).isoformat(timespec="minutes")
+
+
 def _argv(name, arguments):
     if name == "add_reminder":
         repeat = str(arguments.get("recurrence") or "none")
         task = ["--task"] if arguments.get("task") else []
         return ["add", "--repeat", repeat, *task, "--source", "diablo", "--",
-                str(arguments.get("due") or ""), str(arguments.get("text") or "")]
+                _due(arguments.get("due")), str(arguments.get("text") or "")]
     if name == "list_reminders":
         return ["list", "--all"] if arguments.get("include_past") else ["list"]
     if name == "cancel_reminder":

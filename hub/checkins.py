@@ -714,7 +714,7 @@ CREATINE_NO_KEYS = {"no", "nope", "nah", "not", "haven't", "havent", "didn't", "
 CREATINE_WORDS = CREATINE_YES_KEYS | CREATINE_NO_KEYS | {
     "i", "i've", "ive", "i'll", "it", "my", "creatine", "just", "this", "morning", "earlier", "today", "of", "course",
     "sir", "thanks", "thank", "you", "have", "did", "will", "take", "now", "yet", "to", "do", "oops", "soon", "later",
-    "so", "the", "go", "ago", "a", "while", "endnu", "and", "okay", "ok", *owner.title().lower().split()}
+    "so", "the", "go", "ago", "a", "while", "endnu", "and", "okay", "ok", *plain(owner.title())}
 CREATINE_I_DID = (("i", "did"), ("i", "have"), ("i", "do"))
 CREATINE_RE = re.compile(r"\b(?:creatine|kreatin)\b", re.IGNORECASE)
 CREATINE_WORD = r"(?:creatine|kreatin)"
@@ -738,7 +738,7 @@ CREATINE_SCAN = 5000
 CREATINE_REMINDER_WORDS = {
     "creatine", "kreatin", "take", "taking", "taken", "took", "have", "your", "my", "the", "a", "of", "dose", "daily",
     "it", "it's", "is", "time", "for", "to", "today", "today's", "now", "and", "don't", "dont", "not", "do", "forget",
-    "remember", "with", "water", "sir", "please", "g", "gram", "grams", "you", "tag", "dit", "din", *owner.title().lower().split()}
+    "remember", "with", "water", "sir", "please", "g", "gram", "grams", "you", "tag", "dit", "din", *plain(owner.title())}
 REMINDER_LATE = "My apologies, this reminder arrives late."
 REMINDER_OPENING_RE = re.compile(
     r"^(?:Pardon the interruption\. You asked me to remind you:|The hour you named has arrived\.|"

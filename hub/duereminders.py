@@ -55,7 +55,6 @@ KIND = "reminder"
 CLIENT_RE = re.compile(r"^remind-task-(\d+)-(\d+)-(\d+)$")
 ZONE = owner.zone()
 TITLE = owner.title().lower()
-TITLE_WORDS = set(TITLE.split())
 
 TICK_S = 10
 PROBE_S = 20
@@ -88,6 +87,7 @@ LABELS = ("Done", "In 10 minutes", "Dismiss")
 DONE, SNOOZE, DISMISS = 0, 1, 2
 
 WORD_RE = re.compile(r"[a-z0-9æøå']+")
+TITLE_WORDS = set(WORD_RE.findall(TITLE))
 DONE_WORDS = {"done", "did", "finished", "took", "taken", "yes", "yeah", "yep", "yup", "complete", "completed", "ja"}
 DONE_FILL = DONE_WORDS | {"i", "it", "i've", "ive", "have", "already", "just", "now", "sir", "thanks", "thank", "you",
                           "that", "all", "is", "it's", "its", "and", "ok", "okay"} | TITLE_WORDS

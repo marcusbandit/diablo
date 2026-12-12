@@ -9,7 +9,7 @@ is settled. advance() takes one finished thread a step further:
               requests is open (hub/pulls.py). Partner work waits PARTNER_GRACE_S first, so the owner can read it.
     open      a pull request really is open: the hub sends the thread a message to finish the job under its
               own repo's rules and watches it again, at most FOLLOW_UPS times. The hub never merges.
-    held      only the owner can say: the thread wrote a NEEDS line (MARK), its pull requests are still drafts
+    held      only the owner can say: the thread wrote a NEEDS OWNER line, its pull requests are still drafts
               or still open after the follow-ups, its run failed or was stopped, it stayed undone for
               OVERDUE_S, or its box stopped answering. The task card waits with one question and its
               options. answer() carries his pick back to the thread; his own words reach it through Diablo.
@@ -50,8 +50,8 @@ MESSAGE_PAGES = 5
 BUSY = {"running", "queued", "pending", "starting", "requested", "preparing"}
 WAIT, KEEP, ASK = "wait", "keep", "ask"
 WAITS_ON_HIM = f"waits on {owner.called()}"
-MARK = f"NEEDS {owner.name().upper() or 'OWNER'}"
-NEEDS = re.compile(rf"^[\s>*_`-]*(?:{re.escape(MARK)}|NEEDS OWNER)[*_`]*\s*:[*_`]*\s*(\S.*?)[\s*_`]*$", re.MULTILINE)
+MARK = "NEEDS OWNER"
+NEEDS = re.compile(rf"^[\s>*_`-]*NEEDS (?:OWNER{owner.alt().upper()})[*_`]*\s*:[*_`]*\s*(\S.*?)[\s*_`]*$", re.MULTILINE)
 
 WORDS = {
     "ship": "{title} is finished, but {prs} still open. Should this be merged?",

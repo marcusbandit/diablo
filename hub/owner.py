@@ -5,6 +5,8 @@ name, {owner_full} for his full name, {title} for how the butler addresses him, 
 currency in words. With no name set, prompts say "your owner" and cards say "you".
 """
 
+import os
+import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import localenv
@@ -67,6 +69,14 @@ def zone_name():
     except (ZoneInfoNotFoundError, ValueError):
         return DEFAULT_ZONE
     return wanted
+
+
+def apply_zone():
+    """Puts this process, and what it starts, on his clock when DIABLO_TIMEZONE is set, so code that
+    reads local time (quiet hours, the meal day) follows it on a box in another zone."""
+    if localenv.get("DIABLO_TIMEZONE").strip():
+        os.environ["TZ"] = zone_name()
+        time.tzset()
 
 
 def zone():
