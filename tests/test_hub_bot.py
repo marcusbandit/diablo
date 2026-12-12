@@ -99,8 +99,19 @@ class TestBrainCommand(BotCase):
         self.assertEqual(len(changed), 3)
 
     def test_model_follows_the_current_backend(self):
-        bot.apply_brain(["opencode", "fireworks-ai/glm"])
-        self.assertEqual(settings.get("brain.opencode.model"), "fireworks-ai/glm")
+        bot.apply_brain(["api", "fireworks-ai/glm"])
+        self.assertEqual(settings.get("llm_model"), "fireworks-ai/glm")
+
+    def test_a_retired_backend_changes_nothing(self):
+        bot.apply_brain(["claude", "opus"])
+        changed = bot.apply_brain(["opencode"])
+        self.assertEqual(settings.get("brain.backend"), "claude")
+        self.assertEqual(settings.get("brain.claude.model"), "claude-opus-5-5")
+        self.assertIn("retired", changed[0])
+
+    def test_the_rank_settings_keep_their_empty_defaults(self):
+        for key in ("rank.imp", "rank.baron", "rank.marquis", "rank.duke", "rank.lord"):
+            self.assertEqual(settings.DEFAULTS.get(key), "", key)
 
 
 def _context():

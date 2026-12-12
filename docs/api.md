@@ -304,7 +304,7 @@ that no say line carried, so nothing is said twice. A sentence
 counts as carried only when a say line was that same sentence, so a closing "Done." after
 "Checking whether the build is done." is still said. A reply with
 expression cues also has `expressive`, and `rest_expressive` beside `rest`. A brain without
-partial messages (opencode, the api brain, an older CLI) sends its sentences when each whole text
+partial messages (the api brain, an older CLI) sends its sentences when each whole text
 block is done, or none at all; the answer then comes in `done` as before.
 
 A turn cannot be rewritten once answered, since the brain's session already holds it, so editing

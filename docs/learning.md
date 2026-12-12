@@ -79,7 +79,7 @@ minutes; an answer that is not JSON counts as nothing to keep and moves on.
 ## Facts in every turn
 
 Before, facts only reached a turn when the thread picker said the line needed them, or through
-the `recall_facts` tool. Now every claude or opencode turn can carry a facts block in its bracket
+the `recall_facts` tool. Now every claude turn can carry a facts block in its bracket
 context (never in the charter, which stays byte-stable for the prompt cache): the 8 newest facts
 and up to 20 that share words with the new line. The hub remembers, per conversation lane and
 claude session, which facts that session has already been given, and sends only new or changed

@@ -364,16 +364,6 @@ class TestAsk(Case):
         house.assert_not_called()
         self.assertTrue(refused.startswith("refused"))
 
-    def test_a_locked_turn_on_opencode_runs_on_the_guarded_api_brain(self):
-        db.set_setting("brain.backend", "opencode")
-        opencode = mock.AsyncMock(return_value=brains.Turn(backend="opencode", text="Hi."))
-        api = mock.AsyncMock(return_value=brains.Turn(backend="api", text="Hi."))
-        with mock.patch.object(brains, "run_opencode", new=opencode), mock.patch.object(brains, "run_api", new=api), \
-                mock.patch.object(lockguard, "screen", return_value="locked"):
-            asyncio.run(brains.ask("web-x", "hi", origin=VOICE))
-        opencode.assert_not_called()
-        api.assert_called_once()
-
     def test_the_api_agent_loop_never_runs_a_refused_tool(self):
         self.arm("locked", conv="web-x")
         call = {"id": "c1", "type": "function", "function": {"name": "run_shell", "arguments": json.dumps({"command": "loginctl unlock-session"})}}

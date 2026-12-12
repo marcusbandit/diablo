@@ -1,11 +1,10 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from voice import messages, skills
+from voice import messages
 
 
 class TestDiscordHelpers(unittest.TestCase):
@@ -55,24 +54,6 @@ class TestSummary(unittest.TestCase):
 
     def test_problems_are_spoken(self):
         self.assertIn("could not read telegram: not logged in", messages.summarize([], ["telegram: not logged in"]))
-
-
-class TestSkillWiring(unittest.TestCase):
-    def test_check_messages_is_a_tell_skill_that_speaks_the_summary(self):
-        rows = [messages.row("telegram", "Anna", "Anna", "hi", 1)]
-        with mock.patch("voice.messages.check", return_value=(rows, [])):
-            kind, ok, text = skills.run("check_messages", {"source": "telegram"}, {})
-        self.assertEqual((kind, ok), ("tell", True))
-        self.assertIn("Anna: hi", text)
-
-    def test_check_with_only_problems_fails_so_he_explains(self):
-        with mock.patch("voice.messages.check", return_value=([], ["discord: needs a token"])):
-            kind, ok, text = skills.run("check_messages", {}, {})
-        self.assertFalse(ok)
-        self.assertIn("needs a token", text)
-
-    def test_read_without_a_chat_fails(self):
-        self.assertFalse(skills.run("read_messages", {}, {})[1])
 
 
 if __name__ == "__main__":

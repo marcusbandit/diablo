@@ -4,8 +4,7 @@ Every path that turns Diablo's audio into words, and where its model runs.
 
 | path | where it transcribes | model |
 | --- | --- | --- |
-| Desk voice loop (voice/__main__.py) | gvoice daemon on the desk box, `GET /file/<wav>` on 127.0.0.1:8756, Groq through the hub when it fails | large-v3-turbo int8_float16, RTX 3090, or Groq whisper-large-v3-turbo |
-| Ears, wake then request (voice/ears.py) | the same, with the same fallback | the same |
+| Ears, wake then request (voice/ears.py) | gvoice daemon on the desk box, `GET /file/<wav>` on 127.0.0.1:8756, Groq through the hub when it fails | large-v3-turbo int8_float16, RTX 3090, or Groq whisper-large-v3-turbo |
 | Ears end-of-turn checks and early reads | the gvoice daemon only | large-v3-turbo |
 | Dictation checks (voice/dictation.py) | the gvoice daemon only | the same |
 | gvoice dictation itself | in process on banditbox | the same, two copies |
