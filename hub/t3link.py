@@ -233,25 +233,88 @@ def _rpc_body(response):
     raise RuntimeError(f"no json-rpc body in: {text[:200]}")
 
 
-def call_tool(env, name, arguments=None, timeout=60):
-    entry = load().get(env) or {}
-    if not entry.get("token"):
-        raise RuntimeError(f"no t3 link to {env}")
+def _open(client, entry):
+    """The headers of an initialized MCP session with one T3 server."""
     headers = {
         "Authorization": f"Bearer {entry['token']}",
         "Accept": "application/json, text/event-stream",
         "Content-Type": "application/json",
     }
+    init = client.post(entry["url"], headers=headers, json={
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "diablo-hub", "version": "2"}},
+    })
+    init.raise_for_status()
+    session = init.headers.get("mcp-session-id")
+    if session:
+        headers["mcp-session-id"] = session
+    client.post(entry["url"], headers=headers, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+    return headers
+
+
+def list_tools(env, timeout=15):
+    """{name: description} of every tool one T3 server offers."""
+    entry = load().get(env) or {}
+    if not entry.get("token"):
+        raise RuntimeError(f"no t3 link to {env}")
+    found, cursor = {}, None
     with httpx.Client(timeout=timeout) as client:
-        init = client.post(entry["url"], headers=headers, json={
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "diablo-hub", "version": "2"}},
-        })
-        init.raise_for_status()
-        session = init.headers.get("mcp-session-id")
-        if session:
-            headers["mcp-session-id"] = session
-        client.post(entry["url"], headers=headers, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        headers = _open(client, entry)
+        while True:
+            response = client.post(entry["url"], headers=headers, json={
+                "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {"cursor": cursor} if cursor else {}})
+            response.raise_for_status()
+            result = _rpc_body(response).get("result") or {}
+            found.update({tool["name"]: str(tool.get("description") or "") for tool in result.get("tools") or []})
+            cursor = result.get("nextCursor")
+            if not cursor:
+                return found
+
+
+TOOLS_TTL_S = 900
+_tools_read = {"at": 0.0}
+
+
+def tools_path():
+    return store_path().with_name("t3-tools.json")
+
+
+def refresh_tools(force=False):
+    """Keeps what the T3 servers that are up offer, for hub/packs.py, so a tool T3 adds is known
+    within a quarter of an hour. Read beside the turns, never in one."""
+    if not force and time.monotonic() - _tools_read["at"] < TOOLS_TTL_S and _tools_read["at"]:
+        return
+    _tools_read["at"] = time.monotonic()
+    found = {}
+    for env in environments():
+        try:
+            if is_up(env):
+                found.update(list_tools(env))
+        except Exception as error:
+            logger.warning("could not read the tools of t3 on %s: %s", env, str(error)[:160])
+    if found:
+        path = tools_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(found))
+        tmp.replace(path)
+
+
+def known_tools():
+    """{name: description} of the T3 tools as last read, {} when they never were."""
+    try:
+        found = json.loads(tools_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def call_tool(env, name, arguments=None, timeout=60):
+    entry = load().get(env) or {}
+    if not entry.get("token"):
+        raise RuntimeError(f"no t3 link to {env}")
+    with httpx.Client(timeout=timeout) as client:
+        headers = _open(client, entry)
         response = client.post(entry["url"], headers=headers, json={
             "jsonrpc": "2.0", "id": 2, "method": "tools/call",
             "params": {"name": name, "arguments": arguments or {}},

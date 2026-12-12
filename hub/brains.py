@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, coach, context, cues, db, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, character, charter, claudeauth, coach, context, cues, db, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,7 @@ class Turn:
     note: str = ""
     touched: str = ""
     modules: list = field(default_factory=list)
+    packs: list = field(default_factory=list)
     did: str = ""
     threads: list = field(default_factory=list)
     tokens: int = 0
@@ -351,6 +352,9 @@ def stage_times(turn, started, arrived=None):
 
 def collect_object(turn, name, arguments):
     short = name.rsplit("__", 1)[-1]
+    if short == "load_pack":
+        names = (arguments or {}).get("names") or []
+        turn.packs += [names] if isinstance(names, str) else [str(name) for name in names]
     module = modules.writer(short)
     if module is not None:
         turn.modules.append(module)
@@ -662,17 +666,22 @@ class ClaudeSession:
                 result.error += f" ({tail[:300]})"
         return result
 
-    def note_tasks(self, event):
-        """Keeps which background commands the CLI still runs; it names them all whenever that changes."""
-        if event.get("type") == "system" and event.get("subtype") == "background_tasks_changed":
+    def note_system(self, event):
+        """Keeps which background commands the CLI still runs, which it names whenever that changes, and
+        forgets what the session held once the CLI compacted it."""
+        if event.get("type") != "system":
+            return
+        if event.get("subtype") == "background_tasks_changed":
             self.tasks = [str(task.get("task_id")) for task in event.get("tasks") or []]
+        elif event.get("subtype") == "compact_boundary":
+            self.seen.clear()
 
     def stray(self, event):
         """An event from a turn the CLI ran on its own, not for a line the hub sent: a background
         task or agent finishing wakes the model between turns. Its reply goes to the app as a
         report and never counts as the answer to the next line he says."""
         kind = event.get("type")
-        self.note_tasks(event)
+        self.note_system(event)
         if kind == "system" and event.get("subtype") == "init":
             return
         if kind == "assistant" and not event.get("parent_tool_use_id"):
@@ -758,7 +767,7 @@ class ClaudeSession:
             except ValueError:
                 continue
             kind = event.get("type")
-            self.note_tasks(event)
+            self.note_system(event)
             if not acked and kind == "user" and event.get("uuid") == mine:
                 acked = True
                 result.mark("acked")
@@ -1234,6 +1243,7 @@ async def keep_warm():
     if backend() != "claude" or lock(MAIN).locked() or not standby.serving():
         return
     await asyncio.to_thread(t3link.mcp_servers)
+    background(asyncio.to_thread(t3link.refresh_tools))
     if threads.enabled():
         threads.quick_pick.prepare()
     if intro.enabled():
@@ -1373,7 +1383,7 @@ def write_opencode_config(conv, persona=None):
                 "enabled": True,
             }
     write_private(home() / "opencode.json", json.dumps(config, indent=2))
-    (home() / "AGENTS.md").write_text(charter.charter(persona) + "\n")
+    (home() / "AGENTS.md").write_text(charter.whole(persona) + "\n")
 
 
 async def run_opencode(conv, text, on_step, persona=None):
@@ -1925,6 +1935,16 @@ def spoken(origin):
     return character.spoken(origin)
 
 
+def training_now():
+    try:
+        from .modules import workout
+
+        return workout.training()
+    except Exception:
+        logger.exception("could not read whether a workout is open")
+        return False
+
+
 def japanese_note(said):
     """The turn's [japanese coach] note while coach mode is on (hub/coach.py), else its chance
     [japanese] note (hub/japanese.py) over his green words, or "" when they cannot be read."""
@@ -2047,7 +2067,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             not quiet else None
         if queue_check:
             asked = {**(asked or {}), **queue_check}
-        answer = None if quiet else await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, asked)
+        wanted = {**(asked or {}), **(packs.questions() if packs.enabled() else {})}
+        answer = None if quiet else await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, wanted or None)
         event, needs_context = pick_event(conv, text, events, labels, answer)
         decision = pick_tier(conv, text, images, origin, answer,
                              recent_light=bool(event and event.get("device")), needs_context=needs_context,
@@ -2131,6 +2152,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     nihongo = "" if machine or not japanese.his_turn(origin) else await asyncio.to_thread(japanese_note, said)
     if nihongo:
         notes = list(notes or []) + [nihongo]
+    needed = []
+    if chosen == "claude" and packs.enabled():
+        needed = packs.forced(text, nihongo, coach.coaching(), await asyncio.to_thread(training_now),
+                              bool(decision is not None and decision.handoff and not tour)) + packs.picked(answer)
     if decision is not None and decision.background:
         if guard.restricted:
             logger.info("%s: no background run for %r while the desk is locked", conv, said[:80])
@@ -2150,7 +2175,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         threads.attach_message(message_id, picked.attach)
     handover = take_handover(conv)
     filed = picked is not None and picked.source not in ("off", "error")
-    extra = {"pick": picked.row()} if picked is not None else None
+    extra = {"pick": picked.row()} if picked is not None else {}
+    if needed:
+        extra["packs"] = list(dict.fromkeys(needed))
+    extra = extra or None
     asking = None
     remembered = None
     beside = chosen == "claude" and busy(conv) and spoken(origin) and parallel_ok() and runs_beside(answer, said)
@@ -2196,6 +2224,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 retrieved = recap_for(said)
             remembered = facts_note(conv, chosen, said, session, seeded, beside, persona)
             kept = [remembered.text] if remembered is not None and remembered.text else []
+            rules, keys = packs.for_turn(needed, session.seen if session is not None else {})
+            given = given + keys
+            notes = ([rules] if rules else []) + list(notes or [])
             notes = ([handover] if handover else []) + ([retrieved] if retrieved else []) + kept + list(notes or []) or None
             if intro_gate is not None:
                 await intro_gate.settle()
@@ -2274,7 +2305,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         context.answered(said, turn.text, turn.did, turn.backend)
     if session is not None and not beside and turn.backend == "claude" and turn.text:
         rolling.mark(session.seen, message_id, said)
-        rolling.carried(session.seen, in_full, given)
+        rolling.carried(session.seen, in_full, given + [("pack", name) for name in turn.packs])
     rolling.fold_soon()
     if remembered is not None and not beside and turn.text:
         learn.facts_seen(remembered, turn.session_id)

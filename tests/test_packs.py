@@ -1,0 +1,250 @@
+"""The packs: rules and tools that load when a line needs them, with Jev as the gate (#600)."""
+
+import asyncio
+import json
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from hub import brains, charter, coach, db, jev, lockguard, mcp_server, packs, personas, rolling, t3link
+from hub.modules import workout
+
+from test_rolling import RollingCase
+
+LIVE = {tool: "" for tools in packs.T3_GROUPS.values() for tool in tools} | {tool: "" for tool in packs.T3_ALWAYS}
+
+
+def yes(*names, group=packs.NONE, sure=0.9):
+    answer = {packs.PREFIX + name: packs.YES if name in names else "no" for name in packs.WHEN}
+    answer.update({f"{packs.PREFIX}{name}_confidence": sure for name in packs.WHEN})
+    return {**answer, packs.T3_QUESTION: group, f"{packs.T3_QUESTION}_confidence": sure}
+
+
+class TestThePick(unittest.TestCase):
+    def test_none_one_two_and_a_part_of_t3(self):
+        self.assertEqual(packs.picked(yes()), [])
+        self.assertEqual(packs.picked(yes("food")), ["food"])
+        self.assertEqual(packs.picked(yes("mail", "phone")), ["mail", "phone"])
+        self.assertEqual(packs.picked(yes("t3", group="t3-pulls")), ["t3", "t3-pulls"])
+
+    def test_no_answer_and_an_unsure_one_pick_nothing(self):
+        self.assertEqual(packs.picked(None), [])
+        self.assertEqual(packs.picked({}), [])
+        self.assertEqual(packs.picked(yes("food", group="t3-issues", sure=0.3)), [])
+
+    def test_it_is_asked_in_the_call_jev_already_gets(self):
+        asked = {}
+
+        def ask(state, questions, key, timeout=None, origin="jev"):
+            asked.update(questions)
+            return {"ms": 1, **{name: "" for name in questions}, "tier": "fast"}
+
+        with mock.patch.object(jev, "_key", return_value="k"), mock.patch.object(jev, "ask", side_effect=ask) as calls:
+            jev.decide("order me a pizza", extra=packs.questions())
+        self.assertEqual(calls.call_count, 1)
+        self.assertIn("tier", asked)
+        self.assertIn("pack_food", asked)
+
+
+class TestWhatAPackHolds(unittest.TestCase):
+    def test_every_rule_left_out_of_the_charter_is_in_a_pack(self):
+        self.assertEqual(set(charter.PACKED), set(packs.WHEN))
+        for name, text in charter.PACKED.items():
+            self.assertTrue(text.strip(), name)
+            self.assertNotIn(text, charter.CHARTER)
+            self.assertIn(text, packs.render(name, LIVE))
+        for text in (charter.CHARTER, charter.MILIM_CHARTER):
+            for mark in ("@pack", "@end", "@index", "@always"):
+                self.assertNotIn(mark, text)
+
+    def test_its_tools_exist_and_are_named_for_one_search(self):
+        listed = {f"mcp__diablo__{tool['name']}" for tool in mcp_server.tools()}
+        for name, patterns in packs.HOUSE.items():
+            named = packs.house_tools(name)
+            self.assertTrue(named, name)
+            self.assertLessEqual(set(named), listed)
+            for pattern in patterns:
+                self.assertTrue(packs.fnmatch.filter([tool["name"] for tool in mcp_server.tools()], pattern), pattern)
+            self.assertEqual(packs.render(name, LIVE).count("select:"), 1)
+
+    def test_the_index_is_always_there(self):
+        for text in (charter.CHARTER, charter.MILIM_CHARTER):
+            for name, what in packs.INDEX.items():
+                self.assertIn(f"- {name}: {what}", text)
+
+    def test_what_is_never_gated(self):
+        for text in (charter.CHARTER, charter.MILIM_CHARTER):
+            for piece in ("is locked\n", "# Buying things for him", "Only a yes to that card", "guests", "# Asking him",
+                          "sending mail or changing his calendar needs his say-so", "# Manner", "Never delete projects, threads or worktrees"):
+                self.assertIn(piece, text)
+
+    def test_a_brain_without_a_gate_gets_everything(self):
+        for text in charter.PACKED.values():
+            self.assertIn(text, charter.whole(personas.MILIM))
+
+
+class TestT3(unittest.TestCase):
+    def test_the_ten_he_needs_most_are_always_named(self):
+        self.assertEqual(len(packs.T3_ALWAYS), 10)
+        for text in (charter.CHARTER, charter.MILIM_CHARTER):
+            for name in packs.T3_ALWAYS:
+                self.assertIn(name, text)
+
+    def test_a_tool_t3_adds_later_shows_up_by_itself(self):
+        live = {**LIVE, "t3_dream_weave": "Weave a dream into a thread."}
+        groups = packs.grouped(live)
+        self.assertEqual(groups[packs.T3_OTHER], ["t3_dream_weave"])
+        self.assertIn("Weave a dream into a thread.", packs.render(packs.T3_OTHER, live))
+        self.assertIn("mcp__t3-<machine>__t3_dream_weave", packs.render(packs.T3_OTHER, live))
+        self.assertIn("t3_dream_weave: Weave a dream", packs.questions(live)[packs.T3_QUESTION]["criteria"][packs.T3_OTHER])
+        self.assertNotIn(packs.T3_OTHER, packs.questions(LIVE)[packs.T3_QUESTION]["criteria"])
+        self.assertEqual(packs.picked(yes(group=packs.T3_OTHER)), [packs.T3_OTHER])
+
+    def test_no_live_tool_is_without_a_place(self):
+        live = {**LIVE, "t3_dream_weave": ""}
+        placed = {tool for tools in packs.grouped(live).values() for tool in tools} | set(packs.T3_ALWAYS)
+        self.assertEqual(placed, set(live))
+
+    def test_a_tool_t3_dropped_is_not_offered(self):
+        live = {name: "" for name in LIVE if name != "ci_rerun"}
+        self.assertNotIn("ci_rerun", packs.render("t3-pulls", live))
+
+    def test_with_no_list_the_known_ones_stand(self):
+        self.assertIn("ci_rerun", packs.render("t3-pulls", {}))
+        self.assertIn("no such tool", packs.render(packs.T3_OTHER, {}))
+
+    def test_the_list_is_read_from_every_server_that_is_up(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(t3link, "tools_path", return_value=Path(folder) / "tools.json"), \
+                mock.patch.object(t3link, "environments", return_value=["one", "two", "three"]), \
+                mock.patch.object(t3link, "is_up", side_effect=lambda env: env != "three"), \
+                mock.patch.object(t3link, "list_tools", side_effect=[{"a": "A"}, {"b": "B"}]) as read:
+            self.assertEqual(t3link.known_tools(), {})
+            t3link.refresh_tools(force=True)
+            self.assertEqual(t3link.known_tools(), {"a": "A", "b": "B"})
+            self.assertEqual([call.args[0] for call in read.call_args_list], ["one", "two"])
+            with mock.patch.object(t3link, "is_up", return_value=False):
+                t3link.refresh_tools(force=True)
+            self.assertEqual(t3link.known_tools(), {"a": "A", "b": "B"}, "an outage keeps the last list")
+
+
+class TestHisOwnPull(unittest.TestCase):
+    def test_load_pack_is_loaded_and_works_on_a_locked_desk(self):
+        self.assertIn("load_pack", mcp_server.ALWAYS_LOADED)
+        self.assertIn("load_pack", lockguard.SAFE_HOUSE)
+
+    def test_it_reads_one_or_more(self):
+        text = packs.tool({"names": ["food", "health"]})
+        self.assertIn(charter.PACKED["food"], text)
+        self.assertIn(charter.PACKED["health"], text)
+        self.assertIn(charter.PACKED["food"], packs.tool({"names": "food"}))
+
+    def test_a_wrong_name_says_which_there_are(self):
+        self.assertIn("t3-pulls", packs.tool({"names": ["gardening"]}))
+        self.assertIn("t3-pulls", packs.tool({}))
+
+
+class TestInTheTurn(RollingCase):
+    def said(self, text, answer=None, **more):
+        message_id = db.add_message("telegram", "user", text, None)
+        with mock.patch.object(brains, "jev_answer", return_value=answer), \
+                mock.patch.object(brains, "pick_tier", return_value=None):
+            _, sent = self.ask(text, message_id, self.lights, **more)
+        db.add_message("telegram", "assistant", "Done.", {"backend": "claude"})
+        return sent
+
+    def setUp(self):
+        super().setUp()
+        for target, name, value in ((brains.coach, "coaching", False), (workout, "training", False)):
+            patch = mock.patch.object(target, name, return_value=value)
+            setattr(self, name, patch.start())
+            self.addCleanup(patch.stop)
+
+    def test_a_pack_comes_once_a_session_and_again_after_a_compaction(self):
+        self.assertIn("(Pack food", self.said("what should I eat", yes("food")))
+        self.assertNotIn("(Pack food", self.said("something cheaper", yes("food")))
+        session = brains._sessions["main"]
+        session.seen.clear()
+        self.assertIn("(Pack food", self.said("and tomorrow", yes("food")))
+
+    def test_the_cli_compacting_forgets_what_was_given(self):
+        with mock.patch.object(brains, "STATE", self.folder):
+            session = REAL_SESSION("main")
+        session.seen[("pack", "food")] = 1.0
+        session.note_system({"type": "system", "subtype": "compact_boundary"})
+        self.assertEqual(session.seen, {})
+
+    def test_with_jev_silent_the_turn_goes_ahead_with_the_index_only(self):
+        sent = self.said("what should I eat", None)
+        self.assertNotIn("(Pack ", sent)
+        self.assertTrue(sent.rstrip().endswith("what should I eat"))
+
+    def test_coach_mode_brings_japanese_whatever_jev_says(self):
+        self.coaching.return_value = True
+        self.assertIn("(Pack japanese", self.said("what time is it", yes()))
+
+    def test_a_japanese_note_brings_it_too(self):
+        with mock.patch.object(brains, "japanese_note", return_value="[japanese, level 2 of 10: a little]"), \
+                mock.patch.object(brains.japanese, "his_turn", return_value=True):
+            self.assertIn("(Pack japanese", self.said("good evening", yes()))
+
+    def test_an_open_workout_brings_training_whatever_jev_says(self):
+        self.training.return_value = True
+        self.assertIn("(Pack health", self.said("ten more", yes()))
+
+    def test_a_reported_meal_drink_or_set_brings_its_pack_whatever_jev_says(self):
+        for text, name in (("I just had two slices of toast", "food"), ("drank a cola", "food"), ("I did 10 of these", "health"),
+                           ("twelve push ups done", "health")):
+            brains._sessions.clear()
+            self.assertIn(f"(Pack {name}", self.said(text, yes()), text)
+        self.assertEqual(packs.forced("turn the lamps off"), [])
+
+    def test_a_t3_event_brings_t3(self):
+        self.assertIn("(Pack t3", self.said("[t3 event] The thread \"Fix the bus app\" waits on him.", None))
+
+    def test_off_sends_none(self):
+        db.set_setting("packs.enabled", "off")
+        self.coaching.return_value = True
+        self.assertNotIn("(Pack ", self.said("what should I eat", yes("food")))
+
+    def test_the_system_prompt_never_changes_with_a_pick(self):
+        before = brains.footprint.arguments("main")
+        self.said("what should I eat", yes("food"))
+        self.assertEqual(brains.footprint.arguments("main"), before)
+
+
+class TestOpenWorkout(unittest.TestCase):
+    def test_training_follows_the_open_session(self):
+        now = time.time()
+        line = {"id": "a", "ts": now - 60, "result": "manual", "exercise": "pushup", "did": 10, "session_id": "s1", "set_no": 1}
+        with mock.patch.object(workout, "inbox_lines", return_value=[line]):
+            self.assertTrue(workout.training(now))
+            self.assertFalse(workout.training(now + 6 * 3600))
+        with mock.patch.object(workout, "inbox_lines", return_value=[]):
+            self.assertFalse(workout.training(now))
+
+
+class TestWithNoPackAtAll(unittest.TestCase):
+    """Logging and the coach switch stand on what is always loaded."""
+
+    def test_the_charter_names_the_tool_for_each(self):
+        for text in (charter.CHARTER, charter.MILIM_CHARTER):
+            for piece in ("workout_log kind set with did 10", "log it with meal_log in that same turn", "japanese_coach turns his practice on or off",
+                          "your reply has no Japanese"):
+                self.assertIn(piece, text)
+
+    def test_their_tools_are_offered_and_the_coach_is_loaded(self):
+        names = {tool["name"] for tool in mcp_server.tools()}
+        self.assertLessEqual({"workout_log", "meal_log", "grocery_add", "japanese_coach"}, names)
+        self.assertIn("japanese_coach", mcp_server.ALWAYS_LOADED)
+
+
+REAL_SESSION = brains.ClaudeSession
+
+if __name__ == "__main__":
+    unittest.main()

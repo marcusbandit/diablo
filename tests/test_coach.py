@@ -444,7 +444,7 @@ class WiringCase(unittest.TestCase):
 
     def test_the_charter_tells_both_personas(self):
         for persona in ("diablo", "milim"):
-            self.assertIn("[japanese coach] note", charter.charter(persona))
+            self.assertIn("[japanese coach] note", charter.whole(persona))
 
     def test_the_turn_gets_the_coach_note_while_it_is_on(self):
         with mock.patch.object(brains.coach, "coaching", return_value=True), \

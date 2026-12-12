@@ -298,7 +298,7 @@ class TestStored(unittest.TestCase):
 class TestCharter(unittest.TestCase):
     def test_both_charters_keep_japanese_simple_and_rare(self):
         for persona in personas.PERSONAS:
-            text = charter.charter(persona) if hasattr(charter, "charter") else ""
+            text = charter.whole(persona) if hasattr(charter, "charter") else ""
             self.assertIn("learning Japanese from close to nothing", text)
             self.assertIn("[japanese] note", text)
             self.assertIn("japanese_level", text)
