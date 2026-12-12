@@ -145,6 +145,8 @@ Window {
         "two-cards": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] },
             { id: "b", title: "Diablo", persona: "diablo", big: "", lines: ["Here is the weather for today, sir."] }] },
         "card-diablo": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["The lights are dimmed in the living room, sir."] }] },
+        "card-reminder": { mood: "speaking", at: [240, 100], cards: [{ id: "reminder-q1", kind: "reminder", title: "Reminder", big: "", lines: ["Stretch your legs and refill the water bottle."],
+            question: "q1", choices: ["Done", "In 10 minutes", "Dismiss"], dismiss: 2 }] },
         "card-milim": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Milim", persona: "milim", big: "", lines: ["Done! Your lights are down, now go relax!"] }] },
         "cards-switch": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Your build passed, sir. Shall I merge it?"] },
             { id: "b", kind: "reply", title: "Milim", persona: "milim", big: "", lines: ["I already did! It is merged and shipping now."] }] },

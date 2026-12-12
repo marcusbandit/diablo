@@ -401,12 +401,15 @@ def update(change, path=None):
         return state
 
 
-def desk_call(args, timeout=DESK_TIMEOUT_S, persona=None):
+def desk_call(args, timeout=DESK_TIMEOUT_S, persona=None, key=None):
     """voice/quiet.py on the desktop box: its JSON answer, or {"ok": False, "why"} when it failed.
-    persona names the voice a said line is spoken in; left out, the ears keep whoever spoke last."""
+    persona names the voice a said line is spoken in; left out, the ears keep whoever spoke last. key
+    marks a line to say: the ears take each key once, so asking again never says it twice."""
     from . import desktop
 
-    voice = ["env", f"DIABLO_SAY_AS={persona}"] if persona else []
+    env = [f"DIABLO_SAY_AS={persona}"] if persona else []
+    env += [f"DIABLO_SAY_KEY={key}"] if key else []
+    voice = ["env", *env] if env else []
     try:
         done = desktop.desktop_run([*voice, "python3", "-m", "voice.quiet", *args], timeout)
     except desktop.Unreachable as error:

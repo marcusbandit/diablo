@@ -605,8 +605,8 @@ self update, scheduled task results, reminders, important mail and mail approval
 tool. hub/deliver.py stores each one in the main conversation (section `diablo`) as an assistant
 message with `meta.pushed: true` and `meta.kind` (`t3`, `wake`, `restart`, `autoship`,
 `scheduled`, `reminder`, `mail`, `voice`, `selftest` (docs/selftest.md), `report`), with any question in `meta.objects`. The
-`message` event goes out with `section: "diablo"`, which the phone's listener turns into a
-notification.
+`message` event goes out with `section: "diablo"`. The app lists these lines and posts no notification
+for them; what must ring the phone sends it a `notify` command, as due reminders do.
 
 Telegram only answers Telegram: a message he writes there gets its reply there, and so does a
 `notify` or `send_voice` during that turn. Nothing else goes to Telegram. The setting
@@ -618,6 +618,11 @@ and answers `{"ok": true, "id", "telegram", "repeat"}`. `kind` defaults to `repo
 names the turn it belongs to (a Telegram origin also sends it there); a `client_id` already
 delivered is not stored again and answers `repeat: true`. The reminder service, the MCP server's
 `notify` and the desktop's task-notify use it.
+
+A due reminder (`kind: "reminder"` with the reminder service's client id) also gets a question with Done,
+In 10 minutes and Dismiss in `meta.objects`, pings the phone and is said at the desk (Due reminders in
+docs/proactive.md). It is answered through `POST /v1/questions/<id>/answer`, or just after it was said by
+a short line to `POST /v1/chat`, which runs no brain turn and comes back with `backend: "reminder"`.
 
 ## Offers he makes on his own
 

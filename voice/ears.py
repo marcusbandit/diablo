@@ -979,14 +979,21 @@ def interview_from(found):
     INTERVIEW["until"] = time.monotonic() + INTERVIEW_S if open_ else 0.0
 
 
-def offer(text, ask=True, interview=False, persona=None):
+OFFERED = []
+OFFERED_KEPT = 100
+
+
+def offer(text, ask=True, interview=False, persona=None, key=None):
     """A line the hub says on its own (hub/proactive.py, hub/mailnews.py, hub/checkins.py,
     hub/interview.py): queued like a finished answer, so the main loop says it at once and, when ask,
     the question window opens after it, in persona's voice when one is named. (ok, why): only while he
-    is not talking to Diablo, nothing waits to be said and the ears listen for the name."""
+    is not talking to Diablo, nothing waits to be said and the ears listen for the name. A key already
+    taken is ok and says nothing, so the hub may ask again after an answer it never got."""
     text = " ".join(str(text or "").split())[:800]
     if not text:
         return False, "nothing to say"
+    if key and key in OFFERED:
+        return True, ""
     if not listening():
         return False, "not listening"
     if _last_state != "asleep" or PENDING.size() or STICKY.get("loop") or STICKY.get("dictation"):
@@ -1006,6 +1013,8 @@ def offer(text, ask=True, interview=False, persona=None):
     if not ask:
         # A line he only tells (quiet tell, /say with ask off) never opens the window.
         tl.note(tell=True)
+    if key:
+        OFFERED[:] = (OFFERED + [key])[-OFFERED_KEPT:]
     PENDING.start(lambda say: text, tl, "")
     log.info("offer: %s", text[:120])
     return True, ""

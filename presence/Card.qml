@@ -28,6 +28,7 @@ Rectangle {
     signal dismiss(string id)
     signal act(string verb)
     signal close(string id)
+    signal pick(string id, int index)
     readonly property bool isCall: card.info.kind === "call"
     // Who says it, for a reply: its header and outline take a little of that persona's colour.
     readonly property string persona: card.info.persona ?? ""
@@ -71,7 +72,7 @@ Rectangle {
 
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: if (!card.isCall) card.dismiss(card.info.id)
+        onClicked: if (!card.isCall && !card.info.question) card.dismiss(card.info.id)
     }
 
     // Its own way out: closes the card at once and stops a command it runs.
@@ -256,6 +257,51 @@ Rectangle {
                 color: card.style.text
                 family: card.style.family
                 size: card.style.body
+            }
+        }
+
+        // The answers a due reminder takes (hub/duereminders.py), each one a pick of its question.
+        Flow {
+            width: parent.width
+            topPadding: 6
+            spacing: 6
+            visible: choices.count > 0
+
+            Repeater {
+                id: choices
+
+                model: card.info.question ? (card.info.choices ?? []) : []
+
+                Rectangle {
+                    required property string modelData
+                    required property int index
+
+                    width: choiceLabel.implicitWidth + 26
+                    height: 32
+                    radius: 16
+                    color: choiceArea.containsMouse ? card.style.line : card.style.raised
+                    border.width: 1
+                    border.color: card.style.line
+
+                    Text {
+                        id: choiceLabel
+
+                        anchors.centerIn: parent
+                        text: modelData
+                        color: card.style.text
+                        font.family: card.style.family
+                        font.pixelSize: card.style.caption
+                    }
+
+                    MouseArea {
+                        id: choiceArea
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: card.pick(card.info.id, index)
+                    }
+                }
             }
         }
 

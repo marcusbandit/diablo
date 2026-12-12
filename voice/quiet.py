@@ -14,6 +14,7 @@ the last JSON line it prints. Standard library only, so it runs on the system py
                                         one step through the near misses of his wake words (voice/nearmiss.py)
 
 DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
+DIABLO_SAY_KEY names the line: the ears take each key once, so a repeat answers ok and says nothing.
 
 probe prints {"cursor", "window", "fullscreen", "sound", "call", "dictating", "ears"}: the pointer
 and the focused window, which the hub compares between polls to tell he is at the desk; the apps
@@ -226,6 +227,9 @@ def say(text, opener=urllib.request.urlopen, ask=True, interview=False):
     persona = os.environ.get("DIABLO_SAY_AS", "").strip().lower()
     if persona:
         body["persona"] = persona
+    key = os.environ.get("DIABLO_SAY_KEY", "").strip()
+    if key:
+        body["key"] = key
     found = _ears_post("/v1/ears/say", body, opener)
     return {"ok": bool(found.get("ok")), "why": str(found.get("why") or found.get("error") or "")}
 
