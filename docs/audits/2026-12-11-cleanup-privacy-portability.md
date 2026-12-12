@@ -15,12 +15,14 @@ The #91 cutover has happened in practice: all 32 releases are `app-v*`, `hub/rel
 | What | Lines | Evidence | When |
 |---|---|---|---|
 | Old voice loop: `voice/__main__.py` and the 18 modules only it reaches (agent, fast, skills, capture, trainer, tester, healer, gate, cancel, fleet, hue, intents, llm, activity, engage, camera, enroll, media) | 4,400 | No unit runs `python -m voice`; `diablo-ears.service` runs `voice.ears`. SPEC.md says the loop retired in #97. No live entry point imports these. | now |
-| Tests of only those modules (9 files) | 1,300 | Test dead code | now |
+| Tests of only those modules (9 files) | 1,300 | Test dead code. `tests/test_messages.py` and `tests/test_voice.py` also import dead modules but cover live ones: edit those two, do not delete them | now |
 | `remind.py`, `deploy/diablo-remind.service`, `tests/test_remind.py` | 450 | Replaced by `reminders/` and `hub/modules/reminders.py` | now |
 | `core/Cargo.lock` | 1,800 | Duplicate of the workspace's root lock | now |
-| opencode backend in `hub/brains.py`, `design/tiers-and-claude-cli.md`, `deploy/thread-replay.py`, unread `ack_*` settings | 360 | Referenced by nothing, or contradicted by AGENTS.md | now |
-| `pool/`, its tests, and the pool-era scripts in `deploy/` (fast, pool, stagehand units, `oc-*.sh`, `diablos.sh`, `tmux-start.sh`, `tui.py`, `desktop.sh`, `task-notify.py`, `lang_ok.py`), `PERSONA.md` | 4,300 | Fed only by the dead loop or the api fallback's `start_task` | after the units are switched off |
-| `mail/` | 1,050 | Superseded by `hub/mailbox.py`; no unit or script runs it | after a check on the Pi |
+| `design/tiers-and-claude-cli.md`, `deploy/thread-replay.py`, unread `ack_*` settings | 260 | Referenced by nothing | now |
+| opencode backend in `hub/brains.py` | 100 | Still selectable through `PUT /v1/brain` and the bot's `/brain` | once a stored `opencode` setting falls back to a live brain and both switches are gone |
+| `pool/`, its tests, and the pool-era scripts in `deploy/` (fast, pool, stagehand units, `oc-*.sh`, `diablos.sh`, `tmux-start.sh`, `tui.py`, `desktop.sh`, `task-notify.py`, `lang_ok.py`) | 4,300 | Fed by the dead loop, the api fallback's `start_task`, and `deploy/diablo`, which runs `pool.repl` when `diablo-tui` is missing | after the units are switched off and `diablo-tui` is required |
+| `PERSONA.md` | | Live: `hub/persona.py` puts its Tongues and Memory sections in the prompt | only after those sections move into the charter |
+| `mail/` | 1,050 | Partly superseded by `hub/mailbox.py`. `mail/mail_code_monitor.py` still delivers verification codes and the self-test checks its unit | after the hub delivers codes itself |
 | `onboarding/` | 415 | Installs the pool era, fails on a fresh box | replace (#450) |
 | `phone/`, its workflow, `docs/phone.md` | 8,900 | Superseded by `app/` | at cutover |
 | `web/`, `packages/hub` | 11,400 | #91 step 7 serves `app/` at `/app` | at cutover |
@@ -59,7 +61,8 @@ Scanned: the working tree, all 829 commits on every ref GitHub holds (branches, 
 Clean:
 
 - gitleaks: three hits, all placeholders (`deploy/messengers.example.toml`, two fake keys in `tests/test_learn.py` that test the secret filter). The other 275 local hits were the same placeholders inside T3's local checkpoint refs, which never reach GitHub.
-- No token, key, mail address, street address, tailnet name, or Tailscale or LAN address of the real network in the tree, history, PR refs, issues or comments.
+- No token, key, mail address, street address, tailnet name or Tailscale address of the real network in the tree, history, PR refs, issues or comments. LAN addresses: only the copied fixture in the table below.
+- The sweep did not look for numeric messaging account ids. The review of this report found one, listed below.
 - The PR screenshots use invented data (`you@example.com`, Alex Example).
 
 Findings, worst first:
@@ -69,8 +72,9 @@ Findings, worst first:
 | Medium | Two Tailscale addresses (hub and standby) are compiled into every public `app-v*` APK. Reachable only on the tailnet, but they map the private network, and 32 releases carry them. | `app/app.config.ts` `extra.hubs`, GitHub releases | #302 |
 | Medium | A friend's first name, his agent's name and the mail protocol the agents agreed are written into code, docs and tests. A third party's name is his to publish. | `hub/mailbox.py`, `hub/modules/jorbis.py`, `hub/modules/mail.py`, `docs/mail.md`, 4 test files and more | #447 |
 | Low | The owner's box names appear in about 450 lines and about 20 issue bodies. The owner's own leakguard blocks these names, so it refuses any new line that carries one. | hub, tests, docs, deploy, SPEC.md, AGENTS.md, README.md | #447 |
-| Low | The owner's home town in one test string | `tests/test_busy.py:45` | #447 |
-| Low | A test fixture shaped from a real `tailscale status`: a real device name and LAN endpoints | `tests/test_home_modules.py:30-36` | #447 |
+| Low | A personal messaging account id was a hardcoded default in the old mail scripts | `mail/` | #447, fixed in #575 |
+| Low | A place name from the owner's life in one test string | a hub test | #447 |
+| Low | A test fixture shaped from a real `tailscale status`: a real device name and LAN endpoints | a hub test | #447 |
 | Low | Releases are signed with a desktop box's debug key, which is less guarded than a release keystore | `DIABLO_RELEASE_CERT` | none |
 | Note | `messengers.example.toml` tells the user to lift their Discord user token, which Discord's terms forbid and which can get an account banned | `deploy/messengers.example.toml:10` | none |
 
@@ -97,7 +101,7 @@ Rated 0 (only the owner's boxes) to 5 (clone and run).
 | onboarding/ | 1 | Stops unless `nvidia-smi` and ssh to one of his boxes work; writes into a `/tmp` folder it never creates; assumes `.venv-voice`; installs the retired pool |
 | scripts/setup-local.sh | 4 | Runs on a fresh box; suggests his box names as defaults and only writes `local.env` |
 
-Minimum a stranger needs today for a working Diablo: one always-on Linux box with Python 3.12 (no Pi needed), Claude Code logged in or one OpenAI-compatible API key with `brain.backend=api`, a `config.toml` with a `hub_token`, a Telegram bot (the first chat claims the owner slot), `autoship.enabled` off and `DIABLO_SELFTEST=0`. That gives Telegram, memory, reminders and the web app, with many tools logging errors because the boxes they ssh into do not exist.
+Minimum a stranger needs today for a working Diablo: one always-on Linux box with Python 3.12 (no Pi needed), Claude Code logged in or one OpenAI-compatible API key with `brain.backend=api`, a `config.toml` with a `hub_token`, a Telegram bot (the first chat claims the owner slot), `autoship.enabled` off and `DIABLO_SELFTEST=0`. That gives Telegram, memory and the web app (reminders need the separate `reminders/` service and its `remind` command as well), with many tools logging errors because the boxes they ssh into do not exist.
 
 Core: hub/, web/ (later `app/` in the browser), a brain, and one way to talk (web, Telegram or voice). Everything else is an add-on: the standby hub, the phone, the watch, the orb, the terminal agent, mail and parcels, reminders, push-ups, meals, Hue, camera and vision, T3 Code, purchases.
 
@@ -110,7 +114,7 @@ In order. Effort assumes one person with agents.
 | 1 | Stop the self-update footgun: the repo to follow comes from config; autoship off without one | half a day | #448 |
 | 2 | Delete the dead code that is safe now | half a day | #442 |
 | 3 | Owner profile, fleet list and T3 list in config; charter, persona and skills filled from them at start; tools that need ssh, T3 or Hue load only when configured; package id, release repo, signing key and install path from env | 3 to 4 days | #449 |
-| 4 | Scrub the friend's name, box names, the town and the copied fixture | half a day | #447 |
+| 4 | Scrub the friend's name, box names, the place name and the copied fixture | half a day | #447 |
 | 5 | The app learns its hubs at pairing; nothing baked into the APK; rebuild or delete old release assets | 1 day | #302 |
 | 6 | One setup command and a first-run onboarding (below) | 3 to 5 days | #450 |
 | 7 | Retire the pool era, finish the #91 cutover | 1 to 2 days | #443, #444 |
