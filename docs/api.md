@@ -764,7 +764,9 @@ the call, `n` is the beat's place and `count` how many the call has. A mark is `
 `target: {text, window, near}` instead, to be found on the desktop when its turn comes. `{"clear":
 true}` takes every mark down. A beat with a target that is not lazy, or an `n` past 7, is a 400.
 An optional `item: {kind, title, source}` names what the beats draw for the on-screen store below;
-the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too.
+the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too. Its
+card and each of its `sections` may carry `color`: blue, orange, green, purple, yellow or pink, for
+the accent the desktop draws it in; an unknown one is dropped.
 
 ### What he has on screen
 

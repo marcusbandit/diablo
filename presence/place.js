@@ -111,10 +111,13 @@ function restSpot(resting, needed, fullscreen) {
     return fullscreen ? "away" : "corner";
 }
 
-// The central card: the middle of the monitor, a share of it, never past a sensible size. `want`
-// is the size its content asks for, a long list: it grows to that, up to panelRoom, and no
-// smaller than its usual size.
-function panelRect(screen, edge, want) {
+// The narrowest his bubble gets beside the central card.
+const BUBBLE_LEAST = 260;
+
+// The central card: a share of the monitor, never past a sensible size. `want` is the size its
+// content asks for, a long list: it grows to that, up to panelRoom, and no smaller than its usual
+// size. `place` is where Marcus left it (panelPlace), the middle without one.
+function panelRect(screen, edge, want, place) {
     edge = edge === undefined ? 12 : edge;
     let w = Math.min(1240, Math.max(320, screen.w * 0.62), screen.w - 2 * edge);
     let h = Math.min(900, Math.max(240, screen.h * 0.72), screen.h - 2 * edge);
@@ -123,16 +126,86 @@ function panelRect(screen, edge, want) {
         w = Math.max(w, Math.min(want.w || 0, room.w));
         h = Math.max(h, Math.min(want.h || 0, room.h));
     }
-    return { x: Math.round((screen.w - w) / 2), y: Math.round((screen.h - h) / 2), w: Math.round(w), h: Math.round(h) };
+    const at = place || {};
+    return {
+        x: Math.round(edge + (screen.w - 2 * edge - w) * share(at.x)),
+        y: Math.round(edge + (screen.h - 2 * edge - h) * share(at.y)),
+        w: Math.round(w), h: Math.round(h),
+    };
 }
 
-// The most of the monitor the central card may take when its content asks for more.
+// Where a card let go at `rect` stays: its share of the room left over on each axis, 0 against the
+// left or top edge and 1 against the right or bottom. A share keeps it on screen whatever its size
+// or the monitor's, and a card against an edge stays there when it grows.
+function panelPlace(rect, screen, edge) {
+    edge = edge === undefined ? 12 : edge;
+    const along = (at, size, room) => {
+        const free = room - 2 * edge - size;
+        return free > 0 ? share((at - edge) / free) : 0.5;
+    };
+    return { x: along(rect.x, rect.w, screen.w), y: along(rect.y, rect.h, screen.h) };
+}
+
+function share(v) {
+    return typeof v === "number" && isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5;
+}
+
+// The most of the monitor the central card may take when its content asks for more. It leaves a
+// lane as wide as the narrowest bubble, so his words always fit beside it.
 function panelRoom(screen, edge) {
     edge = edge === undefined ? 12 : edge;
     return {
-        w: Math.round(Math.min(2100, Math.max(320, screen.w * 0.86), screen.w - 2 * edge)),
+        w: Math.round(Math.max(Math.min(320, screen.w - 2 * edge), Math.min(2100, screen.w * 0.86, screen.w - 3 * edge - BUBBLE_LEAST))),
         h: Math.round(Math.min(1240, Math.max(240, screen.h * 0.86), screen.h - 2 * edge)),
     };
+}
+
+// The side of the central card his words stand on and how wide they are there: the left, or the
+// right when the left has no room, up to `most` wide. Never over the card.
+function bubbleSide(panel, screen, edge, gap, most) {
+    const left = panel.x - edge - gap, right = screen.w - edge - gap - panel.x - panel.w;
+    const onRight = left < BUBBLE_LEAST && right > left;
+    const w = Math.round(Math.max(BUBBLE_LEAST, Math.min(most, onRight ? right : left)));
+    return { right: onRight, w: w };
+}
+
+// His words beside the central card, level with his face in its corner (`faceY`), pushed up when
+// they would run off the bottom. Shaped like cardRect's answer, so the stack is drawn the same way.
+function bubbleRect(panel, side, h, faceY, screen, edge, gap) {
+    const y = clamp(faceY, edge, screen.h - h - edge);
+    const moved = Math.abs(y - faceY) > 0.5;
+    return {
+        x: side.right ? panel.x + panel.w + gap : panel.x - gap - side.w,
+        y: y,
+        below: true,
+        right: side.right,
+        corner: moved ? "" : side.right ? "tl" : "tr",
+        originX: side.right ? 0 : side.w,
+        originY: moved ? clamp(faceY - y, 0, h) : 0,
+    };
+}
+
+// The central card moved aside just enough for his words when neither side has room for them, to
+// whichever side is the shorter way, the left bubble when they tie.
+function makeRoom(panel, screen, edge, gap) {
+    const lane = edge + BUBBLE_LEAST + gap;
+    if (panel.x >= lane || screen.w - panel.x - panel.w >= lane || panel.w + lane + edge > screen.w)
+        return panel;
+    const toRight = lane - panel.x, toLeft = panel.x + panel.w - (screen.w - lane);
+    return Object.assign({}, panel, { x: toRight <= toLeft ? lane : screen.w - lane - panel.w });
+}
+
+// Whether something covers the central card's window, so the page drawn over it must hide: it is
+// on a workspace nobody sees, under another fullscreen window or a special workspace, or under a
+// floating window. `mine` and `clients` are Hyprland's own rows; `special` is the id of the special
+// workspace open on its monitor, 0 for none.
+function covered(mine, clients, seen, special) {
+    if (!seen || (special && special !== mine.workspace.id))
+        return true;
+    const hit = c => c.at[0] < mine.at[0] + mine.size[0] && mine.at[0] < c.at[0] + c.size[0]
+        && c.at[1] < mine.at[1] + mine.size[1] && mine.at[1] < c.at[1] + c.size[1];
+    return clients.some(c => c.address !== mine.address && c.mapped !== false && !c.hidden && (c.pinned || c.workspace?.id === mine.workspace.id)
+        && (c.fullscreen > 0 || (c.floating && hit(c) && (!mine.floating || c.focusHistoryID < mine.focusHistoryID))));
 }
 
 // How many columns of `width` fit side by side in `room`, `gap` apart; at least one.
@@ -144,7 +217,7 @@ function columnsIn(room, width, gap) {
 // block: `pad` above and below, its heading heads[s] high, then its items rows[s]; blocks in a
 // column sit `block` apart. Whole sections go into the columns when that keeps the tallest one
 // within maxH; past that a section breaks between items and its heading starts the rest in the
-// next column. `whole` true or false asks for one of the two only. Returns
+// next column, unless the list scrolls either way and breaking saves little. `whole` true or false asks for one of the two only. Returns
 // {columns: [[{section, from, to}]], h}, `to` exclusive, h the tallest column.
 function listColumns(heads, rows, count, maxH, gaps, whole) {
     const g = Object.assign({ pad: 14, block: 14 }, gaps || {});
@@ -165,7 +238,7 @@ function listColumns(heads, rows, count, maxH, gaps, whole) {
     if (kept.h <= maxH)
         return kept;
     const broken = brokenSections(sections, count, g);
-    return broken.h < kept.h ? broken : kept;
+    return broken.h <= maxH || broken.h < kept.h * 0.8 ? broken : kept;
 }
 
 // listColumns with whole sections only: the split of the blocks into at most `count` runs whose
@@ -218,7 +291,9 @@ function brokenSections(sections, count, g) {
                     used += x.items[to];
                     to++;
                 }
-                if (to === from) {
+                // No heading at the foot of a column with one item of many under it.
+                const lonely = to === from + 1 && x.items.length - from > 2;
+                if (to === from || (lonely && column.length)) {
                     if (column.length) {
                         columns.push([]);
                         h = 0;

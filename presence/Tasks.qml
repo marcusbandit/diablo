@@ -107,9 +107,11 @@ Item {
                     required property int index
                     readonly property bool waiting: row.modelData.state === "waiting"
                     readonly property string step: list.stepOf(row.modelData)
+                    // With little width the state and the time get their own line over the title.
+                    readonly property bool slim: row.width < 560
 
                     width: rowColumn.width
-                    implicitHeight: rowText.implicitHeight + 32
+                    implicitHeight: rowText.y + rowText.implicitHeight + 16
                     radius: list.style.radius
                     color: rowMouse.containsMouse ? list.style.line : list.style.raised
                     border.width: 1
@@ -144,9 +146,9 @@ Item {
                     Column {
                         id: rowText
 
-                        x: chip.x + chip.width + 18
-                        y: 16
-                        width: row.width - x - took.width - 32
+                        x: row.slim ? chip.x : chip.x + chip.width + 18
+                        y: row.slim ? chip.y + chip.height + 10 : 16
+                        width: row.slim ? row.width - 2 * x : row.width - x - took.width - 32
                         spacing: 4
 
                         Text {
@@ -156,6 +158,8 @@ Item {
                             font.family: list.style.family
                             font.pixelSize: 20
                             font.weight: Font.DemiBold
+                            wrapMode: row.slim ? Text.Wrap : Text.NoWrap
+                            maximumLineCount: row.slim ? 3 : 1
                             elide: Text.ElideRight
                         }
 

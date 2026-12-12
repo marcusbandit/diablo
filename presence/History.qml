@@ -257,12 +257,13 @@ Item {
         id: bar
 
         width: parent.width
-        height: Math.max(44, chips.implicitHeight)
+        readonly property bool slim: bar.width < 760
+        height: bar.slim ? 54 + chips.implicitHeight : Math.max(44, chips.implicitHeight)
 
         Rectangle {
             id: field
 
-            width: Math.min(340, parent.width * 0.34)
+            width: bar.slim ? parent.width : Math.min(340, parent.width * 0.34)
             height: 44
             radius: 22
             color: search.activeFocus ? history.style.base : (fieldMouse.containsMouse ? history.style.raised : "transparent")
@@ -333,8 +334,8 @@ Item {
         Flow {
             id: chips
 
-            x: field.width + 12
-            y: 2
+            x: bar.slim ? 0 : field.width + 12
+            y: bar.slim ? 54 : 2
             width: parent.width - x
             spacing: 6
 
