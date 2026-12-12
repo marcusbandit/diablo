@@ -623,6 +623,21 @@ said in (meals as Milim, the rest as Diablo). The ears queue it like a
 finished answer, so the main loop says it at once and the question window opens after it. They refuse
 with 409 and the reason while he talks to Diablo, dictates, or something else waits to be said.
 
+## Reading a message aloud
+
+Every line he says at the desk is kept as Opus with the time of every word, under
+`$XDG_DATA_HOME/diablo/spoken` (voice/spoken.py), one file per line and persona, up to 8 GB, the ones heard
+longest ago first to go. A line a local voice
+stood in for is kept apart and never read back. It never leaves the box. `DIABLO_SPOKEN` moves it or turns it off.
+
+`POST /v1/ears/read {"text", "persona", "message"}` on 127.0.0.1:8758 reads a chat message aloud in that
+persona's voice, which is how banditshell's chat window does it. The message is split into the sentences
+he would say; the ones he said before come from the kept audio at no cost, the rest go to the voices of
+`tts.order` and are kept in turn. His mouth, the hold on other sound and calling his name over it work as
+for any reply. The card in presence.json carries `message`, the id the caller gave, so the caller follows
+its `said` word times, and the orb leaves that card out. `POST /v1/ears/read/stop` ends it. A second
+message takes the first one's place; while he is talked to it is a 409 with `why`.
+
 ## Setup, in the desktop app
 
 `deploy/ears-install.sh` installs openWakeWord into `.venv-voice`, the `diablo-ears` command

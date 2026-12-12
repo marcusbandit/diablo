@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import db, fleet, settings
+from . import db, fleet, settings, voiced
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -186,7 +186,10 @@ def clean_replay(messages, facts):
             raise ValueError(f"message {m['id']}: ts and source are required")
         if m.get("meta") is not None and not isinstance(m["meta"], dict):
             raise ValueError(f"message {m['id']}: meta must be an object")
-        rows.append({k: m.get(k) for k in ("id", "ts", "source", "role", "text", "meta")})
+        if m.get("expressive") is not None and not isinstance(m["expressive"], str):
+            raise ValueError(f"message {m['id']}: expressive must be text")
+        rows.append({**{k: m.get(k) for k in ("id", "ts", "source", "role", "text", "meta", "expressive")},
+                     "voiced": voiced.clean(m.get("voiced")) or None})
     for f in facts:
         if not isinstance(f, dict) or not isinstance(f.get("text"), str) or not isinstance(f.get("ts"), (int, float)):
             raise ValueError("each fact needs ts and text")

@@ -15,7 +15,7 @@ import html
 import logging
 import re
 
-from . import db, questions, sections, settings, standing
+from . import cues, db, questions, sections, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,7 @@ async def deliver(text, kind="report", objects=None, origin="", client_id=None, 
     markup "html" is Telegram's HTML, shown in the app as Markdown. buttons are Telegram keyboard rows of
     (label, callback data), sent only when Telegram gets the message; the app gets the same choice as a
     question block in objects. A client_id already delivered is not delivered again."""
-    shown = plain(text) if markup == "html" else str(text or "").strip()
+    shown = plain(text) if markup == "html" else (text if isinstance(text, cues.Line) else str(text or "")).strip()
     if not shown:
         return None
     if client_id:

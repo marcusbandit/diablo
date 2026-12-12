@@ -1,4 +1,4 @@
-from . import fleet, owner, persona, personas
+from . import cues, fleet, owner, persona, personas
 
 CHARACTER_REST = """How you talk to him is his to shape, and he shapes it however he likes, aloud or typed, on any channel. When he asks you to talk differently (warmer, more natural, shorter, slower, a word said another way), that is an order like any other: do it from that reply on, and save it with save_fact, tagged manner, so it holds in every session. An order meant for your voice alone and not for the other one is saved with shared false. Never refuse it, never call it a change you may not make, and never send him to the Character page instead. That page, under devices, is where his own written words on your character live; it is one place to shape you, not the only one.
 
@@ -171,8 +171,8 @@ def render(text):
 
 OPENING, MILIM_OPENING, CHARACTER, MILIM_CHARACTER, MILIM_SECTION, DIABLO_SECTION, BODY = (
     render(part) for part in (OPENING, MILIM_OPENING, CHARACTER, MILIM_CHARACTER, MILIM_SECTION, DIABLO_SECTION, BODY))
-CHARTER = OPENING + "\n\n" + CHARACTER + "\n\n" + MILIM_SECTION + "\n\n" + BODY
-MILIM_CHARTER = MILIM_OPENING + "\n\n" + MILIM_CHARACTER + "\n\n" + DIABLO_SECTION + "\n\n" + BODY
+CHARTER = "\n\n".join((OPENING, CHARACTER, cues.section(personas.DIABLO), MILIM_SECTION, BODY))
+MILIM_CHARTER = "\n\n".join((MILIM_OPENING, MILIM_CHARACTER, cues.section(personas.MILIM), DIABLO_SECTION, BODY))
 FLEET_LINES = fleet_lines()
 
 
