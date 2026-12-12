@@ -147,6 +147,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
           <Row label={S.glance.groceries} value={shop ? (shop.count ? `${shop.count} ${S.glance.toBuy}` : S.glance.nothingToBuy) : null} onPress={() => go("/groceries")} />
         </>
       )}
+      <Row label={S.rooms.calendar} onPress={() => go("/calendar")} />
       <Row label={S.rooms.workout} onPress={() => go("/workout")} />
       <Row label={S.rooms.meals} onPress={() => go("/meals")} />
       <Row label={S.rooms.taste} onPress={() => go("/taste")} />

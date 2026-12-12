@@ -133,7 +133,7 @@ export const S = {
     offline: "Can't reach the hub to show these.",
   },
 
-  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera", taste: "Taste", meals: "Meals", practice: "Japanese" },
+  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera", taste: "Taste", meals: "Meals", practice: "Japanese", calendar: "Calendar" },
 
   /** The Meals room: today's calories and nutrients, the meals by day, logging by text or photo. */
   meals: {
@@ -202,6 +202,26 @@ export const S = {
     secondHand: "Second hand",
     guessed: "Guessed",
     you: "You",
+    offline: "I can't reach the hub, sir.",
+  },
+
+  /** The Calendar room: dated items, and the study plan as a timeline of terms. */
+  calendar: {
+    passedOf: (total: number) => (total ? `of ${total} ECTS passed` : "ECTS passed"),
+    ects: (n: number) => `${n} ECTS`,
+    sums: { passed: "passed", enrolled: "enrolled", planned: "planned", unplaced: "unplaced", short: "short" },
+    real: "Real plan",
+    coming: "Coming up",
+    loose: "Passed",
+    owed: "Still to place",
+    optional: "Optional",
+    states: { passed: "Passed", failed: "Failed", enrolled: "Enrolled", planned: "Planned", unplaced: "Not placed" } as Record<string, string>,
+    periods: { january: "January", june: "June" } as Record<string, string>,
+    kinds: { exam: "Exam", deadline: "Deadline", event: "Event" } as Record<string, string>,
+    grade: (g: string) => `Grade ${g}`,
+    retake: "Retake",
+    unconfirmed: "Unconfirmed",
+    empty: "Nothing in the calendar yet, sir.",
     offline: "I can't reach the hub, sir.",
   },
 
