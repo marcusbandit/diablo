@@ -23,6 +23,7 @@ POLL_S = 1.0
 ANNOUNCE_DELAY_S = 15.0
 ANNOUNCE_MAX_AGE_S = 600
 BACK_S = 15
+ASKED_LONG_S = 36 * 3600
 OPEN_APPROVALS = ("pending", "held", "running")
 
 _ears = {"state": None, "detail": "", "at": 0.0}
@@ -145,15 +146,18 @@ def approval_reasons():
 
 
 def watched():
+    """The open watches. One whose question he left for ASKED_LONG_S is marked old: it outlives a restart,
+    and it must not keep the hub from updating itself."""
     return [
         {"thread_id": row["thread_id"], "environment": row["env"], "title": row["title"] or "untitled",
-         "status": "waiting on an approval or question" if row["state"] == "asking" else "running"}
+         "status": "waiting on an approval or question" if row["state"] == "asking" else "running",
+         **({"old": True} if row["state"] == "asking" and time.time() - row["checked"] > ASKED_LONG_S else {})}
         for row in db.open_watches()
     ]
 
 
 def thread_reasons(threads):
-    waiting = [t for t in threads if t["status"] != "running"]
+    waiting = [t for t in threads if t["status"] != "running" and not t.get("old")]
     return [f"the T3 thread \"{t['title']}\" ({t['thread_id']}) on {t['environment']} waits on an approval or question" for t in waiting]
 
 

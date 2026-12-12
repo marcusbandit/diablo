@@ -1381,13 +1381,33 @@ def watch_is_open(thread_id):
     return row is not None
 
 
-def set_watch(thread_id, state):
+def get_watch(thread_id):
     with _lock:
-        _conn.execute(
-            "UPDATE t3_watches SET state = ?, checked = ? WHERE thread_id = ?",
-            (state, time.time(), thread_id),
-        )
+        row = _conn.execute("SELECT thread_id, env, title, conv, state, created, checked FROM t3_watches"
+                            " WHERE thread_id = ?", (thread_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def watches_in(*states):
+    """Every watch in one of these states, however old, newest first."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT thread_id, env, title, conv, state, created, checked FROM t3_watches"
+            f" WHERE state IN ({', '.join('?' * len(states))}) ORDER BY created DESC", states).fetchall()
+    return [dict(row) for row in rows]
+
+
+def set_watch(thread_id, state, created=None):
+    """Whether the watch took the state. With created, only while it is still that same watch: a thread
+    watched again meanwhile keeps its fresh one."""
+    query, args = "UPDATE t3_watches SET state = ?, checked = ? WHERE thread_id = ?", [state, time.time(), thread_id]
+    if created is not None:
+        query += " AND created = ?"
+        args.append(created)
+    with _lock:
+        done = _conn.execute(query, args).rowcount
         _conn.commit()
+    return done > 0
 
 
 TASK_COLS = ("id", "title", "kind", "kind_source", "machine", "state", "step", "started_at", "finished_at",

@@ -222,7 +222,7 @@ EXTRA = [
     },
     {
         "name": "watch_t3_thread",
-        "description": "Ask the hub to watch a T3 Code thread you launched or messaged. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, and when partner work finishes; finished self-improvement work only updates its card. Call it right after t3_thread_launch or t3_thread_send for anything that runs longer than a minute.",
+        "description": "Ask the hub to watch a T3 Code thread you launched or messaged. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, when only Marcus can say how it ends, and when partner work finishes; finished self-improvement work only updates its card. The hub then carries the thread to its end: it has an open pull request finished and settles the thread. Call it right after every t3_thread_launch and t3_thread_send, however short the work.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -444,6 +444,22 @@ def save_task(task_id, fields):
     return tasks.save(task_id, fields)
 
 
+MEANT = re.compile(r"did you mean\W+([\w:-]+)", re.IGNORECASE)
+
+
+def real_thread_id(env, thread_id):
+    """The id T3 knows the thread by. One given without its prefix could never be read, so T3's own
+    correction is taken over it."""
+    if ":" in thread_id:
+        return thread_id
+    try:
+        t3link.call_tool(env, "t3_thread_read", {"threadId": thread_id, "limit": 1, "maxCharsPerItem": 1, "runLimit": 1}, 10)
+    except Exception as error:
+        found = MEANT.search(str(error)) if "thread_not_found" in str(error) else None
+        return found.group(1) if found else thread_id
+    return thread_id
+
+
 def watch(arguments):
     env = str(arguments.get("environment") or "").strip()
     thread_id = str(arguments.get("thread_id") or "").strip()
@@ -451,6 +467,7 @@ def watch(arguments):
         return "environment and thread_id are both needed"
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
     title = str(arguments.get("title") or "").strip()
+    thread_id = real_thread_id(env, thread_id)
     db.add_watch(thread_id, env, title, conv)
     kind = str(arguments.get("kind") or "").strip()
     source = "arg"

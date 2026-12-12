@@ -522,12 +522,12 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
     if lamps_line:
         state.append(lamps_line)
     try:
-        watches = [w for w in db.open_watches() if w.get("state") in ("open", "asking")]
+        watches = db.watches_in("open", "asking", "held")
     except Exception:
         watches = []
     if watches:
         state.append("T3 threads you watch: " + "; ".join(
-            f"{clip(w['title'], 50)} on {w['env']}{' (waiting on him)' if w['state'] == 'asking' else ''}" for w in watches[:5]) + ".")
+            f"{clip(w['title'], 50)} on {w['env']}{' (waiting on him)' if w['state'] != 'open' else ''}" for w in watches[:5]) + ".")
     blocks = []
     shown_turns = set()
     if not result.minimal:
