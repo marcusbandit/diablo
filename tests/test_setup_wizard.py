@@ -464,6 +464,51 @@ def test_a_refused_fish_key_is_never_saved(tmp_path, no_real_world):
     system, puts, out = fish_puts(tmp_path, [{"ok": False, "why": "401"}] * 3)
     assert len(system.keys) == 3
     assert not any(name.startswith("fish.") for name in puts)
+    assert out.count(TEXT["voice.fish_failed"].format(why="401")) == 3
+
+
+def voice_puts(tmp_path, pick, stored, results=(), key=""):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_URL=http://100.64.0.1:8755\n")
+    (env.parent / "config.toml").write_text('hub_token = "token-from-the-hub-not-real"\n')
+    system = FishSystem(results)
+    system.replies.update({("GET", f"/v1/settings/{name}"): Reply(200, {"key": name, "value": value})
+                           for name, value in stored.items()})
+    run_wizard(home, ["voice"], {"welcome.roles": "desktop", "voice.tts": pick, "voice.fish_key": key,
+                                 "voice.tts_key": "cartesia-key-not-real", "voice.tts_voice": "voice-example"}, system)
+    return {url.rsplit("/", 1)[1]: body["value"] for method, url, headers, body in system.requests if method == "PUT"}
+
+
+def test_another_voice_takes_fish_out_of_the_order(tmp_path, no_real_world):
+    from hub import voices
+    stored = {"fish.api_key": "fish-key-not-real", "tts.order": "fish,cartesia,openai,kokoro,piper"}
+    puts = voice_puts(tmp_path / "a", "cartesia", stored)
+    assert voices.order({**stored, **puts}.get, keyring=False) == ["cartesia", "kokoro", "piper"]
+    puts = voice_puts(tmp_path / "b", "none", {**stored, "tts_provider": "cartesia"})
+    assert voices.order({**stored, "tts_provider": "cartesia", **puts}.get, keyring=False) == ["kokoro", "piper"]
+    stored["tts.order"] = "kokoro,piper"
+    puts = voice_puts(tmp_path / "c", "fish", stored)
+    assert puts == {"tts.order": "fish,kokoro,piper"}
+
+
+def test_a_new_fish_key_keeps_the_voice_already_chosen(tmp_path, no_real_world):
+    puts = voice_puts(tmp_path, "fish", {"fish.voice_id": "mine", "fish.model": "s1"},
+                      [{"ok": True, "voice": "voice-example", "model": "s3-pro"}], "new-key-not-real")
+    assert puts["fish.api_key"] == "new-key-not-real"
+    assert "fish.voice_id" not in puts and "fish.model" not in puts
+
+
+def test_a_fish_key_with_a_stray_character_is_refused(monkeypatch):
+    pytest.importorskip("httpx")
+    from deploy.setup import fishvoice
+
+    def speak(text, key, voice, stats=None):
+        key.encode("ascii")
+
+    monkeypatch.setattr(fishvoice.fishaudio, "speak", speak)
+    assert fishvoice.test("half-a-key\u2026") == {"ok": False, "why": "UnicodeEncodeError"}
 
 
 def test_a_skipped_step_is_picked_up_later_and_the_rest_is_kept(tmp_path, no_real_world):

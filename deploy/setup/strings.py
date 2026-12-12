@@ -227,7 +227,7 @@ TEXT = {
         "Your account has no credit yet, so he uses the free tier for now. "
         "Add credit under API Billing to lift its limits."
     ),
-    "voice.fish_failed": "That key did not work ({why}). Paste it again, or press Enter to skip",
+    "voice.fish_failed": "That key did not work ({why}).",
     "voice.fish_unchecked": "Could not test that key. Saved it anyway.",
     "voice.fish_missing": "Fish Audio key not set",
     "voice.tts_key": "Cartesia API key",

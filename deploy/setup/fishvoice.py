@@ -65,7 +65,7 @@ def test(key):
         if error.credits:
             return {**result, "no_credit": True}
         return {"ok": False, "why": str(error.status or type(error).__name__)}
-    except httpx.HTTPError as error:
+    except (httpx.HTTPError, ValueError) as error:
         return {"ok": False, "why": type(error).__name__}
     play(wav(pcm))
     result["ms"] = round((stats.get("first_audio_s") or 0) * 1000)

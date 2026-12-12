@@ -22,6 +22,8 @@ PIPER_URL = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/pip
 PIPER_VOICE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium"
 FISH_KEYS_URL = "https://fish.audio/app/api-keys/"
 FISH_TRIES = 3
+TTS_ORDER = ("fish", "cartesia", "openai", "kokoro", "piper")
+TTS_LOCAL = ("kokoro", "piper")
 PIPER_VOICE_FILES = ((".onnx", "voice.onnx"), (".onnx.json", "voice.onnx.json"))
 
 
@@ -651,6 +653,23 @@ def fish_tool(ctx, word, key=None):
     return found if isinstance(found, dict) else None
 
 
+def voice_first(ctx, pick):
+    """tts.order with the picked voice in front. Fish joins whenever any key for it is found, so
+    another pick has to leave it out, and the built-in voice leaves every cloud voice out."""
+    known = [name for name in hub_setting(ctx, "tts.order").replace(" ", "").lower().split(",") if name]
+    rest = [name for name in known or TTS_ORDER if name not in ("fish", pick)]
+    if pick == "none":
+        local = [name for name in rest if name in TTS_LOCAL]
+        return {"tts_provider": "none", "tts.order": ",".join(local or TTS_LOCAL)}
+    return {"tts.order": ",".join([pick, *rest])}
+
+
+def save_voice(ctx, values):
+    if not ctx.hub_up() or not ctx.put_settings(values):
+        return [t("voice.tts_not_saved")]
+    return []
+
+
 def fish_voice(ctx):
     ui, system = ctx.ui, ctx.sys
     ui.note(t("voice.fish_sample"))
@@ -660,10 +679,11 @@ def fish_voice(ctx):
     ui.note(t("voice.fish_where", url=FISH_KEYS_URL))
     if system.graphical() and system.which("xdg-open"):
         system.run(["xdg-open", FISH_KEYS_URL], timeout=20)
-    label = t("voice.fish_key")
     for _ in range(FISH_TRIES):
-        key = ui.ask("voice.fish_key", label, secret=True)
+        key = ui.ask("voice.fish_key", t("voice.fish_key"), secret=True)
         if not key:
+            if hub_setting(ctx, "fish.api_key"):
+                return save_voice(ctx, voice_first(ctx, "fish"))
             return [t("voice.fish_missing")]
         ui.note(t("voice.fish_testing"))
         found = fish_tool(ctx, "test", key)
@@ -671,7 +691,7 @@ def fish_voice(ctx):
             ui.warn(t("voice.fish_unchecked"))
             found = {}
         elif not found.get("ok"):
-            label = t("voice.fish_failed", why=found.get("why", ""))
+            ui.warn(t("voice.fish_failed", why=found.get("why", "")))
             continue
         else:
             if found.get("ms"):
@@ -680,12 +700,11 @@ def fish_voice(ctx):
                 ui.note(t("voice.fish_balance", credit=found["credit"]))
             elif found.get("no_credit"):
                 ui.note(t("voice.fish_no_credit"))
-        values = {"fish.api_key": key}
-        values.update({f"fish.{name}_id" if name == "voice" else f"fish.{name}": found[name]
-                       for name in ("voice", "model") if found.get(name)})
-        if not ctx.hub_up() or not ctx.put_settings(values):
-            return [t("voice.tts_not_saved")]
-        return []
+        values = {"fish.api_key": key, **voice_first(ctx, "fish")}
+        for name, setting in (("voice", "fish.voice_id"), ("model", "fish.model")):
+            if found.get(name) and not hub_setting(ctx, setting):
+                values[setting] = found[name]
+        return save_voice(ctx, values)
     return [t("voice.fish_missing")]
 
 
@@ -696,7 +715,7 @@ def speaking_voice(ctx):
     if pick == "fish":
         return fish_voice(ctx)
     if pick != "cartesia":
-        return []
+        return save_voice(ctx, voice_first(ctx, "none"))
     key = ui.ask("voice.tts_key", t("voice.tts_key"), secret=True)
     voice_id = ui.ask("voice.tts_voice", t("voice.tts_voice"))
     if not key or not voice_id:
@@ -707,9 +726,8 @@ def speaking_voice(ctx):
         ui.ok(t("voice.tts_ok", name=(reply.data or {}).get("name", voice_id) if isinstance(reply.data, dict) else voice_id))
     else:
         ui.warn(t("voice.tts_unchecked"))
-    if not ctx.hub_up() or not ctx.put_settings({"tts_provider": "cartesia", "tts_api_key": key, "tts_voice_id": voice_id}):
-        return [t("voice.tts_not_saved")]
-    return []
+    return save_voice(ctx, {"tts_provider": "cartesia", "tts_api_key": key, "tts_voice_id": voice_id,
+                            **voice_first(ctx, "cartesia")})
 
 
 def github_repo(ctx):
