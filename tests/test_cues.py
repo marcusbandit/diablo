@@ -345,6 +345,15 @@ class TestHubVoices(HubCase):
         self.assertEqual(db.get_message(reply)["voiced"][0]["text"], "[calm] Off, sir. <soft>Sleep well.</soft>")
         self.assertEqual(db.get_message(reply)["voiced"][0]["where"], "phone")
 
+    def test_the_reply_named_is_enough_for_its_cues(self):
+        client = self.fish(FakeStream(lines=fish_events("Off.")))
+        reply = db.add_message("phone", "assistant", cues.read("[calm] **Off**, sir."), {"section": "diablo"})
+        with mock.patch.object(server, "publish") as publish:
+            self.client.post("/v1/speech", headers=HEADERS, json={"text": "Off, sir.", "persona": "diablo", "message": reply})
+        self.assertTrue(client.calls[0]["json"]["text"].startswith("[calm] "))
+        event = publish.call_args.args[0]
+        self.assertEqual((event["kind"], event["id"], event["section"], event["voice"]["model"]), ("voiced", reply, "diablo", "s3-pro"))
+
     def test_expressive_words_that_differ_are_ignored(self):
         client = self.fish(FakeStream(lines=fish_events("Off.")))
         self.client.post("/v1/speech", headers=HEADERS, json={"text": "Off, sir.", "expressive": "[calm] Something else."})

@@ -585,10 +585,10 @@ class SpeechIn(BaseModel):
     language: str = "en"
     # Whose voice: "diablo" or "milim", the persona on the reply. Left out, whoever answered last.
     persona: Optional[str] = None
-    # The same words with their expression cues, as GET /v1/sections/{id}/messages gave them. Only Fish
-    # gets them, and only when they are the same words.
+    # The same words with their expression cues, when the reply named below is not enough. Only Fish gets
+    # them, and only when they are the same words.
     expressive: str = ""
-    # The id of the reply being said, so what the voice was sent is kept with it.
+    # The id of the reply being said: its cues go along, and what the voice was sent is kept with it.
     message: Optional[int] = None
 
 
@@ -604,7 +604,9 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
         raise HTTPException(status_code=413, detail="text too long")
     if not tts.available():
         raise HTTPException(status_code=503, detail="no voice set up")
-    acted = cues.read(body.expressive.strip()[:SPEECH_MAX_CHARS * 2])
+    said = db.get_message(body.message) if body.message is not None else None
+    said = said if said and said["role"] == "assistant" else None
+    acted = cues.read((body.expressive.strip() or (said or {}).get("expressive") or "")[:SPEECH_MAX_CHARS * 2])
     if acted and sentences.key(acted) == sentences.key(text):
         text = cues.Line(text, acted.expressive)
     sent = []
@@ -613,8 +615,8 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     except Exception:
         logger.exception("speech failed")
         raise HTTPException(status_code=502, detail="the voice failed")
-    if body.message is not None:
-        db.add_voiced(body.message, [dict(row, where="phone") for row in sent])
+    if said and db.add_voiced(body.message, [dict(row, where="phone") for row in sent]):
+        publish_voice(body.message)
     return Response(content=tts.whole_wav(audio), media_type="audio/wav")
 
 
@@ -1754,6 +1756,14 @@ def thread_refs(ids):
         if thread is not None:
             out.append({"id": thread["id"], "title": thread["title"]})
     return out
+
+
+def publish_voice(message_id):
+    """Tells the clients which voice said a reply they already hold."""
+    m = db.get_message(message_id)
+    if m:
+        publish({"kind": "voiced", "section": (m["meta"] or {}).get("section") or sections.MAIN_ID, "id": message_id,
+                 "voice": voiced_lines.summary(m.get("voiced"))})
 
 
 def spoken_versions(m):
@@ -3191,6 +3201,9 @@ def voice_sent(body: VoiceSentIn, caller: dict = Depends(require_token)):
     if not body.client_id.strip():
         raise HTTPException(status_code=400, detail="client_id is needed")
     stored = voiced_lines.note(body.client_id.strip(), [dict(line, where="desk") for line in body.lines])
+    reply = db.reply_by_client_id(body.client_id.strip()) if stored else None
+    if reply:
+        publish_voice(reply["id"])
     return {"ok": True, "stored": stored}
 
 

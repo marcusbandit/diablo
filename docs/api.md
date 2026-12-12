@@ -75,9 +75,9 @@ here with `X-Stt-Skip: local` when gvoice failed, so Groq transcribes it.
 `POST /v1/speech {"text", "language", "persona", "expressive", "message"}` with a token answers the reply as `audio/wav`,
 rendered with the voice the desk speaks with for that persona (`tts_provider`, `speech_rate`, and
 `tts_voice_id` for Diablo or `milim.voice_id` for Milim). Without `persona` it is whoever answered
-in the last ten minutes (see Two personas below). `expressive` is the same words with their
-expression cues, for Fish alone, and is ignored when the words differ. `message` is the reply's id, so
-what the voice was sent is kept with it. The phone's
+in the last ten minutes (see Two personas below). `message` is the id of the reply being said: its
+expression cues go to Fish when the words are the same, and what the voice was sent is kept with it.
+`expressive` gives the words with their cues instead. The phone's
 assistant plays this, so it never speaks in a voice Android picks. No voice set up is a 503, the
 provider failing a 502, an empty text a 400 and over 4000 characters a 413.
 
@@ -127,6 +127,7 @@ it off, what he heard and that he never heard the rest. docs/ears.md.
 `POST /v1/voice/sent` says what the desk's voice was really sent for a reply: `{"client_id", "lines":
 [{"text", "engine", "model", "at"}]}`, the hub token only. It is kept with the reply to that client id,
 at once or when that reply is stored (hub/voiced.py, up to 15 minutes). `{"ok", "stored"}` says which.
+Each change to a stored reply's record goes out as a `{"kind": "voiced", "section", "id", "voice"}` event.
 
 `GET /v1/voice/cues` lists every expression cue a reply may carry: `{"cues": [{"id", "kind", "tag",
 "personas", "face"}]}` (docs/voice.md, Expression cues).
