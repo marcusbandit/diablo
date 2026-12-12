@@ -228,7 +228,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "japanese_level",
-            "description": f"{owner.cap()}'s Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say. 0 is single words he already knows, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
+            "description": f"{owner.cap()}'s Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say, never which words, which are only ever his green ones. 0 is a single word, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -242,11 +242,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "japanese_coach",
-            "description": f"Coach mode, {owner.called()}'s spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. status says whether it is on, how many words he has learned by ear and to say, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
+            "description": f"Coach mode, {owner.called()}'s spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. words tells which of his words are green (learned), yellow (getting there), red (missed or just met) or new, all of them or one colour, or with word the colour of that one, given in Japanese, romaji or English. status says whether it is on, how many words have each colour, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["on", "off", "status", "mark"]},
+                    "action": {"type": "string", "enum": ["on", "off", "status", "words", "mark"]},
+                    "colour": {"type": "string", "enum": ["green", "yellow", "red", "new"]},
+                    "word": {"type": "string"},
                     "marks": {
                         "type": "array",
                         "items": {
