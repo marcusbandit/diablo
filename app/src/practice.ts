@@ -61,3 +61,25 @@ export function exchanges(said: Said[]): Exchange[] {
 
 /** The size the open line stands in: a word large, a sentence small enough to stay on two lines. */
 export const bigSize = (text: string) => (text.length <= 5 ? 52 : text.length <= 9 ? 38 : 28);
+
+export const COLOURS = ["green", "yellow", "red", "new"] as const;
+export type Colour = (typeof COLOURS)[number];
+/** reading is empty when the word is kana already. days of need is how far it is to green. */
+export type Word = { word: string; reading: string; meaning: string; days: number };
+export type Words = { need: number; by: Record<Colour, Word[]> };
+
+/** His words as the hub tells them (GET /v1/coach/words). */
+export function readWords(v: unknown): Words | null {
+  const x = obj(v);
+  const by = obj(x?.words);
+  if (!x || !by) return null;
+  const list = (colour: Colour) =>
+    (Array.isArray(by[colour]) ? (by[colour] as unknown[]) : [])
+      .map(obj)
+      .filter((w): w is Raw => !!w && !!str(w.word))
+      .map((w) => ({ word: str(w.word), reading: KANA.test(str(w.word)) ? "" : str(w.reading), meaning: str(w.meaning), days: num(w.days) }));
+  return { need: num(x.green_days), by: { green: list("green"), yellow: list("yellow"), red: list("red"), new: list("new") } };
+}
+
+/** The colour the list opens on: the first of them that holds a word. */
+export const firstColour = (words: Words): Colour => COLOURS.find((colour) => words.by[colour].length) ?? "green";

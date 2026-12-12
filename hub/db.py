@@ -1874,6 +1874,7 @@ def japanese_word(word):
     return dict(row) if row else None
 
 
+WORD_COLUMNS = ("word", "reading", "meaning", "box", "due", "right_count", "wrong_count", "last_right", "last_wrong", "added")
 CARD_COLUMNS = ("word", "how", "box", "due", "right_count", "wrong_count", "last_right", "last_wrong")
 
 
@@ -1887,21 +1888,41 @@ def japanese_cards():
     return [dict(row) for row in rows]
 
 
-def japanese_uncarded():
-    """[(word row, its tries oldest first)] for the words practised before there were cards."""
+def japanese_card(word, how):
     with _lock:
-        words = [dict(row) for row in _conn.execute(
-            "SELECT * FROM japanese_words WHERE word NOT IN (SELECT word FROM japanese_cards)")]
-        return [(word, [dict(row) for row in _conn.execute(
-            "SELECT * FROM japanese_tries WHERE word = ? ORDER BY at, id", (word["word"],))]) for word in words]
+        row = _conn.execute("SELECT * FROM japanese_cards WHERE word = ? AND how = ?", (word, how)).fetchone()
+    return dict(row) if row else None
 
 
-def japanese_put_cards(cards):
-    marks = ", ".join("?" for _ in CARD_COLUMNS)
+def japanese_words():
     with _lock:
-        _conn.executemany(f"INSERT OR IGNORE INTO japanese_cards ({', '.join(CARD_COLUMNS)}) VALUES ({marks})",
-                          [tuple(card[column] for column in CARD_COLUMNS) for card in cards])
-        _conn.commit()
+        return [dict(row) for row in _conn.execute("SELECT * FROM japanese_words ORDER BY added, word")]
+
+
+def japanese_history():
+    """{words, tries, cards}: everything kept about his words, oldest first."""
+    with _lock:
+        return {name: [dict(row) for row in _conn.execute(f"SELECT * FROM japanese_{name} ORDER BY {order}")]
+                for name, order in (("words", "added, word"), ("tries", "at, id"), ("cards", "word, how"))}
+
+
+def japanese_settle(words, cards, moved, key, value):
+    """Writes the words and cards as given, moves the tries of the spellings in moved to the spelling they
+    went to, and sets the setting key, all of it or none."""
+    with _lock:
+        try:
+            _conn.execute("DELETE FROM japanese_words")
+            _conn.executemany(f"INSERT INTO japanese_words ({', '.join(WORD_COLUMNS)}) VALUES ({', '.join('?' for _ in WORD_COLUMNS)})",
+                              [tuple(word[column] for column in WORD_COLUMNS) for word in words])
+            _conn.execute("DELETE FROM japanese_cards")
+            _conn.executemany(f"INSERT INTO japanese_cards ({', '.join(CARD_COLUMNS)}) VALUES ({', '.join('?' for _ in CARD_COLUMNS)})",
+                              [tuple(card[column] for column in CARD_COLUMNS) for card in cards])
+            _conn.executemany("UPDATE japanese_tries SET word = ? WHERE word = ?", [(kept, word) for word, kept in moved.items()])
+            _conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+            _conn.commit()
+        except Exception:
+            _conn.rollback()
+            raise
 
 
 def japanese_try(word, reading, meaning, right, how, box, due, now):

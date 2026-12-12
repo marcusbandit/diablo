@@ -65,6 +65,24 @@ export class FakeCoach {
     { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"] },
   ];
 
+  words() {
+    const word = (line: string, reading: string, meaning: string, days: number) => ({ word: line, reading, meaning, days });
+    return {
+      green_days: 3,
+      words: {
+        green: [word("ありがとう", "ありがとう", "thank you", 4), word("水", "みず", "water", 3), word("もちろん", "もちろん", "of course", 3)],
+        yellow: [word("天気", "てんき", "weather", 2), word("お疲れ様", "おつかれさま", "good work", 1), word("友達", "ともだち", "friend", 2), word("行きましょう", "いきましょう", "let's go, shall we go", 1)],
+        red: [word("駅", "えき", "train station", 0), word("すぐに", "すぐに", "right away", 0), word("いらっしゃいませ", "いらっしゃいませ", "welcome, said by the staff when you walk into a shop", 1), ...this.more("red", 14)],
+        new: this.more("new", 120),
+      },
+    };
+  }
+
+  private more(colour: string, n: number) {
+    const some = [["犬", "いぬ", "dog"], ["雨", "あめ", "rain"], ["大きい", "おおきい", "big"], ["こんばんは", "こんばんは", "good evening"]];
+    return Array.from({ length: n }, (_, i) => ({ word: some[i % 4][0], reading: some[i % 4][1], meaning: some[i % 4][2], days: colour === "red" ? i % 2 : 0 }));
+  }
+
   get item() {
     return this.items[this.at % this.items.length];
   }
@@ -527,6 +545,7 @@ export class FakeHub {
       return this.json({ ok: true, ruby: texts.map((t) => this.ruby(t)) });
     }
     if (path === "/v1/coach") return this.json(this.coach.view());
+    if (path === "/v1/coach/words") return this.json(this.coach.words());
     const coach = path.match(/^\/v1\/coach\/(start|stop|answer)$/);
     if (coach && req.method === "POST") {
       const body = (await req.json().catch(() => ({}))) as { text?: string };

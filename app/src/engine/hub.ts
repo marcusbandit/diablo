@@ -214,6 +214,11 @@ export class Hub {
     return this.call("GET", "/v1/coach");
   }
 
+  /** His Japanese words by colour, read by readWords(). */
+  practiceWords(): Promise<unknown> {
+    return this.call("GET", "/v1/coach/words");
+  }
+
   async startPractice(persona?: string | null): Promise<void> {
     await this.call("POST", "/v1/coach/start", persona ? { persona } : {});
   }

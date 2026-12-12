@@ -423,6 +423,10 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
   they would give it away. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
   session.
+- `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
+  much Japanese he speaks"). Each is `{word, reading, meaning, colour, days, right, missed, last}`, the last one asked
+  first. `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
+  make a word green.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
 - `POST /v1/coach/answer` `{text, client_id, source}` answers the open question. `other` true means the
