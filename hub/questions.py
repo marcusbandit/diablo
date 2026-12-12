@@ -878,16 +878,15 @@ ASK_TOOL = {
     "name": "ask_user",
     "description": (
         "Ask Marcus one question with two to four choices and wait for his pick, the way a form does, instead of "
-        "asking in prose. Use it when a choice is genuinely his. The hub shows it as buttons in his apps and a "
-        "keyboard on Telegram and reads it aloud on a spoken turn, and on a turn from his desk also draws the options "
-        "on his screen as cards, one per option, the recommended one marked; his answer comes back as a new turn "
+        "asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on "
+        "a spoken turn; his answer comes back as a new turn "
         "[answer to question <id>: <label>]. One question at a time: a new one replaces any still open. After "
         "calling it, end your turn with at most one short line."
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "question": {"type": "string", "description": "the question, one sentence ending in a question mark"},
+            "question": {"type": "string", "description": "one sentence ending in a question mark"},
             "header": {"type": "string", "description": "a label of one to three words, like Ship it or Model"},
             "options": {
                 "type": "array",

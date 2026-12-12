@@ -1444,7 +1444,7 @@ TOOLS = [
             "services, receivers and providers, shortcuts and App Actions, as JSON. No arguments: an overview of "
             "every app with its counts and link schemes and hosts. app (package or part of its name): that app in "
             "full. query: matching components, links, shortcuts and capabilities across apps. Use it to read what "
-            "an app offers, to suggest ideas, and to build phone_command recipes."
+            "an app offers, to suggest ideas, and to build phone_command recipes. When Marcus asks for an app to be added to you, read its hooks here and save recipes for them; that never needs an app change. Only when a hook cannot be reached by a plain intent (a bound service, a special permission, a result you must read back) say so and hand the app change to a T3 thread."
         ),
         "inputSchema": {
             "type": "object",

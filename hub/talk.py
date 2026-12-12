@@ -146,11 +146,15 @@ def mine(persona, entries=None):
     return [t for t in (talks() if entries is None else entries) if persona in (t.get("from"), t.get("to"))]
 
 
-def lines(persona, now=None, entries=None, most=SHOWN, within=SHOWN_S):
+def recent(persona, now=None, entries=None, most=SHOWN, within=SHOWN_S):
     """The newest talks the persona was part of, oldest first, for her bracket: [] when none."""
     now = time.time() if now is None else now
-    found = [t for t in mine(persona, entries) if now - float(t.get("at") or 0) <= within][-most:]
-    return [line(t, persona, now) for t in found]
+    return [t for t in mine(persona, entries) if now - float(t.get("at") or 0) <= within][-most:]
+
+
+def lines(persona, now=None, entries=None):
+    now = time.time() if now is None else now
+    return [line(t, persona, now) for t in recent(persona, now, entries)]
 
 
 def head(persona):
@@ -192,7 +196,7 @@ async def brain_turn(conv, caller, callee, text, under=None):
     note = NOTE.format(caller=personas.name(caller), him=him, tool=tool_for(callee))
     notes = [note] + ([head(callee)] + lines(callee) if lines(callee) else [])
     message = brains.prefix(origin, notes) + "\n" + text
-    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee, under=under)
+    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee, under=under, recap=text)
     return turn.text or "", turn.error or ""
 
 
