@@ -787,7 +787,7 @@ ShellRoot {
             presenceFile.seen = true;
             root.now = Date.now() / 1000;
             const got = root.parse(presenceFile.text(), { cards: [] });
-            root.cards = got.cards ?? [];
+            root.cards = (got.cards ?? []).filter(c => !c?.message);
             root.dropped = got.dropped ?? {};
         }
     }
