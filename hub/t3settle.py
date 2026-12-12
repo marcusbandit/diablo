@@ -235,9 +235,9 @@ def messages_since(watch, since, most=MESSAGE_PAGES, chars=1):
     return found
 
 
-def marcus_came_back(watch, data, since=None):
-    """True when Marcus wrote in the thread after the hub last dealt with it: it is his again."""
-    since = (watch["checked"] or 0) if since is None else since
+def marcus_came_back(watch, data, since):
+    """True when Marcus wrote in the thread after since, when the hub last had it to itself: it is his again."""
+    since = float(since or watch["checked"] or 0)
     run = latest_run(data)
     if max(_time(run.get("requestedAt") or run.get("startedAt")), _time(run.get("completedAt"))) <= since:
         return False
@@ -310,7 +310,7 @@ def _advance(watch, data, record, kind, now):
         return _mark(watch, "open", record)
     if found and found[1] == WAIT:
         return _mark(watch, "done", dict(record, since=now))
-    if record.get("sent_at") and marcus_came_back(watch, data, record["sent_at"]):
+    if marcus_came_back(watch, data, record.get("mine_at") or watch["created"]):
         logger.info("t3 thread %s on %s is Marcus's again, left unsettled", watch["thread_id"], watch["env"])
         return _finished(watch, "kept", WORDS["step_taken"])
     if record.get("let_go"):
@@ -324,6 +324,9 @@ def _advance(watch, data, record, kind, now):
         logger.info("t3 thread %s on %s waits, its pull requests are unclear: %s", watch["thread_id"], watch["env"], error)
         return _later(watch, record, "github", data, now)
     _card_pr(watch, asked)
+    question = needs_marcus(watch, data)
+    if question:
+        return hold(watch, record, "thread", question, data, now, prs)
     if prs:
         return _unmerged(watch, data, record, prs, kind, now)
     finished = _time(run.get("completedAt"))
@@ -380,9 +383,6 @@ def _later(watch, record, why, data, now):
 def _unmerged(watch, data, record, prs, kind, now):
     """A finished run that left a pull request open: wait for a merge under way, follow up, or ask him."""
     thread, sent = (data or {}).get("thread") or {}, int(record.get("sent") or 0)
-    question = needs_marcus(watch, data)
-    if question:
-        return hold(watch, record, "thread", question, data, now, prs)
     if all(p["watching"] or (p["merging"] and not p["conflicts"] and now - _time(p["updated"]) < MERGING_S) for p in prs):
         return _later(watch, record, "merging", data, now)
     if sent >= FOLLOW_UPS or (sent and all(p["draft"] for p in prs)):
@@ -405,7 +405,7 @@ def send(watch, record, message, line, now, request, run):
     hub that dies in between, or cannot write it down, never sends more than it may, and the same try keeps the
     same request id. run is the thread's last run so far, so it is not taken for the answer to this message."""
     sent = int(record.get("sent") or 0)
-    if not keep_record(watch["thread_id"], dict(record, sent=sent + 1, sent_at=now)):
+    if not keep_record(watch["thread_id"], dict(record, sent=sent + 1, mine_at=now)):
         return False
     try:
         t3link.call_tool(watch["env"], "t3_thread_send", {"threadId": watch["thread_id"], "message": message, "mode": "auto",
@@ -417,7 +417,7 @@ def send(watch, record, message, line, now, request, run):
         return False
     db.add_watch(watch["thread_id"], watch["env"], watch["title"], watch["conv"])
     fresh = db.get_watch(watch["thread_id"])
-    keep_record(watch["thread_id"], dict(record, created=fresh["created"], sent=sent + 1, sent_at=now, unsent=0,
+    keep_record(watch["thread_id"], dict(record, created=fresh["created"], sent=sent + 1, mine_at=now, unsent=0,
                                           after=run))
     tasks.save(watch["thread_id"], {"state": "working", "step": line})
     return True
@@ -440,9 +440,20 @@ def at_rest(data):
     return not found or found[1] != WAIT
 
 
-def open_since(watch):
-    """When the hub last had reason to expect this open watch to answer."""
-    return max(watch["created"], float(record_of(watch).get("kept_at") or 0))
+def unread_for(watch):
+    """How long this watch's thread has not let the hub read it, counted from the first failed read."""
+    record = record_of(watch)
+    if not record.get("unread_since"):
+        record["unread_since"] = time.time()
+        keep_record(watch["thread_id"], record)
+    return time.time() - record["unread_since"]
+
+
+def read_again(watch):
+    """The thread could be read, so nothing counts against its box any more."""
+    record = record_of(watch)
+    if record.pop("unread_since", None):
+        keep_record(watch["thread_id"], record)
 
 
 def hold(watch, record, reason, question, data, now, prs=()):
@@ -471,8 +482,9 @@ def lost(watch, now=None):
     with _step:
         record = record_of(watch)
         record.setdefault("since", now)
-        seen = float(record.get("kept_at") or (watch["checked"] if watch["state"] == "done" else 0) or watch["created"])
-        days = max(1, round((now - float(record.get("unread_since") or seen)) / 86400))
+        if record.get("let_go"):
+            return _finished(watch, "kept", WORDS["step_let_go"])
+        days = max(1, round((now - float(record.pop("unread_since", None) or watch["checked"] or watch["created"])) / 86400))
         text = WORDS["lost"].format(machine=watch["env"], title=_title(watch), days=days)
         return hold(watch, record, "lost", text.replace(" 1 days", " 1 day"), None, now)
 
@@ -515,7 +527,8 @@ def answer(thread_id, label, now=None):
             return WORDS["reply_failed"]
         record = record_of(watch)
         record.setdefault("since", now)
-        reason = record.get("reason") or "overdue"
+        ask = (db.get_task(thread_id) or {}).get("ask") or {}
+        reason = record.get("reason") or next((r for r, key in OPTION.items() if WORDS[key] == label), "overdue")
         if label == WORDS["opt_let_go"]:
             record.update(let_go=now)
             _mark(watch, "done", record)
@@ -526,18 +539,18 @@ def answer(thread_id, label, now=None):
                 logger.exception("could not settle %s after he let it go", thread_id)
             return WORDS["reply_let_go"]
         if reason == "lost":
-            _mark(watch, "open", {"created": watch["created"], "kept_at": now})
+            _mark(watch, "open", {"created": watch["created"]})
             tasks.save(thread_id, {"state": "working", "step": WORDS["opt_keep"]})
             return WORDS["reply_keep"]
         urls = ", ".join(record.get("prs") or []) or "its open pull requests"
-        message = MESSAGES[SENDS[reason]].format(prs=urls, question=record.get("question") or "")
+        message = MESSAGES[SENDS[reason]].format(prs=urls, question=record.get("question") or ask.get("question") or "")
         fresh = {"created": watch["created"], "since": now, "asks": int(record.get("asks") or 0)}
         request = f"answer-{thread_id}-{float(record.get('asked_at') or 0):.0f}"
         if send(watch, fresh, message, WORDS["step_resumed"], now, request, record.get("run") or ""):
             keep = record_of(db.get_watch(thread_id))
             keep_record(thread_id, dict(keep, sent=0))
             return WORDS["reply_sent"]
-        ask = dict((db.get_task(thread_id) or {}).get("ask") or {}, id=f"finish-{int(now)}-retry")
+        ask = dict(ask, id=f"finish-{int(now)}-retry")
         keep_record(thread_id, record)
         tasks.save(thread_id, {"state": "waiting", "ask": ask})
         return WORDS["reply_failed"]
@@ -549,11 +562,10 @@ def recheck(read, now=None):
     if not enabled():
         return []
     now = now or time.time()
-    revive(read, now)
+    asked = revive(read, now)
     due = [w for w in db.watches_in("done", "held")
            if now - (w["checked"] or 0) >= (HELD_EVERY_S if w["state"] == "held" else RECHECK_S)]
     up = {env: t3link.is_up(env) for env in {w["env"] for w in due}}
-    asked = []
     for listed in due:
         with _step:
             watch = db.get_watch(listed["thread_id"])
@@ -577,7 +589,7 @@ def _again(watch, read, now):
         data, _ = read(watch)
         if record.pop("unread_since", None):
             keep_record(watch["thread_id"], record)
-        if marcus_came_back(watch, data):
+        if watch["state"] == "held" and marcus_came_back(watch, data, record.get("asked_at")):
             logger.info("t3 thread %s on %s is Marcus's again, left unsettled", watch["thread_id"], watch["env"])
             return _finished(watch, "kept", WORDS["step_taken"])
     except Exception as error:
@@ -607,7 +619,7 @@ def _held(watch, data, record, now):
     moved = record.get("reason") == "lost" or (found and found[1] == WAIT) or (run and run != record.get("run"))
     if moved:
         fresh = {"created": watch["created"], "since": now, "sent": int(record.get("sent") or 0), "asks": int(record.get("asks") or 0),
-                 "sent_at": now}
+                 "mine_at": now}
         out = _mark(watch, "open", fresh)
         _card_works(watch)
         return out
@@ -659,11 +671,12 @@ def unsettled(env):
 
 def revive(read, now):
     """A settled thread back in the sidebar is taken up again when something gave it new work, like a
-    scheduled check after the merge. One that came back with no new run, or with a message of Marcus's, is his."""
+    scheduled check after the merge. One that came back with no new run, or with a message of Marcus's, is his. Returns the
+    (watch, Step) pairs that now wait on him."""
+    asked, by_env = [], {}
     if now - _revived[0] < RECHECK_S:
-        return
+        return asked
     _revived[0] = now
-    by_env = {}
     for watch in db.watches_in("settled"):
         by_env.setdefault(watch["env"], []).append(watch)
     for env, watches in by_env.items():
@@ -681,11 +694,15 @@ def revive(read, now):
                 if thread.get("settled") or thread.get("archived"):
                     continue
                 anew = _time(run.get("requestedAt") or run.get("startedAt")) > (watch["checked"] or 0)
-                if anew and not marcus_came_back(watch, data):
+                if anew and not marcus_came_back(watch, data, watch["checked"]):
                     logger.info("settled t3 thread %s on %s has run again, taken up again", watch["thread_id"], env)
                     with _step:
-                        advance(watch, data, now=now)
+                        keep_record(watch["thread_id"], {"created": watch["created"], "mine_at": watch["checked"]})
+                        out = advance(watch, data, now=now)
+                    if out.ask:
+                        asked.append((watch, out))
                 else:
                     _mark(watch, "kept")
             except Exception as error:
                 logger.info("t3 thread %s on %s not readable again: %s", watch["thread_id"], env, error)
+    return asked

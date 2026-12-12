@@ -170,7 +170,7 @@ async def _unread(deliver, watch, error):
     logger.info("watch %s on %s not readable yet: %s", watch["thread_id"], watch["env"], error)
     if t3settle.not_found(error) and time.time() - watch["created"] > GONE_AFTER_S:
         await asyncio.to_thread(t3settle.gone, watch)
-    elif time.time() - t3settle.open_since(watch) > EXPIRE_SECONDS:
+    elif await asyncio.to_thread(t3settle.unread_for, watch) > EXPIRE_SECONDS:
         step = await asyncio.to_thread(t3settle.lost, watch)
         if step.ask:
             await tell_held(deliver, watch, step)
@@ -187,6 +187,7 @@ async def _check_watches(deliver):
         except Exception as error:
             await _unread(deliver, watch, error)
             continue
+        await asyncio.to_thread(t3settle.read_again, watch)
         try:
             task = await asyncio.to_thread(tasks.observe, watch, data, step)
         except Exception:

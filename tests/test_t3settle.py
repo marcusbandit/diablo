@@ -12,7 +12,7 @@ from unittest import mock
 
 import httpx
 
-from hub import brains, db, devices, events, lockguard, mcp_server, pulls, selftest, server, t3settle, tasks, threads, watch
+from hub import brains, db, devices, events, lockguard, mcp_server, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
 
 REPO = "example/app"
 HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/marcusbandit/diablo"}}
@@ -271,6 +271,14 @@ class TestFollowUps(Case):
         self.assertEqual(self.card()["ask"]["question"], "May I drop the old table?")
         self.assertEqual(self.labels(), ["Yes", "Let it go"])
 
+    def test_its_question_is_read_without_a_pull_request_too(self):
+        self.launch(project=HUB, said="NEEDS MARCUS: May I drop the old table?")
+        self.assertEqual((self.state(), self.card()["ask"]["question"]), ("held", "May I drop the old table?"))
+        self.tap("Yes")
+        self.world.run("mcp:a", said="Dropped.")
+        self.tick()
+        self.assertEqual(self.state(), "settled")
+
     def test_a_merge_under_way_is_not_disturbed(self):
         pr = self.world.pr(7, auto_merge={"merge_method": "squash"}, updated_at=iso(self.world.now))
         self.launch(project=HUB, prs=[pr])
@@ -327,6 +335,14 @@ class TestBrokenOff(Case):
         self.assertEqual(self.state(), "settled")
 
 
+    def test_a_settled_thread_that_runs_again_and_fails_is_told(self):
+        self.launch(project=HUB)
+        self.world.now += HOUR
+        self.world.run("mcp:a", "failed")
+        self.tick()
+        self.assertEqual((self.state(), len(self.turns())), ("held", 1))
+
+
 class TestAnswers(Case):
     def held(self):
         self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS MARCUS: Ship it?")
@@ -363,6 +379,20 @@ class TestAnswers(Case):
         self.assertNotEqual(self.card()["ask"]["id"], before)
         self.world.broken.clear()
         self.assertEqual(self.tap("Yes"), W["reply_sent"])
+
+    def test_an_answer_means_the_same_without_the_state_file(self):
+        self.held()
+        t3settle.STATE.unlink()
+        self.assertEqual(self.tap("Yes"), W["reply_sent"])
+        self.assertIn("Ship it?\nHis answer is yes", self.world.sent[0][1])
+
+    def test_let_go_on_a_dead_box_is_never_asked_again(self):
+        self.held()
+        self.world.broken.add("mcp:a")
+        self.world.up = False
+        self.tap("Let it go")
+        self.tick(8 * DAY)
+        self.assertEqual((self.state(), self.card()["state"], len(self.turns())), ("kept", "done", 1))
 
     def test_both_ways_the_apps_write_a_tap_are_known_and_nothing_else(self):
         self.held()
@@ -461,7 +491,10 @@ class TestNothingIsDropped(Case):
 
     def test_a_box_that_stops_answering_is_asked_about(self):
         self.launch(project=HUB, status="running")
+        self.tick(3 * DAY)
         self.world.broken.add("mcp:a")
+        self.tick()
+        self.assertEqual((self.state(), self.turns()), ("open", []), "one failed read after a long run is nothing")
         self.tick(DAY)
         self.assertEqual(self.state(), "open")
         self.tick(DAY)
@@ -530,6 +563,32 @@ class TestProtections(Case):
         self.world.run("mcp:a", by="user")
         self.tick()
         self.assertEqual((self.state(), len(self.world.sent)), ("kept", 1))
+
+    def test_one_he_wrote_in_during_its_first_run_is_his(self):
+        self.world.thread("mcp:a", HUB, [self.world.pr(7)])
+        db.add_watch("mcp:a", "box-a", "Timer app", "main")
+        self.world.run("mcp:a", "running")
+        self.tick()
+        self.world.run("mcp:a", by="user")
+        self.tick()
+        self.assertEqual((self.state(), self.world.sent), ("kept", []))
+
+    def test_one_he_wrote_in_while_it_could_not_be_read_is_his(self):
+        self.launch(project=HUB, prs=[self.world.pr(7)])
+        self.world.broken.add("mcp:a")
+        self.tick(601)
+        self.world.run("mcp:a", by="user")
+        self.tick(601)
+        self.world.broken.clear()
+        self.tick(601)
+        self.assertEqual((self.state(), self.world.sent), ("kept", []))
+
+    def test_a_request_he_leaves_stops_blocking_restarts(self):
+        self.launch(project=HUB, status="running", pendingRequestCount=1)
+        with mock.patch.object(selfrestart, "time", t3settle.time):
+            self.assertEqual(len(selfrestart.thread_reasons(selfrestart.watched())), 1)
+            self.tick(2 * DAY)
+            self.assertEqual((self.state(), selfrestart.thread_reasons(selfrestart.watched())), ("asking", []))
 
     def test_running_work_is_not_messaged(self):
         self.launch(project=HUB, prs=[self.world.pr(7)])
