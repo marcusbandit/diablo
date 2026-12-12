@@ -26,6 +26,7 @@ from . import talk
 from . import duereminders
 from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import cues
+from . import heard as heard_place
 from . import voiced as voiced_lines
 from . import green
 from . import livewords
@@ -310,6 +311,7 @@ class TalkIn(BaseModel):
     text: str
     conv: str = brains.MAIN
     turn: str = ""
+    guard: str = ""
 
 
 class ScreenIn(BaseModel):
@@ -1171,6 +1173,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     reply_id = db.add_message(source, "assistant", reply, meta)
     cutoffs.stored(body.client_id, reply_id)
     voiced_lines.stored(body.client_id, reply_id)
+    heard_place.stored(body.client_id, reply_id)
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)
@@ -1612,6 +1615,7 @@ CARD_EARS_FRESH_S = 60
 class QuestionIn(BaseModel):
     model_config = {"extra": "allow"}
     conv: str = "main"
+    turn: str = ""
 
 
 class AnswerIn(BaseModel):
@@ -1639,13 +1643,14 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     arguments = body.model_dump()
     conv = arguments.pop("conv", None) or brains.MAIN
     origin = str(arguments.pop("origin", None) or "")[:160]
+    turn = str(arguments.pop("turn", None) or "")[:40] or None
     try:
         ttl_s = arguments.pop("ttl_s", None)
         ttl_s = min(max(float(ttl_s), 60.0), questions.TTL_S) if ttl_s else None
     except (TypeError, ValueError):
         ttl_s = None
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s))}
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -3117,7 +3122,7 @@ async def persona_talk(body: TalkIn, caller: dict = Depends(require_token)):
     the hub token may ask: it is the MCP server inside a persona's turn."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may talk between the personas")
-    return await talk.exchange(body.conv, body.persona, body.text, body.turn)
+    return await talk.exchange(body.conv, body.persona, body.text, body.turn, under=body.guard or None)
 
 
 async def with_threads(text, desktop):
@@ -3220,6 +3225,29 @@ def voice_cut(body: VoiceCutIn, caller: dict = Depends(require_token)):
     if not body.client_id.strip():
         raise HTTPException(status_code=400, detail="client_id is needed")
     stored = cutoffs.note(body.client_id.strip(), body.heard, body.cut_in)
+    return {"ok": True, "stored": stored}
+
+
+class VoicePlaceIn(BaseModel):
+    client_id: str = ""
+    message: str = ""
+    said: list[str] = []
+    over: bool = False
+
+
+@app.post("/v1/voice/place")
+def voice_place(body: VoicePlaceIn, caller: dict = Depends(require_token)):
+    """How far the desk's voice got in a reply: every line heard, the last one up to the word it stopped on,
+    and whether the whole reply was said. The reply gets meta.voice_place, or loses it (hub/heard.py)."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may report what was said")
+    if not body.client_id.strip() and not body.message.strip():
+        raise HTTPException(status_code=400, detail="client_id or message is needed")
+    stored, changed = heard_place.note(body.said, body.over, body.client_id.strip(), body.message.strip())
+    if changed is not None:
+        m = db.get_message(changed)
+        publish({"kind": "voice_place", "section": (m["meta"] or {}).get("section") or sections.MAIN_ID, "id": changed,
+                 "place": (m["meta"] or {}).get("voice_place")})
     return {"ok": True, "stored": stored}
 
 

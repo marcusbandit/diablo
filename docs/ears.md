@@ -322,6 +322,10 @@ waits its turn or runs at once beside the first:
 
 `voice.parallel` set to 0 makes every second request wait, as before.
 
+A line to the other persona never waits, spoken or typed: while Diablo works, one to Milim runs at once in a
+fork of her own session, and the other way round (`brains.in_turn`). Her lines stay in order among
+themselves. Each side turn has a lock guard of its own (`lockguard.guard_key`).
+
 ## Several things in a row, one reply
 
 He often says several things in a row. A turn that starts while an earlier one is still thinking,
@@ -556,6 +560,10 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   hub which lines he heard to the end and which one he stopped (`POST /v1/voice/cut`, by the
   client id the line went with), and every later bracket says beside that turn that he cut it
   off and never heard the rest (hub/cutoffs.py, docs/api.md).
+- A reply that stopped part way keeps its place: cut off, a read aloud he stopped, or a long one summed up.
+  The ears send the words really heard, up to the one he stopped on (`captions.words_heard`,
+  `POST /v1/voice/place`), and the hub finds them in the written reply (hub/heard.py) for the chat to mark.
+  Read to the end, also after "read it all", the mark goes.
 - While he listens, from before the listening chime to the done chime, every MPRIS player
   that was playing (Spotify, Firefox, AniBeam) is paused, then exactly those resume. A
   request to pause the music runs after that, so it sticks.

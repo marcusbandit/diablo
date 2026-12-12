@@ -26,6 +26,7 @@ _ENDS = re.compile(r"[.!?…。！？][\"'”’)\]]*$")
 _SHORT = {"mr.", "mrs.", "ms.", "dr.", "st.", "vs.", "etc.", "e.g.", "i.e.", "no.", "approx.", "jr.", "sr."}
 _lock = threading.Lock()
 _bound = {"id": None, "lines": 0}
+_heard = {"lines": [], "over": None}
 
 
 def _norm(word):
@@ -157,6 +158,27 @@ def place_cues(said, placed):
         begin += count
 
 
+def begin():
+    """A reply starts: what was heard of the one before is forgotten."""
+    with _lock:
+        _heard.update(lines=[], over=None)
+
+
+def over(now=None):
+    """The voice stopped, at the end of the reply or mid word."""
+    with _lock:
+        _heard["over"] = time.time() if now is None else now
+
+
+def words_heard(now=None):
+    """The lines heard since begin(), the last one only up to the word he stopped on."""
+    with _lock:
+        until = _heard["over"] or (time.time() if now is None else now)
+        found = [" ".join(word for word, (start, _) in zip(line["text"].split(), line["words"]) if line["at"] + start <= until)
+                 for line in _heard["lines"]]
+    return [line for line in found if line]
+
+
 def heard(caption, at):
     """A clip with text is heard from `at` (wall clock): its sentences go on the reply card. A clip
     that is not the bound card's but is on a newer voiced card moves to that one: the other persona
@@ -164,6 +186,8 @@ def heard(caption, at):
     if not caption or not caption.get("text"):
         return
     with _lock:
+        _heard["lines"] += [{"text": text, "at": at + offset, "words": spans}
+                            for text, offset, spans in lines(caption["text"], caption.get("words") or [])]
         card = _bound["id"]
         if card is not None and not presence.holds(card, caption["text"]):
             newer = presence.take_voiced(FRESH_S, caption["text"])

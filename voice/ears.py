@@ -1352,7 +1352,7 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
         LONG.update(text="", at=0.0)
         tl.mark("act_done")
         if choice == "read":
-            tl.note(act="read it all", outcome=f"read {len(whole)} characters")
+            tl.note(act="read it all", outcome=f"read {len(whole)} characters", reads=LONG.get("client_id") or None)
             return spoken(whole, None)
         opened = open_chat(settings.get())
         tl.note(act="open the chat", outcome="opened History" if opened else "opening History failed")
@@ -1779,18 +1779,21 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     left = SPOKEN_CHARS - sum(len(w) + 1 for w in first)
     reply, say = question_said(found, reply)
     asking(say)
-    if not say and (capped or len(spoken(reply, None)) > left):
+    long = bool(capped) or len(spoken(reply, None)) > left
+    if long:
+        tl.note(unread=True)
+    if long and not say:
         whole = cues.Line(found.get("reply") or "", found.get("expressive"))
         line = sum_up(cfg, whole, " ".join(first), found.get("persona") or CALLED["persona"], tl)
         if line:
-            LONG.update(text=whole, at=time.monotonic())
+            LONG.update(text=whole, at=time.monotonic(), client_id=client_id)
             # The window opens after the offer however it ends, and however the line is split to say.
             asking(sentences_of(line)[-1])
             return line
     return said_aloud(REST_IN_CHAT if capped else reply, say, left)
 
 
-LONG = {"text": "", "at": 0.0}
+LONG = {"text": "", "at": 0.0, "client_id": ""}
 REST_IN_CHAT = "The rest is in the chat."
 
 
@@ -2458,15 +2461,37 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     gen, began = REPLY_GEN["n"], time.monotonic()
     if speaker is not None:
         speaker.sent = []
+    if tl is not None and tl.info.get("unread"):
+        place_report(cfg, tl, over=False)
+    captions.begin()
+    cut = False
     try:
         cut = _say_answer(mic, speaker, words, cfg, detector, tap, tl, first)
     finally:
         sent_report(cfg, tl, speaker)
+        place_heard(cfg, tl, cut, first)
     if cut is False and _spoke.get("any"):
         if gen == REPLY_GEN["n"]:
             said_now(began - QUESTION_KEEP_S)
         REPLIED.set()
     return cut
+
+
+def place_heard(cfg, tl, cut, first):
+    """Adds what was heard of this part of a reply to the turn and tells the hub how far that is. The first
+    lines of an answer still being written are told with the rest of it, unless he cut them off."""
+    if tl is None:
+        return
+    tl.info.setdefault("heard_words", []).extend(captions.words_heard())
+    stopped = bool(cut) or bool(getattr(tl, "cancel", None) and tl.cancel.is_set())
+    if first and not stopped:
+        return
+    place_report(cfg, tl, over=not stopped and not tl.info.get("unread"))
+
+
+def place_report(cfg, tl, over):
+    hubclient.report_place(cfg, tl.info.get("heard_words"), over, message=tl.info.get("message") or "",
+                           client_id=tl.info.get("reads") or tl.info.get("client_id") or "")
 
 
 def said_now(since):

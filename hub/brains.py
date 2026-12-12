@@ -198,6 +198,8 @@ def mcp_config(conv, turn_key="main", persona=None):
         "DIABLO_CONVERSATION": conv,
         "DIABLO_PERSONA": personas.of(persona),
         "DIABLO_TURN_FILE": str(lockguard.turn_path(conv, turn_key)),
+        "DIABLO_GUARD": lockguard.guard_key(conv, turn_key),
+        "DIABLO_TURN": "" if turn_key == "main" else turn_key,
         "PYTHONPATH": str(HUB_ROOT),
     })
     servers = {
@@ -457,7 +459,7 @@ class ClaudeSession:
             "--permission-mode", "bypassPermissions",
             "--allow-dangerously-skip-permissions",
             "--mcp-config", str(config_path),
-            "--settings", lockguard.hook_settings(self.conv),
+            "--settings", lockguard.hook_settings(lockguard.guard_key(self.conv, self.turn_key)),
             "--append-system-prompt", charter.charter(self.persona),
             # Claude otherwise records a conversation's first prompt and sends that on every resume, so
             # a session older than a change to the charter would never hear of it.
@@ -967,6 +969,7 @@ _side = collections.defaultdict(set)
 # weighs a new spoken line against, to queue it behind them or run it beside them.
 running_said = collections.defaultdict(list)
 _locks = collections.defaultdict(asyncio.Lock)
+in_front = collections.defaultdict(list)
 _running = {}
 inflight = collections.Counter()
 
@@ -1035,7 +1038,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None):
         if guard.restricted or again.restricted:
             raise RuntimeError("the desk locked before it could start")
         mine = {"persona": personas.of(persona)} if personas.of(persona) != personas.DIABLO else {}
-        turn = await run_side(conv, prefix(DEEP_ORIGIN) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, **mine)
+        turn = await run_side(conv, prefix(DEEP_ORIGIN) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, guard=again, **mine)
         reply = turn.text.strip() or (f"The background run failed: {turn.error[:300]}" if turn.error else agent.FALLBACK)
         did = turn.did or did_for(turn)
     except Exception as error:
@@ -1057,15 +1060,25 @@ async def run_deep(conv, text, images, decision, guard, persona=None):
         logger.exception("could not deliver the background run for %s", conv)
 
 
-async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None):
-    """A spoken request that has nothing to do with what Claude is busy on: a fork of the persona's
-    own session answers it at once, beside the busy one, and is closed after the one turn. It has a
-    turn file of its own, so its origin never replaces the busy turn's."""
+def side_key():
+    return "side-" + uuid.uuid4().hex[:10]
+
+
+async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None,
+                   guard=None, key=None, under=None):
+    """A request answered at once beside the busy turn: one that has nothing to do with it, or one for the
+    other persona. A fork of the persona's own session answers it and is closed after the one turn. It has
+    a turn file and a guard of its own, so neither its origin nor its lock ever replaces the busy turn's. Without a guard it takes over the limits of
+    the turn it was started from, the one under names (lockguard.guard_key)."""
+    key = key or side_key()
+    if guard is None:
+        lockguard.arm_like(lockguard.guard_key(conv, key), under or conv)
+    else:
+        lockguard.arm(lockguard.guard_key(conv, key), guard)
     own = personas.brain_key(conv, persona)
     busy = _lanes[conv].busy_session() if conv in _lanes and own == conv else None
     busy = busy or _sessions.get(own)
     base = (busy.session_id if busy is not None and busy.session_id else "") or settings.get(session_key("claude", own)) or ""
-    key = "side-" + uuid.uuid4().hex[:10]
     lockguard.note_turn(lockguard.turn_path(conv, key), origin, message_id)
     session = new_session(conv, persona, fork_from=base, turn_key=key)
     _side[conv].add(session)
@@ -1076,6 +1089,26 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
         _side[conv].discard(session)
         await session.close()
         lockguard.turn_path(conv, key).unlink(missing_ok=True)
+        lockguard.state_path(lockguard.guard_key(conv, key)).unlink(missing_ok=True)
+
+
+@contextlib.asynccontextmanager
+async def in_turn(conv, persona, his):
+    """Holds a turn's place in its conversation; True when it runs beside the one going on. Lines to one
+    persona are answered in order. One of his lines to the persona who is not busy never waits for the
+    other's turn."""
+    persona = personas.of(persona)
+    own = lock(f"{personas.brain_key(conv, persona)}#{persona}") if his else contextlib.nullcontext()
+    async with own:
+        if his and any(other != persona for other in in_front[conv]):
+            yield True
+            return
+        in_front[conv].append(persona)
+        try:
+            async with lock(conv):
+                yield False
+        finally:
+            in_front[conv].remove(persona)
 
 
 def parallel_ok():
@@ -1107,7 +1140,8 @@ def brains_of(conv):
 
 
 async def stop(conv):
-    for side in list(_side.get(conv, ())):
+    sides = list(_side.get(conv, ()))
+    for side in sides:
         side.kill()
     session = next((s for s in brains_of(conv) if s.busy), None)
     if conv in _lanes and _lanes[conv].busy_session() is not None:
@@ -1119,7 +1153,7 @@ async def stop(conv):
     if task and not task.done():
         task.cancel()
         return True
-    return False
+    return bool(sides)
 
 
 async def reset(conv):
@@ -2051,10 +2085,12 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         logger.info("%s: %r %s", conv, said[:80], "runs beside the busy turn" if beside else "queues behind the busy turn")
     running_said[conv].append(said)
     try:
-        async with (contextlib.nullcontext() if beside else lock(conv)):
+        async with (contextlib.nullcontext(True) if beside else in_turn(conv, persona, chosen == "claude" and not machine)) as beside:
             pre["locked"] = time.time()
-            lockguard.arm(conv, guard)
-            if not beside:
+            if beside:
+                asking = side_key()
+            else:
+                lockguard.arm(conv, guard)
                 lockguard.note_turn(lockguard.turn_path(conv), origin, message_id)
                 asking = questions.turns[conv] = uuid.uuid4().hex
             session, seeded, in_full = None, False, []
@@ -2099,7 +2135,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 text = "\n".join(notes) + "\n" + text
             if beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
-                                      **({"on_say": on_say} if on_say else {}), **mine)
+                                      guard=guard, key=asking, **({"on_say": on_say} if on_say else {}), **mine)
             elif chosen == "claude":
                 turn = await run_claude(conv, message, images, on_step, decision,
                                         **({"session": session} if session and (laned(conv) or mine) else {}),
@@ -2143,9 +2179,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if turn.drawings and shows_drawings(origin):
         turn.objects = list(turn.objects) + list(turn.drawings)
     try:
-        if not beside:
-            # A side turn has no turn id of its own; claiming would take the busy turn's questions.
-            turn.objects = list(turn.objects) + questions.claim(conv, started, asking)
+        turn.objects = list(turn.objects) + questions.claim(conv, started, asking)
     except Exception:
         logger.exception("could not claim the questions of the turn")
     if filed:

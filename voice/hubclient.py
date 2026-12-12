@@ -153,6 +153,22 @@ def report_sent(cfg, client_id, lines):
     threading.Thread(target=send, name="sent-report", daemon=True).start()
 
 
+def report_place(cfg, said, over, client_id="", message=""):
+    """Tells the hub how far into a reply the voice got (POST /v1/voice/place), so the chat can mark the
+    place, or take the mark away once the whole reply was said. On a thread."""
+    if not said or not (client_id or message):
+        return
+    body = {"client_id": client_id or "", "message": message or "", "said": list(said), "over": bool(over)}
+
+    def send():
+        try:
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/place", headers=_headers(cfg), json=body, timeout=5)
+        except (httpx.HTTPError, KeyError, ValueError) as error:
+            log.warning("could not tell the hub how far the voice got: %s", error)
+
+    threading.Thread(target=send, name="place-report", daemon=True).start()
+
+
 def practice_peek(cfg, item_id, text):
     """Hands the hub an answer it needs a model for while the ears still listen (POST /v1/coach/peek), on
     a thread, so the judging is under way when he has finished."""

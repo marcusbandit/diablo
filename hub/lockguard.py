@@ -253,6 +253,20 @@ def arm(conv, guard):
             pass
 
 
+def guard_key(conv, key="main"):
+    """Whose armed state a claude session reads: the conversation's own, or that of one turn beside it, so a
+    turn from an unlocked place never frees the tools of a locked one it runs beside."""
+    conv = str(conv or "main")
+    return conv if key == "main" else f"{conv}|{key}"
+
+
+def arm_like(conv, other):
+    """Gives a turn started from inside another one the same limits as that one."""
+    state = armed(other)
+    arm(conv, Guard(kind=str(state.get("kind") or ""), screen=str(state.get("screen") or ""), restricted=bool(state.get("restricted")),
+                    origin=str(state.get("origin") or ""), host=str(state.get("host") or "")))
+
+
 def turn_path(conv, key="main"):
     """Where one claude session's current turn is described for its own MCP server. The main session
     of a conversation has key main; a side session running beside it has a key of its own, so a turn

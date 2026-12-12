@@ -686,6 +686,7 @@ class Speaker:
             finally:
                 self.line = ""
                 try:
+                    captions.over()
                     if captions.bound():
                         captions.finish()
                     elif first_line is not None or not began:

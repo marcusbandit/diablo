@@ -519,6 +519,17 @@ def set_message_cut(message_id, cut):
         _conn.commit()
 
 
+def set_voice_place(message_id, place):
+    """Writes meta.voice_place on one reply, how far the voice got (hub/heard.py), or takes it away with None."""
+    with _lock:
+        if place is None:
+            _conn.execute("UPDATE messages SET meta = json_remove(meta, '$.voice_place') WHERE id = ? AND meta IS NOT NULL", (message_id,))
+        else:
+            _conn.execute("UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.voice_place', json(?)) WHERE id = ?",
+                          (json.dumps(place), message_id))
+        _conn.commit()
+
+
 def reply_by_client_id(client_id):
     """The newest stored reply to the line a client sent with this id, or None."""
     with _lock:
