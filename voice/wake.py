@@ -32,6 +32,7 @@ import logging
 import random
 import time
 import wave
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -88,11 +89,11 @@ MILIM_CONFUSABLES = [
     "Emily", "Millie", "milk", "Melissa", "my limb", "Milan", "Miriam", "the lime", "mellem",
     "Malin", "Selim", "Willem", "film", "mill him", "Mimi", "a limb", "Kim", "medium",
     "million", "a million", "millions", "William", "Williams", "Miller", "Merlin", "Marilyn", "Marlene",
-    "Mulan", "melon", "Milo", "Mila", "Molly", "slim", "Liam", "from Liam", "helium", "minimum", "minimal",
-    "mini", "mini audit", "milliseconds", "millimeters", "military", "millennium", "middle", "meaning",
+    "Mulan", "melon", "Milo", "Mila", "Molly", "slim", "Liam", "helium", "minimum", "minimal",
+    "mini", "milliseconds", "millimeters", "military", "millennium", "middle", "meaning",
     "mealtime", "my limit", "the limit", "mainly", "mean him", "meet him", "beat him", "kill him",
     "feel him", "feel them", "fill him in", "tell him", "tell them", "with him", "need him", "meal", "meals",
-    "mail", "mailing list", "Mel and", "mail him", "mail them", "smile", "family", "females", "Salim",
+    "mail", "mailing list", "mail him", "mail them", "smile", "family", "females", "Salim",
     "Karim", "malware", "mellow", "Millicent", "my lame", "animal", "animals", "Melanie", "emblem",
     "problem", "ceiling", "feeling", "healing", "dealing", "mining", "morning", "milling", "building",
     "willing", "Berlin", "Dublin", "Kremlin", "gremlin", "dream", "cream", "team", "me and him",
@@ -582,7 +583,8 @@ def acav_negatives(rows=ACAV_ROWS):
 
 
 def download(progress=print):
-    """Fetches the negative feature sets once. Ranged, so only the rows we use come down."""
+    """Fetches the negative feature sets once. Ranged, so only the rows we use come down, and a set
+    that grew only fetches the rows it is short of."""
     import httpx
 
     DATA.mkdir(parents=True, exist_ok=True)
@@ -595,20 +597,31 @@ def download(progress=print):
         if have and (size is None or have >= size):
             continue
         progress(f"fetching {target.name}")
-        # A set that grew only fetches the rows it is short of, written straight after the ones it has:
-        # every reader goes by whole rows, so one cut off half way is picked up from there next time.
-        grow = bool(size and have)
-        headers = {"Range": f"bytes={have}-{size - 1}"} if size else {}
-        tmp = target if grow else target.with_suffix(".part")
-        with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=120) as response:
-            response.raise_for_status()
-            if grow and response.status_code != 206:
-                raise RuntimeError(f"{target.name}: the server sent the whole file instead of the missing part")
-            with open(tmp, "ab" if grow else "wb") as handle:
-                for block in response.iter_bytes(1 << 20):
-                    handle.write(block)
-        if not grow:
-            tmp.replace(target)
+        try:
+            _fetch(url, target, have, size)
+        except (httpx.HTTPError, OSError, RuntimeError) as error:
+            if not have:
+                raise
+            # Every reader goes by whole rows, so a set cut off half way is used as it is and
+            # picked up from there next time.
+            progress(f"training on the part of {target.name} already here: {error}")
+
+
+def _fetch(url, target, have, size):
+    """One file up to size, or all of it, written after the first have bytes it already holds."""
+    import httpx
+
+    headers = {"Range": f"bytes={have}-{size - 1}"} if size else {}
+    out = target if have else target.with_suffix(".part")
+    with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=120) as response:
+        response.raise_for_status()
+        if have and response.status_code != 206:
+            raise RuntimeError("the server sent the whole file instead of the missing part")
+        with open(out, "ab" if have else "wb") as handle:
+            for block in response.iter_bytes(1 << 20):
+                handle.write(block)
+    if not have:
+        out.replace(target)
 
 
 # ---------------------------------------------------------------- the model
@@ -871,6 +884,7 @@ def load_samples(word=None):
     from .denoise import ensure_clean
 
     word = word_of(word)
+    listed = {_phrase_id(phrase) for phrase in word.confusables}
 
     def wavs(kind, newest=None, samples=None):
         samples = samples or word.samples
@@ -879,6 +893,8 @@ def load_samples(word=None):
         if kind not in ("confusable", "voices"):
             ensure_clean(samples / kind, read_wav, write_wav)
         files = sorted((samples / kind).glob("*.wav"))
+        if kind in ("confusable", "voices"):
+            files = [path for path in files if path.stem.split("-")[0] in listed]
         out = []
         for path in files[-newest:] if newest else files:
             # The ears keep and prune live wakes while a learning runs: one gone is skipped.
@@ -901,6 +917,11 @@ def load_samples(word=None):
     return wavs("pos"), mine, wavs("confusable") + wavs("voices")
 
 
+def _phrase_id(phrase):
+    """How a near miss is named on disk, so one taken off the list is no longer trained on."""
+    return f"{zlib.crc32(phrase.encode()):08x}"
+
+
 def synth_confusables(piper_dir, progress=print, word=None):
     """Near miss phrases in the local piper voice, written to samples/confusable once."""
     import subprocess
@@ -909,12 +930,13 @@ def synth_confusables(piper_dir, progress=print, word=None):
     piper_dir = Path(piper_dir)
     binary, model = piper_dir / "piper", piper_dir / "voice.onnx"
     target = word.samples / "confusable"
-    if not binary.exists() or not model.exists() or (target.exists() and any(target.glob("*.wav"))):
+    missing = [(phrase, target / f"{_phrase_id(phrase)}.wav") for phrase in word.confusables]
+    missing = [(phrase, out) for phrase, out in missing if not out.exists()]
+    if not binary.exists() or not model.exists() or not missing:
         return
     target.mkdir(parents=True, exist_ok=True)
     progress("speaking near misses in the piper voice")
-    for i, phrase in enumerate(word.confusables):
-        out = target / f"{i:02d}.wav"
+    for phrase, out in missing:
         subprocess.run([str(binary), "--model", str(model), "--output_file", str(out)],
                        input=phrase.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=60, check=False)
@@ -931,15 +953,13 @@ def synth_voices(progress=print, word=None, engine=None):
 
     One voice saying "Emily" teaches the model that voice. Files are named by phrase and voice, so
     a list that grew only speaks the new ones. Without Kokoro here nothing is written."""
-    import zlib
-
     word = word_of(word)
     folder = word.samples / "voices"
     jobs = []
     for phrase in word.confusables:
         rng = random.Random(f"{word.name} {phrase}")
         for voice in rng.sample(VOICES, VOICES_EACH):
-            path = folder / f"{zlib.crc32(phrase.encode()):08x}-{voice}.wav"
+            path = folder / f"{_phrase_id(phrase)}-{voice}.wav"
             speed = round(rng.uniform(0.85, 1.25), 2)
             if not path.exists():
                 jobs.append((phrase, voice, speed, path))
@@ -959,6 +979,11 @@ def synth_voices(progress=print, word=None, engine=None):
         except ValueError as error:
             log.warning("near miss %r not spoken by %s: %s", phrase, voice, error)
             continue
+        except Exception as error:
+            # The voices help, the learning does not need them.
+            log.exception("the near misses stopped at %r", phrase)
+            progress(f"no more voices for the near misses: {error}")
+            break
         audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
         part = path.with_suffix(".part")
         write_wav(part, resample(audio, kokoro.RATE / RATE))
@@ -1165,6 +1190,14 @@ def train(progress=print, steps=6000, seed=0, word=None):
         threshold = quiet_threshold([val_scores, *talk_scores], patience)
         if count_fires(val_scores, threshold, patience) == 0 and not _talk_fires(talk_scores, threshold, patience):
             break
+    else:
+        # None stays quiet: the one that woke least, so a first model is never the worst of them.
+        def fires(p):
+            at = quiet_threshold([val_scores, *talk_scores], p)
+            return count_fires(val_scores, at, p) + _talk_fires(talk_scores, at, p)
+
+        patience = min(PATIENCES, key=lambda p: (fires(p), -p))
+        threshold = quiet_threshold([val_scores, *talk_scores], patience)
     hours = (len(val) + FRAMES - 1) * 0.08 / 3600
     metrics = {
         "word": word.name,
@@ -1179,6 +1212,8 @@ def train(progress=print, steps=6000, seed=0, word=None):
         "held_out": len(held),
         "held_out_recall_clean": _recall(held_clean, threshold, patience),
         "held_out_recall_noisy": _recall(held_noisy, threshold, patience),
+        # The same takes at the threshold of the model that held them out, not the installed one's.
+        "held_out_recall_own": heard[patience] / 2,
         "validation_hours": round(hours, 1),
         "validation_fires": count_fires(val_scores, threshold, patience),
         "validation_peak": float(_peak_run(val_scores, patience)),
@@ -1187,7 +1222,7 @@ def train(progress=print, steps=6000, seed=0, word=None):
         "talk_fires": _talk_fires(talk_scores, threshold, patience),
         # Where each of those wakes was, so the Voice page can play it back.
         "talk_fire_clips": [
-            {"clip": name, "end_s": fire_end_s(i)}
+            {"clip": name, "end_s": dictation.end_s(i)}
             for (name, _), t in zip(long_enough, talk_scores)
             for i in fire_frames(t, threshold, patience)
         ][:20],

@@ -202,15 +202,16 @@ def double_check(index, progress=print, model=None, floor=0.1, peaks=5, word=Non
                             audio = wake.read_wav(CLIPS / name)
                         except OSError as error:
                             log.warning("dictation %s gone: %s", name, error)
+                            done = False
                             break
                     try:
-                        stt.write_wav(_around(audio, wake.fire_end_s(i), wake.RATE), wake.RATE, str(cut))
+                        stt.write_wav(_around(audio, end_s(i), wake.RATE), wake.RATE, str(cut))
                         heard = stt.transcribe_file(str(cut), cfg, fallback=False)
                     except Exception as error:
                         log.warning("could not listen again to %s: %s", name, error)
                         done = False
                         break
-                    if NAME.search(heard) or said.search(heard):
+                    if personas.ANY_NAME.search(heard):
                         entry["heard"] = " ".join(filter(None, [entry.get("heard"), heard]))
                         entry["name"] = bool(entry.get("name") or NAME.search(heard))
                         if said.search(heard):
@@ -271,6 +272,17 @@ def _take_in(path, text):
 
 
 PIECE_S = 30
+# Features of one full piece: fewer than its 80 ms blocks, since each looks back 760 ms.
+PIECE_FRAMES = (PIECE_S * 100 - 3 - 76) // 8 + 1
+
+
+def end_s(window):
+    """Where in the dictation a wake window ends, in seconds. The features come in pieces, each
+    shorter than its audio, so a block is not 80 ms once a clip runs past the first piece."""
+    from . import wake
+
+    piece, frame = divmod(window + wake.FRAMES - 1, PIECE_FRAMES)
+    return round(piece * PIECE_S + (frame + 9) * 0.08, 2)
 
 
 def _wake_frames(audio):
