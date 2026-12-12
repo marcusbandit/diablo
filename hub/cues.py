@@ -260,6 +260,18 @@ def between(raw, change):
     return "".join(out)
 
 
+def after(line, rest):
+    """`rest`, the end of a line whose first words were dropped, with the cues the line opens with."""
+    if not isinstance(line, Line) or str(rest) == str(line):
+        return line if isinstance(line, Line) else rest
+    parts, lead = _parts(line.expressive), []
+    while parts and (parts[0].cue is not None and parts[0].cue.kind != SCOPED or not parts[0].text.strip()):
+        lead.append(parts.pop(0).text)
+    if not rest or any(part.cue for part in parts):
+        return Line(rest)
+    return Line(rest, "".join(lead).strip() + " " + rest if lead else rest)
+
+
 def join(lines):
     lines = [line for line in lines if line]
     if any(isinstance(line, Line) for line in lines):
