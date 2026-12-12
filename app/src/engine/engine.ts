@@ -98,13 +98,13 @@ export type Failed = { error: string; status: number };
 
 /**
  * Reading replies aloud, on a device that can (modules/diablo-assist). `waiting` is told while a
- * line of his is on its way, so the device stays awake for its reply. Nothing here may hold a line
- * or its reply up.
+ * line of his is on its way, so the device stays awake for its reply. `asked` is when he sent the
+ * line, in seconds. Nothing here may hold a line or its reply up.
  */
 export type ReadAloud = {
   on(): boolean;
   waiting(on: boolean): void;
-  say(reply: { id: number; text: string; persona: string | null }): void;
+  say(reply: { id: number; text: string; persona: string | null; asked: number }): void;
 };
 
 const SILENT: ReadAloud = { on: () => false, waiting: () => undefined, say: () => undefined };
@@ -185,6 +185,8 @@ export class Engine {
   private flushTries = 0;
   /** The device was told a reply is on its way that will be read aloud. */
   private awaited = false;
+  /** When he sent a failed line again, in seconds, by its client id. */
+  private readonly resent = new Map<string, number>();
   /** Answers to questions on their way to the hub. */
   private answering = 0;
   private nudging = 0;
@@ -317,6 +319,7 @@ export class Engine {
     await this.opened;
     const line = this.store.outbox.find((l) => l.clientId === clientId);
     if (!line) return;
+    this.resent.set(clientId, Date.now() / 1000);
     await this.store.retry(clientId);
     this.show(line.section);
     this.awaitAloud();
@@ -403,7 +406,7 @@ export class Engine {
   }
 
   private awaitAloud() {
-    if (!this.reads()) return;
+    if (!this.reads() || this.state.link === "refused") return;
     this.awaited = true;
     try {
       this.o.aloud.waiting(true);
@@ -414,7 +417,7 @@ export class Engine {
 
   /** Lets the device rest once nothing of his is on its way. */
   private settleAloud() {
-    if (!this.awaited || this.answering || this.store.outbox.some((l) => l.state === "queued")) return;
+    if (!this.awaited || this.answering || (this.state.link !== "refused" && this.store.outbox.some((l) => l.state === "queued"))) return;
     this.awaited = false;
     try {
       this.o.aloud.waiting(false);
@@ -427,7 +430,7 @@ export class Engine {
   private readAloud(reply: ChatReply, asked: number) {
     if (!reply.reply.trim() || Date.now() / 1000 - asked > ALOUD_S || !this.reads()) return;
     try {
-      this.o.aloud.say({ id: reply.id, text: reply.reply, persona: reply.persona ?? null });
+      this.o.aloud.say({ id: reply.id, text: reply.reply, persona: reply.persona ?? null, asked });
     } catch {
       // it is there to read
     }
@@ -439,7 +442,7 @@ export class Engine {
    */
   async nudge(): Promise<void> {
     const now = Date.now();
-    if (!this.started || this.stopped || this.foreground || !this.store || !this.token || this.flushing || now - this.nudging < 30_000) return;
+    if (!this.started || this.stopped || this.foreground || !this.store || !this.token || this.state.link === "refused" || this.flushing || now - this.nudging < 30_000) return;
     if (!this.store.outbox.some((l) => l.state === "queued")) return;
     this.nudging = now;
     try {
@@ -964,6 +967,7 @@ export class Engine {
       const status = error instanceof HubError ? error.status : 0;
       this.stopStream();
       this.set({ link: status === 401 || status === 403 ? "refused" : "offline", hub: status === 401 || status === 403 ? hub.base : null });
+      this.settleAloud();
       if (status !== 401 && status !== 403) this.hub = null;
     } finally {
       this.saveSoon();
@@ -1043,7 +1047,8 @@ export class Engine {
           // A line that only has to wait may still be running on the hub: its turn stays until the stream says it ended.
           if (outcome !== "wait") this.setTurn(line.section, null);
           this.show(line.section);
-          if (outcome === "sent" && reply) this.readAloud(reply, line.created);
+          if (outcome === "sent" && reply) this.readAloud(reply, this.resent.get(line.clientId) ?? line.created);
+          if (outcome !== "wait") this.resent.delete(line.clientId);
         },
       });
       if (!mine()) return;

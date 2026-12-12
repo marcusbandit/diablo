@@ -26,8 +26,8 @@ import java.util.concurrent.Executors
 object Aloud {
   enum class Phase { IDLE, WAITING, SPEAKING }
 
-  /** id is the reply's message on the hub, 0 when it has none. */
-  class Reply(val id: Long, val text: String, val persona: String?) {
+  /** id is the reply's message on the hub, 0 when it has none. asked is when its line was sent, in ms. */
+  class Reply(val id: Long, val text: String, val persona: String?, val asked: Long) {
     internal var made: Made? = null
   }
 
@@ -51,7 +51,8 @@ object Aloud {
 
   private var current: Reply? = null
   private var waiting = false
-  private var muted = false
+  /** Replies to lines sent before this stay silent: he stopped them before they came. */
+  private var silentTo = 0L
   private var talkWatched = false
   private var session: MediaSession? = null
   private var unplugged: BroadcastReceiver? = null
@@ -93,16 +94,18 @@ object Aloud {
     main.removeCallbacks(beat)
     waiting = on
     if (on) {
-      muted = false
       main.postDelayed(giveUp, WAIT_MS)
       main.postDelayed(beat, TICK_MS)
     }
+    val before = phase
     show(app)
+    // Another line on its way starts the time awake over, and a service refused before gets its chance.
+    if (on && phase == before) AloudService.show(app)
   }
 
   /** Reads a reply, after any before it. The same reply handed over twice is read once. */
   fun say(context: Context, reply: Reply) {
-    if (muted || reply.id > 0 && !taken.add(reply.id)) return
+    if (reply.asked <= silentTo || reply.id > 0 && !taken.add(reply.id)) return
     while (taken.size > KEPT) taken.remove(taken.first())
     val app = context.applicationContext
     if (!talkWatched) {
@@ -118,7 +121,7 @@ object Aloud {
   fun stop(context: Context) {
     val app = context.applicationContext
     if (current == null && queue.isEmpty()) {
-      muted = true
+      silentTo = System.currentTimeMillis()
       waiting = false
     }
     queue.clear()
@@ -129,12 +132,14 @@ object Aloud {
   /** The switch went off: nothing more is read. */
   fun off(context: Context) {
     stop(context)
-    muted = true
+    silentTo = System.currentTimeMillis()
     waiting = false
     show(context.applicationContext)
   }
 
   private fun talking() = Talk.busy || Talk.now.phase == Talk.Phase.LISTENING
+
+  private fun calling(app: Context) = app.getSystemService(AudioManager::class.java)?.mode != AudioManager.MODE_NORMAL
 
   private fun next(app: Context) {
     if (current != null || talking()) return
@@ -155,7 +160,7 @@ object Aloud {
         if (made != null) return@post begin(app, reply, made)
         // The low note says the reply is there to read.
         if (Spoken.words(reply.text).isNotEmpty()) {
-          Chime.play(Chime.Sound.NEVER)
+          if (!talking() && !calling(app)) Chime.play(Chime.Sound.NEVER)
           tell(app, reply, "none")
         }
         ended(app)
@@ -188,7 +193,7 @@ object Aloud {
       queue.addFirst(reply)
       return show(app)
     }
-    if (app.getSystemService(AudioManager::class.java)?.mode != AudioManager.MODE_NORMAL) {
+    if (calling(app)) {
       // Never into a phone call.
       tell(app, reply, "none")
       return ended(app)

@@ -12,6 +12,7 @@ from hub import brains, charter, character, cues, db, devices, lockguard, origin
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
 PHONE = {"X-Diablo-Token": "device-phone"}
+LAPTOP = {"X-Diablo-Token": "device-laptop"}
 
 
 class Base(unittest.TestCase):
@@ -24,6 +25,7 @@ class Base(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         db.create_device("Test Fold", devices._hash("device-phone"))
+        db.create_device("Test laptop", devices._hash("device-laptop"))
         self.client = TestClient(server.app)
 
 
@@ -89,7 +91,10 @@ class TestTurn(Base):
 
 class TestReport(Base):
     def reply(self, source):
-        return db.add_message(source, "assistant", "Two things today. The report is due at three.", {"client_id": "phone-1"})
+        db.add_message(source, "user", "What is on today?", {"client_id": "phone-1", "section": "diablo",
+                                                             "origin": {"client": source, "device": "Test Fold"}})
+        return db.add_message(source, "assistant", "Two things today. The report is due at three.",
+                              {"client_id": "phone-1", "section": "diablo"})
 
     def report(self, headers, message, **body):
         with mock.patch.object(server, "publish"):
@@ -103,9 +108,16 @@ class TestReport(Base):
 
     def test_it_cannot_tell_of_any_other_message(self):
         mine = db.add_message("phone", "user", "Two things today.", {})
-        for message in (self.reply("voice"), self.reply("telegram"), mine, 999, ""):
+        for message in (self.reply("voice"), self.reply("telegram"), mine, 999, "", "²", "9" * 30):
             self.assertEqual(self.report(PHONE, message, said=["Two things today."], state="all").status_code, 403, message)
+        self.assertEqual(self.report(HEADERS, "²", state="all").status_code, 200)
         self.assertEqual(self.report(HEADERS, self.reply("voice"), over=True, state="all").status_code, 200)
+
+
+    def test_another_device_cannot_tell_of_the_phones_reply(self):
+        message = self.reply("phone")
+        self.assertEqual(self.report(LAPTOP, message, over=True, state="all").status_code, 403)
+        self.assertNotIn("aloud", db.get_message(message)["meta"])
 
 
 class TestSumUp(Base):

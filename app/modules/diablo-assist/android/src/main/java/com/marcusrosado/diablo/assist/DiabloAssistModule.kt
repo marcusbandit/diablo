@@ -63,8 +63,8 @@ class DiabloAssistModule : Module() {
     // Replies to the app's own lines, read aloud while that switch is on.
     AsyncFunction("aloudWaiting") { on: Boolean -> Aloud.waiting(context, on) }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("aloudSay") { id: Double, text: String, persona: String? ->
-      Aloud.say(context, Aloud.Reply(id.toLong(), text, persona))
+    AsyncFunction("aloudSay") { id: Double, text: String, persona: String?, asked: Double ->
+      Aloud.say(context, Aloud.Reply(id.toLong(), text, persona, (asked * 1000).toLong()))
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("aloudStop") { Aloud.stop(context) }.runOnQueue(Queues.MAIN)

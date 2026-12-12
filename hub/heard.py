@@ -119,7 +119,7 @@ def note(said, over, client_id="", message="", state="", now=None):
     now = time.time() if now is None else now
     said = [str(line) for line in (said or []) if str(line or "").strip()]
     report = {"said": said, "over": over, "at": now, "state": state if state in STATES else ""}
-    if str(message).isdigit():
+    if str(message).isdecimal():
         return True, _keep(int(message), report, now)
     if not str(client_id or "").strip():
         return False, None

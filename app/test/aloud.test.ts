@@ -21,7 +21,7 @@ function fakeHub(): FakeHub {
 }
 
 class Voice implements ReadAloud {
-  said: { id: number; text: string; persona: string | null }[] = [];
+  said: { id: number; text: string; persona: string | null; asked: number }[] = [];
   waits: boolean[] = [];
   /** What was on screen when each reply was handed over. */
   shown: string[][] = [];
@@ -33,7 +33,7 @@ class Voice implements ReadAloud {
     this.waits.push(on);
     if (this.fails) throw new Error("no service");
   };
-  say = (reply: { id: number; text: string; persona: string | null }) => {
+  say = (reply: { id: number; text: string; persona: string | null; asked: number }) => {
     this.shown.push(texts(this.engine!));
     this.said.push(reply);
     if (this.fails) throw new Error("no voice");
@@ -76,7 +76,7 @@ describe("with it on", () => {
     await online(e);
     await e.send("Dim the lights");
     await until(() => voice.said.length === 1 && voice.waits.length === 2);
-    expect(voice.said).toEqual([{ id: hub.messages[1].id, text: "Heard: Dim the lights", persona: "diablo" }]);
+    expect(voice.said).toEqual([{ id: hub.messages[1].id, text: "Heard: Dim the lights", persona: "diablo", asked: expect.any(Number) }]);
     expect(voice.shown).toEqual([["sent:Dim the lights", "sent:Heard: Dim the lights"]]);
     expect(hub.received[0].aloud).toBe(true);
     expect(voice.waits).toEqual([true, false]);
@@ -138,6 +138,36 @@ describe("with it on", () => {
     await e.retry(e.state.conversations[MAIN][0].clientId!);
     await until(() => voice.said.length === 1);
     expect(voice.words).toEqual(["Heard: Dim the lights"]);
+  });
+
+  test("an old line he sends again himself is read", async () => {
+    const disk = memoryDisk();
+    const created = Date.now() / 1000 - 3 * 3600;
+    await disk.write("outbox", JSON.stringify([{ clientId: "phone-old", section: MAIN, text: "Old line", created, state: "failed", error: "busy" }]));
+    const hub = fakeHub();
+    const voice = new Voice();
+    const e = await engine(hub, voice, { disk });
+    await online(e);
+    await e.retry("phone-old");
+    await until(() => voice.said.length === 1);
+    expect(voice.words).toEqual(["Heard: Old line"]);
+    expect(voice.said[0].asked).toBeGreaterThan(created + 3600);
+  });
+
+  test("a hub that refuses the phone does not keep it awake, and a nudge sends nothing", async () => {
+    const hub = fakeHub();
+    hub.chatFails = [401];
+    const voice = new Voice();
+    const e = await engine(hub, voice);
+    await online(e);
+    await e.send("Dim the lights");
+    await until(() => e.state.link === "refused" && voice.waits.includes(false));
+    expect(voice.waits).toEqual([true, false]);
+    e.setForeground(false);
+    await e.nudge();
+    expect(hub.attempts.length).toBe(1);
+    await e.send("And the blinds");
+    expect(voice.waits).toEqual([true, false]);
   });
 
   test("a reply with no words is not read", async () => {

@@ -127,7 +127,7 @@ at once or when that reply is stored (hub/voiced.py, up to 15 minutes). `{"ok", 
 Each change to a stored reply's record goes out as a `{"kind": "voiced", "section", "id", "voice"}` event.
 
 `POST /v1/voice/place` says how far into a reply the desk's voice got: `{"client_id", "message", "said",
-"over", "state"}`, the hub token only, except that a paired phone may report a reply to a phone's line by its
+"over", "state"}`, the hub token only, except that a paired phone may report a reply to a line it sent by its
 `message` id, since it reads those aloud itself (`aloud` below). `client_id` names the spoken line the reply answers, or `message` the id of the
 message a read aloud was asked for. `said` is every line heard, the last one only up to the word he stopped
 on, and `over` is true when the whole reply was said. The hub finds the place in the written reply

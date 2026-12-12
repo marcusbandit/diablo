@@ -3253,9 +3253,15 @@ class VoicePlaceIn(BaseModel):
     state: str = ""
 
 
-def phone_reply(message):
-    found = db.get_message(int(message)) if message.strip().isdigit() else None
-    return found is not None and found["role"] == "assistant" and found["source"] == "phone"
+def own_phone_reply(message, caller):
+    """Whether this is a reply to a line the calling device itself sent as a phone."""
+    message, name = message.strip(), origin_mod.record(caller, "phone")["device"]
+    found = db.get_message(int(message)) if message.isdecimal() and len(message) < 19 else None
+    if not name or found is None or found["role"] != "assistant" or found["source"] != "phone":
+        return False
+    meta = found["meta"] or {}
+    line, _ = db.by_client_id(meta.get("client_id"), meta.get("section"))
+    return (((line or {}).get("meta") or {}).get("origin") or {}).get("device") == name
 
 
 @app.post("/v1/voice/place")
@@ -3263,8 +3269,8 @@ def voice_place(body: VoicePlaceIn, caller: dict = Depends(require_token)):
     """How far the voice got in a reply: every line heard, the last one up to the word it stopped on,
     and whether the whole reply was said. The reply gets meta.voice_place, or loses it. state is how much of
     the reply was played, kept as meta.aloud (hub/heard.py). A paired phone may tell it of a reply to a
-    line from a phone, by the reply's id, since it reads those aloud itself."""
-    if not caller.get("master") and not phone_reply(body.message):
+    line it sent, by the reply's id, since it reads those aloud itself."""
+    if not caller.get("master") and not own_phone_reply(body.message, caller):
         raise HTTPException(status_code=403, detail="only the hub token may report what was said")
     if not body.client_id.strip() and not body.message.strip():
         raise HTTPException(status_code=400, detail="client_id or message is needed")

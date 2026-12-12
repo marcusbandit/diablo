@@ -101,9 +101,10 @@ class AloudService : Service() {
 
     private var up: AloudService? = null
 
-    /** Starts it, or brings its notification up to date. Refused behind another app, it only means no promise there. */
+    /** Starts it, or brings its notification up to date and its time awake back to full. Refused behind another app, it only means no promise there. */
     fun show(context: Context) {
       up?.let {
+        it.holdAwake()
         it.getSystemService(NotificationManager::class.java)?.notify(NOTE, it.note())
         return
       }
