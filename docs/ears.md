@@ -129,7 +129,7 @@ it, or he goes quiet.
 - An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
   silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
   voice. Every question window uses it, not only practice.
-- The reply to an order comes first, then the question again. When that reply asks something, his answer to
+- The reply to an order comes first, even when it takes a while, then the question again. When that reply asks something, his answer to
   it comes first too.
 - It runs inside speech control as well. Sending him away, or turning the ears off, ends it.
 - `diablo-ears restart` waits for practice to end.

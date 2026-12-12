@@ -613,6 +613,8 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
     session, state = _open()
     bare, called = _unnamed(text)
     if item_id and (state is None or state["item"]["id"] != item_id):
+        if state is not None and answers.control(bare) == answers.STOP:
+            return await asyncio.to_thread(_stopped, bare, source, client_id, stamp, rng)
         return None if called or an_order(bare, {"accept": []}) else _stale(state)
     if state is None or not state.get("item"):
         return None

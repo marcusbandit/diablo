@@ -3014,7 +3014,7 @@ def carry_on(result, mic, settings, speaker, vad, detector, tap, dictation=None)
     asked for it, and the window after a question, until nothing is left to follow."""
     while True:
         later = result is False and practice.WAITING.after_him()
-        if not result and practice.waiting() and not PENDING.has_speech() and not later:
+        if not result and practice.waiting(busy=bool(PENDING.size())) and not PENDING.has_speech() and not later:
             REPLIED.clear()
             result = practice.run(PracticeDesk(mic, settings, speaker, vad, detector, tap))
             continue
@@ -3133,7 +3133,8 @@ class PracticeDesk:
         return practice.Answer(text, tl=tl)
 
     def send(self, item, heard):
-        """Sends his line to the hub. False when the main brain took it, so practice waits for its reply."""
+        """Sends his line to the hub. False when the main brain took it, so practice waits for its reply,
+        practice.CUT when he said a name over a reply that came at once."""
         cfg, tl = self.cfg(), heard.tl
         context, shot = self.seen.get()
         brain = threading.Event()
@@ -3151,7 +3152,8 @@ class PracticeDesk:
             self.tl = None
             return False
         if words and say_answer(self.mic, self.speaker, words, cfg, self.detector, self.tap, tl):
-            return False
+            self.tl = None
+            return practice.CUT
         if words:
             self.tl = None
         return True

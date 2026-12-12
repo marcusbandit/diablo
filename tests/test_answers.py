@@ -101,9 +101,12 @@ class BankCase(unittest.TestCase):
 
 class SmallWordsCase(unittest.TestCase):
     def test_a_small_english_word_is_an_answer_and_not_a_bit_of_sound(self):
-        for line, words in (("今日", ("now", "my")), ("猫", ("you", "he", "low"))):
+        for line, words in (("今日", ("now", "my")), ("猫", ("you", "he", "low", "egg", "all", "3"))):
             for word in words:
                 self.assertEqual(answers.judge(word, asked(line))[0], answers.UNSURE, (line, word))
+
+    def test_a_number_may_come_as_digits(self):
+        self.assertEqual(answers.judge("3", {"kind": MEAN, "line": "三", "reading": "さん", "accept": ["three"]})[0], RIGHT)
 
     def test_leave_is_an_answer_and_leaving_practice_is_a_stop(self):
         self.assertEqual(answers.control("leave"), "")

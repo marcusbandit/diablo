@@ -344,6 +344,12 @@ class ServerCase(Base):
         self.assertTrue(out["say_parts"])
         self.assertIsNone(self.card("おやすみ"))
 
+    def test_stop_ends_it_even_for_a_question_that_moved_on(self):
+        old = self.now_open("猫")
+        self.now_open("おやすみ")
+        self.assertIsNone(self.chat("stop", practice=old["id"])["coach"])
+        self.assertFalse(coach.coaching())
+
     def test_an_answer_after_it_was_switched_off_goes_nowhere(self):
         item = self.now_open("猫")
         self.client.put("/v1/settings/japanese.coach", headers=HEADERS, json={"value": "off"})

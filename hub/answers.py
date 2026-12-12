@@ -104,6 +104,8 @@ _IN_JAPANESE = (
     (STOP, ("ストップ", "やめて", "おわり", "おわります", "やめましょう", "やめます")),
     (WAIT, ("ちょっとまって", "ちょっとまってください", "まって", "まってください", "えっと")),
 )
+_DIGITS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight",
+           "9": "nine", "10": "ten", "100": "one hundred", "1000": "one thousand"}
 SCRIPT = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]")
 _TOKEN = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]+|[a-z0-9'\\-]+")
 _HUMMED = re.compile(r"^(?:u+[hmg]+|e+[hrm]+|a+h+|h+m+|m+h*m*|o+h+|e+to+|a+no+|u+n*|so|and|then|like|okay|ok|well|no wait|wait)$")
@@ -118,7 +120,7 @@ def plain(text, fold=True):
     for word in words:
         if word == "-":
             continue
-        word = _SHORT.get(word, word)
+        word = _DIGITS.get(word, _SHORT.get(word, word))
         out.append(" ".join(_SOUNDS.get(part, part) for part in word.split()) if fold else word)
     return " ".join(out)
 
@@ -254,10 +256,15 @@ _SMALL = frozenset("no go me my i up you we he she us now low new on in out one 
                    "way far hi bye yes big".split())
 
 
+def _a_word(word):
+    """Whether a word that is short in sound is still one he could answer with ("egg", "3")."""
+    return word in _SMALL or word.isdigit() or word.isascii() and len(word) > 2 and word not in _ENGLISH
+
+
 def _nothing_said(words):
     """Whether what is left is only fillers and bits too small to be an answer."""
     left = [word for word in words.split() if not _HUMMED.match(word)]
-    return not left or len(sound(" ".join(left))) <= TINY_SOUND and not any(word in _SMALL for word in left)
+    return not left or len(sound(" ".join(left))) <= TINY_SOUND and not any(map(_a_word, left))
 
 
 def control(text):

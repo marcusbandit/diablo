@@ -130,6 +130,18 @@ class RunCase(unittest.TestCase):
         self.run_desk(Desk([], cut_at=1), reply(question(), "天気?"))
         self.assertEqual(practice.WAITING.take()["say"], ["天気?"])
 
+    def test_his_name_over_a_reply_in_practice_gives_a_turn(self):
+        desk = Desk(["what time is it"])
+        with mock.patch.object(desk, "send", return_value=practice.CUT):
+            self.assertTrue(self.run_desk(desk, reply(question(), "天気?")))
+
+    def test_a_reply_that_asks_something_leaves_practice_for_his_answer(self):
+        asks = dict(reply(question("駅"), "駅?"), backend="claude", later=True)
+        desk = Desk(["open a new thread"], answers_back=[asks])
+        self.assertFalse(self.run_desk(desk, reply(question(), "天気?")))
+        self.assertEqual(desk.said, ["天気?"])
+        self.assertTrue(practice.WAITING.later())
+
     def test_ears_turned_off_end_it_at_once(self):
         desk = Desk(["weather"])
         desk.on = False
@@ -148,7 +160,7 @@ class RunCase(unittest.TestCase):
         practice.keep(reply(question(), "天気?"))
         self.assertTrue(practice.waiting())
         self.assertFalse(practice.waiting(busy=True))
-        practice.WAITING.kept_at -= 1
+        practice.WAITING.kept_at -= practice.WAITING.SETTLE_S
         self.assertTrue(practice.waiting(busy=True))
 
     def test_someone_else_talking_is_not_an_answer(self):
@@ -281,10 +293,16 @@ class CarryOnCase(unittest.TestCase):
         practice.keep(dict(reply(question(), "天気?"), backend="claude", later=True))
         self.assertEqual(self.carry([0.0, 0.0]), ["practice"])
 
+    def test_an_answer_still_on_its_way_is_said_before_practice_goes_on(self):
+        practice.keep(reply(question(), "天気?"))
+        with mock.patch.object(ears.PENDING, "size", return_value=1):
+            self.assertEqual(self.carry([0.0]), [])
+        self.assertTrue(practice.waiting())
+
     def test_sending_him_away_ends_practice_on_the_hub(self):
         practice.keep(reply(question(), "天気?"))
         with mock.patch.object(ears.hubclient, "practice_stop") as stop, mock.patch.object(ears.presence, "clear"), \
-                mock.patch.object(ears.tour, "Screen"):
+                mock.patch.object(ears.tour, "Screen"), mock.patch.object(ears.chime, "play"), mock.patch.object(ears, "set_state"):
             ears.dismiss({}, None, timeline.Timeline())
             ears.dismiss({}, None, timeline.Timeline())
         stop.assert_called_once()

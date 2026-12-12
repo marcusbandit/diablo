@@ -35,12 +35,13 @@ TALK_MAX_S = 40
 EARLY_TALK_S = 30.0
 REFUSED_MAX = 3
 KIND = "coach"
+CUT = "cut"
 
 
 class Waiting:
     """The practice question a hub reply brought, until the ears get to it, and the one that is open."""
 
-    SETTLE_S = 0.5
+    SETTLE_S = 60.0
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -65,12 +66,16 @@ class Waiting:
         with self.lock:
             if self.found is None and item.get("question"):
                 self.found = {"item": item, "say": [item["question"]], "was": None, "later": False}
+                self.kept_at = time.monotonic()
+
+    def later(self):
+        return bool(self.found and self.found["later"])
 
     def after_him(self):
         """Whether the reply this question came with asked him something itself, so his answer to that comes
         first. Says so once."""
         with self.lock:
-            later = bool(self.found and self.found["later"])
+            later = self.later()
             if later:
                 self.found["later"] = False
             return later
@@ -82,8 +87,8 @@ class Waiting:
             return had
 
     def waiting(self, busy=False):
-        """Whether a question waits. busy says an answer is still on its way: the one this question came
-        with gets a moment to be said first."""
+        """Whether a question waits to be asked. busy says a reply of the main conversation is still on its
+        way: that is said first, unless it takes longer than SETTLE_S."""
         return self.found is not None and not (busy and time.monotonic() - self.kept_at < self.SETTLE_S)
 
     def take(self):
@@ -214,8 +219,12 @@ def run(desk):
             refused = 0
             if heard.why or verdict(item, heard.text) in (answers.ECHO, answers.WAIT):
                 desk.silence(item)
-            elif not desk.send(item, heard):
-                return False
+            else:
+                sent = desk.send(item, heard)
+                if sent == CUT:
+                    return True
+                if not sent or WAITING.later():
+                    return False
     finally:
         WAITING.running = False
         if not WAITING.waiting():
