@@ -24,7 +24,7 @@ import threading
 import tomllib
 from pathlib import Path
 
-from . import romaji, saying
+from . import cues, romaji, saying
 
 log = logging.getLogger("diablo.pronunciation")
 
@@ -167,3 +167,13 @@ def whole(text, language="en", path=None):
     if not said:
         raise ValueError("nothing to say")
     return said
+
+
+def acted(text, language="en", persona=None, path=None):
+    """`whole` for a reply with expression cues (hub/cues.py): the words between the cues get their
+    readings and kana as ever, and each cue stays in its place."""
+    if not isinstance(text, cues.Line) or not cues.has(text.expressive):
+        return whole(text, language, path)
+    if not str(text).strip():
+        raise ValueError("nothing to say")
+    return cues.between(cues.voiced(text, persona), lambda words: whole(words, language, path)).strip()

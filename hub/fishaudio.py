@@ -22,7 +22,7 @@ import time
 
 import httpx
 
-from . import personas, speechjoin
+from . import cues, personas, speechjoin
 
 BASE = "https://api.fish.audio"
 MODEL = "s3-pro"
@@ -283,12 +283,13 @@ def tiers(name, now=None):
 def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MODEL, timeout=60, client=None,
           stats=None, now=None, volume=0.0):
     """say() on the models of tiers(name): a credit refusal or a fair-use 429 moves to the next. stats
-    gets the model that spoke. Raises the last refusal, its credits flag set when the paid model was
+    gets the model that spoke and the text it was sent. Raises the last refusal, its credits flag set when the paid model was
     refused for want of credit, when none of them would say the line."""
     last, refused = None, False
     for model in tiers(name, now):
+        sent = cues.for_model(text, model)
         try:
-            said = say(text, api_key, voice, language, speed, "balanced" if free(model) and lag == "low" else lag,
+            said = say(sent, api_key, voice, language, speed, "balanced" if free(model) and lag == "low" else lag,
                        model, timeout, client, stats, volume)
         except Error as error:
             last = error
@@ -302,7 +303,7 @@ def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=M
         if model == name:
             _paid["refused_until"] = 0.0
         if stats is not None:
-            stats["model"] = model
+            stats.update(model=model, text=sent)
         return said
     if last is None:
         raise Error("no fish model to ask")

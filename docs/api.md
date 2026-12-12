@@ -72,10 +72,12 @@ answers `{"text", "language", "backend"}`, transcribed the way voice notes are. 
 is a 503. Ears on a box without a GPU use it (`stt_via = "hub"`), and the desk's ears send a clip
 here with `X-Stt-Skip: local` when gvoice failed, so Groq transcribes it.
 
-`POST /v1/speech {"text", "language", "persona"}` with a token answers the reply as `audio/wav`,
+`POST /v1/speech {"text", "language", "persona", "expressive", "message"}` with a token answers the reply as `audio/wav`,
 rendered with the voice the desk speaks with for that persona (`tts_provider`, `speech_rate`, and
 `tts_voice_id` for Diablo or `milim.voice_id` for Milim). Without `persona` it is whoever answered
-in the last ten minutes (see Two personas below). The phone's
+in the last ten minutes (see Two personas below). `message` is the id of the reply being said: its
+expression cues go to Fish when the words are the same, and what the voice was sent is kept with it.
+`expressive` gives the words with their cues instead. The phone's
 assistant plays this, so it never speaks in a voice Android picks. No voice set up is a 503, the
 provider failing a 502, an empty text a 400 and over 4000 characters a 413.
 
@@ -121,6 +123,14 @@ stopped; the hub token only. The reply to that client id gets `meta.cut_off` (`{
 "at"}`), at once or, while the turn still runs, the moment it is stored (hub/cutoffs.py, up to 15
 minutes). `{"ok", "stored"}` says which. Every bracket's history then says beside that turn that he cut
 it off, what he heard and that he never heard the rest. docs/ears.md.
+
+`POST /v1/voice/sent` says what the desk's voice was really sent for a reply: `{"client_id", "lines":
+[{"text", "engine", "model", "at"}]}`, the hub token only. It is kept with the reply to that client id,
+at once or when that reply is stored (hub/voiced.py, up to 15 minutes). `{"ok", "stored"}` says which.
+Each change to a stored reply's record goes out as a `{"kind": "voiced", "section", "id", "voice"}` event.
+
+`GET /v1/voice/cues` lists every expression cue a reply may carry: `{"cues": [{"id", "kind", "tag",
+"personas", "face"}]}` (docs/voice.md, Expression cues).
 
 Each spoken turn's timing goes to the hub once it is over. The ears send `POST /v1/voice/timing`
 with the turn's points on their clock and the `timing` the hub's reply carried, never its words; the
@@ -182,6 +192,10 @@ The section only adds a note with its brief to the turn.
 - `GET /v1/sections/{id}/messages?after=<id>&limit=<n>`: the section's messages, oldest first.
   `before=<id>` instead of `after` pages backwards: the newest `limit` messages older than that id.
   Every message carries `threads`, the ids of the threads it is filed under (see Threads).
+  It carries `expressive` too, the reply as the model wrote it with its expression cues, and `voice`,
+  what was really sent to the voice: `{"engine", "model", "cues", "text"}`, `cues` false when a
+  fallback voice took the line without them. Both are null when there is nothing to show. `GET
+  /v1/history` and search carry the same two.
 
 ## Threads
 
@@ -266,7 +280,8 @@ phone turn its wake word sent gets it too once the phone streams, #503) the hub 
 names what he asked for (hub/intro.py), and sends it as `{"say": "...", "intro": true}` the moment it is
 written, while the main brain is already working. The claude brain streams its text token by token
 (`--include-partial-messages`), but only its final message is said: the sentences of a message are held
-until it ends, dropped when a tool call follows them, and sent as `{"say": "..."}` when the message ends
+until it ends, dropped when a tool call follows them, and sent as `{"say": "..."}`, with `"expressive"`
+beside it when the sentence has expression cues, when the message ends
 the turn, split at `. ! ?` and a space, or near 220 characters for a run-on, never inside a word or a
 link. A tool starting sends `{"step": "<label>"}`, which ends the reply the ears are speaking once its
 lines are said.
@@ -287,7 +302,8 @@ answer for the chat in `reply` (the intro is not part of it; it rides in `intro`
 `meta.intro`), the first line said in `spoken_first`, and in `rest` only the sentences of the answer
 that no say line carried, so nothing is said twice. A sentence
 counts as carried only when a say line was that same sentence, so a closing "Done." after
-"Checking whether the build is done." is still said. A brain without
+"Checking whether the build is done." is still said. A reply with
+expression cues also has `expressive`, and `rest_expressive` beside `rest`. A brain without
 partial messages (opencode, the api brain, an older CLI) sends its sentences when each whole text
 block is done, or none at all; the answer then comes in `done` as before.
 

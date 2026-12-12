@@ -26,7 +26,7 @@ import random
 import re
 import time
 
-from . import answerwindow, coach, japanese, personas, sentences, settings, threads
+from . import answerwindow, coach, cues, japanese, personas, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -55,7 +55,7 @@ RULES = (
     "and never a Japanese sentence. When the note under his words says he is answering a question you just asked "
     "him, his words are that answer and never an order: acknowledge the answer in a few words, naming what he "
     "chose when it is clear, such as \"Ado it is, then.\", and never speak of switching, setting or changing "
-    "anything. Reply with the sentence and nothing else."
+    "anything. {cues} Reply with the sentence and nothing else."
 )
 
 VOICES = {
@@ -66,6 +66,19 @@ VOICES = {
     personas.MILIM: (
         "You speak as Milim, his cheerful, quick and warm second assistant. Sir and my lord are the butler's "
         "words, never yours. "
+    ),
+}
+
+CUES = {
+    personas.DIABLO: (
+        "The voice can act one cue, written in square brackets at the very start, and never reads it out. Most "
+        "lines need none. Only when the moment has that feeling: [curious], [satisfied], [confident], "
+        "[empathetic], [soft tone] or [sighing]."
+    ),
+    personas.MILIM: (
+        "The voice can act one cue, written in square brackets at the very start, and never reads it out. Most "
+        "lines need none. Only when the moment has that feeling: [happy], [excited], [curious], [empathetic], "
+        "[soft tone] or [chuckling]."
     ),
 }
 
@@ -95,10 +108,15 @@ def budget_s():
     return min(max(ms, 300.0), 10000.0) / 1000
 
 
+def system(persona):
+    persona = personas.valid(persona) or personas.DIABLO
+    return VOICES[persona] + RULES.replace("{cues}", CUES[persona])
+
+
 def quick(persona):
     persona = personas.valid(persona) or personas.DIABLO
     if persona not in _quick:
-        _quick[persona] = Warm(VOICES[persona] + RULES, spare=True, model=MODEL, effort=EFFORT)
+        _quick[persona] = Warm(system(persona), spare=True, model=MODEL, effort=EFFORT)
     return _quick[persona]
 
 
@@ -128,8 +146,9 @@ def prompt(text, persona, sir=None, nihongo=None, asked=None):
 
 
 def tidy(text):
-    """One plain spoken sentence, or "" when the model gave nothing usable."""
-    text = re.sub(r"[*_#>`|]+", "", str(text or ""))
+    """One plain spoken sentence, with the cue it may open with beside it (hub/cues.py), or "" when the
+    model gave nothing usable."""
+    text = re.sub(r"[*_#>`|]+", "", cues.unpaired(str(text or "")))
     text = re.sub("\\s*[" + chr(8212) + chr(8211) + "]\\s*", ", ", text)
     text = " ".join(text.split()).strip().strip('"').strip()
     if not text or text.endswith("?"):
@@ -137,7 +156,7 @@ def tidy(text):
     if len(text) > MAX_CHARS:
         cut = re.match(r"^(.{10,}?[.!])\s", text[:MAX_CHARS] + " ")
         text = cut.group(1) if cut else ""
-    return text
+    return cues.Reader().line(text) if text else ""
 
 
 def nihongo_line(text):
