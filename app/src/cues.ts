@@ -11,9 +11,18 @@ const CUE = /<\/?(?:whisper|emphasis|soft|fast|slow|stress|forceful)>|\[[^[\]\n]
 /** The words to copy: the reply with its cues when they are shown and it has any, else the normal text. */
 export const written = (m: Reply, on: boolean): string => (on && m.expressive ? m.expressive : m.text);
 
-/** The same as Markdown, each cue set as code so <soft> stays readable. Brackets the normal text holds too are no cues. */
-export const drawnWords = (m: Reply, on: boolean): string =>
-  on && m.expressive ? m.expressive.replace(CUE, (cue) => (m.text.includes(cue) ? cue : `\`${cue}\``)) : m.text;
+/** The same as Markdown, each cue set as code so <soft> stays readable. Brackets the normal text holds too are no
+ * cues. Cues that touch share one piece of code, and a blank of no width keeps one apart from code beside it. */
+export function drawnWords(m: Reply, on: boolean): string {
+  if (!on || !m.expressive) return m.text;
+  const marked = m.expressive
+    .replace(CUE, (cue) => (m.text.includes(cue) ? cue : `\u0001${cue}\u0002`))
+    .replace(/\u0002\u0001/g, "");
+  return marked
+    .replace(/`\u0001/g, "`\u200b\u0001")
+    .replace(/\u0002`/g, "\u0002\u200b`")
+    .replace(/[\u0001\u0002]/g, "`");
+}
 
 /** "Fish s3-pro", the voice that said a reply, or "" when none did. */
 export function voiceName(voice: Voice | null | undefined): string {

@@ -11,6 +11,13 @@ describe("a reply's two versions", () => {
     expect(drawnWords(reply, true)).toBe("`[calm]` Off, `<soft>`sir`</soft>`. See [1].");
   });
 
+  test("cues that touch each other or code still read as written", () => {
+    expect(drawnWords({ text: "Hi", expressive: "[happy][break] Hi" }, true)).toBe("`[happy][break]` Hi");
+    expect(drawnWords({ text: "Run `ls` now", expressive: "Run <soft>`ls`</soft> now" }, true)).toBe(
+      "Run `<soft>`\u200b`ls`\u200b`</soft>` now",
+    );
+  });
+
   test("copying takes the cues as they were written", () => {
     expect(written(reply, true)).toBe("[calm] Off, <soft>sir</soft>. See [1].");
     expect(written(reply, false)).toBe("Off, sir. See [1].");
