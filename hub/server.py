@@ -23,6 +23,7 @@ from . import replies
 from . import pairask
 from . import voicebook
 from . import talk
+from . import duereminders
 from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
 from . import origin as origin_mod
 from .modules import purchase
@@ -965,6 +966,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
         if interviewed is not None:
             return interviewed
+        reminded = await reminder_turn(text, body, source, caller)
+        if reminded is not None:
+            return reminded
         offered = await proactive_turn(text, body, source, caller)
         if offered is not None:
             return offered
@@ -1277,6 +1281,27 @@ async def proactive_turn(text, body, source, caller=None):
         return None
     persona = personas.spoke(checkins.persona_of(found))
     return dict(out, backend="proactive", threads=[], persona=persona)
+
+
+async def reminder_turn(text, body, source, caller=None):
+    """ "Done", "snooze" or "in ten minutes" right after a due reminder was said at the desk
+    (hub/duereminders.py): answered here with no brain turn. None when no reminder waits on a reply or
+    the line is not one."""
+    found = await asyncio.to_thread(duereminders.awaiting_reply, None, None, text)
+    if found is None:
+        return None
+    choice, minutes = duereminders.reply_choice(text)
+    if choice is None:
+        return None
+    if not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
+        return None
+    words = f"in {minutes} minutes" if minutes else ""
+    try:
+        out = await delivery.answer_action(found, [choice], words, source, body.client_id, origin=LINE_ORIGIN.get())
+    except questions.Problem:
+        return None
+    persona = personas.spoke(personas.DIABLO)
+    return dict(out, backend="reminder", threads=[], persona=persona)
 
 
 class ProactiveIn(BaseModel):
@@ -2341,8 +2366,20 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
-    done = await delivery.deliver(text, kind, origin=body.origin, client_id=body.client_id)
+    due = None
+    if kind == "reminder" and duereminders.parse_client(body.client_id):
+        due = await asyncio.to_thread(duereminders.arrive, body.client_id, text)
+    block = (await asyncio.to_thread(duereminders.question_block, due)) if due else None
+    done = await delivery.deliver(text, kind, objects=[block] if block else None, origin=body.origin,
+                                  client_id=body.client_id)
+    if due is not None and not standby.is_standby():
+        pushing = asyncio.create_task(duereminders.push(body.client_id, phone_send))
+        _pushes.add(pushing)
+        pushing.add_done_callback(_pushes.discard)
     return {"ok": True, "id": done["id"], "telegram": done["telegram"], "repeat": done["repeat"]}
+
+
+_pushes = set()
 
 
 _scheduled = set()
@@ -3105,6 +3142,7 @@ async def on_startup():
     asyncio.create_task(sweep_questions())
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
+    asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())
     asyncio.create_task(purchase.run())

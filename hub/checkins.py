@@ -19,7 +19,9 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
     creatine
             Diablo asks once a day whether he took his creatine, checkins.creatine_buffer_min minutes after
             the desktop's ears first report on that day (days start at 05:00 in Copenhagen, so a late night
-            counts for the day before). A no brings one reminder checkins.creatine_remind_min minutes later.
+            counts for the day before). A no sets one real reminder checkins.creatine_remind_min minutes on,
+            or as many minutes as he names ("not yet, remind me in ten minutes"), which hub/duereminders.py
+            says at the desk like any reminder he set himself.
             Every answer is appended to CREATINE_LOG. Before asking he reads today's meal log and the
             turns of both personas since the day started: creatine in a meal, a line where Marcus says he
             took it, or a yes to a creatine question from either of them settles the day (creatine_evidence).
@@ -112,6 +114,7 @@ LINES = {
     "creatine_yes": "Very good.",
     "creatine_no": "Then I shall remind you in {when}.",
     "creatine_no_again": "Very well, I will leave it with you.",
+    "creatine_reminder": "Time to take your creatine.",
 }
 HEADERS = {"meal": "Meals", "t3": "T3", "creatine": "Creatine"}
 LABELS = {"meal": ("Yes, I ate", "Not yet"), "t3": ("Read it out", "I will look"), "creatine": ("Yes, I took it", "Not yet")}
@@ -592,13 +595,31 @@ def reply_choice(question, text):
     if kind == "meal":
         return meal_choice(text)
     if kind == "creatine":
-        return creatine_choice(text)
+        picked = creatine_choice(text)
+        if picked is None:
+            picked = creatine_snooze(question, text)
+        return picked
     if kind == "t3":
         return t3_choice(text)
     if kind == "t3_pick":
         labels = [o.get("label") or "" for o in question.get("options") or []]
         return pick_choice(text, labels, action.get("recommended"))
     return None
+
+
+_snoozes = {}
+
+
+def creatine_snooze(question, text):
+    """A no that names when to ask again ("not yet, remind me in ten minutes"): 1, with the minutes kept
+    for creatine_answer. None for anything else, a line that opens with a yes among them."""
+    from . import duereminders
+
+    picked, minutes = duereminders.reply_choice(text)
+    if picked != duereminders.SNOOZE or minutes is None or CREATINE_YES_OPEN.intersection(plain(text)[:1]):
+        return None
+    _snoozes[(question or {}).get("id")] = minutes
+    return 1
 
 
 def persona_of(question):
@@ -1049,7 +1070,7 @@ def answer(question, now=None, path=None):
         update(closed, path)
         return LINES["meal_yes"] if picked == 0 else LINES["meal_no"]
     if kind == "creatine":
-        return creatine_answer(picked, now, path)
+        return creatine_answer(picked, now, path, minutes=_snoozes.pop(question.get("id"), None))
     if kind == "t3":
         if picked != 0:
             return LINES["t3_look"]
@@ -1078,9 +1099,21 @@ def answer(question, now=None, path=None):
     return "That did nothing."
 
 
-def creatine_answer(picked, now, path=None):
-    """Logs a yes or no to the creatine card and the line to say back. A first no sets one reminder."""
+def creatine_answer(picked, now, path=None, minutes=None, again=None):
+    """Logs a yes or no to the creatine card and the line to say back. A first no sets one real reminder
+    through the remind CLI (hub/duereminders.py says it at the desk and pings the phone), checkins.
+    creatine_remind_min minutes on or the minutes he named; only when that fails does the check-in ask
+    again itself."""
+    from . import duereminders
+
     cfg = config()
+    minutes = minutes or cfg["creatine_remind_min"]
+    reminded = bool((load(path).get("creatine") or {}).get("reminded"))
+    made, said = None, ""
+    if picked == 1 and not reminded:
+        made, said = (again or duereminders.set_again)(LINES["creatine_reminder"], minutes)
+        if made is None and said.startswith("not set"):
+            logger.warning("creatine: the reminder was not set (%s); asking again myself", said)
     out = {}
 
     def closed(state):
@@ -1088,7 +1121,11 @@ def creatine_answer(picked, now, path=None):
         record.pop("question", None)
         out["reminder"] = bool(record.get("reminded"))
         if picked == 1 and not out["reminder"]:
-            record["remind_at"] = now + cfg["creatine_remind_min"] * 60
+            if made is None and said.startswith("not set"):
+                record["remind_at"] = now + minutes * 60
+            else:
+                record["reminded"] = True
+                record["reminder_id"] = made
         record["answer"] = "yes" if picked == 0 else "no"
         state["creatine"] = record
         out["day"] = record.get("day") or creatine_day(now)
@@ -1099,7 +1136,30 @@ def creatine_answer(picked, now, path=None):
         return LINES["creatine_yes"]
     if out["reminder"]:
         return LINES["creatine_no_again"]
-    return LINES["creatine_no"].format(when=minutes_words(cfg["creatine_remind_min"]))
+    return LINES["creatine_no"].format(when=minutes_words(minutes))
+
+
+def creatine_done(source, now=None, path=None, due=None):
+    """He said done to a creatine reminder: the yes of the day it came due, so neither voice asks again that
+    day, also when the desktop has not come up yet. An earlier day's yes is only logged."""
+    now = time.time() if now is None else now
+    day = creatine_day(now if due is None else due)
+    out = {}
+
+    def took(state):
+        record = dict(state["creatine"])
+        if str(record.get("day") or "") > day:
+            out["reminder"] = True
+            return
+        if record.get("day") != day:
+            record = {"day": day, "up_at": now}
+        record.pop("remind_at", None)
+        record["taken"] = source
+        state["creatine"] = record
+        out["reminder"] = bool(record.get("reminded"))
+
+    update(took, path)
+    creatine_note({"day": day, "at": now, "answer": "yes", "source": source, "reminder": out["reminder"]})
 
 
 def minutes_words(minutes):
