@@ -1,7 +1,7 @@
 """His voice, played in this process, so the voice knows when each sample reaches the speakers.
 
 A player started as a separate process (pw-play) says nothing about when its sound starts: on
-banditbox that took 67 to 330 ms from the spawn, the most when the sink had gone to sleep. Here
+the desktop box that took 67 to 330 ms from the spawn, the most when the sink had gone to sleep. Here
 one PipeWire stream is kept open through a reply and its callback learns, for every buffer, the
 time its first sample leaves the converter (PortAudio's outputBufferDacTime, which counts the
 stream's and the device's latency). Each clip gets the moment its first sample is heard and the

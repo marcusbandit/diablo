@@ -1,5 +1,5 @@
 [Unit]
-Description=Diablo on the screen: the orb and his answer cards (its own Quickshell, not banditshell)
+Description=Diablo on the screen: the orb and his answer cards (its own Quickshell, beside the desktop shell)
 After=graphical-session.target diablo-ears.service
 PartOf=graphical-session.target
 
@@ -7,8 +7,8 @@ PartOf=graphical-session.target
 Type=simple
 # The session can reach graphical-session.target before Hyprland exports WAYLAND_DISPLAY;
 # starting Quickshell in that gap crashes it (xcb fallback, core dump).
-ExecStartPre=%h/Projects/diablo/deploy/wait-for-wayland.sh 60
-ExecStart=/usr/bin/qs -p %h/Projects/diablo/presence
+ExecStartPre=@REPO@/deploy/wait-for-wayland.sh 60
+ExecStart=/usr/bin/qs -p @REPO@/presence
 Restart=always
 RestartSec=2
 MemoryMax=600M

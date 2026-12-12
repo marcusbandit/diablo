@@ -2,6 +2,7 @@
 # Diablo's tmux stage: panes tailing the services, rebuilt any time a pane
 # is missing. Run by autostart and kept honest by the stagehand.
 STATE="$HOME/.local/state/diablo"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
 tmux has-session -t diablo 2>/dev/null || tmux new-session -d -s diablo -n voice
 
 window_exists() {
@@ -22,7 +23,7 @@ ensure_pane voice voice-color.log
 ensure_pane fast fast-color.log
 ensure_pane pool pool.log
 if ! window_exists talk; then
-  tmux new-window -t diablo -n talk "$HOME/Projects/diablo/.venv-voice/bin/python $HOME/Projects/diablo/deploy/tui.py"
+  tmux new-window -t diablo -n talk "'$REPO/.venv-voice/bin/python' '$REPO/deploy/tui.py'"
 fi
 window_exists thinking && tmux kill-window -t diablo:thinking
 window_exists raphael && tmux kill-window -t diablo:raphael

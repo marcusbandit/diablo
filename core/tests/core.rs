@@ -240,7 +240,25 @@ fn the_terminal_prompt_opens_with_who_he_is() {
     assert!(known.starts_with("You are Diablo.\n\n# What you know about him"));
     assert!(known.contains("# This session\n\nYou are his hands-on agent in the terminal"));
     assert!(known.contains("nothing of it goes to the hub"));
-    assert!(!known.contains("serving Marcus as your lord"));
+    assert!(!known.contains("serving the person at this keyboard"));
+}
+
+#[test]
+fn the_checkout_comes_from_the_setting_then_local_env_then_the_binary() {
+    use diablo_core::tools::{local_env_value, repo_dir_from};
+    let home = dirs::home_dir().unwrap();
+    assert_eq!(repo_dir_from(Some("/srv/diablo".into()), Some("DIABLO_REPO_DIR=/other".into()), None), Some("/srv/diablo".into()));
+    assert_eq!(repo_dir_from(None, Some("# DIABLO_REPO_DIR=/no\nexport DIABLO_REPO_DIR=\"~/src/diablo\"\n".into()), None), Some(home.join("src/diablo")));
+    assert_eq!(repo_dir_from(Some(" ".into()), Some("DIABLO_REPO_DIR=$HOME/code/diablo".into()), None), Some(home.join("code/diablo")));
+    let checkout = tempfile::tempdir().unwrap();
+    for part in ["tui", "core"] {
+        std::fs::create_dir_all(checkout.path().join(part)).unwrap();
+        std::fs::write(checkout.path().join(part).join("Cargo.toml"), "").unwrap();
+    }
+    let exe = checkout.path().join("target/release/diablo-core");
+    assert_eq!(repo_dir_from(None, Some("OTHER=1".into()), Some(exe)), Some(checkout.path().to_path_buf()));
+    assert_eq!(repo_dir_from(None, None, Some("/usr/local/bin/diablo-core".into())), None);
+    assert_eq!(local_env_value("A=1\nDIABLO_REPO_DIR='/x'\n", "DIABLO_REPO_DIR"), Some("/x".to_string()));
 }
 
 #[test]

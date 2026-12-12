@@ -212,12 +212,59 @@ fn parent_of(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new("."))
 }
 
+pub fn local_env_value(text: &str, key: &str) -> Option<String> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            let line = line.strip_prefix("export ").map(str::trim_start).unwrap_or(line);
+            let (name, value) = line.split_once('=')?;
+            if name.trim() != key || line.starts_with('#') {
+                return None;
+            }
+            let value = value.trim();
+            let quoted = value.len() >= 2
+                && (value.starts_with('"') && value.ends_with('"') || value.starts_with('\'') && value.ends_with('\''));
+            Some(if quoted { value[1..value.len() - 1].to_string() } else { value.to_string() })
+        })
+        .last()
+}
+
+pub fn repo_dir_from(chosen: Option<String>, local_env: Option<String>, exe: Option<PathBuf>) -> Option<PathBuf> {
+    let chosen = chosen
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| local_env.and_then(|text| local_env_value(&text, "DIABLO_REPO_DIR")))
+        .filter(|value| !value.trim().is_empty());
+    if let Some(value) = chosen {
+        let value = value.trim();
+        let value = value.strip_prefix("$HOME/").map(|rest| format!("~/{rest}")).unwrap_or_else(|| value.to_string());
+        return Some(expand(&value));
+    }
+    exe?.ancestors()
+        .find(|dir| dir.join("tui/Cargo.toml").is_file() && dir.join("core/Cargo.toml").is_file())
+        .map(Path::to_path_buf)
+}
+
+fn repo_dir() -> Option<PathBuf> {
+    let local_env = std::env::var("DIABLO_LOCAL_ENV")
+        .ok()
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::config_dir().map(|config| config.join("diablo/local.env")))
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    let exe = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok());
+    repo_dir_from(std::env::var("DIABLO_REPO_DIR").ok(), local_env, exe)
+        .or_else(|| repo_dir_from(None, None, Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")))))
+}
+
 fn relaunch_tui() -> String {
     let home = match dirs::home_dir() {
         Some(home) => home,
         None => return "failed: no home directory".to_string(),
     };
-    let repo = home.join("Projects/diablo");
+    let repo = match repo_dir() {
+        Some(repo) => repo,
+        None => return "failed: no diablo checkout found; set DIABLO_REPO_DIR in local.env".to_string(),
+    };
     if !repo.join("tui/Cargo.toml").is_file() {
         return format!("failed: no TUI checkout at {}", repo.display());
     }

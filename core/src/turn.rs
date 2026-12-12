@@ -162,12 +162,12 @@ pub fn system_prompt(cwd: &Path) -> String {
 
 /// The terminal agent's prompt. With who he is from the offline snapshot
 /// (offline.rs) it opens with that, so a session on this box sounds like him
-/// and knows Marcus without carrying the fleet's conversation.
+/// and knows his lord without carrying the fleet's conversation.
 pub fn system_prompt_with(cwd: &Path, identity: Option<String>) -> String {
     let identity = identity.filter(|text| !text.trim().is_empty());
     let opening = match &identity {
         Some(text) => format!("{}\n\n# This session\n\n", text.trim()),
-        None => "You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, serving Marcus as your lord.\n".to_string(),
+        None => "You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, serving the person at this keyboard as your lord.\n".to_string(),
     };
     format!(
         "{}You are his hands-on agent in the terminal, working in his current directory: {}\n\

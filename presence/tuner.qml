@@ -1,6 +1,6 @@
 // The mouth tuner: his face, big, saying one line over and over through the same voice stream
 // his answers use (voice/lipsync.py serve), and a delay to nudge until the mouth looks in step.
-//     qs -n -p ~/Projects/diablo/presence/tuner.qml      (diablo-ears mouth runs this)
+//     qs -n -p <checkout>/presence/tuner.qml      (diablo-ears mouth runs this)
 // Left and right move the mouth 10 ms, with Shift 50 ms. Enter saves to
 // ~/.config/diablo/lipsync.json, which the orb reads for every answer; Esc leaves.
 import QtQuick

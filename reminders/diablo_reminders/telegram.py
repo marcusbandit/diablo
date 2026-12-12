@@ -138,9 +138,9 @@ def post_hub(path, payload, timeout):
     timeout) or the hub refused the token (401, 403): it cannot have stored anything. Anything after
     that, another refusal, a bad answer or a read that timed out, is a SendError: the hub may have it.
     """
-    hub_url = os.environ.get("REMIND_HUB_URL", "").rstrip("/")
+    hub_url = (os.environ.get("REMIND_HUB_URL") or os.environ.get("DIABLO_HUB_URL") or "").rstrip("/")
     if not hub_url:
-        raise HubDown("REMIND_HUB_URL is not set, so nothing can reach the hub")
+        raise HubDown("neither REMIND_HUB_URL nor DIABLO_HUB_URL is set, so nothing can reach the hub")
     request = urllib.request.Request(
         f"{hub_url}{path}", data=json.dumps(payload).encode(), method="POST",
         headers={"Content-Type": "application/json", "X-Diablo-Token": hub_token()},

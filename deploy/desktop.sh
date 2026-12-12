@@ -1,5 +1,5 @@
 #!/bin/bash
-# desktop: reliable hands for the Diablo workers on banditbox.
+# desktop: reliable hands for the Diablo workers on the desktop box.
 # Wayland (Hyprland) first, X11 through XWayland as fallback, every action
 # retried. Workers call this instead of poking input tools directly.
 #

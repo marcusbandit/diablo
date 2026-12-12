@@ -9,7 +9,7 @@ Quickshell instance (`presence/`, run by `diablo-presence.service`), so a crash 
 touches banditshell, and Quickshell reloads the QML when a file changes, so Diablo can change
 his own look by editing those files.
 
-Install once: `cp deploy/diablo-presence.service ~/.config/systemd/user/ && systemctl --user enable --now diablo-presence`.
+Install once: `deploy/install-units.sh --enable --restart diablo-presence.service` (docs/install.md).
 
 ## He steps aside for what Marcus watches
 

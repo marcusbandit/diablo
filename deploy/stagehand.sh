@@ -5,6 +5,7 @@
 # themselves, this catches everything else.
 
 STATE="$HOME/.local/state/diablo"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$STATE"
 exec > >(tee -a "$STATE/stagehand-color.log") 2>&1
 
@@ -24,6 +25,6 @@ while true; do
     ensure_unit "$unit"
   done
   ensure_unit ydotoold.service
-  "$HOME/Projects/diablo/deploy/tmux-start.sh" 2>/dev/null || true
+  "$REPO/deploy/tmux-start.sh" 2>/dev/null || true
   sleep 10
 done

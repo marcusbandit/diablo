@@ -1,4 +1,4 @@
-"""Local speech to text on banditbox's GPU, OpenAI compatible, for the hub on the tailnet.
+"""Local speech to text on the desktop box's GPU, OpenAI compatible, for the hub on the tailnet.
 
 POST /v1/audio/transcriptions takes a multipart file and answers {"text", "language",
 "duration"}; GET /v1/health answers {"ok"}. Every call needs the bearer token in
@@ -240,7 +240,7 @@ def _leave(leave):
 def main():
     parser = argparse.ArgumentParser(prog="diablo-stt")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8757)
+    parser.add_argument("--port", type=int, default=int(os.environ.get("DIABLO_STT_PORT") or 8757))
     args = parser.parse_args()
     if not args.host or args.host in ("0.0.0.0", "::"):
         raise SystemExit("refusing to listen on every interface; pass the tailnet address")

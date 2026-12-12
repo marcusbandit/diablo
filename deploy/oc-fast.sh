@@ -1,17 +1,18 @@
 #!/bin/bash
 # The fast tongue: direct conversation, thinking disabled, one locked session.
-# Marcus's voice goes here and nowhere else. Answers land in fast.out for the voice loop.
+# His lord's voice goes here and nowhere else. Answers land in fast.out for the voice loop.
 
 STATE="$HOME/.local/state/diablo"
-cd "$HOME/Projects/diablo" || exit 1
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO" || exit 1
 exec > >(tee -a "$STATE/fast-color.log") 2>&1
 mkdir -p "$STATE/tasks"
 FIFO="$STATE/fast.in"
 OUT="$STATE/fast.out"
 MODEL="fireworks-ai/accounts/fireworks/models/glm-5p3-flash"
 OC="$HOME/.npm-global/bin/opencode"
-VENVPY="$HOME/Projects/diablo/.venv-voice/bin/python"
-LANGOK="$HOME/Projects/diablo/deploy/lang_ok.py"
+VENVPY="$REPO/.venv-voice/bin/python"
+LANGOK="$REPO/deploy/lang_ok.py"
 
 rm -f "$FIFO" "$OUT"
 mkfifo "$FIFO"

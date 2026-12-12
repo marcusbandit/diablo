@@ -1,5 +1,5 @@
 [Unit]
-Description=Diablo standby hub (serves the phone when diablo-pi is down)
+Description=Diablo standby hub (serves the phone when the hub is down)
 After=network-online.target
 Wants=network-online.target
 

@@ -1,5 +1,7 @@
 """Diablo's words for a reminder: a refined, courteous butler. No dashes, ever."""
 
+import os
+
 from . import schedule
 
 LATE_AFTER_SECONDS = 120
@@ -37,14 +39,16 @@ def render(delivery, now):
     return clean("\n\n".join(lines))
 
 
-SOURCES = {"cli": "Marcus set it by hand", "diablo": "you set it in a conversation"}
+def sources():
+    owner = os.environ.get("DIABLO_OWNER_NAME") or "the owner"
+    return {"cli": f"{owner} set it by hand", "diablo": "you set it in a conversation"}
 
 
 def task(delivery, now):
     """The instruction the hub's brain gets for a scheduled task. It says where the task came from and never claims
     more authority than that: the brain judges it like any other order."""
     due = schedule.parse_wall(delivery["due_local"])
-    origin = SOURCES.get(delivery.get("source") or "", "set earlier")
+    origin = sources().get(delivery.get("source") or "", "set earlier")
     head = f"[scheduled task #{delivery['reminder_id']} for {schedule.describe(due, now, with_year=True)}, {origin}"
     if is_late(delivery["due_at"], now):
         head += ", running late"

@@ -40,8 +40,5 @@ for m in sys.argv[1:]:
   for m in $missing; do cp "$work/$m.onnx" "$models/"; done
 fi
 
-cp "$repo/deploy/diablo-vision.service" "$HOME/.config/systemd/user/diablo-vision.service"
-systemctl --user daemon-reload
-systemctl --user enable diablo-vision.service
-systemctl --user restart diablo-vision.service
+"$repo/deploy/install-units.sh" --enable --restart diablo-vision.service
 echo "diablo-vision installed; it keeps the camera on while it runs."

@@ -36,7 +36,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.marcusrosado.diablo.next"
+        applicationId = pick("DIABLO_APP_ID", "com.marcusrosado.diablo.next")
         minSdk = 30
         targetSdk = 36
         versionCode = 2

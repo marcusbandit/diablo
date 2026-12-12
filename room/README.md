@@ -46,7 +46,8 @@ plugin, a "Room setup" launcher entry, and starts `room.service`. `room setup` o
 what room does, the bridge, which lamps, each scene on the real lamps, night and bedtime.
 
 room finds the bridge from its own pairing (`~/.config/room/bridge.toml`), from `HUE_BRIDGE` and
-`HUE_TOKEN` in the environment, or from `~/.config/marcusbandit-api-keys.env`. Without any of those
+`HUE_TOKEN` in the environment, or from an env file holding those two that `ROOM_API_KEYS_ENV`
+names. Without any of those
 the walkthrough pairs it: press the button on the bridge, then Link.
 
 ## Commands

@@ -41,7 +41,7 @@ from . import spoken as kept
 from . import state as vstate
 from hub import cues, personas, sentences
 from .dictation import NAME as DIABLO_SAID
-from .config import load_config
+from .config import load_config, owner
 
 # Either name as Whisper spells it: Diablo's spellings, and Milim's (Melim, Mellim, Milym...).
 SAID_NAME = re.compile(f"(?:{DIABLO_SAID.pattern})|(?:{personas.SAID[personas.MILIM].pattern})", re.I)
@@ -102,7 +102,7 @@ MAYBE_AWAY = re.compile(
     r"you can go|that'?s all|that is all|that'?s enough|that'?s it|i'?m done|we'?re done|thanks?|thank you)\b",
     re.I,
 )
-AWAY_QUESTION = {"away": {"type": "choice", "instructions": "Is Marcus telling Diablo, his voice assistant, to go away and leave him alone",
+AWAY_QUESTION = {"away": {"type": "choice", "instructions": f"Is {owner()} telling Diablo, the voice assistant, to go away and be left alone",
                           "criteria": {
                               "away": ("he tells Diablo to leave him alone now, however rude or angry: go away, be gone, "
                                        "dismiss, shut up, that's all, disappear, die, kill yourself said to Diablo"),
@@ -1198,7 +1198,7 @@ def cancel_thinking(cfg):
 
 def control(cfg, text, desktop):
     """Speech control: Jev alone reads the line. {"act", "jev_ms", ...}; act None means it is
-    no plain command. Straight from banditbox when it can (voice/jevfast.py), through the hub
+    no plain command. Straight from the desktop box when it can (voice/jevfast.py), through the hub
     for a thread line, which needs the hub's thread list. Nothing goes into the Diablo chat."""
     try:
         direct = jevfast.control(text, desktop)
@@ -2006,7 +2006,7 @@ def dismissed(text, early=None):
     if not MAYBE_AWAY.search(words):
         return False
     try:
-        found = jevfast.ask("Marcus said this line out loud to Diablo, his voice assistant: " + words[:600],
+        found = jevfast.ask(f"{owner()} said this line out loud to Diablo, the voice assistant: " + words[:600],
                             AWAY_QUESTION, origin="jev away")
     except Exception as error:
         log.debug("Jev's away read failed: %s", error)

@@ -8,7 +8,7 @@ _pushup() {
         'status:next set, recovery, and today'\''s count'
         'challenge:the push-up challenge: start, off, feet-up on|off, rows on|off'
         'stretches:stretch cards on or off, in both modes'
-        'sync:write the overview for nemurenai now, and show what came in'
+        'sync:write the overview for the hubs now, and show what came in'
         'stats:reps per day'
         'graph:the receipts: today, the body, every move, muscle groups over time'
         'log:record sets you did on your own, 15 or 3x10 rows'

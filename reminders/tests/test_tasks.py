@@ -132,13 +132,25 @@ class TestTaskSender(unittest.TestCase):
                 TaskSender().send("do it", {"delivery": 7})
 
     def test_without_a_hub_url_it_says_so(self):
-        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", "REMIND_HUB_URL": ""}):
+        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", "REMIND_HUB_URL": "", "DIABLO_HUB_URL": ""}):
             with self.assertRaisesRegex(SendError, "REMIND_HUB_URL"):
                 TaskSender().send("do it", {"delivery": 7})
 
     def test_the_unit_points_tasks_at_the_hub(self):
         unit = open(os.path.join(os.path.dirname(__file__), "..", "deploy", "diablo-reminders.service")).read()
-        self.assertIn("Environment=REMIND_HUB_URL=", unit)
+        self.assertIn("EnvironmentFile=-%h/.config/diablo/local.env", unit)
+
+    def test_the_hub_address_falls_back_to_local_env(self):
+        seen = {}
+
+        def opened(request, timeout):
+            seen["url"] = request.full_url
+            return io.BytesIO(b'{"ok": true}')
+
+        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", "REMIND_HUB_URL": "", "DIABLO_HUB_URL": "http://100.64.0.1:8755"}), \
+                mock.patch("urllib.request.urlopen", side_effect=opened):
+            TaskSender().send("do it", {"delivery": 7})
+        self.assertEqual(seen["url"], "http://100.64.0.1:8755/v1/scheduled")
 
 
 class Answer:
@@ -183,7 +195,7 @@ class TestReminderToTheApp(unittest.TestCase):
         with mock.patch.dict(os.environ, HUB_ENV), mock.patch("urllib.request.urlopen", side_effect=down):
             self.sender().send("Drink water", META)
         self.assertEqual(self.telegram.sent, [("Drink water", META)])
-        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", "REMIND_HUB_URL": ""}):
+        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", "REMIND_HUB_URL": "", "DIABLO_HUB_URL": ""}):
             self.sender().send("Drink water", META)
         self.assertEqual(len(self.telegram.sent), 1)
 
@@ -252,7 +264,9 @@ class TestTaskVoice(unittest.TestCase):
         text = voice.task(row, utc(2026, 11, 9, 6, 0))
         self.assertIn("running late", text)
         self.assertNotIn("Pi was down", text)
-        self.assertIn("Marcus set it by hand", text)
+        self.assertIn("the owner set it by hand", text)
+        with mock.patch.dict(os.environ, {"DIABLO_OWNER_NAME": "Alex"}):
+            self.assertIn("Alex set it by hand", voice.task(row, utc(2026, 11, 9, 6, 0)))
         self.assertNotIn(EM_DASH, text)
 
     def test_a_task_diablo_set_says_so(self):

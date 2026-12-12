@@ -5,9 +5,9 @@ PartOf=graphical-session.target
 Wants=pipewire.service
 
 [Service]
-WorkingDirectory=%h/Projects/diablo
+WorkingDirectory=@REPO@
 Environment=ORT_LOGGING_LEVEL=3
-ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m voice.ears run
+ExecStart=@REPO@/.venv-voice/bin/python -m voice.ears run
 Restart=always
 RestartSec=3
 MemoryMax=1500M

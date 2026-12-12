@@ -28,12 +28,21 @@ local function find(name, fallback)
   end
 end
 
+local function checkout()
+  local chosen = vim.env.DIABLO_REPO_DIR
+  if chosen and chosen ~= "" then
+    return vim.fn.expand(chosen)
+  end
+  local source = debug.getinfo(1, "S").source:gsub("^@", "")
+  return vim.fn.fnamemodify(source, ":p:h:h:h:h")
+end
+
 local function core_bin()
-  return M.config.core or find("diablo-core", "~/Projects/diablo/target/release/diablo-core")
+  return M.config.core or find("diablo-core", checkout() .. "/target/release/diablo-core")
 end
 
 local function tui_bin()
-  return M.config.tui or find("diablo-tui", "~/Projects/diablo/target/release/diablo-tui")
+  return M.config.tui or find("diablo-tui", checkout() .. "/target/release/diablo-tui")
 end
 
 -- the project the buffer belongs to: its git root, else the file's folder

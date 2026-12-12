@@ -5,7 +5,8 @@
 #   start it first with: bunx expo start (in app/)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PKG=com.marcusrosado.diablo.next
+. ../deploy/env.sh
+PKG="$(diablo_setting DIABLO_APP_ID com.marcusrosado.diablo.next)"
 variant=debug
 build=1
 for arg in "$@"; do
