@@ -473,14 +473,15 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
 - `POST /v1/coach/answer` `{text, client_id, source}` answers the open question. `other` true means the
   line is not practice and belongs in the chat.
-- `POST /v1/coach/silence` `{item}`: the ears heard nothing. `POST /v1/coach/peek` `{item, text}`: what they
+- `POST /v1/coach/silence` `{item, spoke}`: the ears heard nothing, or with `spoke` talk that no words came out of. `POST /v1/coach/peek` `{item, text}`: what they
   have so far of an answer, so the judging can start.
 
 A spoken `POST /v1/chat` reaches practice by itself while a question is open. The ears send `practice`, the
 id of the question it answers. Such a reply has `backend` `coach` and `id` null, and adds `coach` (the
 open question with its accepted answers and `ahead`, the words for a right answer and the next question,
 or null when it is over), `say_parts` (what to say, line by line), `verdict`, `was` (the question just
-answered) and `quiet`, true when nothing is to be said and the mic should simply stay open. A reply of the
+answered) and `quiet`, true when nothing is to be said: practice waits for him after a second silence. `coach` has
+`filler` too, a word to say while a line that needs the model is judged. A reply of the
 main brain while practice is on carries `coach` and `say_parts` too, for the question to ask after it, with
 `later` true when the reply asks something itself and his answer to that comes first. A phone gets the
 question at the end of `reply`. An answer to a question that is no longer open is never judged against the

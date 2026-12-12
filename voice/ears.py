@@ -943,20 +943,23 @@ def voice_of(tl):
 CANCEL = re.compile(r"^\W*(?:" + NAME_WORDS + r"\W+)?(?:never\s*mind|cancel(?:\s+(?:that|it|this))?|forget\s+(?:it|that)|stop\s+thinking)\W*$", re.I)
 
 
-def answer_or_background(work, tl, said, until=None, until_s=0.0):
+def answer_or_background(work, tl, said, until=None, until_s=0.0, fill=None, fill_s=0.0):
     """Runs work(say) (the hub call and any act) and returns its words when it is quick and alone.
     Otherwise returns None and leaves it thinking: a lone turn says its first line as soon as it
     comes and its answer once it lands; a turn that starts while an earlier one is still thinking
     or unsaid joins that one's burst, and the burst is spoken as one merged reply (voice/burst.py).
-    until, an Event, says the full brain has the turn: before that, up to until_s, the wait goes on."""
+    until, an Event, says the full brain has the turn: before that, up to until_s, the wait goes on, and
+    fill() runs once when it has lasted fill_s."""
     if tl.live is not None:
         tl.live.hand_over()
     job = PENDING.start(work, tl, said)
     alone = PENDING.alone(job)
     if until is not None:
-        give_up = time.monotonic() + until_s
+        give_up, filled = time.monotonic() + until_s, time.monotonic() + fill_s
         while alone and time.monotonic() < give_up and not (until.is_set() or job["early"] or job["done"].wait(0.02)):
-            pass
+            if fill is not None and time.monotonic() >= filled:
+                fill()
+                fill = None
     if alone and PENDING.settle(job, INLINE_WAIT_S, STIR_GRACE_S):
         PENDING.forget(job)
         return burst.answer_of(job)
@@ -3217,7 +3220,7 @@ class PracticeDesk:
 
     def prepare(self, item):
         self.persona(item)
-        self.speaker.keep_ready([*item.get("ahead", [])], self.cfg())
+        self.speaker.keep_ready([line for line in (*item.get("ahead", []), item.get("filler")) if line], self.cfg())
 
     def say(self, lines, item):
         """True when his name cut it off."""
@@ -3268,7 +3271,8 @@ class PracticeDesk:
 
         def settled(words):
             found = practice.settled(item, words)
-            if not found and practice.verdict(item, words) == practice.answers.UNSURE:
+            heard_as = practice.verdict(item, words)
+            if not found and (heard_as == practice.answers.UNSURE or practice.answers.aside(heard_as, words, item)):
                 hubclient.practice_peek(cfg, str(item.get("id") or ""), words)
             return {"settled": found} if found else None
 
@@ -3314,7 +3318,7 @@ class PracticeDesk:
         words = answer_or_background(
             lambda say: answer_words(cfg, heard.text, context, shot, self.seen.desktop, tl, say, on_brain, say.working,
                                      getattr(say, "expect", None), practised=str(item.get("id") or "")),
-            tl, heard.text, until=brain, until_s=PRACTICE_WAIT_S)
+            tl, heard.text, until=brain, until_s=PRACTICE_WAIT_S, fill=lambda: self.fill(item, cfg), fill_s=practice.FILL_S)
         if words is None:
             self.tl = None
             return False
@@ -3325,12 +3329,20 @@ class PracticeDesk:
             self.tl = None
         return True
 
-    def silence(self, item):
-        """Tells the hub nothing came. What it answers, the question once more or nothing, waits as usual."""
+    def fill(self, item, cfg):
+        """A word while the hub thinks about his line, so he hears at once that it was heard."""
+        line = str(item.get("filler") or "")
+        if line:
+            log.info("practice: %s", line)
+            self.speaker.say_stream([line], cfg, interruptible=False)
+
+    def silence(self, item, spoke=False):
+        """Tells the hub nothing came, or that he spoke and no words came out of it. What it answers waits
+        as usual."""
         if self.tl is not None:
             self.tl.drop_live()
         try:
-            practice.keep(hubclient.practice_silence(self.cfg(), str(item.get("id") or "")))
+            practice.keep(hubclient.practice_silence(self.cfg(), str(item.get("id") or ""), spoke))
         except (httpx.HTTPError, ValueError) as error:
             log.warning("the hub did not hear that nothing was said: %s", error)
 

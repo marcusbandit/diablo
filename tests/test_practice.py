@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answers, coach, db, devices, events, practice, practice_words, proactive, server, settings, standby
+from hub import answers, coach, db, devices, events, practice, practice_lines, practice_words, proactive, server, settings, standby
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -60,7 +60,7 @@ class SessionCase(Base):
     def test_starting_turns_it_on_and_asks_the_first_question(self):
         out = practice.start("milim", NOW, self.rng)
         self.assertTrue(coach.coaching())
-        self.assertTrue(out["reply"].endswith("?"))
+        self.assertRegex(out["reply"], "English|mean")
         self.assertEqual(out["persona"], "milim")
         self.assertEqual(out["coach"]["kind"], answers.MEAN)
 
@@ -84,8 +84,10 @@ class SessionCase(Base):
 
     def test_a_wrong_answer_gets_a_hint_then_the_answer_and_comes_back(self):
         self.open("天気")
-        out = self.take("the train", said("answer", say="Look up at the sky."))
-        self.assertIn("Look up at the sky.", out["reply"])
+        out = self.take("the train", said("answer", say="Think of a word for the sky you would say."))
+        self.assertNotIn("sky", out["reply"])
+        self.assertIn("starts with W.", out["reply"])
+        self.assertRegex(out["say"][-1], "天気.*English")
         self.assertNotIn("weather", out["reply"].lower())
         self.assertEqual((out["coach"]["line"], self.card("天気")["wrong_count"]), ("天気", 1))
         out = self.take("the bus", said("answer"))
@@ -104,20 +106,138 @@ class SessionCase(Base):
         self.assertIn("weather", out["reply"].lower())
         self.assertNotEqual(out["coach"]["line"], "天気")
 
-    def test_thinking_aloud_says_nothing_marks_nothing_and_keeps_the_question(self):
-        item = self.open("天気")
-        for text in ("天気", "Tenki, tenki", "tenk", "Um."):
+    def test_a_repeat_to_a_meaning_question_is_told_the_english_is_wanted(self):
+        for text in ("天気", "Tenki, tenki", "Tenki, Diablo.", "天気 shall I say it again?"):
+            item = self.open("天気")
             out = self.take(text)
-            self.assertEqual((out["reply"], out["quiet"], out["coach"]["id"]), ("", True, item["id"]), text)
+            self.assertEqual((out["verdict"], out["coach"]["id"]), (answers.ECHO, item["id"]), text)
+            self.assertRegex(out["reply"], "(?i)english", text)
+            self.assertNotIn("weather", out["reply"].lower())
+            self.assertNotIn("starts with", out["reply"])
         self.assertIsNone(self.card("天気"))
         self.assertEqual(self.take("Tenki... weather!")["verdict"], answers.RIGHT)
 
-    def test_a_hint_comes_without_a_verdict_or_a_reading_in_brackets(self):
-        for kind, raw, want in (("answer", "Close, but think of a furry pet.", "Think of a furry pet."),
-                                ("hint", "Not quite. Hmm, look up.", "Look up."), ("answer", "Not far from a train.", "Not far from a train."),
-                                ("explain", "No, it is neutral.", "No, it is neutral."),
-                                ("explain", "That was 天気 (てんき) in kana.", "That was 天気 in kana.")):
-            self.assertEqual(practice._hinted(kind, raw), want)
+    def test_a_second_repeat_gets_the_answer_and_marks_no_miss(self):
+        self.open("天気")
+        self.take("天気")
+        out = self.take("Tenki.")
+        self.assertIn("weather", out["reply"].lower())
+        self.assertNotEqual(out["coach"]["line"], "天気")
+        self.assertEqual((self.card("天気"), self.state["missed"]), (None, 0))
+        self.assertIn("天気", [back["item"]["line"] for back in self.state["again"]])
+
+    def test_a_miss_and_a_repeat_are_two_tries(self):
+        for first, second in (("the train", "天気"), ("天気", "the train")):
+            self.open("天気")
+            self.take(first, said("answer"))
+            self.assertNotEqual(self.take(second, said("answer"))["coach"]["line"], "天気")
+
+    def test_every_line_of_his_gets_something_said_and_no_word_goes_on_for_long(self):
+        ways = {"a hum": ("Um.", None), "a moment": ("let me think", None), "aloud": ("now what was that one again hmm", said("thinking")),
+                "a hint": ("a hint please", None), "no model": ("the train", mock.AsyncMock(side_effect=RuntimeError("down")))}
+        for name, (text, ask) in ways.items():
+            item = self.open("天気")
+            for tries in range(1, practice.ROUNDS + 1):
+                out = self.take(text, ask)
+                self.assertTrue(out["reply"], name)
+                if out["coach"]["id"] != item["id"]:
+                    break
+            self.assertNotEqual(out["coach"]["id"], item["id"], name)
+            self.assertIn("weather", out["reply"].lower())
+
+    def test_every_question_says_which_language_it_wants(self):
+        for kind, wanted in ((answers.MEAN, "(?i)english|mean"), (answers.SAY, "Japanese"), (answers.REPLY, "Japanese"),
+                             (answers.SAY_AFTER, "(?i)say|after me")):
+            for group in (practice_lines.ASK, practice_lines.AGAIN, practice_lines.REPEATED, practice_lines.STILL):
+                for line in (line.replace("{meaning}", "dog") for line in group[kind]):
+                    self.assertRegex(line, wanted)
+                    if kind == answers.MEAN:
+                        self.assertNotRegex(line, r"(?i)\bsay\b|japanese|repeat")
+                    else:
+                        self.assertNotRegex(line, "(?i)english|mean")
+        for line in practice_lines.ECHOED:
+            self.assertRegex(line, "(?i)english")
+
+    def test_a_question_after_a_right_answer_gets_a_short_answer(self):
+        self.open("犬", answers.SAY_AFTER)
+        ask = said("explain", say="Yes, 犬 is the kanji for dog.")
+        out = self.take("イヌ Also, is that the kanji for a dog?", ask)
+        self.assertEqual((out["verdict"], out["say"][1], len(out["say"])), (answers.RIGHT, "Yes, 犬 is the kanji for dog.", 3))
+        self.assertIn("on his screen is 「犬」", ask.await_args.args[0])
+        self.assertNotIn("イヌ", ask.await_args.args[0])
+        self.open("犬", answers.SAY_AFTER)
+        out = self.take("イヌ Also, is that the kanji for a dog?", mock.AsyncMock(side_effect=RuntimeError("down")))
+        self.assertEqual((out["verdict"], len(out["say"])), (answers.RIGHT, 3))
+
+    def test_an_order_or_a_stop_after_the_answer_still_counts_both(self):
+        for text, ask in (("Dog. Can you turn off the lights?", None), ("Dog. What was the score last night?", said("other"))):
+            self.open("犬")
+            before = self.state["right"]
+            self.assertIsNone(self.take(text, ask), text)
+            self.assertEqual(self.state["right"], before + 1)
+            self.assertNotEqual(self.state["item"]["line"], "犬")
+        item = self.open("犬")
+        for _ in range(2):
+            self.assertIsNone(self.take("Dog. Turn off the lights.", client_id="p1", item_id=item["id"]))
+        self.assertEqual(self.state["right"], before + 2)
+        self.open("犬")
+        self.assertIsNone(self.take("Dog. Can we stop the practice?")["coach"])
+        self.assertFalse(coach.coaching())
+
+    def test_a_question_with_the_second_miss_is_answered_too(self):
+        self.open("犬")
+        self.take("the cat", said("answer"))
+        out = self.take("the cow. Is that the kanji for cow?", said("answer", say="No, that one is 牛."))
+        self.assertEqual((len(out["say"]), out["say"][1]), (3, "No, that one is 牛."))
+
+    def test_no_reply_sends_him_back_to_the_japanese(self):
+        for say, kept in (("The tool mishears you; say the Japanese word again.", False), ("Try saying 天気 slowly.", False),
+                          ("People say it every morning.", True), ("Just say what it means.", True),
+                          ("It's a polite way to say thanks.", True), ("You can say it to friends.", True), ("Now you say it.", False),
+                          ("You should say it again.", False), ("Let's say it together.", False), ("Say it in Japanese, not English.", False)):
+            self.open("天気")
+            out = self.take("it wrote another thing", said("explain", say=say))
+            self.assertEqual((say in out["reply"], out["verdict"]), (kept, "explain"), say)
+            self.assertRegex(out["reply"], "English")
+
+    def test_a_call_that_fails_at_once_is_made_once_more(self):
+        self.open("天気")
+        ask = mock.AsyncMock(side_effect=[RuntimeError("down"), json.dumps({"kind": "answer", "right": True, "say": ""})])
+        self.assertEqual(self.take("how it is outside", ask)["verdict"], answers.RIGHT)
+
+    def test_haiku_may_hear_a_repeat_in_english_words(self):
+        item = self.open("食べる")
+        out = self.take("table", said("repeat"))
+        self.assertEqual((out["verdict"], out["coach"]["id"]), (answers.ECHO, item["id"]))
+
+    def test_stuck_on_one_word(self):
+        """こんにちは after three words to say after the coach, and the English
+        was never asked for, one line got a hint at the Japanese, and two got nothing."""
+        item = self.open("こんにちは", persona="milim")
+        self.assertRegex(self.state["question"], "(?i)english|mean")
+        out = self.take("こんにちは ここに行っても こんにちは shall I say it again?")
+        self.assertEqual((out["verdict"], out["coach"]["id"]), (answers.ECHO, item["id"]))
+        self.assertRegex(out["reply"], "(?i)english")
+        out = practice.silence(item["id"], NOW + 20, self.rng)
+        self.assertRegex(out["reply"], "(?i)english")
+        out = self.take("I don't know, I said it and it wrote something else, so what is it", said("thinking"))
+        self.assertRegex(out["reply"], "(?i)english")
+        out = self.take("こんにちは")
+        self.assertIn("hello", out["reply"].lower())
+        self.assertNotEqual(out["coach"]["id"], item["id"])
+        self.assertIsNone(self.card("こんにちは"))
+        item = self.open("こんにちは", persona="milim")
+        self.assertTrue(self.take("こんにちわ こんにちは Milim.")["reply"])
+        self.assertIn("hello", self.take("こんにちは")["reply"].lower())
+
+    def test_talk_with_no_words_in_it_is_not_silence(self):
+        item = self.open("天気")
+        out = practice.silence(item["id"], NOW + 5, self.rng, spoke=True)
+        self.assertEqual((out["verdict"], len(out["say"]), out["coach"]["status"]), ("misheard", 2, practice.ASKING))
+
+    def test_his_question_is_answered_without_a_reading_in_brackets(self):
+        for raw, want in (("no, it is neutral.", "No, it is neutral."), ("That was 天気 (てんき) in kana.", "That was 天気 in kana."), ("", "")):
+            self.assertEqual(practice._bare(raw), want)
 
     def test_judging_may_start_while_the_ears_still_listen(self):
         item = self.open("天気")
@@ -134,7 +254,8 @@ class SessionCase(Base):
     def test_haiku_may_call_it_thinking_too(self):
         self.open("天気")
         out = self.take("now what was that one again hmm", said("thinking"))
-        self.assertEqual((out["reply"], self.card("天気")), ("", None))
+        self.assertEqual((out["verdict"], self.card("天気")), ("thinking", None))
+        self.assertRegex(out["reply"], "English")
 
     def test_saying_it_in_japanese_is_the_answer(self):
         self.open("駅", answers.SAY)
