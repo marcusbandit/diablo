@@ -256,12 +256,35 @@ class TestInTheTurn(RollingCase):
                            ("twelve push ups done", "health")):
             brains._sessions.clear()
             self.assertIn(f"(Pack {name}", self.said(text, yes()), text)
-        for text in ("turn the lamps off", "I had a meeting", "I had to run", "did you get my two emails", "is that one done"):
+        for text in ("turn the lamps off", "I had a meeting", "I had to run", "did you get my two emails", "is that one done",
+                     "remind me when the laundry is done at 6", "did my two parcels arrive", "I had forgotten about that"):
             self.assertEqual(packs.forced(text), [], text)
         self.assertEqual(packs.forced("sixteen push-ups"), ["health"])
+        self.assertEqual(packs.forced("[t3 event] finished 2 pull requests, he had lunch", machine=True), ["t3"])
 
     def test_a_t3_event_brings_t3(self):
         self.assertIn("(Pack t3", self.said("[t3 event] The thread \"Fix the bus app\" waits on him.", None))
+
+    def test_a_wake_event_brings_t3(self):
+        self.assertEqual(packs.forced("[wake event] The desktop is awake. Carry on with this order.", machine=True), ["t3"])
+
+    def test_his_answer_to_a_question_keeps_the_packs_of_the_turn_that_asked(self):
+        self.said("build the bus app", yes("t3"))
+        brains._sessions["main"].seen.clear()
+        self.assertIn("(Pack t3", self.said("the second one", None, answers=["Which server"]))
+
+    def test_a_brain_that_steps_in_for_claude_gets_no_pack(self):
+        handed = []
+
+        async def fallback(conv, text, *rest, **more):
+            handed.append(text)
+            return REAL_TURN(text="Logged.", backend="api")
+
+        with mock.patch.object(brains, "run_fallback", fallback), \
+                mock.patch.object(brains, "Turn", lambda **known: REAL_TURN(error="login expired")):
+            self.said("what should I eat", yes("food"))
+        self.assertNotIn("(Pack ", handed[0])
+        self.assertTrue(handed[0].endswith("what should I eat"))
 
     def test_off_sends_none(self):
         db.set_setting("packs.enabled", "off")
@@ -301,6 +324,7 @@ class TestWithNoPackAtAll(unittest.TestCase):
 
 
 REAL_SESSION = brains.ClaudeSession
+REAL_TURN = brains.Turn
 
 if __name__ == "__main__":
     unittest.main()

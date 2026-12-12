@@ -1013,6 +1013,7 @@ _side = collections.defaultdict(set)
 # The requests a conversation's Claude is working on right now, oldest first: what Jev
 # weighs a new spoken line against, to queue it behind them or run it beside them.
 running_said = collections.defaultdict(list)
+last_needed = collections.defaultdict(list)
 _locks = collections.defaultdict(asyncio.Lock)
 in_front = collections.defaultdict(list)
 _running = {}
@@ -2167,7 +2168,11 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     needed = []
     if chosen == "claude" and packs.enabled():
         needed = packs.forced(text, nihongo, *await asyncio.to_thread(practice_now),
-                              bool(decision is not None and decision.handoff and not tour)) + packs.picked(answer)
+                              bool(decision is not None and decision.handoff and not tour), machine) + packs.picked(answer)
+        own = personas.brain_key(conv, persona)
+        if quiet:
+            needed = list(dict.fromkeys(needed + last_needed[own]))
+        last_needed[own] = needed
     if decision is not None and decision.background:
         if guard.restricted:
             logger.info("%s: no background run for %r while the desk is locked", conv, said[:80])
@@ -2216,8 +2221,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                     extra.update(lane=picked.lane, seeded=seeded)
                 else:
                     session = lanes_for(conv).current()
-            elif chosen == "claude" and not beside and rolling.enabled():
-                session = await conv_session(conv)
+            elif chosen == "claude" and not beside:
+                session = await conv_session(conv) if rolling.enabled() else _sessions.get(personas.brain_key(conv, persona))
             if rolling.enabled():
                 try:
                     seen = session.seen if session is not None else {}
@@ -2248,7 +2253,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             message = prefix(shown_origin or origin, notes) + "\n" + text
             pre["context"] = time.time()
             if notes:
-                text = "\n".join(notes) + "\n" + text
+                text = "\n".join([note for note in notes if note != rules] + [text])
             if beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
                                       guard=guard, key=asking, **({"on_say": on_say} if on_say else {}), **mine)

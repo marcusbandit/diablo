@@ -264,7 +264,10 @@ def list_tools(env, timeout=15):
             response = client.post(entry["url"], headers=headers, json={
                 "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {"cursor": cursor} if cursor else {}})
             response.raise_for_status()
-            result = _rpc_body(response).get("result") or {}
+            body = _rpc_body(response)
+            if "error" in body:
+                raise RuntimeError(str(body["error"])[:300])
+            result = body.get("result") or {}
             found.update({tool["name"]: str(tool.get("description") or "") for tool in result.get("tools") or []})
             cursor = result.get("nextCursor")
             if not cursor:

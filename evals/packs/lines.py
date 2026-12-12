@@ -68,7 +68,6 @@ LINES = [
     line("can you take a look at it"),
 ]
 
-# Written after the wording in hub/packs.py was settled on the lines above, and never tuned on.
 HELD_OUT = [
     line("evening, how was your day"),
     line("why is the sky blue"),

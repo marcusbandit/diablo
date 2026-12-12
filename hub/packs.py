@@ -9,8 +9,8 @@ once (`session.seen`), and again when it starts over or was compacted.
 Three things hand out a pack:
 
     the state of things   forced(): coach mode or a [japanese] note, an open workout, a T3 event,
-                          work the router hands over, and a line that reports a meal, a drink or a
-                          set. Certain, whatever Jev says
+                          or wake event, work the router hands over, and a line that reports a
+                          meal, a drink or a set. Certain, whatever Jev says
     Jev                   questions(): asked in the call he already gets for the line, never in one of
                           its own. Slow or down, the turn goes ahead as it always did
     Diablo himself        the load_pack tool, from the index that is always in the charter
@@ -32,10 +32,10 @@ T3_OTHER = "t3-other"
 INDEX = {
     "t3": "handing code or project work to T3 Code, and following or steering its threads",
     "mail": "his mail, calendar, Drive, bookings and flights",
-    "phone": "making his phone act, calls, alarms, navigation, the running trip",
-    "food": "what he eats and should eat, ordering food, his taste",
+    "phone": "making his phone act, calls, alarms, navigation, the running trip, the camera in his room",
+    "food": "what he eats and should eat, ordering food",
     "health": "training, workouts, sleep, steps and other health numbers",
-    "screen": "showing, drawing or pointing on his desktop, and working its windows",
+    "screen": "showing, drawing or pointing on his desktop, working its windows, keeping other sound up while you talk",
     "japanese": "Japanese words, how much of it you use, his practice",
     "voice": "voices and how you sound, recordings of his wake words",
     "fleet": "his machines, shells, waking and shutting down, restarting yourself",
@@ -51,10 +51,10 @@ INDEX = {
 WHEN = {
     "t3": "the line asks to build, fix, change or review code, an app, a website or a project, names T3 or a pull request, or is about a thread: a piece of work a coding agent does, its state, or a message for it",
     "mail": "the line needs his mail, his calendar or plans for a day, a file in his Drive, a booking, a delivery or a flight",
-    "phone": "the line wants his phone to do something: call or text someone, navigate, set an alarm or timer, open an app, or asks how long the drive or ride he is on right now takes",
+    "phone": "the line wants his phone to do something: call or text someone, navigate, set an alarm or timer, open an app, asks how long the drive or ride he is on right now takes, or wants the camera in his room off or on",
     "food": "the line is about food, drink, a meal, hunger, groceries, ordering, or what he likes and dislikes",
     "health": "the line is about training, exercise, sleep, steps, weight or his body, or reports a set he did, like a number of reps or I did some of these",
-    "screen": "the line wants something shown, drawn or pointed at on his computer screen, or a window or a drawing there moved or changed",
+    "screen": "the line wants something shown, drawn or pointed at on his computer screen, a window or a drawing there moved or changed, or a video or music not turned down while he talks",
     "japanese": "the line is about Japanese, words he is learning, or his practice, which is called coach mode",
     "voice": "the line is about how the assistant sounds, its voice, or recordings of its name being said",
     "fleet": "the line is about his computers or servers: whether one is up, waking, shutting down, running a command, or restarting Diablo",
@@ -101,7 +101,7 @@ HOUSE = {
     "t3": ("wake_*", "update_task"),
     "mail": ("mail_*", "parcels*", "emit_object"),
     "phone": ("phone_trip", "phone_command", "phone_recipe*", "phone_hooks", "desk_call", "room_camera"),
-    "food": ("meal_*", "food_delivery_options", "pizza_size", "grocery_*", "taste_*", "purchase_*"),
+    "food": ("meal_*", "food_delivery_options", "pizza_size", "grocery_*", "purchase_*"),
     "health": ("workout_*", "health_*"),
     "screen": ("show_on_screen", "point_on_screen", "draw_diagram", "show_timeline", "on_screen", "open_settings",
                "keep_sound_up", "desktop_front", "read_window", "find_on_screen", "act_on_desktop", "focus_window", "stage_window"),
@@ -117,19 +117,20 @@ CONNECTED = {
 OTHER_CHARS = 160
 NEW_CHARS = 80
 NEW_TOOLS = 12
-NOT_EATEN = (r"(?:to|been|better)\b|(?:an?|the|my|some|two|three)\s+(?:\w+\s+)?(?:meetings?|calls?|class|lessons?|lectures?|exams?|ideas?|"
+NOT_EATEN = (r"(?:to|been|better|forgotten|planned|thought|hoped|wanted|known|seen|made|done|gone|said|asked|already|never|not|no|enough|"
+             r"trouble|fun)\b|(?:an?|the|my|some|two|three)\s+(?:\w+\s+)?(?:meetings?|calls?|class|lessons?|lectures?|exams?|ideas?|"
              r"questions?|problems?|issues?|look|dreams?|nap|day|week|night|time|shower|appointments?|chat|talk|feeling)\b")
 ATE = re.compile(rf"\b(?:had(?!\s+(?:{NOT_EATEN}))|ate|eaten|eating|drank|drunk|drinking)\b", re.I)
 EXERCISE = r"(?:reps?|sets?|push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|crunches|burpees|lunges)"
 SEVERAL = (r"(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|"
            r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)")
-TRAINED = re.compile(rf"\b(?:did|done|finished)\b(?!\s+(?:you|he|she|it|we|they)\b)[^.?!]*\b{SEVERAL}\b|"
-                     rf"\b(?:one|{SEVERAL})\b[^.?!]*\b{EXERCISE}\b|\b{SEVERAL}\b[^.?!]*\bdone\b", re.I)
+TRAINED = re.compile(rf"\b(?:did|done|finished)\s+(?:(?:another|about|like|only|all)\s+)?{SEVERAL}\b|"
+                     rf"\b(?:one|{SEVERAL})\b[^.?!]*\b{EXERCISE}\b|\b{SEVERAL}\s+(?:more\s+|of\s+(?:these|those|them)\s+)?done\b", re.I)
+EVENTS = ("[t3 event]", "[wake event]")
 YES = "yes"
 NONE = "none"
 PREFIX = "pack_"
 T3_QUESTION = "t3_group"
-# Parts of T3 that start, steer or land work, so the rules for that come along.
 T3_WORK = ("t3-pulls", "t3-scheduled", "t3-threads", "t3-worktrees")
 CONFIDENCE = 0.5
 
@@ -170,16 +171,17 @@ def picked(answer):
     return names
 
 
-def forced(text="", nihongo="", coaching=False, training=False, handoff=False):
-    """The packs the state of things calls for, whatever Jev says."""
+def forced(text="", nihongo="", coaching=False, training=False, handoff=False, machine=False):
+    """The packs the state of things calls for, whatever Jev says. A turn the hub wrote itself, a
+    machine one, reports no meal and no set."""
     names = []
-    if handoff or str(text).lstrip().startswith("[t3 event]"):
+    if handoff or str(text).lstrip().startswith(EVENTS):
         names.append("t3")
     if nihongo or coaching:
         names.append("japanese")
-    if training or TRAINED.search(str(text)):
+    if training or (not machine and TRAINED.search(str(text))):
         names.append("health")
-    if ATE.search(str(text)):
+    if not machine and ATE.search(str(text)):
         names.append("food")
     return names
 
