@@ -41,10 +41,10 @@ class FilesCase(unittest.TestCase):
             self.client.post("/v1/chat", headers=HEADERS, json={"text": "Look", "source": source, "client_id": f"{source}{len(attachments)}", "attachments": attachments})
         return ask
 
-    def chat(self, text, attachments, reply="Seen."):
+    def chat(self, text, attachments, reply="Seen.", client_id="c1"):
         ask = mock.AsyncMock(return_value=brains.Turn(text=reply, backend="claude"))
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
-            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "desktop", "client_id": "c1", "attachments": attachments})
+            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "desktop", "client_id": client_id, "attachments": attachments})
         return response, ask
 
 
@@ -135,7 +135,7 @@ class TestChatWithFiles(FilesCase):
         with mock.patch.object(server.questions, "answer_persona", wraps=server.questions.answer_persona) as asked:
             self.chat("[milim.png] check the server logs", [first["id"]])
             self.assertEqual(asked.call_args.args[1], "check the server logs")
-            self.chat("[milim.png] Milim, look", [first["id"]])
+            self.chat("[milim.png] Milim, look", [first["id"]], client_id="c2")
             self.assertEqual(asked.call_args.args[1], "Milim, look")
 
     def test_a_mark_two_files_share_points_at_neither(self):
