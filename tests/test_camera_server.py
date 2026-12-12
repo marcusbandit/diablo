@@ -240,6 +240,32 @@ class TestService(unittest.TestCase):
         self.assertTrue(body.startswith(b"\xff\xd8"))
         self.assertGreaterEqual(len(calls), 2)
 
+    def test_a_capture_that_breaks_late_is_still_tried_again(self):
+        real = server.read_parts
+        calls = []
+
+        def breaks_late_once(stream):
+            calls.append(1)
+            if len(calls) == 1:
+                time.sleep(1.5)
+                raise ValueError("odd part")
+            return real(stream)
+
+        with mock.patch.object(server, "read_parts", breaks_late_once):
+            status, _, body = self.get("/frame.jpg?wait=8")
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"\xff\xd8"))
+
+    def test_a_capture_that_keeps_breaking_is_given_up_on(self):
+        with mock.patch.object(server, "read_parts", side_effect=ValueError("odd part")):
+            began = time.monotonic()
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.get("/frame.jpg?wait=9")
+            took = time.monotonic() - began
+        self.assertEqual(caught.exception.code, 503)
+        self.assertEqual(json.loads(caught.exception.read())["state"], "failed")
+        self.assertLess(took, 8)
+
 
 if __name__ == "__main__":
     unittest.main()
