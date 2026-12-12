@@ -113,6 +113,8 @@ class ChatIn(BaseModel):
     # time a tool starts, then {"done": <the usual reply>} or {"error": ...} at the end.
     stream: bool = False
     # The box whose ears heard a spoken turn; banditbox when left out.
+    # On any other line, the short hostname of the computer the client runs on: only shown, never
+    # read by the lock guard.
     host: str = ""
     # Who he addressed: "milim" or "diablo", the wake word the desk ears or the phone heard. On a
     # spoken turn (source "voice", or "phone" with a persona: only its wake word sends one) it
@@ -137,6 +139,8 @@ class ChatIn(BaseModel):
     input: str = ""
     device_kind: str = ""
     transcript: str = ""
+    # "attached" or "detached": which of its windows the launcher sent the line from. Only shown.
+    window: str = ""
     # The question this line answers, when it was heard in the window the ears reopen after a
     # question asked aloud: {"question", "said" (the reply it was said in), "persona" (who asked),
     # "age_s", "options" (optional names)}. The line then runs no quick path, goes to whoever asked,
@@ -149,24 +153,25 @@ LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
 TURN_MESSAGE = contextvars.ContextVar("turn_message", default=None)
 
 
-async def line_origin(body, caller, source, attached):
+async def line_origin(body, caller, source, attached, wait=True):
     """The origin record stored on his line (hub/origin.py), with the screen lock state when the
     line came from the locked box, or None when it cannot be made. A typed line asks the box, which
-    the turn's own guard then finds in its cache; a spoken line takes only a fresh cached reading,
-    so the ears never wait on it."""
+    the turn's own guard then finds in its cache; a spoken line, or any with wait off, takes only a
+    fresh cached reading, so the ears and a tap on a card never wait on it."""
     try:
         host = voice_host(caller, body.host)
         came = origin_mod.record(
             caller, source, client=body.client, host=host, input_mode=body.input,
             kind=body.device_kind, spoken=spoken_turn(source, body.persona), context=body.context,
             images=len(body.images or []), where=body.where, attached=attached, desktop=body.desktop,
-            transcript=body.transcript, phone_device=phone_reporter(caller))
+            transcript=body.transcript, phone_device=phone_reporter(caller),
+            machine=body.host, window=body.window)
     except Exception:
         logger.exception("could not record where the line came from")
         return None
     try:
         said = devices.origin_for(caller, source, host, body.client)
-        if source == "voice":
+        if source == "voice" or not wait:
             screen = lockguard.last_seen(said, time.monotonic() - lockguard.CACHE_SECONDS)
         else:
             screen = (await asyncio.to_thread(read_lock, said)).screen
@@ -1028,11 +1033,13 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if edited is not None:
         withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
+    shown = origin_mod.bracket(origin, came)
     back_line = origin_mod.reply_line(came)
     if back_line:
         notes = [back_line]
     if section["id"] != sections.MAIN_ID:
-        origin, notes = f"{origin}, section {section['name']}", list(notes or []) + [sections.note_for(section)]
+        origin, shown = f"{origin}, section {section['name']}", f"{shown}, section {section['name']}"
+        notes = list(notes or []) + [sections.note_for(section)]
     if edited is not None:
         notes = list(notes or []) + [edit_note(edited["text"])]
     if again is not None:
@@ -1073,6 +1080,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
+                                **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
@@ -1538,6 +1546,10 @@ class AnswerIn(BaseModel):
     source: str = "fleet"
     client_id: Optional[Union[int, str]] = None
     always: bool = False
+    # The same as on POST /v1/chat: which client tapped, on which computer, from which window.
+    client: str = ""
+    host: str = ""
+    window: str = ""
 
 
 class CancelIn(BaseModel):
@@ -1595,16 +1607,21 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
     if body.always and not (found.get("approval") or {}).get("always"):
         raise HTTPException(status_code=400, detail="this question cannot be answered always")
     choices = [found["approval"]["approve"]] if body.always and not body.choices else body.choices
+    # A tap is typed whatever the client; on a voice source the host would pick whose lock guards the
+    # turn, and may_answer above read the desk's.
+    heard = source == "voice"
+    sent = {"source": source, "client_id": body.client_id, "client": body.client, "window": body.window,
+            "host": "" if heard else body.host, "input": "" if heard else "typed"}
     if found.get("action"):
+        came = await line_origin(ChatIn(text=body.text, **sent), caller, source, None, wait=False)
         try:
-            return await delivery.answer_action(found, choices, body.text, source, body.client_id, always=body.always)
+            return await delivery.answer_action(found, choices, body.text, source, body.client_id, always=body.always, origin=came)
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     preview = dict(found, answer={"labels": [o["label"] for i, o in enumerate(found.get("options") or [])
                                              if i in set(choices or [])],
                                   "text": " ".join(body.text.split()), "always": body.always})
-    shown = ChatIn(text=questions.shown_text(preview) or "(answer)", source=source,
-                   section=found.get("section") or sections.MAIN_ID, client_id=body.client_id)
+    shown = ChatIn(text=questions.shown_text(preview) or "(answer)", section=found.get("section") or sections.MAIN_ID, **sent)
     return await run_chat(shown, caller, picking=(found, choices, body.text, body.always))
 
 
