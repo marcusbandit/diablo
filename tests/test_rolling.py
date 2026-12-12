@@ -81,7 +81,7 @@ class TestASubjectRightAfterAnother(RollingCase):
         self.assertIs(brains._sessions["main"], first)
         self.assertFalse(first.closed)
 
-    def test_turns_the_session_ran_are_held_as_short_lines(self):
+    def test_turns_the_session_ran_are_not_sent_again(self):
         long = "make the TTML tool read the track id and " + "much more detail " * 20
         said = db.add_message("telegram", "user", long, None)
         self.ask(long, said, self.ttml)
@@ -89,9 +89,7 @@ class TestASubjectRightAfterAnother(RollingCase):
         self.turn("what is the weather", "Rain at four.", None, ago=5, source="phone", backend="api")
         said = db.add_message("telegram", "user", "turn on my lights", None)
         _, text = self.ask("turn on my lights", said, self.lights)
-        held = next(line for line in text.splitlines() if "make the TTML tool" in line)
-        self.assertTrue(held.rstrip(")").endswith("(held"))
-        self.assertLess(len(held), 200)
+        self.assertNotIn("make the TTML tool", text)
         weather = next(line for line in text.splitlines() if "what is the weather" in line)
         self.assertNotIn("(held)", weather)
         self.assertIn("Rain at four.", weather)
@@ -172,7 +170,7 @@ class TestWindow(Case):
         self.turn("old TTML question", "Old TTML answer.", self.ttml, ago=3 * 3600)
         self.turn("fresh TTML question", "Fresh TTML answer.", self.ttml, ago=60)
         self.turn("lights off", "Off, sir.", self.lights, ago=30)
-        _, ids, _ = rolling.for_turn()
+        _, ids, _, _ = rolling.for_turn()
         picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
         text = threads.assemble(picked, said="more on that", recent_ids=ids)
         self.assertIn("old TTML question", text)
@@ -198,18 +196,91 @@ class TestWindow(Case):
     def test_a_turn_a_bracket_carried_in_full_is_held_next_time(self):
         self.turn("what is the weather", "Rain at four.", None, ago=60, source="phone", backend="api")
         seen = {}
-        text, ids, in_full = rolling.for_turn(seen=seen)
-        self.assertNotIn("(held)", text)
-        rolling.carried(seen, in_full)
-        text, _, in_full = rolling.for_turn(seen=seen)
-        self.assertIn("(held)", text)
+        text, ids, in_full, given = rolling.for_turn(seen=seen)
+        self.assertIn("Rain at four.", text)
+        rolling.carried(seen, in_full, given)
+        text, again, in_full, _ = rolling.for_turn(seen=seen)
+        self.assertIsNone(text)
         self.assertEqual(in_full, [])
+        self.assertEqual(again, ids, "retrieval still leaves out a turn the session holds")
+
+    def test_the_summary_and_the_earlier_turns_come_once_a_session(self):
+        self.put(3, 4 * 3600, step=60)
+        self.put(2, 120, step=60, source="telegram")
+        db.set_setting("memory.summary", json.dumps({"text": "He fixed the shed.", "upto": time.time() - 5 * 3600, "at": time.time()}))
+        seen = {}
+        text, _, in_full, given = rolling.for_turn(seen=seen)
+        self.assertIn("He fixed the shed.", text)
+        self.assertIn("Earlier turns", text)
+        rolling.carried(seen, in_full, given)
+        self.turn("and the fence", "Also done.", None, ago=5, source="phone", backend="api")
+        text, _, _, _ = rolling.for_turn(seen=seen)
+        self.assertIn("and the fence", text)
+        self.assertNotIn("He fixed the shed.", text)
+        self.assertNotIn("Earlier turns", text)
+        seen.clear()
+        text, _, _, _ = rolling.for_turn(seen=seen)
+        self.assertIn("He fixed the shed.", text, "a fresh session gets everything again")
+
+    def test_what_did_not_fit_comes_again_until_it_did(self):
+        for i in range(6):
+            self.turn(f"step {i} " + "x" * 400, f"reply {i} " + "y" * 400, None, ago=600 - i * 60, backend="api")
+        seen = {}
+        with mock.patch.object(rolling, "WINDOW_CHARS", 1500):
+            text, _, in_full, given = rolling.for_turn(seen=seen)
+            rolling.carried(seen, in_full, given)
+            self.assertNotIn("step 0", text)
+        text, _, _, _ = rolling.for_turn(seen=seen)
+        self.assertIn("step 0 " + "x" * 300, text)
+
+    def test_a_retrieved_thread_comes_once_a_session(self):
+        self.turn("old TTML question", "Old TTML answer.", self.ttml, ago=3 * 3600)
+        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
+        seen, given = {}, []
+        text = threads.assemble(picked, said="more on that", recent_ids=set(), seen=seen, given=given)
+        self.assertIn("old TTML question", text)
+        rolling.carried(seen, [], given)
+        text = threads.assemble(picked, said="more on that", recent_ids=set(), seen=seen, given=[])
+        self.assertNotIn("old TTML question", text or "")
+
+    def test_a_thread_line_cut_for_length_is_not_called_given(self):
+        for i in range(3):
+            self.turn(f"TTML question {i} " + "x" * 300, f"answer {i} " + "y" * 300, self.ttml, ago=(5 - i) * 3600)
+        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
+        given = []
+        text = threads.assemble(picked, said="more on that", recent_ids=set(), given=given, max_chars=900)
+        self.assertEqual(sum(key[0] == "older" for key in given), text.count("TTML question"))
+
+    def test_the_watched_threads_are_said_when_they_change(self):
+        watch = {"title": "Fix the bus app", "env": "lapbox", "state": "open"}
+        seen = {}
+        with mock.patch.object(db, "watches_in", return_value=[watch]) as watches:
+            given = []
+            self.assertIn("Fix the bus app", threads.assemble(threads.Pick(), recent_ids=set(), seen=seen, given=given))
+            rolling.carried(seen, [], given)
+            self.assertIsNone(threads.assemble(threads.Pick(), recent_ids=set(), seen=seen, given=[]))
+            watches.return_value = []
+            given = []
+            self.assertIn("watch: none", threads.assemble(threads.Pick(), recent_ids=set(), seen=seen, given=given))
+            rolling.carried(seen, [], given)
+            self.assertIsNone(threads.assemble(threads.Pick(), recent_ids=set(), seen=seen, given=[]))
+            watches.return_value = [watch]
+            self.assertIn("Fix the bus app", threads.assemble(threads.Pick(), recent_ids=set(), seen=seen, given=[]))
+
+    def test_a_grown_session_rolls_over_only_while_he_is_away(self):
+        session = mock.Mock(used=True, busy=False, tokens=rolling.ROLL_TOKENS)
+        self.assertTrue(rolling.rolls_over(session, rolling.ROLL_IDLE_S))
+        self.assertFalse(rolling.rolls_over(session, 20))
+        session.busy = True
+        self.assertFalse(rolling.rolls_over(session, 3600))
+        session.busy, session.tokens = False, 30000
+        self.assertFalse(rolling.rolls_over(session, 3600))
 
     def test_turns_left_out_for_length_are_not_hidden_from_retrieval(self):
         for i in range(6):
             self.turn(f"TTML step {i} " + "x" * 400, f"reply {i} " + "y" * 400, self.ttml, ago=600 - i * 60)
         with mock.patch.object(rolling, "WINDOW_CHARS", 1500):
-            text, ids, _ = rolling.for_turn()
+            text, ids, _, _ = rolling.for_turn()
         self.assertIn("left out for length", text)
         self.assertIn("TTML step 5", text)
         self.assertNotIn("TTML step 0", text)

@@ -3430,6 +3430,7 @@ async def on_startup():
     db.init(DB_PATH)
     if not standby.is_standby():
         await asyncio.to_thread(split_personas)
+        await asyncio.to_thread(brains.light_sessions)
     await asyncio.to_thread(brains.ensure_skills)
     events.bind(asyncio.get_running_loop())
     closing.install()

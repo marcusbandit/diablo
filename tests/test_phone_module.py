@@ -146,7 +146,7 @@ class TestTrip(PhoneCase):
 
     def test_tools_are_wired(self):
         self.assertIs(modules.owner("phone_trip"), phone)
-        self.assertIn("phone_trip", mcp_server.ALWAYS_LOADED)
+        self.assertIn("phone_trip", [tool["name"] for tool in mcp_server.tools()])
         self.assertIn("phone_trip", lockguard.SAFE_HOUSE)
         self.assertIn("phone_hooks", lockguard.SAFE_HOUSE)
         self.assertNotIn("phone_command", lockguard.SAFE_HOUSE)
