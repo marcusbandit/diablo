@@ -253,6 +253,24 @@ def arm(conv, guard):
             pass
 
 
+def guard_key(conv, key="main"):
+    """Whose armed state a claude session reads: the conversation's own, or that of one turn beside it, so a
+    turn from an unlocked place never frees the tools of a locked one it runs beside."""
+    conv = str(conv or "main")
+    return conv if key == "main" else f"{conv}|{key}"
+
+
+def is_side(key):
+    return "|" in str(key or "")
+
+
+def arm_like(conv, other):
+    """Gives a turn started from inside another one the same limits as that one."""
+    state = armed(other)
+    arm(conv, Guard(kind=str(state.get("kind") or ""), screen=str(state.get("screen") or ""), restricted=bool(state.get("restricted")),
+                    origin=str(state.get("origin") or ""), host=str(state.get("host") or "")))
+
+
 def turn_path(conv, key="main"):
     """Where one claude session's current turn is described for its own MCP server. The main session
     of a conversation has key main; a side session running beside it has a key of its own, so a turn
@@ -294,12 +312,14 @@ def turn_message(path):
 
 
 def armed(conv):
-    """The armed state for a conversation; a missing file is unrestricted, a broken one restricted."""
+    """The armed state for a conversation or a turn beside it. A missing file is unrestricted for a
+    conversation and restricted for a turn beside one, whose file lives exactly as long as it runs; a
+    broken file is restricted."""
     path = state_path(conv)
     try:
         text = path.read_text()
     except FileNotFoundError:
-        return {"restricted": False}
+        return {"restricted": True, "screen": "unknown"} if is_side(conv) else {"restricted": False}
     except OSError:
         return {"restricted": True, "screen": "unknown"}
     try:
@@ -374,7 +394,8 @@ def hook_command(conv, root=None, python=None):
     python = python or sys.executable
     path = shlex.quote(str(state_path(conv)))
     full = f"env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -S -m hub.lockguard hook {shlex.quote(str(conv))}"
-    return (f"if [ ! -e {path} ] || grep -q '\"restricted\": false' {path}; then cat >/dev/null; exit 0; fi; {full} || exit 2")
+    free = f"grep -qs '\"restricted\": false' {path}" if is_side(conv) else f"[ ! -e {path} ] || grep -q '\"restricted\": false' {path}"
+    return (f"if {free}; then cat >/dev/null; exit 0; fi; {full} || exit 2")
 
 
 def hook_settings(conv):

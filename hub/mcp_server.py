@@ -300,7 +300,7 @@ def talk_to(name, arguments, post=None):
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
     body = {"persona": caller, "text": text[:4000], "conv": os.environ.get("DIABLO_CONVERSATION") or "main",
-            "turn": turn_stamp()}
+            "turn": turn_stamp(), "guard": guard_conv()}
     try:
         response = post(f"{devices.public_url()}/v1/personas/talk", headers={"X-Diablo-Token": token}, json=body,
                         timeout=talk.TIMEOUT_S + 30)
@@ -337,6 +337,16 @@ def turn_origin():
     if path:
         return lockguard.turn_origin(path)
     return str(lockguard.armed(os.environ.get("DIABLO_CONVERSATION") or "main").get("origin") or "")
+
+
+def guard_conv():
+    """The conversation as the lock guard knows this session: a turn beside another has a guard of its own."""
+    return os.environ.get("DIABLO_GUARD") or os.environ.get("DIABLO_CONVERSATION") or "main"
+
+
+def asker():
+    """Whose question it is and the turn whose reply carries it."""
+    return {"turn": os.environ.get("DIABLO_TURN") or "", "persona": os.environ.get("DIABLO_PERSONA") or ""}
 
 
 def turn_message():
@@ -534,7 +544,7 @@ def ask_through_hub(name, arguments, conv, post=None):
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
     if name == "ask_user":
-        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin())
+        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin(), **asker())
     else:
         url, body = f"{devices.public_url()}/v1/questions/cancel", {"conv": conv, "id": arguments.get("id")}
     try:
@@ -565,7 +575,7 @@ def hub_question(card, conv, ttl_s=None, post=None):
     hear of it at once. The stored question, or None when it may not have been asked."""
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
-    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s)
+    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s, **asker())
     try:
         response = post(f"{devices.public_url()}/v1/questions", headers={"X-Diablo-Token": token}, json=body, timeout=10)
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
@@ -1375,7 +1385,7 @@ def wake(arguments):
 
 def call(name, arguments):
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
-    refused = lockguard.refusal(name, conv, "mcp", arguments) or character.refusal(name, conv, arguments, "mcp")
+    refused = lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
     if refused:
         return refused
     if name == "t3_where":
@@ -1400,7 +1410,7 @@ def call(name, arguments):
         return keep_sound_up(arguments)
     if name == "guests":
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
-                                     os.environ.get("DIABLO_CONVERSATION") or "main")
+                                     guard_conv())
     if name == "desk_call":
         return desk_call(arguments)
     if name == "play_at_desk":
@@ -1444,7 +1454,7 @@ def call(name, arguments):
     if name in memory.TOOLS:
         return memory.tool(name, arguments, source=turn_message(), write=write_fact, persona=os.environ.get("DIABLO_PERSONA"))
     if name == "choose_voice":
-        spoken = bool(lockguard.armed(conv).get("spoken"))
+        spoken = bool(lockguard.armed(guard_conv()).get("spoken"))
         return voicebook.choose(arguments, os.environ.get("DIABLO_PERSONA"), turn=turn_message() if spoken else None)
     if name == "catalogue_voice":
         return voicebook.add(arguments, os.environ.get("DIABLO_PERSONA"))

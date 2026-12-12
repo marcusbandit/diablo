@@ -138,6 +138,7 @@ class Speaker:
         # what Marcus heard.
         self.line = ""
         self.lines = []
+        self.short = False
         # What each clip of the last reply was sent to its voice as, with when it started.
         self.sent = []
         self._turn = threading.Lock()
@@ -647,6 +648,7 @@ class Speaker:
             self._wait_for_turn()
             self._killed.clear()
             self.lines, self.sent = [], []
+            self.short = False
             if handed:
                 self._clipping = True
             began = False
@@ -662,6 +664,7 @@ class Speaker:
                         first_line = track["caption"].get("text")
                     self._wait_for_clips()
                     if self._killed.is_set() or vstate.is_muted() or (handed and self._clips_cut.is_set()):
+                        self.short = True
                         break
                     if began:
                         self._sleep(self.pause if pause is None else pause)
@@ -686,6 +689,7 @@ class Speaker:
             finally:
                 self.line = ""
                 try:
+                    captions.over()
                     if captions.bound():
                         captions.finish()
                     elif first_line is not None or not began:

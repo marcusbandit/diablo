@@ -129,6 +129,16 @@ it off, what he heard and that he never heard the rest. docs/ears.md.
 at once or when that reply is stored (hub/voiced.py, up to 15 minutes). `{"ok", "stored"}` says which.
 Each change to a stored reply's record goes out as a `{"kind": "voiced", "section", "id", "voice"}` event.
 
+`POST /v1/voice/place` says how far into a reply the desk's voice got: `{"client_id", "message", "said",
+"over"}`, the hub token only. `client_id` names the spoken line the reply answers, or `message` the id of the
+message a read aloud was asked for. `said` is every line heard, the last one only up to the word he stopped
+on, and `over` is true when the whole reply was said. The hub finds the place in the written reply
+(hub/heard.py) and keeps it as `meta.voice_place`: `{"text", "word", "words", "at"}`, the last words heard, with
+enough of them to be found once in the reply, and how many of its words that is. Words that are not in the
+reply, such as a sum-up, move it nowhere, and a reply said to the end has none. `{"ok", "stored"}` says whether
+the reply was stored already; a report that comes first waits up to 15 minutes. Each change goes out as a
+`{"kind": "voice_place", "section", "id", "place"}` event.
+
 `GET /v1/voice/cues` lists every expression cue a reply may carry: `{"cues": [{"id", "kind", "tag",
 "personas", "face"}]}` (docs/voice.md, Expression cues).
 
@@ -412,7 +422,8 @@ The brain reads one line of it at the top of the turn's notes, such as "(Came in
 detached launcher on lapbox. Your answer goes back to the detached launcher on lapbox, as text.)", so he
 knows where his answer lands.
 
-`POST /v1/turns/stop {"section"}` ends the turn running in that section's conversation, the way
+`POST /v1/turns/stop {"section", "persona"}` ends what runs in that section's conversation, or with a
+`persona` (`diablo` or `milim`) only what that one is doing there, the way
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,

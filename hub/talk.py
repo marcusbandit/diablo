@@ -19,6 +19,7 @@ which already holds the conversation, so it takes no conversation lock.
 """
 
 import asyncio
+import functools
 import json
 import logging
 import re
@@ -180,7 +181,7 @@ def search(query, persona, limit=4, now=None, entries=None):
     return [line(t, persona, now) for t in found[:limit]]
 
 
-async def brain_turn(conv, caller, callee, text):
+async def brain_turn(conv, caller, callee, text, under=None):
     """The other persona's reply, from a fork of her own session: (text, error)."""
     from . import brains
 
@@ -191,11 +192,11 @@ async def brain_turn(conv, caller, callee, text):
     note = NOTE.format(caller=personas.name(caller), him=him, tool=tool_for(callee))
     notes = [note] + ([head(callee)] + lines(callee) if lines(callee) else [])
     message = brains.prefix(origin, notes) + "\n" + text
-    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee)
+    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee, under=under)
     return turn.text or "", turn.error or ""
 
 
-async def exchange(conv, caller, text, turn="", run=None, now=None):
+async def exchange(conv, caller, text, turn="", run=None, now=None, under=None):
     """One message from a persona to the other and the other's reply. Returns {"reply", "from"} on
     an answer, {"refused"} when a loop guard said no, {"error"} when the other one could not answer."""
     caller = personas.valid(caller)
@@ -210,7 +211,7 @@ async def exchange(conv, caller, text, turn="", run=None, now=None):
         logger.info("%s to %s refused: %s", caller, personas.other(caller), refused)
         return {"refused": refused}
     callee = personas.other(caller)
-    run = run or brain_turn
+    run = run or functools.partial(brain_turn, under=under)
     reply, error = "", ""
     try:
         reply, error = await asyncio.wait_for(run(conv, caller, callee, text), timeout=TIMEOUT_S)
