@@ -117,15 +117,20 @@ CONNECTED = {
 OTHER_CHARS = 160
 NEW_CHARS = 80
 NEW_TOOLS = 12
-ATE = re.compile(r"\b(?:had|ate|eaten|eating|drank|drunk|drinking)\b", re.I)
-NUMBER = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty)"
-TRAINED = re.compile(rf"\b(?:did|done|finished)\b[^.?!]*\b{NUMBER}\b|\b{NUMBER}\b[^.?!]*\b(?:reps?|sets?|push ?-?ups?|pull ?-?ups?|squats?|done)\b", re.I)
+NOT_EATEN = (r"(?:to|been|better)\b|(?:an?|the|my|some|two|three)\s+(?:\w+\s+)?(?:meetings?|calls?|class|lessons?|lectures?|exams?|ideas?|"
+             r"questions?|problems?|issues?|look|dreams?|nap|day|week|night|time|shower|appointments?|chat|talk|feeling)\b")
+ATE = re.compile(rf"\b(?:had(?!\s+(?:{NOT_EATEN}))|ate|eaten|eating|drank|drunk|drinking)\b", re.I)
+EXERCISE = r"(?:reps?|sets?|push[ -]?ups?|pull[ -]?ups?|sit[ -]?ups?|squats?|crunches|burpees|lunges)"
+SEVERAL = (r"(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|"
+           r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)")
+TRAINED = re.compile(rf"\b(?:did|done|finished)\b(?!\s+(?:you|he|she|it|we|they)\b)[^.?!]*\b{SEVERAL}\b|"
+                     rf"\b(?:one|{SEVERAL})\b[^.?!]*\b{EXERCISE}\b|\b{SEVERAL}\b[^.?!]*\bdone\b", re.I)
 YES = "yes"
 NONE = "none"
 PREFIX = "pack_"
 T3_QUESTION = "t3_group"
-# Parts of T3 that start or steer work, so the rules for that come along.
-T3_WORK = ("t3-scheduled", "t3-threads", "t3-worktrees")
+# Parts of T3 that start, steer or land work, so the rules for that come along.
+T3_WORK = ("t3-pulls", "t3-scheduled", "t3-threads", "t3-worktrees")
 CONFIDENCE = 0.5
 
 
@@ -224,10 +229,15 @@ def for_turn(names, seen=()):
     return "\n".join(render(name) for name in fresh), [("pack", name) for name in fresh]
 
 
+def named(arguments):
+    """The names a load_pack call asks for, as the packs spell them."""
+    names = (arguments or {}).get("names") or []
+    return [str(name).strip().lower() for name in ([names] if isinstance(names, str) else names)]
+
+
 def tool(arguments):
     """load_pack: the packs he asks for himself."""
-    names = (arguments or {}).get("names") or []
-    names = [names] if isinstance(names, str) else [str(name).strip().lower() for name in names]
+    names = named(arguments)
     unknown = [name for name in names if name not in INDEX]
     parts = [render(name) for name in names if name in INDEX]
     if unknown or not parts:

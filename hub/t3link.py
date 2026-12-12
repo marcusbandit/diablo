@@ -285,11 +285,13 @@ def refresh_tools(force=False):
     if not force and time.monotonic() - _tools_read["at"] < TOOLS_TTL_S and _tools_read["at"]:
         return
     _tools_read["at"] = time.monotonic()
-    found = {}
-    for env in environments():
+    envs = environments()
+    last = _tools_saved()
+    found = {env: last[env] for env in envs if env in last}
+    for env in envs:
         try:
             if is_up(env):
-                found.update(list_tools(env))
+                found[env] = list_tools(env)
         except Exception as error:
             logger.warning("could not read the tools of t3 on %s: %s", env, str(error)[:160])
     if found:
@@ -300,13 +302,17 @@ def refresh_tools(force=False):
         tmp.replace(path)
 
 
-def known_tools():
-    """{name: description} of the T3 tools as last read, {} when they never were."""
+def _tools_saved():
     try:
         found = json.loads(tools_path().read_text())
     except (OSError, ValueError):
         return {}
-    return found if isinstance(found, dict) else {}
+    return {env: tools for env, tools in found.items() if isinstance(tools, dict)} if isinstance(found, dict) else {}
+
+
+def known_tools():
+    """{name: description} of the T3 tools on any server, as each last said, {} when none ever did."""
+    return {name: what for tools in _tools_saved().values() for name, what in tools.items()}
 
 
 def call_tool(env, name, arguments=None, timeout=60):

@@ -353,8 +353,7 @@ def stage_times(turn, started, arrived=None):
 def collect_object(turn, name, arguments):
     short = name.rsplit("__", 1)[-1]
     if short == "load_pack":
-        names = (arguments or {}).get("names") or []
-        turn.packs += [names] if isinstance(names, str) else [str(name) for name in names]
+        turn.packs += packs.named(arguments)
     module = modules.writer(short)
     if module is not None:
         turn.modules.append(module)
@@ -437,7 +436,9 @@ class ClaudeSession:
         self.used = False
         self.tokens = 0
         self.seen = {}
+        self.compacted = False
         self.said = ""
+        self.needed = []
         self.tasks = []
         self.proc = None
         self.signature = None
@@ -640,6 +641,7 @@ class ClaudeSession:
         message = {"type": "user", "uuid": mine, "message": {"role": "user", "content": content}}
         self.busy = True
         self.stopping = False
+        self.compacted = False
         self.last_used = time.monotonic()
         try:
             self.proc.stdin.write((json.dumps(message) + "\n").encode())
@@ -675,6 +677,7 @@ class ClaudeSession:
             self.tasks = [str(task.get("task_id")) for task in event.get("tasks") or []]
         elif event.get("subtype") == "compact_boundary":
             self.seen.clear()
+            self.compacted = True
 
     def stray(self, event):
         """An event from a turn the CLI ran on its own, not for a line the hub sent: a background
@@ -1058,7 +1061,7 @@ def keep_in_front(decision):
         decision.think = thinks
 
 
-def launch_deep(conv, text, images, decision, guard, persona=None):
+def launch_deep(conv, text, images, decision, guard, persona=None, needed=()):
     """Heavy work asked for aloud goes to its own run on the asked-for model; the spoken turn stays quick.
     Only an unrestricted turn may start one, and the lock is read again just before it starts."""
     model, effort_level = decision.background
@@ -1066,10 +1069,10 @@ def launch_deep(conv, text, images, decision, guard, persona=None):
                             path=list(decision.path), explicit=True)
     picked.model, picked.effort = model, effort_level
     logger.info("%s: %r goes to a background run on %s %s", conv, text[:80], model, effort_level)
-    return background(run_deep(conv, text, images, picked, guard, persona))
+    return background(run_deep(conv, text, images, picked, guard, persona, needed))
 
 
-async def run_deep(conv, text, images, decision, guard, persona=None):
+async def run_deep(conv, text, images, decision, guard, persona=None, needed=()):
     from . import deliver as delivery
 
     started = time.time()
@@ -1080,7 +1083,8 @@ async def run_deep(conv, text, images, decision, guard, persona=None):
         if guard.restricted or again.restricted:
             raise RuntimeError("the desk locked before it could start")
         mine = {"persona": personas.of(persona)} if personas.of(persona) != personas.DIABLO else {}
-        turn = await run_side(conv, prefix(DEEP_ORIGIN) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, guard=again, key=asking, recap=text, **mine)
+        rules = packs.for_turn(needed)[0]
+        turn = await run_side(conv, prefix(DEEP_ORIGIN, [rules] if rules else None) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, guard=again, key=asking, recap=text, **mine)
         reply = turn.text.strip() or (f"The background run failed: {turn.error[:300]}" if turn.error else agent.FALLBACK)
         did = turn.did or did_for(turn)
     except Exception as error:
@@ -1350,11 +1354,14 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
         settings.set_setting(session_key("claude", key), "")
         session.used = False
         held = bool(session.seen)
+        rules, again = packs.for_turn([name for name in session.needed if ("pack", name) in session.seen])
         session.seen.clear()
         await session.close()
         if held and rolling.enabled():
             # The bracket left out what the lost session held, so the new one gets the conversation in full.
-            content = build_content(with_conversation(text, session.said, persona), images)
+            text = with_conversation(text, session.said, persona)
+        if held:
+            content = build_content(f"{rules}\n{text}" if rules else text, images)
         said = result
         result = await session.turn(content, model, effort_level, on_step, None if said.said else on_say)
         if said.first_text:
@@ -1362,6 +1369,7 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
         if said.said:
             result.said = said.said + result.said
             result.first_said_at = said.first_said_at
+        result.packs += [name for _, name in again]
     return result
 
 
@@ -1935,14 +1943,18 @@ def spoken(origin):
     return character.spoken(origin)
 
 
-def training_now():
-    try:
-        from .modules import workout
+def practice_now():
+    """(whether coach mode is on, whether a workout is open), each False when it cannot be read."""
+    from .modules import workout
 
-        return workout.training()
-    except Exception:
-        logger.exception("could not read whether a workout is open")
-        return False
+    states = []
+    for name, state in (("coach mode", coach.coaching), ("the open workout", workout.training)):
+        try:
+            states.append(bool(state()))
+        except Exception:
+            logger.exception("could not read %s", name)
+            states.append(False)
+    return states
 
 
 def japanese_note(said):
@@ -2154,14 +2166,14 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         notes = list(notes or []) + [nihongo]
     needed = []
     if chosen == "claude" and packs.enabled():
-        needed = packs.forced(text, nihongo, coach.coaching(), await asyncio.to_thread(training_now),
+        needed = packs.forced(text, nihongo, *await asyncio.to_thread(practice_now),
                               bool(decision is not None and decision.handoff and not tour)) + packs.picked(answer)
     if decision is not None and decision.background:
         if guard.restricted:
             logger.info("%s: no background run for %r while the desk is locked", conv, said[:80])
             keep_in_front(decision)
         else:
-            launch_deep(conv, text, images, decision, guard, persona)
+            launch_deep(conv, text, images, decision, guard, persona, needed)
             notes = [DEEP_NOTE] + list(notes or [])
     waiting_mail, mail_ids = await asyncio.to_thread(mail_note, conv, machine, guard)
     if waiting_mail:
@@ -2243,6 +2255,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             elif chosen == "claude":
                 if session is not None:
                     session.said = said
+                    session.needed = needed
                 turn = await run_claude(conv, message, images, on_step, decision,
                                         **({"session": session} if session and (laned(conv) or mine) else {}),
                                         **({"on_say": on_say} if on_say else {}), **mine)
@@ -2303,7 +2316,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if turn.error != "stopped":
         record_turn(conv, said, turn)
         context.answered(said, turn.text, turn.did, turn.backend)
-    if session is not None and not beside and turn.backend == "claude" and turn.text:
+    if session is not None and not beside and turn.backend == "claude" and turn.text and not session.compacted:
         rolling.mark(session.seen, message_id, said)
         rolling.carried(session.seen, in_full, given + [("pack", name) for name in turn.packs])
     rolling.fold_soon()

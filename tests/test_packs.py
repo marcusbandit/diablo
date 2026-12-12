@@ -31,6 +31,7 @@ class TestThePick(unittest.TestCase):
         self.assertEqual(packs.picked(yes("food")), ["food"])
         self.assertEqual(packs.picked(yes("mail", "phone")), ["mail", "phone"])
         self.assertEqual(packs.picked(yes("t3", group="t3-pulls")), ["t3", "t3-pulls"])
+        self.assertEqual(packs.picked(yes(group="t3-pulls")), ["t3", "t3-pulls"])
 
     def test_no_answer_and_an_unsure_one_pick_nothing(self):
         self.assertEqual(packs.picked(None), [])
@@ -80,7 +81,8 @@ class TestWhatAPackHolds(unittest.TestCase):
     def test_what_is_never_gated(self):
         for text in (charter.CHARTER, charter.MILIM_CHARTER):
             for piece in ("is locked\n", "# Buying things for him", "Only a yes to that card", "guests", "# Asking him",
-                          "sending mail or changing his calendar needs his say-so", "# Manner", "Never delete projects, threads or worktrees"):
+                          "sending mail or changing his calendar needs his say-so", "# Manner", "never delete projects, threads or worktrees",
+                          "Never merge a pull request for a thread yourself"):
                 self.assertIn(piece, text)
 
     def test_a_brain_without_a_gate_gets_everything(self):
@@ -131,6 +133,10 @@ class TestT3(unittest.TestCase):
             with mock.patch.object(t3link, "is_up", return_value=False):
                 t3link.refresh_tools(force=True)
             self.assertEqual(t3link.known_tools(), {"a": "A", "b": "B"}, "an outage keeps the last list")
+            with mock.patch.object(t3link, "is_up", side_effect=lambda env: env == "two"), \
+                    mock.patch.object(t3link, "list_tools", return_value={"c": "C"}):
+                t3link.refresh_tools(force=True)
+            self.assertEqual(t3link.known_tools(), {"a": "A", "c": "C"}, "one server off keeps its own tools")
 
 
 class TestHisOwnPull(unittest.TestCase):
@@ -142,7 +148,10 @@ class TestHisOwnPull(unittest.TestCase):
         text = packs.tool({"names": ["food", "health"]})
         self.assertIn(charter.PACKED["food"], text)
         self.assertIn(charter.PACKED["health"], text)
-        self.assertIn(charter.PACKED["food"], packs.tool({"names": "food"}))
+        self.assertIn(charter.PACKED["food"], packs.tool({"names": " Food"}))
+        turn = brains.Turn()
+        brains.collect_object(turn, "mcp__diablo__load_pack", {"names": " Food"})
+        self.assertEqual(turn.packs, ["food"])
 
     def test_a_wrong_name_says_which_there_are(self):
         self.assertIn("t3-pulls", packs.tool({"names": ["gardening"]}))
@@ -178,6 +187,51 @@ class TestInTheTurn(RollingCase):
         session.seen[("pack", "food")] = 1.0
         session.note_system({"type": "system", "subtype": "compact_boundary"})
         self.assertEqual(session.seen, {})
+        self.assertTrue(session.compacted)
+
+    def test_a_turn_the_cli_compacted_in_is_not_held(self):
+        self.assertIn("(Pack food", self.said("what should I eat", yes("food")))
+        session = brains._sessions["main"]
+        session.seen.clear()
+        session.compacted = True
+        self.said("something cheaper", yes("food"))
+        self.assertEqual(session.seen, {})
+
+    def test_a_lost_session_gets_the_packs_it_held_again(self):
+        class Lost:
+            used, seen, said, needed, stderr = True, {("pack", "food"): 1.0}, "and tomorrow", ["food"], []
+            sent = []
+
+            async def close(self):
+                pass
+
+            async def turn(self, content, *rest):
+                self.sent.append(json.dumps(content))
+                return brains.Turn(error="" if self.sent[1:] else "No conversation found", text="Soup." if self.sent[1:] else "")
+
+        session = Lost()
+        turn = asyncio.run(brains.run_claude("main", "and tomorrow", None, None, session=session))
+        self.assertNotIn("(Pack food", session.sent[0])
+        self.assertIn("(Pack food", session.sent[1])
+        self.assertEqual(turn.packs, ["food"])
+
+    def test_a_background_run_gets_its_packs(self):
+        sent = []
+
+        async def side(conv, text, *rest, **more):
+            sent.append(text)
+            return brains.Turn(text="Done.")
+
+        async def delivered(*rest, **more):
+            return None
+
+        guard = lockguard.Guard()
+        from hub import deliver
+        with mock.patch.object(brains, "run_side", side), mock.patch.object(deliver, "deliver", delivered), \
+                mock.patch.object(lockguard, "for_turn", return_value=guard):
+            asyncio.run(brains.run_deep("main", "build the bus app", None, None, guard, needed=["t3"]))
+        self.assertIn("(Pack t3", sent[0])
+        self.assertTrue(sent[0].endswith("build the bus app"))
 
     def test_with_jev_silent_the_turn_goes_ahead_with_the_index_only(self):
         sent = self.said("what should I eat", None)
@@ -202,7 +256,9 @@ class TestInTheTurn(RollingCase):
                            ("twelve push ups done", "health")):
             brains._sessions.clear()
             self.assertIn(f"(Pack {name}", self.said(text, yes()), text)
-        self.assertEqual(packs.forced("turn the lamps off"), [])
+        for text in ("turn the lamps off", "I had a meeting", "I had to run", "did you get my two emails", "is that one done"):
+            self.assertEqual(packs.forced(text), [], text)
+        self.assertEqual(packs.forced("sixteen push-ups"), ["health"])
 
     def test_a_t3_event_brings_t3(self):
         self.assertIn("(Pack t3", self.said("[t3 event] The thread \"Fix the bus app\" waits on him.", None))
