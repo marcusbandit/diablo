@@ -1019,7 +1019,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None):
     from . import deliver as delivery
 
     started = time.time()
-    shown = busy_turns.start(conv, DEEP_ORIGIN)
+    shown = busy_turns.start(conv, DEEP_ORIGIN, persona)
     turn = None
     try:
         again = await asyncio.to_thread(lockguard.for_turn, guard.origin)
@@ -1784,7 +1784,7 @@ def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs
 async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs):
     inflight[conv] += 1
     learn.heard(conv, text, kwargs.get("machine", False))
-    shown = busy_turns.start(conv, origin)
+    shown = busy_turns.start(conv, origin, kwargs.get("persona"))
 
     async def stepped(label):
         busy_turns.step(shown, label)
