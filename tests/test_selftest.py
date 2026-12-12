@@ -293,8 +293,12 @@ class RunCase(unittest.TestCase):
         self.run_once(extra=self.red())
         self.run_once(extra=[("ci", lambda: [])])
         self.clock[0] += 3600
-        self.run_once(extra=self.red())
-        self.assertFalse(json.loads(self.path.read_text())["open"]["ci:web"]["told"])
+        told = []
+        for _ in range(60):
+            told += [f["what"] for f in self.run_once(extra=self.red())]
+            self.tasks["thread-1"] = {"state": "done"}
+            self.clock[0] += 3600
+        self.assertEqual(told, ["CI web is red on main after 3 fix attempts"])
 
     def test_a_transient_fault_that_passes_on_the_retest_is_not_told(self):
         self.faults["hubbox"] = [selftest.finding("unit:hubbox:x", "hubbox", "x is failed", "host", retest=True)]
