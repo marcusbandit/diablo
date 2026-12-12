@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/place.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const place = new Function(`${source}; return { orbSpot, cardRect, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot };`)();
+const place = new Function(`${source}; return { orbSpot, cardRect, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot, panelPlace, bubbleSide, bubbleRect, makeRoom, covered };`)();
 
 const screen = { w: 2560, h: 1440 };
 const card = { w: 300, h: 120 };
@@ -239,4 +239,118 @@ test("a list takes one more column before it breaks a section", () => {
     assert.equal(r.columns.length, 4);
     assert.ok(r.columns.flat().every(p => p.from === 0 && p.to === rows[p.section].length));
     assert.ok(r.h <= 370);
+});
+
+test("a list that scrolls anyway keeps its sections whole", () => {
+    const r = place.listFit(heads, rows, 2, 2, 100, 120, gaps);
+    assert.ok(r.h > 120);
+    assert.ok(r.columns.flat().every(p => p.from === 0 && p.to === rows[p.section].length));
+});
+
+test("a broken section never leaves one item alone at the foot of a column", () => {
+    for (let h = 120; h < 700; h += 10) {
+        for (let cols = 1; cols < 5; cols++) {
+            const r = place.listColumns(heads, rows, cols, h, gaps, false);
+            assert.ok(r.columns.length <= cols);
+            assert.ok(r.columns.every(c => c.every((p, i) => i === 0 || p.to - p.from > 1 || rows[p.section].length - p.from <= 2)));
+        }
+    }
+});
+
+const desk = { w: 1920, h: 1080 };
+const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const bubble = (panel, h, on = desk) => {
+    const side = place.bubbleSide(panel, on, 12, 12, 400);
+    return { ...place.bubbleRect(panel, side, h, panel.y + 54, on, 12, 12), w: side.w, h };
+};
+
+test("his words stand on the left of the central card, pointing at his face", () => {
+    const panel = place.panelRect(screen, 12);
+    const b = bubble(panel, 200, screen);
+    assert.equal(b.right, false);
+    assert.equal(b.x + b.w, panel.x - 12);
+    assert.equal(b.w, 400);
+    assert.equal(b.y, panel.y + 54);
+    assert.equal(b.corner, "tr");
+});
+
+test("with the card at the left edge his words go to its right", () => {
+    const panel = place.panelRect(desk, 12, null, { x: 0, y: 0.5 });
+    assert.equal(panel.x, 12);
+    const b = bubble(panel, 200);
+    assert.equal(b.right, true);
+    assert.equal(b.x, panel.x + panel.w + 12);
+    assert.equal(b.corner, "tl");
+});
+
+test("his words are on screen and never over the card, wherever it is and whatever the monitor", () => {
+    for (const on of [screen, desk, { w: 1280, h: 860 }, { w: 1200, h: 1920 }, { w: 5120, h: 1440 }]) {
+        for (const want of [null, { w: 4000, h: 4000 }]) {
+            for (const x of [0, 0.2, 0.5, 0.8, 1]) {
+                for (const y of [0, 0.5, 1]) {
+                    const panel = place.makeRoom(place.panelRect(on, 12, want, { x, y }), on, 12, 12);
+                    for (const h of [80, 500, on.h - 24]) {
+                        const b = bubble(panel, h, on), said = JSON.stringify({ on, want, x, y, panel, b });
+                        assert.ok(!over(b, panel), said);
+                        assert.ok(b.w >= 260 && b.x >= 12 && b.x + b.w <= on.w - 12, said);
+                        assert.ok(b.y >= 12 && b.y + b.h <= on.h - 12, said);
+                        assert.ok(panel.x >= 12 && panel.x + panel.w <= on.w - 12, said);
+                    }
+                }
+            }
+        }
+    }
+});
+
+test("the card moves aside only when neither side has room", () => {
+    const roomy = place.panelRect(desk, 12);
+    assert.deepEqual(place.makeRoom(roomy, desk, 12, 12), roomy);
+    const small = { w: 1280, h: 860 };
+    assert.notEqual(place.makeRoom(place.panelRect(small, 12), small, 12, 12).x, place.panelRect(small, 12).x);
+});
+
+test("a card let go somewhere comes back there, and against an edge it stays against it", () => {
+    const size = place.panelRect(desk, 12);
+    for (const at of [{ x: 12, y: 12 }, { x: 300, y: 40 }, { x: 1920 - 12 - size.w, y: 1080 - 12 - size.h }]) {
+        const kept = place.panelPlace({ ...size, ...at }, desk, 12);
+        const back = place.panelRect(desk, 12, null, kept);
+        assert.ok(Math.abs(back.x - at.x) <= 1 && Math.abs(back.y - at.y) <= 1, JSON.stringify({ at, back }));
+    }
+    const right = place.panelPlace({ ...size, x: 1920 - 12 - size.w, y: 12 }, desk, 12);
+    const grown = place.panelRect(desk, 12, { w: 1500, h: 900 }, right);
+    assert.equal(grown.x + grown.w, 1920 - 12);
+    assert.equal(grown.y, 12);
+});
+
+test("a card can not be lost off screen", () => {
+    const size = place.panelRect(desk, 12);
+    for (const at of [{ x: -5000, y: -5000 }, { x: 9000, y: 9000 }, { x: -600, y: 400 }]) {
+        const back = place.panelRect(desk, 12, null, place.panelPlace({ ...size, ...at }, desk, 12));
+        assert.ok(back.x >= 12 && back.x + back.w <= desk.w - 12 && back.y >= 12 && back.y + back.h <= desk.h - 12, JSON.stringify(back));
+    }
+    for (const broken of [null, {}, { x: "left", y: NaN }])
+        assert.deepEqual(place.panelRect(desk, 12, null, broken), size);
+});
+
+test("a page over the window hides under whatever covers the window", () => {
+    const row = (address, more = {}) => ({ address, mapped: true, hidden: false, floating: false, pinned: false, fullscreen: 0,
+        focusHistoryID: 1, workspace: { id: 1, name: "1" }, at: [100, 100], size: [400, 400], ...more });
+    const mine = row("a");
+    const seen = others => place.covered(mine, [mine, ...others], true, "");
+    assert.equal(seen([]), false);
+    assert.equal(seen([row("b", { at: [500, 100] })]), false);
+    assert.equal(seen([row("b", { floating: true, at: [450, 450] })]), true);
+    assert.equal(seen([row("b", { floating: true, at: [900, 900] })]), false);
+    assert.equal(seen([row("b", { floating: true, workspace: { id: 2, name: "2" } })]), false);
+    assert.equal(seen([row("b", { floating: true, pinned: true, workspace: { id: 2, name: "2" } })]), true);
+    assert.equal(seen([row("b", { fullscreen: 2 })]), true);
+    assert.equal(place.covered(mine, [mine], false, ""), true);
+    assert.equal(place.covered(mine, [mine], true, "special:pad"), true);
+    const scratch = { ...mine, workspace: { name: "special:pad", type: "special" } };
+    assert.equal(place.covered(scratch, [scratch], false, "special:pad"), false);
+    assert.equal(place.covered(scratch, [scratch], false, "special:other"), true);
+    assert.equal(place.covered(scratch, [scratch], false, ""), true);
+    const whole = { ...mine, fullscreen: 2 };
+    assert.equal(place.covered(whole, [whole, row("b", { floating: true, at: [450, 450] })], true, ""), false);
+    assert.equal(place.covered(whole, [whole, row("b", { floating: true, pinned: true, at: [450, 450] })], true, ""), true);
 });

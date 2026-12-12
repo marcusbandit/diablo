@@ -48,6 +48,7 @@ STAGGER_MS = 60
 PIECES = 40
 TITLE_CHARS = 60
 INDICATOR = "screen.indicator"
+COLORS = ("blue", "orange", "green", "purple", "yellow", "pink")
 
 _lock = threading.RLock()
 

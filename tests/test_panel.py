@@ -59,6 +59,13 @@ class TestIntent(unittest.TestCase):
             self.assertEqual(panel.intent(line, OPEN, []), "close", line)
             self.assertIsNone(panel.intent(line, SHUT, []), line)
 
+    def test_as_a_window_only_a_line_that_names_him_closes_the_card(self):
+        for line in ("close it", "close", "make it small again", "close that"):
+            self.assertEqual(panel.intent(line, OPEN, [], window=False), "close", line)
+            self.assertIsNone(panel.intent(line, OPEN, [], window=True), line)
+        for line in ("close yourself", "close the card", "close your settings"):
+            self.assertEqual(panel.intent(line, OPEN, [], window=True), "close", line)
+
     def test_other_lines_are_left_alone(self):
         for line in ("Open Spotify", "close the window", "What is the weather?", "enlarge the font in my editor",
                      "Open up the terminal", "expand the folder", "open the settings in firefox", "go to the settings page of spotify",
@@ -111,6 +118,13 @@ class TestApply(unittest.TestCase):
     def test_enlarge_with_nothing_says_so(self):
         self.assertIn("nothing", panel.apply("enlarge").lower())
         self.assertFalse(panel.read()["open"])
+
+    def test_the_window_mode_is_read_from_the_presence_settings(self):
+        kept = Path(self.tmp.name) / "presence-settings.json"
+        self.assertFalse(panel.windowed())
+        for text, window in (('{"follow": true}', False), ('{"panel": {"window": true, "place": null}}', True), ("[]", False), ("x", False)):
+            kept.write_text(text)
+            self.assertIs(panel.windowed(), window, text)
 
     def test_close_puts_him_back(self):
         panel.apply("open")

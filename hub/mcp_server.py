@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -37,7 +37,7 @@ LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
     {
         "name": "show_on_screen",
-        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
+        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Show things in colour: every section, list and figure takes an accent on its own, and color picks one that means something, such as green for done or bought, orange for soon, pink for urgent; an HTML page gets strong colours of its own, never grey on black. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -45,13 +45,15 @@ EXTRA = [
                 "big": {"type": "string", "description": "one short figure or word, shown large (at most 24 characters)"},
                 "lines": {"type": "array", "items": {"type": "string"}, "description": "a few short lines"},
                 "html": {"type": "string", "description": "a whole HTML page to render instead of or below the lines, at most 512 KB"},
+                "color": {"type": "string", "enum": list(onscreen.COLORS), "description": "the accent of the title, the figure and the first line; left out, the title picks one"},
                 "sections": {
                     "type": "array",
-                    "description": "a list or checklist: its sections in order, each a heading and its items; done ticks an item off",
+                    "description": "a list or checklist: its sections in order, each a heading and its items; done ticks an item off, color is the section's accent, and without one each section takes the next colour",
                     "items": {
                         "type": "object",
                         "properties": {
                             "title": {"type": "string"},
+                            "color": {"type": "string", "enum": list(onscreen.COLORS)},
                             "items": {"type": "array", "items": {
                                 "type": "object",
                                 "properties": {"text": {"type": "string"}, "done": {"type": "boolean"}},
@@ -652,7 +654,7 @@ def numbered(text, got):
 
 
 def show_on_screen(arguments):
-    body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "code", "size", "ttl") if arguments.get(key) is not None}
+    body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "code", "color", "size", "ttl") if arguments.get(key) is not None}
     if isinstance(body.get("lines"), str):
         body["lines"] = [body["lines"]]
     failed, reply = screen_call("/v1/screen", {**body, "item": {"source": dict(body)}})
