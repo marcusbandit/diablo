@@ -623,6 +623,7 @@ control panel, `voice/ears_api.py`:
 | `POST /v1/ears/train/done` | ends the name step and keeps every name it heard |
 | `POST /v1/ears/train/stop` | stops it, or the start still waiting, takes kept |
 | `POST /v1/ears/listen` | `{"on"}` turns listening for the name on or off |
+| `POST /v1/ears/review` | `{"action", "id"}` one step through the near misses |
 
 It binds to 127.0.0.1:8758, and POSTs need `X-Diablo-Ears: 1`, so a web page cannot start a
 session. `diablo-ears train` and `status` still work from a terminal
@@ -690,6 +691,34 @@ second press (`POST /v1/ears/clips/delete`). Misfires train but are not listed.
 Once 20 wakes have been kept since the model was trained, the ears start a quiet learning by
 themselves (`Controller.autolearn`), at most once every 6 hours and never beside a setup. It
 says nothing, and he keeps answering through it.
+
+## Near misses, judged by him
+
+A sound that scored under what a wake needs, or a wake the voice check refused, wakes nobody but is
+kept as one short clip for him to judge (`voice/nearmiss.py`): those are often him, and they are the
+calls the models most need. One utterance gives one clip, from 2 s before its highest moment to half
+a second after it, in `~/.local/share/diablo/wake/unconfirmed` with the name, the score and the time
+beside it. The loop only compares scores the detector already made, and a thread writes the file.
+
+The floor is 0.2 for two frames in a row, measured on 2026-12-12. Of 62 takes of "Milim" her model
+had never seen, 24 did not wake her; 12 of those passed this floor, and a lower one found no more,
+since the rest scored almost nothing. Both names together came up about 6 times an hour over 10.7
+hours of other people's speech, music and noise, and about once an hour over 25 hours of his dictation.
+
+Nothing is kept while he dictates, while a recording plays, when the speakers carried the same sound,
+or while guests are over. Guest mode lives on the hub, so its answer to each `POST /v1/ears/report`
+says whether guests are over; without a fresh answer the ears take it that they are. Clips never leave
+this box, are readable by his user only, and go unreviewed after 14 days or past the 200 most
+promising.
+
+He asks Diablo or Milim to go through them, and the hub's `review_wake_clips` tool takes one step at a
+time (`python3 -m voice.quiet review`, `POST /v1/ears/review`): it plays a clip through the same queue
+as `play_at_desk`, so the question "was that you?" waits until the clip is over, and his answer comes
+in the window after it. The most promising come first. Yes files the clip in that name's `live-pos`,
+no in its `live-neg`, cut to the 2 s up to its highest moment as a wake is, and the next learning
+picks both up with no further check. Judged clips are marked `reviewed` and never pruned. An answer
+must name the clip he heard, so a repeated call never files the next one. Skipped clips come back once
+the rest are judged, and where he stopped is kept in `~/.local/state/diablo/wake-review.json`.
 
 ## His dictations
 

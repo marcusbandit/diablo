@@ -10,7 +10,8 @@ Training data, all under DATA:
 - samples/speech: Marcus reading a passage full of near misses (diabolical, Pablo, viable)
 - samples/room: the room with nobody talking, and the breaks between names in a setup
 - samples/live-pos, samples/live-neg: wakes from everyday use, his real calls and misfires,
-  labelled by what followed (voice/ears.py wake_label)
+  labelled by what followed (voice/ears.py wake_label), and near misses he judged himself
+  (voice/nearmiss.py)
 - acav_head.bin: about 214 hours of other speech, music and noise as ready features, the
   first 600k rows of openWakeWord's public ACAV100M set, used as negatives
 - validation_set_features.npy: about 11 hours more of the same, never trained on. The
@@ -24,6 +25,7 @@ they always have, and Milim's under DATA/milim. The ears run every trained one o
 audio (Detector) and know which name fired. Each name's takes train the other as a near miss.
 """
 
+import itertools
 import json
 import logging
 import random
@@ -375,6 +377,14 @@ LIVE_KINDS = {"pos": "live-pos", "neg": "live-neg"}
 LIVE_KEEP = 2000
 
 
+def _reviewed(wav):
+    """Whether Marcus himself judged this clip (voice/nearmiss.py): those are never pruned."""
+    try:
+        return bool(json.loads(wav.with_suffix(".json").read_text()).get("reviewed"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def keep_live(audio, label, at=None, word=None, info=None):
     """Saves the 2 s the detector fired on as "pos" or "neg", with what is known about the wake
     (its score, the voice check, how the turn ended) beside it. Returns the path or None."""
@@ -398,7 +408,7 @@ def keep_live(audio, label, at=None, word=None, info=None):
         log.warning("live wake kept without its notes: %s", error)
     try:
         old = sorted(folder.glob("*.wav"))
-        for stale in old[: max(len(old) - LIVE_KEEP, 0)]:
+        for stale in list(itertools.islice((p for p in old if not _reviewed(p)), max(len(old) - LIVE_KEEP, 0))):
             stale.unlink(missing_ok=True)
             stale.with_suffix(".json").unlink(missing_ok=True)
     except OSError as error:

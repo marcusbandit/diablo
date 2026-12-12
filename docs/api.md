@@ -681,7 +681,8 @@ to ~/.local/state/diablo/autoship.jsonl. A manual ship of a branch stays until t
 
 `POST /v1/ears/report {"state", "detail"}` is how the ears on banditbox tell the hub their state
 (`asleep`, `waking`, `listening`, `thinking`, `speaking`, `untrained`, `training`, `off`), every 15 s and
-on each change, and `off` when they stop.
+on each change, and `off` when they stop. The answer carries `guests`, whether guest mode is on, which
+stops the ears keeping near misses (docs/ears.md, "Near misses, judged by him").
 
 `POST /v1/ears/duck {"keep_up": bool}` (hub token only) keeps other sound up on the desktop for the
 rest of the spoken conversation, or turns it down again. It goes out as a `duck` event that

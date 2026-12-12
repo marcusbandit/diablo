@@ -138,6 +138,18 @@ EXTRA = [
         },
     },
     {
+        "name": "review_wake_clips",
+        "description": "Go through the low-confidence recordings of Marcus's wake words with him, by voice at his desk: moments that sounded a little like Diablo or Milim but woke neither of you. Each call plays one clip on his desk speakers, the most promising first, and your spoken reply waits until it is over. next starts, or carries on where he left off. Then ask him in one short line whether that was him saying the name the answer gives, and end your turn. His answer decides and nothing else does: yes keeps the clip as training for that name, no keeps it as an example of what is not the name, skip leaves it for later; each needs the id of the clip he just heard, files it and plays the next one in the same call. again plays the same clip once more, stop ends for now, status says how many wait without playing anything. Only file yes or no when he said so about that clip; when his answer is unclear, ask again.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["next", "yes", "no", "skip", "again", "stop", "status"]},
+                "id": {"type": "string", "description": "for yes, no and skip: the id of the clip he just heard, from the last answer"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "stage_window",
         "description": "Put a window on the stage on Marcus's desktop, the centerpiece of his layout, exactly as his Super+Shift+Enter does, when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window. It focuses the window and moves his cursor to it too.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string", "description": "app name or part of the title; leave out for the focused window"}}},
@@ -770,6 +782,55 @@ def play_at_desk(arguments, run=None):
     return f"playing {count} at the desk, {seconds:.1f} s in all; your spoken reply waits until they are over"
 
 
+def review_wake_clips(arguments, run=None):
+    """One step of the near miss review, run in the ears on the desktop box (voice/nearmiss.py), which
+    hold the clips: they never leave that box."""
+    from . import desktop
+
+    action = str(arguments.get("action") or "next")
+    clip = str(arguments.get("id") or "").strip()
+    if action in ("yes", "no", "skip") and not clip:
+        return f"{action} needs the id of the clip he just heard"
+    try:
+        done = desktop.desktop_run(["python3", "-m", "voice.quiet", "review", action, *([clip] if clip else [])],
+                                   timeout=40, run=run)
+    except desktop.Unreachable as error:
+        return str(error)
+    line = desktop.last_json(done.stdout)
+    try:
+        got = json.loads(line) if line else {}
+    except ValueError:
+        got = {}
+    if not got:
+        return f"not done: {(done.stderr or 'the desk said nothing').strip()[-200:]}"
+    return review_text(action, got)
+
+
+def review_text(action, got):
+    """What the ears answered to one step, as the model reads it."""
+    said, name = [], lambda word: str(word or "").capitalize()
+    if got.get("filed"):
+        said.append(f"filed as {'him saying' if got['filed'] == 'yes' else 'not'} {name(got.get('word'))}")
+    elif action == "skip" and got.get("ok"):
+        said.append("left for later")
+    clip, left, skipped = got.get("clip") or {}, int(got.get("left") or 0), int(got.get("skipped") or 0)
+    if not got.get("ok"):
+        said.append(f"{'the next clip did not play' if got.get('filed') else 'not done'}: {got.get('why') or 'the ears refused'}")
+        if clip:
+            said.append(f"clip {clip['id']} ({name(clip.get('word'))}) still waits for his answer")
+        return "; ".join(said)
+    if clip:
+        why = "the name was clear but the voice check doubted it was him" if clip.get("why") == "voice" else \
+            f"score {float(clip.get('score') or 0):.2f}"
+        said.append(f"playing clip {clip['id']}, heard as {name(clip.get('word'))}, {why}, {left} left counting this one. "
+                    f"Ask him if that was him saying {name(clip.get('word'))}")
+    elif got.get("done"):
+        said.append(f"nothing new left to play, {skipped} skipped for later" if skipped else "no recordings are waiting")
+    else:
+        said.append(f"{left} waiting, {skipped} of them skipped" if skipped else f"{left} waiting")
+    return "; ".join(said)
+
+
 def window_verb(verb, arguments):
     """Runs voice/window.py on the desktop box: the one place focus and stage are done."""
     from . import desktop
@@ -1325,6 +1386,8 @@ def call(name, arguments):
         return desk_call(arguments)
     if name == "play_at_desk":
         return play_at_desk(arguments)
+    if name == "review_wake_clips":
+        return review_wake_clips(arguments)
     if name in ("focus_window", "stage_window"):
         return window_verb(name.split("_")[0], arguments)
     if name in HANDS_COMMANDS:

@@ -36,7 +36,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import state as vstate
 from hub import personas, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -186,9 +186,11 @@ class HubReport:
     A state the hub has not heard of lately counts as unknown there, which blocks a restart."""
 
     EVERY_S = 15.0
+    GUESTS_FRESH_S = 60.0
 
     def __init__(self, cfg):
         self.cfg = cfg
+        self.guests, self.told_at = None, 0.0
         self.changed = threading.Event()
         self.stopped = False
         self.thread = threading.Thread(target=self._run, name="hub-report", daemon=True)
@@ -199,7 +201,13 @@ class HubReport:
             self.changed.wait(self.EVERY_S)
             self.changed.clear()
             if not self.stopped:
-                hubclient.report_ears(self.cfg, _last_state or "asleep")
+                found = hubclient.report_ears(self.cfg, _last_state or "asleep")
+                if found is not None:
+                    self.guests, self.told_at = found.get("guests"), time.monotonic()
+
+    def alone(self):
+        """Whether the hub said lately that no guests are over. Not knowing counts as guests."""
+        return self.guests is False and time.monotonic() - self.told_at < self.GUESTS_FRESH_S
 
     def poke(self):
         self.changed.set()
@@ -2935,18 +2943,41 @@ def keep_wake(clip, label, word=None, info=None, heard_at=None):
     return path
 
 
+def keep_near_miss(audio, about, tap=None):
+    """A sound that came near a name, kept for Marcus to judge (voice/nearmiss.py), on a thread of its
+    own so the mic loop never waits for the disk. Not while guests are over, or when the speakers
+    carried the same sound. True when it is being kept."""
+    if REPORT is None or not REPORT.alone():
+        log.info("near miss %s %.3f let go, guests may be over", about["word"], about["score"])
+        return False
+    if tap is not None and tap.said_name(at=about["stamp"], bar=min(speakers.ECHO_FACTOR, about["share"] / 2)):
+        log.info("near miss %s %.3f let go, the speakers said it", about["word"], about["score"])
+        return False
+    threading.Thread(target=nearmiss.save, args=(audio, about), name="near-miss", daemon=True).start()
+    return True
+
+
+EXPIRE_CHECK_S = 600.0
+
+
 def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dictation=None):
     history, highs, training, untrained_at = [], [], False, 0.0
     mute, muted = ownsound.Mute(), False
     autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S
+    expire_at = time.monotonic()
     ambient = Ambient()
+    near = nearmiss.Collector(keep=lambda audio, about: keep_near_miss(audio, about, ears["tap"]))
     while True:
+        if time.monotonic() >= expire_at:
+            expire_at = time.monotonic() + EXPIRE_CHECK_S
+            threading.Thread(target=nearmiss.expire, name="near-miss-expiry", daemon=True).start()
         controller.handover()
         SETUP_ASKED.clear()
         session = controller.session
         if session is not None and session.holds_mic:
             # The session reads the mic now; the loop only waits for it to hand it back.
             training = True
+            near.drop()
             set_state("training")
             time.sleep(0.1)
             continue
@@ -2965,6 +2996,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             log.warning("mic input overflowed %d times", mic.overflows)
             mic.overflows = 0
         if not listening():
+            near.drop()
             set_state("off")
             live.score(0.0)
             continue
@@ -2991,6 +3023,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
                 log.exception("the check for a learning from everyday wakes failed")
         tap = ears["tap"]
         if PENDING.has_speech():
+            near.flush()
             try:
                 cut = say_ready(mic, speaker, settings.get(), detector, tap)
                 while True:
@@ -3013,6 +3046,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         if mute.skip(settings.get(), stamp, detector):
             if not muted:
                 muted = True
+                near.flush()
                 live.score(0.0)
             history.clear()
             highs.clear()
@@ -3022,6 +3056,10 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         woke = detector.feed(wake.to_int16(block))
         highs = (highs + [detector.last >= detector.threshold])[-25:]
         live.score(detector.last, detector.threshold)
+        if controller.playing() or (dictation is not None and dictation.busy()):
+            near.drop()
+        else:
+            near.feed(block, detector.scores, detector.thresholds, stamp)
         if woke and controller.playing():
             # A false wake being played back from the Voice page says the name on purpose.
             log.info("wake %.3f ignored, a wake clip is playing", detector.last)
@@ -3058,6 +3096,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             log.info("wake %.3f refused, the speakers said it", score)
             live.wake(score, None, "echo", clip, word)
             keep_wake(heard_clip, "neg", word, {"score": round(score, 3), "outcome": "echo"}, heard_at)
+            near.drop()
             detector.reset()
             continue
         checks["echo"] = time.monotonic()
@@ -3066,8 +3105,10 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         if not ok:
             log.info("wake %.3f refused, voice %.3f", score, voice)
             live.wake(score, voice, "voice", clip, word)
+            near.refused(word, score, voice, stamp)
             detector.reset()
             continue
+        near.flush(woke=True)
         if controller.session is not None and controller.session.holds_mic:
             detector.reset()
             continue

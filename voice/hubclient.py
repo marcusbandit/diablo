@@ -27,6 +27,8 @@ def post_message(cfg, source, role, text, meta=None):
 
 
 def report_ears(cfg, state, detail=""):
+    """Tells the hub the ears' state. What the hub answered, which says whether guests are over, or
+    None when it did not take the report."""
     try:
         response = httpx.post(
             f"{cfg['hub_url'].rstrip('/')}/v1/ears/report",
@@ -35,10 +37,11 @@ def report_ears(cfg, state, detail=""):
             timeout=5,
         )
         response.raise_for_status()
-        return True
+        found = response.json()
+        return found if isinstance(found, dict) else {}
     except (httpx.HTTPError, ValueError) as error:
         log.debug("ears report failed: %s", error)
-        return False
+        return None
 
 
 def get_context(cfg, limit=20):

@@ -416,6 +416,7 @@ class TestEndpoints(RestartCase):
 
     def test_ears_report_feeds_the_check(self):
         response = self.client.post("/v1/ears/report", headers=HEADERS, json={"state": "listening"})
+        self.assertIs(response.json()["guests"], False)
         self.assertEqual(response.status_code, 200)
         verdict = self.client.post("/v1/restart", headers=HEADERS, json={"reason": "x", "dry_run": True}).json()
         self.assertFalse(verdict["safe"])

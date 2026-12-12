@@ -10,6 +10,8 @@ the last JSON line it prints. Standard library only, so it runs on the system py
     python3 -m voice.quiet play         resume Spotify, starting it only when no Spotify is up
     python3 -m voice.quiet save B64     write interview answers into a Markdown file under the home folder
     python3 -m voice.quiet clip FILE... play audio files through the ears' speaker queue, never under a reply
+    python3 -m voice.quiet review ACTION [ID]
+                                        one step through the near misses of his wake words (voice/nearmiss.py)
 
 DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
 
@@ -238,7 +240,14 @@ def clip(paths, opener=urllib.request.urlopen):
     return {"ok": True, "seconds": found.get("seconds")}
 
 
-def _ears_post(path, body, opener, timeout=5):
+def review(action, clip="", opener=urllib.request.urlopen):
+    """One step of the near miss review, as the ears answer it: what was filed, the clip now playing
+    and how many are left."""
+    found = _ears_post("/v1/ears/review", {"action": action, "id": clip}, opener, timeout=30, whole=True)
+    return {"ok": False, "why": "the ears refused", **found}
+
+
+def _ears_post(path, body, opener, timeout=5, whole=False):
     request = urllib.request.Request(f"{EARS_URL}{path}", data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "X-Diablo-Ears": "1"})
     try:
@@ -249,6 +258,8 @@ def _ears_post(path, body, opener, timeout=5):
             found = json.loads(error.read() or b"{}")
         except ValueError:
             found = {}
+        if whole and isinstance(found, dict) and "ok" in found:
+            return found
         return {"ok": False, "why": str(found.get("why") or found.get("error") or f"the ears said {error.code}")}
     except (OSError, ValueError) as error:
         return {"ok": False, "why": f"the ears did not answer: {error}"}
@@ -351,8 +362,11 @@ def main(argv=None):
         out = save(argv[1])
     elif verb == "clip" and len(argv) > 1:
         out = clip(argv[1:])
+    elif verb == "review" and len(argv) > 1:
+        out = review(argv[1], argv[2] if len(argv) > 2 else "")
     else:
-        print("usage: python3 -m voice.quiet probe | say TEXT | ask TEXT | tell TEXT | play | save B64 | clip FILE...",
+        print("usage: python3 -m voice.quiet probe | say TEXT | ask TEXT | tell TEXT | play | save B64 | "
+              "clip FILE... | review ACTION [ID]",
               file=sys.stderr)
         return 2
     print(json.dumps(out))
