@@ -464,9 +464,45 @@ class ServerCase(Base):
         self.assertEqual(self.answer({"text": "call them tomorrow instead"}).status_code, 422)
         self.assertEqual(questions.get(self.entry()["question"])["state"], "pending")
 
+    def test_creatine_taken_after_it_came_due_settles_the_reminder(self):
+        self.row = {"text": "Time to take your creatine.", "kind": "remind"}
+        self.arrive()
+        self.ears = "conversation"
+        with mock.patch("hub.checkins.creatine_done", return_value=None):
+            _, loop = self.ticks([NOON + 10])
+        self.assertTrue(self.cards())
+        self.ears = "asleep"
+        with mock.patch("hub.checkins.creatine_done", return_value="said"):
+            self.ticks([NOON + 20, NOON + 30], loop=loop)
+        found = self.entry()
+        self.assertEqual((self.said, found["state"], found["answer"]), ([], "settled", "done"))
+        self.assertEqual(questions.get(found["question"])["state"], "cancelled")
+        self.assertTrue(self.cards("drop"))
+
+    def test_a_creatine_card_already_said_goes_once_he_took_it(self):
+        self.row = {"text": "Time to take your creatine.", "kind": "remind"}
+        self.arrive()
+        with mock.patch("hub.checkins.creatine_done", return_value=None):
+            _, loop = self.ticks([NOON + i * 10 for i in range(6)])
+        self.assertEqual(len(self.said), 1)
+        with mock.patch("hub.checkins.creatine_done", return_value="meal"):
+            self.ticks([NOON + 50 + duereminders.CREATINE_LOOK_S], loop=loop)
+        self.assertEqual((self.entry()["state"], self.entry()["answer"]), ("spoken", "done"))
+        self.assertTrue(self.cards("drop"))
+
+    def test_creatine_taken_leaves_other_reminders_alone(self):
+        for text in ("Stretch your legs.", "Order more creatine"):
+            with self.subTest(text=text):
+                self.row = {"text": text, "kind": "remind"}
+                client = f"remind-task-{len(text)}-{int(NOON)}-{int(NOON)}"
+                self.arrive(client)
+                with mock.patch("hub.checkins.creatine_done", return_value="said"):
+                    out, _ = self.ticks([NOON + i * 10 for i in range(6)])
+                self.assertEqual([x for x in out if x], [client])
+
     def test_only_a_reminder_to_take_creatine_settles_the_day(self):
         for text, counts in (("Time to take your creatine.", True), ("Order more creatine", False), ("Creatine", True)):
-            with self.subTest(text=text), mock.patch("hub.checkins.creatine_done") as done:
+            with self.subTest(text=text), mock.patch("hub.checkins.creatine_tick") as done:
                 duereminders.settle_creatine(text, NOON, NOON)
                 self.assertEqual(done.called, counts)
 

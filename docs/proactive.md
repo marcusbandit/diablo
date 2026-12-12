@@ -77,13 +77,20 @@ with the hub (not on the standby), and looks every 15 seconds. Each kind has a s
 in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, `checkins.creatine`,
 all on).
 
-- Meals, as Milim. Once `checkins.meal_after_h` (4.5) hours passed since the last logged meal, she asks
-  whether he has eaten, then at most every `checkins.meal_again_min` (120) minutes and
+- Meals, as Milim. She asks whether he has eaten once he is past his usual time without a real meal.
+  The usual time is the middle of when he ate each day's biggest real meal over the last 21 days
+  (`meals.usual`), or `checkins.meal_usual` (19:00) until three days are logged. `checkins.meal_grace_min`
+  (60) minutes after it she may ask, unless a real meal was less than `checkins.meal_gap_h` (12) hours
+  before that moment; then the next day's evening counts. A moment that falls in the night moves back to the
+  usual time, and at the latest to half an hour before the night begins. Snacks and drinks (docs/meals.md) never count as having eaten: the
+  line says how long ago the last real meal was and names the snack or drink since, when there are one or
+  two. After that at most every `checkins.meal_again_min` (120) minutes and
   `checkins.meal_daily_cap` (3) times a meal day, which rolls at 04:00 like the log. A bare yes or no
   answers the card (she asks what he had, or nudges him to eat); anything that names food goes to the
   brain, which logs it with meal_log. A bare yes with nothing logged after it counts as a meal at that
-  moment for both her and the meal card (`ate_at`). `GET /v1/meals` carries `asked_at`, so the desktop's meal card
-  waits its usual 90 minutes after she asked.
+  moment for both her and the meal card (`ate_at`), and stops counting when what he logs in the next three
+  minutes, his answer to what he had, is only a snack or a drink. `GET /v1/meals` carries `asked_at` and `ask_from`, so the desktop's
+  meal card waits for the same moment and its usual 90 minutes after she asked.
 - GitHub, as Diablo. Every `checkins.github_poll_min` (5) minutes the hub reads GitHub with its own
   token (hub/releases.py): review requests from a person, issues a stranger opened on his own repos in
   the last two days, and the newest completed run of each workflow on the default branch of a repo
@@ -102,7 +109,7 @@ all on).
   own, so the two never compete.
 
 - Creatine, as Diablo. Once a day he asks "Sir, did you remember to take your creatine today?" with a yes
-  or no card. The day starts at 05:00 in Copenhagen, so a session past midnight still counts for the day
+  or no card. The day starts at 04:00 in Copenhagen, like the meal log, so a session past midnight still counts for the day
   before. It is timed from the first look on that day that finds the desktop's ears reporting (they report
   every 15 seconds while the desktop is up), plus `checkins.creatine_buffer_min` (4) minutes, and then waits
   for the gate below, so a locked screen holds it until he unlocks. A yes gets one short line; a no gets
@@ -112,13 +119,17 @@ all on).
   service cannot be reached does the check-in ask again itself. Every answer, an ask that expired as `unanswered` and one he talked past or dismissed as `withdrawn`, is appended to
   `~/.local/state/diablo/creatine.jsonl` on the hub and read back with `GET /v1/creatine`. The day's
   record lives in checkins.json, so a hub restart or a second boot that day never asks again. A card asked
-  just before 05:00 keeps its day until it is answered or expires. When he named creatine himself in the
+  just before 04:00 keeps its day until it is answered or expires. When he named creatine himself in the
   last `checkins.meal_talk_min` minutes, the ask and the reminder wait, on the same window as food and the
-  meal line, since the conversation is read once for both. Before the ask or the reminder he reads what
-  either persona heard since 05:00: creatine in a meal logged today (Milim's meal_log of "matcha with
-  creatine"), a line of Marcus's that says he took it, or a yes to a creatine question from either of
-  them. Any of those settles the day for both voices: it is logged as a `yes` with `source` `meal` or
-  `said`, and neither asks again until the next day.
+  meal line, since the conversation is read once for both. The day has one tick, `checkins.creatine_done`,
+  kept as `taken` in that record. Five things set it: a yes on the card (`card`), done on a reminder to take it (`reminder`), creatine in anything logged
+  since 04:00 (`meal`), a line of Marcus's to either persona that says he took it, or a yes to a creatine
+  question from either of them (`said`). The loop looks for the last three every minute and the ask looks once
+  more before it is said; a tick takes an open card back and is logged as a `yes` with its `source`.
+  A tick from the log goes again when that entry is removed or corrected, logged as `withdrawn`. The ask, its
+  reminder, `meal_status` (which tells both personas, whose charters forbid asking once it is taken) and a due
+  reminder that asks for nothing but creatine (`POST /v1/notify`) all read that tick and stay silent. One that
+  came due before the tick is settled by it: its card goes, and it is neither said nor pinged again.
 
 The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
 unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no
@@ -136,7 +147,7 @@ lines a persona said on her own carry a kind and do not count, nor do T3 events 
 scheduled task's prompt. Meal and GitHub check-ins, music offers
 and spoken mail news wait `proactive.after_turn_min` (5) minutes after the newest turn. A meal check-in
 also waits while food came up in the last `checkins.meal_talk_min` (90) minutes: food words from him or
-Milim, or a desk, app or Telegram reply that ran meal_status, meal_log, meal_remove or health_status. A T3 wait is urgent and only
+Milim, or a desk, app or Telegram reply that ran meal_status, meal_log, meal_kind, meal_remove or health_status. A T3 wait is urgent and only
 holds for a running turn or the ears being awake, as before. Reminders are their own service and are
 not gated by any of this (Due reminders, below). Every line is a fixed template, so the gate lives in code, not in a prompt. The state lives in `~/.local/state/diablo/checkins.json` on the hub.
 

@@ -27,7 +27,8 @@ The loop (run) looks every TICK_S seconds at the entries still waiting to be sai
 
 A reminder he set himself skips every nudge limit: no cooldown after a turn, no gap after a check-in,
 no daily cap, and a fullscreen window does not hold it. Once he was seen at the desk it is kept until it is
-said, answered or its card expires. The client id goes to the ears as the line's key, and the ears take a
+said, answered or its card expires. A reminder that asks for nothing but his creatine goes quiet, card and
+pings with it, once the day's creatine is ticked (checkins.creatine_done). The client id goes to the ears as the line's key, and the ears take a
 key once, so a timeout, a retry or a hub restart never says it twice.
 
 A snooze sets a real reminder through the remind CLI (modules/reminders.py), and every outcome, spoken,
@@ -121,6 +122,7 @@ AGAIN_RE = re.compile(rf"\b(?:remind|tell|ask)\s+me\s+(?:about\s+(?:it|this|that
                       r"(?:[\s,]+(?:please|diablo|sir|thanks|thank\s+you|ok|okay))*[\s.!?]*$")
 TAKE_CREATINE_RE = re.compile(r"\b(?:take|drink|have|tag|drik)\s+(?:(?:your|my|the|some|din|min)\s+)?(?:creatine|kreatin)\b"
                               r"|^\s*(?:creatine|kreatin)\W*$", re.IGNORECASE)
+CREATINE_LOOK_S = 60
 PUSH_AGAIN_S = 30
 PUSH_AGAIN_MOST_S = 300
 
@@ -444,6 +446,7 @@ class Loop:
         self.snapshot = {}
         self.recovered = False
         self.looking = {}
+        self.creatine_at = 0.0
         self.last = {}
 
     def context(self, now):
@@ -483,6 +486,10 @@ class Loop:
         if not self.recovered:
             recover(self.path)
             self.recovered = True
+        try:
+            self.drop_creatine(now)
+        except Exception:
+            logger.exception("could not check whether the creatine is taken")
         cfg = config()
         waiting = [dict(f) for f in load(self.path)["entries"].values() if f.get("state") == "waiting"]
         waiting = self.settle(sorted(waiting, key=lambda f: float(f.get("at") or 0)), now)
@@ -517,6 +524,30 @@ class Loop:
                 return found["client_id"]
             return None
         return None
+
+    def drop_creatine(self, now):
+        """Creatine he took after its reminder came due: the reminder is done, whichever voice he told."""
+        from . import checkins, questions
+
+        open_ones = [dict(f) for f in load(self.path)["entries"].values()
+                     if not f.get("answer") and checkins.creatine_reminder(f.get("text"))]
+        open_ones = [f for f in open_ones if (questions.get(f.get("question") or "", now) or {}).get("state") == "pending"]
+        if not open_ones:
+            return
+        if all(f.get("state") != "waiting" for f in open_ones) and now - self.creatine_at < CREATINE_LOOK_S:
+            return
+        self.creatine_at = now
+        if not checkins.creatine_done(now):
+            return
+        for found in open_ones:
+            questions.cancel(question_id=found["question"], now=now)
+            fields = {"answer": "done", "answered_at": now}
+            if found.get("state") == "waiting":
+                fields.update(state="settled", why=checkins.TAKEN_WHY)
+            note(found["client_id"], self.path, **fields)
+            if found.get("shown_at"):
+                drop_card(found)
+            logger.info("reminder %s settled: %s", found.get("reminder"), checkins.TAKEN_WHY)
 
     def speak(self, found, now):
         from . import personas
@@ -698,7 +729,7 @@ def settle_creatine(text, now, due):
 
     if TAKE_CREATINE_RE.search(str(text or "")):
         try:
-            checkins.creatine_done("reminder", now, due=due)
+            checkins.creatine_tick("reminder", now, due=due)
         except Exception:
             logger.exception("could not log the creatine reminder's done")
 

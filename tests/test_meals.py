@@ -66,7 +66,7 @@ class MealCase(unittest.TestCase):
         system, prompt, schema, model, effort = self.thought.call_args.args
         self.assertEqual((prompt, model, effort), ("pasta with pesto", "claude-opus-5-5", "medium"))
         self.assertEqual(self.thought.call_args.kwargs["timeout"], meals.ESTIMATE_TIMEOUT)
-        self.assertEqual(set(schema["required"]), {"kcal", "items", "minutes_ago", "what"})
+        self.assertEqual(set(schema["required"]), {"kcal", "items", "minutes_ago", "what", "kind"})
 
     def test_a_failed_estimate_keeps_the_meal(self):
         for failure in (RuntimeError("claude failed"), subprocess.TimeoutExpired("claude", 60), OSError("no claude")):
@@ -164,9 +164,10 @@ class MealCase(unittest.TestCase):
             self.thought.side_effect = RuntimeError("down")
             said = modules.call("meal_log", {"text": "an apple", "minutes_ago": 20})
             self.assertIn("estimate failed", said)
+            self.assertTrue(said.startswith("Logged An apple as a snack,"))
             status = modules.call("meal_status", {})
         self.assertIn("Last meal: Pasta with pesto, 0m ago", status)
-        self.assertIn("650 kcal over 2 meals", status)
+        self.assertIn("650 kcal over 1 meal and 1 snack", status)
         ids = [m["id"] for m in meals.recent()]
         self.assertIn(f"[{ids[0]}]", status)
         self.assertTrue(modules.call("meal_remove", {"id": ids[0]}).startswith("Removed Pasta with pesto"))
@@ -177,7 +178,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual(modules.owner("diablo__meal_log"), meals)
 
     def test_logging_and_reading_are_allowed_while_locked_but_removing_is_not(self):
-        for name in ("meal_log", "meal_status"):
+        for name in ("meal_log", "meal_status", "meal_kind"):
             self.assertIn(name, lockguard.SAFE_HOUSE)
         self.assertNotIn("meal_remove", lockguard.SAFE_HOUSE)
 
@@ -234,7 +235,7 @@ class MealCase(unittest.TestCase):
         self.assertTrue(sums["estimated"])
         status = meals.status_text(at(21))
         self.assertIn("Nutrients today, estimated: protein 40 g, carbs 182 g, fat 38 g, fibre 8 g, sugar 12 g, salt 2 g; "
-                      "1 meal without nutrients.", status)
+                      "1 entry without nutrients.", status)
         self.assertEqual(meals.logged_text(meal, at(21)),
                          "Logged Pasta with pesto, about 650 kcal (protein 20 g, carbs 91 g, fat 19 g). Today 1420 kcal so far.")
 
@@ -328,7 +329,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual(said, "Apple, about 95 kcal.")
         modules.act("meals", "log", {"items": [{"name": "apple", "grams": 180}], "client_id": "x1"})
         self.assertEqual(len(db.meals()), 1)
-        meal = meals.last()
+        meal = meals.recent()[0]
         said = modules.act("meals", "edit", {"id": meal["id"], "items": [{"name": "Apple", "grams": 90, "base": meal["items"][0]}]})
         self.assertEqual(said, "Apple, about 48 kcal.")
         with self.assertRaises(modules.ActFailed):

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import checkins, db, personas, proactive, questions, settings
 
-from tests.test_checkins import CFG, LoopBase, said_at
+from tests.test_checkins import CFG, ClockBase, said_at
 
 CPH = ZoneInfo("Europe/Copenhagen")
 NOON = dt.datetime(2026, 12, 10, 12, 0, tzinfo=CPH).timestamp()
@@ -25,15 +25,15 @@ def at(year, month, day, hour, minute=0):
 
 
 class DayCase(unittest.TestCase):
-    def test_the_day_starts_at_five_in_copenhagen(self):
-        self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 4, 59)), "2026-12-09")
-        self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 5, 0)), "2026-12-10")
+    def test_the_day_starts_at_four_in_copenhagen_like_the_meal_log(self):
+        self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 3, 59)), "2026-12-09")
+        self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 4, 0)), "2026-12-10")
         self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 23, 59)), "2026-12-10")
         self.assertEqual(checkins.creatine_day(at(2026, 12, 11, 1, 30)), "2026-12-10")
 
     def test_the_boundary_holds_across_summer_time(self):
-        self.assertEqual(checkins.creatine_day(at(2026, 7, 1, 4, 59)), "2026-06-30")
-        self.assertEqual(checkins.creatine_day(at(2026, 7, 1, 5, 0)), "2026-07-01")
+        self.assertEqual(checkins.creatine_day(at(2026, 7, 1, 3, 59)), "2026-06-30")
+        self.assertEqual(checkins.creatine_day(at(2026, 7, 1, 4, 0)), "2026-07-01")
 
 
 class SeenCase(unittest.TestCase):
@@ -42,7 +42,7 @@ class SeenCase(unittest.TestCase):
         self.assertEqual(record, {"day": "2026-12-10", "up_at": NOON})
         self.assertEqual(checkins.creatine_seen(record, True, NOON + 3600), record)
 
-    def test_an_open_card_keeps_its_day_past_five(self):
+    def test_an_open_card_keeps_its_day_past_four(self):
         open_card = {"day": "2026-12-10", "up_at": NOON, "asked_at": at(2026, 12, 11, 4, 56), "question": "q1"}
         self.assertEqual(checkins.creatine_seen(open_card, True, at(2026, 12, 11, 5, 1)), open_card)
 
@@ -129,42 +129,20 @@ class TakenCase(unittest.TestCase):
         for text in ("protein shake, no creatine", "shake without creatine", "creatine-free shake", "oatmeal"):
             self.assertFalse(checkins.meal_has_creatine({"text": text}), text)
 
-    def test_the_day_starts_at_five(self):
-        self.assertEqual(checkins.creatine_day_start(NOON), at(2026, 12, 10, 5, 0))
-        self.assertEqual(checkins.creatine_day_start(at(2026, 12, 11, 2, 0)), at(2026, 12, 10, 5, 0))
+    def test_the_day_starts_at_four(self):
+        self.assertEqual(checkins.creatine_day_start(NOON), at(2026, 12, 10, 4, 0))
+        self.assertEqual(checkins.creatine_day_start(at(2026, 12, 11, 2, 0)), at(2026, 12, 10, 4, 0))
 
 
-class CreatineLoopCase(LoopBase):
+class CreatineLoopCase(ClockBase):
     def setUp(self):
         super().setUp()
         settings.set_setting("checkins.meal", "off")
         settings.set_setting("checkins.creatine", "on")
         self.log = Path(self.tmp.name) / "creatine.jsonl"
-        self.now = NOON
-        clock = types.SimpleNamespace(**{name: getattr(time, name) for name in dir(time) if not name.startswith("_")})
-        clock.time = lambda: self.now
-        patches = [mock.patch.object(checkins, "CREATINE_LOG", self.log)]
-        patches += [mock.patch.object(module, "time", clock) for module in (questions, proactive, checkins)]
-        for patch in patches:
-            patch.start()
-            self.addCleanup(patch.stop)
-
-    def ticks(self, times, loop=None, **kwargs):
-        loop = loop or self.loop()
-        tick = loop.tick
-
-        def timed(at):
-            self.now = at
-            return tick(at)
-
-        loop.tick = timed
-        try:
-            return super().ticks(times, loop=loop, **kwargs)
-        finally:
-            loop.tick = tick
-
-    def loop(self):
-        return checkins.Loop(path=self.state, get=self.github, rng=random.Random(2))
+        patch = mock.patch.object(checkins, "CREATINE_LOG", self.log)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def answers(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -229,7 +207,7 @@ class CreatineLoopCase(LoopBase):
         self.assertNotIn("creatine", out)
         self.assertEqual(self.said, [])
         self.assertEqual(json.loads(self.state.read_text())["creatine"]["reminder_id"], 41)
-        checkins.creatine_done("reminder", NOON + 40 * MINUTE, path=self.state)
+        checkins.creatine_tick("reminder", NOON + 40 * MINUTE, path=self.state)
         self.assertEqual([(a["day"], a["answer"], a["reminder"]) for a in self.answers()],
                          [("2026-12-10", "no", False), ("2026-12-10", "yes", True)])
         self.assertEqual(self.answers()[-1]["source"], "reminder")
@@ -252,14 +230,14 @@ class CreatineLoopCase(LoopBase):
 
     def test_done_before_the_desktop_is_up_counts_for_the_new_day(self):
         self.state.write_text(json.dumps({"creatine": {"day": "2026-12-09", "up_at": NOON - 86400, "asked_at": NOON - 86000}}))
-        checkins.creatine_done("reminder", NOON, path=self.state)
+        checkins.creatine_tick("reminder", NOON, path=self.state)
         record = json.loads(self.state.read_text())["creatine"]
         self.assertEqual((record["day"], record["taken"]), ("2026-12-10", "reminder"))
         self.assertEqual(checkins.creatine_due(checkins.creatine_seen(record, True, NOON + 60), CFG, NOON + 600), checkins.TAKEN_WHY)
 
     def test_yesterdays_reminder_never_settles_today(self):
         self.state.write_text(json.dumps({"creatine": {"day": "2026-12-10", "up_at": NOON}}))
-        checkins.creatine_done("reminder", NOON, path=self.state, due=NOON - 86400)
+        checkins.creatine_tick("reminder", NOON, path=self.state, due=NOON - 86400)
         self.assertNotIn("taken", json.loads(self.state.read_text())["creatine"])
         self.assertEqual(self.answers()[-1]["day"], "2026-12-09")
 
@@ -288,7 +266,7 @@ class CreatineLoopCase(LoopBase):
         self.assertEqual(len(self.answers()), 1)
 
     def test_yesterdays_creatine_meal_does_not_count(self):
-        db.add_meal(at(2026, 12, 10, 4, 30), "matcha with creatine", 40, {}, "milim")
+        db.add_meal(at(2026, 12, 10, 3, 30), "matcha with creatine", 40, {}, "milim")
         out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
         self.assertEqual(out.count("creatine"), 1)
 
@@ -364,15 +342,15 @@ class CreatineLoopCase(LoopBase):
         self.log.write_text('{"at": "x"}\n[1]\nnot json\n' + json.dumps({"day": "2026-12-10", "at": NOON, "answer": "yes"}) + "\n")
         self.assertEqual([a["answer"] for a in checkins.creatine_log(now=NOON + 60)], ["yes"])
 
-    def test_a_no_after_five_counts_for_the_day_it_was_asked(self):
+    def test_a_no_after_four_counts_for_the_day_it_was_asked(self):
         settings.set_setting("checkins.creatine_buffer_min", "0")
         loop = self.loop()
-        start = at(2026, 12, 11, 4, 54)
+        start = at(2026, 12, 11, 3, 54)
         self.ticks([start + i * MINUTE for i in range(3)], loop=loop)
         self.assertIsNotNone(proactive.pending_offer())
-        self.ticks([at(2026, 12, 11, 5, 1)], loop=loop)
+        self.ticks([at(2026, 12, 11, 4, 1)], loop=loop)
         card = proactive.pending_offer()
-        checkins.answer(questions.choose(card, [1], "", "voice"), now=at(2026, 12, 11, 5, 2), path=self.state)
+        checkins.answer(questions.choose(card, [1], "", "voice"), now=at(2026, 12, 11, 4, 2), path=self.state)
         self.assertEqual(self.answers()[-1]["day"], "2026-12-10")
         self.said.clear()
         out, _ = self.ticks([at(2026, 12, 11, 12, 0) + i * MINUTE for i in range(3)], loop=loop)

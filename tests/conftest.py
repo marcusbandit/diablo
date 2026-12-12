@@ -51,6 +51,10 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
     from hub import spendwatch
 
     monkeypatch.setattr(spendwatch, "STATE", tmp_path / "spendwatch.json")
+    from hub import checkins
+
+    monkeypatch.setattr(checkins, "STATE", tmp_path / "checkins.json")
+    monkeypatch.setattr(checkins, "CREATINE_LOG", tmp_path / "creatine.jsonl")
 
 
 @pytest.fixture(autouse=True)

@@ -1177,6 +1177,34 @@ def update_meal(meal_id, kcal, detail, text=None):
         return cur.rowcount > 0
 
 
+def set_meal_kind(meal_id, kind, by, judged=None):
+    """Sets what an entry is (meal, snack or drink) and who said so, in its detail. judged is the row the
+    kind was judged from: when the entry changed since, nothing is written. The house tools run in a
+    process of their own, so the write only lands on the detail that was read. False when nothing changed."""
+    for _ in range(5):
+        with _lock:
+            row = _conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?", (meal_id,)).fetchone()
+            found = _meal(row)
+            if found is None or judged is not None and found != judged:
+                return False
+            detail = dict(found["detail"], kind=kind, kind_by=by)
+            cur = _conn.execute("UPDATE meals SET detail = ? WHERE id = ? AND detail IS ?",
+                                (json.dumps(detail), meal_id, row["detail"]))
+            _conn.commit()
+            if cur.rowcount:
+                return True
+    return False
+
+
+def meals_to_sort(limit):
+    """The entries whose kind no model and no person has judged yet, newest first."""
+    with _lock:
+        rows = _conn.execute(
+            f"SELECT {MEAL_COLUMNS} FROM meals WHERE detail IS NULL OR (detail NOT LIKE '%\"kind_by\": \"model\"%' "
+            "AND detail NOT LIKE '%\"kind_by\": \"him\"%') ORDER BY ts DESC LIMIT ?", (int(limit),)).fetchall()
+    return [_meal(row) for row in rows]
+
+
 def remove_meal(meal_id):
     with _lock:
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))

@@ -641,10 +641,10 @@ answers the same; `checkins` takes any of its four keys. A check-in card is answ
 offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
 
 `GET /v1/creatine?days=30` answers `{"answers": [{"day", "at", "answer", "reminder"}]}`, oldest first:
-every answer to the daily creatine question, `answer` being `yes`, `no`, `unanswered` (the card expired or was replaced) or `withdrawn` (it was taken back before he answered: he said something else while it was open, or dismissed it), and `reminder`
+every answer to the daily creatine question, `answer` being `yes`, `no`, `unanswered` (the card expired or was replaced) or `withdrawn` (it was taken back before he answered: he said something else while it was open, or dismissed it; with `source` `meal`, the logged entry that had ticked the day was taken off), and `reminder`
 true for the answer to the reminder after a no. A `yes` the check found on its own, before asking, carries
-`source`: `meal` when a meal logged that day names creatine, `said` when he told either persona. `day` is the asking day, which starts at 05:00 in
-Copenhagen.
+`source`: `meal` when a meal logged that day names creatine, `said` when he told either persona. `day` is the asking day, which starts at 04:00 in
+Copenhagen, like the meal log.
 
 ## Restarting himself
 
@@ -760,14 +760,16 @@ leg's departure in Unix seconds, from its date, time and zone (an IANA name, a c
 as CET, or an offset like UTC+2; none reads as UTC, no time as the end of that day). `flight` is the
 stored object and `message` the reply it came in. The den draws it as a small boarding pass.
 
-`GET /v1/meals` answers the last logged meal and today's total: `{"last": {id, ts, what, kcal} | null,
-"today_kcal", "now", "asked_at", "ate_at"}`, where `asked_at` is when Milim last asked aloud whether he
+`GET /v1/meals` answers the last real meal (snacks and drinks never show here) and today's total: `{"last": {id, ts, what, kcal} | null,
+"today_kcal", "now", "asked_at", "ate_at", "ask_from"}`, where `asked_at` is when Milim last asked aloud whether he
 has eaten, which the desktop's meal card counts as a card shown, and `ate_at` when he last told her yes
-without saying what, which it counts as a meal (both null when never). The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
-It also carries `today`: `{kcal, meals, nutrients, with_nutrients, without_nutrients, without_kcal,
-estimated: true}`, the day's nutrients summed over the meals that have them.
+without saying what, which it counts as a meal (both null when never). `ask_from` is the moment from which he is past his
+usual time without a real meal; neither Milim nor the card asks before it. The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
+It also carries `today`: `{kcal, meals, kinds, nutrients, with_nutrients, without_nutrients, without_kcal,
+estimated: true}`, the day's nutrients summed over the meals that have them. `meals` counts every
+entry and `kinds` splits it: `{meal, snack, drink}`.
 `POST /v1/meals` logs one: `{"text", "minutes_ago"?, "source"?, "client_id"?}` (source defaults to
-`desktop`) and answers `{"meal": {id, ts, what, kcal, items, nutrients, estimated, photo, text, source},
+`desktop`) and answers `{"meal": {id, ts, what, kind, kcal, items, nutrients, estimated, photo, text, source},
 "today_kcal", "today", "now"}`. The hub asks Opus for each food with its grams, kcal and nutrients
 (`protein_g`, `carbs_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `sugar_g`, `salt_g`, `calcium_mg`,
 `iron_mg`, `potassium_mg`, `vitamin_c_mg`; an item keeps them under `n`, the meal's sum is `nutrients`),
@@ -782,7 +784,8 @@ plate, without logging anything; no food, or a file that is not a photo, is a 42
 docs/meals.md has the design. The app's Meals room logs, corrects (act `edit`, `{id, items, what?}`) and
 re-estimates an old meal (act `reestimate`, `{id}`) through `/v1/act`, and reads the `meals` block of the
 meals section's panel. The desktop meal card (meals/) reads and writes through `/v1/meals`; the brain has
-the same log through `meal_log`, `meal_status` and `meal_remove`.
+the same log through `meal_log`, `meal_status`, `meal_kind` and `meal_remove`. Act `kind` `{id?, kind}` says what an entry was, the
+newest one without an id, the same as `meal_kind`.
 
 `food_delivery_options` (hub/modules/food.py) answers "what should I order?" from Uber Eats, read
 only. It needs no login: Uber Eats' web endpoints (`getSearchFeedV1`, `getStoreV1` under

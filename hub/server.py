@@ -1763,7 +1763,8 @@ def next_flight(_: None = Depends(require_token)):
 
 @app.get("/v1/meals")
 def meals_state(_: None = Depends(require_token)):
-    return dict(modules.meals.card_state(), asked_at=checkins.meal_asked_at(), ate_at=checkins.meal_said_at())
+    return dict(modules.meals.card_state(), asked_at=checkins.meal_asked_at(), ate_at=checkins.meal_said_at(),
+                ask_from=checkins.meal_ask_from())
 
 
 @app.get("/v1/creatine")
@@ -2366,6 +2367,9 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
+    if kind == "reminder" and checkins.creatine_reminder(text) and await asyncio.to_thread(checkins.creatine_done):
+        logger.info("a creatine reminder stayed quiet: he took it today")
+        return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": checkins.TAKEN_WHY}
     due = None
     if kind == "reminder" and duereminders.parse_client(body.client_id):
         due = await asyncio.to_thread(duereminders.arrive, body.client_id, text)
@@ -3142,6 +3146,7 @@ async def on_startup():
     asyncio.create_task(sweep_questions())
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
+    asyncio.create_task(modules.meals.sorter())
     asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())

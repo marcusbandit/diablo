@@ -17,6 +17,24 @@ Meals logged before nutrients keep `nutrients` empty. Nothing rewrites them: the
 them as meals without nutrients, and Estimate nutrients in the room (act `reestimate`) reads the
 meal's text again when he asks. No table changed; the new keys live in the existing JSON column.
 
+## Meal, snack or drink
+
+Every entry has a kind in its detail, `kind`, and who decided it, `kind_by`. The estimate gives both the
+numbers and the kind, judged by what the food is together with its calories: a filling latte is still a drink,
+candy is a snack, a bowl of ramen is a meal. All three count in the day's calories and nutrients. Only a
+real meal counts as having eaten, so `meals.last()`, meal_status, the panel, the desktop card and the spoken
+check-in measure from the last one and name later snacks and drinks apart.
+
+- `rule`: the words alone (`meals.judge`), for an entry the model has not judged: one from before kinds, one
+  whose estimate failed, or foods confirmed in the app. It holds from the first moment.
+- `model`: the estimate, or `meals.sorter`, which runs on the main hub every minute and has the model judge
+  whatever only has a rule's kind. That is also how the entries from before kinds were filled in.
+- `him`: he said so ("that was a meal", "that was only a snack"), through the `meal_kind` tool, act `kind`, or
+  `kind` on `meal_log`. Nothing overrules it, a later edit or re-estimate included.
+
+`meals.usual()` reads when he eats from the real meals of the last 21 days; docs/proactive.md says how the
+check-in uses it.
+
 ## A meal from a photo
 
 1. The app stores the photo with `POST /v1/files` (the same store chat attachments use, kept 90 days).
