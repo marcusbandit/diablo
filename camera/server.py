@@ -168,6 +168,7 @@ class Camera:
         self.jpeg = None
         self.wanted = None
         self.readers = 0
+        self.waiting = 0
         self.state = "idle"
         self.detail = ""
         self.proc = None
@@ -226,7 +227,11 @@ class Camera:
             self.cond.notify_all()
 
     def _idle(self):
-        return self.off or self.readers == 0 and (self.wanted is None or self.clock() - self.wanted > self.s.idle_s)
+        if self.off:
+            return True
+        if self.readers or self.waiting:
+            return False
+        return self.wanted is None or self.clock() - self.wanted > self.s.idle_s
 
     def status(self):
         with self.cond:
@@ -279,6 +284,7 @@ class Camera:
         """The first frame newer than `after` (the current one when None), or None in time.
 
         A capture that broke once is tried again within the same wait; two in a row end it early.
+        The camera is never idle while a request waits here, however short `idle_s` is.
         """
         if self.off:
             return None
@@ -287,18 +293,22 @@ class Camera:
         end = started + timeout
         with self.cond:
             floor = self.seq if after is None else after
-            while self.seq <= floor or self.jpeg is None:
-                if self.off:
-                    return None
-                broken = self.state == "no_camera" or self.state == "failed" and self.failures > 1
-                if broken and self.clock() - started > 2:
-                    return None
-                left = end - self.clock()
-                if left <= 0:
-                    return None
-                self.cond.wait(min(left, 0.5))
+            self.waiting += 1
+            try:
+                while self.seq <= floor or self.jpeg is None:
+                    if self.off:
+                        return None
+                    broken = self.state == "no_camera" or self.state == "failed" and self.failures > 1
+                    if broken and self.clock() - started > 2:
+                        return None
+                    left = end - self.clock()
+                    if left <= 0:
+                        return None
+                    self.cond.wait(min(left, 0.5))
+                return self.seq, self.jpeg
+            finally:
+                self.waiting -= 1
                 self.wanted = self.clock()
-            return self.seq, self.jpeg
 
     def reading(self, delta):
         with self.cond:
