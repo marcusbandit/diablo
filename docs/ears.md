@@ -361,6 +361,8 @@ It speaks for orders, questions that take looking something up, plain general kn
 between things offered; when he answers or guesses at a question, chats, says how he feels or thinks
 aloud, it stays silent, no beat plays in its place, and the main brain's reply is the first thing he
 hears (`intro_state` `silent`). It never says whether he was right, which only the main brain can judge.
+A plain request in his words ("please ...", "can you ...", `intro.ASKS`) and a yes to something offered
+(`answerwindow.OFFER`) are pointed out to it, so an order inside a longer line still gets its word.
 It is told to answer without thinking first: at effort medium a thought took one to two seconds and was
 what made most lines miss the budget (#553).
 

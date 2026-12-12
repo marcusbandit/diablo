@@ -840,7 +840,7 @@ async def chat_lines(body, caller):
 
     async def on_brain(beat=True, intro_s=None):
         line = {"brain": "claude", "beat": bool(beat)}
-        if intro_s:
+        if intro_s is not None:
             line["intro_s"] = intro_s
         lines.put_nowait(line)
 

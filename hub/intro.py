@@ -46,9 +46,12 @@ HEARD_CHARS = 600
 SILENT = "SILENT"
 SAID_LABELS = ("ORDER", "LOOKUP", "FACT", "PICK")
 SILENT_LABELS = ("HIS_ANSWER", "CHAT")
-LABEL = re.compile(rf"^\W*({'|'.join(SAID_LABELS + SILENT_LABELS)})\b[\s:.*]*", re.S)
-THINKING = re.compile(r"\bhmm\b|\bwait,? no\b|\b(?:that's|that is|this is) an? (?:request|order|question|answer|pick)\b"
-                      r"|\bhis (?:new )?words\b|\bhe (?:wants|asks|is asking|is answering)\b", re.I)
+ANY_LABEL = "|".join(SAID_LABELS + SILENT_LABELS)
+LABEL = re.compile(rf"^\W*({ANY_LABEL})\b[\s:.*\-–—]*", re.S)
+NEXT_LABEL = re.compile(rf"[\s*]*\b(?:{ANY_LABEL})\b\**\s*(?:[:\-–—]|$)", re.S)
+THINKING = re.compile(r"\bhmm\b|\bwait,? (?:no|i'?m|that)\b|\bnot what he\b"
+                      r"|(?:^|[.!?]\s+)(?:so |then |but )?(?:(?:that's|that is|this is) an? (?:request|order|question|answer|pick)"
+                      r"|his (?:new )?words|he (?:wants|asks|is asking|is answering))\b", re.I)
 TALK_SCAN = 60
 TALK_LINES = 8
 TALK_S = 1800
@@ -114,6 +117,9 @@ AT_ONCE = (
     "LOOKUP (he asks anything else that takes finding out), PICK (he says which of your choices he wants), "
     "HIS_ANSWER (he answers your question) or CHAT (none of these)."
 )
+ASKS = re.compile(r"\bplease \w|\b(?:can|could|will) you (?:please |just |also |maybe )*(?!hear|see|imagine|believe|even|not)\w"
+                  r"|\bi(?: just| also)? (?:need|want|would like|'d like) (?:for )?you to\b|\bremind me (?:to|in|at|about)\b", re.I)
+REQUEST = "(He asks you to do something in these words, so the label is ORDER.)"
 SIR = "(You may address him as sir in this line.)"
 NO_SIR = "(Do not call him sir in this line.)"
 
@@ -167,7 +173,8 @@ def conversation(persona, before=None, now=None, rows=None):
     """What was just said, oldest first, for the fast model: the last TALK_LINES lines of both
     personas within TALK_S, and this persona's own last line whatever came after it. That line and
     the newest one keep TALK_LAST_CHARS from their end, where the question is; the rest are cut
-    short. before is the id of the line being answered, so it is not its own past."""
+    short. Lines that only went to his phone are left out, and of a reply he stopped only what he
+    heard is kept. before is the id of the line being answered, so it is not its own past."""
     persona = personas.of(persona)
     now = time.time() if now is None else now
     rows = db.get_messages(TALK_SCAN) if rows is None else rows
@@ -177,6 +184,12 @@ def conversation(persona, before=None, now=None, rows=None):
         words = _plain(row["text"])
         if before is not None and row["id"] >= before or meta.get("superseded_by") or not words:
             continue
+        if row["role"] == "assistant" and (meta.get("pushed") or row.get("source") == "schedule"):
+            continue
+        cut = meta.get("cut_off")
+        if isinstance(cut, dict):
+            heard = _plain(" ".join([*(cut.get("heard") or []), str(cut.get("cut_in") or "")]))
+            words = f"{heard} (he stopped you here and heard no more)".strip()
         if row["role"] == "assistant" and meta.get("intro"):
             opened = _plain(meta["intro"])
             words = words if words.startswith(opened) else f"{opened} {words}"
@@ -211,6 +224,7 @@ def prompt(text, persona, sir=None, nihongo=None, asked=None, talk=""):
     note += f"\n{nihongo}" if nihongo else ""
     answering = answerwindow.intro_note(asked, text)
     note += f"\n({answering})" if answering else ""
+    note += f"\n{REQUEST}" if ASKS.search(str(text or "")) else ""
     so_far = f"The conversation so far:\n{talk}\n\n" if talk else ""
     return f"{so_far}His new words: {threads.clip(text, HEARD_CHARS)}{note}\n\n{AT_ONCE}"
 
@@ -224,7 +238,7 @@ def read(reply, answering=False):
         return ""
     if found.group(1) in SILENT_LABELS or answering and found.group(1) == "FACT":
         return SILENT
-    line = str(reply)[found.end():]
+    line = NEXT_LABEL.split(str(reply)[found.end():].strip().split("\n")[0], maxsplit=1)[0]
     return "" if THINKING.search(line) else tidy(line)
 
 
@@ -330,7 +344,7 @@ class Gate:
         if line == SILENT:
             self.state = "silent"
             self.settled.set()
-            await self._brain(False)
+            await self._brain(False, 0)
             return
         if line:
             self.state, self.said, self.said_epoch = "spoken", line, time.time()
@@ -342,9 +356,9 @@ class Gate:
         self._drop(why)
         await self._brain(self.beat)
 
-    async def _brain(self, beat):
+    async def _brain(self, beat, wait=None):
         try:
-            await self.brain(beat, None)
+            await self.brain(beat, wait)
         except Exception:
             logger.exception("the beat hook failed")
 

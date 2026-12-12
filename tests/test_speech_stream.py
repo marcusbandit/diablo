@@ -438,6 +438,7 @@ class TestIntroLine(BrainLineCase):
         with self.writing(intro.SILENT):
             lines = self.lines("Check my mail and tell me what is urgent.")
         self.assertEqual([line["beat"] for line in lines if "brain" in line], [False, False])
+        self.assertEqual([line["intro_s"] for line in lines if "brain" in line][1], 0)
         self.assertFalse(any(line.get("intro") for line in lines))
         self.assertNotIn("Already said aloud", self.sent[0])
         self.assertIn("Nothing has been said aloud", self.sent[0])

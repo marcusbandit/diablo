@@ -111,6 +111,9 @@ def main(argv=None):
     parser.add_argument("--dry", action="store_true")
     args = parser.parse_args(argv)
     chosen = [s for s in scenarios if not args.ids or s["id"] in args.ids]
+    unknown = sorted(set(args.ids) - {s["id"] for s in scenarios})
+    if unknown:
+        parser.error("no scenario called " + ", ".join(unknown))
     if args.dry:
         failed = dry(chosen)
         print("\n".join(failed) or f"{len(chosen)} scenarios are sound")

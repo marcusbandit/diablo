@@ -49,8 +49,11 @@ QUOTED = re.compile(r"[\"“”「『]([^\"“”「」『』]{2,40})[\"“”�
 CJK = re.compile(r"[぀-ヿ㐀-鿿ｦ-ﾟ]{2,}")
 CAPITALISED = re.compile(r"\b[A-Z][\w'\-]*(?:\s+[A-Z][\w'\-]*)*")
 WORD = re.compile(r"[^\W\d_][\w']*", re.U)
-CHOICE = re.compile(r"(?=.*\b(?:which|or|better|best)\b)(?=.*\b(?:like|want|prefer|fancy|take|pick|choose|shall|should|would)\b)",
-                    re.I | re.S)
+CHOICE = re.compile(r"(?=.*\b(?:which|or|better|best)\b)"
+                    r"(?=.*(?:\byou (?:\w+ )?(?:like|want|prefer|fancy|take|pick|choose)\b|\b(?:shall|should) (?:i|it|we)\b"
+                    r"|\bsounds? (?:better|best)\b))"
+                    r"(?!.*\byou (?:\w+ )?(?:like|want|take|pick|choose) (?:to|for|when|if)\b)", re.I | re.S)
+OFFER = re.compile(r"\b(?:shall|should) i\b|\b(?:do|would) you (?:want|like) me to\b|\bwant me to\b", re.I)
 
 
 @dataclass
@@ -245,4 +248,6 @@ def intro_note(asked, text):
         line += f" Speech to text misheard a name: {found}."
     if asked.options and CHOICE.search(asked.question):
         line += " The question offered him a choice, so when he names one the label is PICK."
+    elif OFFER.search(asked.question):
+        line += " You offered to do something, so when he says yes the label is ORDER."
     return line + " When he also asks for something done in these words, the label is ORDER."

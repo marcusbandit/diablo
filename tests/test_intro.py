@@ -250,6 +250,21 @@ class TestConversation(unittest.TestCase):
         self.assertNotIn("Wrong one.", found)
         self.assertEqual(found.count("It is Paris."), 1)
 
+    def test_a_message_that_went_to_his_phone_was_never_said_here(self):
+        found = talk([row(1, "assistant", "Shall I sort the garden log?", personas.DIABLO, ago=60),
+                      row(2, "assistant", "The backup is done.", personas.DIABLO, ago=30, pushed=True, kind="restart"),
+                      {**row(3, "assistant", "The weekly list is ready.", personas.DIABLO, ago=20), "source": "schedule"},
+                      row(4, "assistant", "Have you eaten?", personas.MILIM, ago=10, pushed=False, kind="proactive")],
+                     persona=personas.DIABLO)
+        self.assertEqual(found.split("\n"), ["Diablo, you (1 min ago): Shall I sort the garden log?",
+                                             "Milim (10 s ago): Have you eaten?"])
+
+    def test_of_a_reply_he_stopped_only_what_he_heard_is_kept(self):
+        found = talk([row(1, "assistant", "The fern is fine. The fig is dry. Shall I order soil?", personas.MILIM, ago=5,
+                          cut_off={"heard": ["The fern is fine."], "cut_in": "The fig is dry.", "at": 1.0})])
+        self.assertIn("The fern is fine. The fig is dry. (he stopped you here", found)
+        self.assertNotIn("soil", found)
+
     def test_links_and_markdown_are_left_out(self):
         found = talk([row(1, "assistant", "See **[the page](https://example.com/a?b=c)** now.", personas.MILIM)])
         self.assertTrue(found.endswith(": See the page now."))
@@ -300,6 +315,14 @@ class TestSilence(unittest.TestCase):
         self.assertIn("first thing he hears", g.note())
         self.assertFalse(g.repeats("SILENT"))
 
+    def test_a_plain_request_is_pointed_out_and_small_talk_is_not(self):
+        for words, asks in (("It is, yes, so please keep that written down.", True), ("Can you read that in German?", True),
+                            ("Could you also water the fern?", True), ("I want you to turn it down.", True),
+                            ("Remind me to buy a bulb.", True), ("Can you hear me?", False), ("Yes, please.", False),
+                            ("Good morning.", False), ("I want you.", False), ("The fern looks fine.", False)):
+            with self.subTest(words):
+                self.assertEqual(intro.REQUEST in intro.prompt(words, personas.MILIM, nihongo=""), asks)
+
     def test_an_answer_or_small_talk_is_silent_and_work_gets_its_line(self):
         for written in ("HIS_ANSWER", "CHAT", "HIS_ANSWER.", "**CHAT**", "HIS_ANSWER: Well done!", "CHAT\n\nHe is only tired."):
             self.assertEqual(intro.read(written), intro.SILENT, written)
@@ -307,10 +330,18 @@ class TestSilence(unittest.TestCase):
         self.assertEqual(intro.read("**LOOKUP:** Let me check the trains."), "Let me check the trains.")
         self.assertEqual(intro.read("PICK: The blue one it is, then."), "The blue one it is, then.")
         self.assertEqual(intro.read("FACT: Tokyo is on the east coast."), "Tokyo is on the east coast.")
+        self.assertEqual(intro.read("ORDER: Adding milk to the list. LOOKUP: Let me check the weather."),
+                         "Adding milk to the list.")
+        self.assertEqual(intro.read("ORDER: Noting the fern's spot.\n\nThe label must come first."), "Noting the fern's spot.")
+        self.assertEqual(intro.read("LOOKUP - Let me check that."), "Let me check that.")
+        self.assertEqual(intro.read("LOOKUP \u2014 Let me check that."), "Let me check that.")
+        self.assertEqual(intro.read("ORDER: Sure, asking Alex what he wants for dinner."),
+                         "Sure, asking Alex what he wants for dinner.")
 
     def test_the_models_own_thinking_is_never_said(self):
         for written in ("He wants a reminder, so I will confirm it.", "", "Order in the kitchen it is.", "ORDER:",
-                        "ORDER: Let's begin. Hmm, that's a request to start, so I will confirm it."):
+                        "ORDER: Let's begin. Hmm, that's a request to start, so I will confirm it.",
+                        "ORDER: Turning it up now... wait, I'm sorry, that's not what he asked."):
             self.assertEqual(intro.read(written), "", written)
 
     def test_a_fact_in_the_answer_window_is_not_given_for_him(self):
