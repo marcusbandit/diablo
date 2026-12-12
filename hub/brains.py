@@ -1811,12 +1811,12 @@ def spoken(origin):
 
 def japanese_note(said):
     """The turn's [japanese coach] note while coach mode is on (hub/coach.py), else its chance
-    [japanese] note (hub/japanese.py), or "" when the level cannot be read."""
+    [japanese] note (hub/japanese.py) over the words he has completed, or "" when they cannot be read."""
     put = None if standby.is_standby() else settings.set_setting
     try:
         if coach.coaching():
             return coach.note(said, put=put)
-        return japanese.note(said, put=put)
+        return japanese.note(said, put=put, known=coach.known(), missed=coach.missed())
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""

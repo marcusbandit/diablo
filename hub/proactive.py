@@ -199,11 +199,14 @@ def talk(now, window_s, topics=()):
 
     try:
         rows = [m for m in db.messages_since(now - window_s) if m.get("ts") is None or m["ts"] <= now]
+        practised = db.coach_last_line() or 0.0
     except Exception:
         logger.exception("could not read the recent conversation")
         return {"last_turn_s": 0.0, "topics": set(topics), "unread": True}
     turns = [m for m in rows if is_turn(m)]
     last = max((float(m["ts"]) for m in turns if m.get("ts") is not None), default=None)
+    if now - window_s <= practised <= now:
+        last = max(last or 0.0, practised)
     return {"last_turn_s": None if last is None else max(0.0, now - last),
             "topics": {topic for topic in topics if any(mentions(m, topic) for m in turns)}}
 
