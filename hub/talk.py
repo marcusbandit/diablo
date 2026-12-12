@@ -196,7 +196,7 @@ async def brain_turn(conv, caller, callee, text, under=None):
     note = NOTE.format(caller=personas.name(caller), him=him, tool=tool_for(callee))
     notes = [note] + ([head(callee)] + lines(callee) if lines(callee) else [])
     message = brains.prefix(origin, notes) + "\n" + text
-    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee, under=under)
+    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee, under=under, recap=text)
     return turn.text or "", turn.error or ""
 
 

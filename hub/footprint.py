@@ -18,8 +18,9 @@ brain home.
     connectors         all but CONNECTORS_LEFT_OUT
     skill list         names and descriptions within SKILL_LIST_CHARS; over that the CLI keeps
                        every name and drops descriptions, so it cannot grow with each learned one
-    tool results       clipped to BASH_CHARS and MCP_TOKENS; the CLI keeps the rest in a file and
-                       says where
+    shell output       clipped to BASH_CHARS; the CLI keeps the rest in a file and says where.
+                       Results of other tools keep the CLI's own limit, since on a locked desk
+                       he could not open the file
 
 `python -m hub.footprint` starts a fresh session on this box the way the hub does, sends it one
 word and prints the tokens it cost.
@@ -36,7 +37,6 @@ RULE_FILES = ("**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**")
 CONNECTORS_LEFT_OUT = ("claude.ai Claude Docs", "claude.ai Google Slides")
 SKILL_LIST_CHARS = 3500
 BASH_CHARS = 12000
-MCP_TOKENS = 8000
 
 
 def box_hooks():
@@ -80,7 +80,6 @@ def environment(env):
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
         "SLASH_COMMAND_TOOL_CHAR_BUDGET": str(SKILL_LIST_CHARS),
         "BASH_MAX_OUTPUT_LENGTH": str(BASH_CHARS),
-        "MAX_MCP_OUTPUT_TOKENS": str(MCP_TOKENS),
     }
 
 
@@ -104,6 +103,8 @@ def measure(persona=None, prompt="Reply with the single word ok."):
             input=prompt, cwd=str(brains.home()), env=env, capture_output=True, text=True, timeout=180)
     finally:
         path.unlink(missing_ok=True)
+    if not done.stdout.strip():
+        raise RuntimeError(f"claude exited with code {done.returncode}: {done.stderr.strip()[-500:] or 'no output'}")
     result = json.loads(done.stdout)
     return result[-1] if isinstance(result, list) else result
 

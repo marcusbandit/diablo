@@ -222,6 +222,28 @@ class TestWindow(Case):
         text, _, _, _ = rolling.for_turn(seen=seen)
         self.assertIn("He fixed the shed.", text, "a fresh session gets everything again")
 
+    def test_a_turn_folded_before_the_session_heard_of_it_still_comes(self):
+        self.turn("start of the day", "Good morning.", None, ago=5 * 3600, backend="api")
+        seen = {}
+        _, _, in_full, given = rolling.for_turn(seen=seen, now=time.time() - 4.9 * 3600)
+        rolling.carried(seen, in_full, given)
+        self.turn("water the ferns", "Reminder set.", None, ago=3 * 3600, backend="api")
+        self.put(2, 120, step=60, source="telegram")
+        db.set_setting("memory.summary", json.dumps({"text": "Ferns came up.", "upto": time.time() - 2 * 3600, "at": time.time()}))
+        text, _, in_full, given = rolling.for_turn(seen=seen)
+        self.assertIn("water the ferns", text)
+        rolling.carried(seen, in_full, given)
+        text, _, _, _ = rolling.for_turn(seen=seen)
+        self.assertNotIn("water the ferns", text or "")
+
+    def test_a_full_session_waits_a_while_for_a_background_command(self):
+        session = mock.Mock(used=True, busy=False, tokens=rolling.SESSION_TOKENS, tasks=[])
+        self.assertTrue(rolling.full(session))
+        session.tasks = ["b1"]
+        self.assertFalse(rolling.full(session))
+        session.tokens = 2 * rolling.SESSION_TOKENS
+        self.assertTrue(rolling.full(session))
+
     def test_what_did_not_fit_comes_again_until_it_did(self):
         for i in range(6):
             self.turn(f"step {i} " + "x" * 400, f"reply {i} " + "y" * 400, None, ago=600 - i * 60, backend="api")
@@ -268,7 +290,10 @@ class TestWindow(Case):
             self.assertIn("Fix the bus app", threads.assemble(threads.Pick(), recent_ids=set(), seen=seen, given=[]))
 
     def test_a_grown_session_rolls_over_only_while_he_is_away(self):
-        session = mock.Mock(used=True, busy=False, tokens=rolling.ROLL_TOKENS)
+        session = mock.Mock(used=True, busy=False, tokens=rolling.ROLL_TOKENS, tasks=[])
+        session.tasks = ["b1"]
+        self.assertFalse(rolling.rolls_over(session, 3600), "closing it would end his background command")
+        session.tasks = []
         self.assertTrue(rolling.rolls_over(session, rolling.ROLL_IDLE_S))
         self.assertFalse(rolling.rolls_over(session, 20))
         session.busy = True

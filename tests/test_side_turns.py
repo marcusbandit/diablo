@@ -205,6 +205,46 @@ class TestSideSession(Case):
         self.assertEqual([m["fork_from"] for m in made], ["gone", ""])
         self.assertEqual({m["asks"] for m in made}, {"side-4"})
 
+    def asked(self, start, **known):
+        """The messages run_claude or run_side sent, with a session that loses its first turn when known."""
+        sent = []
+
+        class Fake:
+            used, busy, tokens, tasks, said, session_id = True, False, 0, [], "", ""
+
+            def __init__(self, *args, **kwargs):
+                self.seen, self.stderr, self.lost = dict(known), [], bool(known)
+
+            async def turn(self, content, *args):
+                sent.append(content)
+                lost, self.lost = self.lost, False
+                return brains.Turn(error="No conversation found with session ID") if lost else brains.Turn(text="Here.")
+
+            async def close(self):
+                pass
+
+        with mock.patch.object(brains, "new_session", Fake), mock.patch.dict(brains._sessions, clear=True), \
+                mock.patch.object(brains.rolling, "block", return_value="(everything so far)"):
+            asyncio.run(start())
+        return sent
+
+    def test_a_replaced_session_is_told_what_the_lost_one_held(self):
+        sent = self.asked(lambda: brains.run_claude("main", "go on", None, None), told=1)
+        self.assertEqual(sent, ["go on", "(everything so far)\ngo on"])
+
+    def test_a_run_with_no_session_to_fork_gets_the_conversation(self):
+        sent = self.asked(lambda: brains.run_side("main", "what did you do", None, None, persona=M, recap="what did you do"))
+        self.assertEqual(sent, ["(everything so far)\nwhat did you do"])
+        sent = self.asked(lambda: brains.run_side("main", "bracket with it", None, None, persona=M))
+        self.assertEqual(sent, ["bracket with it"])
+
+    def test_a_session_knows_its_background_commands(self):
+        session = brains.ClaudeSession("main")
+        session.stray({"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "b1"}]})
+        self.assertEqual(session.tasks, ["b1"])
+        session.stray({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
+        self.assertEqual(session.tasks, [])
+
     def test_stopping_one_leaves_the_other(self):
         his, hers = mock.Mock(persona=D), mock.Mock(persona=M)
         with mock.patch.dict(brains._side, {"main": {his, hers}}):

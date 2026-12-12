@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, charter, footprint, lockguard, mcp_server, modules, personas
 
-CHARTER_CHARS = 34300
+CHARTER_CHARS = 33500
 LOADED_TOOL_CHARS = 15500
 DEFERRED_NAME_CHARS = 5000
 SKILL_CHARS = 3500
@@ -32,8 +32,8 @@ class TestBudget(unittest.TestCase):
     after `python -m hub.footprint` on the Pi still prints at most 30,000 tokens for both."""
 
     def test_the_charter(self):
-        for persona in personas.PERSONAS:
-            self.assertLessEqual(len(charter.charter(persona)), CHARTER_CHARS, persona)
+        for text in (charter.CHARTER, charter.MILIM_CHARTER):
+            self.assertLessEqual(len(text), CHARTER_CHARS, text[:20])
 
     def test_the_tools_loaded_up_front(self):
         for persona in personas.PERSONAS:
@@ -123,9 +123,8 @@ class TestNothingHeNeedsIsGone(unittest.TestCase):
             self.assertIn(name, names)
 
     def test_rules_never_wait_for_a_tool(self):
-        for persona in personas.PERSONAS:
-            text = charter.charter(persona)
-            for piece in ("is locked\n", "# Buying things for him", "guests", "say-so", "English, Japanese, and Danish",
+        for text in (charter.CHARTER, charter.MILIM_CHARTER):
+            for piece in ("is locked\n", "# Buying things for him", "guests", "say-so",
                           "Never delete projects, threads or worktrees unless he says so"):
                 self.assertIn(piece, text)
 

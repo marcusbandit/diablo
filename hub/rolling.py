@@ -80,10 +80,18 @@ def session_tokens():
     return _num("memory.session_tokens", SESSION_TOKENS)
 
 
+def full(session):
+    """Whether a session is past its cap and starts over before its next turn. One whose background
+    command still runs gets half as much again to let it finish."""
+    cap = session_tokens() * (1.5 if session.tasks else 1)
+    return bool(session.used) and not session.busy and session.tokens >= cap
+
+
 def rolls_over(session, idle):
     """Whether a session that sat idle this many seconds has grown enough to start over while he is
-    not waiting. The next turn gets the conversation in full, as it does past memory.session_tokens."""
-    return bool(session.used) and not session.busy and session.tokens >= _num("memory.roll_tokens", ROLL_TOKENS) \
+    not waiting. One whose background command still runs is left alone, since closing it would end
+    the command. The next turn gets the conversation in full, as it does past memory.session_tokens."""
+    return bool(session.used) and not session.busy and not session.tasks and session.tokens >= _num("memory.roll_tokens", ROLL_TOKENS) \
         and idle >= _num("memory.roll_idle_s", ROLL_IDLE_S)
 
 
@@ -159,7 +167,7 @@ def carried(seen, turns, given=(), now=None):
 
 def line(turn, full, seen=()):
     text = context._turn_line(turn, full, FULL if full else SHORT)
-    return text + " (held)" if held(turn, seen) else text
+    return text + " (your own turn in this session, he cut the reply off)" if held(turn, seen) else text
 
 
 def summary_key(persona=None):
@@ -224,10 +232,16 @@ def compose(now=None, skip=None, seen=(), rows=None, max_chars=None, persona=Non
         rows = db.get_messages(SCAN) if rows is None else rows
         found = context.turns(now=now, skip=skip, limit=len(rows) + 1, rows=rows)
     window, older = split(now, skip, rows, persona, found)
-    told = ("told",) in seen
-    kept = {} if told else summary(now, persona)
-    loose = [t for t in unfolded(older, now, persona) if not held(t, seen) and not (told and ("earlier", t["ids"][0]) in seen)]
-    left = 0 if told else max(0, len(loose) - EARLIER_LINES)
+    newest = max([t["ts"] or 0 for t in window + older], default=0)
+    told = next((key[1] for key in seen if key[0] == "told"), None)
+    kept = {} if told is not None else summary(now, persona)
+    if told is None:
+        loose = unfolded(older, now, persona)
+    else:
+        # The session is never given the summary again, so a turn it did not hear of comes even when a fold took it.
+        loose = [t for t in older if (t["ts"] or 0) > told and ("earlier", t["ids"][0]) not in seen]
+    loose = [t for t in loose if not held(t, seen)]
+    left = max(0, len(loose) - EARLIER_LINES)
     loose = loose[:EARLIER_LINES]
     own = [t for t in window if held(t, seen) and not (t.get("cut") and ("cut", t["ids"][0]) not in seen)]
     window = [t for t in window if t not in own]
@@ -258,7 +272,7 @@ def compose(now=None, skip=None, seen=(), rows=None, max_chars=None, persona=Non
         if not earlier and not recent and not aside and not between:
             return None
         lines = earlier + recent + aside + between
-        return "\n".join([NEW_HEAD] + lines) if told else "\n".join([head] + lines) + ")"
+        return "\n".join([NEW_HEAD] + lines) if told is not None else "\n".join([head] + lines) + ")"
 
     out = build()
     while out is not None and len(out) > max_chars:
@@ -283,7 +297,8 @@ def compose(now=None, skip=None, seen=(), rows=None, max_chars=None, persona=Non
         out = build()
     given = []
     if out is not None:
-        given = [("told",)] + [("earlier", t["ids"][0]) for t in loose] + [("talk", t.get("at")) for t in talks]
+        given = [("told", newest)] if told is None else []
+        given += [("earlier", t["ids"][0]) for t in loose] + [("talk", t.get("at")) for t in talks]
         given += [("pointer", t["ids"][-1]) for t in nearby] + [("cut", t["ids"][0]) for t in window if t.get("cut")]
     return out, sorted([(t, False) for t in own] + list(zip(window, full)), key=lambda kept: kept[0]["ts"] or 0), given
 
