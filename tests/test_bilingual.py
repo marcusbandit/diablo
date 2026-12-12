@@ -93,6 +93,10 @@ class JapaneseCase(unittest.TestCase):
                 clip = Clip(said("Korewa oishi."), [(0.0, 0.8, 0.1, 0.6)], {0.0: text}, sure=sure)
                 self.assertEqual(bilingual.transcribe(clip), ("Korewa oishi.", "en"))
 
+    def test_english_spelled_out_in_katakana_is_refused(self):
+        clip = Clip(said("Visit samui or azei today."), [(0.0, 2.0, 0.3, 0.05)], {0.0: "ヴィジット、サムーイ、オア、アツイ、トゥデイ"})
+        self.assertNotIn("ヴィジット", bilingual.transcribe(clip)[0])
+
     def test_an_expected_answer_is_heard_as_japanese_when_it_is_not_clearly_english(self):
         pieces = [(0.0, 0.8, 0.12, 0.02)]
         self.assertEqual(bilingual.transcribe(Clip(said("Necro."), pieces, {0.0: "ねこ"}))[0], "Necro.")

@@ -28,6 +28,7 @@ LOW_LOGPROB = -0.55
 LOST_WORD_S = 2.5
 ENGLISH_SURE = 0.5
 JAPANESE_SHARE = 0.3
+JAPANESE_LIKELY = 0.25
 WORD_SURE = 0.7
 TOPIC_SURE = 0.9
 BRIDGE = 2
@@ -211,6 +212,12 @@ def believable(heard, seconds):
         and len(text) <= 4 + CHARS_PER_S * seconds
 
 
+def spelled_out(text):
+    """Whether a Japanese decode is mostly katakana, the way it writes down the sound of English."""
+    kana = SCRIPT.findall(text)
+    return len(kana) > 2 and 3 * len(NATIVE.findall(text)) < len(kana)
+
+
 def _said(words):
     return "".join(word.text for word in words).strip()
 
@@ -321,13 +328,14 @@ def transcribe(decoder, expected=False, names=frozenset()):
         if runs and runs[-1][0] == tag and piece.start - runs[-1][2] < JOIN_S:
             runs[-1][2] = piece.end
             runs[-1][3] += words
+            runs[-1][4] = max(runs[-1][4], piece.japanese)
         else:
-            runs.append([tag, piece.start, piece.end, list(words)])
+            runs.append([tag, piece.start, piece.end, list(words), piece.japanese])
     parts, changed = [], False
-    for tag, start, end, words in runs:
+    for tag, start, end, words, sure in runs:
         if tag == "ja":
             heard = _japanese(decoder, start, end)
-            if heard:
+            if heard and (expected or sure >= JAPANESE_LIKELY or not spelled_out(heard)):
                 parts.append(heard)
                 changed = True
                 continue
