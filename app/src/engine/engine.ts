@@ -10,6 +10,10 @@ import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, Claud
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
 
+/** How far back a reply's voice is asked for again. */
+const UNVOICED_S = 24 * 3600;
+const UNVOICED_LINES = 30;
+
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
 
@@ -875,8 +879,10 @@ export class Engine {
 
   /** Fetches a section past its cursor; the first pull takes the newest page. */
   private async pull(hub: Hub, section: string) {
-    let cursor = this.store.cursor(section);
-    const first = cursor == null;
+    const held = this.store.cursor(section);
+    const first = held == null;
+    const unvoiced = this.unvoiced(section);
+    let cursor = held != null && unvoiced != null ? Math.min(held, unvoiced - 1) : held;
     let fresh = false;
     for (let page = 0; page < 10; page++) {
       const batch = await hub.messages(section, cursor == null ? { limit: 200 } : { after: cursor, limit: 200 });
@@ -885,12 +891,19 @@ export class Engine {
       this.store.addMessages(section, batch);
       if (batch.some((m) => m.role === "assistant" && !before.has(m.id))) fresh = true;
       cursor = Math.max(...batch.map((m) => m.id));
-      this.store.setCursor(section, cursor);
+      this.store.setCursor(section, Math.max(cursor, held ?? 0));
       if (batch.length < 200) break;
     }
     this.show(section);
     if (fresh && !first) this.speak();
     this.saveSoon();
+  }
+
+  /** The oldest of the latest replies with cues whose voice is not known here: it may have been said while the app was away. */
+  private unvoiced(section: string): number | null {
+    const since = Date.now() / 1000 - UNVOICED_S;
+    const waiting = this.store.messages(section).slice(-UNVOICED_LINES).filter((m) => m.expressive && !m.voice && m.ts >= since);
+    return waiting.length ? Math.min(...waiting.map((m) => m.id)) : null;
   }
 
   private async flushOutbox() {

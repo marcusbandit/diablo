@@ -451,6 +451,21 @@ describe("the event stream", () => {
     expect(texts(e)).toEqual(["sent:The lamp is off."]);
   });
 
+  test("a reply spoken while the app was away gets its voice on return", async () => {
+    const hub = fakeHub();
+    const m = hub.say("The lamp is off.");
+    m.expressive = "[calm] The lamp is off.";
+    hub.say("Anything else?");
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => hub.streaming === 1 && texts(e).length === 2);
+    e.setForeground(false);
+    m.voice = { engine: "fish", model: "s3-pro", cues: true, text: m.expressive };
+    e.setForeground(true);
+    await until(() => e.state.conversations[MAIN][0].voice != null);
+    expect(texts(e).length).toBe(2);
+  });
+
   test("a turn anywhere shows as thinking", async () => {
     const hub = fakeHub();
     const e = engine([hub.base]);
