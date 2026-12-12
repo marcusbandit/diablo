@@ -29,8 +29,11 @@ LOST_WORD_S = 2.5
 ENGLISH_SURE = 0.5
 JAPANESE_SHARE = 0.3
 JAPANESE_LIKELY = 0.25
+JAPANESE_LEAST = 0.15
+JAPANESE_ALONE = 0.5
 WORD_SURE = 0.7
 TOPIC_SURE = 0.9
+GUESSED = 0.5
 BRIDGE = 2
 JOIN_S = 0.8
 PAD_S = 0.12
@@ -51,6 +54,7 @@ ABOUT = re.compile(r"\b(?:means?|meant|meaning|say|said|saying|word|translate|tr
 LEADING = frozenset("wa ga wo".split())
 ENDINGS = frozenset("ka ne yo na no wa ga o de desu des mas ni to mo".split())
 ALONE = frozenset(romaji.short_vowels(word) for word in japanese.SAID_ALONE)
+ENGLISH_TOO = frozenset("to no o de na a".split())
 CLIPPED = re.compile(r"(?:mas|des|sh?ta)[ae]?$")
 _SPACED = re.compile(r"[^\w]+")
 _LETTERS = re.compile(r"[^\w'぀-ヿ一-鿿]+")
@@ -159,18 +163,20 @@ def spans(words, names=frozenset(), loose=False):
         else:
             found.append([at, at])
     kept = []
-    for first, last in found:
-        floor = kept[-1][1] + 1 if kept else 0
-        while first > floor and (_unsure(words[first - 1], names) or words[first - 1].bare.lower() in LEADING
+    for at, (first, last) in enumerate(found):
+        floor = max(kept[-1][1] + 1 if kept else 0, first - BRIDGE)
+        ceiling = found[at + 1][0] if at + 1 < len(found) else len(words)
+        while first > floor and (_unsure(words[first - 1], names, GUESSED) or words[first - 1].bare.lower() in LEADING
                                  or words[first].bare.lower() in LEADING and words[first - 1].sure < TOPIC_SURE
                                  and not is_name(words[first - 1].bare, names)):
             first -= 1
-        while last + 1 < len(words) and _joins(words[last + 1], names):
+        while last + 1 < ceiling and _joins(words[last + 1], names):
             last += 1
         inside = [word.bare for word in words[first:last + 1] if _foreign(word, names)]
         known = [word for word in inside if is_japanese(word, names)]
         if all(word.lower() in romaji.PARTICLES for word in inside) \
-                or is_name("".join(word.bare for word in words[first:last + 1]), names):
+                or any(is_name("".join(word.bare for word in words[start:last + 1]), names)
+                       for start in (max(0, first - 1), first)):
             continue
         if len(set(map(str.lower, inside))) == 1 and not SCRIPT.search(inside[0]):
             near = " ".join(word.bare for word in words[max(0, first - NEARBY):last + 1 + NEARBY])
@@ -183,13 +189,16 @@ def spans(words, names=frozenset(), loose=False):
 
 def _joins(word, names):
     """Whether a word beside a Japanese one may belong to it: a particle, one the pass was unsure of,
-    or one that is spelled like Japanese too and was not heard clearly as English."""
-    return word.bare.lower() in ENDINGS or _unsure(word, names) \
-        or word.sure < TOPIC_SURE and romaji.to_kana(word.bare) is not None
+    or one that is spelled like Japanese too. to, no and the other particles that are English words
+    count only when they were not heard clearly."""
+    lower = word.bare.lower()
+    if lower in ENDINGS and lower not in ENGLISH_TOO:
+        return True
+    return _unsure(word, names) or word.sure < TOPIC_SURE and romaji.to_kana(word.bare) is not None
 
 
-def _unsure(word, names):
-    return word.sure < WORD_SURE and bool(word.bare) and not is_name(word.bare, names)
+def _unsure(word, names, below=WORD_SURE):
+    return word.sure < below and bool(word.bare) and not is_name(word.bare, names)
 
 
 def sounds_like(japanese_text, latin):
@@ -236,13 +245,18 @@ def _japanese(decoder, start, end):
 
 def _inside(decoder, words, names, loose):
     """An English piece with the Japanese words inside it heard again as Japanese. A stretch the
-    English pass already wrote in Japanese stays as it is."""
+    English pass already wrote in Japanese stays as it is, and one whose words it knew keeps them, in
+    kana, when the Japanese decode only spelled out the sound in katakana."""
     parts, at, changed = [], 0, False
     for first, last, known in spans(words, names, loose):
         latin = [word.bare for word in words[first:last + 1] if word.bare and not SCRIPT.search(word.bare)]
         if not latin:
             continue
         heard = _japanese(decoder, words[first].start, words[last].end)
+        if known and NATIVE.search(heard) is None:
+            kana = [romaji.to_kana(word) for word in latin]
+            if all(kana) and all(is_japanese(word, names) for word in latin):
+                heard = " ".join(kana)
         if not heard or not known and (not NATIVE.search(heard)
                                        or sounds_like(heard, "".join(latin)) < SOUNDS_LIKE):
             continue
@@ -262,12 +276,16 @@ def _mixed(words, names):
 
 
 def _tag(piece, words, names, expected):
-    """en, ja, or "" for a piece too unclear to tell, which goes with a Japanese neighbour."""
+    """en, ja, or "" for a piece too unclear to tell, which goes with a Japanese neighbour. Japanese has
+    to be likely in itself, not only likelier than English: English with an accent is often taken for
+    a third language. A piece the English pass heard nothing in has to be likelier still."""
     if piece.english >= ENGLISH_SURE or _mixed(words, names):
         return "en"
-    if piece.share >= (0.0 if expected else JAPANESE_SHARE) or any(is_japanese(w.bare, names) for w in words):
+    if not words:
+        return "ja" if piece.japanese >= JAPANESE_ALONE else "en"
+    if expected or any(is_japanese(word.bare, names) for word in words):
         return "ja"
-    return ""
+    return "ja" if piece.japanese >= JAPANESE_LEAST and piece.share >= JAPANESE_SHARE else ""
 
 
 def _settle(pieces, tags):

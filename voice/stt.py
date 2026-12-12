@@ -23,6 +23,7 @@ log = logging.getLogger("diablo.stt")
 
 LOCAL_TIMEOUT_S = 5.0
 LOCAL_CONNECT_S = 1.0
+SECOND_LOOK_S = 2.5
 BACKOFF_START_S = 30.0
 BACKOFF_MAX_S = 300.0
 BUSY = (409, 503)
@@ -97,12 +98,15 @@ def local_timeout(path, cfg):
         base = float(cfg.get("stt_local_timeout_s") or LOCAL_TIMEOUT_S)
     except (TypeError, ValueError):
         base = LOCAL_TIMEOUT_S
+    return base + clip_seconds(path) / 10.0
+
+
+def clip_seconds(path):
     try:
         with wave.open(str(path), "rb") as handle:
-            seconds = handle.getnframes() / float(handle.getframerate() or 1)
+            return handle.getnframes() / float(handle.getframerate() or 1)
     except (OSError, EOFError, wave.Error):
-        seconds = 0.0
-    return base + seconds / 10.0
+        return 0.0
 
 
 def language_params(cfg):
@@ -122,12 +126,12 @@ def language_params(cfg):
     return params
 
 
-def _ask(path, cfg, params, what="file"):
+def _ask(path, cfg, params, what="file", timeout=None, tries=3):
     token = Path(cfg["gvoice_token_path"]).read_text().strip()
     base = cfg["gvoice_base"].rstrip("/")
-    timeout = httpx.Timeout(local_timeout(path, cfg), connect=LOCAL_CONNECT_S)
+    timeout = httpx.Timeout(local_timeout(path, cfg) if timeout is None else timeout, connect=LOCAL_CONNECT_S)
     last_error = None
-    for attempt in range(3):
+    for attempt in range(tries):
         try:
             response = httpx.get(f"{base}/{what}" + (f"/{path}" if what == "file" else ""), params=params,
                                  headers={"X-Gvoice-Token": token}, timeout=timeout)
@@ -137,7 +141,7 @@ def _ask(path, cfg, params, what="file"):
             return response.json()
         except Busy as error:
             last_error = error
-            if attempt < 2:
+            if attempt < tries - 1:
                 time.sleep(1.2)
     raise last_error
 
@@ -161,33 +165,46 @@ def names():
 
 class Gvoice:
     """The decoder voice/bilingual.py works with, over the dictation daemon. The English pass of the
-    whole clip is kept, with the daemon's vocabulary applied to it."""
+    whole clip is kept, with the daemon's vocabulary applied to it. Everything after that pass shares
+    SECOND_LOOK_S and a tenth of the clip's length, and never waits for a busy daemon: the English
+    words are in hand by then."""
 
     def __init__(self, path, cfg):
         self.path, self.cfg = path, cfg
         self.english = None
+        self.until = None
+
+    def _again(self, params, what="file"):
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise httpx.ReadTimeout("the second look ran out of time")
+        return _ask(self.path, self.cfg, params, what, timeout=left, tries=1)
 
     def _part(self, start, end):
         return {"start": f"{start:.3f}", "end": f"{end:.3f}"} if end is not None else {}
 
     def words(self, language, start=0.0, end=None):
-        data = _ask(self.path, self.cfg, {"lang": language, "words": "1", **self._part(start, end)})
+        params = {"lang": language, "words": "1", **self._part(start, end)}
         whole = end is None
         if whole and language == "en":
+            data = _ask(self.path, self.cfg, params)
             self.english = str(data.get("text", "")).strip()
+            self.until = time.monotonic() + SECOND_LOOK_S + clip_seconds(self.path) / 10.0
+        else:
+            data = self._again(params)
         return bilingual.Pass(str(data.get("text" if whole else "heard") or "").strip(),
                               [bilingual.Word(*word) for word in data.get("words") or ()],
                               float(data.get("logprob") or 0.0))
 
     def pieces(self):
-        return [tuple(piece) for piece in _ask(self.path, self.cfg, {"pieces": "1"})["pieces"]]
+        return [tuple(piece) for piece in self._again({"pieces": "1"})["pieces"]]
 
     def language(self, start, end):
-        heard = _ask(self.path, self.cfg, {"detect": "en,ja", **self._part(start, end)})["languages"]
+        heard = self._again({"detect": "en,ja", **self._part(start, end)})["languages"]
         return heard["en"], heard["ja"]
 
     def rewritten(self, text):
-        return str(_ask(self.path, self.cfg, {"text": text}, "rewrite").get("text") or text).strip()
+        return str(self._again({"text": text}, "rewrite").get("text") or text).strip()
 
 
 def _gvoice(path, cfg, japanese=False):

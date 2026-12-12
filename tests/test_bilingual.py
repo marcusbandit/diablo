@@ -61,12 +61,23 @@ class EnglishCase(unittest.TestCase):
         self.check_untouched("Restart hoshizora when the build is done.")
         self.check_untouched("Restart Hoshisora when the build is done.", Hoshisora=0.4)
 
+    def test_a_name_heard_as_two_words_stays(self):
+        self.check_untouched("He did not say hoshi zora right in Japanese.")
+
     def test_one_japanese_word_in_plain_english_stays(self):
         self.check_untouched("We walked past the neko in the park.")
 
     def test_an_unsure_english_line_keeps_its_words(self):
         clip = Clip(said("Shut the viewer.", sure=0.5), [(0.0, 1.3, 0.8, 0.0)], logprob=-0.9)
         self.assertEqual(bilingual.transcribe(clip), ("Shut the viewer.", "en"))
+
+    def test_accented_english_taken_for_a_third_language_stays(self):
+        clip = Clip(said("Shut the viewer."), [(0.0, 1.2, 0.08, 0.04)], {0.0: "車のビューを閉じる"}, logprob=-0.6)
+        self.assertEqual(bilingual.transcribe(clip, names=NAMES), ("Shut the viewer.", "en"))
+
+    def test_a_breath_after_the_line_adds_nothing(self):
+        clip = Clip(said("Shut the viewer."), [(0.0, 1.2, 0.9, 0.0), (2.5, 3.2, 0.02, 0.01)], {2.5: "はい"}, logprob=-0.6)
+        self.assertEqual(bilingual.transcribe(clip, names=NAMES), ("Shut the viewer.", "en"))
 
     def test_silence(self):
         self.assertEqual(bilingual.transcribe(Clip([]), expected=True), ("", "en"))
@@ -126,6 +137,28 @@ class MixedCase(unittest.TestCase):
         words = said("So it is 寒いですね today, right?")
         clip = Clip(words, [(0.0, 2.4, 0.3, 0.6)], {0.8: "なにか"})
         self.assertEqual(bilingual.transcribe(clip), ("So it is 寒いですね today, right?", "en"))
+
+    def test_the_english_words_after_a_japanese_one_stay(self):
+        for line, at, heard, want in (
+                ("Say arigato to the whole team.", 0.4, "ありがとう", "Say ありがとう to the whole team."),
+                ("He said gomen, no problem at all.", 0.8, "ごめん", "He said ごめん no problem at all.")):
+            with self.subTest(line):
+                clip = Clip(said(line), [(0.0, 3.0, 0.95, 0.0)], {at: heard})
+                self.assertEqual(bilingual.transcribe(clip)[0], want)
+
+    def test_unsure_english_before_a_japanese_word_stays(self):
+        clip = Clip(said("Please delete the old sugoi folder now.", delete=0.65, the=0.6, old=0.6),
+                    [(0.0, 3.0, 0.95, 0.0)], {1.6: "すごい"})
+        self.assertEqual(bilingual.transcribe(clip)[0], "Please delete the old すごい folder now.")
+
+    def test_two_stretches_side_by_side_are_each_written_once(self):
+        words = said("sugoi blah blah blah kawaii desu today friend", sugoi=0.5, blah=0.5, kawaii=0.5)
+        clip = Clip(words, [(0.0, 3.3, 0.95, 0.0)], {0.0: "すごい", 1.6: "かわいいです"})
+        self.assertEqual(bilingual.transcribe(clip)[0].count("かわいい"), 1)
+
+    def test_known_words_keep_their_kana_when_only_the_sound_was_spelled_out(self):
+        clip = Clip(said("And then he said genki desuka to me there."), [(0.0, 3.6, 0.95, 0.0)], {1.6: "ゲンキーダスカー"})
+        self.assertIn("げんき", bilingual.transcribe(clip)[0])
 
     def test_a_hyphenated_word_is_one_word(self):
         words = [Word(" Go", 0.0, 0.2, 0.9), Word("-me", 0.2, 0.4, 0.9), Word("-en,", 0.4, 0.6, 0.9)]

@@ -86,6 +86,24 @@ class DeskFallbackTest(unittest.TestCase):
         self.assertEqual(self.run_it(), ("Arigato.", "local"))
         self.assertEqual(self.posts, [])
 
+    def test_a_busy_daemon_is_not_waited_on_for_the_second_look(self):
+        replies = [{"text": "Arigato.", "logprob": -0.3, "words": [[" Arigato.", 0.1, 0.8, 0.6]]}]
+        self.local = lambda url: answer(200, url, replies.pop()) if replies else answer(409, url)
+        self.assertEqual(self.run_it(), ("Arigato.", "local"))
+        self.assertEqual(len(self.gets), 2)
+
+    def test_the_second_look_shares_one_deadline(self):
+        now = [100.0]
+
+        def slow(url):
+            now[0] += 2.0
+            return answer(200, url, {"pieces": [[0.1, 0.9]], "languages": {"en": 0.1, "ja": 0.8}, "text": "Arigato.",
+                                     "heard": "ありがとう", "logprob": -0.3, "words": [[" Arigato.", 0.1, 0.8, 0.6]]})
+        self.local = slow
+        with mock.patch.object(stt.time, "monotonic", lambda: now[0]):
+            self.assertEqual(self.run_it()[0], "Arigato.")
+        self.assertEqual(len(self.gets), 3)
+
     def test_auto_names_the_languages_it_may_pick(self):
         self.cfg.update(stt_language="auto", stt_languages="en, ja")
         self.run_it()
@@ -110,10 +128,11 @@ class DeskFallbackTest(unittest.TestCase):
         from voice import config
         path = Path(self.tmp.name) / ".config" / "diablo" / "config.toml"
         path.parent.mkdir(parents=True)
-        path.write_text('stt_language = "auto"\nstt_languages = "en,ja"\n')
+        path.write_text('stt_language = "auto"\nstt_languages = "en,ja"\nstt_japanese = "off"\n')
         with mock.patch.dict("os.environ", {"HOME": self.tmp.name}):
             cfg = config.load_config()
         self.assertEqual(stt.language_params(cfg), {"lang": "auto", "langs": "en,ja"})
+        self.assertFalse(stt.second_look(cfg))
 
     def test_local_has_a_short_read_timeout(self):
         self.run_it()

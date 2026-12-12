@@ -11,6 +11,7 @@ DEFAULTS = {
     "stt_local_timeout_s": 5.0,
     "stt_language": "en",
     "stt_languages": "en,ja",
+    "stt_japanese": "on",
     "mic_device": "",
     "sample_rate": 16000,
     "silero_path": "~/.local/share/diablo/silero_vad.onnx",
