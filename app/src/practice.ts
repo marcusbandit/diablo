@@ -1,5 +1,7 @@
 /** The Japanese practice session as the hub tells it (GET /v1/coach), read into what the room draws. */
 
+import type { Pair } from "./furigana";
+
 export type Ask = "mean" | "repeat" | "say" | "reply";
 export type Said = { id: number; mine: boolean; text: string; verdict: string; clientId?: string | null };
 /** big is what stands large: the Japanese line, or the English when he is to say it in Japanese. */
@@ -8,12 +10,14 @@ export type Session = { id: number; asking: boolean; right: number; missed: numb
 export type Practice = { on: boolean; session: Session | null; last: { right: number; missed: number } | null };
 
 const ASKS: Record<string, Ask> = { mean: "mean", repeat: "repeat", say: "say", answer: "reply" };
-const KANA = /^[぀-ヿ　-〿＀-￯\s]*$/;
 
 type Raw = Record<string, unknown>;
 const obj = (v: unknown): Raw | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : null);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+const pairs = (v: unknown): Pair[] | null =>
+  Array.isArray(v) ? v.filter((p): p is Pair => Array.isArray(p) && !!str(p[0]) && !!str(p[1])).map((p): Pair => [p[0], p[1]]) : null;
 
 function open(v: unknown): Open | null {
   const x = obj(v);
@@ -71,8 +75,8 @@ export const bigSize = (text: string) => (text.length <= 5 ? 52 : text.length <=
 
 export const COLOURS = ["green", "yellow", "red", "new"] as const;
 export type Colour = (typeof COLOURS)[number];
-/** reading is empty when the word is kana already. days of need is how far it is to green. */
-export type Word = { word: string; reading: string; meaning: string; days: number };
+/** ruby is each kanji run with its reading, null from a hub too old to say. days of need is how far it is to green. */
+export type Word = { word: string; ruby: Pair[] | null; meaning: string; days: number };
 export type Words = { need: number; by: Record<Colour, Word[]> };
 
 /** His words as the hub tells them (GET /v1/coach/words). */
@@ -84,7 +88,7 @@ export function readWords(v: unknown): Words | null {
     (Array.isArray(by[colour]) ? (by[colour] as unknown[]) : [])
       .map(obj)
       .filter((w): w is Raw => !!w && !!str(w.word))
-      .map((w) => ({ word: str(w.word), reading: KANA.test(str(w.word)) ? "" : str(w.reading), meaning: str(w.meaning), days: num(w.days) }));
+      .map((w) => ({ word: str(w.word), ruby: pairs(w.ruby), meaning: str(w.meaning), days: num(w.days) }));
   return { need: num(x.green_days), by: { green: list("green"), yellow: list("yellow"), red: list("red"), new: list("new") } };
 }
 

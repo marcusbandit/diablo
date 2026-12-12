@@ -104,6 +104,12 @@ export const bedtimeIntro = {
   mark: () => SecureStore.setItemAsync("bedtime-intro-seen", "1"),
 };
 
+/** The version of the app that was opened last, for the What changed card. */
+export const lastVersion = {
+  read: () => SecureStore.getItemAsync("last-version"),
+  write: (version: string) => SecureStore.setItemAsync("last-version", version),
+};
+
 /** Whether replies show their voice cues. */
 export const voiceCues = {
   read: async () => (await SecureStore.getItemAsync("voice-cues")) === "1",

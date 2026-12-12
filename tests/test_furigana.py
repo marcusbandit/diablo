@@ -23,6 +23,19 @@ class AlignCase(unittest.TestCase):
     def test_kana_between_kanji_splits_the_reading(self):
         self.assertEqual(furigana.align("お疲れ様", "オツカレサマ"), [["疲", "つか"], ["様", "さま"]])
 
+    def test_phrases_get_readings_over_the_kanji_only(self):
+        for word, reading, pairs in (
+            ("ちょっと待って", "ちょっとまって", [["待", "ま"]]),
+            ("行きましょう", "いきましょう", [["行", "い"]]),
+            ("行きます", "いきます", [["行", "い"]]),
+            ("安い", "やすい", [["安", "やす"]]),
+            ("駅", "えき", [["駅", "えき"]]),
+            ("食べ物", "たべもの", [["食", "た"], ["物", "もの"]]),
+            ("日本語", "にほんご", [["日本語", "にほんご"]]),
+            ("すみません", "すみません", []),
+        ):
+            self.assertEqual(furigana.align(word, reading), pairs, word)
+
     def test_a_kanji_word_takes_the_whole_reading(self):
         self.assertEqual(furigana.align("大丈夫", "ダイジョウブ"), [["大丈夫", "だいじょうぶ"]])
 

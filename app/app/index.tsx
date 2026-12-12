@@ -26,11 +26,12 @@ import { EarsToggle } from "../src/ui/Ears";
 import { Camera, Menu } from "../src/ui/Icon";
 import { Overview, useAssistLeft } from "../src/ui/Overview";
 import { TalkPane } from "../src/ui/TalkPane";
-import { offered, UpdateOffer } from "../src/ui/Update";
+import { offered, UpdateOffer, WhatChanged } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
 import { useDraft } from "../src/useDraft";
 import { useNow } from "../src/useNow";
 import { useUpdate } from "../src/useUpdate";
+import { useWhatChanged } from "../src/useWhatChanged";
 import { useReducedMotion } from "react-native-reanimated";
 
 /** Whether the assistant's introduction or the welcome was opened in this run of the app. */
@@ -99,11 +100,12 @@ function Top({ onMenu }: { onMenu: () => void }) {
   );
 }
 
-/** What waits above the field: an update, Claude's sign-in, a pairing to confirm, and how many asks need you. */
+/** What waits above the field: an update or what the last one changed, Claude's sign-in, a pairing to confirm, and how many asks need you. */
 function Notices() {
   const s = useEngine((x) => x);
   const asks = useAsks();
   const update = useUpdate();
+  const changed = useWhatChanged();
   const assistLeft = useAssistLeft();
   const card = { marginHorizontal: space(3), marginBottom: space(2), padding: space(4), borderRadius: radius.card, backgroundColor: color.raised, gap: space(3) } as const;
   return (
@@ -111,6 +113,10 @@ function Notices() {
       {offered(update) ? (
         <View style={card}>
           <UpdateOffer u={update} later />
+        </View>
+      ) : changed.length ? (
+        <View style={card}>
+          <WhatChanged lines={changed} />
         </View>
       ) : null}
       {claudeOut(s.claude) ? (

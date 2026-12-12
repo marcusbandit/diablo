@@ -41,6 +41,7 @@ import { pickPhotos } from "../src/pick";
 import { S } from "../src/strings";
 import { color, font, macro, radius, space, tone, type } from "../src/tokens";
 import { Cross, Picture, Plus } from "../src/ui/Icon";
+import { Group, Line as SettingLine } from "../src/ui/SettingsRows";
 import { useStored } from "../src/ui/Stored";
 import { engine, useEngine } from "../src/useEngine";
 
@@ -474,6 +475,9 @@ export default function MealsRoom() {
       {error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{error}</Text> : null}
       {today ? <MacroBar n={today.nutrients} /> : null}
       {today ? <Rest n={today.nutrients} columns={2} /> : null}
+      <Group>
+        <SettingLine label={S.rooms.taste} onPress={() => router.push("/taste")} />
+      </Group>
     </View>
   );
 

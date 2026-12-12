@@ -5,7 +5,8 @@ name: app release
 # the version in app/app.config.ts publishes it; a push that leaves the version alone stops after
 # the version check. Run by hand on main it publishes a new version the same way; for a version
 # that is out already it still builds and keeps the APK as a workflow artifact, so the signing can
-# be checked without a release. Every build keeps its APK as an artifact for a week.
+# be checked without a release. A version without its one-liners in app/changes.json is refused, and
+# they open the release's notes, where the hub reads them for the app's What changed card. Every build keeps its APK as an artifact for a week.
 # app/scripts/release.sh does the same from a box and stays the fallback.
 
 on:
@@ -54,6 +55,8 @@ jobs:
               || { echo "::error::versionCode $code is not higher than $last's (${last_code:-unknown}); Android would refuse the update. Raise it in app/app.config.ts"; exit 1; }
           fi
           [ "$GITHUB_REF" = refs/heads/main ] || publish=false
+          [ "$publish" = false ] || node app/scripts/what-changed.mjs "$version" >/dev/null \
+            || { echo "::error::app/changes.json has no good lines for $version; the app shows them as What changed"; exit 1; }
           echo "app-v$version, versionCode $code, last release ${last:-none}: build=$build publish=$publish"
           { echo "version=$version"; echo "code=$code"; echo "last=$last"; echo "build=$build"; echo "publish=$publish"; } >> "$GITHUB_OUTPUT"
 
@@ -149,4 +152,5 @@ jobs:
           fi
           start=(); [ -z "$LAST" ] || start=(--notes-start-tag "app-v$LAST")
           gh release create "app-v$VERSION" "$RUNNER_TEMP/diablo-next-$VERSION.apk" -R "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "Diablo next $VERSION" --generate-notes "${start[@]}"
+            --target "$GITHUB_SHA" --title "Diablo next $VERSION" \
+            --notes "$(node app/scripts/what-changed.mjs "$VERSION")" --generate-notes "${start[@]}"

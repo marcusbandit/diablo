@@ -485,6 +485,8 @@ export const S = {
     available: (v: string) => `Version ${v} is ready, sir`,
     update: "Update",
     later: "Later",
+    changed: "What changed",
+    close: "Close",
     downloading: (v: string, percent: number | null) => (percent == null ? `Downloading ${v}` : `Downloading ${v} · ${percent}%`),
     ready: (v: string) => `Downloaded ${v}, ready to install`,
     install: "Install",
@@ -655,7 +657,6 @@ export const S = {
   },
 
   drawer: {
-    today: "Today",
     sets: (n: number) => (n === 1 ? `${n} set` : `${n} sets`),
   },
 
