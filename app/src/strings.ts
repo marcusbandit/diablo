@@ -133,7 +133,47 @@ export const S = {
     offline: "Can't reach the hub to show these.",
   },
 
-  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera", taste: "Taste" },
+  rooms: { workout: "Workout", groceries: "Groceries", reminders: "Reminders", camera: "Camera", taste: "Taste", meals: "Meals", practice: "Japanese" },
+
+  /** The Meals room: today's calories and nutrients, the meals by day, logging by text or photo. */
+  meals: {
+    kcalToday: "kcal today",
+    nutrients: {
+      protein_g: "Protein",
+      carbs_g: "Carbs",
+      fat_g: "Fat",
+      saturated_fat_g: "Saturated fat",
+      fibre_g: "Fibre",
+      sugar_g: "Sugar",
+      salt_g: "Salt",
+      calcium_mg: "Calcium",
+      iron_mg: "Iron",
+      potassium_mg: "Potassium",
+      vitamin_c_mg: "Vitamin C",
+    } as Record<string, string>,
+    today: "Today",
+    yesterday: "Yesterday",
+    placeholder: "What you ate",
+    log: "Log",
+    library: "Choose a photo",
+    looking: "Looking at the plate",
+    estimating: "Estimating",
+    foods: "Foods",
+    addFood: "Add food",
+    foodName: "Food name",
+    grams: "g",
+    total: "Total",
+    logIt: "Log meal",
+    save: "Save",
+    cancel: "Cancel",
+    remove: "Remove",
+    reestimate: "Estimate nutrients",
+    noFood: "I don't see any food there, sir.",
+    photoFailed: "Couldn't read that photo. Try again.",
+    empty: "Nothing logged yet, sir.",
+    offline: "I can't reach the hub, sir.",
+    what: "Meal",
+  },
 
   /** The Taste room: what he and his people like and dislike. */
   taste: {
@@ -162,6 +202,29 @@ export const S = {
     secondHand: "Second hand",
     guessed: "Guessed",
     you: "You",
+    offline: "I can't reach the hub, sir.",
+  },
+
+  /** The Japanese practice room. */
+  practice: {
+    ask: {
+      mean: "What does this mean?",
+      repeat: "Say it after me",
+      say: "Say in Japanese",
+      reply: "Answer in Japanese",
+    } as Record<string, string>,
+    right: "right",
+    missed: "missed",
+    start: "Start",
+    stop: "Stop",
+    resume: "Resume",
+    last: "Last session",
+    said: "What was said",
+    hint: "Hint",
+    unknown: "Don't know",
+    placeholder: "Type an answer",
+    send: "Send",
+    empty: "No practice yet, sir.",
     offline: "I can't reach the hub, sir.",
   },
   ears: { label: "Listening", on: "On", talking: "On", trouble: "Stopped", off: "Off" },
@@ -360,6 +423,22 @@ export const S = {
     off: "Off",
   },
 
+  /** Bedtime: Milim's nudge when he reads in bed past lights out, its introduction and its line in Settings. */
+  bedtime: {
+    label: "Bedtime",
+    ask: "Let me see your open app so I can send you to sleep.",
+    done: "I'll nudge you to sleep when you read too late.",
+    sample: { name: "Milim", time: "03:32", line: "Good chapter? Finish this one, then get some sleep." },
+    allow: "Allow usage access",
+    next_: "Done",
+    later: "Later",
+    then: "then",
+    clicks: ["Diablo next", "Permit usage access"],
+    settings: "Bedtime nudge",
+    on: "On",
+    off: "Off",
+  },
+
   /** The hook audit in Settings, Debug. */
   hooks: {
     label: "Debug",
@@ -450,7 +529,6 @@ export const S = {
     phone: "Phone",
     debug: "Debug",
     intro: "Show introduction",
-    label: "App and version",
     version: "Version",
     build: (name: string, code: number) => `${name} (${code})`,
     web: "Web",
@@ -462,6 +540,7 @@ export const S = {
     claudeFine: "Signed in",
     claudeNeeded: "Signed out",
     claudeOpen: "Sign in again",
+    coach: "Japanese practice",
     wake: "Wake by name",
     wakeOn: "Turn on",
     wakeStop: "Turn off",

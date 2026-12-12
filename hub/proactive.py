@@ -142,7 +142,7 @@ def config():
 TOPICS = {
     "meal": {
         "noun": "meals",
-        "tools": ("meal_status", "meal_log", "meal_remove", "food_delivery_options", "pizza_size", "health_status", "health_query"),
+        "tools": ("meal_status", "meal_log", "meal_kind", "meal_remove", "food_delivery_options", "pizza_size", "health_status", "health_query"),
         "words": re.compile(r"\b(?:eat|ate|eaten|eating|food|meal|meals|lunch|dinner|breakfast|brunch|supper|snack|"
                             r"snacks|hungry|starving|kcal|calories|spise|spist|aftensmad|frokost|morgenmad)\b", re.IGNORECASE),
         "speakers": ("user", "milim"),
@@ -199,11 +199,14 @@ def talk(now, window_s, topics=()):
 
     try:
         rows = [m for m in db.messages_since(now - window_s) if m.get("ts") is None or m["ts"] <= now]
+        practised = db.coach_last_line() or 0.0
     except Exception:
         logger.exception("could not read the recent conversation")
         return {"last_turn_s": 0.0, "topics": set(topics), "unread": True}
     turns = [m for m in rows if is_turn(m)]
     last = max((float(m["ts"]) for m in turns if m.get("ts") is not None), default=None)
+    if now - window_s <= practised <= now:
+        last = max(last or 0.0, practised)
     return {"last_turn_s": None if last is None else max(0.0, now - last),
             "topics": {topic for topic in topics if any(mentions(m, topic) for m in turns)}}
 
@@ -401,12 +404,15 @@ def update(change, path=None):
         return state
 
 
-def desk_call(args, timeout=DESK_TIMEOUT_S, persona=None):
+def desk_call(args, timeout=DESK_TIMEOUT_S, persona=None, key=None):
     """voice/quiet.py on the desktop box: its JSON answer, or {"ok": False, "why"} when it failed.
-    persona names the voice a said line is spoken in; left out, the ears keep whoever spoke last."""
+    persona names the voice a said line is spoken in; left out, the ears keep whoever spoke last. key
+    marks a line to say: the ears take each key once, so asking again never says it twice."""
     from . import desktop
 
-    voice = ["env", f"DIABLO_SAY_AS={persona}"] if persona else []
+    env = [f"DIABLO_SAY_AS={persona}"] if persona else []
+    env += [f"DIABLO_SAY_KEY={key}"] if key else []
+    voice = ["env", *env] if env else []
     try:
         done = desktop.desktop_run([*voice, "python3", "-m", "voice.quiet", *args], timeout)
     except desktop.Unreachable as error:
@@ -571,20 +577,23 @@ def withdraw():
 
 def view():
     """The settings the central card shows, and why the last look did not offer. mail is the new mail
-    announcements' two switches (hub/mailnews.py) and checkins the spoken check-ins' (hub/checkins.py),
-    which sit in the same section."""
-    from . import checkins, mailnews
+    announcements' two switches (hub/mailnews.py), checkins the spoken check-ins' (hub/checkins.py) and
+    bedtime the bedtime reading nudge's (hub/bedtime.py), which sit in the same section."""
+    from . import bedtime, checkins, mailnews
 
     cfg = config()
     return {"enabled": cfg["enabled"], "quiet_min": int(cfg["quiet_min"]), "choices": list(QUIET_CHOICES),
-            "last": _loop.last, "mail": mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status()}
+            "last": _loop.last, "mail": mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status(),
+            "bedtime": bedtime.view(), "bedtime_last": bedtime.status()}
 
 
-def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None):
-    from . import checkins as spoken, mailnews
+def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None, bedtime=None):
+    from . import bedtime as reading, checkins as spoken, mailnews
 
     if checkins:
         spoken.change(checkins)
+    if bedtime is not None:
+        reading.change(bedtime)
 
     if enabled is not None:
         settings.set_setting("proactive.enabled", "on" if enabled else "off")

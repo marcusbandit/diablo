@@ -30,6 +30,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "place.js" as Place
 import "busy.js" as Busy
+import "faceuse.js" as FaceUse
 
 ShellRoot {
     id: root
@@ -443,8 +444,40 @@ ShellRoot {
         return c.id in root.dismissed && root.dismissed[c.id] >= (c.at ?? 0);
     }
 
+    // An answer on a card that carries a question (a due reminder): the card goes at once, and comes
+    // back when the hub did not take the answer, unless the question is settled already.
+    function answerCard(id: string, index: int) {
+        const c = root.allCards.find(k => k?.id === id);
+        if (!c?.question || root.hubUrl === "" || root.wasPutAway(c))
+            return;
+        root.putAway(id);
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE || (xhr.status >= 200 && xhr.status < 300))
+                return;
+            console.log(`answer ${index} on card ${id} refused: ${xhr.status} ${xhr.responseText}`);
+            if ([404, 409, 410].includes(xhr.status))
+                return;
+            const next = Object.assign({}, root.dismissed);
+            delete next[id];
+            root.dismissed = next;
+        };
+        xhr.open("POST", `${root.hubUrl.replace(/\/$/, "")}/v1/questions/${encodeURIComponent(c.question)}/answer`);
+        xhr.setRequestHeader("X-Diablo-Token", root.hubToken);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ choices: [index], source: "desktop" }));
+    }
+
+    // Putting a card with a question away is an answer too, the one it names as dismiss.
+    function dismissCard(id: string) {
+        const c = root.allCards.find(k => k?.id === id);
+        if (c?.question && c.dismiss !== undefined)
+            root.answerCard(id, c.dismiss);
+    }
+
     // The close button on a card: down at once, its command stopped.
     function closeCard(id: string) {
+        root.dismissCard(id);
         root.putAway(id);
         cardCommands.forget(id, 0);
     }
@@ -702,6 +735,32 @@ ShellRoot {
         }
     }
 
+    // How long and how often each eye look, mouth shape and whole-mood face has been on screen,
+    // per persona: the orb's tally, added to face-usage.json every minute. `diablo-ears faces` reads it.
+    property var faceUsage: null
+
+    FileView {
+        id: faceUsageFile
+
+        path: root.stateDir + "/face-usage.json"
+        printErrors: false
+        onLoaded: {
+            const saved = root.parse(faceUsageFile.text(), null);
+            root.faceUsage = saved && typeof saved === "object" && saved.personas ? saved : FaceUse.empty();
+        }
+        onLoadFailed: root.faceUsage = FaceUse.empty()
+    }
+
+    function keepFaceUsage(take: var) {
+        if (root.faceUsage === null || root.testRun)
+            return;
+        const delta = take();
+        if (FaceUse.isEmpty(delta))
+            return;
+        root.faceUsage = FaceUse.merge(root.faceUsage, delta, Date.now() / 1000);
+        faceUsageFile.setText(JSON.stringify(root.faceUsage));
+    }
+
     FileView {
         id: settingsFile
 
@@ -853,6 +912,13 @@ ShellRoot {
             if (!hypr.connected)
                 hypr.connected = true;
         }
+    }
+
+    Furigana {
+        id: furigana
+
+        hubUrl: root.hubUrl
+        hubToken: root.hubToken
     }
 
     Pointing {
@@ -1104,6 +1170,14 @@ ShellRoot {
 
                     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 }
+
+                Timer {
+                    interval: 60000
+                    repeat: true
+                    running: !root.testRun
+                    onTriggered: root.keepFaceUsage(orb.takeUsage)
+                    Component.onDestruction: root.keepFaceUsage(orb.takeUsage)
+                }
             }
 
             // What he is doing, in words, so the colours never need learning.
@@ -1268,6 +1342,7 @@ ShellRoot {
             facesDir: `${Quickshell.shellDir}/../assets/faces`
             hubUrl: root.hubUrl
             hubToken: root.hubToken
+            readings: furigana
             tasks: root.hubTasks
             hubLoad: root.hubLoad
             focus: root.panelOpen
@@ -1370,6 +1445,7 @@ ShellRoot {
                         lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
                         commands: cardCommands
+                        readings: furigana
                         // The card nearest his face points its square corner at him.
                         tail: index === (cards.spot.below ? 0 : cardModel.count - 1) ? cards.spot.corner : ""
                         // A card after the first grows out of the stack the same way.
@@ -1386,10 +1462,12 @@ ShellRoot {
 
                         onAct: verb => root.callAct(verb)
                         onClose: id => root.closeCard(id)
+                        onPick: (id, index) => root.answerCard(id, index)
                         onDismiss: id => {
                             if (cardCommands.running(id))
                                 return;
                             cardCommands.release(id);
+                            root.dismissCard(id);
                             root.putAway(id);
                         }
                     }

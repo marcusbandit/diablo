@@ -65,6 +65,45 @@ class DetectTest(unittest.TestCase):
         self.assertEqual(said("Say arigatou to someone."), "Say ありがとう to someone.")
         self.assertEqual(said("Oyasumi to you too."), "おやすみ to you too.")
 
+    def test_words_that_only_parse_as_romaji_stay_english(self):
+        line = "Yes, it's a monorepo. Everything of mine is in that one repository..."
+        self.assertEqual(said(line), line)
+        for word in ("monorepo", "repo", "workbox", "Diablo", "tomato", "potato", "piano", "demo", "tokamak",
+                     "Onshape", "ahora", "donde", "machen", "netto"):
+            self.assertEqual(said(f"It is {word} here."), f"It is {word} here.", word)
+
+    def test_japanese_loanwords_in_english_stay_english(self):
+        for word in ("karate", "kimono", "karaoke", "tsunami", "ramen", "matcha", "gyoza", "sushi", "anime"):
+            self.assertEqual(said(f"Some {word} later."), f"Some {word} later.", word)
+
+    def test_japanese_words_still_go_to_kana(self):
+        cases = {"nemuranai": "ねむらない", "omoshiroi": "おもしろい", "sugoi": "すごい", "nagare": "ながれ",
+                 "wakaranai": "わからない", "ikimashita": "いきました", "tabetakatta": "たべたかった",
+                 "benkyoushimasu": "べんきょうします", "arigato": "ありがと", "kufufu": "くふふ",
+                 "konnichiwa": "こんにちわ", "oishikatta": "おいしかった"}
+        for word, kana in cases.items():
+            self.assertTrue(romaji.is_japanese(word), word)
+            self.assertEqual(said(f"Running on {word} now."), f"Running on {kana} now.", word)
+
+    def test_conjugations_and_joined_honorifics_are_found(self):
+        for word in ("aishiteru", "tabeteiru", "wakatteru", "ittara", "tabechatta", "mattete", "tabezu",
+                     "ikanakatta", "osshatta", "kudasatta", "irassharanai", "ikimasho", "ganbarimasho",
+                     "tabeyo", "oniichan", "gomennasai", "tsundere"):
+            self.assertTrue(romaji.is_japanese(word), word)
+        self.assertEqual(said("Osshatta toori desu."), "おっしゃった とおり です.")
+
+    def test_words_made_in_japan_from_english_are_found(self):
+        for word in ("konbini", "terebi", "sumaho", "pasokon", "arubaito", "depaato", "geemu"):
+            self.assertTrue(romaji.is_japanese(word), word)
+
+    def test_a_missing_japanese_list_changes_nothing(self):
+        with mock.patch.object(romaji, "JAPANESE_PATH", Path("/nonexistent/words.txt")):
+            romaji.japanese.cache_clear()
+            try:
+                self.assertEqual(said("Running on wakaranai."), "Running on wakaranai.")
+            finally:
+                romaji.japanese.cache_clear()
+
     def test_rarer_english_words_stay_english(self):
         for line in ("The bed is unmade.", "Hereupon we start."):
             self.assertEqual(said(line), line)

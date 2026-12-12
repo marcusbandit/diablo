@@ -19,6 +19,7 @@ Rectangle {
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
     property real lipsyncDelay: 0
     property var commands: null            // Commands.qml, for the code blocks he can run
+    property var readings: null            // Furigana.qml, the readings over any kanji
     property bool labelled: false
     // The corner nearest his face, only slightly rounded like a speech bubble's tail: "tl",
     // "tr", "bl", "br", or "" for a card not next to him. Every corner is a G2 curve.
@@ -27,6 +28,7 @@ Rectangle {
     signal dismiss(string id)
     signal act(string verb)
     signal close(string id)
+    signal pick(string id, int index)
     readonly property bool isCall: card.info.kind === "call"
     // Who says it, for a reply: its header and outline take a little of that persona's colour.
     readonly property string persona: card.info.persona ?? ""
@@ -70,7 +72,7 @@ Rectangle {
 
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: if (!card.isCall) card.dismiss(card.info.id)
+        onClicked: if (!card.isCall && !card.info.question) card.dismiss(card.info.id)
     }
 
     // Its own way out: closes the card at once and stops a command it runs.
@@ -159,6 +161,17 @@ Rectangle {
             elide: Text.ElideRight
         }
 
+        Loader {
+            width: parent.width
+            active: card.info.kind === "practice"
+            visible: active
+            sourceComponent: PracticeCard {
+                style: card.style
+                readings: card.readings
+                info: card.info.practice ?? ({})
+            }
+        }
+
         // A take Diablo acted out: plays once with its sound, a click on it plays it again.
         Item {
             width: parent.width
@@ -212,15 +225,14 @@ Rectangle {
             }
         }
 
-        Text {
+        Ruby {
             width: parent.width
             visible: card.said !== ""
             text: card.said
+            readings: card.readings
             color: card.style.quiet
-            font.family: card.style.family
-            font.pixelSize: card.style.caption
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
+            family: card.style.family
+            size: card.style.caption
         }
 
         Rectangle {
@@ -238,6 +250,7 @@ Rectangle {
             height: implicitHeight
             visible: card.voiced
             style: card.style
+            readings: card.readings
             lines: card.info.said ?? []
             until: card.info.until ?? 0
             delay: card.lipsyncDelay
@@ -246,16 +259,60 @@ Rectangle {
         Repeater {
             model: card.voiced ? [] : (card.info.lines ?? [])
 
-            Text {
+            Ruby {
                 required property string modelData
 
                 width: column.width
                 text: modelData
+                readings: card.readings
                 color: card.style.text
-                font.family: card.style.family
-                font.pixelSize: card.style.body
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
+                family: card.style.family
+                size: card.style.body
+            }
+        }
+
+        // The answers a due reminder takes (hub/duereminders.py), each one a pick of its question.
+        Flow {
+            width: parent.width
+            topPadding: 6
+            spacing: 6
+            visible: choices.count > 0
+
+            Repeater {
+                id: choices
+
+                model: card.info.question ? (card.info.choices ?? []) : []
+
+                Rectangle {
+                    required property string modelData
+                    required property int index
+
+                    width: choiceLabel.implicitWidth + 26
+                    height: 32
+                    radius: 16
+                    color: choiceArea.containsMouse ? card.style.line : card.style.raised
+                    border.width: 1
+                    border.color: card.style.line
+
+                    Text {
+                        id: choiceLabel
+
+                        anchors.centerIn: parent
+                        text: modelData
+                        color: card.style.text
+                        font.family: card.style.family
+                        font.pixelSize: card.style.caption
+                    }
+
+                    MouseArea {
+                        id: choiceArea
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: card.pick(card.info.id, index)
+                    }
+                }
             }
         }
 

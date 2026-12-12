@@ -95,6 +95,49 @@ speaking, untrained, training or off. The service also posts it to the hub's
 `POST /v1/ears/report` every 15 s and on each change, and `off` when it stops. The hub refuses to
 restart itself while the ears are anything but asleep, untrained or off, or have gone quiet.
 
+## An answer is an answer
+
+The line heard in that window is his answer to the question, and nothing else (2026-12-11: after
+"Which one do you like better?", "I like Ado better" came out of Whisper as "I like the auto
+better", and the intro line said it was switching to the auto setting). The ears keep the
+question, the reply it was said in and who asked (`OPEN_QUESTION`) when the window opens, and for
+that one line skip every quick path: no early Jev end, workout card command, goodbye, speech
+control, typing, dictation, panel, quick answer, volume, key or tab. A one word answer that is also
+a command, "next" or "stop" after "which one?", goes to the hub as the answer. Only "read it out"
+and "open the chat" after a long reply's offer still act here, since they answer that offer. The
+line goes to the hub with `answering` (docs/api.md, Chat), which skips its own quick paths, routes
+it to whoever asked and tells the intro line and the brain what it answers, with names matched by
+sound. A name that opens the line and goes on ("Diablo, next song") makes it a request like any
+other, early Jev read included. A name said alone is the answer when the question asked who or
+named that persona ("Which of us should do it?", "Milim."); otherwise it opens the ears as always.
+
+gvoice's file route takes no prompt of its own, so the names offered cannot reach Whisper as an
+initial prompt on the desk; the hub matches them by sound instead.
+
+## Japanese practice
+
+Practice (docs/voice.md, Coach mode) has turns of its own, with no name, no chime and no thinking sound
+(voice/practice.py). A hub reply that carries `coach` hands the ears a question; they say it, listen,
+send his answer with `practice` set to the question's id, and go on until it ends, he says a name over
+it, or he goes quiet.
+
+- The audio for a right answer and the next question is made while he thinks.
+- A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
+  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, and 9 s after a
+  line that only repeats the question or hums, so the meaning can still follow. That first unsettled
+  reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+- An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
+  silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
+  voice. Every question window uses it, not only practice.
+- The reply to an order comes first, even when it takes a while, then the question again. When that reply asks something, his answer to
+  it comes first too.
+- It runs inside speech control as well. Sending him away, or turning the ears off, ends it.
+- `diablo-ears restart` waits for practice to end.
+
+Measured on 2026-12-12 with made up speech played into the real ears code in real time, with the real
+speech to text and voice: from the end of his answer to the first sound 0.8 to 1.2 s for an answer
+settled here, 3.3 to 4.0 s for one Haiku judges. It was about 7.9 s for every answer before.
+
 ## Plain commands, no model
 
 The ears send the open windows and media players with every line. Jev, which reads every line
@@ -297,18 +340,28 @@ share the 1200 characters: a rest that does not fit is summed up by the hub, tol
 said so the sum-up covers only what came after. When the sum-up fails, the rest gets what the lines
 left, in whole sentences, and "the rest is in the chat" when not even one fits. List items are said one by one, without their bullets.
 
-## A beat while Claude starts
+## The intro line, and the beat when it is late
 
 When a spoken line goes to Claude, and not to a plain command, a direct answer or a desktop act, the
-hub's stream says so with `{"brain": "claude"}` and the ears play a short line from the phrase bank
-at once: "Very well.", "At once.", "Allow me.", "Certainly." or "But of course." (`voice/phrases.py`
-`BEAT`). The clips are cached per voice id under `~/.local/share/diablo/phrases`, and the ears fetch
-any missing one for the current voice themselves, so no beat costs a speech call. It plays on its
-own thread, so his sentences keep streaming in behind it, and only for a turn alone: not in a burst,
-not over something he is already saying, and not with `ears.beat` set to 0. When his first sentence
-then opens with an acknowledgement of its own ("On it", "Right away, sir"), that part is not said
-again: "On it, checking now." comes out as "Checking now.", and a line that was nothing else is
-skipped. The charter tells him the beat already plays, so a spoken turn opens with substance.
+first thing he hears is the intro line: one short sentence a fast model (Haiku, effort medium, no
+tools) writes from his words the moment they reach the hub, such as "Of course, adding that to the
+settings page now." (hub/intro.py). It is written beside everything else the turn does, the main brain
+included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
+line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn
+alone then waits that long for it before it goes to the background, so the thinking chime never cuts in
+ahead of it. After the intro he hears nothing until the main brain's final message: its words before
+and between tool calls are never said, so the next thing he hears is the outcome, a question for him or
+what went wrong. The main brain gets the intro's exact words in its bracket and never acknowledges again.
+
+An intro not written within `voice.intro_budget_ms` (2000 ms from the line's arrival) is dropped, and
+the hub asks for the beat instead: a short line from the phrase bank, "Very well.", "At once.", "Allow
+me.", "Certainly." or "But of course." (`voice/phrases.py` `BEAT`), only for an order. `voice.intro`
+off skips the intro and asks for the beat at once. The clips are cached per voice id under
+`~/.local/share/diablo/phrases`, and the ears fetch any missing one for the current voice themselves, so
+no beat costs a speech call. It plays on its own thread, and only for a turn alone: not in a burst, not
+over something he is already saying, and not with `ears.beat` set to 0. When his first sentence then
+opens with an acknowledgement of its own ("On it", "Right away, sir"), that part is not said again: "On
+it, checking now." comes out as "Checking now.", and a line that was nothing else is skipped.
 
 ## Where the time goes
 
@@ -319,7 +372,7 @@ and the speaking. Loop lines count from his first word. Turns go to
 `~/.local/state/diablo/turns.jsonl`, newest 2000 kept. `diablo-ears timings` draws the last ten as a
 waterfall; `--last N` shows more, `--html FILE` writes a page.
 
-A streamed turn adds its own points: `brain_back` when the hub said Claude has it, `beat_audio`
+A streamed turn adds its own points: `brain_back` when the hub asked for the beat, `beat_audio`
 when the beat was first heard, `first_sentence` when his first sentence came in and `first_audio`
 when the first sample of any reply reached the speakers. `diablo-ears timings --medians` prints the
 median from his last word (`speech_end`) to each of them and to the end of the spoken answer, over
@@ -458,10 +511,32 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   nobody closed lets go after 45 s. `ears.own_speech_gate` 0 in the hub settings brings the
   old behaviour back. A real wake right after a line works once the tail is over; the
   detector fires after the name ends, so a name started at the end of the tail still counts.
-- Marcus cannot cut a reply off with the name while a clip is playing any more. The wake
-  detector listens again in the gaps between a reply's sentences, which is where the name cuts
-  the reply off and starts a new turn with the listening chime. The tap below still refuses a
-  name that came out of another app, with 0.1 of slack on the voice check there.
+- **Marcus can cut a reply off with the name while it plays** (`voice/echo.py`, 2026-12-11).
+  The mic runs through an echo canceller while the ears play: Speex's (libspeexdsp, through
+  ctypes), on the raw mic before the noise filter, against the speaker tap, the sink's monitor.
+  The stamps put the tap 780 ms off the mic on the desk box, so the two are lined up by measuring:
+  a worker thread finds the tap's sound in the mic (GCC-PHAT over 1.5 s, 200 to 3500 Hz, within
+  1.5 s of where the stamps say), takes it once it has found the same place twice, and checks
+  it again every 6 s of playing. Both are PipeWire streams on one clock, so counting samples
+  keeps them lined up; a mic overflow or a reopened tap starts over. Until the first line up,
+  about 3 s into the first reply after a start, nothing is cleaned and the gate above stays
+  shut, as it does whenever libspeexdsp is missing (`ears_echo` 0 in config.toml turns the
+  canceller off). The mic marks each 80 ms block it cleaned whole; `speak_until_named` feeds
+  those to the detector inside a span (`ownsound.Mute(cleaned=True)`). A name heard that way
+  must pass the tap (the speakers did not say it), a level floor and the voice check: the
+  loudest 80 ms of the last second at least `ears.barge_floor_db` (-42 dB), or
+  `ears.barge_floor_named_db` (-34 dB) while the line playing says Diablo or Milim itself. On
+  the desk box his own "Diablo" from the speakers fired the detector at -47 to -57 dB after
+  cancelling, while 95% of Marcus's 368 kept wakes peak above -42 dB and half above -27 dB.
+  Run over a reply recorded in the room with four of his kept wakes mixed in, the canceller
+  lined up 3 s in, all four wakes cut the reply and none of his own three names did.
+  `ears.barge` 0 shuts it off again. The gaps between a reply's sentences hear the
+  name as before, with the tap and 0.1 of slack on the voice check.
+- A cut drops the line playing and every one behind it, gives the held sound back, stops the
+  mouth and the reply card, and starts a new turn with the listening chime. The ears tell the
+  hub which lines he heard to the end and which one he stopped (`POST /v1/voice/cut`, by the
+  client id the line went with), and every later bracket says beside that turn that he cut it
+  off and never heard the rest (hub/cutoffs.py, docs/api.md).
 - While he listens, from before the listening chime to the done chime, every MPRIS player
   that was playing (Spotify, Firefox, AniBeam) is paused, then exactly those resume. A
   request to pause the music runs after that, so it sticks.
@@ -497,23 +572,30 @@ to the default sink's monitor, the exact audio going out, through `parec`.
 `voice/duck.py` turns every other app's stream down while a conversation is on: from the
 listening chime through thinking and the reply, and the whole of speech control and dictation
 to Diablo. The sound comes back the moment the conversation ends, with no linger. It works per
-stream (PipeWire sink inputs through `pactl`), so his master volume is never touched, and it
-looks again every 0.25 s, so a video or song that starts mid-conversation goes down too.
+stream, on each playback stream's PipeWire soft volume (`pw-dump` to read, `pw-cli set-param`
+to write), so his master volume is never touched, and it looks again every 0.25 s, so a video or
+song that starts mid-conversation goes down too.
 Diablo's own voice and chimes (`Diablo`, `pw-play`, `diablo-voice`) are never touched, and
 neither is an app his gvoice rules mark "nothing".
 
-- Afterwards each stream gets back the exact volume it had, only where nobody moved it: a
-  volume he changed meanwhile stays where he put it, also when the level changes mid-conversation.
-- WirePlumber saves each app's last volume. A stream that closes while down leaves its app
-  saved low, so that app is kept as an orphan, and its next stream that starts at the low level
-  is lifted back, which mends the saved volume too. A new stream of an app that is down and
-  opens mid-conversation at the low level is taken as down already, not lowered twice.
-- What is down, and the orphans, are in `~/.local/state/diablo/ducked.json`: a crash gives it
-  all back on the next start, a stop gives it back on the way out, and a `pactl` that does not
-  answer keeps the list to try again. The ears own it, so a hub restart cannot strand anything.
+- It never writes the volume pactl and the mixer show. WirePlumber saves that one per app and
+  hands it to the app's next stream, so ducking through it once left a chat app and the
+  browser saved near silent for good (#513). The soft volume is never saved: a stream that
+  closes while down leaves its app as it was. Any write to a stream's props, even one that keeps
+  its volume, puts the mixer volume back in charge, so the duck says its level again on every
+  0.25 s look. An app the old pactl duck left saved low (an orphan in an old `ducked.json`) has
+  its next stream that starts at that level lifted back, for up to 14 days.
+- Afterwards each stream's soft volume goes back to its own volume, which is exact. A volume he
+  changes while it is down wins at once, since a mixer write beats the soft one, and stays.
+- What is down is in `~/.local/state/diablo/ducked.json`: a crash gives it all back on the next
+  start, a stop gives it back on the way out, and a `pw-dump` that does not answer keeps the
+  list to try again. The ears own it, so a hub restart cannot strand anything. On start and
+  every 30 s with no conversation on, a safety net lifts any stream whose soft volume still
+  sits below its own.
 - The holds above leave the dims to it: a stream it turned down is never dimmed by a hold as
-  well, since two owners of one volume would each give back the other's level. Pauses still
-  happen as before.
+  well. A hold's own dims go through the same soft volume, never through gvoice and pactl, so
+  the duck and a hold can never take each other's lowered level for a stream's own. Pauses
+  and mutes still go through gvoice as before.
 - A paused video never plays again before its sound is back (Marcus: "There shall never be a
   moment where video is playing that was playing before, where there is no audio"). A hold that
   is about to resume a player first has the duck give the sound back and waits for it. When the
@@ -565,6 +647,7 @@ control panel, `voice/ears_api.py`:
 | `POST /v1/ears/train/done` | ends the name step and keeps every name it heard |
 | `POST /v1/ears/train/stop` | stops it, or the start still waiting, takes kept |
 | `POST /v1/ears/listen` | `{"on"}` turns listening for the name on or off |
+| `POST /v1/ears/review` | `{"action", "id"}` one step through the near misses |
 
 It binds to 127.0.0.1:8758, and POSTs need `X-Diablo-Ears: 1`, so a web page cannot start a
 session. `diablo-ears train` and `status` still work from a terminal
@@ -617,13 +700,49 @@ came after it (`ears.wake_label`):
 - A request refused by the voice check, or speech to text that failed: kept as neither.
 
 A wake refused because the speakers said the name is a misfire as well. The newest 2000 of
-each are kept. Training puts each in as the detector heard it plus copies at other levels over
+each are kept per name, about 130 MB a folder. Beside each clip a `.json` notes the name that
+fired, when it was heard, the detector score, the voice check and how the turn ended; training
+reads only the `.wav`. Training puts each in as the detector heard it plus copies at other levels over
 other noise: calls as the name, misfires as the hardest negatives. Misfires never set the
 threshold, since their label is only a guess from what followed.
+
+The Your voice page lists each name's recordings in two groups (`voice/wakeclips.py`,
+`GET /v1/ears/clips`): Activation recordings, every real call from `live-pos` with its score,
+and Training recordings, the setup takes in `pos`. Each plays back through the speakers
+(`POST /v1/ears/play`, the detector ignores its own name while it plays) and deletes on a
+second press (`POST /v1/ears/clips/delete`). Misfires train but are not listed.
 
 Once 20 wakes have been kept since the model was trained, the ears start a quiet learning by
 themselves (`Controller.autolearn`), at most once every 6 hours and never beside a setup. It
 says nothing, and he keeps answering through it.
+
+## Near misses, judged by him
+
+A sound that scored under what a wake needs, or a wake the voice check refused, wakes nobody but is
+kept as one short clip for him to judge (`voice/nearmiss.py`): those are often him, and they are the
+calls the models most need. One utterance gives one clip, from 2 s before its highest moment to half
+a second after it, in `~/.local/share/diablo/wake/unconfirmed` with the name, the score and the time
+beside it. The loop only compares scores the detector already made, and a thread writes the file.
+
+The floor is 0.2 for two frames in a row, measured on 2026-12-12. Of 62 takes of "Milim" her model
+had never seen, 24 did not wake her; 12 of those passed this floor, and a lower one found no more,
+since the rest scored almost nothing. Both names together came up about 6 times an hour over 10.7
+hours of other people's speech, music and noise, and about once an hour over 25 hours of his dictation.
+
+Nothing is kept while he dictates, while a recording plays, when the speakers carried the same sound,
+or while guests are over. Guest mode lives on the hub, so its answer to each `POST /v1/ears/report`
+says whether guests are over; without a fresh answer the ears take it that they are. Clips never leave
+this box, are readable by his user only, and go unreviewed after 14 days or past the 200 most
+promising.
+
+He asks Diablo or Milim to go through them, and the hub's `review_wake_clips` tool takes one step at a
+time (`python3 -m voice.quiet review`, `POST /v1/ears/review`): it plays a clip through the same queue
+as `play_at_desk`, so the question "was that you?" waits until the clip is over, and his answer comes
+in the window after it. The most promising come first. Yes files the clip in that name's `live-pos`,
+no in its `live-neg`, cut to the 2 s up to its highest moment as a wake is, and the next learning
+picks both up with no further check. Judged clips are marked `reviewed` and never pruned. An answer
+must name the clip he heard, so a repeated call never files the next one. Skipped clips come back once
+the rest are judged, and where he stopped is kept in `~/.local/state/diablo/wake-review.json`.
 
 ## His dictations
 

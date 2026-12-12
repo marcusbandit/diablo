@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
+import "faceuse.js" as FaceUse
 
 // Diablo himself: his hand-drawn face (assets/faces, four frames a mood, boiling like a
 // cartoon) on a small dark disc, tinted and haloed by what he is doing. Every animation runs
@@ -164,13 +165,77 @@ Item {
     readonly property color hornHue: style.speakerColor(persona === "milim" ? "milim" : "diablo")
     readonly property bool hornsShown: orb.assembled && (orb.awake || orb.hovered)
 
+    // What he shows and for how long, per persona, for shell.qml to keep (faceuse.js).
+    readonly property var showing: FaceUse.shown(orb.visible, orb.assembled, orb.shownEyes, orb.shownMouth, orb.face)
+    property var usage: FaceUse.empty()
+    property var usageWas: ({})
+    property string usagePersona: ""
+    property real usageAt: 0
+    onShowingChanged: orb.noteUsage(true)
+    onPersonaChanged: orb.noteUsage(true)
+    function noteUsage(change) {
+        const now = Date.now();
+        if (orb.usageAt > 0)
+            FaceUse.credit(orb.usage, orb.usagePersona, orb.usageWas, now - orb.usageAt);
+        if (change) {
+            FaceUse.count(orb.usage, orb.persona, orb.usagePersona === orb.persona ? orb.usageWas : {}, orb.showing);
+            orb.usageWas = FaceUse.remember(orb.usageWas, orb.showing);
+            orb.usagePersona = orb.persona;
+        }
+        orb.usageAt = now;
+    }
+    function takeUsage() {
+        orb.noteUsage(false);
+        const out = orb.usage;
+        orb.usage = FaceUse.empty();
+        return out;
+    }
+
     implicitWidth: 72
     implicitHeight: 72
+
+    // The phone's resting bob (Bubble.kt's Head): 2.5 px on screen up and down on a sine, once
+    // every 3.4 seconds, whatever scale shell.qml draws him at. Only what is drawn moves; the
+    // orb's own place, which the cards and the cursor offset are measured from, stays put.
+    // Asleep for 30 seconds he holds still where he is. A clock, not an animation, moves him: a
+    // sine 2.5 px high moves under a fifth of a pixel per tick at 30 a second, and the scene is
+    // not redrawn at the monitor's rate the whole time he is awake.
+    readonly property real bobPeriod: 3.4
+    property real bobT: 0
+    property real bobWas: 0
+    readonly property real bobAt: Math.sin(orb.bobT * 2 * Math.PI / orb.bobPeriod)
+    readonly property real bob: orb.bobAt * 2.5 / Math.max(orb.scale, 0.01)
+    property bool still: false
+    onAwakeChanged: {
+        orb.still = false;
+        if (orb.awake)
+            stillClock.stop();
+        else
+            stillClock.restart();
+    }
+    Timer {
+        id: stillClock
+
+        interval: 30000
+        onTriggered: orb.still = true
+    }
+    Timer {
+        interval: 33
+        repeat: true
+        running: orb.visible && !orb.still
+        onRunningChanged: orb.bobWas = Date.now()
+        onTriggered: {
+            const now = Date.now();
+            orb.bobT = (orb.bobT + Math.min(now - orb.bobWas, 200) / 1000) % orb.bobPeriod;
+            orb.bobWas = now;
+        }
+    }
 
     // A soft glow that breathes while he listens and quickens while he speaks: his colour at the
     // middle, fading out to nothing at its edge.
     Shape {
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: orb.bob
         width: 60
         height: 60
         preferredRendererType: Shape.CurveRenderer
@@ -204,6 +269,7 @@ Item {
         id: disc
 
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: orb.bob
         width: orb.awake || orb.hovered ? 56 : 46
         height: width
         radius: width / 2
@@ -426,6 +492,7 @@ Item {
         id: rings
 
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: orb.bob
         // Above the face only while the gap is cut; otherwise behind it, so nothing crosses horns.
         z: orb.hornsShown ? 0 : -1
         width: disc.width * 1.7
@@ -505,7 +572,12 @@ Item {
     readonly property int mostMoons: 8
     readonly property var shownMoons: (orb.moons ?? (orb.thinkingBehind ? [{ id: "behind" }] : [])).slice(0, orb.mostMoons)
     onShownMoonsChanged: orb.syncMoons()
-    Component.onCompleted: orb.syncMoons()
+    Component.onCompleted: {
+        orb.syncMoons();
+        orb.noteUsage(true);
+        if (!orb.awake)
+            stillClock.start();
+    }
 
     // The moons as a model, so one that ends fades out where it was and a new one fades in,
     // while the rest glide to even spacing.
@@ -547,6 +619,8 @@ Item {
         id: moon
 
         anchors.fill: parent
+        anchors.topMargin: orb.bob
+        anchors.bottomMargin: -orb.bob
         visible: moonList.count > 0 && orb.mood !== "thinking"
 
         // Not the `on rotation` form: that one starts itself and keeps the whole scene rendering

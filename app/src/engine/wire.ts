@@ -272,6 +272,7 @@ export type HubEvent =
   | { kind: "task"; change: string; task: Task }
   | { kind: "busy"; turns: BusyTurn[]; at: number }
   | { kind: "memory"; change: string; id: number }
+  | { kind: "coach"; state: string }
   | { kind: "claude_auth"; needed: boolean }
   | { kind: "restarting"; reason: string; at: number; back_s?: number }
   | { kind: string; [field: string]: unknown };

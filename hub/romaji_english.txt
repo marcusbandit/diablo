@@ -1629,6 +1629,7 @@ benshea
 benshee
 benshi
 benson
+bento
 benton
 bentonite
 benu
@@ -2674,6 +2675,7 @@ dase
 dasein
 dashee
 dasheen
+dashi
 dashiki
 data
 database
@@ -3085,6 +3087,7 @@ echiurida
 echiuroidea
 echo
 echoize
+edamame
 edana
 edda
 eddo
@@ -3969,6 +3972,7 @@ fusee
 fusuma
 fusure
 fute
+futon
 fuze
 fuzee
 ga
@@ -4555,6 +4559,7 @@ guyana
 guze
 gyassa
 gyokuro
+gyoza
 ha
 habaera
 habanera
@@ -5853,6 +5858,7 @@ kairin
 kairine
 kaiserin
 kaitaka
+kaizen
 kajugaru
 kaka
 kakan
@@ -5978,6 +5984,7 @@ katana
 katatonia
 katchina
 kate
+katsu
 katsuwonidae
 kauai
 kauri
@@ -6694,6 +6701,7 @@ matapi
 matara
 matasano
 matawan
+matcha
 mate
 mateo
 materia
@@ -7079,6 +7087,7 @@ moarian
 mobbie
 mocha
 moche
+mochi
 mode
 modena
 modenese
@@ -7630,6 +7639,7 @@ nesonetta
 netcha
 nete
 netsuke
+netto
 neu
 neuma
 neume
@@ -8029,6 +8039,7 @@ onerate
 onerose
 ongaro
 oni
+onigiri
 oniomania
 onion
 onmun
@@ -10686,6 +10697,7 @@ shibbeen
 shibuichi
 shide
 shiggaion
+shiitake
 shiite
 shikara
 shikaree
@@ -10781,6 +10793,7 @@ soa
 soakage
 soaken
 soapi
+soba
 soberize
 soda
 sodamide
@@ -11765,6 +11778,7 @@ ubussu
 uchean
 uchee
 udo
+udon
 ue
 uefa
 ufo
@@ -12482,6 +12496,7 @@ yupon
 yuppie
 yurujure
 yuruna
+yuzu
 za
 zabaean
 zabaione

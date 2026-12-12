@@ -11,6 +11,7 @@ _diablo-ears() {
     'mouth:tune his mouth to his voice by eye'
     'timings:where the time of each recent turn went'
     'said:what he heard, said aloud and wrote in each recent turn'
+    'faces:how long and how often each eye look, mouth shape and mood was on screen, per persona'
     'tour:play the show me what you can do tour once'
     'recordings:the last turns recordings and what was heard'
     'recheck:run a recording through gvoice again'
@@ -37,6 +38,8 @@ _diablo-ears() {
     _message 'milliseconds, later is positive'
   elif [[ $words[2] == timings ]]; then
     _arguments '--last[how many turns]:number' '--html[write the waterfall as a page]:file:_files' '--medians[median time from the end of his speech to his first sound]' '--hub[the hub stages of the last spoken turns, median and p90]'
+  elif [[ $words[2] == faces ]]; then
+    _arguments '--json[the counts as JSON]'
   elif [[ $words[2] == said ]]; then
     _arguments '--last[how many turns]:number' '--json[the rows as JSON]'
   fi
