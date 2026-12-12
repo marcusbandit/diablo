@@ -111,3 +111,19 @@ def readings(text):
     except Exception:
         logger.exception("could not read %r", text[:80])
         return []
+
+
+def in_kana(text):
+    """The text with every word that has a kanji written in hiragana, or as it is without a reader."""
+    text = str(text or "")[:MAX_CHARS]
+    if not has_kanji(text):
+        return text
+    try:
+        words = _words(text)
+    except Exception:
+        logger.exception("could not read %r", text[:80])
+        return text
+    if not words:
+        return text
+    return "".join(hiragana(READINGS.get(surface) or reading) if has_kanji(surface) else surface
+                   for surface, reading in words)

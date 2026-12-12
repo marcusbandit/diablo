@@ -57,7 +57,34 @@ class DeskFallbackTest(unittest.TestCase):
 
     def test_the_ears_ask_for_english_whatever_the_dictation_is_set_to(self):
         self.run_it()
+        self.assertEqual(self.gets[0]["params"], {"lang": "en", "words": "1"})
+
+    def test_the_second_look_can_be_turned_off(self):
+        self.cfg["stt_japanese"] = "off"
+        self.run_it()
         self.assertEqual(self.gets[0]["params"], {"lang": "en"})
+
+    def test_a_japanese_word_is_heard_again_and_the_line_rewritten(self):
+        replies = [
+            {"text": "You say oishii desu.", "heard": "You say oishii desu.", "logprob": -0.3, "words": [
+                [" You", 0.1, 0.3, 0.99], [" say", 0.3, 0.6, 0.99], [" oishii", 0.8, 1.4, 0.6],
+                [" desu.", 1.4, 1.8, 0.7]]},
+            {"pieces": [[0.1, 1.9]]},
+            {"languages": {"en": 0.9, "ja": 0.05}},
+            {"text": "x", "heard": "おいしいです", "logprob": -0.3, "words": []},
+            {"text": "You say おいしいです!"},
+        ]
+        self.local = lambda url: answer(200, url, replies.pop(0))
+        self.assertEqual(self.run_it(), ("You say おいしいです!", "local"))
+        self.assertEqual([get["params"].get("lang") for get in self.gets], ["en", None, None, "ja", None])
+        self.assertEqual(self.gets[-1]["params"], {"text": "You say おいしいです"})
+        self.assertTrue(self.gets[-1]["url"].endswith("/rewrite"))
+
+    def test_a_failing_second_look_keeps_the_english_pass(self):
+        replies = [{"text": "Arigato.", "logprob": -0.3, "words": [[" Arigato.", 0.1, 0.8, 0.6]]}]
+        self.local = lambda url: answer(200, url, replies.pop()) if replies else answer(500, url)
+        self.assertEqual(self.run_it(), ("Arigato.", "local"))
+        self.assertEqual(self.posts, [])
 
     def test_auto_names_the_languages_it_may_pick(self):
         self.cfg.update(stt_language="auto", stt_languages="en, ja")
@@ -77,7 +104,7 @@ class DeskFallbackTest(unittest.TestCase):
     def test_an_unknown_language_falls_back_to_english(self):
         self.cfg["stt_language"] = "english"
         self.run_it()
-        self.assertEqual(self.gets[0]["params"], {"lang": "en"})
+        self.assertEqual(self.gets[0]["params"], {"lang": "en", "words": "1"})
 
     def test_the_settings_survive_load_config(self):
         from voice import config

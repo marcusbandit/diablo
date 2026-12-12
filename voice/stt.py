@@ -8,6 +8,10 @@ from pathlib import Path
 import httpx
 import numpy as np
 
+from hub import localenv, personas
+
+from . import bilingual
+
 HALLUCINATION = re.compile(
     r"^(?:thank you(?: for watching)?|thanks for watching|bye bye?)\s*[.!?]*$",
     re.IGNORECASE,
@@ -52,11 +56,12 @@ def transcribe_file(path, cfg, fallback=True):
     return transcribe(path, cfg, fallback)[0]
 
 
-def transcribe(path, cfg, fallback=True):
+def transcribe(path, cfg, fallback=True, japanese=False):
     """(words, path) for a wav. stt_via gvoice asks the dictation daemon on this box, and when it
     fails, with fallback, sends the clip to the hub with local skipped, so Groq takes it. stt_via
     hub always sends it to the hub, which tries diablo-stt and then Groq. path names who
-    transcribed it: local, or hub plus the hub's backend."""
+    transcribed it: local, or hub plus the hub's backend. japanese says a Japanese answer was asked
+    for, so what is not clearly English is heard as Japanese."""
     if str(cfg.get("stt_via") or "gvoice").strip().lower() == "hub":
         text, backend = transcribe_via_hub(path, cfg)
         return text, f"hub {backend}"
@@ -67,7 +72,7 @@ def transcribe(path, cfg, fallback=True):
         reason = "local backed off"
     else:
         try:
-            text = _gvoice(path, cfg)
+            text = _gvoice(path, cfg, japanese)
         except (httpx.HTTPError, OSError, ValueError) as error:
             if not isinstance(error, Busy):
                 _local_failed(not isinstance(error, (httpx.HTTPStatusError, ValueError)))
@@ -117,25 +122,87 @@ def language_params(cfg):
     return params
 
 
-def _gvoice(path, cfg):
+def _ask(path, cfg, params, what="file"):
     token = Path(cfg["gvoice_token_path"]).read_text().strip()
     base = cfg["gvoice_base"].rstrip("/")
     timeout = httpx.Timeout(local_timeout(path, cfg), connect=LOCAL_CONNECT_S)
     last_error = None
     for attempt in range(3):
         try:
-            response = httpx.get(f"{base}/file/{path}", params=language_params(cfg),
+            response = httpx.get(f"{base}/{what}" + (f"/{path}" if what == "file" else ""), params=params,
                                  headers={"X-Gvoice-Token": token}, timeout=timeout)
             if response.status_code in BUSY:
                 raise Busy(f"daemon busy: {response.status_code}")
             response.raise_for_status()
-            data = response.json()
-            return str(data.get("text", "")).strip()
+            return response.json()
         except Busy as error:
             last_error = error
             if attempt < 2:
                 time.sleep(1.2)
     raise last_error
+
+
+def second_look(cfg):
+    """Whether Japanese inside an English pinned clip is heard again as Japanese. stt_japanese in
+    config.toml, on by default."""
+    return str(cfg.get("stt_japanese", "on")).strip().lower() not in ("off", "0", "false", "no")
+
+
+def names():
+    """Words that look Japanese and are not: the personas and what local.env lists for the voice."""
+    found = set(personas.PERSONAS)
+    for key in ("DIABLO_SAY_AS", "DIABLO_SAY_ENGLISH"):
+        for part in str(localenv.get(key) or "").split(","):
+            word = part.partition("=")[0].strip().lower()
+            if word:
+                found.add(word)
+    return frozenset(found)
+
+
+class Gvoice:
+    """The decoder voice/bilingual.py works with, over the dictation daemon. The English pass of the
+    whole clip is kept, with the daemon's vocabulary applied to it."""
+
+    def __init__(self, path, cfg):
+        self.path, self.cfg = path, cfg
+        self.english = None
+
+    def _part(self, start, end):
+        return {"start": f"{start:.3f}", "end": f"{end:.3f}"} if end is not None else {}
+
+    def words(self, language, start=0.0, end=None):
+        data = _ask(self.path, self.cfg, {"lang": language, "words": "1", **self._part(start, end)})
+        whole = end is None
+        if whole and language == "en":
+            self.english = str(data.get("text", "")).strip()
+        return bilingual.Pass(str(data.get("text" if whole else "heard") or "").strip(),
+                              [bilingual.Word(*word) for word in data.get("words") or ()],
+                              float(data.get("logprob") or 0.0))
+
+    def pieces(self):
+        return [tuple(piece) for piece in _ask(self.path, self.cfg, {"pieces": "1"})["pieces"]]
+
+    def language(self, start, end):
+        heard = _ask(self.path, self.cfg, {"detect": "en,ja", **self._part(start, end)})["languages"]
+        return heard["en"], heard["ja"]
+
+    def rewritten(self, text):
+        return str(_ask(self.path, self.cfg, {"text": text}, "rewrite").get("text") or text).strip()
+
+
+def _gvoice(path, cfg, japanese=False):
+    params = language_params(cfg)
+    if params["lang"] != "en" or not second_look(cfg):
+        return str(_ask(path, cfg, params).get("text", "")).strip()
+    decoder = Gvoice(path, cfg)
+    try:
+        text, how = bilingual.transcribe(decoder, japanese, names())
+        return decoder.rewritten(text) if how != "en" else text
+    except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as error:
+        if decoder.english is None:
+            raise
+        log.warning("no second look for Japanese (%s: %s)", type(error).__name__, error)
+        return decoder.english
 
 
 def _local_down():

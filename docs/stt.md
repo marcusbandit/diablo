@@ -41,15 +41,40 @@ dictation to Japanese or to auto no longer turns his English turns into Japanese
 gvoice decoded in Japanese from 12:15 to 13:36, and English requests came back as invented
 Japanese sentences.
 
-English pinned still writes the Japanese he says in kana and kanji. large-v3-turbo was trained
-without the translate task, so pinned to English it writes Japanese speech as Japanese instead of
-translating it. Measured on 2026-12-11 on his real turns and on English, Japanese and mixed clips:
+English pinned still writes clear Japanese in kana and kanji: large-v3-turbo was trained without the
+translate task. Japanese with a foreign accent, and Japanese inside an English sentence, came back as
+romaji, as English that sounds like it, or not at all.
 
-| setting | his English (50 clips) | Japanese and mixed | median time |
-| --- | --- | --- | --- |
-| `en`, the default | unchanged | Japanese stretches in kana and kanji, English around them kept | 0.23 s |
-| `auto` with `stt_languages = "en,ja"` | 2 of 50 differ, punctuation only | drops a short English tail after Japanese, garbles accented Japanese | 0.50 s |
-| large-v3 pinned to `en` | | translates the Japanese into English | about twice turbo's |
+So the Japanese is heard twice (voice/bilingual.py). The first pass is the English one, with each
+word's time and probability. An English line ends there. A line with a Japanese looking word, a word
+stretched over seconds of speech, or a short line the pass was not sure of gets a second look: the
+clip is cut at its pauses, the doubtful pieces are asked for their language, and the Japanese pieces,
+or the Japanese words inside an English piece, are decoded from the sound as Japanese and put back in
+their place. Romaji is never just turned into kana, since that would keep a mishearing; only a
+Japanese decode that itself answers in romaji is. The personas and the words in `DIABLO_SAY_AS` and
+`DIABLO_SAY_ENGLISH` (local.env) are names and stay as they are, misheard or not.
+
+Measured on 2026-12-12 on 200 of his own clips and on 142 made with Kokoro, English lines, Japanese
+lines and lines that mix both, said by English voices reading Japanese sounds and by a Japanese
+voice. A Japanese line counts as right when its kana reading is right.
+
+| clips | right before | right now | written in script before | now | median time before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| English, made (40) | 35 | 35 | | | 0.16 s | 0.17 s |
+| English, his own (175) | | | | | 0.24 s | 0.03 s more on average |
+| Japanese, English voice (40) | 7 | 27 | 9 | 34 | 0.17 s | 0.44 s |
+| Japanese, Japanese voice (20) | 16 | 16 | 17 | 19 | 0.15 s | 0.40 s |
+| mixed, English voice (28) | 1 | 16 | 2 | 20 | 0.18 s | 0.45 s |
+| mixed, Japanese voice (14) | 4 | 11 | 4 | 11 | 0.16 s | 0.39 s |
+
+Of his own 200 clips 175 kept every word, 24 that hold Japanese changed, and one English clip gained a
+Japanese word he may not have said. One word alone is still the hardest: 犬 was heard
+as English in every voice. `stt_japanese = "off"` in config.toml turns the second look off. It needs a
+gvoice whose `/file` takes `words`, `pieces` and `detect`; an older one keeps the English pass.
+
+The settings compared on 2026-12-11, before the second look: `auto` dropped a short English tail after
+Japanese and garbled accented Japanese at twice the time, and large-v3 pinned to English translated
+the Japanese.
 
 `stt_language = "auto"` splits the clip at pauses and detects each part among `stt_languages`;
 `ja` pins Japanese. A gvoice without the parameter ignores it and uses the dictation's language.
