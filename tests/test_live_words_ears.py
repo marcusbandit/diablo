@@ -67,9 +67,9 @@ class LiveCase(unittest.TestCase):
         self.addCleanup(live.drop)
         return live
 
-    def says(self, text):
+    def says(self, text, **more):
         try:
-            self.far.sendall(json.dumps({"text": text}).encode() + b"\n")
+            self.far.sendall(json.dumps({"text": text, **more}).encode() + b"\n")
         except OSError:
             pass
 
@@ -167,6 +167,22 @@ class TestLiveWords(LiveCase):
         self.says("so then she said")
         self.assertFalse(hub.until(lambda posts: posts, 0.3))
 
+    def test_a_revised_reading_replaces_the_words(self):
+        hub = Hub()
+        live = self.live(hub, coach=True)
+        live.feed(BLOCK)
+        self.says("I think you see", revise=True)
+        self.assertTrue(hub.until(lambda posts: posts))
+        self.says("I think よし", revise=True)
+        self.assertTrue(hub.until(lambda posts: posts[-1]["text"] == "I think よし"))
+
+    def test_coach_mode_is_asked_of_the_service(self):
+        for coach, language in ((True, "coach"), (False, "auto")):
+            live = self.live(Hub(), coach=coach)
+            live.feed(BLOCK)
+            self.far.settimeout(5)
+            self.assertEqual(json.loads(self.far.makefile("rb").readline()), {"language": language})
+
     def test_without_the_service_nothing_happens(self):
         hub = Hub()
 
@@ -200,6 +216,81 @@ class TestServer(unittest.TestCase):
         heard = livewords_server.Utterance(Fake(), "ja")
         self.assertEqual([heard.hear(BLOCK) for _ in range(4)], ["turn", "turn on", "turn on the", None])
         heard.stream.set_option.assert_called_with("language", "ja")
+
+
+class Loud:
+    """A speech detector that takes any sound for speech."""
+
+    def prob(self, chunk):
+        return float(np.abs(chunk).max() > 0)
+
+
+def said(seconds, level=0.1):
+    return np.full(int(seconds * livewords.RATE), level, dtype=np.float32)
+
+
+class TestCoach(unittest.TestCase):
+    """Coach mode in the server: a phrase at a time, so Japanese inside English stays Japanese."""
+
+    def phrases(self, *readings):
+        from voice import livewords_server
+
+        self.read = []
+        left = list(readings)
+
+        def decode(audio):
+            self.read.append(len(audio) / livewords.RATE)
+            return left.pop(0) if len(left) > 1 else left[0]
+
+        return livewords_server.Phrases(decode, Loud())
+
+    def test_japanese_between_english_phrases_gets_its_own_reading(self):
+        heard = self.phrases(("<|en|>", "I think the word is"), ("<|ja|>", "よし。"), ("<|en|>", "which is fine."))
+        for _ in range(3):
+            heard.hear(said(0.35))
+            heard.hear(said(0.5, 0.0))
+        self.assertEqual(heard.text, "I think the word is よし。 which is fine.")
+        self.assertEqual(len(self.read), 3)
+
+    def test_the_open_phrase_may_change_and_the_closed_one_stays(self):
+        heard = self.phrases(("<|ja|>", "ちょっと 待 って。"), ("<|en|>", "can you"), ("<|en|>", "Can we repeat"))
+        heard.hear(said(0.35))
+        self.assertEqual(heard.hear(said(0.5, 0.0)), "ちょっと待って。")
+        self.assertEqual(heard.hear(said(0.45)), "ちょっと待って。 can you")
+        self.assertEqual(heard.hear(said(0.45)), "ちょっと待って。 Can we repeat")
+
+    def test_noise_and_other_languages_are_not_shown(self):
+        heard = self.phrases(("<|zh|>", "呃，又是。"), ("<|en|>", "."))
+        for _ in range(2):
+            self.assertIsNone(heard.hear(said(0.35)))
+            self.assertIsNone(heard.hear(said(0.5, 0.0)))
+
+    def test_silence_is_never_read(self):
+        heard = self.phrases(("<|en|>", "I."))
+        self.assertIsNone(heard.hear(said(3.0, 0.0)))
+        self.assertEqual(self.read, [])
+
+    def test_talk_with_no_pause_is_cut_so_a_reading_stays_short(self):
+        from voice import livewords_server
+
+        heard = self.phrases(("<|en|>", "and on"))
+        for _ in range(100):
+            heard.hear(said(0.32))
+        self.assertLessEqual(max(self.read), livewords_server.MAX_PHRASE_S + 0.1)
+
+    def test_only_coach_mode_reads_with_the_coach_model(self):
+        from voice import livewords_server
+
+        recognizer, coached = mock.Mock(), object()
+        server = livewords_server.Server(recognizer, lambda: coached)
+        self.assertIs(server.utterance(livewords.COACH), coached)
+        self.assertIsInstance(server.utterance("auto"), livewords_server.Utterance)
+
+    def test_without_the_coach_model_coach_mode_reads_as_any_other(self):
+        from voice import livewords_server
+
+        plain = livewords_server.Server(mock.Mock()).utterance(livewords.COACH)
+        plain.stream.set_option.assert_called_with("language", "auto")
 
 
 if __name__ == "__main__":

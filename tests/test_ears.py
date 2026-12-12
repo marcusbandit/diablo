@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from voice import chime, ears, wake
+from voice import chime, ears, timeline, wake
 
 
 class TestChime(unittest.TestCase):
@@ -181,6 +181,19 @@ class TestRecordLiveWords(unittest.TestCase):
         ears.record(FakeMic(blocks([1] * 12 + [0] * 40)), {"silence_tail_s": 1.2, "ears.adaptive": "0"}, after=0.0,
                     vad=FakeVAD(), judge=judge, live=live)
         self.assertEqual({(speech, spoke, loud) for _, speech, spoke, loud in live.fed}, {(False, False, 0.0)})
+
+
+class TestCoachModeLiveWords(unittest.TestCase):
+    def coached(self, cfg, **more):
+        return ears.live_words(cfg, timeline.Timeline(), **more).language
+
+    def test_coach_mode_reaches_every_turn(self):
+        self.assertEqual(self.coached({"japanese.coach": "on"}), "coach")
+        self.assertEqual(self.coached({}, section="practice"), "coach")
+
+    def test_outside_coach_mode_nothing_changes(self):
+        self.assertEqual(self.coached({"japanese.coach": "off"}), "auto")
+        self.assertEqual(self.coached({}), "auto")
 
 
 class TestTurnLiveWords(unittest.TestCase):
