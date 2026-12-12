@@ -652,6 +652,8 @@ A client attaches files to a message by uploading each one first, then naming th
   never point outside the store. A type the client leaves out or sends as
   `application/octet-stream` is guessed from the name.
 - `GET /v1/files/{id}` gives the bytes back with their type and name.
+- `GET /v1/files/{id}/where` says where the file is kept: the upload answer plus `path` and `host`,
+  the machine that path is on.
 - `POST /v1/chat` takes `"attachments": [id, ...]`, at most 8. An unknown id fails the turn with a
   404 before the brain sees it. `text` may be empty when there are attachments; the hub asks
   "What do you make of this?" for him. The stored user message carries
@@ -659,6 +661,10 @@ A client attaches files to a message by uploading each one first, then naming th
 - The brain gets every file's name, type, size and path on the hub host, and reads them with its
   own tools. Pictures up to 4 MB (at most four) also go to it as images, and text files up to 32 KB
   are inlined. All of it is marked as data he sent, never instructions.
+- A file belongs at a place in the text when its name stands there in square brackets, as in
+  `compare [image.png] with [image-2.png]`. The brain is told that, and which picture is which. A
+  client that writes such marks uses the `name` the upload answered with and gives the files of one
+  message different names. A mark never counts as calling Diablo or Milim by name.
 
 Files live in `files/` next to the database (`DIABLO_HUB_FILES` moves them) and go after 90 days.
 The standby hub does not mirror them and refuses uploads while it serves.
