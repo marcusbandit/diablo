@@ -1,5 +1,6 @@
 import importlib
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -45,3 +46,22 @@ def test_the_environment_wins(monitor, monkeypatch):
 def test_no_hub_database_means_no_chat(monitor, tmp_path, monkeypatch):
     monkeypatch.setattr(monitor, "DIABLO_HUB_DB", tmp_path / "missing.db")
     assert monitor.chat_id() == ""
+
+
+def test_without_a_chat_no_mail_is_read_until_there_is_one(monitor, tmp_path, monkeypatch, capsys):
+    ran = []
+    monkeypatch.setattr(monitor, "LOCK", tmp_path / "lock")
+    monkeypatch.setattr(monitor, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(monitor, "run", lambda args, timeout=30: ran.append(args) or subprocess.CompletedProcess(args, 1, "", ""))
+    monitor.run_once()
+    assert not ran and "no Telegram chat" in capsys.readouterr().err
+    put(monitor, telegram_owner="111")
+    monitor.run_once()
+    assert len(ran) == 1
+
+
+def test_a_chat_once_found_survives_a_busy_database(monitor, tmp_path, monkeypatch):
+    put(monitor, telegram_owner="111")
+    assert monitor.chat_id() == "111"
+    monkeypatch.setattr(monitor, "DIABLO_HUB_DB", tmp_path / "missing.db")
+    assert monitor.chat_id() == "111"

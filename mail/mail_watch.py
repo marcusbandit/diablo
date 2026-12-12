@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mail_code_monitor import chat_id, telegram_api  # noqa: E402
+from mail_code_monitor import chat_id, chat_ready, telegram_api  # noqa: E402
 
 HIMALAYA = '/usr/local/bin/himalaya'
 RULES = Path.home() / '.config/mail-watch/rules.json'
@@ -72,6 +72,9 @@ def main():
     state_file = STATE_DIR / f'{account}.json'
     last = json.loads(state_file.read_text())['last_seen_id'] if state_file.exists() else None
     while True:
+        if not chat_ready():
+            time.sleep(interval)
+            continue
         try:
             rules = json.loads(RULES.read_text()) if RULES.exists() else []
             envs = envelopes(account)

@@ -19,6 +19,7 @@ HIMALAYA = '/usr/local/bin/himalaya'
 HERMES_ENV = Path.home() / '.hermes/.env'
 DIABLO_HUB_DB = Path(os.environ.get('DIABLO_HUB_DB') or os.path.expanduser('~/diablo-hub/diablo.db'))
 _saved_text = None
+_known_chat = ''
 ATTACH_DIR = Path.home() / '.local/share/hermes/mail-attachments'
 
 HINT_RE = re.compile(
@@ -108,8 +109,17 @@ def diablo_token():
 
 
 def chat_id():
-    return (os.environ.get('TELEGRAM_CHAT_ID') or diablo_setting('telegram_owner')
-            or diablo_setting('telegram_chat_id') or '')
+    global _known_chat
+    _known_chat = (os.environ.get('TELEGRAM_CHAT_ID') or diablo_setting('telegram_owner')
+                   or diablo_setting('telegram_chat_id') or _known_chat)
+    return _known_chat
+
+
+def chat_ready():
+    if chat_id():
+        return True
+    print('no Telegram chat: set telegram_owner on the hub or TELEGRAM_CHAT_ID', file=sys.stderr, flush=True)
+    return False
 
 
 def env_token():
@@ -905,6 +915,8 @@ def process_env(env, state, sent):
 
 
 def run_once():
+    if not chat_ready():
+        return
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     with LOCK.open('a') as lock_file:
         try:
