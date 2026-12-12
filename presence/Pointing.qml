@@ -39,6 +39,25 @@ Scope {
     property int chosen: 0
     property string chosenFor: ""
 
+    // Layers stack in the order they come up, so after the central card opens over his marks they
+    // come up once more, on top of it, where a question's cards can be read and clicked.
+    property bool lowered: false
+
+    function raise() {
+        if (pointing.drawing)
+            raiseSoon.restart();
+    }
+
+    Timer {
+        id: raiseSoon
+
+        interval: 80
+        onTriggered: {
+            pointing.lowered = true;
+            Qt.callLater(() => pointing.lowered = false);
+        }
+    }
+
     function pick(num: int) {
         const id = pointing.question;
         if (!id || num < 1 || pointing.chosenFor === id || pointing.hubUrl === "")
@@ -278,7 +297,7 @@ Scope {
             readonly property var area: ({ x: overlay.modelData.x, y: overlay.modelData.y, w: overlay.modelData.width, h: overlay.modelData.height })
 
             screen: overlay.modelData
-            visible: pointing.drawing
+            visible: pointing.drawing && !pointing.lowered
             color: "transparent"
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Overlay

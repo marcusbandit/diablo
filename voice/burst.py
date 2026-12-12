@@ -15,6 +15,8 @@ import time
 
 import httpx
 
+from hub import cues
+
 log = logging.getLogger("diablo.ears.burst")
 
 # After the newest turn of a burst is in, the burst waits this long with no new turn or
@@ -292,7 +294,7 @@ class Burst:
 
 def answer_of(job):
     """Everything a job has to say that was not said yet: first lines left, then the answer."""
-    return " ".join(w for w in list(job["early"]) + [job["words"]] if w and w.strip()).strip()
+    return cues.join(w for w in list(job["early"]) + [job["words"]] if w and w.strip()).strip()
 
 
 def first_sentence(text, limit=FIRST_SENTENCE_CHARS):

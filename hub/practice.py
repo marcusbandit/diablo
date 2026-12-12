@@ -29,7 +29,7 @@ import threading
 import time
 import uuid
 
-from . import answers, coach, db, events, hearing, personas, practice_lines as lines, practice_words, romaji, route, settings, threads
+from . import answers, coach, db, events, green, hearing, personas, practice_lines as lines, practice_words, romaji, route, settings, threads
 
 logger = logging.getLogger("diablo.hub.practice")
 
@@ -219,7 +219,7 @@ def choose(state, now, rng=random):
             return found
     roll = rng.random()
     order = (replying, speaking) if roll < 0.06 else (speaking,) if roll < 0.4 else ()
-    learning = [card for card in heard.values() if card["box"] < coach.LEARNED]
+    learning = [card for card in heard.values() if card["colour"] != green.GREEN]
     rest = sorted(heard.values(), key=lambda card: card.get("last_right") or 0)
     for found in (*(make() for make in order), listening(due), new(), listening(learning), listening(rest), speaking()):
         if found:
@@ -258,7 +258,7 @@ def _onwards(state, now, rng):
 
 def _mark(state, right, now):
     item = state["item"]
-    how = coach.HEARD if item["kind"] == answers.MEAN else coach.SAID
+    how = {answers.MEAN: coach.HEARD, answers.SAY_AFTER: green.ECHO}.get(item["kind"], coach.SAID)
     words = item["words"] if right else [word for word in item["words"] if word["word"] == item["target"]] or item["words"][:1]
     if not (item["tries"] and right):
         for word in words:
@@ -771,7 +771,7 @@ async def fill(ask=None, now=None):
     if len(coach.new_items(held, limit=BANK_LOW)) >= BANK_LOW:
         return 0
     have = {item["line"] for item in coach.bank()} | set(held[coach.HEARD])
-    learned = [word for word, card in held[coach.HEARD].items() if coach.state_of(card) == coach.LEARNED_STATE]
+    learned = [word for word, card in held[coach.HEARD].items() if card["colour"] == green.GREEN]
     prompt = (f"Write {BANK_ASK} new ones: two thirds single words he does not have yet, the most useful in daily life first, and one third "
               f"short lines that use words he knows.\nHe knows: {', '.join(learned[:80]) or 'only greetings'}.\nNever repeat any of these: "
               f"{', '.join(sorted(have)[:300])}.")

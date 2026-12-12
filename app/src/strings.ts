@@ -225,6 +225,9 @@ export const S = {
     placeholder: "Type an answer",
     send: "Send",
     empty: "No practice yet, sir.",
+    words: "Words",
+    colour: { green: "Green", yellow: "Yellow", red: "Red", new: "New" },
+    none: { green: "No green words yet, sir.", yellow: "No yellow words, sir.", red: "No red words, sir.", new: "No new words, sir." },
     offline: "I can't reach the hub, sir.",
   },
   ears: { label: "Listening", on: "On", talking: "On", trouble: "Stopped", off: "Off" },
@@ -610,6 +613,8 @@ export const S = {
     name: { diablo: "Diablo", milim: "Milim" } as Record<Persona, string>,
     filter: "Show the conversation with",
   },
+
+  voiceCues: { title: "Voice cues", dropped: "Cues not spoken" },
 
   chat: {
     greeting: "How may I help, sir?",

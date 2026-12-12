@@ -47,6 +47,13 @@ export const state = {
 
 export type State = keyof typeof state;
 
+/** How well he has a Japanese word, as he names it. */
+export const learned = {
+  green: state.speaking,
+  yellow: "#e6c55c",
+  red: state.trouble,
+} as const;
+
 /**
  * Training groups in the workout charts, in this fixed order: the dataviz reference palette's
  * dark steps (blue, aqua, yellow, violet), checked against bg with its validator. Orange stays

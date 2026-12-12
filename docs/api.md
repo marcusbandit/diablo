@@ -72,10 +72,12 @@ answers `{"text", "language", "backend"}`, transcribed the way voice notes are. 
 is a 503. Ears on a box without a GPU use it (`stt_via = "hub"`), and the desk's ears send a clip
 here with `X-Stt-Skip: local` when gvoice failed, so Groq transcribes it.
 
-`POST /v1/speech {"text", "language", "persona"}` with a token answers the reply as `audio/wav`,
+`POST /v1/speech {"text", "language", "persona", "expressive", "message"}` with a token answers the reply as `audio/wav`,
 rendered with the voice the desk speaks with for that persona (`tts_provider`, `speech_rate`, and
 `tts_voice_id` for Diablo or `milim.voice_id` for Milim). Without `persona` it is whoever answered
-in the last ten minutes (see Two personas below). The phone's
+in the last ten minutes (see Two personas below). `message` is the id of the reply being said: its
+expression cues go to Fish when the words are the same, and what the voice was sent is kept with it.
+`expressive` gives the words with their cues instead. The phone's
 assistant plays this, so it never speaks in a voice Android picks. No voice set up is a 503, the
 provider failing a 502, an empty text a 400 and over 4000 characters a 413.
 
@@ -121,6 +123,14 @@ stopped; the hub token only. The reply to that client id gets `meta.cut_off` (`{
 "at"}`), at once or, while the turn still runs, the moment it is stored (hub/cutoffs.py, up to 15
 minutes). `{"ok", "stored"}` says which. Every bracket's history then says beside that turn that he cut
 it off, what he heard and that he never heard the rest. docs/ears.md.
+
+`POST /v1/voice/sent` says what the desk's voice was really sent for a reply: `{"client_id", "lines":
+[{"text", "engine", "model", "at"}]}`, the hub token only. It is kept with the reply to that client id,
+at once or when that reply is stored (hub/voiced.py, up to 15 minutes). `{"ok", "stored"}` says which.
+Each change to a stored reply's record goes out as a `{"kind": "voiced", "section", "id", "voice"}` event.
+
+`GET /v1/voice/cues` lists every expression cue a reply may carry: `{"cues": [{"id", "kind", "tag",
+"personas", "face"}]}` (docs/voice.md, Expression cues).
 
 Each spoken turn's timing goes to the hub once it is over. The ears send `POST /v1/voice/timing`
 with the turn's points on their clock and the `timing` the hub's reply carried, never its words; the
@@ -182,6 +192,10 @@ The section only adds a note with its brief to the turn.
 - `GET /v1/sections/{id}/messages?after=<id>&limit=<n>`: the section's messages, oldest first.
   `before=<id>` instead of `after` pages backwards: the newest `limit` messages older than that id.
   Every message carries `threads`, the ids of the threads it is filed under (see Threads).
+  It carries `expressive` too, the reply as the model wrote it with its expression cues, and `voice`,
+  what was really sent to the voice: `{"engine", "model", "cues", "text"}`, `cues` false when a
+  fallback voice took the line without them. Both are null when there is nothing to show. `GET
+  /v1/history` and search carry the same two.
 
 ## Threads
 
@@ -266,7 +280,8 @@ phone turn its wake word sent gets it too once the phone streams, #503) the hub 
 names what he asked for (hub/intro.py), and sends it as `{"say": "...", "intro": true}` the moment it is
 written, while the main brain is already working. The claude brain streams its text token by token
 (`--include-partial-messages`), but only its final message is said: the sentences of a message are held
-until it ends, dropped when a tool call follows them, and sent as `{"say": "..."}` when the message ends
+until it ends, dropped when a tool call follows them, and sent as `{"say": "..."}`, with `"expressive"`
+beside it when the sentence has expression cues, when the message ends
 the turn, split at `. ! ?` and a space, or near 220 characters for a run-on, never inside a word or a
 link. A tool starting sends `{"step": "<label>"}`, which ends the reply the ears are speaking once its
 lines are said.
@@ -287,7 +302,8 @@ answer for the chat in `reply` (the intro is not part of it; it rides in `intro`
 `meta.intro`), the first line said in `spoken_first`, and in `rest` only the sentences of the answer
 that no say line carried, so nothing is said twice. A sentence
 counts as carried only when a say line was that same sentence, so a closing "Done." after
-"Checking whether the build is done." is still said. A brain without
+"Checking whether the build is done." is still said. A reply with
+expression cues also has `expressive`, and `rest_expressive` beside `rest`. A brain without
 partial messages (the api brain, an older CLI) sends its sentences when each whole text
 block is done, or none at all; the answer then comes in `done` as before.
 
@@ -438,6 +454,10 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
   they would give it away. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
   session.
+- `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
+  much Japanese he speaks"). Each is `{word, reading, meaning, colour, days, right, missed, last}`, the last one asked
+  first. `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
+  make a word green.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
 - `POST /v1/coach/answer` `{text, client_id, source}` answers the open question. `other` true means the
@@ -744,7 +764,9 @@ the call, `n` is the beat's place and `count` how many the call has. A mark is `
 `target: {text, window, near}` instead, to be found on the desktop when its turn comes. `{"clear":
 true}` takes every mark down. A beat with a target that is not lazy, or an `n` past 7, is a 400.
 An optional `item: {kind, title, source}` names what the beats draw for the on-screen store below;
-the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too.
+the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too. Its
+card and each of its `sections` may carry `color`: blue, orange, green, purple, yellow or pink, for
+the accent the desktop draws it in; an unknown one is dropped.
 
 ### What he has on screen
 
@@ -1063,7 +1085,7 @@ background.
 
 ## Usage
 
-`GET /v1/usage?since=<unix time>` says how much of every paid service behind Diablo has been used.
+`GET /v1/usage?since=<unix time>&days=<1 to 400>` says how much of every paid service behind Diablo has been used.
 `since` is optional; with it, each service also counts a `session` from that moment, which is how
 the desktop app shows usage since it opened. No key ever appears in it. Provider reads are cached
 for `ttl` seconds (five minutes), so polling it costs no provider call.
@@ -1079,12 +1101,14 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `status` | `ok`, `near` (a limit at 80% or more), `out` (a limit reached or no credit left) or `off` (not set up) |
 | `session`, `today`, `month` | what the hub counted: `{calls, units, unit, tokens_in, tokens_out, cost, failed}`. `session` is null without `since`. `cost` is null when nothing in the span has a price |
 | `cost_kind` | what `cost` is: `provider` spend, `api value` (Claude Code: what the turns would cost on the API, covered by the plan), `estimate` (list price) or `credits` |
+| `plan_month` | what a flat subscription costs in USD a month, from `usage.claude.plan_month` (empty by default), else null. It is what was really paid where `cost_kind` is `api value` |
 | `provider` | the provider's own figures, or null: OpenRouter `{today, week, month, total}` in USD; Fireworks `{today, month, today_tokens, month_tokens, models}` from its bill |
 | `balance` | `{label, value, unit}` or null, like OpenRouter's credit left |
-| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one |
+| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one, `renews` true for credit that tops itself up, which is never `near` and never warned about |
 | `out` | `{at, origin}` while the service refuses calls for want of credits (Cartesia), else null |
-| `history`, `history_unit` | the last 14 days, oldest first, `[{day, value, calls}]` |
-| `models` | this month's model mix through the hub, `[{model, calls, units, tokens, cost}]` |
+| `history`, `history_unit` | the last 14 days, or `days` of them, oldest first, `[{day, value, calls, cost, tokens}]`; `cost` is null on a day nothing had a price |
+| `window` | what the hub counted over `days`, shaped like `today`, else null |
+| `models` | this month's model mix, or that of `days`, through the hub, `[{model, calls, units, tokens, cost}]` |
 | `checked`, `error` | when the provider was last read, and why the last read failed if it did |
 
 `POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure"}` records one call made outside
@@ -1103,6 +1127,12 @@ Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro 
 wallet's credit against what was topped up when the key may read the wallet, else the key's own spend
 limit; `balance` is the credit left. An empty wallet or a 402 marks it out, and his voice moves to the
 next one in `tts.order` (`falls_back: true`).
+
+A key that may not read the wallet still shows its credit once `usage.fish.credit_start` (USD put in
+first) is set: the hub takes off every line it priced. For an account that tops itself up,
+`usage.fish.topup_at` and `usage.fish.topup_adds` say when and by how much, and the sum follows each
+top-up. `usage.openrouter.topup_at` and `usage.openrouter.topup_adds` say the same for OpenRouter, which
+reports its own credit; its bar is then measured against the last top-up. All are empty by default.
 
 The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
 Marcus once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at

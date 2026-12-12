@@ -137,6 +137,22 @@ def report_cut(cfg, client_id, heard, cut_in=""):
     threading.Thread(target=send, name="cut-report", daemon=True).start()
 
 
+def report_sent(cfg, client_id, lines):
+    """Tells the hub what the voice was really sent for a reply, with the engine and model that said it
+    (POST /v1/voice/sent), so the apps can show it. On a thread."""
+    if not client_id or not lines:
+        return
+    body = {"client_id": client_id, "lines": list(lines)}
+
+    def send():
+        try:
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/sent", headers=_headers(cfg), json=body, timeout=5)
+        except (httpx.HTTPError, KeyError, ValueError) as error:
+            log.warning("could not tell the hub what the voice was sent: %s", error)
+
+    threading.Thread(target=send, name="sent-report", daemon=True).start()
+
+
 def practice_peek(cfg, item_id, text):
     """Hands the hub an answer it needs a model for while the ears still listen (POST /v1/coach/peek), on
     a thread, so the judging is under way when he has finished."""

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { bigSize, exchanges, readPractice } from "../src/practice";
+import { bigSize, exchanges, firstColour, readPractice, readWords } from "../src/practice";
 import { FakeCoach } from "./fakehub";
 
 describe("reading the session", () => {
@@ -37,4 +37,20 @@ test("his answer stands with what came back on it, newest on top", () => {
 
 test("a word stands larger than a sentence", () => {
   expect(bigSize("天気")).toBeGreaterThan(bigSize("すみません、駅はどこですか"));
+});
+
+test("his words come by colour, a reading only where there is kanji", () => {
+  const words = readWords(new FakeCoach().words());
+  expect(words?.need).toBe(3);
+  expect(words?.by.green.map((w) => [w.word, w.reading])).toEqual([["ありがとう", ""], ["水", "みず"], ["もちろん", ""]]);
+  expect(words?.by.red[0]).toEqual({ word: "駅", reading: "えき", meaning: "train station", days: 0 });
+  expect(words && firstColour(words)).toBe("green");
+});
+
+test("a hub without the list reads as none, and an empty colour is skipped when it opens", () => {
+  expect(readWords(null)).toBeNull();
+  expect(readWords({ on: true })).toBeNull();
+  const words = readWords({ green_days: 3, words: { yellow: [{ word: "水", reading: "みず", meaning: "water", days: 2 }, { meaning: "nothing" }], red: "bad" } });
+  expect(words?.by).toEqual({ green: [], yellow: [{ word: "水", reading: "みず", meaning: "water", days: 2 }], red: [], new: [] });
+  expect(words && firstColour(words)).toBe("yellow");
 });

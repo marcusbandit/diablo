@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, coach, context, db, events, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, character, charter, claudeauth, coach, context, cues, db, events, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,11 @@ class Turn:
     drawings: list = field(default_factory=list)
     auth: bool = False
     intro: dict = None
+
+    def __setattr__(self, name, value):
+        if name == "text" and not isinstance(value, cues.Line):
+            value = cues.read(value)
+        super().__setattr__(name, value)
 
     def mark(self, name):
         self.marks.setdefault(name, time.time())
@@ -707,7 +712,8 @@ class ClaudeSession:
 
         async def release():
             hold(splitter.flush())
-            lines = list(held)
+            reader = cues.Reader()
+            lines = [line for line in map(reader.line, held) if line]
             held.clear()
             await say(lines)
 
@@ -810,7 +816,7 @@ def unprompted(conv, persona, text):
 
     async def send():
         try:
-            await delivery.deliver(text, "report", origin="a turn claude ran on its own",
+            await delivery.deliver(cues.read(text), "report", origin="a turn claude ran on its own",
                                    meta={"pushed": False, "unprompted": True, "persona": personas.of(persona)})
         except Exception:
             logger.exception("could not deliver an unprompted reply for %s", conv)
@@ -1718,12 +1724,12 @@ def spoken(origin):
 
 def japanese_note(said):
     """The turn's [japanese coach] note while coach mode is on (hub/coach.py), else its chance
-    [japanese] note (hub/japanese.py) over the words he has completed, or "" when they cannot be read."""
+    [japanese] note (hub/japanese.py) over his green words, or "" when they cannot be read."""
     put = None if standby.is_standby() else settings.set_setting
     try:
         if coach.coaching():
             return coach.note(said, put=put)
-        return japanese.note(said, put=put, known=coach.known(), missed=coach.missed())
+        return japanese.note(said, put=put, green=coach.green_words())
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""

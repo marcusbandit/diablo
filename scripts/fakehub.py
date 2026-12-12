@@ -17,6 +17,13 @@ from urllib.parse import parse_qs, urlparse
 
 PORT = int(sys.argv[1])
 TOKEN = "preview-token"
+CUED = {
+    "Seven degrees and cloudy, sir. Rain from four.": ("[calm] Seven degrees and cloudy, sir. [sighing] Rain from four.", "s3-pro"),
+    "Done, sir.": ("[satisfied] Done, sir.", ""),
+    "One hundred and forty, sir, across five breaks.":
+        ("[confident] One hundred and forty, sir, [break] across <emphasis>five</emphasis> breaks.", "s3-pro"),
+    "Playing a calm mix in the living room, sir.": ("Playing a calm mix in the living room, sir.", "s3-pro"),
+}
 LINES = [
     ("voice", "Diablo, what's the weather like?", "Seven degrees and cloudy, sir. Rain from four."),
     ("voice", "Remind me to water the basil at six", "I will remind you at six, sir."),
@@ -38,6 +45,14 @@ LINES = [
 ]
 
 
+def spoken_as(reply):
+    if reply not in CUED:
+        return {"expressive": None, "voice": None}
+    acted, model = CUED[reply]
+    return {"expressive": acted, "voice": {"engine": "fish" if model else "cartesia", "model": model or "sonic-latest",
+                                           "cues": bool(model) and acted != reply, "text": acted if model else reply}}
+
+
 def build():
     rows, now, mid = [], time.time(), 0
     for n in range(150):
@@ -48,7 +63,7 @@ def build():
                      "spoken": channel == "voice" or (channel == "telegram" and n % 3 == 0), "section": ""})
         mid += 1
         rows.append({"id": mid, "ts": at + 4, "role": "assistant", "text": reply, "channel": channel,
-                     "spoken": channel == "voice", "section": ""})
+                     "spoken": channel == "voice", "section": "", **spoken_as(reply)})
     return rows
 
 
