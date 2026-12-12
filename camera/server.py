@@ -172,6 +172,7 @@ class Camera:
         self.detail = ""
         self.proc = None
         self.parking = False
+        self.failures = 0
         self.last_frame = 0.0
         self.errors = collections.deque(maxlen=5)
         self.vision = None
@@ -275,7 +276,10 @@ class Camera:
             return self.vision
 
     def frame(self, after=None, timeout=6.0):
-        """The first frame newer than `after` (the current one when None), or None in time."""
+        """The first frame newer than `after` (the current one when None), or None in time.
+
+        A capture that broke once is tried again within the same wait; two in a row end it early.
+        """
         if self.off:
             return None
         self.want()
@@ -286,7 +290,8 @@ class Camera:
             while self.seq <= floor or self.jpeg is None:
                 if self.off:
                     return None
-                if self.state in ("no_camera", "failed") and self.clock() - started > 2:
+                broken = self.state == "no_camera" or self.state == "failed" and self.failures > 1
+                if broken and self.clock() - started > 2:
                     return None
                 left = end - self.clock()
                 if left <= 0:
@@ -304,6 +309,8 @@ class Camera:
     def _set(self, state, detail=""):
         with self.cond:
             self.state, self.detail = state, detail
+            if state == "failed":
+                self.failures += 1
             if state not in ("live", "starting"):
                 self.jpeg = None
             self.cond.notify_all()
@@ -312,6 +319,7 @@ class Camera:
         while True:
             with self.cond:
                 while self._idle():
+                    self.failures = 0
                     self.cond.wait(1.0)
             try:
                 if not self.present():
@@ -329,7 +337,7 @@ class Camera:
                 time.sleep(1)
 
     def _capture(self):
-        self._set("starting")
+        self._set("starting", self.detail if self.failures else "")
         self._controls()
         try:
             proc = subprocess.Popen(ffmpeg_args(self.s), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -348,6 +356,7 @@ class Camera:
                 if self.off:
                     continue
                 self.seq += 1
+                self.failures = 0
                 self.jpeg = jpeg
                 self.last_frame = self.clock()
                 self.state, self.detail = "live", ""
