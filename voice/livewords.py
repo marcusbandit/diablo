@@ -33,6 +33,7 @@ RETRY_S = 0.5
 MAX_S = 240.0
 QUEUED = 400
 LANGUAGE = "auto"
+COACH = "coach"
 
 
 def socket_path():
@@ -42,6 +43,11 @@ def socket_path():
 def model_dir():
     home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
     return Path(os.environ.get("DIABLO_LIVEWORDS_MODEL") or Path(home) / "diablo" / "livewords-model")
+
+
+def coach_model_dir():
+    home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(os.environ.get("DIABLO_LIVEWORDS_COACH_MODEL") or Path(home) / "diablo" / "livewords-coach-model")
 
 
 def grown(shown, text):
@@ -63,13 +69,17 @@ def connect():
 
 
 class LiveWords:
-    """The words of one utterance as he says it. shows(text), when given, says whether words may be
-    shown at all yet."""
+    """The words of one utterance as he says it. coach says coach mode is on, so he may mix Japanese
+    into it, and japanese that a Japanese answer was asked for. shows(text), when given, says whether
+    words may be shown at all yet."""
 
-    def __init__(self, cfg, persona="diablo", section="diablo", japanese=False, shows=None, connect=connect, send=None):
+    def __init__(self, cfg, persona="diablo", section="diablo", coach=False, japanese=False, shows=None,
+                 connect=connect, send=None):
         self.id = f"ears-{uuid.uuid4()}"
         self.cfg, self.persona, self.section = cfg, persona, section
-        self.language = "ja" if japanese else LANGUAGE
+        self.asks = {"language": COACH if coach else LANGUAGE}
+        if japanese:
+            self.asks["without_coach"] = "ja"
         self.shows = shows
         self._connect, self._send = connect, send or hubclient.live_words
         self._blocks = queue.Queue(QUEUED)
@@ -141,7 +151,7 @@ class LiveWords:
         threading.Thread(target=self._read, args=(link,), name="livewords-read", daemon=True).start()
         threading.Thread(target=self._tell, name="livewords-tell", daemon=True).start()
         try:
-            link.sendall(json.dumps({"language": self.language}).encode() + b"\n")
+            link.sendall(json.dumps(self.asks).encode() + b"\n")
             while not self._over:
                 block = self._blocks.get()
                 if block is None:
@@ -163,9 +173,10 @@ class LiveWords:
             while data := link.recv(65536):
                 *lines, held = (held + data).split(b"\n")
                 for line in lines:
-                    text = str(json.loads(line).get("text") or "")
+                    reading = json.loads(line)
+                    text = str(reading.get("text") or "")
                     with self._new:
-                        self._text = grown(self._text, text)
+                        self._text = text if reading.get("revise") else grown(self._text, text)
                         self._new.notify_all()
         except (OSError, ValueError, AttributeError):
             pass

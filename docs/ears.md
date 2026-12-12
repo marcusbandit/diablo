@@ -102,7 +102,8 @@ so far to the hub (`POST /v1/ears/words`, docs/api.md).
   on them. The turn's end, its transcription and its request are the same with and without them.
 - Nothing is written down before there is speech in a turn the name, a follow-up window, practice or
   speech control opened, and nothing is sent before 0.2 s of it is his. Someone else's talk goes in as silence.
-- Words only get added (`livewords.grown`). What is shown never changes before the final.
+- Words only get added (`livewords.grown`). What is shown never changes before the final. Coach mode
+  is the one exception: the phrase he is still saying may change until he pauses (docs/stt.md).
 - They carry the client id of the chat request, so every screen knows which stored line is the same one.
   `answer_or_background` hands them over; a turn that ends any other way (heard nothing, noise, a
   misfire, a goodbye, a command done on the desktop) takes them down.

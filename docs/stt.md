@@ -7,7 +7,7 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | Desk voice loop (voice/__main__.py) | gvoice daemon on the desk box, `GET /file/<wav>` on 127.0.0.1:8756, Groq through the hub when it fails | large-v3-turbo int8_float16, RTX 3090, or Groq whisper-large-v3-turbo |
 | Ears, wake then request (voice/ears.py) | the same, with the same fallback | the same |
 | Ears end-of-turn checks and early reads | the gvoice daemon only | large-v3-turbo |
-| His words in the chat while he still says them (voice/livewords.py) | diablo-livewords on the desktop box, a Unix socket, on the CPU | Nemotron 3.5 ASR streaming 0.6B, int8, through sherpa-onnx |
+| His words in the chat while he still says them (voice/livewords.py) | diablo-livewords on the desktop box, a Unix socket, on the CPU | Nemotron 3.5 ASR streaming 0.6B, int8, through sherpa-onnx; SenseVoice small in coach mode |
 | Dictation checks (voice/dictation.py) | the gvoice daemon only | the same |
 | gvoice dictation itself | in process on banditbox | the same, two copies |
 | Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on banditbox, or Groq when it is not up |
@@ -43,6 +43,15 @@ the GPU stays with Whisper. The model is a streaming transducer, which reads eac
 and only ever adds to its text. That is what keeps a word in place once it shows; rolling Whisper
 passes over the growing clip would change their minds and would queue in front of the real request in
 gvoice, which handles one file at a time.
+
+In coach mode (`japanese.coach` on, and every practice turn) he mixes Japanese into English, which
+that model cannot write: it picks one language per utterance, so Japanese inside English came out as
+English that sounds like it, short Japanese often as nothing, and told to write Japanese it dropped the
+English. There SenseVoice small (int8, through sherpa-onnx, on the CPU) reads instead, phrase by phrase:
+the utterance is cut at pauses of 0.35 s (Silero), so each phrase gets its own language, and the open
+phrase is read again every 0.4 s. Its words may change until the pause closes it; closed phrases stay.
+A Japanese word said with no pause around it inside an English phrase can still come out as English,
+and only English and Japanese are shown. Outside coach mode nothing changes.
 
 Install it with `deploy/livewords-install.sh`. Without it, or with it stopped, the ears work the same
 and no words show.

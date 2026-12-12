@@ -40,7 +40,7 @@ from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_ap
 from . import spoken as kept
 from . import livewords
 from . import state as vstate
-from hub import cues, personas, sentences
+from hub import coach, cues, personas, sentences
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
 
@@ -2075,7 +2075,8 @@ def own_voice(cfg, tap=None, slack=0.0):
 def live_words(cfg, tl, **more):
     """His words on the screens while he says them (voice/livewords.py), kept on the turn's Timeline so
     they end with it: answer_words hands them to the chat request, anything else takes them down."""
-    tl.live = livewords.LiveWords(cfg, persona=tl.info.get("persona") or ADDRESSED["persona"], **more)
+    coached = more.get("section") == "practice" or coach.coaching(cfg.get)
+    tl.live = livewords.LiveWords(cfg, persona=tl.info.get("persona") or ADDRESSED["persona"], coach=coached, **more)
     return tl.live
 
 
