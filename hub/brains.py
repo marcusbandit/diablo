@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, coach, context, cues, db, events, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, character, charter, claudeauth, coach, context, cues, db, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -174,6 +174,22 @@ def split_brains():
     settings.set_setting(rolling.summary_key(personas.DIABLO), "")
     settings.set_setting(SPLIT_KEY, str(int(time.time())))
     logger.info("a brain per persona: the shared main session is let go, both start fresh")
+    return True
+
+
+LIGHT_KEY = "brain.light_sessions"
+
+
+def light_sessions():
+    """Once, the first time this hub runs with a small session start (hub/footprint.py): a stored
+    main session began with every rule file of the box and would send them again on each resume, so
+    it is let go. The next turn starts fresh with the rolling conversation in full. True when it
+    did that now."""
+    if settings.get(LIGHT_KEY):
+        return False
+    for persona in personas.PERSONAS:
+        settings.set_setting(session_key("claude", personas.brain_key(MAIN, persona)), "")
+    settings.set_setting(LIGHT_KEY, str(int(time.time())))
     return True
 
 
@@ -417,6 +433,8 @@ class ClaudeSession:
         self.used = False
         self.tokens = 0
         self.seen = {}
+        self.said = ""
+        self.tasks = []
         self.proc = None
         self.signature = None
         self.session_id = ""
@@ -451,7 +469,8 @@ class ClaudeSession:
         if not binary:
             raise RuntimeError("claude is not installed on this machine")
         config_path = self.config_path()
-        write_private(config_path, json.dumps(mcp_config(self.conv, self.turn_key, self.persona, self.asks)))
+        config = mcp_config(self.conv, self.turn_key, self.persona, self.asks)
+        write_private(config_path, json.dumps(config))
         argv = [
             binary, "-p",
             "--input-format", "stream-json",
@@ -464,8 +483,7 @@ class ClaudeSession:
             "--permission-mode", "bypassPermissions",
             "--allow-dangerously-skip-permissions",
             "--mcp-config", str(config_path),
-            "--settings", lockguard.hook_settings(lockguard.guard_key(self.conv, self.turn_key)),
-            "--append-system-prompt", charter.charter(self.persona),
+            *footprint.arguments(lockguard.guard_key(self.conv, self.turn_key), self.persona),
             # Claude otherwise records a conversation's first prompt and sends that on every resume, so
             # a session older than a change to the charter would never hear of it.
             "--system-prompt-snapshot", "off",
@@ -477,7 +495,7 @@ class ClaudeSession:
         else:
             self.session_id = str(uuid.uuid4())
             argv += ["--session-id", self.session_id]
-        env = claudeauth.env()
+        env = footprint.environment(claudeauth.env())
         env["PATH"] = f"{Path.home() / '.local' / 'bin'}:{env.get('PATH', '/usr/bin:/bin')}"
         env.pop("CLAUDECODE", None)
         self.stderr.clear()
@@ -499,6 +517,7 @@ class ClaudeSession:
 
     async def close(self):
         proc, self.proc = self.proc, None
+        self.tasks = []
         if proc is None or proc.returncode is not None:
             return
         try:
@@ -527,7 +546,9 @@ class ClaudeSession:
             self.proc.kill()
 
     def current(self):
-        signature = hashlib.sha1(json.dumps([mcp_config(self.conv, self.turn_key, self.persona), charter.charter(self.persona)], sort_keys=True).encode()).hexdigest()
+        config = mcp_config(self.conv, self.turn_key, self.persona)
+        flags = footprint.arguments(lockguard.guard_key(self.conv, self.turn_key), self.persona)
+        signature = hashlib.sha1(json.dumps([config, flags], sort_keys=True).encode()).hexdigest()
         return self.alive() and self.signature == signature, signature
 
     async def control(self, request):
@@ -641,11 +662,17 @@ class ClaudeSession:
                 result.error += f" ({tail[:300]})"
         return result
 
+    def note_tasks(self, event):
+        """Keeps which background commands the CLI still runs; it names them all whenever that changes."""
+        if event.get("type") == "system" and event.get("subtype") == "background_tasks_changed":
+            self.tasks = [str(task.get("task_id")) for task in event.get("tasks") or []]
+
     def stray(self, event):
         """An event from a turn the CLI ran on its own, not for a line the hub sent: a background
         task or agent finishing wakes the model between turns. Its reply goes to the app as a
         report and never counts as the answer to the next line he says."""
         kind = event.get("type")
+        self.note_tasks(event)
         if kind == "system" and event.get("subtype") == "init":
             return
         if kind == "assistant" and not event.get("parent_tool_use_id"):
@@ -731,6 +758,7 @@ class ClaudeSession:
             except ValueError:
                 continue
             kind = event.get("type")
+            self.note_tasks(event)
             if not acked and kind == "user" and event.get("uuid") == mine:
                 acked = True
                 result.mark("acked")
@@ -962,7 +990,7 @@ async def conv_session(conv, persona=None):
     session = _sessions.get(key)
     if session is None:
         session = _sessions[key] = new_session(conv, persona)
-    if session.used and not session.busy and session.tokens >= rolling.session_tokens():
+    if rolling.full(session):
         logger.info("%s: claude session at %d tokens, starting a fresh one with the rolling conversation", conv, session.tokens)
         await session.fresh()
     return session
@@ -1043,7 +1071,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None):
         if guard.restricted or again.restricted:
             raise RuntimeError("the desk locked before it could start")
         mine = {"persona": personas.of(persona)} if personas.of(persona) != personas.DIABLO else {}
-        turn = await run_side(conv, prefix(DEEP_ORIGIN) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, guard=again, key=asking, **mine)
+        turn = await run_side(conv, prefix(DEEP_ORIGIN) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, guard=again, key=asking, recap=text, **mine)
         reply = turn.text.strip() or (f"The background run failed: {turn.error[:300]}" if turn.error else agent.FALLBACK)
         did = turn.did or did_for(turn)
     except Exception as error:
@@ -1071,12 +1099,13 @@ def side_key():
 
 
 async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None,
-                   guard=None, key=None, under=None):
+                   guard=None, key=None, under=None, recap=None):
     """A request answered at once beside the busy turn: one that has nothing to do with it, or one for the
     other persona. A fork of the persona's own session answers it and is closed after the one turn. It has
     a turn file and a guard of its own, so neither its origin nor its lock ever replaces the busy turn's. Without a guard it takes over the limits of
     the turn it was started from, the one under names (lockguard.guard_key), and that turn's reply carries
-    the questions it asks."""
+    the questions it asks. recap is the line it answers when the caller gave no conversation with it: with
+    no session to fork, as after one started over, the rolling conversation goes above the message."""
     asks = None if key else (under or conv).partition("|")[2]
     key = key or side_key()
     if guard is None:
@@ -1094,7 +1123,8 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
         session = new_session(conv, persona, fork_from=fork_from, turn_key=key, **({"asks": asks} if asks is not None else {}))
         _side[conv].add(session)
         try:
-            turn = await session.turn(build_content(text, images), model, effort_level, on_step, on_say)
+            whole = with_conversation(text, recap, persona) if recap is not None and not fork_from else text
+            turn = await session.turn(build_content(whole, images), model, effort_level, on_step, on_say)
             lost = bool(fork_from and turn.error and not turn.steps and "No conversation found" in " ".join(session.stderr) + turn.error)
             return turn, lost
         finally:
@@ -1229,6 +1259,9 @@ async def keep_warm():
         async with lock(MAIN):
             try:
                 await session.drain()
+                if rolling.enabled() and rolling.rolls_over(session, time.monotonic() - session.last_used):
+                    logger.info("%s: claude session at %d tokens, starting a fresh one while he is away", key, session.tokens)
+                    await session.fresh()
                 if await session.warm(model_for("claude"), effort(), switch=False):
                     await session.prime(spoken_model())
                     logger.info("main claude session of %s warmed", persona)
@@ -1282,6 +1315,16 @@ def build_content(text, images):
     return blocks
 
 
+def with_conversation(text, skip=None, persona=None):
+    """A message for a session that holds nothing, with the rolling conversation in full above it."""
+    try:
+        whole = rolling.block(skip=skip, persona=personas.of(persona)) if rolling.enabled() else None
+    except Exception:
+        logger.exception("could not build the rolling conversation")
+        whole = None
+    return f"{whole}\n{text}" if whole else text
+
+
 async def run_claude(conv, text, images, on_step, decision=None, session=None, on_say=None, persona=None):
     key = personas.brain_key(conv, persona)
     if session is None:
@@ -1296,8 +1339,12 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
         logger.warning("stored claude session for %s is gone, starting fresh", key)
         settings.set_setting(session_key("claude", key), "")
         session.used = False
+        held = bool(session.seen)
         session.seen.clear()
         await session.close()
+        if held and rolling.enabled():
+            # The bracket left out what the lost session held, so the new one gets the conversation in full.
+            content = build_content(with_conversation(text, session.said, persona), images)
         said = result
         result = await session.turn(content, model, effort_level, on_step, None if said.said else on_say)
         if said.first_text:
@@ -2119,7 +2166,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 lockguard.arm(conv, guard)
                 lockguard.note_turn(lockguard.turn_path(conv), origin, message_id)
                 asking = questions.turns[conv] = uuid.uuid4().hex
-            session, seeded, in_full = None, False, []
+            session, seeded, in_full, given = None, False, [], []
             if chosen == "claude" and mine and not beside:
                 session = await conv_session(conv, persona)
             elif chosen == "claude" and laned(conv) and not beside:
@@ -2133,10 +2180,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 session = await conv_session(conv)
             if rolling.enabled():
                 try:
-                    recent, recent_ids, in_full = rolling.for_turn(skip=said, seen=session.seen if session is not None else {},
-                                                                   persona=persona)
+                    seen = session.seen if session is not None else {}
+                    recent, recent_ids, in_full, given = rolling.for_turn(skip=said, seen=seen, persona=persona)
                     beyond = threads.assemble(picked, said=said, lamps_line=lamps_line(lamps), recent_ids=recent_ids,
-                                              persona=persona) if filed else None
+                                              persona=persona, seen=seen, given=given) if filed else None
                     retrieved = "\n".join(x for x in (recent, beyond) if x) or None
                 except Exception:
                     logger.exception("could not build the rolling conversation")
@@ -2163,6 +2210,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
                                       guard=guard, key=asking, **({"on_say": on_say} if on_say else {}), **mine)
             elif chosen == "claude":
+                if session is not None:
+                    session.said = said
                 turn = await run_claude(conv, message, images, on_step, decision,
                                         **({"session": session} if session and (laned(conv) or mine) else {}),
                                         **({"on_say": on_say} if on_say else {}), **mine)
@@ -2225,7 +2274,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         context.answered(said, turn.text, turn.did, turn.backend)
     if session is not None and not beside and turn.backend == "claude" and turn.text:
         rolling.mark(session.seen, message_id, said)
-        rolling.carried(session.seen, in_full)
+        rolling.carried(session.seen, in_full, given)
     rolling.fold_soon()
     if remembered is not None and not beside and turn.text:
         learn.facts_seen(remembered, turn.session_id)
