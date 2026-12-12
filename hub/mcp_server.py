@@ -344,6 +344,11 @@ def guard_conv():
     return os.environ.get("DIABLO_GUARD") or os.environ.get("DIABLO_CONVERSATION") or "main"
 
 
+def asker():
+    """Whose question it is and the turn whose reply carries it."""
+    return {"turn": os.environ.get("DIABLO_TURN") or "", "persona": os.environ.get("DIABLO_PERSONA") or ""}
+
+
 def turn_message():
     """The message the current turn answers, so a fact saved in it can say where it came from."""
     path = os.environ.get("DIABLO_TURN_FILE")
@@ -539,7 +544,7 @@ def ask_through_hub(name, arguments, conv, post=None):
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
     if name == "ask_user":
-        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin(), turn=os.environ.get("DIABLO_TURN") or "")
+        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin(), **asker())
     else:
         url, body = f"{devices.public_url()}/v1/questions/cancel", {"conv": conv, "id": arguments.get("id")}
     try:
@@ -570,7 +575,7 @@ def hub_question(card, conv, ttl_s=None, post=None):
     hear of it at once. The stored question, or None when it may not have been asked."""
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
-    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s, turn=os.environ.get("DIABLO_TURN") or "")
+    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s, **asker())
     try:
         response = post(f"{devices.public_url()}/v1/questions", headers={"X-Diablo-Token": token}, json=body, timeout=10)
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:

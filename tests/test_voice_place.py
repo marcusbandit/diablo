@@ -68,6 +68,8 @@ class TestStored(unittest.TestCase):
         self.assertEqual(heard.note(["Two things today."], False, client_id="ears-1", now=5.0), (True, reply))
         self.assertEqual(self.place(reply), {"text": "Two things today.", "word": 3, "words": len(heard.words(REPLY)), "at": 5.0})
         self.assertEqual(heard.note(["Two things today."], False, client_id="ears-1"), (True, None))
+        self.assertEqual(heard.note(["Nothing of the sort."], False, message=str(reply)), (True, None))
+        self.assertEqual(self.place(reply)["word"], 3)
         self.assertEqual(heard.note(["Two things"], True, message=str(reply)), (True, reply))
         self.assertIsNone(self.place(reply))
 
@@ -114,6 +116,14 @@ class TestEars(unittest.TestCase):
         with mock.patch.object(captions.presence, "take_voiced", return_value=None):
             call = self.report(tl, until=101.1)
         self.assertEqual((call.args[1:], call.kwargs["message"]), ((["Two things today."], False), "42"))
+
+    def test_a_mute_is_a_stop_and_a_sum_up_is_never_counted(self):
+        with mock.patch.object(captions.presence, "take_voiced", return_value=None), \
+                mock.patch.object(ears.hubclient, "report_place") as sent:
+            captions.begin()
+            ears.place_heard({}, self.turn(client_id="ears-1"), False, False, mock.Mock(short=True))
+            self.assertFalse(sent.call_args.args[2])
+            self.assertEqual(self.report(self.turn(client_id="ears-1", summed=True, unread=True)).args[1], None)
 
     def test_first_lines_wait_for_the_rest_of_the_answer(self):
         tl = self.turn(client_id="ears-1")

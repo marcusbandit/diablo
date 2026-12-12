@@ -73,6 +73,8 @@ def _write(message_id, said, over, now):
     if message is None or message["role"] != "assistant":
         return None
     found = None if over else place(message["text"], said)
+    if found is None and not over and not reached([key for key, _ in words(message["text"])], said):
+        return None
     had = (message["meta"] or {}).get("voice_place")
     if found is None and not had:
         return None

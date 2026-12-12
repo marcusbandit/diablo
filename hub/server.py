@@ -1644,13 +1644,14 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     conv = arguments.pop("conv", None) or brains.MAIN
     origin = str(arguments.pop("origin", None) or "")[:160]
     turn = str(arguments.pop("turn", None) or "")[:40] or None
+    persona = str(arguments.pop("persona", None) or "")
     try:
         ttl_s = arguments.pop("ttl_s", None)
         ttl_s = min(max(float(ttl_s), 60.0), questions.TTL_S) if ttl_s else None
     except (TypeError, ValueError):
         ttl_s = None
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn))}
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -2771,6 +2772,7 @@ async def write_brain(body: BrainIn, _: None = Depends(require_token)):
 
 class StopIn(BaseModel):
     section: str = ""
+    persona: str = ""
 
 
 @app.post("/v1/turns/stop")
@@ -2778,7 +2780,7 @@ async def stop_turn(body: StopIn, _: None = Depends(require_token)):
     section = sections.live(body.section.strip() or sections.MAIN_ID)
     if section is None:
         raise HTTPException(status_code=404, detail="no such section")
-    return {"stopped": await brains.stop(sections.conv_for(section["id"]))}
+    return {"stopped": await brains.stop(sections.conv_for(section["id"]), body.persona or None)}
 
 
 @app.post("/v1/brain/reset")

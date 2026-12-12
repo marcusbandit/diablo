@@ -1068,7 +1068,8 @@ def read_aloud(text, persona=None, message=None):
     if not lines:
         return False, "nothing in it to say"
     tl = timeline.Timeline("read")
-    tl.note(persona=voice, tell=True, message=str(message or "")[:80] or None)
+    tl.note(persona=voice, tell=True, message=str(message or "")[:80] or None,
+            unread=len(kept.bare(text)) > kept.READ_CHARS or None)
     tl.cancel = threading.Event()
     with _reading_lock:
         if READING["job"] is None and (_last_state != "asleep" or PENDING.size() or STICKY.get("loop")
@@ -1201,7 +1202,7 @@ def cancel_thinking(cfg):
     dropped = PENDING.drop_all()
     try:
         httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/turns/stop", headers={"X-Diablo-Token": cfg.get("hub_token", "")},
-                   json={"section": ""}, timeout=5)
+                   json={"section": "", "persona": CALLED["persona"] or ""}, timeout=5)
     except httpx.HTTPError as error:
         log.warning("could not stop the hub's turn: %s", error)
     return dropped
@@ -2469,7 +2470,7 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         cut = _say_answer(mic, speaker, words, cfg, detector, tap, tl, first)
     finally:
         sent_report(cfg, tl, speaker)
-        place_heard(cfg, tl, cut, first)
+        place_heard(cfg, tl, cut, first, speaker)
     if cut is False and _spoke.get("any"):
         if gen == REPLY_GEN["n"]:
             said_now(began - QUESTION_KEEP_S)
@@ -2477,13 +2478,15 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     return cut
 
 
-def place_heard(cfg, tl, cut, first):
+def place_heard(cfg, tl, cut, first, speaker=None):
     """Adds what was heard of this part of a reply to the turn and tells the hub how far that is. The first
     lines of an answer still being written are told with the rest of it, unless he cut them off."""
     if tl is None:
         return
-    tl.info.setdefault("heard_words", []).extend(captions.words_heard())
-    stopped = bool(cut) or bool(getattr(tl, "cancel", None) and tl.cancel.is_set())
+    # A sum-up said in place of the rest shares words with the reply, so it is never counted.
+    if first or not tl.info.get("summed"):
+        tl.info.setdefault("heard_words", []).extend(captions.words_heard())
+    stopped = bool(cut) or getattr(speaker, "short", False) is True or bool(getattr(tl, "cancel", None) and tl.cancel.is_set())
     if first and not stopped:
         return
     place_report(cfg, tl, over=not stopped and not tl.info.get("unread"))

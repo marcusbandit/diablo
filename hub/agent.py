@@ -794,11 +794,15 @@ def keep_object(arguments):
     return obj
 
 
+def conv_of(ctx):
+    return (ctx or {}).get("conv") or (ctx or {}).get("guard_conv") or "main"
+
+
 def _call_tool(name, arguments, ctx=None):
     if name in purchase.TOOL_NAMES:
-        return purchase.call(name, arguments, conv=(ctx or {}).get("guard_conv") or "main")
+        return purchase.call(name, arguments, conv=conv_of(ctx))
     if name in ("ask_user", "cancel_question"):
-        return questions.call(name, arguments, (ctx or {}).get("guard_conv") or "main")
+        return questions.call(name, arguments, conv_of(ctx), turn=(ctx or {}).get("turn"), persona=(ctx or {}).get("persona"))
     if name == "update_task":
         from . import mcp_server, tasks
         return mcp_server.update_task(arguments, tasks.save)

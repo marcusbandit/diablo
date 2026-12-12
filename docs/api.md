@@ -422,7 +422,8 @@ The brain reads one line of it at the top of the turn's notes, such as "(Came in
 detached launcher on lapbox. Your answer goes back to the detached launcher on lapbox, as text.)", so he
 knows where his answer lands.
 
-`POST /v1/turns/stop {"section"}` ends the turn running in that section's conversation, the way
+`POST /v1/turns/stop {"section", "persona"}` ends what runs in that section's conversation, or with a
+`persona` (`diablo` or `milim`) only what that one is doing there, the way
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
