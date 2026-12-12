@@ -27,6 +27,7 @@ Rectangle {
     property string facesDir: ""
     property string hubUrl: ""
     property string hubToken: ""
+    property var readings: null            // Furigana.qml, the readings over any kanji
     // The task cards from busy.py, the feed the moons read too.
     property var tasks: []
     // The hub's last load snapshot, its last contact and recent outages, from busy.py (hub-load.json).
@@ -330,6 +331,7 @@ Rectangle {
                 height: implicitHeight
                 visible: panel.spokenLines.length > 0
                 style: panel.style
+                readings: panel.readings
                 lines: panel.spokenLines
                 until: panel.card?.until ?? 0
                 delay: panel.lipsyncDelay
@@ -340,15 +342,16 @@ Rectangle {
             Repeater {
                 model: panel.spokenLines.length > 0 ? [] : (panel.card?.lines ?? [])
 
-                Text {
+                Ruby {
                     required property string modelData
 
                     width: nowText.width
                     text: modelData
+                    readings: panel.readings
                     color: panel.style.text
-                    font.family: panel.style.family
-                    font.pixelSize: 22
-                    wrapMode: Text.Wrap
+                    family: panel.style.family
+                    size: 22
+                    format: Text.AutoText
                 }
             }
         }
@@ -446,6 +449,7 @@ Rectangle {
         style: panel.style
         hubUrl: panel.hubUrl
         hubToken: panel.hubToken
+        readings: panel.readings
     }
 
     // ---- Settings: a rail of sections and the one open ---------------------------------------

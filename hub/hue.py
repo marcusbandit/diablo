@@ -1,6 +1,8 @@
 import json
 import logging
 import math
+import threading
+import time
 
 import httpx
 
@@ -67,42 +69,102 @@ def _mired(value, cap_min, cap_max):
     return max(cap_min, min(cap_max, round(1_000_000 / kelvin)))
 
 
-def hue_light(action="on", target="all", brightness=None, color=None, temperature=None):
+NAMES = {"left": "corner lamp", "up": "ceiling panel", "right": "wood lamp"}
+SETTLE_S = 1.5
+BRI_SLACK = 8
+UNREACHABLE = "not reachable, the bridge cannot switch it"
+NO_READ = "sent, but the bridge gave no read-back"
+NO_ANSWER = "the bridge did not answer"
+REFUSED = "refused"
+_latest = {}
+_latest_lock = threading.Lock()
+
+
+class Result(str):
+    """hue_light's answer: the text, plus each lamp's outcome and which lamps did not end as asked."""
+
+    error = None
+    outcomes = {}
+    missed = frozenset()
+
+    def failed(self):
+        return bool(self.error) or not self.outcomes or set(self.outcomes) == set(self.missed)
+
+
+class Change:
+
+    def __init__(self, error=None):
+        self.error = error
+        self.outcomes = {}
+        self.missed = set()
+
+    def text(self):
+        if self.error:
+            return self.error
+        if self.outcomes and set(self.outcomes) == self.missed and all(
+                text == NO_ANSWER for text in self.outcomes.values()):
+            return "the bridge did not answer, sir"
+        return ", ".join(f"{NAMES.get(slot, slot)}: {text}" for slot, text in self.outcomes.items())
+
+
+def hue_light(action="on", target="all", brightness=None, color=None, temperature=None, verify=True):
+    """Changes the lamps, then reads each one back once they settle and says what each really did.
+
+    The v1 bridge answers success as soon as it takes a command and stores the asked state at once,
+    even for a lamp it cannot reach, so only a read after the lamps have had time to report counts."""
+    done = change(action, target, brightness, color, temperature, verify)
+    result = Result(done.text())
+    result.error, result.outcomes, result.missed = done.error, dict(done.outcomes), frozenset(done.missed)
+    return result
+
+
+def _chosen(lamps, target):
+    wanted = [str(item).lower().strip() for item in target] if isinstance(target, (list, tuple)) else [
+        str(target or "all").lower().strip()]
+    if any(word in ("all", "everything", "the room") for word in wanted):
+        return list(lamps.items()), None
+    chosen = []
+    for word in wanted:
+        slot = TARGETS.get(word, word if word in NAMES else None)
+        if slot is None or slot not in lamps:
+            return None, f"unknown light {word}; known: corner lamp, ceiling panel, wood lamp"
+        if slot not in dict(chosen):
+            chosen.append((slot, lamps[slot]))
+    return chosen, None
+
+
+def change(action="on", target="all", brightness=None, color=None, temperature=None, verify=True):
+    """hue_light's work as a Change, for callers that need to tell a lamp that did not switch from one that did."""
     ip = settings.get("hue_bridge_ip")
     key = settings.get("hue_app_key")
     lamps = json.loads(settings.get("hue_lamps") or "{}")
     if not ip or not key or not lamps:
-        return "no hue bridge configured"
-    names = {"left": "corner lamp", "up": "ceiling panel", "right": "wood lamp"}
-    wanted = str(target or "all").lower().strip()
-    if wanted in ("all", "everything", "the room"):
-        ids = list(lamps.values())
-        label = "all lights"
-    else:
-        slot = TARGETS.get(wanted)
-        if slot is None or slot not in lamps:
-            return f"unknown light {target}; known: corner lamp, ceiling panel, wood lamp"
-        ids = [lamps[slot]]
-        label = names.get(slot, slot)
+        return Change("no hue bridge configured")
+    chosen, problem = _chosen(lamps, target)
+    if problem:
+        return Change(problem)
     if action not in ("on", "off", "toggle"):
-        return "action must be on, off or toggle"
+        return Change("action must be on, off or toggle")
     if brightness is not None:
         try:
             pct = max(1.0, min(100.0, float(brightness)))
         except (TypeError, ValueError):
-            return "brightness must be a number, 1 to 100"
+            return Change("brightness must be a number, 1 to 100")
     else:
         pct = None
     xy = _resolve_color(color) if color else None
     if color and xy is None:
-        return f"unknown color {color}; use a name like blue or a hex like #ff8800"
-    outcomes = []
-    for light_id in ids:
+        return Change(f"unknown color {color}; use a name like blue or a hex like #ff8800")
+    done = Change()
+    sent = {}
+    for slot, light_id in chosen:
         try:
             info = httpx.get(f"http://{ip}/api/{key}/lights/{light_id}", timeout=5).json()
         except (httpx.HTTPError, ValueError) as error:
             log.warning("hue read failed: %s", error)
-            return "the bridge did not answer, sir"
+            done.outcomes[slot] = NO_ANSWER
+            done.missed.add(slot)
+            continue
         state = info.get("state", {})
         control = info.get("capabilities", {}).get("control", {})
         patch = {}
@@ -132,20 +194,101 @@ def hue_light(action="on", target="all", brightness=None, color=None, temperatur
                 parts.append(f"temperature {temperature}")
             except (TypeError, ValueError):
                 parts.append("bad temperature, skipped")
+        mark = object()
+        with _latest_lock:
+            _latest[str(light_id)] = mark
         try:
-            response = httpx.put(
-                f"http://{ip}/api/{key}/lights/{light_id}/state", json=patch, timeout=5
-            )
-            response.raise_for_status()
-            body = response.json()
+            body = _put(ip, key, light_id, patch)
         except (httpx.HTTPError, ValueError) as error:
             log.warning("hue write failed: %s", error)
-            return "the bridge did not answer, sir"
-        if any(isinstance(item, dict) and "error" in item for item in body):
-            outcomes.append(f"{label}: refused")
+            done.outcomes[slot] = NO_ANSWER
+            done.missed.add(slot)
+            continue
+        if _refused(body):
+            done.outcomes[slot] = REFUSED
+            done.missed.add(slot)
         else:
-            outcomes.append(f"{label}: {', '.join(parts)}")
-    return f"{', '.join(outcomes)}"
+            done.outcomes[slot] = ", ".join(parts)
+            sent[slot] = (light_id, patch, mark)
+    if verify and sent:
+        wrong = _check(ip, key, sent)
+        done.outcomes.update(wrong)
+        done.missed.update(wrong)
+    return done
+
+
+def _refused(body):
+    return isinstance(body, list) and any(isinstance(item, dict) and "error" in item for item in body)
+
+
+def _put(ip, key, light_id, patch):
+    response = httpx.put(f"http://{ip}/api/{key}/lights/{light_id}/state", json=patch, timeout=5)
+    response.raise_for_status()
+    return response.json()
+
+
+def _still_ours(sent):
+    """The lamps no later call has written to since: only those are checked and sent again."""
+    with _latest_lock:
+        return {slot: item for slot, item in sent.items() if _latest.get(str(item[0])) is item[2]}
+
+
+def _check(ip, key, sent):
+    """{slot: what is wrong} for the lamps that did not take their change, after one more try."""
+    time.sleep(SETTLE_S)
+    sent = _still_ours(sent)
+    wrong = _misses(ip, key, sent)
+    retry = {slot: sent[slot] for slot, why in wrong.items() if why not in (UNREACHABLE, NO_READ)}
+    if not retry:
+        return wrong
+    log.warning("hue change did not take (%s), sending it once more", wrong)
+    refused = {}
+    for slot, (light_id, patch, _) in retry.items():
+        try:
+            if _refused(_put(ip, key, light_id, patch)):
+                refused[slot] = REFUSED
+        except (httpx.HTTPError, ValueError) as error:
+            log.warning("hue write failed: %s", error)
+    time.sleep(SETTLE_S)
+    again = _misses(ip, key, _still_ours(retry))
+    for slot in retry:
+        if slot in refused:
+            wrong[slot] = refused[slot]
+        elif slot not in again:
+            wrong.pop(slot)
+        elif again[slot] == NO_READ:
+            wrong[slot] = wrong[slot] + ", and gave no read-back after a second try"
+        elif again[slot] == UNREACHABLE:
+            wrong[slot] = UNREACHABLE
+        else:
+            wrong[slot] = again[slot] + " after two tries"
+    return wrong
+
+
+def _misses(ip, key, sent):
+    if not sent:
+        return {}
+    try:
+        every = httpx.get(f"http://{ip}/api/{key}/lights", timeout=5).json()
+    except (httpx.HTTPError, ValueError) as error:
+        log.warning("hue read-back failed: %s", error)
+        every = None
+    if not isinstance(every, dict):
+        return {slot: NO_READ for slot in sent}
+    wrong = {}
+    for slot, (light_id, patch, _) in sent.items():
+        info = every.get(str(light_id))
+        if not isinstance(info, dict):
+            wrong[slot] = NO_READ
+            continue
+        state = info.get("state") or {}
+        if state.get("reachable") is False:
+            wrong[slot] = UNREACHABLE
+        elif bool(state.get("on")) != patch["on"]:
+            wrong[slot] = "still on" if state.get("on") else "still off"
+        elif patch["on"] and "bri" in patch and state.get("bri") is not None and abs(state["bri"] - patch["bri"]) > BRI_SLACK:
+            wrong[slot] = f"on at {round(state['bri'] * 100 / 254)}% brightness"
+    return wrong
 
 
 def _hex_from_xy(xy):
@@ -216,7 +359,6 @@ def lamp_states():
         return []
     if not isinstance(every, dict):
         return []
-    names = {"left": "corner lamp", "up": "ceiling panel", "right": "wood lamp"}
     out = []
     for slot in ("left", "up", "right"):
         info = every.get(str(lamps.get(slot)))
@@ -228,7 +370,7 @@ def lamp_states():
         low, high = _kelvin(span.get("max")), _kelvin(span.get("min"))
         out.append({
             "id": slot,
-            "name": names.get(slot, slot),
+            "name": NAMES.get(slot, slot),
             "on": bool(state.get("on")),
             "color": _hex_from_xy(state.get("xy") or []),
             "bri": state.get("bri"),

@@ -1,4 +1,4 @@
-import { Hub, HubError, parsePairLink, type Block, type CameraStatus, type Fetch, type HubEvent, type Pending, type Section, type Task } from "@diablo/hub";
+import { Hub, HubError, parsePairLink, TOKEN_HEADER, type Block, type CameraStatus, type Fetch, type HubEvent, type Pending, type Section, type Task } from "@diablo/hub";
 import * as Haptics from "expo-haptics";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
@@ -272,6 +272,28 @@ class Model {
     const base = this.hub?.base ?? this.state.device?.hub;
     if (!base || !this.token) return null;
     return new Hub(base, this.token).camera().catch(() => null);
+  }
+
+  async furigana(texts: string[]): Promise<[string, string][][] | null> {
+    const base = this.hub?.base ?? this.state.device?.hub;
+    if (!base || !this.token) throw new HubError(0, "no hub answers");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetch(`${base}/v1/furigana`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", [TOKEN_HEADER]: this.token },
+        body: JSON.stringify({ texts }),
+        signal: controller.signal,
+      });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new HubError(response.status, `the hub answered ${response.status}`);
+      const out = (await response.json()) as { ok?: boolean; ruby?: [string, string][][] };
+      if (out.ok === false) return null;
+      return texts.map((_, i) => (Array.isArray(out.ruby?.[i]) ? out.ruby[i] : []));
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Where the camera's live stream is read, with the token header, or null unpaired. */

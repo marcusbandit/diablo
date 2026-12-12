@@ -51,6 +51,7 @@ say which key to set. The hub URLs come from `DIABLO_HUB_URL` and `DIABLO_STANDB
 | Unit | Installed by | What it needs from local.env |
 | --- | --- | --- |
 | `diablo-ears.service` | `deploy/ears-install.sh` | `DIABLO_HUB_URL` (unless config.toml has `hub_url`), `DIABLO_OWNER_NAME`, `DIABLO_GVOICE_DIR` |
+| `diablo-kokoro.service` | `deploy/ears-install.sh` | nothing; it answers the ears on this box only |
 | `diablo-stt.service` | `deploy/stt-install.sh` | `DIABLO_STT_BIND` and `DIABLO_STT_PORT`, both optional |
 | `diablo-presence.service` | `deploy/install-units.sh --enable --restart diablo-presence.service` | `DIABLO_HUB_URL` (unless config.toml has `hub_url`) |
 | `diablo-backup.service`, `diablo-backup.timer` | `deploy/install-units.sh --enable diablo-backup.service diablo-backup.timer` | `DIABLO_PI` or a `hub` entry in `DIABLO_FLEET` |

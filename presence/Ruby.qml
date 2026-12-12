@@ -1,0 +1,170 @@
+import QtQuick
+import "furigana.js" as Furi
+
+// A text with the reading of each kanji drawn small above it. Until the readings are in, and for
+// a text with no kanji, it is the plain Text it always was. With readings it is laid out by hand,
+// since Qt's rich text has no ruby: rows of pieces that wrap at its width, every row with room for
+// a reading, so the lines stay evenly spaced. `marked` underlines one word, for the captions.
+Item {
+    id: ruby
+
+    property string text: ""
+    property var readings: null
+    property bool markdown: false
+    property bool plain: true
+    property color color: "white"
+    property color linkColor: ruby.color
+    property color markColor: ruby.color
+    property string family: Qt.application.font.family
+    property int size: 18
+    property int marked: -1
+    property int format: Text.PlainText
+
+    readonly property var pairs: ruby.readings ? ruby.readings.got(ruby.text, ruby.readings.version) : null
+    readonly property bool lit: !!ruby.pairs && ruby.pairs.length > 0
+    readonly property var rows: ruby.lit ? Furi.layout(ruby.text, ruby.pairs, ruby.markdown) : []
+    readonly property int rubySize: Math.max(9, Math.round(ruby.size * 0.55))
+    readonly property real band: Math.ceil(over.ascent + over.descent * 0.4)
+    readonly property real lineHeight: Math.ceil(under.height * 1.06)
+
+    implicitWidth: fallback.implicitWidth
+    implicitHeight: ruby.lit ? paragraphs.implicitHeight : ruby.plain ? fallback.implicitHeight : 0
+
+    onTextChanged: settle.restart()
+    Component.onCompleted: settle.restart()
+
+    Timer {
+        id: settle
+
+        interval: 250
+        onTriggered: if (ruby.readings)
+            ruby.readings.want(ruby.text)
+    }
+
+    FontMetrics {
+        id: under
+
+        font.family: ruby.family
+        font.pixelSize: ruby.size
+    }
+
+    FontMetrics {
+        id: over
+
+        font.family: ruby.family
+        font.pixelSize: ruby.rubySize
+    }
+
+    Text {
+        id: fallback
+
+        width: parent.width
+        visible: !ruby.lit && ruby.plain
+        text: ruby.text
+        color: ruby.color
+        font.family: ruby.family
+        font.pixelSize: ruby.size
+        wrapMode: Text.Wrap
+        textFormat: ruby.format
+    }
+
+    Column {
+        id: paragraphs
+
+        width: parent.width
+        visible: ruby.lit
+
+        Repeater {
+            model: ruby.rows
+
+            Flow {
+                id: paragraph
+
+                required property var modelData
+
+                width: paragraphs.width
+                height: paragraph.modelData.length ? implicitHeight : Math.round(ruby.lineHeight * 0.6)
+
+                Repeater {
+                    model: paragraph.modelData
+
+                    Item {
+                        id: unit
+
+                        required property var modelData
+
+                        width: pieces.width
+                        height: pieces.height
+
+                        Row {
+                            id: pieces
+
+                            Repeater {
+                                model: unit.modelData.pieces
+
+                                Item {
+                                    id: piece
+
+                                    required property var modelData
+                                    readonly property bool topped: piece.modelData.ruby !== ""
+                                    readonly property real reach: piece.modelData.open ? ruby.size * 0.5 : 0
+
+                                    width: base.width + (piece.topped ? Math.max(0, reading.implicitWidth - base.width - 2 * piece.reach) : 0)
+                                    height: ruby.band + Math.max(ruby.lineHeight, base.lineCount > 1 ? base.height : 0)
+
+                                    Text {
+                                        id: reading
+
+                                        visible: piece.topped
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        y: ruby.band - over.descent * 0.4 - reading.baselineOffset
+                                        text: piece.modelData.ruby
+                                        color: base.color
+                                        opacity: 0.72
+                                        font.family: ruby.family
+                                        font.pixelSize: ruby.rubySize
+                                        textFormat: Text.PlainText
+                                    }
+
+                                    Text {
+                                        id: base
+
+                                        x: (piece.width - base.width) / 2
+                                        y: ruby.band + under.ascent - base.baselineOffset
+                                        width: Math.min(base.implicitWidth, paragraph.width)
+                                        text: piece.modelData.text
+                                        color: piece.modelData.link !== "" ? ruby.linkColor : ruby.color
+                                        font.family: piece.modelData.code ? "monospace" : ruby.family
+                                        font.pixelSize: piece.modelData.code ? Math.round(ruby.size * 0.9) : ruby.size
+                                        font.bold: piece.modelData.bold
+                                        font.italic: piece.modelData.italic
+                                        font.underline: piece.modelData.link !== ""
+                                        wrapMode: Text.WrapAnywhere
+                                        textFormat: Text.PlainText
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: piece.modelData.link !== ""
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Qt.openUrlExternally(piece.modelData.link)
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: unit.height + 1
+                            width: unit.width
+                            height: 3
+                            color: ruby.markColor
+                            opacity: unit.modelData.word === ruby.marked ? 1 : 0
+
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

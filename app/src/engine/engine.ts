@@ -69,6 +69,8 @@ export type EngineState = {
   panelTick: Record<string, number>;
   /** Goes up each time his memory changed on the hub, from any client or his own learning. */
   memoryTick: number;
+  /** Goes up each time the Japanese practice moved on the hub, spoken at the desk or typed here. */
+  practiceTick: number;
   /** Claude's sign-in on the hub, or null until a hub that has one answered. */
   claude: ClaudeAuth | null;
   pairing: Pairing;
@@ -168,6 +170,7 @@ export class Engine {
     speaking: false,
     panelTick: {},
     memoryTick: 0,
+    practiceTick: 0,
     claude: null,
     pairing: { working: false, error: null, confirm: null },
     hubWatch: emptyWatch(),
@@ -338,11 +341,11 @@ export class Engine {
   }
 
   /** A tap in a panel or a reply. */
-  async act(act: Record<string, unknown>, section = MAIN): Promise<{ message: string; panel: Block[] | null } | { error: string }> {
+  async act(act: Record<string, unknown>, section = MAIN, timeoutMs?: number): Promise<{ message: string; panel: Block[] | null } | { error: string }> {
     const hub = this.hub;
     if (!hub) return { error: "The hub has to be there for that." };
     try {
-      return await hub.act(act, section);
+      return await hub.act(act, section, timeoutMs);
     } catch (error) {
       return { error: error instanceof HubError ? error.message : "That did nothing." };
     }
@@ -515,10 +518,55 @@ export class Engine {
     }
   }
 
+  /** What the hub sees on a stored food photo. Rejects with the hub's reason when it sees nothing. */
+  async mealPhoto(file: string): Promise<unknown> {
+    if (!this.hub) throw new HubError(0, "no hub answers");
+    return this.hub.mealPhoto(file);
+  }
+
   /** Stores a file he attached on the hub. Rejects while no hub answers. */
   async upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
     if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
     return this.hub.upload(name, type, bytes);
+  }
+
+  async furigana(texts: string[]): Promise<[string, string][][] | null> {
+    if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
+    return this.hub.furigana(texts);
+  }
+
+  /** The practice session as the hub has it, or null while no hub answers. */
+  async practice(): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practice().catch(() => null);
+  }
+
+  async startPractice(persona?: string | null): Promise<boolean> {
+    if (!this.hub || !this.token) return false;
+    return this.hub.startPractice(persona).then(() => true, () => false);
+  }
+
+  async stopPractice(): Promise<boolean> {
+    if (!this.hub || !this.token) return false;
+    return this.hub.stopPractice().then(() => true, () => false);
+  }
+
+  /** "chat" when the line is not practice and belongs in the conversation, null when no hub took it. */
+  async answerPractice(text: string, item: string): Promise<"practice" | "chat" | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.answerPractice(text, item, newClientId(this.o.source), this.o.source).then((other) => (other ? "chat" : "practice"), () => null);
+  }
+
+  async setting(key: string): Promise<string | null | undefined> {
+    const hub = this.hub;
+    if (!hub || !this.token) return undefined;
+    return hub.setting(key).catch(() => undefined);
+  }
+
+  async setSetting(key: string, value: string): Promise<boolean> {
+    const hub = this.hub;
+    if (!hub || !this.token) return false;
+    return hub.setSetting(key, value).then(() => true, () => false);
   }
 
   /** What the room camera is doing, or null while no hub answers. */
@@ -1025,6 +1073,9 @@ export class Engine {
         if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
         break;
       }
+      case "coach":
+        this.set({ practiceTick: this.state.practiceTick + 1 });
+        break;
       case "claude_auth": {
         const needed = (event as { needed?: unknown }).needed;
         if (typeof needed === "boolean") this.set({ claude: { ...(this.state.claude ?? { since: null, token: false, signing_in: false, url: "" }), needed } });

@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, busy, db, devices, events, load, selfrestart, server, standby
+from hub import brains, busy, closing, db, devices, events, load, selfrestart, server, standby
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -138,10 +138,11 @@ class Restart(unittest.TestCase):
              mock.patch.object(selfrestart.settings, "set_setting"), mock.patch.object(selfrestart, "record"), \
              mock.patch.object(selfrestart.os, "kill") as kill:
             asyncio.run(selfrestart.perform("main", "merged on main: a fix"))
-        first, second = queue.get_nowait(), queue.get_nowait()
+        self.addCleanup(closing.reset)
+        first = queue.get_nowait()
         self.assertEqual(first["kind"], "restarting")
         self.assertEqual(first["reason"], "merged on main: a fix")
-        self.assertIsNone(second)
+        self.assertTrue(closing.closing())
         kill.assert_called_once()
 
 

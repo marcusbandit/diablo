@@ -23,7 +23,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from . import questions, settings, threads
+from . import answerwindow, questions, settings, threads
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ SYSTEM = """You decide whether Marcus's newest line answers an open question tha
 {"verdict": "pick", "options": [N]} when he chooses an option, by its number, its label, or a paraphrase of it (N counts from 1);
 {"verdict": "own"} when he gives a real answer to the question in his own words that is none of the options;
 {"verdict": "no"} when the line does not answer the question: he asks for time or says he is still thinking, he asks about the options or the question, or he talks about something else.
+His line is a speech to text transcript that often mishears names: a word that sounds like an option's label ("auto" for Ado) names that option.
 When you are unsure, say no."""
 
 DEFER_RE = re.compile(
@@ -85,8 +86,27 @@ def names_an_option(question, words):
     return bool(label_words.intersection(words))
 
 
-def by_rule(question, text):
-    """The verdict the rules alone can give, or None when the line needs the model."""
+def by_sound(question, text):
+    """The one option a short line names by a word that sounds like its label though speech to text
+    spelled it otherwise ("I like the auto better" for Ado), or None. Never on a no or a question."""
+    words = questions._words(text)
+    if not words or len(words) > questions.REPLY_WORDS + 4 or NOT_RE.search(" ".join(words)):
+        return None
+    if words[0] in ("what", "which", "how", "why", "whats", "is", "does", "hvad", "hvilken"):
+        return None
+    if str(text).strip().endswith("?"):
+        return None
+    labels = [str(o.get("label") or "") for o in question.get("options") or []]
+    named = {index for index, label in enumerate(labels) if answerwindow.heard_as(text, answerwindow.names_in(label))}
+    return named.pop() if len(named) == 1 else None
+
+
+NOT_RE = re.compile(r"\b(not|no|never|don'?t|dont|neither|nor|but|except|instead|rather|without|other|ikke|nej|aldrig)\b")
+
+
+def by_rule(question, text, spoken=False):
+    """The verdict the rules alone can give, or None when the line needs the model. spoken: the line
+    came through speech to text, so an option named by sound counts (by_sound)."""
     choices, always = questions.parse_answer(question, text)
     if choices is not None:
         return Verdict("pick", choices, always)
@@ -101,6 +121,10 @@ def by_rule(question, text):
     asks = str(text).strip().endswith("?") or words[0] in ("what", "which", "how", "why", "whats", "hvad", "hvilken")
     if asks and CLARIFY_RE.search(normal):
         return Verdict("clarify")
+    if spoken and not asks and not DEFER_RE.search(normal):
+        heard = by_sound(question, text)
+        if heard is not None:
+            return Verdict("pick", [heard])
     return None
 
 
@@ -152,9 +176,9 @@ quick = threads.Quick(SYSTEM, spare=False)
 _loop = {"loop": None}
 
 
-async def judge(question, text):
+async def judge(question, text, spoken=False):
     """Whether this line answers the question. Never raises; a slow or failed model call is no answer."""
-    found = by_rule(question, text)
+    found = by_rule(question, text, spoken)
     if found is not None:
         return found
     if not _on():
@@ -176,7 +200,7 @@ async def judge(question, text):
     return verdict
 
 
-async def match(conv, text, judged=True):
+async def match(conv, text, judged=True, spoken=False):
     """The newest pending question in conv and the verdict on this line, or (None, None). judged
     false keeps to the rules, for lines that are not his, like another agent's."""
     found = questions.pending(conv)
@@ -185,7 +209,7 @@ async def match(conv, text, judged=True):
     if not judged:
         verdict = by_rule(found[0], text)
         return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
-    return found[0], await judge(found[0], text)
+    return found[0], await judge(found[0], text, spoken)
 
 
 def record(question, verdict, text, source):

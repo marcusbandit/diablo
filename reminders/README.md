@@ -28,8 +28,10 @@ diablo-reminders.service (systemd user unit, own process)
 - The app: each reminder goes to the hub's `POST /v1/notify` with kind `reminder`
   and the delivery's own client id, using the hub's `hub_token` from
   `config.toml` and `REMIND_HUB_URL`. The hub stores it in the main
-  conversation, so the phone and web apps show it and the phone posts a
-  notification. A repeat of the same client id is stored once.
+  conversation, pings the phone, shows it as a card on the desktop and says it
+  there (hub/duereminders.py, Due reminders in docs/proactive.md). A repeat of
+  the same client id is stored, pinged and said once. "sent" here means the hub
+  took it; `list_reminders` with `include_past` adds what came of it.
 - Telegram, the fallback: when the request never reaches the hub (no URL, no
   token, refused, no route, a connect timeout) or the hub refuses the token
   (401, 403), the reminder goes straight to Telegram instead. A hub that got

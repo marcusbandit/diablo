@@ -31,7 +31,7 @@ import logging
 import re
 import time
 
-from . import context, db, personas, settings, standby, threads
+from . import context, db, personas, settings, standby, talk, threads
 
 logger = logging.getLogger(__name__)
 
@@ -194,8 +194,8 @@ def compose(now=None, skip=None, seen=(), rows=None, max_chars=None, persona=Non
     the window turns it carries, oldest first, and whether each went in full. With a persona, her
     own turns, her summary, and pointers to what the other one just handled.
 
-    Over max_chars it gives way in this order: the older window lines go short, the pointers go,
-    the earlier turns go, the oldest window turns go (never the newest), and last the summary."""
+    Over max_chars it gives way in this order: the older window lines go short, the talks with the
+    other persona go, the pointers go, the earlier turns go, the oldest window turns go (never the newest), and last the summary."""
     now = time.time() if now is None else now
     max_chars = int(max_chars or _num("memory.window_chars", WINDOW_CHARS))
     found = None
@@ -213,6 +213,7 @@ def compose(now=None, skip=None, seen=(), rows=None, max_chars=None, persona=Non
     their = "her" if other == personas.MILIM else "his"
     head = HEAD if persona is None else OWN_HEAD.format(other=personas.name(other), their=their)
     pointer_head = POINTER_HEAD.format(other=personas.name(other), their=their)
+    talked = talk.lines(persona, now) if persona is not None else []
 
     def build():
         earlier = ["Earlier, in short: " + context._clip(kept["text"], SUMMARY_CHARS)] if kept else []
@@ -228,14 +229,17 @@ def compose(now=None, skip=None, seen=(), rows=None, max_chars=None, persona=Non
                 recent.append(f"- {dropped[0]} turns before these left out for length; thread_history finds them")
             recent += [line(t, f, seen) for t, f in zip(window, full)]
         aside = [pointer_head] + [pointer_line(t) for t in nearby] if nearby else []
-        if not earlier and not recent and not aside:
+        between = [talk.head(persona)] + talked if talked else []
+        if not earlier and not recent and not aside and not between:
             return None
-        return "\n".join([head] + earlier + recent + aside) + ")"
+        return "\n".join([head] + earlier + recent + aside + between) + ")"
 
     out = build()
     while out is not None and len(out) > max_chars:
         if any(full[:-1]):
             full[full.index(True)] = False
+        elif talked:
+            talked.pop(0)
         elif nearby:
             nearby.pop(0)
         elif loose:

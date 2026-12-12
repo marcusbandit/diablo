@@ -90,8 +90,10 @@ def status():
             {"clip": "1794100000.1.wav", "end_s": 3.84}, {"clip": "1794100100.2.wav", "end_s": 11.2}])
         out.update(state="asleep", trained=True, model=model, samples={"pos": 20, "speech": 2, "room": 1},
                    live_wakes={"pos": 31, "neg": 4})
-        out["words"] = {"milim": {"trained": True, "model": dict(MODEL, recordings=24, trained_at="2026-12-09T21:10:00",
-                                                                   held_out_recall_noisy=0.88, validation_fires=1, validation_hours=12.2)}}
+        out["words"] = {"diablo": {"trained": True, "model": model, "samples": {"pos": 20, "live-pos": 31}},
+                        "milim": {"trained": True, "model": dict(MODEL, recordings=24, trained_at="2026-12-09T21:10:00",
+                                                                   held_out_recall_noisy=0.88, validation_fires=1, validation_hours=12.2),
+                                  "samples": {"pos": 24, "live-pos": 9}, "live_wakes": {"pos": 9, "neg": 1}}}
         out["live"].update(threshold=0.77, voice_min=0.86, score=0.12 * wobble, peak=0.31, speakers=0.05)
         out["wakes"] = [
             {"at": t - 3600, "score": 0.97, "voice": 0.95, "outcome": "answered", "clip": "1794200000000"},
@@ -123,6 +125,18 @@ def cycle():
             "listening": True, "trained": True, "wakes": [], "samples": {"pos": 20, "speech": 2, "room": 1}}
 
 
+def clips(word):
+    """A name's recordings as GET /v1/ears/clips answers: real calls with scores, setup takes."""
+    t = time.time()
+    many, takes = (31, 20) if word == "diablo" else (9, 24)
+    scores = [0.97, 0.91, 0.99, 0.86, 0.94, 0.98, 0.89, 0.95]
+    gap = 5 if word == "diablo" else 11
+    activation = [{"id": str(int((t - 3600 * (i * gap + 1.3)) * 1000)), "at": t - 3600 * (i * gap + 1.3),
+                   "score": scores[(i + gap) % len(scores)], "outcome": "answered"} for i in range(many)]
+    training = [{"id": f"{n:03d}", "take": n + 1} for n in reversed(range(takes))]
+    return {"word": word, "activation": activation, "training": training}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -138,6 +152,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if SCENE == "cycle":
             return self._send(cycle())
+        if self.path.startswith("/v1/ears/clips"):
+            return self._send(clips("milim" if "word=milim" in self.path else "diablo"))
         s = status()
         if self.path.startswith("/v1/ears/live"):
             return self._send({**s["live"], "state": s["state"]})

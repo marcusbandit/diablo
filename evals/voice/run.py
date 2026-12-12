@@ -155,7 +155,7 @@ class Hub:
         self.calls.setdefault(CURRENT.get(), []).append(short_name(name))
         return self.real_collect(turn, name, arguments)
 
-    def mcp_config(self, conv, turn_key="main"):
+    def mcp_config(self, conv, turn_key="main", persona=None):
         fixture, log, screen = self.servers[conv]
         env = {key: value for key, value in os.environ.items() if key.startswith("DIABLO_")}
         env.update({

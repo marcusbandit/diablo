@@ -19,9 +19,11 @@ TOOLS = [
     {
         "name": "add_reminder",
         "description": (
-            "Set a reminder for Marcus. It is stored on disk and the reminder service sends it to his app "
-            "in your voice at the due time, even across hub restarts and Pi reboots; one missed while the Pi was "
-            "down arrives late, never not at all. Use this for every remind me order, never a session cron job, "
+            "Set a reminder for Marcus. It is stored on disk and the reminder service sends it at the due time, "
+            "even across hub restarts and Pi reboots: you say it aloud at his desk when he is there (in the gap "
+            "after a conversation), it shows as a card on his desktop and in the app, and his phone pings. One "
+            "missed while the Pi was down arrives late, never not at all. Use this for every remind me order, "
+            "never a session cron job, "
             "which dies with the hub. Weekly repeats on the weekday of due. Confirm the time the tool returns."
         ),
         "inputSchema": {
@@ -47,7 +49,11 @@ TOOLS = [
     },
     {
         "name": "list_reminders",
-        "description": "The reminders that are set, with their ids and next times. include_past also shows fired and cancelled ones with how their last delivery went.",
+        "description": (
+            "The reminders that are set, with their ids and next times. include_past also shows fired and "
+            "cancelled ones with how their last delivery went: whether it was spoken at his desk, shown on the "
+            "desktop, pushed to his phone, and what he answered."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {"include_past": {"type": "boolean"}},
@@ -107,7 +113,12 @@ def call(name, arguments):
         _cache.clear()
     if not reply.get("ok"):
         return f"not set: {reply.get('error')}"
-    return reply.get("message") or "done"
+    message = reply.get("message") or "done"
+    if name == "list_reminders" and (arguments or {}).get("include_past"):
+        from .. import duereminders
+
+        message = duereminders.annotate(message)
+    return message
 
 
 def upcoming():

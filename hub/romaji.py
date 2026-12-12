@@ -174,7 +174,7 @@ def japanese():
         if not line.strip() or line.startswith("#"):
             continue
         reading, _, kinds = line.partition(" ")
-        found.setdefault(_fold(reading), set()).update(filter(None, kinds.split(",")))
+        found.setdefault(short_vowels(reading), set()).update(filter(None, kinds.split(",")))
     return found
 
 
@@ -182,7 +182,7 @@ _O_ROW = set("おこごそぞとどのほぼぽもよろをょ")
 _U_ROW = set("うくぐすずつづぬふぶぷむゆるゅ")
 
 
-def _fold(kana):
+def short_vowels(kana):
     """The kana with long vowels cut short, so arigato finds ありがとう and Tokyo とうきょう."""
     out = []
     for char in kana:
@@ -242,7 +242,7 @@ def _rules():
                   (te + "しまう", te, {"te"}, "5")]
     rules += [("ちゃう", "て", {"te"}, "5"), ("じゃう", "で", {"te"}, "5"), ("たら", "た", {"ta"}, None),
               ("だら", "だ", {"ta"}, None), ("たり", "た", {"ta"}, None), ("だり", "だ", {"ta"}, None)]
-    rules += [(_fold(ending), base, kinds, own) for ending, base, kinds, own in rules if _fold(ending) != ending]
+    rules += [(short_vowels(ending), base, kinds, own) for ending, base, kinds, own in rules if short_vowels(ending) != ending]
     return sorted(set((e, b, frozenset(k), o) for e, b, k, o in rules), key=lambda rule: len(rule[0]), reverse=True)
 
 
@@ -251,10 +251,10 @@ _RULES = _rules()
 
 def _known(kana, kinds=None):
     words = japanese()
-    found = words.get(_fold(kana))
+    found = words.get(short_vowels(kana))
     if found is not None and (kinds is None or found & kinds):
         return True
-    return bool(kinds and "S" in kinds and kana.endswith("する") and "s" in words.get(_fold(kana[:-2]), ()))
+    return bool(kinds and "S" in kinds and kana.endswith("する") and "s" in words.get(short_vowels(kana[:-2]), ()))
 
 
 def _conjugated(kana):
