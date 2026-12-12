@@ -58,7 +58,7 @@ object HubLink {
    * question), and who gave it: "diablo" or "milim".
    */
   /** quiet: he only said a practice line to himself, so nothing is said and he is heard again. */
-  data class Reply(val text: String, val asks: Boolean, val persona: String? = null, val quiet: Boolean = false)
+  data class Reply(val text: String, val asks: Boolean, val persona: String? = null, val quiet: Boolean = false, val id: Long? = null)
 
   /**
    * One line he said, fixed when he said it: its client id stays the same on every try, so the
@@ -157,7 +157,7 @@ object HubLink {
     val who = out.optString("persona", "").ifBlank { null }
     val practising = out.optJSONObject("coach")?.optString("status") == "asking"
     val asks = practising || asksQuestion(out.optJSONArray("objects")) || reply.trimEnd().endsWith("?")
-    return Reply(reply, asks, who, quiet = practising && out.optBoolean("quiet"))
+    return Reply(reply, asks, who, quiet = practising && out.optBoolean("quiet"), id = out.optLong("id").takeIf { it > 0 })
   }
 
   private fun asksQuestion(objects: JSONArray?): Boolean {
@@ -169,9 +169,15 @@ object HubLink {
     return false
   }
 
-  /** The reply in his own voice, the one the hub and the desk speak with, as a wav. */
-  fun speech(context: Context, text: String, persona: String? = null, readMs: Int = 60_000): ByteArray {
-    val body = JSONObject().put("text", text).apply { persona?.let { put("persona", it) } }.toString().toByteArray()
+  /**
+   * The reply in his own voice, the one the hub and the desk speak with, as a wav. message is the
+   * reply's id, so the hub adds the expression cues it was written with.
+   */
+  fun speech(context: Context, text: String, persona: String? = null, readMs: Int = 60_000, message: Long? = null): ByteArray {
+    val body = JSONObject().put("text", text).apply {
+      persona?.let { put("persona", it) }
+      message?.let { put("message", it) }
+    }.toString().toByteArray()
     return postBytes(context, "/v1/speech", "application/json", body, readMs = readMs, retrySlow = false)
   }
 

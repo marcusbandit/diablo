@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
-import { AppState, Pressable, ScrollView, Text, View } from "react-native";
+import { AppState, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../../modules/diablo-assist";
@@ -16,11 +16,12 @@ import { useChosenPersona } from "../persona";
 import { Face } from "../MoodBlock";
 import { S } from "../strings";
 import { stack, stackLine } from "../tasks";
-import { color, font, radius, space, type } from "../tokens";
+import { color, font, radius, space, state as hue, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
 import { useGlance } from "../useGlance";
 import { useNow } from "../useNow";
 import { useUpdate } from "../useUpdate";
+import { showVoiceCues, useVoiceCues } from "../useVoiceCues";
 import { AskRow, Chip } from "./Ask";
 import { claudeOut, ClaudeNotice } from "./Claude";
 import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "./Glance";
@@ -30,6 +31,8 @@ import { PersonaSwitch } from "./PersonaSwitch";
 import { offered, UpdateOffer } from "./Update";
 
 const tabular = { fontVariant: ["tabular-nums"] } as const;
+// Only the browser's switch knows this one; without it the thumb is teal there.
+const WEB_THUMB = Platform.OS === "web" ? { activeThumbColor: color.text } : null;
 const ASKS_SHOWN = 3;
 const TWO_COLUMNS = 640;
 
@@ -98,6 +101,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   const live = working ? liveLine(s.busy, s.turns, now) : null;
   const [width, setWidth] = useState(0);
   const page = variant === "page";
+  const cues = useVoiceCues();
 
   const soon = glance.reminders ? upcoming(glance.reminders, now) : null;
   const shop = glance.groceries ? shopping(glance.groceries) : null;
@@ -125,6 +129,10 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
         {page ? <EarsToggle /> : null}
       </View>
       <PersonaSwitch />
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space(3), minHeight: 40 }}>
+        <Text style={{ color: color.text, fontFamily: font.body, ...type.body }}>{S.voiceCues.title}</Text>
+        <Switch value={cues} onValueChange={showVoiceCues} trackColor={{ false: color.press, true: hue.listening }} thumbColor={cues ? color.text : color.sub} accessibilityLabel={S.voiceCues.title} {...WEB_THUMB} />
+      </View>
     </View>
   );
 

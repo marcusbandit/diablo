@@ -158,8 +158,13 @@ def wrong_language(text):
 
 
 def scrub(text):
+    return tidy(text).strip(" \"'").strip()
+
+
+def tidy(text):
+    """`scrub` for a stretch inside a line: its quotes stay, since 'll may follow a tag there."""
     text = _LAUGHTER.sub("", text)
     text = _STAGE_DIRECTIONS.sub("", text)
     text = _TILDES.sub("", text)
     text = _PUA.sub(" ", text)
-    return re.sub(r"\s+", " ", text).strip(" \"'").strip()
+    return re.sub(r"\s+", " ", text).strip()

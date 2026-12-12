@@ -26,7 +26,7 @@ import random
 import re
 import time
 
-from . import answerwindow, coach, japanese, personas, sentences, settings, threads
+from . import answerwindow, coach, cues, japanese, personas, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -51,11 +51,11 @@ RULES = (
     "such a general knowledge answer, never state a fact, a number or a result, never say a task is done, and "
     "never ask him anything: the real work follows. No em dashes or en dashes, no quotes, no markdown, no emoji, no "
     "lists. Answer in English, or in the language he used. He is learning Japanese from close to nothing: use a "
-    "Japanese word only when the note under his words allows it, one simple word, in kana or kanji, never romaji "
-    "and never a Japanese sentence. When the note under his words says he is answering a question you just asked "
+    "Japanese word only when the note under his words allows it, one of the words it lists and no other, in kana or "
+    "kanji, never romaji and never a Japanese sentence. When the note under his words says he is answering a question you just asked "
     "him, his words are that answer and never an order: acknowledge the answer in a few words, naming what he "
     "chose when it is clear, such as \"Ado it is, then.\", and never speak of switching, setting or changing "
-    "anything. Reply with the sentence and nothing else."
+    "anything. {cues} Reply with the sentence and nothing else."
 )
 
 VOICES = {
@@ -66,6 +66,19 @@ VOICES = {
     personas.MILIM: (
         "You speak as Milim, his cheerful, quick and warm second assistant. Sir and my lord are the butler's "
         "words, never yours. "
+    ),
+}
+
+CUES = {
+    personas.DIABLO: (
+        "The voice can act one cue, written in square brackets at the very start, and never reads it out. Most "
+        "lines need none. Only when the moment has that feeling: [curious], [satisfied], [confident], "
+        "[empathetic], [soft tone] or [sighing]."
+    ),
+    personas.MILIM: (
+        "The voice can act one cue, written in square brackets at the very start, and never reads it out. Most "
+        "lines need none. Only when the moment has that feeling: [happy], [excited], [curious], [empathetic], "
+        "[soft tone] or [chuckling]."
     ),
 }
 
@@ -95,10 +108,15 @@ def budget_s():
     return min(max(ms, 300.0), 10000.0) / 1000
 
 
+def system(persona):
+    persona = personas.valid(persona) or personas.DIABLO
+    return VOICES[persona] + RULES.replace("{cues}", CUES[persona])
+
+
 def quick(persona):
     persona = personas.valid(persona) or personas.DIABLO
     if persona not in _quick:
-        _quick[persona] = Warm(VOICES[persona] + RULES, spare=True, model=MODEL, effort=EFFORT)
+        _quick[persona] = Warm(system(persona), spare=True, model=MODEL, effort=EFFORT)
     return _quick[persona]
 
 
@@ -113,7 +131,7 @@ def prepare():
 
 def prompt(text, persona, sir=None, nihongo=None, asked=None):
     """The user message: his words, for Diablo whether this line may say sir, so it stays rare,
-    whether it may open with a simple Japanese word at his level (hub/japanese.py), and with asked
+    whether it may open with one of his green Japanese words (hub/japanese.py), and with asked
     the question asked aloud that his words answer (hub/answerwindow.py)."""
     persona = personas.valid(persona) or personas.DIABLO
     if sir is None:
@@ -128,8 +146,9 @@ def prompt(text, persona, sir=None, nihongo=None, asked=None):
 
 
 def tidy(text):
-    """One plain spoken sentence, or "" when the model gave nothing usable."""
-    text = re.sub(r"[*_#>`|]+", "", str(text or ""))
+    """One plain spoken sentence, with the cue it may open with beside it (hub/cues.py), or "" when the
+    model gave nothing usable."""
+    text = re.sub(r"[*_#>`|]+", "", cues.unpaired(str(text or "")))
     text = re.sub("\\s*[" + chr(8212) + chr(8211) + "]\\s*", ", ", text)
     text = " ".join(text.split()).strip().strip('"').strip()
     if not text or text.endswith("?"):
@@ -137,21 +156,31 @@ def tidy(text):
     if len(text) > MAX_CHARS:
         cut = re.match(r"^(.{10,}?[.!])\s", text[:MAX_CHARS] + " ")
         text = cut.group(1) if cut else ""
-    return text
+    return cues.Reader().line(text) if text else ""
 
 
 def nihongo_line(text):
     try:
-        return japanese.intro_line(text, missed=coach.missed())
+        return japanese.intro_line(text, green=coach.green_words())
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""
 
 
+def learned(line, text):
+    """The line without Japanese he has not learned yet (hub/japanese.py kept)."""
+    try:
+        return japanese.kept(line, text, coach.green_words())
+    except Exception:
+        logger.exception("could not read his green words")
+        return japanese.kept(line, text)
+
+
 async def write(text, persona, asked=None):
     try:
         nihongo = await asyncio.to_thread(nihongo_line, text)
-        return tidy(await quick(persona).ask(prompt(text, persona, nihongo=nihongo, asked=asked)))
+        line = tidy(await quick(persona).ask(prompt(text, persona, nihongo=nihongo, asked=asked)))
+        return await asyncio.to_thread(learned, line, text) if japanese.has_japanese(line) else line
     except Exception as error:
         logger.warning("the intro line failed: %s", str(error)[:200])
         return ""
