@@ -1056,9 +1056,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if question is not None:
         persona = personas.of_message(question)
     else:
+        words = files.unmarked(attached, text)
         addressed = body.persona or (aloud.persona if aloud is not None and answering is None else None)
-        persona = (None if answering is not None else replies.persona_for(replied, text, addressed)) or \
-            questions.answer_persona(answering, text, addressed, spoken=spoken_turn(source, addressed))
+        persona = (None if answering is not None else replies.persona_for(replied, words, addressed)) or \
+            questions.answer_persona(answering, words, addressed, spoken=spoken_turn(source, addressed))
     if question is not None:
         user_id = question["id"]
     else:

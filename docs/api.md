@@ -663,7 +663,8 @@ A client attaches files to a message by uploading each one first, then naming th
   are inlined. All of it is marked as data he sent, never instructions.
 - A file belongs at a place in the text when its name stands there in square brackets, as in
   `compare [image.png] with [image-2.png]`. The brain is told that, and which picture is which. A
-  client that writes such marks gives the files of one message different names.
+  client that writes such marks uses the `name` the upload answered with and gives the files of one
+  message different names. A mark never counts as calling Diablo or Milim by name.
 
 Files live in `files/` next to the database (`DIABLO_HUB_FILES` moves them) and go after 90 days.
 The standby hub does not mirror them and refuses uploads while it serves.

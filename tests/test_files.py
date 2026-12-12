@@ -127,8 +127,21 @@ class TestChatWithFiles(FilesCase):
         kwargs = ask.call_args.kwargs
         self.assertEqual([data for data, _ in kwargs["images"]], [PNG, PNG + b"2"])
         joined = "\n".join(kwargs["notes"])
-        self.assertIn("in this order: image.png, image-2.png.", joined)
+        self.assertIn('the last 2 of them, in this order: "image.png", "image-2.png".', joined)
         self.assertIn("In his words, [image-2.png], [image.png] stand for the file of that name", joined)
+
+    def test_a_picture_called_after_a_persona_calls_nobody(self):
+        first = self.upload(PNG, "milim.png", "image/png").json()
+        with mock.patch.object(server.questions, "answer_persona", wraps=server.questions.answer_persona) as asked:
+            self.chat("[milim.png] check the server logs", [first["id"]])
+            self.assertEqual(asked.call_args.args[1], "check the server logs")
+            self.chat("[milim.png] Milim, look", [first["id"]])
+            self.assertEqual(asked.call_args.args[1], "Milim, look")
+
+    def test_a_mark_two_files_share_points_at_neither(self):
+        twins = [self.upload(PNG, "image.png", "image/png").json()["id"] for _ in range(2)]
+        _, ask = self.chat("[image.png] or [image.png]?", twins)
+        self.assertNotIn("In his words", "\n".join(ask.call_args.kwargs["notes"]))
 
     def test_files_without_marks_are_not_said_to_have_a_place(self):
         picture = self.upload(PNG, "lamp.png", "image/png").json()
