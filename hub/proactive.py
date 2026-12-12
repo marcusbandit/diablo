@@ -142,7 +142,7 @@ def config():
 TOPICS = {
     "meal": {
         "noun": "meals",
-        "tools": ("meal_status", "meal_log", "meal_remove", "food_delivery_options", "pizza_size", "health_status", "health_query"),
+        "tools": ("meal_status", "meal_log", "meal_kind", "meal_remove", "food_delivery_options", "pizza_size", "health_status", "health_query"),
         "words": re.compile(r"\b(?:eat|ate|eaten|eating|food|meal|meals|lunch|dinner|breakfast|brunch|supper|snack|"
                             r"snacks|hungry|starving|kcal|calories|spise|spist|aftensmad|frokost|morgenmad)\b", re.IGNORECASE),
         "speakers": ("user", "milim"),

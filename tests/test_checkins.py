@@ -4,6 +4,7 @@ import random
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,14 +14,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, checkins, db, devices, events, personas, proactive, questions, server, settings, standby
+from hub.modules import meals
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
 NOON = dt.datetime(2026, 12, 7, 14, 0).timestamp()
+EVENING = dt.datetime(2026, 12, 7, 20, 30).timestamp()
 NIGHT = dt.datetime(2026, 12, 8, 2, 0).timestamp()
 T0 = time.time()
-CFG = {"meal": True, "github": True, "t3": True, "creatine": True, "meal_after_h": 4.5, "meal_again_min": 120,
-       "meal_daily_cap": 3, "github_poll_min": 5, "active_min": 5, "night": "23:00-09:00", "creatine_buffer_min": 4,
+CFG = {"meal": True, "github": True, "t3": True, "creatine": True, "meal_usual": "19:00", "meal_grace_min": 60,
+       "meal_gap_h": 12, "meal_again_min": 120, "meal_daily_cap": 3, "github_poll_min": 5, "active_min": 5, "night": "23:00-09:00", "creatine_buffer_min": 4,
        "creatine_remind_min": 30}
 
 
@@ -132,23 +135,33 @@ class TalkCase(unittest.TestCase):
 
 
 class MealDueCase(unittest.TestCase):
-    def test_due_after_a_long_stretch(self):
-        self.assertIsNone(checkins.meal_due(NOON - 5 * 3600, {}, CFG, NOON))
-        self.assertIsNone(checkins.meal_due(None, {}, CFG, NOON))
-        self.assertEqual(checkins.meal_due(NOON - 3600, {}, CFG, NOON), "he ate recently")
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+
+    def test_quiet_until_past_the_usual_time(self):
+        yesterday = EVENING - 25 * 3600
+        self.assertEqual(checkins.meal_due(yesterday, {}, CFG, NOON), "no ask before Mon 20:00")
+        self.assertEqual(checkins.meal_due(None, {}, CFG, NOON), "no ask before Mon 20:00")
+        self.assertIsNone(checkins.meal_due(yesterday, {}, CFG, EVENING))
+        self.assertIsNone(checkins.meal_due(None, {}, CFG, EVENING))
+        self.assertEqual(checkins.meal_due(EVENING - 3600, {}, CFG, EVENING), "no ask before Tue 20:00")
 
     def test_cooldown_cap_and_open_ask(self):
-        self.assertEqual(checkins.meal_due(None, {"asked_at": NOON - 600}, CFG, NOON), "asked a short while ago")
-        self.assertIsNone(checkins.meal_due(None, {"asked_at": NOON - 3 * 3600}, CFG, NOON))
-        capped = {"day": checkins.meal_day(NOON), "count": 3}
-        self.assertEqual(checkins.meal_due(None, capped, CFG, NOON), "today's asks are used up")
-        self.assertIsNone(checkins.meal_due(None, dict(capped, day="2026-12-06"), CFG, NOON))
-        self.assertEqual(checkins.meal_due(None, {"question": "q1"}, CFG, NOON), "an ask is still open")
+        self.assertEqual(checkins.meal_due(None, {"asked_at": EVENING - 600}, CFG, EVENING), "asked a short while ago")
+        self.assertIsNone(checkins.meal_due(None, {"asked_at": EVENING - 3 * 3600}, CFG, EVENING))
+        capped = {"day": checkins.meal_day(EVENING), "count": 3}
+        self.assertEqual(checkins.meal_due(None, capped, CFG, EVENING), "today's asks are used up")
+        self.assertIsNone(checkins.meal_due(None, dict(capped, day="2026-12-06"), CFG, EVENING))
+        self.assertEqual(checkins.meal_due(None, {"question": "q1"}, CFG, EVENING), "an ask is still open")
 
     def test_the_line_says_how_long(self):
         rng = random.Random(1)
         self.assertIn("about five hours", checkins.meal_line(NOON - 5 * 3600, NOON, rng))
+        self.assertIn("more than a day", checkins.meal_line(NOON - 26 * 3600, NOON, rng))
         self.assertIn(checkins.meal_line(None, NOON, rng), checkins.LINES["meal_first"])
+        self.assertIn(checkins.meal_line(NOON - 50 * 3600, NOON, rng), checkins.LINES["meal_first"])
 
 
 class ReplyCase(unittest.TestCase):
@@ -233,6 +246,10 @@ class GitHubCase(unittest.TestCase):
 
 
 class LoopBase(unittest.TestCase):
+    """A desk and a hub for the loop. The meal tests run on the real clock, so his usual time counts as
+    having just passed whatever hour it is; a case on a fixed clock turns USUAL_IS_NOW off."""
+    USUAL_IS_NOW = True
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -245,6 +262,11 @@ class LoopBase(unittest.TestCase):
         settings.set_setting("checkins.github", "off")
         settings.set_setting("checkins.creatine", "off")
         settings.set_setting("proactive.night", "off")
+        settings.set_setting("checkins.meal_gap_h", "4")
+        if self.USUAL_IS_NOW:
+            patch = mock.patch.object(checkins, "usual_minutes", return_value=(T0 - meals.day_start(T0)) / 60 - 61)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.said = []
         self.moves = 0
 
@@ -271,6 +293,38 @@ class LoopBase(unittest.TestCase):
 
     def github(self, path, params=None):
         return fake_github(T0)(path, params)
+
+
+class ClockBase(LoopBase):
+    """The loop on a made-up clock: every tick sets the time the hub's modules read."""
+    USUAL_IS_NOW = False
+
+    def setUp(self):
+        super().setUp()
+        self.now = NOON
+        clock = types.SimpleNamespace(**{name: getattr(time, name) for name in dir(time) if not name.startswith("_")})
+        clock.time = lambda: self.now
+        for module in (questions, proactive, checkins):
+            patch = mock.patch.object(module, "time", clock)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def loop(self):
+        return checkins.Loop(path=self.state, get=self.github, rng=random.Random(2))
+
+    def ticks(self, times, loop=None, **kwargs):
+        loop = loop or self.loop()
+        tick = loop.tick
+
+        def timed(at):
+            self.now = at
+            return tick(at)
+
+        loop.tick = timed
+        try:
+            return super().ticks(times, loop=loop, **kwargs)
+        finally:
+            loop.tick = tick
 
 
 class MealLoopCase(LoopBase):
@@ -456,8 +510,9 @@ class MealYesCase(LoopBase):
         card = proactive.pending_offer()
         checkins.answer(questions.choose(card, [0], "", "voice"), now=T0 + 90, path=self.state)
         record = json.loads(self.state.read_text())["meal"]
-        self.assertEqual(checkins.meal_due(T0 - 6 * 3600, record, CFG, T0 + 3 * 3600), "he ate recently")
+        self.assertEqual(checkins.meal_last(record, T0 + 3 * 3600), T0 + 90)
         self.assertEqual(checkins.meal_said_at(self.state), T0 + 90)
+        self.assertGreater(checkins.meal_ask_from(T0 + 3 * 3600, self.state), T0 + 12 * 3600)
 
 
 class GitHubLoopCase(LoopBase):

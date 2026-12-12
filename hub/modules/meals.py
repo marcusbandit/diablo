@@ -17,6 +17,13 @@ estimated again. A logged meal is corrected the same way (act edit).
 Meals logged before nutrients have none and count as such in the day's sums; act reestimate reads
 their text again when he asks. The day rolls at 04:00 local time, so a late snack counts for the
 evening it belongs to.
+
+Every entry is a meal, a snack or a drink (kind), judged by what the food is and its calories. All of
+them count in the day's sums; only a real meal counts as having eaten, so last() and every "how long
+since he ate" skip the rest. The estimate gives the kind with the numbers. Where it gave none (an old
+entry, a failed estimate, foods confirmed in the app) judge() reads it from the words at once, and the
+sorter has the model settle it within a minute. kind_by says who decided: rule, model or him, and
+nothing overrules him (meal_kind). usual() is when he eats, from the real meals of the last weeks.
 """
 
 import asyncio
@@ -26,6 +33,7 @@ import datetime as dt
 import json
 import logging
 import re
+import statistics
 import subprocess
 import time
 from pathlib import Path
@@ -37,7 +45,7 @@ log_ = logging.getLogger(__name__)
 
 ID = "meals"
 TITLE = "Meals"
-WRITES = ("meal_log", "meal_remove")
+WRITES = ("meal_log", "meal_remove", "meal_kind")
 CACHES = ()
 
 MODEL = "claude-opus-5-5"
@@ -57,6 +65,14 @@ MAX_ITEMS = 20
 MAX_AGO_MIN = 48 * 60
 RECENT = 8
 ROOM_MEALS = 30
+MEAL, SNACK, DRINK = KINDS = ("meal", "snack", "drink")
+SMALL_KCAL = 200
+LOOK_BACK = 200
+RHYTHM_DAYS = 21
+RHYTHM_MIN_DAYS = 3
+SORT_S = 60
+SORT_RETRY_S = 1800
+SORT_BATCH = 40
 
 NUTRIENTS = (
     ("protein_g", "protein", "g"),
@@ -93,6 +109,14 @@ AMOUNTS = (
     "calcium_mg, iron_mg, potassium_mg and vitamin_c_mg in milligrams"
 )
 
+KIND_RULE = (
+    "meal, snack or drink, judged by what the food is together with its calories. A meal is real food that "
+    "fills a plate or a bowl or stands in for lunch or dinner, at any hour. A snack is sweets, "
+    "chocolate, cake, crisps, nuts, fruit or a few bites, however many calories. A drink is anything drunk, a "
+    "filling latte, smoothie or shake too, also with a supplement stirred in. Food with a drink goes by the "
+    "food. A supplement on its own is a snack."
+)
+
 ESTIMATE_SYSTEM = (
     "You read a short note about a meal someone ate, typed or dictated, so words may be misheard. "
     "Estimate what it holds. items lists each food with its weight in grams as eaten, for a typical adult "
@@ -100,7 +124,12 @@ ESTIMATE_SYSTEM = (
     "and the items' kcal add up to it. minutes_ago is how long ago it was eaten when the note says so "
     "(\"two hours ago\" is 120, \"at breakfast\" with no clock time is your best guess from the words, "
     "\"just had\" is 0), and 0 when it does not say. what is a short clean summary of the meal, sentence "
-    "case, at most 60 characters, without calories or times."
+    f"case, at most 60 characters, without calories or times. kind is {KIND_RULE}"
+)
+
+SORT_SYSTEM = (
+    "You get entries from someone's food log, one per line: an id, what it was, its calories when known, and "
+    f"the foods in it. Give every id back with its kind: {KIND_RULE}"
 )
 
 ITEMS_SYSTEM = (
@@ -145,8 +174,19 @@ ESTIMATE_SCHEMA = {
         "items": {"type": "array", "items": ITEM_SCHEMA},
         "minutes_ago": {"type": "integer"},
         "what": {"type": "string"},
+        "kind": {"type": "string", "enum": list(KINDS)},
     },
-    "required": ["kcal", "items", "minutes_ago", "what"],
+    "required": ["kcal", "items", "minutes_ago", "what", "kind"],
+}
+
+SORT_SCHEMA = {
+    "type": "object",
+    "properties": {"entries": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "kind": {"type": "string", "enum": list(KINDS)}},
+        "required": ["id", "kind"],
+    }}},
+    "required": ["entries"],
 }
 
 ITEMS_SCHEMA = {
@@ -159,10 +199,13 @@ TOOLS = [
     {
         "name": "meal_log",
         "description": (
-            "Log a meal Marcus ate. Call it whenever he says he ate, is eating or just had something, in chat "
+            "Log what Marcus ate or drank. Call it whenever he says he ate, is eating or just had something, in chat "
             "or by voice: \"I just had a sandwich\" is meal_log with text \"a sandwich\". Put his words in text, "
             "amounts included. minutes_ago only when he said when (\"pasta two hours ago\" is 120); left out, "
-            "the time is read from his words or taken as now. Calories and nutrients are estimated for you. "
+            "the time is read from his words or taken as now. Calories and nutrients are estimated for you, and so is "
+            "whether it was a meal, a snack or a drink: everything counts for the day, only a real meal counts as "
+            "having eaten. kind only when he says which it was. Keep creatine in text when he had it in something, "
+            "and log \"creatine\" when he took it on its own: that ticks the day's creatine for you and the other voice. "
             "When he sends a photo of what he ate, put what you see in text with amounts in grams (\"about 150 g "
             "rice and 120 g grilled chicken\"). Say what you logged and the calories in one short line, never a "
             "lecture about food."
@@ -172,6 +215,7 @@ TOOLS = [
             "properties": {
                 "text": {"type": "string", "description": "what he ate, in his words, like \"two eggs and toast\""},
                 "minutes_ago": {"type": "integer", "description": "how many minutes ago he ate it, when he said"},
+                "kind": {"type": "string", "enum": list(KINDS), "description": "only when he said it was a meal, a snack or a drink"},
             },
             "required": ["text"],
         },
@@ -179,11 +223,29 @@ TOOLS = [
     {
         "name": "meal_status",
         "description": (
-            "Marcus's meals: how long since he last ate, what it was, today's calories and estimated nutrients "
-            "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), and the last meals "
-            "with their ids for meal_remove."
+            "Marcus's meals: how long since his last real meal and what it was, any snack or drink since then, when "
+            "he usually eats, whether today's creatine is taken, today's calories and estimated nutrients "
+            "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), and the last entries "
+            "with their kind and their ids for meal_kind and meal_remove. How long since he ate is always the "
+            "last real meal, never a snack or a drink. Read it before you ask whether he ate or took his creatine."
         ),
         "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "meal_kind",
+        "description": (
+            "Correct what an entry on the meal log was, when he says so: \"that was a meal\" is kind meal, \"that was "
+            "only a snack\" is kind snack. Without an id it is the entry logged last; give the id from meal_status when "
+            "he means another one. His word stands from then on, and how long since he ate follows it."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": list(KINDS)},
+                "id": {"type": "integer", "description": "the entry's id from meal_status, left out for the newest"},
+            },
+            "required": ["kind"],
+        },
     },
     {
         "name": "meal_remove",
@@ -199,6 +261,70 @@ TOOLS = [
 
 class MealError(ValueError):
     pass
+
+
+PART_RE = re.compile(r"[,;+&/()]|\b(?:and|with|og|med)\b", re.IGNORECASE)
+ADDITIVE_RE = re.compile(r"^(?:\S+ )?(?:creatine|kreatin|sugar|sukker|honey|syrup|sweetener|ice|cream|protein powder|collagen)$")
+DRINK_RE = re.compile(
+    r"\b(?:latte|macchiato|cappuccino|espresso|americano|cortado|flat white|mocha|frapp[eé]|coffee|kaffe|tea|chai|matcha|"
+    r"juice|smoothie|milkshake|shake|soda|cola|coke|pepsi|fanta|sprite|lemonade|water|vand|milk|mælk|cocoa|kakao|"
+    r"hot chocolate|kombucha|beer|øl|wine|vin|cider|cocktail|energy drink|red bull|drink)"
+    r"(?:\s+(?:zero|light|max|free|black|iced|cold|hot|powder))*$")
+SNACK_RE = re.compile(
+    r"\b(?:licorice|liquorice|lakrids|cand(?:y|ies)|sweets|slik|chocolates?|chokolade|crisps|chips|popcorn|\w*nuts?|"
+    r"almonds?|cashews?|pretzels?|crackers?|cookies?|biscuits?|brownies?|muffins?|(?<!fish )(?<!crab )cakes?|kage|"
+    r"ice ?cream|gumm(?:y|ies)|gum|(?:protein|granola|energy|snack|muesli) bars?|apples?|bananas?|oranges?|pears?|"
+    r"grapes|\w*berr(?:y|ies)|fruit|frugt)\b")
+AMOUNT_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:g|kg|ml|cl|dl|l|mg|grams?|gram)?\b")
+
+
+def parts_of(text):
+    """The separate foods named in a line, in lower case, without amounts and what is only stirred in."""
+    text = re.sub(r"\([^)]*\)", " ", str(text or "").lower())
+    found = [re.sub(r"\s+", " ", AMOUNT_RE.sub(" ", part)).strip(" .!?:") for part in PART_RE.split(text)]
+    return [part for part in found if part and not ADDITIVE_RE.search(part)]
+
+
+def judge(text, foods=(), kcal=None):
+    """Meal, snack or drink from the words and the calories alone, for an entry no model has judged."""
+    names = [food.get("name") for food in foods or () if isinstance(food, dict) and food.get("name")]
+    parts = [part for name in (names or [text]) for part in parts_of(name)]
+    other = [part for part in parts if not DRINK_RE.search(part) and not SNACK_RE.search(part)]
+    if not parts:
+        return SNACK
+    if other:
+        return SNACK if kcal is not None and kcal < SMALL_KCAL else MEAL
+    return DRINK if all(DRINK_RE.search(part) for part in parts) else SNACK
+
+
+def kind_of(detail, text, kcal):
+    """The kind an entry carries, or the one its words give while nobody has judged it."""
+    if detail.get("kind") in KINDS:
+        return detail["kind"]
+    return judge(detail.get("what") or text, detail.get("items"), kcal)
+
+
+def wanted_kind(kind):
+    if kind in (None, ""):
+        return None
+    word = str(kind).strip().lower()
+    if word not in KINDS:
+        raise MealError("kind is meal, snack or drink")
+    return word
+
+
+def settle_kind(detail, text, kcal, said=None, model=None):
+    """Writes the kind into a detail about to be stored: his word first, then one he gave it before,
+    then the model's, then the words'."""
+    if said:
+        detail.update(kind=said, kind_by="him")
+    elif detail.get("kind_by") == "him":
+        return
+    elif model in KINDS:
+        detail.update(kind=model, kind_by="model")
+    else:
+        detail.pop("kind", None)
+        detail.update(kind=kind_of(detail, text, kcal), kind_by="rule")
 
 
 def clean(text, limit=MAX_TEXT):
@@ -317,6 +443,7 @@ def estimate(text):
         "items": items_of(out.get("items")),
         "minutes_ago": _int(out.get("minutes_ago"), 0, MAX_AGO_MIN) or 0,
         "what": short(out.get("what")),
+        "kind": out.get("kind") if out.get("kind") in KINDS else None,
     }
 
 
@@ -398,11 +525,12 @@ def _client(client_id):
     return str(client_id or "").strip()[:64] or None
 
 
-def log(text, source="diablo", now=None, ago_min=None, client_id=None):
+def log(text, source="diablo", now=None, ago_min=None, client_id=None, kind=None):
     now = time.time() if now is None else now
     text = clean(text)
     if not text:
         raise MealError("nothing to log: say what he ate")
+    kind = wanted_kind(kind)
     client_id = _client(client_id)
     seen = already(client_id, now)
     if seen:
@@ -423,6 +551,7 @@ def log(text, source="diablo", now=None, ago_min=None, client_id=None):
     if client_id:
         detail["client_id"] = client_id
     kcal = guess["kcal"] if guess else None
+    settle_kind(detail, text, kcal, kind, (guess or {}).get("kind"))
     meal_id = db.add_meal(now - ago * 60, text, kcal, detail, source, created=now)
     return shape(db.meal(meal_id))
 
@@ -431,9 +560,10 @@ def foods_text(foods):
     return ", ".join(f"{f['name']} {f['grams']} g" if f.get("grams") else f["name"] for f in foods)
 
 
-def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, what=None, photo=None):
+def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, what=None, photo=None, kind=None):
     """A meal from a list of foods he confirmed, from a photo or typed in the app."""
     now = time.time() if now is None else now
+    kind = wanted_kind(kind)
     client_id = _client(client_id)
     seen = already(client_id, now)
     if seen:
@@ -456,6 +586,7 @@ def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, w
     if client_id:
         detail["client_id"] = client_id
     text = clean(foods_text(foods)) or what
+    settle_kind(detail, text, sum_kcal(foods), kind)
     meal_id = db.add_meal(now - ago * 60, text, sum_kcal(foods), detail, source, created=now)
     return shape(db.meal(meal_id))
 
@@ -472,10 +603,11 @@ def _row(meal_id):
 
 def edit(meal_id, raw_items, what=None, now=None):
     """He corrected a logged meal's foods: the same rules as a confirmed photo."""
-    row = _row(meal_id)
+    _row(meal_id)
     foods, asked = settle(raw_items)
     if not foods:
         raise MealError("a meal needs at least one food; remove it instead")
+    row = _row(meal_id)
     detail = dict(row.get("detail") or {})
     detail.update({"items": foods, "estimated": True, "partial": partial(foods),
                    "edited": time.time() if now is None else now})
@@ -487,7 +619,9 @@ def edit(meal_id, raw_items, what=None, now=None):
         detail["nutrients"] = found
     else:
         detail.pop("nutrients", None)
-    db.update_meal(row["id"], sum_kcal(foods), detail, text=clean(foods_text(foods)))
+    text = clean(foods_text(foods))
+    settle_kind(detail, text, sum_kcal(foods))
+    db.update_meal(row["id"], sum_kcal(foods), detail, text=text)
     return shape(db.meal(row["id"]))
 
 
@@ -497,14 +631,74 @@ def reestimate(meal_id):
     guess = estimate(row["text"])
     if guess is None:
         raise MealError("the estimate failed, try again in a moment")
+    row = _row(meal_id)
     detail = dict(row.get("detail") or {})
     detail.update({"items": guess["items"], "estimated": True, "model": MODEL, "partial": False})
     detail["what"] = detail.get("what") or guess["what"] or short(row["text"])
     found = sum_amounts(guess["items"])
     if found:
         detail["nutrients"] = found
+    settle_kind(detail, row["text"], guess["kcal"], model=guess.get("kind"))
     db.update_meal(row["id"], guess["kcal"], detail)
     return shape(db.meal(row["id"]))
+
+
+def set_kind(kind, meal_id=None):
+    """He said what an entry was; without an id, the one logged last."""
+    kind = wanted_kind(kind)
+    if kind is None:
+        raise MealError("kind is meal, snack or drink")
+    if meal_id in (None, ""):
+        rows = db.meals(limit=LOOK_BACK)
+        if not rows:
+            raise MealError("nothing is logged yet")
+        row = max(rows, key=lambda r: (r["created"] or 0, r["id"]))
+    else:
+        row = _row(meal_id)
+    if not db.set_meal_kind(row["id"], kind, "him"):
+        raise MealError(f"no meal {row['id']}")
+    return shape(db.meal(row["id"]))
+
+
+def sort_line(meal):
+    foods = foods_text(meal["items"])
+    kcal = f", {meal['kcal']} kcal" if meal["kcal"] is not None else ""
+    return f"{meal['id']}: {meal['what']}{kcal}" + (f"; foods: {foods}" if foods else "")
+
+
+def sort_waiting():
+    """Has the model judge the entries only judged by their words so far, old ones included. How many it
+    settled; raises when the model could not be asked. One it left out keeps what its words gave."""
+    from .. import mailbox
+
+    waiting = [shape(row) for row in db.meals_to_sort(SORT_BATCH)]
+    if not waiting:
+        return 0
+    out = mailbox.think(SORT_SYSTEM, "\n".join(sort_line(m) for m in waiting), SORT_SCHEMA, MODEL, EFFORT,
+                        timeout=ESTIMATE_TIMEOUT)
+    entries = out.get("entries") if isinstance(out, dict) else None
+    if not isinstance(entries, list):
+        raise MealError("the sorting gave no entries")
+    said = {e.get("id"): e.get("kind") for e in entries if isinstance(e, dict) and e.get("kind") in KINDS}
+    for meal in waiting:
+        db.set_meal_kind(meal["id"], said.get(meal["id"], meal["kind"]), "model", over=(None, "rule"))
+    log_.info("sorted %s meal log entries into meals, snacks and drinks", len(waiting))
+    return len(waiting)
+
+
+async def sorter():
+    """The hub's loop that settles the kind of new and old entries, started on the main hub only."""
+    while True:
+        wait = SORT_S
+        try:
+            if await asyncio.to_thread(sort_waiting):
+                from .. import events
+
+                events.publish({"kind": "panel", "modules": [ID, "today"]})
+        except Exception as error:
+            log_.warning("the meal log could not be sorted: %s", error)
+            wait = SORT_RETRY_S
+        await asyncio.sleep(wait)
 
 
 def shape(row):
@@ -515,6 +709,7 @@ def shape(row):
         "id": row["id"],
         "ts": row["ts"],
         "what": detail.get("what") or short(row["text"]),
+        "kind": kind_of(detail, row["text"], row["kcal"]),
         "kcal": row["kcal"],
         "items": detail.get("items") or [],
         "nutrients": detail.get("nutrients") or None,
@@ -629,9 +824,37 @@ def recognise(file_id, vision=None):
     }
 
 
-def last():
-    rows = db.meals(limit=1)
-    return shape(rows[0]) if rows else None
+def last(now=None):
+    """The last real meal. Snacks and drinks never count as having eaten."""
+    return next((m for m in (shape(r) for r in db.meals(until=now, limit=LOOK_BACK)) if m["kind"] == MEAL), None)
+
+
+def small_since(meal, now=None):
+    """The snacks and drinks since a meal, newest first; today's when there is no meal to count from."""
+    now = time.time() if now is None else now
+    since = meal["ts"] if meal else day_start(now)
+    return [m for m in (shape(r) for r in db.meals(since=since, until=now)) if m["kind"] != MEAL]
+
+
+def usual(now=None):
+    """When he eats, as minutes after the day's 04:00 start: the middle of each day's biggest real meal over
+    the last RHYTHM_DAYS, or None with fewer than RHYTHM_MIN_DAYS of them."""
+    now = time.time() if now is None else now
+    since = day_start(day_start(now) - RHYTHM_DAYS * 86400)
+    days = {}
+    for meal in (shape(r) for r in db.meals(since=since, until=now)):
+        day = day_start(meal["ts"])
+        if meal["kind"] == MEAL and (day not in days or (meal["kcal"] or 0) > (days[day]["kcal"] or 0)):
+            days[day] = meal
+    if len(days) < RHYTHM_MIN_DAYS:
+        return None
+    times = [dt.datetime.fromtimestamp(m["ts"]) for m in days.values()]
+    return round(statistics.median((t.hour * 60 + t.minute - DAY_ROLL_H * 60) % 1440 for t in times))
+
+
+def usual_clock(minutes):
+    hours, minutes = divmod((minutes + DAY_ROLL_H * 60) % 1440, 60)
+    return f"{hours:02d}:{minutes:02d}"
 
 
 def day_start(now=None):
@@ -655,6 +878,7 @@ def day_sums(rows):
     return {
         "kcal": sum(m["kcal"] or 0 for m in rows),
         "meals": len(rows),
+        "kinds": {kind: sum(1 for m in rows if m["kind"] == kind) for kind in KINDS},
         "nutrients": sum_amounts(with_n) or {},
         "with_nutrients": len(with_n),
         "without_nutrients": len(rows) - len(with_n),
@@ -709,17 +933,36 @@ def nutrients_text(found, keys=SPOKEN):
     return ", ".join(f"{units[k][0]} {number(found[k])} {units[k][1]}" for k in keys if k in found)
 
 
+def counted(rows):
+    """"1 meal, 2 snacks and 1 drink", in that order, for entries of any kind."""
+    parts = []
+    for kind in KINDS:
+        count = sum(1 for m in rows if m["kind"] == kind)
+        if count:
+            parts.append(f"{count} {kind}{'s' * (count != 1)}")
+    return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts) or "0 meals"
+
+
 def logged_text(meal, now=None):
     total = today_total(now)
+    what = meal["what"] + (f" as a {meal['kind']}" if meal["kind"] != MEAL else "")
     if meal["kcal"] is None:
-        return f"Logged {meal['what']}, but the calorie estimate failed. Today {total} kcal so far."
+        return f"Logged {what}, but the calorie estimate failed. Today {total} kcal so far."
     said = nutrients_text(meal["nutrients"], ("protein_g", "carbs_g", "fat_g"))
     extra = f" ({said})" if said else ""
-    return f"Logged {meal['what']}, {kcal_text(meal['kcal'])}{extra}. Today {total} kcal so far."
+    return f"Logged {what}, {kcal_text(meal['kcal'])}{extra}. Today {total} kcal so far."
+
+
+def since_meal_text(now=None):
+    now = time.time() if now is None else now
+    latest = last(now)
+    if latest is None:
+        return "No real meal logged yet."
+    return f"Last real meal: {latest['what']}, {since_text(now - latest['ts'])} ago."
 
 
 def recent_line(meal):
-    line = f"[{meal['id']}] {time.strftime('%a %H:%M', time.localtime(meal['ts']))} {meal['what']}"
+    line = f"[{meal['id']}] {time.strftime('%a %H:%M', time.localtime(meal['ts']))} {meal['what']} ({meal['kind']})"
     line += f" {meal['kcal']} kcal" if meal["kcal"] is not None else ""
     if meal["nutrients"] and "protein_g" in meal["nutrients"]:
         line += f", {number(meal['nutrients']['protein_g'])} g protein"
@@ -728,26 +971,36 @@ def recent_line(meal):
 
 def status_text(now=None):
     now = time.time() if now is None else now
-    latest = last()
+    latest = last(now)
     lines = []
     if latest is None:
-        lines.append("No meal logged yet.")
+        lines.append("No real meal logged yet.")
     else:
         lines.append(f"Last meal: {latest['what']}, {since_text(now - latest['ts'])} ago at {clock(latest['ts'])}, "
                      f"{kcal_text(latest['kcal'])}.")
-    sums = today_sums(now)
-    count = sums["meals"]
-    line = f"Today since {DAY_ROLL_H:02d}:00: {sums['kcal']} kcal over {count} meal{'s' * (count != 1)}"
+    small = small_since(latest, now)
+    if small:
+        lines.append(("Since then" if latest else "Today") + " only " + ", ".join(
+            f"{m['what']} ({m['kind']}, {since_text(now - m['ts'])} ago)" for m in small[:RECENT]) + ".")
+    often = usual(now)
+    if often is not None:
+        lines.append(f"He usually eats around {usual_clock(often)}.")
+    rows = today_meals(now)
+    sums = day_sums(rows)
+    line = f"Today since {DAY_ROLL_H:02d}:00: {sums['kcal']} kcal over {counted(rows)}"
     lines.append(line + (f", {sums['without_kcal']} without an estimate." if sums["without_kcal"] else "."))
     if sums["nutrients"]:
         line = f"Nutrients today, estimated: {nutrients_text(sums['nutrients'])}"
         missing = sums["without_nutrients"]
-        lines.append(line + (f"; {missing} meal{'s' * (missing != 1)} without nutrients." if missing else "."))
+        lines.append(line + (f"; {missing} {'entries' if missing != 1 else 'entry'} without nutrients." if missing else "."))
     from . import health
 
     burned = health.meals_line(now)
     if burned:
         lines.append(burned)
+    from .. import checkins
+
+    lines.append("Creatine: taken today." if checkins.creatine_done(now) else "Creatine: not taken yet today.")
     rows = recent()
     if rows:
         lines.append("Recent: " + "; ".join(recent_line(m) for m in rows))
@@ -756,7 +1009,7 @@ def status_text(now=None):
 
 def card_state(now=None):
     now = time.time() if now is None else now
-    latest = last()
+    latest = last(now)
     sums = today_sums(now)
     return {
         "last": {k: latest[k] for k in ("id", "ts", "what", "kcal")} if latest else None,
@@ -770,10 +1023,14 @@ def call(name, arguments):
     arguments = arguments or {}
     try:
         if name == "meal_log":
-            meal = log(arguments.get("text"), source="diablo", ago_min=arguments.get("minutes_ago"))
+            meal = log(arguments.get("text"), source="diablo", ago_min=arguments.get("minutes_ago"),
+                       kind=arguments.get("kind"))
             return logged_text(meal)
         if name == "meal_status":
             return status_text()
+        if name == "meal_kind":
+            meal = set_kind(arguments.get("kind"), arguments.get("id"))
+            return f"{meal['what']} is a {meal['kind']} now. {since_meal_text()}"
         if name == "meal_remove":
             meal = remove(arguments.get("id"))
             return f"Removed {meal['what']} from {time.strftime('%a %H:%M', time.localtime(meal['ts']))}."
@@ -788,14 +1045,18 @@ def act(action, args):
         if action == "log":
             if args.get("items"):
                 meal = log_items(args.get("items"), source=source, ago_min=args.get("minutes_ago"),
-                                 client_id=args.get("client_id"), what=args.get("what"), photo=args.get("photo"))
+                                 client_id=args.get("client_id"), what=args.get("what"), photo=args.get("photo"),
+                                 kind=args.get("kind"))
             else:
                 meal = log(args.get("text"), source=source, ago_min=args.get("minutes_ago"),
-                           client_id=args.get("client_id"))
+                           client_id=args.get("client_id"), kind=args.get("kind"))
             return f"{meal['what']}, {kcal_text(meal['kcal'])}."
         if action == "edit":
             meal = edit(args.get("id"), args.get("items"), what=args.get("what"))
             return f"{meal['what']}, {kcal_text(meal['kcal'])}."
+        if action == "kind":
+            meal = set_kind(args.get("kind"), args.get("id"))
+            return f"{meal['what']}, {meal['kind']}."
         if action == "reestimate":
             meal = reestimate(args.get("id"))
             return f"{meal['what']}, {kcal_text(meal['kcal'])}."
@@ -824,7 +1085,7 @@ def room(now=None, sums=None):
 
 def panel(section):
     now = time.time()
-    latest = last()
+    latest = last(now)
     sums = today_sums(now)
     stats = [
         {"label": S["since"], "value": since_text(now - latest["ts"]) if latest else S["none"], "icon": "clock"},

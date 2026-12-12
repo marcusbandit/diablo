@@ -1177,6 +1177,34 @@ def update_meal(meal_id, kcal, detail, text=None):
         return cur.rowcount > 0
 
 
+def set_meal_kind(meal_id, kind, by, over=None):
+    """Sets what an entry is (meal, snack or drink) and who said so, in its detail. over names the voices
+    it may overrule (None for a kind nobody set); left out, it always wins. False when nothing changed."""
+    with _lock:
+        row = _conn.execute("SELECT detail FROM meals WHERE id = ?", (meal_id,)).fetchone()
+        if row is None:
+            return False
+        try:
+            detail = json.loads(row["detail"]) if row["detail"] else {}
+        except ValueError:
+            detail = {}
+        if over is not None and detail.get("kind_by") not in over:
+            return False
+        detail.update(kind=kind, kind_by=by)
+        _conn.execute("UPDATE meals SET detail = ? WHERE id = ?", (json.dumps(detail), meal_id))
+        _conn.commit()
+        return True
+
+
+def meals_to_sort(limit):
+    """The entries whose kind no model and no person has judged yet, newest first."""
+    with _lock:
+        rows = _conn.execute(
+            f"SELECT {MEAL_COLUMNS} FROM meals WHERE detail IS NULL OR (detail NOT LIKE '%\"kind_by\": \"model\"%' "
+            "AND detail NOT LIKE '%\"kind_by\": \"him\"%') ORDER BY ts DESC LIMIT ?", (int(limit),)).fetchall()
+    return [_meal(row) for row in rows]
+
+
 def remove_meal(meal_id):
     with _lock:
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))

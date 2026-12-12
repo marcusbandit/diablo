@@ -246,17 +246,22 @@ def exercise_line(report):
 def eaten(report=None, now=None):
     """What he ate in the report's own day, from 04:00 on the phone, so burned and eaten cover the same
     hours wherever he is; without a report, the hub's day."""
-    now = time.time() if now is None else now
-    if report is None:
-        return meals.today_total(now), len(meals.today_meals(now))
-    until = min(now, report.get("day_end", report["since"] + 86400))
-    rows = [meals.shape(r) for r in db.meals(since=report["since"], until=until)]
+    rows = eaten_rows(report, now)
     return sum(m["kcal"] or 0 for m in rows), len(rows)
 
 
+def eaten_rows(report=None, now=None):
+    now = time.time() if now is None else now
+    if report is None:
+        return meals.today_meals(now)
+    until = min(now, report.get("day_end", report["since"] + 86400))
+    return [meals.shape(r) for r in db.meals(since=report["since"], until=until)]
+
+
 def net_line(report, now=None):
-    kcal, count = eaten(report, now)
-    line = f"Eaten today: {kcal} kcal over {count} meal{'s' * (count != 1)}."
+    rows = eaten_rows(report, now)
+    kcal = sum(m["kcal"] or 0 for m in rows)
+    line = f"Eaten today: {kcal} kcal over {meals.counted(rows)}."
     if report.get("total_kcal") is not None:
         net = kcal - report["total_kcal"]
         line += f" Eaten minus burned so far: {net:+d} kcal."
