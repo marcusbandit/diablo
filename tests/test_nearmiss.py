@@ -73,6 +73,10 @@ class TestCollector(unittest.TestCase):
         self.assertEqual(self.run_scores(quiet_then([0.9]))[0], [])
         self.assertEqual(self.run_scores(quiet_then([nearmiss.FLOOR - 0.01] * 20))[0], [])
 
+    def test_single_blips_never_add_up_to_a_clip_of_another_moment(self):
+        kept, _ = self.run_scores(quiet_then([0.9, 0, 0] + [0.3, 0, 0] * 60 + [0.4, 0.5]))
+        self.assertEqual([(about["score"], about["end_s"]) for _, about in kept], [(0.5, 2.0)])
+
     def test_a_long_stretch_of_hits_is_still_one_short_clip(self):
         kept, _ = self.run_scores(quiet_then([0.6] * 200))
         self.assertEqual(len(kept), 1)
@@ -218,9 +222,23 @@ class TestReview(Case):
         self.put()
         found = self.step("next", ok=False)
         self.assertEqual((found["ok"], found["why"]), (False, "he is muted"))
+        self.assertNotIn("clip", found)
+        unheard = nearmiss.waiting()[0]["id"]
+        self.assertFalse(self.step("yes", unheard)["ok"])
+        self.step("next")
         with mock.patch.object(wake, "keep_live", return_value=None):
-            self.assertFalse(self.step("yes", found["clip"]["id"])["ok"])
+            self.assertFalse(self.step("yes", unheard)["ok"])
         self.assertEqual(len(nearmiss.waiting()), 1)
+        self.assertTrue(self.step("yes", unheard)["ok"])
+
+    def test_an_unreadable_clip_is_dropped_and_the_next_one_plays(self):
+        now = time.time()
+        for at, score in ((now - 3, 0.9), (now - 2, 0.6), (now - 1, 0.4)):
+            self.put(score=score, at=at)
+        first = self.step("next")["clip"]["id"]
+        nearmiss.waiting()[1]["path"].write_bytes(b"")
+        found = self.step("yes", first)
+        self.assertEqual((found["filed"], found["clip"]["score"], found["left"]), ("yes", 0.4, 1))
 
     def test_his_voice_near_the_bar_comes_before_a_stranger(self):
         (self.root / "diablo.json").write_text(json.dumps({"speaker_min": 0.8}))
@@ -249,6 +267,9 @@ class TestReview(Case):
         self.assertEqual((code, found["ok"], len(loaded)), (200, True, 1))
         self.assertEqual([p for p in (self.root / "inbox").rglob("*") if p.is_file()], [])
         self.assertEqual(controller.review({"action": "dance"})[0], 409)
+        for quiet_one, holds, code in ((True, False, 200), (False, False, 409), (True, True, 409)):
+            controller.session = SimpleNamespace(active=True, quiet=quiet_one, holds_mic=holds)
+            self.assertEqual(controller.review({"action": "again"})[0], code)
 
 
 class TestGuests(Case):
@@ -415,8 +436,7 @@ class TestTool(unittest.TestCase):
         self.assertIn("no recordings are waiting", self.call({"action": "next"}, {"ok": True, "done": True})[0])
         self.assertIn("2 skipped", self.call({"action": "next"}, {"ok": True, "done": True, "left": 2, "skipped": 2})[0])
         said = self.call({"action": "yes", "id": "1800000000000"}, {
-            "ok": False, "filed": "yes", "word": "milim", "why": "he is muted", "left": 1,
-            "clip": {"id": "1800000000001", "word": "diablo"}})[0]
+            "ok": False, "filed": "yes", "word": "milim", "why": "he is muted", "left": 1})[0]
         self.assertIn("filed as him saying Milim", said)
         self.assertIn("the next clip did not play: he is muted", said)
 

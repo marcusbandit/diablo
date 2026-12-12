@@ -32,6 +32,7 @@ import re
 import threading
 import time
 import uuid
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -94,7 +95,10 @@ class Collector:
         score = scores[name]
         if score < self.floor:
             self.run = 0
-            if self.last is None or self.at - self.last < self.gap:
+            if self.opened is None:
+                self.last, self.best = None, None
+                return None
+            if self.at - self.last < self.gap:
                 return None
             return self._close()
         self.run += 1
@@ -130,7 +134,7 @@ class Collector:
         self.drop()
 
     def _close(self):
-        out = self._emit() if self.opened is not None and not self.spent else None
+        out = None if self.spent else self._emit()
         self.last, self.best, self.opened, self.spent = None, None, None, False
         return out
 
@@ -246,8 +250,14 @@ def _keep_state(state):
 
 
 def playable(row):
-    """The clip in the ears' inbox, turned up when it is faint. Only this copy is louder."""
-    audio = wake.read_wav(row["path"])
+    """The clip in the ears' inbox, turned up when it is faint. Only this copy is louder. None for a
+    clip that cannot be read, which is removed so it never holds up the rest."""
+    try:
+        audio = wake.read_wav(row["path"])
+    except (OSError, EOFError, ValueError, wave.Error) as error:
+        log.warning("near miss %s cannot be read, removed: %s", row["id"], error)
+        _remove(row["path"])
+        return None
     peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
     if 0 < peak < PLAY_PEAK:
         audio = audio * min(PLAY_PEAK / peak, PLAY_GAIN)
@@ -259,7 +269,11 @@ def playable(row):
 def file(row, answer):
     """Moves a judged clip to the name's real calls or its misfires. Training reads the 2 s up to its
     highest moment, the same stretch a wake keeps. Returns the new path or None when it did not save."""
-    audio = wake.read_wav(row["path"])
+    try:
+        audio = wake.read_wav(row["path"])
+    except (OSError, EOFError, ValueError, wave.Error) as error:
+        log.warning("near miss %s cannot be read: %s", row["id"], error)
+        return None
     end = int(float(row.get("end_s") or len(audio) / wake.RATE) * wake.RATE)
     about = {k: row[k] for k in ("score", "voice", "heard_at") if row.get(k) is not None}
     kept = wake.keep_live(audio[max(end - int(wake.CLIP_S * wake.RATE), 0): end], LABELS[answer], word=row["word"],
@@ -276,7 +290,8 @@ def _public(row):
 
 def review(action, clip=None, play=None):
     """One step of the review. play takes a path and returns (ok, why). Returns the answer for the
-    tool: ok, filed, clip (the one now playing), left, skipped, done, why."""
+    tool: ok, filed, clip (the one now playing), left, skipped, done, why. A clip becomes the one his
+    answer is about only once it was handed to the speakers."""
     if action not in ACTIONS:
         return {"ok": False, "why": f"action is one of {', '.join(ACTIONS)}"}
     with _lock:
@@ -306,17 +321,24 @@ def review(action, clip=None, play=None):
         if action in ("stop", "status"):
             _keep_state(state)
             return out
-        if current is None:
-            fresh = [row for row in rows if row["id"] not in state["skipped"]]
-            if not fresh and action in ("next", "again"):
-                fresh, state["skipped"] = rows, []
-            current = fresh[0] if fresh else None
-        if current is None:
+        fresh = [row for row in rows if row["id"] not in state["skipped"]]
+        if not fresh and action in ("next", "again"):
+            fresh, state["skipped"] = list(rows), []
+        if current is not None:
+            fresh = [current] + [row for row in fresh if row is not current]
+        for row in fresh:
+            path = playable(row)
+            if path is None:
+                rows.remove(row)
+                continue
             _keep_state(state)
-            return {**out, "done": True}
-        state["current"] = current["id"]
+            out.update(left=len(rows), skipped=len(state["skipped"]))
+            ok, why = play(path)
+            if not ok:
+                return {**out, "ok": False, "why": why}
+            state["current"] = row["id"]
+            _keep_state(state)
+            return {**out, "clip": _public(row)}
+        state["current"] = None
         _keep_state(state)
-        ok, why = play(playable(current))
-        if not ok:
-            return {**out, "ok": False, "why": why, "clip": _public(current)}
-        return {**out, "clip": _public(current)}
+        return {**out, "left": len(rows), "done": True}

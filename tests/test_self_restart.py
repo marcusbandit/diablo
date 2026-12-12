@@ -469,6 +469,7 @@ class TestEarsClient(unittest.TestCase):
         from voice import hubclient
 
         with mock.patch.object(hubclient.httpx, "post") as post:
+            post.return_value.json.return_value = {"ok": True, "guests": False}
             self.assertTrue(hubclient.report_ears({"hub_url": "http://hub/", "hub_token": "tok"}, "speaking"))
         args, kwargs = post.call_args
         self.assertEqual(args[0], "http://hub/v1/ears/report")

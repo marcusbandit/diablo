@@ -368,7 +368,9 @@ class Controller:
         paths = [p.strip() for p in paths]
         try:
             with self.lock:
-                setup = self.waiting is not None or (self.session is not None and self.session.active)
+                session = self.session
+                setup = self.waiting is not None or (session is not None and session.active
+                                                     and (session.holds_mic or not session.quiet))
             if setup:
                 return 409, {"ok": False, "why": "a voice setup is running"}
             ok, why, seconds = self.on_clip(paths)

@@ -817,7 +817,7 @@ def review_text(action, got):
     if not got.get("ok"):
         said.append(f"{'the next clip did not play' if got.get('filed') else 'not done'}: {got.get('why') or 'the ears refused'}")
         if clip:
-            said.append(f"clip {clip['id']} ({name(clip.get('word'))}) still waits for his answer")
+            said.append(f"the clip he heard last is {clip['id']}, heard as {name(clip.get('word'))}, and waits for his answer")
         return "; ".join(said)
     if clip:
         why = "the name was clear but the voice check doubted it was him" if clip.get("why") == "voice" else \

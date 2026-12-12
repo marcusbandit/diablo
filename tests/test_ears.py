@@ -805,7 +805,7 @@ class TestHubReport(unittest.TestCase):
         from unittest import mock
 
         sent = []
-        with mock.patch.object(ears.hubclient, "report_ears", lambda cfg, state, detail="": sent.append(state) or True), \
+        with mock.patch.object(ears.hubclient, "report_ears", lambda cfg, state, detail="": sent.append(state) or {"guests": False}), \
                 mock.patch.object(ears, "_last_state", "listening"):
             report = ears.HubReport({"hub_url": "http://hub"})
             report.poke()
@@ -813,6 +813,12 @@ class TestHubReport(unittest.TestCase):
                 if sent:
                     break
                 time.sleep(0.02)
+            for _ in range(50):
+                if report.alone():
+                    break
+                time.sleep(0.02)
+            self.assertTrue(report.alone())
+            self.assertTrue(report.thread.is_alive())
             report.stop()
             report.stop()
         self.assertEqual(sent[0], "listening")

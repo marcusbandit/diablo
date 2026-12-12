@@ -50,7 +50,7 @@ class Speakers:
     def __init__(self, detect=True):
         self.detect = detect and wake.trained()
         self.detector = wake.Detector() if self.detect else None
-        self.scores = collections.deque(maxlen=40)  # (time, score), about 3 s
+        self.scores = collections.deque(maxlen=125)  # (time, score), about 10 s: a near miss asks late
         self.levels = collections.deque(maxlen=250)  # (time, rms), about 20 s, a whole setup take
         self.proc = None
         self.sink = ""
