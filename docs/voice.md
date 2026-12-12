@@ -106,6 +106,10 @@ The reply card, the mouth and the eyes work from the normal words. A reply cut t
 one summed up, and several answers merged into one are said without cues. After each part of a reply the
 ears report what each clip was sent (`Speaker.sent`, `POST /v1/voice/sent`).
 
+On the desktop, Voice cues on a spoken card and in History switches both to the expressive text, kept in
+`presence-settings.json`. The card shows a cue only when the voice was sent it, between the words its
+mark follows, and names the voice. "Cues not spoken" means a backup voice said the line.
+
 The quick intro line may open with one cue. Lines the hub writes itself, such as reminders and the
 acknowledgement bank, carry none.
 

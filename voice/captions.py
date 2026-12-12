@@ -141,6 +141,22 @@ def lines(text, times):
     return out
 
 
+def place_cues(said, placed):
+    """Gives each line its own expression cues, [[index of the word it comes before, the cue], ...] counted
+    from the line's first word. One between two lines opens the next, unless it closes a pair."""
+    begin = 0
+    for n, line in enumerate(said):
+        count = len(line["words"])
+        last = n == len(said) - 1
+        mine = [[index - begin, cue] for index, cue in placed
+                if begin < index < begin + count
+                or index == begin and not (n and cue.startswith("</"))
+                or index == begin + count and (last or cue.startswith("</"))]
+        if mine:
+            line["cues"] = mine
+        begin += count
+
+
 def heard(caption, at):
     """A clip with text is heard from `at` (wall clock): its sentences go on the reply card. A clip
     that is not the bound card's but is on a newer voiced card moves to that one: the other persona
@@ -162,9 +178,10 @@ def heard(caption, at):
             return
         said = [{"text": text, "at": round(at + offset, 3), "words": spans}
                 for text, offset, spans in lines(caption["text"], caption.get("words") or [])]
+        place_cues(said, caption.get("cues") or [])
         if said:
             _bound["lines"] += len(said)
-            presence.add_said(card, said)
+            presence.add_said(card, said, **({"voice": caption["voice"]} if caption.get("voice") else {}))
 
 
 def finish(now=None):

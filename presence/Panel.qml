@@ -25,6 +25,7 @@ Rectangle {
     property real pageAt: 0
     property bool followCursor: true
     property bool labelled: false
+    property bool expressive: false        // replies with their expression cues (cues.js)
     property string earsUrl: "http://127.0.0.1:8758"
     property string facesDir: ""
     property string hubUrl: ""
@@ -59,6 +60,7 @@ Rectangle {
     signal viewRequested(string view)
     signal followChanged(bool on)
     signal labelToggled(bool on)
+    signal expressiveToggled(bool on)
     property int mouthDelayMs: 0
     signal tuneMouthRequested
     property bool windowed: false
@@ -472,6 +474,7 @@ Rectangle {
                 lines: panel.spokenLines
                 until: panel.card?.until ?? 0
                 delay: panel.lipsyncDelay
+                expressive: panel.expressive
                 size: 30
                 maxHeight: Math.max(200, nowPage.height - 160)
             }
@@ -640,6 +643,8 @@ Rectangle {
         height: parent.height - y - 20
         visible: panel.view === "history"
         active: panel.visible && panel.view === "history"
+        expressive: panel.expressive
+        onExpressiveToggled: on => panel.expressiveToggled(on)
         style: panel.style
         hubUrl: panel.hubUrl
         hubToken: panel.hubToken

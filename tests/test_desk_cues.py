@@ -9,7 +9,7 @@ from unittest import mock
 from hub import cues, fishaudio
 from tests.test_ears_stream import PipeSpeaker, Quiet, asked
 from tests.test_fish_tts import DeskCase, FakeClient, FakeStream, fish_events
-from voice import burst, ears, eyes, mouth, timeline, tts
+from voice import burst, captions, ears, eyes, mouth, timeline, tts
 
 RAW = "[satisfied] The lamp is off, [break] sir."
 LINE = cues.read(RAW)
@@ -76,6 +76,44 @@ class TestSpeaker(DeskCase):
         self.addCleanup(fishaudio._paid.update, {"refused_until": 0.0})
         wav = self.speaker._fish(cues.read("[calm] <soft>Sleep well.</soft>"), CFG)
         self.assertEqual(wav.sent, {"text": "[calm] Sleep well.", "engine": "fish", "model": "s2.1-pro-free"})
+
+    def test_the_card_gets_the_cues_by_word_and_the_voice(self):
+        self.fish(FakeStream(lines=fish_events("The lamp is off, sir.")))
+        with mock.patch.object(eyes, "tag_soon", return_value=lambda wait: None), \
+                mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
+            _, face = self.speaker.fetch_face(LINE, CFG)
+        self.assertEqual(face["caption"]["cues"], [[0, "[satisfied]"], [4, "[break]"]])
+        self.assertEqual(face["caption"]["voice"], {"engine": "fish", "model": "s3-pro", "dropped": False})
+
+    def test_a_backup_voice_shows_no_cues_and_says_they_were_dropped(self):
+        wav = tts.TimedWav(b"x").by("cartesia", "sonic", "The lamp is off, sir.")
+        self.assertEqual(tts.Speaker._acted(LINE, wav), {"voice": {"engine": "cartesia", "model": "sonic", "dropped": True}})
+        self.assertEqual(tts.Speaker._acted("Plain.", wav)["voice"]["dropped"], False)
+        self.assertEqual(tts.Speaker._acted(LINE, b"x"), {})
+
+
+class TestCard(unittest.TestCase):
+    def test_each_line_of_the_card_gets_its_own_cues(self):
+        said = [{"words": [[0, 1]] * 3}, {"words": [[0, 1]] * 2}]
+        captions.place_cues(said, [[0, "<soft>"], [3, "</soft>"], [3, "[break]"], [5, "[sighing]"]])
+        self.assertEqual([line.get("cues") for line in said],
+                         [[[0, "<soft>"], [3, "</soft>"]], [[0, "[break]"], [2, "[sighing]"]]])
+        plain = [{"words": [[0, 1]]}]
+        captions.place_cues(plain, [])
+        self.assertNotIn("cues", plain[0])
+
+    def test_cues_are_placed_by_word(self):
+        raw = "[calm] The <soft>lamp</soft>, [break] sir."
+        self.assertEqual(cues.placed(cues.read(raw), raw), [[0, "[calm]"], [1, "<soft>"], [2, "</soft>"], [2, "[break]"]])
+        self.assertEqual(cues.placed("Plain.", "Plain."), [])
+
+    def test_only_the_cues_that_were_sent_are_placed(self):
+        line = cues.read("[sigh] The <soft>lamp</soft> is off. [chuckling] Truly, [break] sir.")
+        self.assertEqual(cues.placed(line, cues.voiced(line, "diablo")),
+                         [[0, "[sigh]"], [1, "<soft>"], [2, "</soft>"], [5, "[break]"]])
+        self.assertEqual(cues.placed(line, cues.for_model(cues.voiced(line, "diablo"), "s2.1-pro-free")),
+                         [[0, "[sigh]"], [5, "[break]"]])
+        self.assertEqual(cues.placed(line, str(line)), [])
 
 
 class TestReading(unittest.TestCase):

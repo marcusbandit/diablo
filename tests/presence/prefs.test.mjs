@@ -7,12 +7,12 @@ const source = readFileSync(new URL("../../presence/prefs.js", import.meta.url),
 const prefs = new Function(`${source}; return { read, write, mode, shownBig, news };`)();
 
 test("a settings file from before the card could move reads as it was", () => {
-    assert.deepEqual(prefs.read({ follow: false }), { follow: false, window: false, place: null });
-    assert.deepEqual(prefs.read({}), { follow: true, window: false, place: null });
+    assert.deepEqual(prefs.read({ follow: false }), { follow: false, expressive: false, window: false, place: null });
+    assert.deepEqual(prefs.read({}), { follow: true, expressive: false, window: false, place: null });
 });
 
 test("the place and the mode come back as they were kept", () => {
-    const kept = { follow: true, window: true, place: { screen: "DP-1", x: 0, y: 0.75 } };
+    const kept = { follow: true, expressive: true, window: true, place: { screen: "DP-1", x: 0, y: 0.75 } };
     assert.deepEqual(prefs.read(JSON.parse(prefs.write(kept))), kept);
     assert.deepEqual(prefs.read(JSON.parse(prefs.write({ ...kept, place: null }))), { ...kept, place: null });
 });
@@ -21,7 +21,7 @@ test("a broken place means the middle", () => {
     for (const place of ["left", 4, {}, { screen: "DP-1" }, { screen: "DP-1", x: "0", y: 0 }, { x: 0, y: 0 }, { screen: "DP-1", x: null, y: 0 }])
         assert.equal(prefs.read({ panel: { place } }).place, null, JSON.stringify(place));
     for (const body of [null, "x", [], { panel: 3 }])
-        assert.deepEqual(prefs.read(body), { follow: true, window: false, place: null });
+        assert.deepEqual(prefs.read(body), { follow: true, expressive: false, window: false, place: null });
 });
 
 test("the card floats or is a window, never both, and waits for the settings", () => {

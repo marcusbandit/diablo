@@ -247,6 +247,21 @@ def over(words, line):
     return Line(words, out + words[last:])
 
 
+def placed(line, sent):
+    """Where the cues a voice was sent sit among the words of a line: [[index of the word the cue comes
+    before, the cue as written], ...], for a card that shows them while it follows the words. Left out
+    are the ones the line sent lacks, such as a pair on a model that takes none."""
+    out, text = [], ""
+    given = [(part.cue.id, part.close) for part in _parts(str(sent)) if part.cue]
+    for part in _parts(expressive(line)):
+        if part.cue is None:
+            text += part.text
+        elif (part.cue.id, part.close) in given:
+            del given[:given.index((part.cue.id, part.close)) + 1]
+            out.append([len(text.split()), part.text])
+    return out if len(text.split()) == len(str(line).split()) else []
+
+
 def between(raw, change):
     out = []
     for part in _parts(raw):

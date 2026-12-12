@@ -57,6 +57,10 @@ ShellRoot {
     // Settings in the central card flip it; it is kept in presence-settings.json.
     property bool followCursor: true
 
+    // Replies shown with the expression cues their voice was sent, on the cards and in History. Kept
+    // in presence-settings.json too.
+    property bool expressive: false
+
     // The central card (Panel.qml): Diablo opened up in the middle of the screen. panel.json
     // holds {open, view, card, page}; the ears write it for "open up", "go to your settings",
     // "train your voice", "enlarge this" and "close", busy.py for what the brain shows or opens,
@@ -106,7 +110,7 @@ ShellRoot {
     }
 
     function keepPrefs() {
-        settingsFile.setText(Prefs.write({ follow: root.followCursor, window: root.panelWindow, place: root.panelPlace }));
+        settingsFile.setText(Prefs.write({ follow: root.followCursor, expressive: root.expressive, window: root.panelWindow, place: root.panelPlace }));
     }
 
     function setPanelWindow(on: bool) {
@@ -141,6 +145,11 @@ ShellRoot {
 
     function setFollow(on: bool) {
         root.followCursor = on;
+        root.keepPrefs();
+    }
+
+    function setExpressive(on: bool) {
+        root.expressive = on;
         root.keepPrefs();
     }
 
@@ -867,6 +876,7 @@ ShellRoot {
             settingsFile.seen = true;
             const kept = Prefs.read(root.parse(settingsFile.text(), {}));
             root.followCursor = kept.follow;
+            root.expressive = kept.expressive;
             root.panelWindow = kept.window;
             root.panelPlace = kept.place;
             root.prefsKnown = true;
@@ -1558,6 +1568,8 @@ ShellRoot {
             onCloseRequested: root.setPanel({ open: false, page: "" })
             onViewRequested: view => root.setPanel({ view: view, page: "" })
             onFollowChanged: on => root.setFollow(on)
+            expressive: root.expressive
+            onExpressiveToggled: on => root.setExpressive(on)
             mouthDelayMs: root.mouthDelayMs
             onTuneMouthRequested: {
                 if (root.floating)
@@ -1674,6 +1686,8 @@ ShellRoot {
                         style: theme
                         width: cards.width
                         labelled: root.labelled
+                        expressive: root.expressive
+                        onExpressiveToggled: on => root.setExpressive(on)
                         lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
                         commands: cardCommands

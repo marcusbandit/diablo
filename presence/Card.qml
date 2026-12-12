@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 import QtMultimedia
 import "place.js" as Place
+import "cues.js" as Cues
 
 // One thing Diablo shows: a title, an optional big figure, and a few short lines.
 Rectangle {
@@ -21,6 +22,10 @@ Rectangle {
     property var commands: null            // Commands.qml, for the code blocks he can run
     property var readings: null            // Furigana.qml, the readings over any kanji
     property bool labelled: false
+    // Replies with the expression cues their voice was sent, the same choice as in History.
+    property bool expressive: false
+    signal expressiveToggled(bool on)
+    readonly property string spokenBy: card.expressive && card.voiced ? Cues.voiceName(card.info.voice) : ""
     // The corner nearest his face, only slightly rounded like a speech bubble's tail: "tl",
     // "tr", "bl", "br", or "" for a card not next to him. Every corner is a G2 curve.
     property string tail: ""
@@ -123,6 +128,42 @@ Rectangle {
         }
     }
 
+    // On a spoken reply while the pointer is on it, and for as long as the cues are shown.
+    Rectangle {
+        id: cueChip
+
+        z: 3
+        visible: card.voiced && (card.expressive || hover.containsMouse || cueArea.containsMouse || closeArea.containsMouse)
+        anchors.right: closer.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: closer.verticalCenter
+        width: cueLabel.implicitWidth + 20
+        height: 26
+        radius: 13
+        color: card.expressive ? card.style.line : cueArea.containsMouse ? card.style.raised : "transparent"
+        border.width: 1
+        border.color: card.style.line
+
+        Text {
+            id: cueLabel
+
+            anchors.centerIn: parent
+            text: "Voice cues"
+            color: card.expressive ? card.style.speaking : card.style.text
+            font.family: card.style.family
+            font.pixelSize: card.style.caption - 1
+        }
+
+        MouseArea {
+            id: cueArea
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: card.expressiveToggled(!card.expressive)
+        }
+    }
+
     Column {
         id: column
 
@@ -142,8 +183,8 @@ Rectangle {
         }
 
         Text {
-            width: parent.width - (closer.visible ? 28 : 0)
-            text: (card.info.title ?? "").toUpperCase()
+            width: parent.width - (closer.visible ? 28 : 0) - (cueChip.visible ? cueChip.width + 8 : 0)
+            text: (card.info.title ?? "").toUpperCase() + (card.spokenBy ? "   " + (card.info.voice?.dropped ? "Cues not spoken" : card.spokenBy) : "")
             visible: text.length > 0
             color: card.style.shade(card.accent, card.persona, 0.7)
             font.family: card.style.family
@@ -256,6 +297,7 @@ Rectangle {
             lines: card.info.said ?? []
             until: card.info.until ?? 0
             delay: card.lipsyncDelay
+            expressive: card.expressive
         }
 
         Repeater {

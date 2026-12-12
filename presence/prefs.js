@@ -1,6 +1,7 @@
 .pragma library
-// What presence-settings.json keeps: whether the orb follows the cursor, whether the central card is
-// a window, and where he left it when it floats. tests/presence/prefs.test.mjs runs this in node.
+// What presence-settings.json keeps: whether the orb follows the cursor, whether replies show their
+// voice cues, whether the central card is a window, and where he left it when it floats.
+// tests/presence/prefs.test.mjs runs this in node.
 
 function read(saved) {
     const s = saved && typeof saved === "object" ? saved : {};
@@ -8,11 +9,11 @@ function read(saved) {
     const place = panel.place;
     const whole = place && typeof place === "object" && typeof place.screen === "string" && isFinite(place.x) && isFinite(place.y)
         && typeof place.x === "number" && typeof place.y === "number";
-    return { follow: s.follow !== false, window: panel.window === true, place: whole ? { screen: place.screen, x: place.x, y: place.y } : null };
+    return { follow: s.follow !== false, expressive: s.expressive === true, window: panel.window === true, place: whole ? { screen: place.screen, x: place.x, y: place.y } : null };
 }
 
 function write(prefs) {
-    return JSON.stringify({ follow: prefs.follow, panel: { window: prefs.window, place: prefs.place } });
+    return JSON.stringify({ follow: prefs.follow, expressive: prefs.expressive === true, panel: { window: prefs.window, place: prefs.place } });
 }
 
 // How the central card is up: floating over everything, as a window, or neither. Until the

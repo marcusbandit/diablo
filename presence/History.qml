@@ -1,4 +1,5 @@
 import QtQuick
+import "cues.js" as Cues
 
 // History: everything Marcus said to him on every channel, spoken or typed, and every reply,
 // oldest at the top and newest at the bottom. Pages come from the hub (GET /v1/history, the
@@ -11,6 +12,9 @@ Item {
     property string hubToken: ""
     property var readings: null
     property bool active: false
+    // Replies as they were written for the voice, with their expression cues and the voice that spoke.
+    property bool expressive: false
+    signal expressiveToggled(bool on)
 
     property string query: ""
     property string channel: ""
@@ -120,7 +124,8 @@ Item {
 
     function row(m: var): var {
         return { mid: m.id, ts: m.ts, role: m.role ?? "", body: m.text ?? "", channel: m.channel ?? "", spoken: !!m.spoken,
-            persona: m.persona ?? "", day: history.dayOf(m.ts) };
+            persona: m.persona ?? "", acted: m.expressive ?? "", voice: Cues.voiceName(m.voice),
+            dropped: Cues.dropped(m.text ?? "", m.expressive ?? "", m.voice), day: history.dayOf(m.ts) };
     }
 
     // From the newest again: the search or the channel changed, or the page was opened.
@@ -189,6 +194,37 @@ Item {
         });
     }
 
+    // The ears say which voice spoke a reply only once it is said, after the reply is shown here: the
+    // rows of the last minutes still without one are asked for again.
+    function voices() {
+        const since = Date.now() / 1000 - 300;
+        let first = 0;
+        for (let i = 0; i < Math.min(rows.count, 20); i++) {
+            const one = rows.get(i);
+            if (one.ts >= since && one.role === "assistant" && !one.voice)
+                first = one.mid;
+        }
+        if (!first || !history.loaded)
+            return;
+        history.fetch({ after: first - 1, q: history.query, channel: history.channel, persona: history.persona }, reply => {
+            for (const m of reply.messages ?? []) {
+                const at = Cues.voiceName(m.voice) ? history.rowOf(m.id) : -1;
+                if (at < 0)
+                    continue;
+                const now = history.row(m);
+                rows.setProperty(at, "voice", now.voice);
+                rows.setProperty(at, "dropped", now.dropped);
+            }
+        });
+    }
+
+    function rowOf(mid: var): int {
+        for (let i = 0; i < Math.min(rows.count, 60); i++)
+            if (rows.get(i).mid === mid)
+                return i;
+        return -1;
+    }
+
     function searchFor(text: string) {
         search.text = text;
         history.query = text.trim();
@@ -245,6 +281,7 @@ Item {
             if (history.behind)
                 history.older();
             history.newer();
+            history.voices();
         }
     }
 
@@ -338,6 +375,46 @@ Item {
             y: bar.slim ? 54 : 2
             width: parent.width - x
             spacing: 6
+
+            Rectangle {
+                width: cueText.implicitWidth + 28
+                height: 40
+                radius: 20
+                color: history.expressive ? history.style.line : (cueMouse.containsMouse ? history.style.raised : "transparent")
+                border.width: 1
+                border.color: history.expressive ? history.style.speaking : history.style.line
+
+                Text {
+                    id: cueText
+
+                    anchors.centerIn: parent
+                    text: "Voice cues"
+                    color: history.expressive ? history.style.speaking : history.style.text
+                    font.family: history.style.family
+                    font.pixelSize: history.style.body
+                }
+
+                MouseArea {
+                    id: cueMouse
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: history.expressiveToggled(!history.expressive)
+                }
+            }
+
+            Item {
+                width: 13
+                height: 40
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 1
+                    height: 24
+                    color: history.style.line
+                }
+            }
 
             Repeater {
                 model: history.personaList
@@ -467,10 +544,15 @@ Item {
             required property bool spoken
             required property string persona
             required property string day
+            required property string acted
+            required property string voice
+            required property bool dropped
+            readonly property bool cued: history.expressive && line.acted !== "" && line.acted !== line.body
+            readonly property string shown: Cues.shown(line.body, line.acted, history.expressive)
             readonly property bool mine: line.role === "user"
             readonly property bool firstOfDay: line.index === rows.count - 1 || rows.get(line.index + 1).day !== line.day
             property bool selecting: false
-            readonly property bool ruled: rubyBody.lit && !history.query && !line.selecting
+            readonly property bool ruled: rubyBody.lit && !history.query && !line.selecting && !line.cued
             readonly property real bodyHeight: line.ruled ? rubyBody.implicitHeight : message.implicitHeight
             readonly property bool long: line.bodyHeight > 330
             property bool open: false
@@ -596,6 +678,24 @@ Item {
                                     font.family: history.style.family
                                     font.pixelSize: history.style.caption + 1
                                 }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: history.expressive && text !== ""
+                                    text: line.voice
+                                    color: history.style.speaking
+                                    font.family: history.style.family
+                                    font.pixelSize: history.style.caption + 1
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: history.expressive && line.dropped
+                                    text: "Cues not spoken"
+                                    color: history.style.trouble
+                                    font.family: history.style.family
+                                    font.pixelSize: history.style.caption + 1
+                                }
                             }
 
                             Text {
@@ -643,7 +743,7 @@ Item {
                                 selectByMouse: true
                                 wrapMode: TextEdit.Wrap
                                 textFormat: history.query ? TextEdit.RichText : line.mine ? TextEdit.PlainText : TextEdit.MarkdownText
-                                text: history.query ? history.marked(line.body) : line.body
+                                text: history.query ? history.marked(line.shown) : line.cued ? Cues.markdown(line.body, line.acted) : line.body
                                 color: line.mine ? history.style.strong : history.style.text
                                 selectionColor: history.style.line
                                 selectedTextColor: history.style.strong
