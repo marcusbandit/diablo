@@ -17,6 +17,11 @@ test("cues are set as code and ordinary brackets are left alone", () => {
     assert.equal(cues.markdown("[a link](https://example.com)", "[a link](https://example.com)"), "[a link](https://example.com)");
 });
 
+test("cues that touch each other or code still read as written", () => {
+    assert.equal(cues.markdown("Hi", "[happy][break] Hi"), "`[happy][break]` Hi");
+    assert.equal(cues.markdown("Run `ls` now", "Run <soft>`ls`</soft> now"), "Run `<soft>`\u200b`ls`\u200b`</soft>` now");
+});
+
 test("the voice is named, and a backup voice that got no cues shows", () => {
     assert.equal(cues.voiceName({ engine: "fish", model: "s3-pro" }), "Fish s3-pro");
     assert.equal(cues.voiceName({ engine: "kokoro", model: "kokoro-82m" }), "Kokoro");
