@@ -137,8 +137,8 @@ class TestFlightReachesTheApp(unittest.TestCase):
         self.assertIn("legs", tool["parameters"]["properties"])
 
     def test_the_charter_answers_flights_with_the_object(self):
-        self.assertIn("emit_object kind flight, never paragraphs", charter.CHARTER)
-        self.assertIn("Telegram, spoken turns and the desktop chat do not draw the card", charter.CHARTER)
+        self.assertIn("emit_object kind flight, never paragraphs", charter.whole())
+        self.assertIn("Telegram, spoken turns and the desktop chat do not draw the card", charter.whole())
 
     def test_a_cli_turn_keeps_the_cleaned_booking(self):
         turn = brains.Turn()

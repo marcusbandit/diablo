@@ -395,6 +395,11 @@ def current(lines, now):
     return session
 
 
+def training(now=None):
+    """Whether a session is open right now, for hub/packs.py."""
+    return current(inbox_lines(), time.time() if now is None else now) is not None
+
+
 def last_exercise(lines, data, tail=None):
     """The exercise logged last anywhere, as (id or old name, reps)."""
     sets = done_sets(lines, tail)
