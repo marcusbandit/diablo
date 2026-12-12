@@ -106,7 +106,7 @@ export function Usage() {
                   <div className="limit-list">
                     {s.limits.map((lim, i) => {
                       const pct = Math.min(100, Math.max(0, Math.round((lim.fraction ?? 0) * 100)));
-                      const tone = pct >= 90 ? "fail" : pct >= 75 ? "warn" : "good";
+                      const tone = lim.renews ? "good" : pct >= 90 ? "fail" : pct >= 75 ? "warn" : "good";
                       const resets = resetsIn(lim.resets_at, now);
                       return (
                         <div key={i} className="limit-row" title={lim.note || undefined}>

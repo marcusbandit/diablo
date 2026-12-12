@@ -181,6 +181,8 @@ export type UsageLimit = {
   /** Epoch seconds the window starts over, when the provider says. */
   resets_at?: number | null;
   note?: string;
+  /** Credit that tops itself up, so running low is no warning. */
+  renews?: boolean;
 };
 
 export type UsageModelRow = {
@@ -204,6 +206,8 @@ export type UsageService = {
   unit: string;
   source_note: string;
   cost_kind: string;
+  /** USD a month for a flat subscription, or null when there is none or it is not set. */
+  plan_month?: number | null;
   limits: UsageLimit[];
   status: string;
   checked: number | null;
