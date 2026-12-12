@@ -25,6 +25,10 @@ const LONG = 10 * 60_000;
 /** The hub waits up to 12 s on the model, then answers from its name search. */
 const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
+/** The hub gives Claude up to 90 s to look at a food photo. */
+const MEAL_PHOTO = 120_000;
+/** A practice answer no list settles goes past Haiku first. */
+const PRACTICE = 20_000;
 /** A big app is named in a few calls of up to two minutes each; past this the saved names are read instead. */
 const NAMING = 5 * 60_000;
 /** A cold hub asks GitHub first, which can take a while. */
@@ -202,6 +206,44 @@ export class Hub {
     return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
   }
 
+  async furigana(texts: string[]): Promise<[string, string][][] | null> {
+    try {
+      const out = await this.call<{ ok?: boolean; ruby?: [string, string][][] }>("POST", "/v1/furigana", { texts });
+      if (out.ok === false) return null;
+      return texts.map((_, i) => (Array.isArray(out.ruby?.[i]) ? out.ruby[i] : []));
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  /** The Japanese practice session, read by readPractice(). */
+  practice(): Promise<unknown> {
+    return this.call("GET", "/v1/coach");
+  }
+
+  async startPractice(persona?: string | null): Promise<void> {
+    await this.call("POST", "/v1/coach/start", persona ? { persona } : {});
+  }
+
+  async stopPractice(): Promise<void> {
+    await this.call("POST", "/v1/coach/stop");
+  }
+
+  /** An answer typed in practice. True when the line is not practice, so it belongs in the chat. */
+  async answerPractice(text: string, item: string, clientId: string, source: string): Promise<boolean> {
+    return (await this.call<{ other?: boolean }>("POST", "/v1/coach/answer", { text, item, client_id: clientId, source }, { timeoutMs: PRACTICE })).other === true;
+  }
+
+  async setting(key: string): Promise<string | null> {
+    const out = await this.call<{ value?: unknown }>("GET", `/v1/settings/${enc(key)}`);
+    return typeof out.value === "string" ? out.value : out.value == null ? null : String(out.value);
+  }
+
+  async setSetting(key: string, value: string): Promise<void> {
+    await this.call("PUT", `/v1/settings/${enc(key)}`, { value });
+  }
+
   /** How busy the hub's box is. Cheap: no turn, no model call. */
   load(): Promise<LoadSnapshot> {
     return this.call("GET", "/v1/load", undefined, { timeoutMs: 5000 });
@@ -254,9 +296,14 @@ export class Hub {
   }
 
   /** Runs a tap from a panel or a reply. */
-  async act(act: Record<string, unknown>, section: string): Promise<{ message: string; panel: Block[] | null }> {
-    const out = await this.call<{ message?: string; panel?: { objects?: Block[] } }>("POST", "/v1/act", { ...act, section });
+  async act(act: Record<string, unknown>, section: string, timeoutMs?: number): Promise<{ message: string; panel: Block[] | null }> {
+    const out = await this.call<{ message?: string; panel?: { objects?: Block[] } }>("POST", "/v1/act", { ...act, section }, { timeoutMs });
     return { message: out.message ?? "", panel: out.panel?.objects ?? null };
+  }
+
+  /** What is on a stored food photo, as a draft to correct; nothing is logged yet. */
+  async mealPhoto(file: string): Promise<unknown> {
+    return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
   }
 
   /** Stores one file on the hub; a message then names it by its id. */

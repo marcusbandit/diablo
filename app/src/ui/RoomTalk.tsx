@@ -11,7 +11,7 @@ import { useEngine } from "../useEngine";
 import { useNow } from "../useNow";
 import { Working } from "./Bubble";
 import { Chevron } from "./Icon";
-import { Markdown } from "./Markdown";
+import { Markdown, RubyText } from "./Markdown";
 
 const EMPTY: Shown[] = [];
 /** How many of the room's lines the opened area holds. */
@@ -81,7 +81,7 @@ export function RoomTalk({ section, open, onOpen, onClose }: { section: string; 
           {shown.map((l) =>
             l.role === "user" ? (
               <View key={l.key} style={{ alignSelf: "flex-end", maxWidth: "86%", backgroundColor: color.mine, borderRadius: radius.bubble, paddingHorizontal: space(3.5), paddingVertical: space(2) }}>
-                <Text style={{ color: color.mineInk, fontFamily: font.body, ...type.body }}>{l.text}</Text>
+                <RubyText style={{ color: color.mineInk, fontFamily: font.body, ...type.body }} text={l.text} />
               </View>
             ) : l.role === "assistant" && l.text.trim() ? (
               <View key={l.key}>

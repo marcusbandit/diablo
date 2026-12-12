@@ -10,6 +10,9 @@ os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@exa
 os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.
 os.environ["DIABLO_SPEECH_CACHE"] = "off"
+# Tests never find this box's Fish Audio key in the keyring or the environment.
+os.environ["DIABLO_KEYRING"] = "off"
+os.environ.pop("FISH_API_KEY", None)
 
 import pytest
 
@@ -45,12 +48,36 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
     from hub import selftest
 
     monkeypatch.setattr(selftest, "STATE", tmp_path / "selftest.json")
+    from hub import spendwatch
+
+    monkeypatch.setattr(spendwatch, "STATE", tmp_path / "spendwatch.json")
+    from hub import checkins
+
+    monkeypatch.setattr(checkins, "STATE", tmp_path / "checkins.json")
+    monkeypatch.setattr(checkins, "CREATINE_LOG", tmp_path / "creatine.jsonl")
+    from hub import t3settle
+
+    monkeypatch.setattr(t3settle, "STATE", tmp_path / "t3-finish.json")
+    monkeypatch.setattr(t3settle, "_revived", [0.0])
+
+
+@pytest.fixture(autouse=True)
+def github_out_of_reach(monkeypatch):
+    """No test asks GitHub about a pull request; tests about them patch pulls.fetch themselves."""
+    import httpx
+    from hub import pulls
+
+    def offline(repo, number):
+        raise httpx.ConnectError("no GitHub in tests")
+
+    monkeypatch.setattr(pulls, "fetch", offline)
 
 
 @pytest.fixture(autouse=True)
 def no_haiku_in_tests(monkeypatch):
     monkeypatch.setenv("DIABLO_AUTOSHIP", "0")
     monkeypatch.setenv("DIABLO_SELFTEST", "0")
+    monkeypatch.setenv("DIABLO_SPENDWATCH", "0")
     from hub import threads
 
     async def offline(self, text):
@@ -115,3 +142,20 @@ def own_sound_starts_quiet():
     ownsound.GATE._spans.clear()
     yield
     ownsound.GATE._spans.clear()
+
+
+@pytest.fixture(autouse=True)
+def lamps_settle_at_once(monkeypatch):
+    """A real bridge needs a moment before a lamp's read-back means anything; the fakes do not."""
+    from hub import hue
+    monkeypatch.setattr(hue, "SETTLE_S", 0)
+
+
+@pytest.fixture(autouse=True)
+def hub_serving():
+    """A restart test ends with the hub closing (hub/closing.py); the next test starts serving."""
+    from hub import closing
+
+    closing.reset()
+    yield
+    closing.reset()

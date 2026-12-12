@@ -30,6 +30,9 @@ app/src/tokens.ts; `node --test tests/presence/speakers.test.mjs` keeps Style.qm
 equal to it). When the other persona takes over, her words start a card of their own instead of
 growing the one on screen.
 
+A due reminder's card is pinned: it has no time limit, newer cards never push it out, and its answers
+(Done, In 10 minutes, Dismiss) are buttons on it. Its close button answers Dismiss.
+
 A card is never placed at the cursor. It opens next to the orb, below it or above it when the
 screen runs out, lined up with his side, and scales up from the point nearest him
 (`presence/place.js`, `cardRect`). While a card is up the orb is up too, holding it out with his
@@ -132,7 +135,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | File | Written by | Holds |
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
-| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
+| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three and every due reminder; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |
@@ -302,6 +305,38 @@ never started and stops the mark (`until`); a reply nothing could say (deaf, mut
 came back) shows its whole text at once, and so does a voiced card with no line after 6 s.
 `scripts/presence-shots.sh card-captions panel-captions` draws both mid-sentence, and
 `card-captions-link` and `panel-captions-link` draw them saying a link wider than the line.
+
+### The practice card
+
+Japanese practice keeps one card up (presence/PracticeCard.qml, kind `practice`) that changes with each
+question: the line large with its reading, the English instead when he is to say it in Japanese, how many
+were right and missed, and the last answer. It never shows what he is asked for. It goes when practice
+ends or pauses.
+
+### Furigana over kanji
+
+Any kanji in a card, the central card's Now view, the read-along captions or a History row gets
+its hiragana reading drawn small above it. The hub reads them on `POST /v1/furigana` (`{texts}`
+in, per text `[base, reading]` pairs in the order the bases occur). `Furigana.qml`, one for the
+whole presence, asks for every text with a kanji in it that shows up within 50 ms in one request
+(at most 40 texts), keeps each answer for as long as the presence runs, and leaves the hub alone
+for 10 minutes when it has no reader or is too old to know the path (404), and for 30 s when it
+cannot be reached. A text waits 250 ms after it last changed before it is asked about, so one
+still growing is asked once. Kana-only and English text is never sent.
+
+Qt's rich text has no ruby, so `Ruby.qml` lays a text with readings out by hand: rows of pieces
+that wrap at its width, a word of Latin text or one Japanese character each, with a ruby base
+kept whole, the punctuation that may not start a row held to the piece before it and an opening
+bracket to the piece after. Every row of such a text keeps room for a reading, so its lines stay
+evenly spaced; a text with no readings, and every text until they arrive, is the same plain
+`Text` as before. The reading is 55% of the text's size, in its colour at lower emphasis, and a
+reading wider than its base may reach over the plain text on both sides of it before the base
+is spaced out. History's replies keep their Markdown: headings, lists, quotes, code, bold,
+italic and links (clickable) carry over into the laid out text; a search still shows the plain
+lit text. The lining up and the wrapping are pure (`presence/furigana.js`,
+`node --test tests/presence/furigana.test.mjs`). `scripts/presence-shots.sh card-ruby
+card-ruby-captions panel-now-ruby panel-history-ruby` draws them against `preview/rubyhub.py`,
+a stand-in hub that reads kanji from a fixed word list.
 
 Cards and the central card read at desk distance on the 5120 by 1440 monitor: body text is
 `Style.body` (18 px), captions `Style.caption` (15 px), a card's big figure `Style.display`

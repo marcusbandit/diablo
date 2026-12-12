@@ -522,12 +522,12 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
     if lamps_line:
         state.append(lamps_line)
     try:
-        watches = [w for w in db.open_watches() if w.get("state") in ("open", "asking")]
+        watches = db.watches_in("open", "asking", "held")
     except Exception:
         watches = []
     if watches:
         state.append("T3 threads you watch: " + "; ".join(
-            f"{clip(w['title'], 50)} on {w['env']}{' (waiting on him)' if w['state'] == 'asking' else ''}" for w in watches[:5]) + ".")
+            f"{clip(w['title'], 50)} on {w['env']}{' (waiting on him)' if w['state'] != 'open' else ''}" for w in watches[:5]) + ".")
     blocks = []
     shown_turns = set()
     if not result.minimal:
@@ -877,4 +877,11 @@ def history(query, limit=8, persona=None):
             theirs = persona is not None and personas.of_message(message) != personas.of(persona)
             who = "he said" if message["role"] == "user" else (f"{personas.name(personas.of_message(message))} said" if theirs else "you said")
             lines.append(f"- {age_words(message['ts'])}: {who} \"{clip(message['text'], 220)}\"")
+    if persona is not None:
+        from . import talk
+
+        between = talk.search(query, persona)
+        if between:
+            lines.append(talk.head(persona))
+            lines += between
     return "\n".join(lines) if lines else "Nothing in the history matches."
