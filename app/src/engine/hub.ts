@@ -27,6 +27,8 @@ const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
 /** The hub gives Claude up to 90 s to look at a food photo. */
 const MEAL_PHOTO = 120_000;
+/** A practice answer no list settles goes past Haiku first. */
+const PRACTICE = 20_000;
 /** A big app is named in a few calls of up to two minutes each; past this the saved names are read instead. */
 const NAMING = 5 * 60_000;
 /** A cold hub asks GitHub first, which can take a while. */
@@ -205,6 +207,24 @@ export class Hub {
       if (error instanceof HubError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  /** The Japanese practice session, read by readPractice(). */
+  practice(): Promise<unknown> {
+    return this.call("GET", "/v1/coach");
+  }
+
+  async startPractice(persona?: string | null): Promise<void> {
+    await this.call("POST", "/v1/coach/start", persona ? { persona } : {});
+  }
+
+  async stopPractice(): Promise<void> {
+    await this.call("POST", "/v1/coach/stop");
+  }
+
+  /** An answer typed in practice. True when the line is not practice, so it belongs in the chat. */
+  async answerPractice(text: string, item: string, clientId: string, source: string): Promise<boolean> {
+    return (await this.call<{ other?: boolean }>("POST", "/v1/coach/answer", { text, item, client_id: clientId, source }, { timeoutMs: PRACTICE })).other === true;
   }
 
   async setting(key: string): Promise<string | null> {
