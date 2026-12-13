@@ -1,4 +1,9 @@
 {
+  "0.57.0": [
+    "A Usage page with cost, tokens and limits for every service",
+    "See today by the hour, or 7, 30 and 90 days by the day",
+    "Today's cost shows in the menu and on the overview"
+  ],
   "0.55.0": [
     "A Calendar room with your study plan, term by term",
     "See what you have passed and what is still missing",
