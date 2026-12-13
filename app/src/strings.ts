@@ -173,6 +173,37 @@ export const S = {
     empty: "Nothing logged yet, sir.",
     offline: "I can't reach the hub, sir.",
     what: "Meal",
+    twin: "Possible duplicate",
+    keepBoth: "Keep both",
+    sync: "Google Health",
+    syncOn: "On",
+    syncOff: "Off",
+  },
+
+  /** The meal log in Google Health: the introduction and its counts. Clicks are Google Health's own labels. */
+  mealSync: {
+    label: "Google Health",
+    headline: {
+      ask: "May I sync your meals with Google Health, sir?",
+      done: "I have access to Health Connect, sir.",
+      denied: "I was not given access, sir.",
+      missing: "I need Health Connect first, sir.",
+    },
+    inGoogle: "In Google Health",
+    step: { diablo: "Diablo", google: "Google Health" },
+    allowed: "Allowed",
+    notAllowed: "Not allowed",
+    allow: "Allow nutrition and water",
+    openHealthConnect: "Open Health Connect",
+    get: "Get Health Connect",
+    manage: "Manage access",
+    sent: "Sent",
+    received: "Received",
+    of: (n: number, m: number) => `${n} of ${m}`,
+    clicks: ["Connections", "Partner apps", "Sync your favorite health apps", "Set up", "Allow all"],
+    openGoogle: "Open Google Health",
+    done: "Done",
+    later: "Later",
   },
 
   /** The Taste room: what he and his people like and dislike. */

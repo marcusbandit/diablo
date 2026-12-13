@@ -31,9 +31,9 @@ import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 
 /**
- * Everything Health Connect holds that he allows, read only, and the lines that send it to the hub:
- * today's totals for the day card, and every record as it changes, with a backfill of the past. The
- * day starts at 04:00 local time, the same as the hub's meal log.
+ * Everything Health Connect holds that he allows, and the lines that send it to the hub: today's
+ * totals for the day card, and every record as it changes, with a backfill of the past. The day
+ * starts at 04:00 local time, the same as the hub's meal log. Meals.kt writes that log the other way.
  */
 object Health {
   const val PROVIDER = "com.google.android.apps.healthdata"
@@ -44,6 +44,9 @@ object Health {
   private const val RECENT_DAYS = 3L
   private const val HISTORY_DAYS = 365L
   private const val PLAIN_DAYS = 30L
+  private const val FOOD_DAYS = 3650L
+  private const val FOOD_CHUNK_DAYS = 180L
+  private const val FOOD = "nutrition"
   private const val PAGE = 500
   private const val BATCH_BYTES = 2_500_000
   private const val BATCH_RECORDS = 900
@@ -92,6 +95,15 @@ object Health {
     if (historyAvailable(context)) add(HISTORY)
   }
 
+  /** What the meal log needs on top: writing meals and water, and reading the food other apps wrote. */
+  fun wantedForMeals(context: Context): Set<String> = buildSet {
+    add(Meals.READ_FOOD)
+    add(Meals.WRITE_FOOD)
+    add(Meals.WRITE_WATER)
+    if (backgroundAvailable(context)) add(BACKGROUND)
+    if (historyAvailable(context)) add(HISTORY)
+  }
+
   private suspend fun granted(context: Context): Set<String> = try {
     client(context).permissionController.getGrantedPermissions()
   } catch (_: Exception) {
@@ -124,6 +136,9 @@ object Health {
       "lastSync" to p.getLong("last_sync", 0L).toDouble().takeIf { it > 0 }?.div(1000.0),
       "lastError" to p.getString("last_error", null),
       "last" to p.getString("last_report", null),
+      "mealsWrite" to (Meals.WRITE_FOOD in have),
+      "mealsRead" to (Meals.READ_FOOD in have),
+      "mealsError" to p.getString("meals_error", null),
     )
   }
 
@@ -204,6 +219,7 @@ object Health {
   }
 
   private fun add(context: Context, batch: Batch, record: Record) {
+    if (Meals.own(record, context.packageName)) return
     val kind = Records.BY_TYPE[record::class] ?: return
     val json = Records.encode(kind, record) ?: return
     val size = json.toString().length
@@ -308,14 +324,15 @@ object Health {
       }
     }
     val history = granted(context).contains(HISTORY)
-    val floor = now.minus(Duration.ofDays(if (history) HISTORY_DAYS else PLAIN_DAYS))
+    fun floor(kind: Kind): Instant =
+      now.minus(Duration.ofDays(if (!history) PLAIN_DAYS else if (kind.key == FOOD) FOOD_DAYS else HISTORY_DAYS))
     for (kind in kinds) {
       if (!p.contains(cursorKey(kind))) p.edit().putLong(cursorKey(kind), now.epochSecond).apply()
     }
     while (System.currentTimeMillis() - started < budgetMs) {
-      val next = kinds.filter { p.getLong(cursorKey(it), 0L) > floor.epochSecond }.maxByOrNull { p.getLong(cursorKey(it), 0L) } ?: break
+      val next = kinds.filter { p.getLong(cursorKey(it), 0L) > floor(it).epochSecond }.maxByOrNull { p.getLong(cursorKey(it), 0L) } ?: break
       val to = Instant.ofEpochSecond(p.getLong(cursorKey(next), 0L))
-      val from = maxOf(floor, to.minus(Duration.ofDays(CHUNK_DAYS)))
+      val from = maxOf(floor(next), to.minus(Duration.ofDays(if (next.key == FOOD) FOOD_CHUNK_DAYS else CHUNK_DAYS)))
       try {
         readWindow(context, next, from, to, batch)
         flush(context, batch)
@@ -325,7 +342,7 @@ object Health {
       }
       p.edit().putLong(cursorKey(next), from.epochSecond).apply()
     }
-    return kinds.count { p.getLong(cursorKey(it), 0L) > floor.epochSecond }
+    return kinds.count { p.getLong(cursorKey(it), 0L) > floor(it).epochSecond }
   }
 
   /**
@@ -335,6 +352,7 @@ object Health {
   suspend fun sync(context: Context, budgetMs: Long = 20_000): Map<String, Any?>? {
     if (sdk(context) != "available") return null
     val p = Hub.prefs(context)
+    syncMeals(context, budgetMs)
     val report = try {
       read(context)
     } catch (e: SecurityException) {
@@ -367,6 +385,10 @@ object Health {
     }
     return out
   }
+
+  /** Writes the hub's newest meals to Health Connect, when he allowed that. */
+  suspend fun syncMeals(context: Context, budgetMs: Long = 20_000): Boolean =
+    sdk(context) == "available" && Meals.sync(context, granted(context), budgetMs)
 
   /** Reports every quarter hour while paired; stops when the phone is unpaired. */
   fun schedule(context: Context) {

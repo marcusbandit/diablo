@@ -16,7 +16,7 @@ import { liveLine } from "../src/live";
 import { mood } from "../src/mood";
 import { useChosenPersona } from "../src/persona";
 import { BarButton, Face, WorkLine } from "../src/MoodBlock";
-import { assistIntro, bedtimeIntro, callsIntro, healthIntro, tripIntro, welcome } from "../src/platform";
+import { assistIntro, bedtimeIntro, callsIntro, healthIntro, mealsIntro, tripIntro, welcome } from "../src/platform";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
@@ -45,6 +45,8 @@ let tripOpened = false;
 let callsOpened = false;
 /** Whether the bedtime introduction was opened in this run of the app. */
 let bedtimeOpened = false;
+/** Whether the Google Health introduction was opened in this run of the app. */
+let mealsOpened = false;
 
 /** The top of the conversation: the menu, his name with what he is doing, and his face. */
 function Top({ onMenu }: { onMenu: () => void }) {
@@ -263,6 +265,25 @@ export default function Home() {
       if (phone.usageAccess() && phone.tripStatus().access) return;
       bedtimeOpened = true;
       router.push("/bedtime");
+    }).catch(() => undefined);
+  }, [link]);
+
+  // Google Health opens once by itself, on a launch where none of the others still waits for its turn.
+  // Skipped, the Meals room keeps the way back.
+  useEffect(() => {
+    if (link !== "online" || !health.available || introOpened || mealsOpened) return;
+    const others = [assistIntro, healthIntro, tripIntro, callsIntro, bedtimeIntro];
+    void Promise.all([mealsIntro.seen(), health.status(), ...others.map((x) => x.seen())]).then(([seen, st, assistSeen, healthSeen, tripSeen, callsSeen, bedtimeSeen]) => {
+      const a = assist.status();
+      const trips = phone.tripStatus().access;
+      const waits =
+        (assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay) && !assistSeen) ||
+        (st.kinds.length === 0 && st.location === "none" && !healthSeen) ||
+        (phone.available && ((!trips && !tripSeen) || (!phone.callStatus().contacts && !callsSeen) || (!(phone.usageAccess() && trips) && !bedtimeSeen)));
+      if (seen || waits || st.sdk !== "available" || (st.mealsWrite && st.mealsRead)) return;
+      if (mealsOpened || bedtimeOpened || callsOpened || tripOpened || healthOpened || introOpened) return;
+      mealsOpened = true;
+      router.push("/mealsync");
     }).catch(() => undefined);
   }, [link]);
 

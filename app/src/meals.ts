@@ -11,8 +11,9 @@ export const REST = ["fibre_g", "sugar_g", "saturated_fat_g", "salt_g", "potassi
 const KCAL_PER_G: Record<(typeof MACROS)[number], number> = { protein_g: 4, carbs_g: 4, fat_g: 9 };
 
 export type Food = { name: string; grams: number | null; kcal: number | null; n: Amounts | null; confidence?: "high" | "medium" | "low" };
-/** `day` is the start of the meal day it counts for, from the hub; `partial` when some food has no kcal. */
-export type Meal = { id: number; ts: number; day: number | null; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; partial: boolean; photo: string | null };
+/** `day` is the start of the meal day it counts for, from the hub; `partial` when some food has no kcal. `app` is the app it came from
+ * through Health Connect, and `twin` the entry logged here that may be the same food. */
+export type Meal = { id: number; ts: number; day: number | null; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; partial: boolean; photo: string | null; app: string | null; twin: number | null };
 export type Sums = { kcal: number; meals: number; nutrients: Amounts; withNutrients: number; withoutNutrients: number };
 export type Meals = { dayStart: number; today: Sums; meals: Meal[]; now: number };
 /** What the hub saw on a photo, before it is logged. */
@@ -62,7 +63,18 @@ function meal(v: unknown): Meal | null {
     estimated: o.estimated === true,
     partial: o.partial === true,
     photo: typeof o.photo === "string" && o.photo ? o.photo : null,
+    app: typeof o.app === "string" && o.app ? o.app : null,
+    twin: num(o.twin),
   };
+}
+
+/** How the log and Health Connect stand, from GET /v1/health/meals. */
+export type MealSync = { logged: number; written: number; waiting: number; read: number; maybeTwice: number };
+
+export function readMealSync(v: unknown): MealSync | null {
+  const o = obj(v);
+  if (!o || num(o.logged) === null || num(o.written) === null) return null;
+  return { logged: num(o.logged) ?? 0, written: num(o.written) ?? 0, waiting: num(o.waiting) ?? 0, read: num(o.read) ?? 0, maybeTwice: num(o.maybe_twice) ?? 0 };
 }
 
 export function readMeals(blocks: Block[] | null): Meals | null {
@@ -150,6 +162,7 @@ export const logItemsAct = (lines: Line[], what: string, photo: string | null, c
 });
 export const editAct = (id: number, lines: Line[], what: string) => ({ module: "meals", action: "edit", args: { id, items: itemsArg(lines), what: what.trim() } });
 export const removeAct = (id: number) => ({ module: "meals", action: "remove", args: { id } });
+export const keepAct = (id: number) => ({ module: "meals", action: "keep", args: { id } });
 export const reestimateAct = (id: number) => ({ module: "meals", action: "reestimate", args: { id } });
 
 /** How much of the day's energy came from each macro, each 0 to 1, or null with nothing known. */

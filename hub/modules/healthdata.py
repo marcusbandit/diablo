@@ -13,7 +13,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from .. import db, settings
-from . import meals
+from . import meals, mealsync
 
 log = logging.getLogger(__name__)
 
@@ -280,9 +280,12 @@ def ingest(body, now=None):
         else:
             kept.append(record)
     ids = [d for d in deleted if isinstance(d, str) and 0 < len(d) <= MAX_ID]
+    gone = set(ids)
+    kept = [r for r in kept if r["id"] not in gone]
     stored, removed = db.put_health_records(kept, ids, received=now, keep_days=keep_days())
     if kinds is not None:
         remember_kinds(kinds, now)
+    mealsync.follow(kept, ids, now)
     return {"ok": True, "stored": stored, "deleted": removed, "skipped": skipped}
 
 

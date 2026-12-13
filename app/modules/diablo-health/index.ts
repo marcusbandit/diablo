@@ -43,28 +43,37 @@ export type HealthStatus = {
   lastError: string | null;
   /** The last report as JSON. */
   last: string | null;
+  /** May write the hub's meals to Health Connect. */
+  mealsWrite: boolean;
+  /** May read the food other apps wrote there. */
+  mealsRead: boolean;
+  /** Why the meals last failed to go over, or null. */
+  mealsError: string | null;
 };
 
 type Native = {
   configure(hubs: string[], token: string | null): void;
   status(): Promise<HealthStatus>;
-  request(): Promise<HealthStatus>;
+  request(meals: boolean): Promise<HealthStatus>;
   wanted(): Promise<string[]>;
+  wantedForMeals(): Promise<string[]>;
   sync(): Promise<HealthDay | null>;
+  syncMeals(): Promise<boolean>;
   reportPhone(): Promise<string | null>;
   openSettings(): boolean;
   openAppSettings(): boolean;
   openStore(): boolean;
+  openGoogleHealth(): boolean;
 };
 
 const native = Platform.OS === "android" ? requireOptionalNativeModule<Native>("DiabloHealth") : null;
 
 /** From Android 14 Health Connect's permissions are the system's own, so they are asked like any other. */
-async function request(n: Native): Promise<HealthStatus> {
-  if (Number(Platform.Version) < 34) return n.request();
+async function request(n: Native, meals: boolean): Promise<HealthStatus> {
+  if (Number(Platform.Version) < 34) return n.request(meals);
   const now = await n.status();
   if (now.sdk !== "available") return now;
-  await PermissionsAndroid.requestMultiple((await n.wanted()) as Permission[]);
+  await PermissionsAndroid.requestMultiple((await (meals ? n.wantedForMeals() : n.wanted())) as Permission[]);
   return n.status();
 }
 
@@ -94,6 +103,9 @@ const NONE: HealthStatus = {
   lastSync: null,
   lastError: null,
   last: null,
+  mealsWrite: false,
+  mealsRead: false,
+  mealsError: null,
 };
 
 /** The last report the phone kept, so a screen has numbers before the next read. */
@@ -106,15 +118,19 @@ export function lastDay(status: HealthStatus): HealthDay | null {
   }
 }
 
-/** Health Connect and the phone's own status (modules/diablo-health), read only. Everything is a no-op off Android. */
+/** Health Connect and the phone's own status (modules/diablo-health). Only the meal log is written. Everything is a no-op off Android. */
 export const health = {
   available: native != null,
   /** Hands the hubs and this device's token over, so reports go out while the app is closed. */
   configure: (hubs: string[], token: string | null) => native?.configure(hubs, token),
   status: async (): Promise<HealthStatus> => (native ? native.status() : NONE),
-  request: async (): Promise<HealthStatus> => (native ? request(native) : NONE),
+  request: async (): Promise<HealthStatus> => (native ? request(native, false) : NONE),
+  /** Asks only for what the meal log needs: writing meals and water, reading food, the past, and while closed. */
+  requestMeals: async (): Promise<HealthStatus> => (native ? request(native, true) : NONE),
   requestLocation: async (always = false): Promise<HealthStatus> => (native ? requestLocation(native, always) : NONE),
   sync: async (): Promise<HealthDay | null> => (native ? native.sync() : null),
+  /** Writes the hub's newest meals to Health Connect. */
+  syncMeals: async (): Promise<boolean> => (native ? native.syncMeals() : false),
   /** Reads the phone's status and location now and sends them to the hub. */
   reportPhone: async (): Promise<void> => {
     await native?.reportPhone();
@@ -122,4 +138,5 @@ export const health = {
   openSettings: () => native?.openSettings() ?? false,
   openAppSettings: () => native?.openAppSettings() ?? false,
   openStore: () => native?.openStore() ?? false,
+  openGoogleHealth: () => native?.openGoogleHealth() ?? false,
 };

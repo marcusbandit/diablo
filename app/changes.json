@@ -1,4 +1,9 @@
 {
+  "0.51.0": [
+    "Meals you log with Diablo show up in Google Health",
+    "Food you log in Google Health counts in Meals",
+    "Meals in both places are marked as possible duplicates"
+  ],
   "0.50.0": [
     "Kana readings sit only above kanji, not the whole word",
     "Tidier, grouped sidebar with an icon on every entry",

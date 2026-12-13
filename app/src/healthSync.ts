@@ -21,6 +21,11 @@ export function syncHealth(force = false): Promise<HealthDay | null> {
   return running;
 }
 
+/** The hub's meal log changed while the app is open: the change goes to Health Connect now, not in a quarter hour. */
+export function syncMeals(): void {
+  if (health.available) void health.syncMeals().catch(() => false);
+}
+
 const PHONE_EVERY_MS = 2 * 60_000;
 let phoneAt = 0;
 
