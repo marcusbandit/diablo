@@ -1,6 +1,6 @@
 import { router, usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Keyboard, Modal, PermissionsAndroid, Platform, Pressable, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, BackHandler, Keyboard, Modal, PermissionsAndroid, Platform, Pressable, Switch, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
 import Animated, { cancelAnimation, Easing, FadeOut, Keyframe, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
 
 import { assist } from "../../modules/diablo-assist";
@@ -9,20 +9,23 @@ import { MAIN } from "../engine/engine";
 import { pickFiles, pickPhotos } from "../pick";
 import { S } from "../strings";
 import { color, font, radius, space, state, type } from "../tokens";
+import { setReadAloud, useReadAloud, useReading } from "../useAloud";
 import { drafts, useDraft } from "../useDraft";
 import { engine } from "../useEngine";
 import { where } from "../where";
 import { Attaching } from "./Files";
-import { ArrowUp, Folder, Mic, Picture, Plus, Stop, Wave } from "./Icon";
+import { ArrowUp, Folder, Mic, Picture, Plus, Speaker, Stop, Wave } from "./Icon";
 import { Quote } from "./Quote";
 
 const ROUND = 40;
 const INSET = 6;
 const LINE = type.chat.lineHeight;
 const TALLEST = 160;
-const MENU_W = 232;
+const MENU_W = assist.available ? 296 : 232;
 const MENU_ROW = 52;
 const SAID_MS = 4000;
+/** A tap meant to stop a reply that ended just before it does not turn reading off. */
+const ENDED_MS = 800;
 
 /** In a browser on a computer, Enter sends and Shift+Enter makes a new line. On a phone's keyboard Enter is a new line. */
 const ENTER_SENDS = Platform.OS === "web" && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches;
@@ -59,7 +62,8 @@ function Breath() {
 /**
  * Where he writes, in one pill: the plus that attaches photos and files, the field that grows with
  * his lines, the mic that writes what he says into it, and one round button that opens voice
- * while there is nothing to send and sends once there is. What he has not sent yet belongs to the
+ * while there is nothing to send and sends once there is. While replies are read aloud a speaker
+ * stands beside the mic: it turns that off, and stops the one being read. What he has not sent yet belongs to the
  * conversation, not to this field.
  */
 export function Composer({ section = MAIN, placeholder, onSent }: { section?: string; placeholder: string; onSent?: () => void }) {
@@ -81,6 +85,15 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   // Voice only while there is nothing to send; a file still uploading keeps Send, just not yet.
   const voice = assist.available && empty && !dictation;
   const mic = assist.talk.canDictate;
+  const aloud = useReadAloud() && assist.available;
+  const reading = useReading();
+  const ended = useRef(0);
+  useEffect(() => {
+    if (!reading) return;
+    return () => {
+      ended.current = Date.now();
+    };
+  }, [reading]);
 
   // The home stays mounted under the page opened over it, and must not take that page's back.
   const path = usePathname();
@@ -223,6 +236,16 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     assist.talk.dictate();
   };
 
+  const hush = () => {
+    if (reading) assist.aloud.stop();
+    else if (Date.now() - ended.current > ENDED_MS) setReadAloud(false);
+  };
+
+  const toggleAloud = () => {
+    setMenu(null);
+    setReadAloud(!aloud);
+  };
+
   const round = { width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center" } as const;
   const shown = dictation && heard ? joined(draft.text, heard) : draft.text;
   const options = [
@@ -296,6 +319,19 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
               ...type.chat,
             }}
           />
+          {aloud ? (
+            <Animated.View key="aloud" entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
+              <Pressable
+                onPress={hush}
+                accessibilityRole="button"
+                accessibilityLabel={reading ? S.aloud.stop : S.aloud.off}
+                hitSlop={space(1)}
+                style={({ pressed }) => ({ ...round, backgroundColor: reading ? state.speaking : pressed ? color.hisLine : color.press })}
+              >
+                {reading ? <Stop ink={color.bg} /> : <Speaker ink={state.speaking} />}
+              </Pressable>
+            </Animated.View>
+          ) : null}
           {mic ? (
             <Pressable
               onPress={() => void dictate()}
@@ -374,6 +410,21 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
                 <Text style={{ color: color.text, fontFamily: font.body, ...type.row }}>{o.label}</Text>
               </Pressable>
             ))}
+            {assist.available ? (
+              <Pressable
+                onPress={toggleAloud}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: aloud }}
+                accessibilityLabel={S.aloud.title}
+                style={({ pressed }) => ({ height: MENU_ROW, flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: space(5), backgroundColor: pressed ? color.press : "transparent" })}
+              >
+                <Speaker ink={color.sub} />
+                <Text style={{ flex: 1, color: color.text, fontFamily: font.body, ...type.row }}>{S.aloud.title}</Text>
+                <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
+                  <Switch value={aloud} trackColor={{ false: color.press, true: state.listening }} thumbColor={aloud ? color.text : color.sub} />
+                </View>
+              </Pressable>
+            ) : null}
           </Animated.View>
         ) : null}
       </Modal>

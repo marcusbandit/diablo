@@ -1,4 +1,7 @@
 {
+  "0.54.0": [
+    "Option to read every reply aloud, even for typed messages"
+  ],
   "0.53.0": [
     "Messages sent close together share one name and time",
     "Every group shows when its first message came",

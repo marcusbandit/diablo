@@ -167,7 +167,11 @@ export class FakeHub {
   /** The client id of every chat call, the refused ones too, in order. */
   attempts: string[] = [];
   /** Every line chat received, in order, with its client id. */
-  received: { text: string; clientId: string; attachments?: string[] }[] = [];
+  received: { text: string; clientId: string; attachments?: string[]; aloud?: boolean }[] = [];
+  /** Whether each answer to a question asked for its reply to be read aloud. */
+  answersAloud: boolean[] = [];
+  /** What the next replies say instead of the line heard, one each. */
+  replies: string[] = [];
   /** What was uploaded, by id, with the bytes as they arrived. */
   files = new Map<string, Attached & { bytes: ArrayBuffer }>();
   /** The next uploads answer with these statuses, one each, instead of being stored. */
@@ -441,7 +445,7 @@ export class FakeHub {
       return f ? new Response(f.bytes, { headers: { "Content-Type": f.media_type } }) : this.json({ detail: "no such file" }, 404);
     }
     if (path === "/v1/chat" && req.method === "POST") {
-      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; where?: string[]; reply_to?: number };
+      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; where?: string[]; reply_to?: number; aloud?: boolean };
       this.attempts.push(body.client_id);
       if (this.chatHangs > 0) {
         this.chatHangs -= 1;
@@ -455,7 +459,7 @@ export class FakeHub {
       const files = (body.attachments ?? []).map((id) => this.files.get(id));
       if (files.some((f) => !f)) return this.json({ detail: "no such file" }, 404);
       this.running.add(body.client_id);
-      this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}) });
+      this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}), ...(body.aloud ? { aloud: true } : {}) });
       this.places.push(body.where ?? []);
       const attachments = files.map((f) => ({ id: f!.id, name: f!.name, size: f!.size, media_type: f!.media_type }));
       const original = body.reply_to == null ? null : this.messages.find((m) => m.id === body.reply_to);
@@ -465,7 +469,7 @@ export class FakeHub {
         : null;
       const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
       if (this.chatDelayMs) await this.slowTurn(body.section);
-      const reply = this.say(`Heard: ${body.text}`, body.section);
+      const reply = this.say(this.replies.shift() ?? `Heard: ${body.text}`, body.section);
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
       this.seen.set(body.client_id, out);
       this.running.delete(body.client_id);
@@ -480,7 +484,8 @@ export class FakeHub {
       const q = this.questions.find((x) => x.id === answer[1]);
       if (!q) return this.json({ detail: "no such question" }, 404);
       if (q.state !== "pending") return this.json({ detail: "already answered" }, 409);
-      const given = (await req.json().catch(() => ({}))) as { choices?: number[]; text?: string; always?: boolean };
+      const given = (await req.json().catch(() => ({}))) as { choices?: number[]; text?: string; always?: boolean; aloud?: boolean };
+      this.answersAloud.push(given.aloud === true);
       if (given.always && !q.approval?.always) return this.json({ detail: "this question cannot be answered always" }, 400);
       const choices = given.always ? [q.approval?.approve ?? 0] : (given.choices ?? []);
       q.state = "answered";

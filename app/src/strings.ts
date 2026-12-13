@@ -651,6 +651,8 @@ export const S = {
 
   voiceCues: { title: "Voice cues", dropped: "Cues not spoken" },
 
+  aloud: { title: "Read replies aloud", off: "Turn off reading replies", stop: "Stop reading" },
+
   chat: {
     greeting: "How may I help, sir?",
     latest: "Scroll to latest",
