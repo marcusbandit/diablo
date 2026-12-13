@@ -9,8 +9,12 @@ overlay layer, so it lands on top of fullscreen video and games.
   `pushup gear on table`: a pull-up bar, a sturdy table, two chairs, parallettes. A move whose gear
   you lack never comes up. Holds count seconds. Each plays
   as a looping pixel figure next to a front and back body map of the muscles it hits.
-  "Another exercise" (or Tab) swaps to the next one with its own goal. `pushup exercises off
-  burpees` takes one out of the rotation.
+  "Another exercise" (or Tab) swaps to the next one with its own goal. Every move that is on and whose
+  gear you have takes its turn: the one that waited longest leads, leaning a little to your goals and
+  the muscles you've worked least, never the same move twice in a row and seldom the same body part.
+  Doing it, skipping it or tabbing past it is its turn. Sets you log yourself count for half, so a
+  move you also do on your own still gets a card. `pushup exercises off burpees` takes one out of
+  the rotation.
 - Every third card is a stretch, for the front split, the side split, pike and open hips: thirteen
   holds in the split order David Thurin (Movement by David, Stay Flexy) teaches, hamstrings, then
   hip flexors, then both, then the split. His own routines are in his paid programs, so these are
@@ -19,20 +23,26 @@ overlay layer, so it lands on top of fullscreen video and games.
   each side and logs the hold. Enter during the countdown starts the hold at once.
   A hold grows five seconds for every four you've done, up to double. `pushup stretches off` takes
   stretch cards out of both modes, and a rest day then sends no cards at all.
-- Picks lean toward the muscles you've worked least this week, and the receipts lead with the week
-  on the body: what got worked, what got stretched, every muscle ranked, and the three that got
-  least.
+- The receipts lead with the week on the body: what got worked, what got stretched, every muscle
+  ranked, and the three that got least.
 - Goals scale per exercise from your level: normal is 10 to 20 push-ups, 15 to 30 squats, 30 to
   60 seconds of plank. After that each exercise learns from its own sets.
 - Sets you do on your own get logged in one go: `pushup log 3x10 rows`, or `pushup add`, which
   picks reps and a number of sets and starts from what you logged last time for that move.
 
 - Training you do elsewhere counts. Log it with "I trained today" on the card (T), `pushup add`
-  or `pushup train climbing 90m hard`. A session loads the body parts it works (climbing: back,
-  grip and core most), and that load halves every 20 hours. The card leaves out exercises that
-  lean on a sore part, lowers the goal for the rest and says why, and after a heavy session (two
-  hard hours of climbing, say) it turns into a rest day: calm stretch cards only, and passing one
-  doesn't count as a skip.
+  or `pushup train climbing 90m hard`. After a real session the rest of that day is calm stretch
+  cards only, and passing one doesn't count as a skip.
+
+- What is sore is what you say is sore. `recovery` in the config is `reported` unless you change it:
+  no move is left out, no goal trimmed and no day turned into a rest day on a guess from the log.
+  "It hurts", `pushup hurt` and `pushup rest` are what ease things off. With
+  `recovery = "estimated"` pushup guesses too. A session then loads the body parts it works
+  (climbing: back, grip and core most), and that load halves every 20 hours. Sets load them a
+  little as well. The card leaves out exercises that lean on a tired part, lowers the goal for the
+  rest and says why, and after a heavy session (two hard hours of climbing, say) it turns into a
+  rest day. Either way a set right after another asks for what you can still do: that tiredness
+  halves every two hours and is gone by the next day.
 
 - Something hurts? "It hurts" (H) sits beside the skip on every card. It opens a see-through body in 3D:
   real muscles and tendons in soft, matte colours, from the open Z-Anatomy model. Drag to turn it,
@@ -195,7 +205,7 @@ Links `pushup` into `~/.local/bin`, installs zsh and bash completion, and enable
 
 ## Use
 
-    pushup status        next set, next goals, recovery, today's count (--json for the launcher)
+    pushup status        next set, next goals, today's count (--json for the launcher)
     pushup challenge     the push-up challenge: start, off, feet-up on|off
     pushup now           a set right now
     pushup pause 2h      quiet for a while (30m, 2h, tomorrow)
@@ -225,8 +235,8 @@ sets carry `exercise`, `reps` (the goal) and `did`, training sessions carry `act
 The log and an `overview.json` (today, the week on the body, four weeks by muscle group, the
 challenge) go to nemurenai over Syncthing, for the Diablo app. Training the app drops in
 `~/.local/state/pushup-inbox/` on nemurenai comes back and counts here like anything logged on
-this box: sessions from Health Connect make the cards steer around tired muscles and can turn a
-day into a rest day. Formats and the folder setup are in [docs/sync.md](docs/sync.md).
+this box: a session from Health Connect turns the rest of its day into a rest day. Formats and the
+folder setup are in [docs/sync.md](docs/sync.md).
 
 ## Development
 

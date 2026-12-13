@@ -5,7 +5,7 @@ _pushup() {
     cmds=(
         'now:show a set right now'
         'card:the card on screen: start, countdown, pause, resume, stop, snooze'
-        'status:next set, recovery, and today'\''s count'
+        'status:next set, goals, and today'\''s count'
         'challenge:the push-up challenge: start, off, feet-up on|off, rows on|off'
         'stretches:stretch cards on or off, in both modes'
         'sync:write the overview for nemurenai now, and show what came in'

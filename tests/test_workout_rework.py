@@ -121,13 +121,13 @@ class TestDayScheduleAndRecovery(unittest.TestCase):
         tue_evening = dt.datetime(2026, 3, 3, 19, 0).timestamp()
         wed_noon = dt.datetime(2026, 3, 4, 12, 0).timestamp()
         heavy_boulder = [{"ts": tue_evening, "result": "session", "activity": "bouldering", "minutes": 120, "effort": "hard"}]
-        dp = schedule.day_plan(self.cfg(), heavy_boulder, now=wed_noon, day_of=day_of)
+        dp = schedule.day_plan(self.cfg(recovery="estimated"), heavy_boulder, now=wed_noon, day_of=day_of)
         self.assertTrue(dp["rest"] or dp["gentle"])
         self.assertNotIn("inverted rows", dp["exercises"])
         self.assertNotIn("tuck front lever", dp["exercises"])
 
         moderate_boulder = [{"ts": tue_evening, "result": "session", "activity": "bouldering", "minutes": 75, "effort": "normal"}]
-        dp2 = schedule.day_plan(self.cfg(), moderate_boulder, now=wed_noon, day_of=day_of)
+        dp2 = schedule.day_plan(self.cfg(recovery="estimated"), moderate_boulder, now=wed_noon, day_of=day_of)
         self.assertTrue(dp2["gentle"])
         self.assertNotEqual(dp2["focus"], "pull")
         self.assertNotIn("inverted rows", dp2["exercises"])
