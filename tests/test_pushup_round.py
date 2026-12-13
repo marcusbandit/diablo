@@ -8,6 +8,8 @@ import json
 import random
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -262,6 +264,62 @@ class TestOtherDays(RoundCase):
         self.assertEqual(desk.done(0), {"squats"})
 
 
+class TestMidSession(RoundCase):
+    """What he says or presses on a later card of a session counts the same as on the first."""
+
+    def desk(self, answer, **over):
+        desk = Desk(self, answer, **over)
+        desk.m.log_answer({"result": "done", "did": 5, "exercise": "push-ups", "goal": 5}, None, {"session_id": "desk-1", "set_no": 1})
+        return desk
+
+    def session(self, desk, *others):
+        return desk.m.run_session(desk.m.load_config(), None, "push-ups", "desk-1", None, others=others, circuit="day-1")[0]
+
+    def test_a_part_that_starts_to_hurt_is_left_alone_for_the_rest_of_it(self):
+        desk = self.desk(None)
+        overlay = desk.m.overlay
+
+        def hurting(args, env=None, stop=None):
+            if not desk.bubbles:
+                desk.now += 1
+                desk.m.log_hurt("pull")
+            return overlay(args, env, stop)
+
+        desk.m.overlay = hurting
+        self.session(desk, "inverted rows", "hollow hold")
+        self.assertEqual({said["exercise"] for _, _, said in desk.cards}, {"hollow hold"})
+
+    def test_a_swapped_move_is_not_next_in_the_same_session(self):
+        desk = Desk(self, sets=3)
+        cfg = desk.m.load_config()
+        desk.now = at(0, 21)
+        for i, o in enumerate(offer := desk.m.options(cfg, [], desk.now)):
+            self.assertFalse(set(o["with"]) & {before["exercise"] for before in offer[:i]}, o)
+        answers = iter([{"result": "done", "did": 5, "exercise": offer[1]["exercise"], "swapped": [offer[0]["exercise"]]}])
+        desk.answer = lambda offer, _: next(answers, {"result": "done", "did": 5, "exercise": offer[0]["exercise"]})
+        desk.m.remind(cfg)
+        self.assertNotIn(offer[0]["exercise"], [said["exercise"] for _, _, said in desk.cards])
+
+    def test_rest_day_and_trained_count_on_every_card(self):
+        for said, kept in (({"result": "rest"}, "rest"), ({"result": "trained"}, "session")):
+            desk = self.desk(lambda offer, _: said)
+            overlay = desk.m.overlay
+            logged = json.dumps({"result": "session", "activity": "climbing", "minutes": 60, "effort": "normal"})
+            desk.m.overlay = lambda args, env=None, stop=None: logged if "--add" in args else overlay(args, env, stop)
+            self.assertIn("ended at set 2", self.session(desk))
+            self.assertEqual(desk.m.read_log()[-1]["result"], kept)
+            desk.m.stretch_after(desk.m.load_config(), None, None, [])
+            self.assertEqual([e["result"] for e in desk.m.read_log()[-2:]], [kept, kept])
+
+    def test_removed_over_a_spoken_rest_ends_those_sets(self):
+        desk = self.desk(None)
+        cfg = desk.m.load_config()
+        desk.m.edit_list(remove=["push-ups"])
+        timer = {"id": "t", "ts": desk.now, "until": desk.now + 60, "exercise": "push-ups", "set_no": 2, "sets": 3}
+        self.assertIn("off the list", desk.m.voice_session(cfg, None, timer)[0])
+        self.assertEqual(desk.cards, [])
+
+
 class TestStretches(RoundCase):
     def test_a_stretch_ends_a_session_and_never_takes_its_place(self):
         desk = Desk(self)
@@ -296,6 +354,10 @@ class TestTiming(RoundCase):
         self.m.write_text(self.m.NEXT_DUE, str(self.desk.now + 20 * MINUTE))
         self.assertAlmostEqual(self.wait(self.entry(30)), 20)
 
+    def test_a_restart_never_holds_back_a_card_already_due(self):
+        self.m.write_text(self.m.NEXT_DUE, str(self.desk.now - MINUTE))
+        self.assertAlmostEqual(self.wait(self.entry(55)), 5)
+
     def test_a_restart_counts_from_the_last_card(self):
         self.assertTrue(5 <= self.wait(self.entry(40)) <= 20)
 
@@ -320,10 +382,13 @@ class TestDaemon(RoundCase):
 
     def run_daemon(self, desk, hours, events=()):
         m, start, shown, events = desk.m, desk.now, [], sorted(events, key=lambda e: e[0])
+        here, real_sleep = threading.get_ident(), time.sleep
         for seen in (m.SEEN_EXERCISES, m.ONBOARDED):
             m.write_text(seen, "")
 
         def sleep(seconds):
+            if threading.get_ident() != here:
+                return real_sleep(seconds)
             desk.now += max(seconds, 5)
             while events and desk.now - start >= events[0][0] * MINUTE:
                 events.pop(0)[1]()
@@ -428,6 +493,29 @@ class TestList(RoundCase):
         kept = self.m.still_listed(args, cfg)
         self.assertEqual([o["exercise"] for o in json.loads(kept[1])], ["plank"])
         self.assertEqual(kept[2:], ["--calm"])
+        self.m.edit_list(remove=["pigeon"])
+        stretches = ["--options", json.dumps([{"exercise": "pigeon"}, {"exercise": "butterfly"}])]
+        self.assertEqual([o["exercise"] for o in json.loads(self.m.still_listed(stretches, cfg)[1])], ["butterfly"])
+
+    def test_a_card_back_from_a_game_is_on_the_move_he_left_it_on(self):
+        desk = Desk(self)
+        m, cfg = desk.m, desk.m.load_config()
+        offer = [{"exercise": name, "goal": 5, "top": 9} for name in ("squats", "plank", "dips")]
+        shown = []
+
+        def overlay(args, env=None, stop=None):
+            if "--rest-for" in args:
+                m.edit_list(remove=["squats"])
+                return json.dumps({"result": "rested"})
+            shown.append(args)
+            return json.dumps({"result": "aside", "way": "pause", "exercise": "plank", "at": 1} if len(shown) == 1 else
+                              {"result": "done", "did": 5, "exercise": "plank"})
+
+        m.overlay = overlay
+        with mock.patch.object(m, "wake_game", lambda *_: None):
+            m.through_snoozes(["--options", json.dumps(offer)], None, None, cfg, "squats", [])
+        self.assertEqual([o["exercise"] for o in json.loads(shown[1][1])], ["plank", "dips"])
+        self.assertEqual(shown[1][shown[1].index("--swap") + 1], "0")
 
 
 if __name__ == "__main__":

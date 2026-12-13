@@ -37,10 +37,10 @@ AMOUNT = r"(?:\d+|half an hour|an hour|one hour|" + "|".join(sorted((k for k in 
 SNOOZE = re.compile(rf"^(?:snooze|snooze {THING}|put {THING} off|(?:remind me|come back|bring {THING} back|ask me) (?:later|again)|"
                     rf"not now)(?:\W+(?:for|in|by)?\W*(?P<n>{AMOUNT})(?:\s*(?:min|mins|minute|minutes|m))?)?$", re.I)
 MOVE = r"(?:(?:the|this|that) (?:exercise|move|stretch|one)|this|that|it)"
+THIS = r"(?:this|(?:the|this|that) (?:exercise|move|stretch|one))"
 LIST = r"(?:the |my )?(?:daily |exercise |workout )?(?:list|rotation|workouts?|exercises)"
-REMOVE = re.compile(rf"^(?:(?:remove|delete|drop|cut|get rid of) (?:this|(?:the|this|that) (?:exercise|move|stretch|one))|"
-                    rf"(?:remove|delete|drop|cut) {MOVE} (?:off|from|out of) {LIST}|"
-                    rf"(?:take|get|kick|throw) {MOVE} (?:off|out of|from) {LIST}|"
+REMOVE = re.compile(rf"^(?:(?:remove|delete|drop|cut|get rid of) {THIS}|"
+                    rf"(?:remove|delete|drop|cut|take|get|kick|throw) {THIS} (?:off|from|out of) {LIST}|"
                     rf"(?:stop giving me|never give me|never show me|don'?t give me|don'?t show me|stop showing me) {MOVE}(?: again| any ?more)?|"
                     rf"i (?:don'?t|never) want (?:to do |to see )?{MOVE} (?:again|any ?more))$", re.I)
 UNDO = re.compile(rf"^(?:undo|undo (?:that|it|this)|(?:put|add) {MOVE} back(?: (?:on|in|to|into) {LIST})?)$", re.I)

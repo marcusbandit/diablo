@@ -10,6 +10,7 @@ sets of one session, and a close line ends a session early. The formats are in p
 import datetime as dt
 import json
 import os
+import re
 import socket
 import statistics
 import time
@@ -948,10 +949,14 @@ def listed_names(names):
     return ", ".join(exercises.name_of(name) for name in names)
 
 
-def wanted_moves(args, key):
-    """The moves named under add or remove, as pushup calls them."""
-    out = []
+def wanted_moves(args, key, stretches=()):
+    """The moves and stretches named under add or remove, as pushup calls them."""
+    out, known = [], {exercises.squash(name): name for name in stretches}
     for raw in args.get(key) or []:
+        stretch = known.get(exercises.squash(raw)) or known.get(exercises.squash(re.sub(r"\s+stretch$", "", str(raw), flags=re.I)))
+        if stretch:
+            out.append(stretch)
+            continue
         ident = exercises.resolve(raw)
         if not ident:
             near = exercises.closest(raw)
@@ -962,12 +967,14 @@ def wanted_moves(args, key):
 
 def list_change(args, plan_data, run=None):
     """What add and remove come to: (the moves to write down for pushup, the lines to say). A move on the card that is
-    up is taken off there, so the card moves on and can undo it."""
+    up is taken off there, so the card moves on and can undo it. The synced list can be minutes old, so it only words
+    the answer: every named move is written down, and pushup ignores what changes nothing."""
     if any(not isinstance(args.get(key) or [], list) for key in ("add", "remove")):
         raise ValueError("add and remove take lists of exercise names")
     said, remove = [], [name for name in args.get("remove") or [] if not exercises.is_deictic(name)]
     this = len(remove) < len(args.get("remove") or [])
-    payload = {"add": wanted_moves(args, "add"), "remove": wanted_moves({"remove": remove}, "remove")}
+    stretches = plan_data.get("stretch_names") or plan_data.get("stretches") or []
+    payload = {"add": wanted_moves(args, "add", stretches), "remove": wanted_moves({"remove": remove}, "remove", stretches)}
     up = desk_card(run) if this or payload["remove"] else None
     showing = (up or {}).get("exercise")
     if this and not showing:
@@ -984,9 +991,8 @@ def list_change(args, plan_data, run=None):
     if mine:
         absent = [name for name in payload["remove"] if name not in both]
         there = [name for name in payload["add"] if name in both]
-        said += [f"not on the list: {listed_names(absent)}"] if absent else []
-        said += [f"already on the list: {listed_names(there)}"] if there else []
-        payload = {"add": [n for n in payload["add"] if n not in there], "remove": [n for n in payload["remove"] if n not in absent]}
+        said += [f"not on the list at the last sync: {listed_names(absent)}"] if absent else []
+        said += [f"already on the list at the last sync: {listed_names(there)}"] if there else []
         if payload["remove"] and not payload["add"] and not set(mine) - set(payload["remove"]):
             raise ValueError("at least one exercise has to stay on the list")
     needs = plan_data.get("needs") or {}

@@ -79,10 +79,19 @@ class TestHubList(ModuleCase):
         self.assertIn("no exercise called", self.config(add=["zzyzx"], remove=["dips"]))
         self.assertEqual(self.written(), [])
 
-    def test_what_changes_nothing_is_said_and_not_written(self):
-        self.assertIn("already on the list: Dips", self.config(add=["dips"]))
-        self.assertIn("not on the list: Plank", self.config(remove=["plank"]))
-        self.assertEqual(self.written(), [])
+    def test_what_looks_like_no_change_is_said(self):
+        self.assertIn("already on the list at the last sync: Dips", self.config(add=["dips"]))
+        self.assertIn("not on the list at the last sync: Plank", self.config(remove=["plank"]))
+
+    def test_a_change_of_mind_before_the_list_syncs_is_still_written(self):
+        self.config(remove=["dips"])
+        self.config(add=["dips"])
+        self.assertEqual(self.written(), [{"remove": ["dips"]}, {"add": ["dips"]}])
+
+    def test_stretches_go_by_name_too(self):
+        self.put(LIST, stretch_names=["pigeon", "butterfly", "couch stretch", "half split"])
+        self.config(add=["half split", "Couch stretch"], remove=["pigeon stretch"])
+        self.assertEqual(self.written(), [{"add": ["half split", "couch stretch"], "remove": ["pigeon"]}])
 
     def test_the_last_one_stays(self):
         self.put(["dips"])

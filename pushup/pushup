@@ -496,6 +496,7 @@ def overview(entries=None, now=None):
         "list": [{"id": name, "group": rounds.group(name), "needs": "" if catalog.can_do(name, cfg["gear"]) else catalog.needs(name)}
                  for name in cfg["exercises"]],
         "stretches": cfg["stretches"],
+        "stretch_names": list(STRETCHES),
         "needs": {name: catalog.needs(name) for name in (*EXERCISES, *catalog.LOGGED) if not catalog.can_do(name, cfg["gear"])},
         "week": week_moves(cfg, entries, now),
         "next_exercises": [
@@ -1025,12 +1026,16 @@ def through_snoozes(args, env, stop, cfg, exercise, paused, waits=None):
     comes back. Letting the bubble go passes the card: never a skip. paused holds what the caller
     resumes, the same as before."""
     waits = {"pause": 0, "match": 0} if waits is None else waits
-    back = []
+    back, left_at = [], None
     while True:
-        args = still_listed(args, cfg)
+        whole, args = args, still_listed(args, cfg)
+        if "--swap" in back and args is not whole:
+            names = [o["exercise"] for o in json.loads(args[1])]
+            back[back.index("--swap") + 1] = str(names.index(left_at) if left_at in names else 0)
         text = overlay([*args, *paused_args(cfg, paused, waits), *back], env, stop=stop)
         answer = parse_answer(text) if text and text != "stopped" else {}
         if answer.get("result") == "aside":
+            left_at = answer.get("exercise")
             back = step_aside(answer, env, stop, cfg, exercise, paused, waits)
             if back is None:
                 return "stopped"
@@ -1411,9 +1416,10 @@ def options(cfg, entries, now=None, week=None):
         work = (week or catalog.muscle_week(entries, now))[0]
         today = rounds.Round(cfg, pool, entries, now, day_of, lambda e: catalog.balance_weight(e, work))
     out = []
-    for name in today.order():
+    order = today.order()
+    for i, name in enumerate(order):
         o = option(cfg, entries, name, load, now, day_plan=dp)
-        o["with"] = today.partners(name)
+        o["with"] = today.partners(name, order[:i])
         if today.extra and not o.get("easy"):
             o.update(gentle=True, gentle_for="extra", why=o["why"] or EXTRA_WHY)
         out.append(o)
@@ -1838,20 +1844,10 @@ def remind(cfg, env=None, rest=None, held=None, waits=None):
         hold_until_unlock(paused)
         return "locked"
     answer = parse_answer(text)
-    if answer.get("result") == "trained":
-        # "Already trained": the logging card takes over, and whatever it logs ends this set.
-        text = overlay(["--add", "--from-card", "--recent", json.dumps(recent_sets(entries)),
-                        *record_args(entries, week=week, with_stats=False)], env, stop=session_locked)
-        if text == "stopped":
-            hold_until_unlock(paused)
-            return "locked"
-        logged = log_answer(parse_answer(text))
-        resume(paused)
-        return logged or "lost"
-    if answer.get("result") == "rest":
-        log_event(result="rest", source="card")
-        resume(paused)
-        return "rest day"
+    said = day_answer(answer, env, entries, week)
+    if said:
+        (hold_until_unlock if said == "locked" else resume)(paused)
+        return said
     if answer.get("result") == "hurt" and isinstance(answer.get("exercise"), str):
         spots = catalog.spots_by_part(answer.get("spots") or [])
         for part, where in spots.items():
@@ -1867,7 +1863,7 @@ def remind(cfg, env=None, rest=None, held=None, waits=None):
         answer["result"] = "pass"  # a rest day card, or a bonus one past the target, never feeds the grudge
     if answer.get("result") == "done":
         answer["goal"] = offered["goal"]
-    others = offered.get("with") or []
+    others = [name for name in offered.get("with") or [] if name not in (answer.get("swapped") or [])]
     session = ((int(cfg.get("sets") or 1) > 1 or bool(others)) and not rest and not offered.get("stretch")
                and answer.get("result") == "done" and answer.get("did", 0) > 0 and answer.get("exercise") == offered["exercise"])
     sid = f"desk-{uuid.uuid4().hex[:10]}" if session else None
@@ -1909,7 +1905,7 @@ def stretch_after(cfg, env, week, paused):
     """A stretch on the end of a session, after one more rest, so it never takes a session's place.
     Letting the rest or the card go is a pass."""
     entries = read_log()
-    offer = [{**o, "gentle": True, "gentle_for": "extra"} for o in stretch_options(cfg, entries, time.time(), week=week)]
+    offer = [{**o, "gentle": True, "gentle_for": "after"} for o in stretch_options(cfg, entries, time.time(), week=week)]
     first = offer[0]
     resume(paused)
     paused.clear()
@@ -1928,6 +1924,9 @@ def stretch_after(cfg, env, week, paused):
     if text == "stopped":
         return "locked"
     answer = parse_answer(text)
+    said = day_answer(answer, env, entries, week)
+    if said:
+        return said
     if answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0):
         answer["result"] = "pass"
     offered = next((o for o in offer if o["exercise"] == answer.get("exercise")), first)
@@ -1962,8 +1961,34 @@ def next_offer(cfg, entries, exercise, now):
 
 
 def taken_off(cfg, name):
-    """Whether a move left his list since this session's config was read."""
-    return name in cfg["exercises"] and name not in load_config()["exercises"]
+    """Whether a move or stretch left his lists since this session's config was read."""
+    now = load_config()
+    return any(name in cfg[key] and name not in now[key] for key in ("exercises", "stretches"))
+
+
+def hurt_since(entries, since):
+    return any(e.get("result") == "hurt" and e["ts"] > since for e in entries)
+
+
+def dropped(cfg, name, since):
+    """Whether a move has no place in the session any more: off his list, or leaning on a part he said hurts since it began."""
+    if taken_off(cfg, name):
+        return True
+    entries, now = read_log(), time.time()
+    return hurt_since(entries, since) and name not in [o["exercise"] for o in options(cfg, entries, now)]
+
+
+def day_answer(answer, env, entries, week):
+    """"I trained today" and "Rest day" say the same on every card: the logging card takes over, or the day is marked.
+    What was logged, "locked" when the lock ended it, "lost" when nothing was, None for any other answer."""
+    if answer.get("result") == "rest":
+        log_event(result="rest", source="card")
+        return "rest day"
+    if answer.get("result") != "trained":
+        return None
+    text = overlay(["--add", "--from-card", "--recent", json.dumps(recent_sets(entries)),
+                    *record_args(entries, week=week, with_stats=False)], env, stop=session_locked)
+    return "locked" if text == "stopped" else log_answer(parse_answer(text)) or "lost"
 
 
 def partner_offer(cfg, entries, exercise, taken, now):
@@ -1982,7 +2007,7 @@ def run_session(cfg, env, exercise, sid, week, paused=None, others=(), circuit=N
     line for the daemon log, and whether the last card asked for the receipts. The videos in paused play on
     through each rest and the next set pauses whatever plays then, so paused always holds what the caller resumes."""
     paused = [] if paused is None else paused
-    wants = False
+    wants, began = False, time.time()
     moves = [exercise, *others]
     ids = {exercise: sid, **{name: f"desk-{uuid.uuid4().hex[:10]}" for name in others}}
     each = session_sets(cfg, exercise, read_log(), time.time(), moves=len(moves))
@@ -1990,7 +2015,7 @@ def run_session(cfg, env, exercise, sid, week, paused=None, others=(), circuit=N
     total, did_sets = len(ahead) + 1, 1
     while ahead:
         name, k = ahead.pop(0)
-        if taken_off(cfg, name):
+        if dropped(cfg, name, began):
             total -= 1
             continue
         entries = read_log()
@@ -2010,12 +2035,14 @@ def run_session(cfg, env, exercise, sid, week, paused=None, others=(), circuit=N
             if wants:
                 paused.extend(pause_all(cfg, env))
             return f"ended after set {did_sets} of {total}", wants
-        if taken_off(cfg, name):
+        if dropped(cfg, name, began):
             total -= 1
             continue
         paused.extend(pause_all(cfg, env))
         play_sound(cfg)
         entries = read_log()
+        if hurt_since(entries, now):
+            nxt.update(next_offer(cfg, entries, name, time.time()))
         now = time.time()
         offer = [nxt]
         if k == 1:
@@ -2044,6 +2071,9 @@ def run_session(cfg, env, exercise, sid, week, paused=None, others=(), circuit=N
             return f"ended at set {did_sets + 1} of {total}: it hurts", False
         if answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0):
             answer["result"] = "pass"  # tired at set three is not a skipped card
+        said = day_answer(answer, env, entries, week)
+        if said:
+            return ("locked" if said == "locked" else f"ended at set {did_sets + 1} of {total}: {said}"), False
         if answer.get("result") not in ("done", "pass"):
             return f"ended at set {did_sets + 1} of {total}", False
         answer.setdefault("exercise", name)
@@ -2093,6 +2123,8 @@ def voice_session(cfg, env, timer):
             return ("rest taken over" if not session_locked() else "locked"), False
         if parse_answer(text).get("result") != "rested":
             return f"ended the session after set {k - 1}", False
+        if taken_off(cfg, exercise):
+            return f"off the list after set {k - 1}", False
         if night(time.time()):
             return "rest ran into the night, no next set", False
         paused = pause_all(cfg, env)
@@ -2121,6 +2153,9 @@ def voice_session(cfg, env, timer):
             return f"ended at set {k} of {total}: it hurts", False
         if answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0):
             answer["result"] = "pass"  # a set he chose to do on his own is never a skipped card
+        said = day_answer(answer, env, entries, week)
+        if said:
+            return ("locked" if said == "locked" else f"ended at set {k} of {total}: {said}"), False
         if answer.get("result") not in ("done", "pass"):
             return f"ended at set {k} of {total}", wants
         answer["goal"] = nxt["goal"]
@@ -2183,6 +2218,8 @@ def due_after_start(cfg, entries, now):
     held, last = read_float(NEXT_DUE), last_card(entries, now)
     if held > now and held <= max(last, now) + longest_gap(cfg):
         return held
+    if last < held <= now:
+        return now + settle(cfg)
     if last and now - last < longest_gap(cfg):
         return max(now + settle(cfg), last + next_interval(cfg, session=True))
     return now + min(FIRST_SET, next_interval(cfg, session=True))

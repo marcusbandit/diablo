@@ -46,7 +46,8 @@ class TestSpokenCommands(unittest.TestCase):
             "remind me later": ("snooze", 5),
             "Diablo, remove this exercise.": ("remove", None),
             "can you remove this exercise from my list please": ("remove", None),
-            "take it off the list": ("remove", None),
+            "take this off my list": ("remove", None),
+            "take this exercise out of the rotation": ("remove", None),
             "get rid of that move": ("remove", None),
             "I don't want to do this exercise anymore": ("remove", None),
             "stop giving me this one": ("remove", None),
@@ -62,7 +63,7 @@ class TestSpokenCommands(unittest.TestCase):
         for line in ("pause the music", "start a new thread in diablo", "what time is it", "stop the music",
                      "start the dishwasher", "I did 10 of these", "snooze my alarm for five minutes",
                      "remind me to call mum tomorrow", "go to sleep", "that's it", "later", "not", "",
-                     "remove it", "remove that", "remove the milk from the list", "remove dips from my list", "take it off",
+                     "remove it", "remove that", "take that off the list", "remove that from my list", "take it off the list", "remove the milk from the list", "remove dips from my list", "take it off",
                      "put it back in the fridge", "undo the last commit"):
             with self.subTest(line=line):
                 self.assertIsNone(cardwords.command(line))

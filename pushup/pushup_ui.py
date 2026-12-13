@@ -109,13 +109,14 @@ STRETCH_LINES = {
 REST_LINES = ["You trained hard. Just stretch.", "Rest day. Loosen up what you used.",
               "Nothing heavy today. Breathe and hold."]
 
-GENTLE_FOR = {"hurt": "hurt", "rest": "rest", "training": "recovery", "extra": "extra"}
-GENTLE_DAY = {"recovery": "recovery day", "hurt": "a gentle day", "rest": "a rest day", "extra": "an extra set"}
+GENTLE_FOR = {"hurt": "hurt", "rest": "rest", "training": "recovery", "extra": "extra", "after": "after"}
+GENTLE_DAY = {"recovery": "recovery day", "hurt": "a gentle day", "rest": "a rest day", "extra": "an extra set", "after": "an extra set"}
 GENTLE_PASS = {
     "recovery": "Recovering from heavy training. A pass doesn't count against you.",
     "hurt": "Something hurts today. A pass doesn't count against you.",
     "rest": "It's a rest day. A pass doesn't count against you.",
     "extra": "Your list is done today. A pass here costs nothing.",
+    "after": "A pass here costs nothing.",
 }
 
 LOG_TRAINING = "Log any training from the card or the receipts"
@@ -1645,7 +1646,7 @@ class Card:
         self.stretching = bool(self.offer and self.offer[0].get("stretch"))
         # Its first move leans on a part you said hurts: the card asks for less and never holds a pass against you.
         self.easy = (self.offer[0].get("easy") or "") if self.offer and not (self.calm or self.bonus) else ""
-        self.extra = bool(self.offer and self.offer[0].get("gentle_for") == "extra")
+        self.extra = bool(self.offer and self.offer[0].get("gentle_for") in ("extra", "after"))
         self.timer = None
         self.timer_state = None
         self.lead = None  # the get-ready countdown before a hold
@@ -2883,7 +2884,7 @@ class Card:
         e = catalog.info(self.exercise)
         if e.get("hard"):
             return "Sink in, squeeze, then go deeper" if e.get("pnf") else " "
-        others = [name for name in self.offer[self.at].get("with") or [] if self.on_list(name)]
+        others = [name for name in self.offer[self.at].get("with") or [] if self.on_list(name) and name not in self.passed]
         if others:
             return WORDS["then"].format(moves=" and ".join(filter(None, (", ".join(others[:-1]), others[-1]))))
         c = self.challenge
@@ -3230,6 +3231,8 @@ class Card:
             self.control_seen = order["id"]
             said, extra = self.obey(order)
             close, close_with = extra.pop("close", False), extra.pop("close_with", "")
+            if "name" in extra:
+                extra["about"] = extra.pop("name")
             self.last_ack = {"ack": order["id"], "said": said, **extra}
             self.publish()
             if close:
@@ -3444,9 +3447,9 @@ class Card:
             mood = "short"
             self.eyebrow.set_text("PASSED")
             self.eyebrow.set_color(SLATE["fg8"])
-            if self.easy_now() == "extra":
+            if self.easy_now() in ("extra", "after"):
                 self.react_line("Sure. Rest up, you earned it.")
-                self.after.append(label(GENTLE_PASS["extra"], "meta big"))
+                self.after.append(label(GENTLE_PASS[self.easy_now()], "meta big"))
             elif self.easy_now() and not (self.calm or self.bonus):
                 self.react_line(random.choice(HURT_PASSES))
                 why_msg = (GENTLE_PASS.get(self.easy_now())

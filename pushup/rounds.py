@@ -123,11 +123,11 @@ class Round:
             return 1
         return max(1, min(MOST_MOVES, math.ceil(len(self.owed) / self.left)))
 
-    def partners(self, lead):
-        """The moves that share the session with this lead: other areas, none from the last session
+    def partners(self, lead, without=()):
+        """The moves that share the session with this lead, never one he swapped away to get to it: other areas, none from the last session
         unless the day would otherwise run out before the list does."""
         chosen = [lead]
-        owed = [m for m in self.owed if m != lead]
+        owed = [m for m in self.owed if m != lead and m not in without]
         while owed and len(chosen) < self.size():
             groups = {group(m) for m in chosen}
             best = min(owed, key=lambda m: (group(m) in groups, group(m) in self.last, group(m) != PAIRS_WITH[group(lead)],
