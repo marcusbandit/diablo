@@ -25,6 +25,7 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -185,7 +186,7 @@ class SeedReceiver : BroadcastReceiver() {
     for (r in hc.readRecords(ReadRecordsRequest(NutritionRecord::class, all)).records) {
       Log.i("DiabloHealth", "food ${r.metadata.clientRecordId} v${r.metadata.clientRecordVersion} ${r.startTime} ${r.name} meal=${r.mealType} kcal=${r.energy?.inKilocalories} protein=${r.protein?.inGrams}")
     }
-    for (r in hc.readRecords(ReadRecordsRequest(HydrationRecord::class, all)).records) {
+    for (r in hc.readRecords(ReadRecordsRequest(HydrationRecord::class, all, setOf(DataOrigin(context.packageName)))).records) {
       Log.i("DiabloHealth", "water ${r.metadata.clientRecordId} ${r.startTime} ${r.volume.inLiters} l")
     }
   }

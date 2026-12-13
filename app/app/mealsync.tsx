@@ -18,6 +18,7 @@ type Phase = "ask" | "done" | "denied" | "missing";
 const T = S.mealSync;
 const GREEN = { fill: state.speaking, ink: "#0c1f15" };
 const ORANGE = { fill: color.attention, ink: color.attentionInk };
+const QUIET = { fill: color.press, ink: color.text };
 const SHOWN = 3;
 
 const clock = (ts: number) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -127,7 +128,7 @@ export default function MealSyncIntro() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <MoodBlock mood={{ ...tone, face, line: null, headline: T.headline[phase] }} label={T.label} height={190} inset={insets.top} onBack={leave} backLabel={S.back} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: space(3.5), paddingBottom: space(3.5) + insets.bottom, gap: space(2.5), alignItems: "center" }}>
         <View style={{ width: "100%", maxWidth: 420, gap: space(2.5) }}>
@@ -151,7 +152,7 @@ export default function MealSyncIntro() {
                 <Count label={T.received} value={String(counts.read)} />
               </View>
             ) : null}
-            <Go text={missing ? T.get : allowed ? T.manage : asked ? T.openHealthConnect : T.allow} onPress={() => void allow()} tone={tone} />
+            <Go text={missing ? T.get : allowed ? T.manage : asked ? T.openHealthConnect : T.allow} onPress={() => void allow()} tone={allowed ? QUIET : tone} />
           </Card>
           <Card title={T.step.google}>
             <View style={{ gap: space(1.5) }}>
@@ -162,7 +163,7 @@ export default function MealSyncIntro() {
                 </View>
               ))}
             </View>
-            <Go text={T.openGoogle} onPress={() => void health.openGoogleHealth()} tone={allowed ? GREEN : { fill: color.press, ink: color.text }} />
+            <Go text={T.openGoogle} onPress={() => void health.openGoogleHealth()} tone={allowed ? GREEN : QUIET} />
           </Card>
           <Pressable onPress={leave} accessibilityRole="button" style={{ alignItems: "center", paddingVertical: space(2) }}>
             <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{allowed ? T.done : T.later}</Text>
