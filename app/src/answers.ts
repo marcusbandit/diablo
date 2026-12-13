@@ -2,7 +2,9 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { type Ask, collect, taskLine } from "./asks";
 import type { EngineState } from "./engine/engine";
+import type { Task } from "./engine/wire";
 import { S } from "./strings";
+import { withAnswers } from "./tasks";
 import { engine, useEngine } from "./useEngine";
 
 /**
@@ -60,4 +62,22 @@ export function useAsks(): Ask[] {
   const tasks = useEngine(pickTasks);
   const answered = useEngine(pickAnswered);
   return useMemo(() => collect(questions, tasks, new Set(answered)), [questions, tasks, answered]);
+}
+
+const whole = (s: EngineState) => s;
+
+/** Every task card with his answers from here counted in, the same on every screen. */
+export function useTasks(): Task[] {
+  const s = useEngine(whole);
+  return useMemo(() => {
+    const held = new Set(s.answered);
+    const online = s.link === "online";
+    return withAnswers(s.tasks, (key) => {
+      if (!held.has(key)) return null;
+      const line = engine.answerLine(key);
+      // Online, a queued line is on its way: the hub only takes it after the step it is in.
+      return line?.state === "failed" ? "failed" : line && !online ? "queued" : "sent";
+    });
+    // A line that goes or fails changes the conversations, not the tasks.
+  }, [s.tasks, s.answered, s.conversations, s.link]);
 }

@@ -1064,6 +1064,52 @@ export function seed(hub: FakeHub, now = Date.now() / 1000) {
   ];
 }
 
+/** The Work page full: asks short, long, open and bare, work running and queued, failed and done, with long titles. Every value is invented. */
+export function seedWork(hub: FakeHub, now = Date.now() / 1000) {
+  const pr = (n: number, pr_state = "open") => ({ pr: `https://example.com/pr/${n}`, pr_number: n, pr_state, issue: "", thread: "" });
+  const ask = (id: string, question: string, options: { label: string; description?: string; recommended?: boolean }[], multi = false) => ({ kind: "question", id, header: "", question, options, multi, more: 0 });
+  hub.tasks = [
+    {
+      ...task("w-ship", "waiting"),
+      title: "Example build",
+      started_at: now - 900,
+      updated_at: now - 60,
+      links: pr(42),
+      ask: ask("r1", "Ship it tonight or after the review?", [{ label: "Tonight" }, { label: "After review", recommended: true }, { label: "Drop it" }]),
+    },
+    { ...task("w-yes", "waiting"), title: "Sort the sample photos", started_at: now - 5400, updated_at: now - 1500, ask: ask("r2", "Delete the 14 blurred ones?", [{ label: "Delete" }, { label: "Keep" }]) },
+    {
+      ...task("w-long", "waiting"),
+      title: "Move the example shop's old orders into the new table without taking the shop offline while customers are buying",
+      started_at: now - 7200,
+      updated_at: now - 2400,
+      ask: ask("r3", "Two of the old orders have no customer on them. The new table needs one for every order, so they cannot move as they are. Which way do you want it?", [
+        { label: "Give both a placeholder customer named Unknown", recommended: true },
+        { label: "Leave both behind in the old table for now" },
+        { label: "Stop and show me the two orders first" },
+      ]),
+    },
+    { ...task("w-words", "waiting"), title: "Name the sample app", started_at: now - 9000, updated_at: now - 3000, ask: ask("r4", "What should it be called?", []) },
+    { ...task("w-bare", "waiting"), title: "Check the example printer", step: "Waits on you", started_at: now - 9600, updated_at: now - 3300 },
+    { ...task("w-mail", "working"), title: "Sorting mail", step: "Reading the inbox", started_at: now - 42, updated_at: now - 5 },
+    { ...task("w-tests", "working"), title: "Make the sample game's tests pass on the slow machine as well as the fast one, every time", step: "I found the timer that fires twice, so I am writing a test that catches it before I change anything else", started_at: now - 1440, updated_at: now - 30, links: pr(57) },
+    { ...task("w-report", "working"), title: "Example report", step: "Running python", started_at: now - 9300, updated_at: now - 90, machine: "a-computer-with-a-long-name" },
+    { ...task("w-backup", "queued"), title: "Nightly backup", started_at: null, updated_at: now - 100 },
+    { ...task("w-index", "queued"), title: "Index the sample library", started_at: null, updated_at: now - 200 },
+    { ...task("w-site", "failed"), title: "Publish the example site", result: "The upload stopped twice at the same file, so nothing went live and the old version is still up", started_at: now - 4000, finished_at: now - 2300, updated_at: now - 2300, links: pr(61) },
+    { ...task("w-fix", "done"), title: "Fix the example", result: "Merged", started_at: now - 3000, finished_at: now - 600, updated_at: now - 600, links: pr(40, "merged") },
+    {
+      ...task("w-recipes", "done"),
+      title: "Collect the sample recipes from the three old notebooks and put them in one list sorted by season",
+      result: "48 recipes in one list. Six were in two notebooks, and I kept the newer one each time. Two pages could not be read and are marked at the end of the list with a photo of each page",
+      started_at: now - 14000,
+      finished_at: now - 7400,
+      updated_at: now - 7400,
+    },
+    { ...task("w-lamp", "done"), title: "Order a lamp", result: "", started_at: now - 20100, finished_at: now - 20000, updated_at: now - 20000, machine: "" },
+  ];
+}
+
 /**
  * What he remembers, in every stage, and the lines it came from: one heard long ago, far behind
  * the newest page, so opening it fetches back through Talk. Every value is invented.
