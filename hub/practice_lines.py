@@ -110,9 +110,9 @@ def vary(choices, recent, rng=random, **words):
     if isinstance(choices, dict):
         choices = choices[words.pop("persona", None) or personas.DIABLO]
     words.pop("persona", None)
-    late = recent[-min(KEPT, len(choices) - 1):] if len(choices) > 1 else []
+    late = [one for one in recent if one in choices][-min(KEPT, len(choices) - 1):] if len(choices) > 1 else []
     picked = rng.choice([choice for choice in choices if choice not in late] or list(choices))
     recent.append(picked)
-    del recent[:-KEPT * 2]
+    del recent[:-KEPT * 3]
     said = picked.format(**words)
     return said[:1].upper() + said[1:]

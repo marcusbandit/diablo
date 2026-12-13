@@ -106,7 +106,8 @@ def _read(line, reading):
 
 
 def main():
-    """Reads [[line, reading], ...] as JSON and writes their contours, in the same order, as the last line."""
+    """Reads [[line, reading], ...] as JSON and writes their contours, in the same order, as the last line:
+    null for a line with no sure accent, false for one that broke."""
     out = []
     for line, reading in json.load(sys.stdin):
         try:
@@ -115,7 +116,7 @@ def main():
             raise
         except Exception as error:
             print(f"{line}: {error}", file=sys.stderr)
-            out.append(None)
+            out.append(False)
     print("\n" + json.dumps(out, ensure_ascii=False))
 
 
@@ -160,7 +161,8 @@ def of(line, reading):
 
 
 def work(pairs):
-    """Finds and keeps the contours of the lines not seen before. Returns how many there were."""
+    """Finds and keeps the contours of the lines not seen before, but not of one that broke, which is tried
+    again another time. Returns how many there were."""
     with _lock:
         have = _lines()
         left = [list(pair) for pair in dict.fromkeys(map(tuple, pairs)) if _key(*pair) not in have]
@@ -169,7 +171,7 @@ def work(pairs):
     found = _ask(left)
     with _lock:
         lines = _lines()
-        lines.update({_key(*pair): one for pair, one in zip(left, found)})
+        lines.update({_key(*pair): one for pair, one in zip(left, found) if one is not False})
         path = _kept["path"]
         with open(f"{path}.new", "w", encoding="utf-8") as file:
             json.dump({"version": VERSION, "lines": lines}, file, ensure_ascii=False)

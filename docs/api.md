@@ -468,7 +468,7 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   they would give it away. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
   word when the line holds more, and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
   `{moras: [[kana, 0 or 1], ...], drop}`, 1 for high, `drop` true when the voice falls after the last one. `was` is the
-  line he answered last, `{line, meaning, right, colour, pitch}`, with the colour his answer gave it, or null. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
+  line he answered last, `{id, line, meaning, right, colour, pitch}`, with the colour his answer gave it, or null. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
   session.
 - `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
   much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked

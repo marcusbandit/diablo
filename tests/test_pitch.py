@@ -94,6 +94,14 @@ class KeepCase(unittest.TestCase):
         pitch._kept["path"] = None
         self.assertEqual(pitch.of("猫", "ねこ"), found)
 
+    def test_a_line_that_broke_is_tried_again(self):
+        found = pitch.contour([word("ネコ", 1)], "ねこ")
+        with mock.patch.object(pitch, "_ask", side_effect=[[False], [found]]):
+            pitch.work([("猫", "ねこ")])
+            self.assertIsNone(pitch.of("猫", "ねこ"))
+            self.assertEqual(pitch.work([("猫", "ねこ")]), 1)
+        self.assertEqual(pitch.of("猫", "ねこ"), found)
+
     def test_a_broken_file_or_a_failing_process_leaves_practice_without_steps(self):
         (Path(self.tmp.name) / pitch.FILE).write_text("{")
         pitch._kept["path"] = None

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Text, View } from "react-native";
 
 import type { Phrase } from "../practice";
@@ -7,9 +6,9 @@ import { color, font } from "../tokens";
 const LINE = 3;
 
 /** The pitch accent of a Japanese line as a staircase: every kana on its own step, high or low, with a line
- * joining them. A short step down after the last one says the voice falls there once something follows. */
-export function PitchSteps({ phrases, ink, label, size = 17 }: { phrases: Phrase[]; ink: string; label: string; size?: number }) {
-  const [room, setRoom] = useState(0);
+ * joining them. A short step down after the last one says the voice falls there once something follows.
+ * room is the width there is for it, so a phrase that is too long gets narrower steps. */
+export function PitchSteps({ phrases, ink, label, room, size = 17 }: { phrases: Phrase[]; ink: string; label: string; room: number; size?: number }) {
   const step = Math.round(size * 1.5);
   const rise = Math.round(size * 0.85);
   const kana = Math.round(size * 1.35);
@@ -17,7 +16,6 @@ export function PitchSteps({ phrases, ink, label, size = 17 }: { phrases: Phrase
     <View
       accessible
       accessibilityLabel={label}
-      onLayout={(e) => setRoom(e.nativeEvent.layout.width)}
       style={{ flexDirection: "row", flexWrap: "wrap", columnGap: size * 0.7, rowGap: size * 0.5, maxWidth: "100%" }}
     >
       {phrases.map((phrase, i) => {

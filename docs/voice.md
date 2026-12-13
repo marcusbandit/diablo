@@ -318,7 +318,8 @@ card, the app nor a hint. Any word that is not green yet is said and he is asked
 
 A right guess after a no is kept as a try of its own (`guess` in `japanese_tries`): it leaves the word's colour
 and its box as they were, since it proves nothing yet. Something to say in Japanese goes the same way: "I
-don't know" gets the first sound and a try before the answer. Only a word he could not say the last time is said to
+don't know" gets the first sound and a try before the answer, and a right one after that is kept as said after the
+voice, which moves no colour either. Only a word he could not say the last time is said to
 him to repeat. A no at the desk waits 0.9 s, so a guess may follow in the same breath.
 
 **The colour of the word** (the table below) is named right before the question, "a red one", and stands beside it on

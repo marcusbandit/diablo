@@ -72,8 +72,9 @@ const ink = ({ colour }: Standing) => (colour ? INK[colour] : color.sub);
 
 /** The line he answered last, in its new colour. */
 function Before({ was }: { was: Was }) {
+  const [room, setRoom] = useState(0);
   return (
-    <View style={{ gap: space(2) }}>
+    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ gap: space(2) }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space(3), rowGap: space(1) }}>
         <View style={{ flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space(2) }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: was.right ? MARK.right : MARK.wrong }} />
@@ -83,7 +84,7 @@ function Before({ was }: { was: Was }) {
         </View>
         <ColourMark of={was} />
       </View>
-      {was.pitch ? <PitchSteps phrases={was.pitch} ink={ink(was)} label={T.pitch} size={14} /> : null}
+      {was.pitch ? <PitchSteps phrases={was.pitch} ink={ink(was)} label={T.pitch} room={room} size={14} /> : null}
     </View>
   );
 }
@@ -161,6 +162,7 @@ export default function PracticeRoom() {
   const [failed, setFailed] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [room, setRoom] = useState(0);
   const newest = useRef(0);
 
   const load = useCallback(async () => {
@@ -264,13 +266,13 @@ export default function PracticeRoom() {
                     <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{T.ask[open.ask]}</Text>
                     <ColourMark of={open} />
                   </View>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: space(5), rowGap: space(3) }}>
+                  <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: space(5), rowGap: space(3) }}>
                     <View style={{ flexShrink: 1, minWidth: 0 }}>
                       <RubyText text={open.big} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
                     </View>
                     {open.pitch ? (
                       <View style={{ flexShrink: 1, paddingBottom: space(2) }}>
-                        <PitchSteps phrases={open.pitch} ink={ink(open)} label={T.pitch} />
+                        <PitchSteps phrases={open.pitch} ink={ink(open)} label={T.pitch} room={room} />
                       </View>
                     ) : null}
                   </View>

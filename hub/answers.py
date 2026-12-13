@@ -101,6 +101,7 @@ _KNOWS = re.compile(
     r"(?: (?:it|that|this|that one|this one|what (?:it|that|this) (?:is|means)))?|i think so|i believe so|maybe|"
     r"(?:i will|i can|let me) (?:try|guess)) ?)+$"
 )
+_MANNERS = re.compile(r"^(?:sorry|sir|diablo|milim|please|really|actually)(?: (?:sorry|sir|diablo|milim))*$")
 _OPENING = re.compile(
     r"^\W*(?:(?:um+|uh+|oh|well|hm+)\W+)*(?:(yes|yeah|yep|yup|sure|i do|i know (?:it|that|this)(?: one)?|i think so|maybe)|"
     r"no idea|no|nope|nah|not really|not sure|i'?m not sure|i (?:don'?t|do not)(?: know)?(?: (?:it|that|this)(?: one)?)?)\b[\s,.;:!?、。]+(?:(?:but|and)\s+)?", re.I)
@@ -347,9 +348,11 @@ def _opened(text):
     return rest, doubts
 
 
-def doubted(text):
-    """Whether he said he does not know it before he gave a meaning in the same line."""
-    return _opened(text)[1]
+def doubted(text, accepted=()):
+    """Whether he said he does not know it before he gave a meaning in the same line. A meaning that opens
+    with a no itself, such as "I don't eat meat", is no doubt."""
+    whole = plain(text)
+    return _opened(text)[1] and not any(whole == plain(answer) for answer in accepted)
 
 
 def _known(text, item):
@@ -364,6 +367,8 @@ def _known(text, item):
     rest, doubts = _opened(text)
     if rest == text:
         return None
+    if doubts and _MANNERS.match(plain(rest, fold=False)):
+        return GIVE_UP, ""
     found, left = judge(rest, dict(item, if_known=False))
     if found == UNSURE:
         return UNSURE, text

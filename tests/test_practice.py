@@ -1,6 +1,7 @@
 import asyncio
 import json
 import random
+import re
 import sys
 import tempfile
 import unittest
@@ -405,11 +406,12 @@ class GuessCase(Base):
             item = self.state["item"]
             self.assertTrue(item["new"])
             self.assertEqual((item["kind"], item["colour"]), (answers.MEAN, green.NEW))
-            self.assertRegex(self.state["question"], "(?i)new.*(do you know|any idea)" if item["if_known"] else "(?i)new.*mean")
-            shown = json.dumps(practice.view()["session"], ensure_ascii=False).lower()
+            self.assertRegex(self.state["question"], "(?i)new.*(do you know|any idea)" if item["if_known"] else "(?i)new.*(mean|english)")
+            view = practice.view()["session"]
+            self.assertEqual(view["item"]["meaning"], "")
+            shown = " ".join([view["item"]["question"], *(line["text"] for line in view["lines"])]).lower()
             for meaning in {item["meaning"], *item["accept"]}:
-                self.assertNotIn(meaning.lower(), self.state["question"].lower().replace("means", ""))
-                self.assertNotIn(f'"{meaning.lower()}"', shown)
+                self.assertNotRegex(shown, rf"\b{re.escape(meaning.lower())}\b")
             practice.stop(NOW)
 
     def test_he_knows_it(self):
@@ -481,6 +483,39 @@ class GuessCase(Base):
             self.assertIn("weather", out["reply"].lower(), text)
             self.assertNotEqual(out["coach"]["id"], item["id"], text)
 
+    def test_a_polite_no_gets_the_guess_too(self):
+        for text in ("No, sorry.", "Nope, sorry sir", "No, Diablo"):
+            self.meet("天気")
+            out = self.take(text)
+            self.assertEqual(out["verdict"], answers.GIVE_UP, text)
+            self.assertRegex(out["reply"], "(?i)guess")
+
+    def test_a_meaning_that_opens_with_a_no_is_no_guess(self):
+        source = {"line": "肉を食べません", "reading": "にくをたべません", "meaning": "I don't eat meat", "level": 1, "accept": ["I don't eat meat"],
+                  "words": [{"word": "肉", "reading": "にく", "meaning": "meat"}]}
+        practice.start("diablo", NOW, self.rng)
+        session, state = practice._open()
+        practice._ask(state, practice._item(source, answers.MEAN, "肉", colour=green.RED), "?", NOW, self.rng)
+        db.coach_save(session, state["persona"], state)
+        self.assertEqual(self.take("I don't eat meat.")["verdict"], answers.RIGHT)
+        self.assertEqual(self.tries("肉"), [("heard", True)])
+
+    def test_saying_it_after_a_no_moves_no_colour(self):
+        self.meet("駅", green.YELLOW, answers.SAY)
+        self.take("I don't know")
+        self.assertEqual(self.take("えき")["verdict"], answers.RIGHT)
+        self.assertEqual(self.tries("駅"), [("echo", True)])
+        self.assertIn("駅", [back["item"]["line"] for back in self.state["again"]])
+
+    def test_the_question_is_not_worded_the_same_twice_in_a_row(self):
+        recent = []
+        said = []
+        for _ in range(40):
+            said.append(practice_lines.vary(practice_lines.KNOW, recent, self.rng, line="犬"))
+            for other in (practice_lines.COLOUR[green.RED], practice_lines.NOT_QUITE):
+                practice_lines.vary(other, recent, self.rng, line="犬", meaning="dog")
+        self.assertFalse([one for one, after in zip(said, said[1:]) if one == after])
+
     def test_a_yes_every_time_does_not_go_on_for_ever(self):
         item = self.meet("天気")
         for _ in range(practice.ROUNDS + 1):
@@ -517,6 +552,9 @@ class GuessCase(Base):
             coach.mark("駅", False, how=coach.SAID, now=NOW - DAY)
             kinds = {self.kind_of("駅") for _ in range(40)} - {None, answers.MEAN}
             self.assertEqual(kinds, {answers.SAY_AFTER})
+            coach.mark("駅", True, how=coach.SAID, now=NOW - DAY + 60)
+            kinds = {self.kind_of("駅") for _ in range(40)} - {None, answers.MEAN}
+            self.assertEqual(kinds, {answers.SAY})
 
     def kind_of(self, word):
         item = practice.choose(json.loads(json.dumps(self.state)), NOW, self.rng)
@@ -565,6 +603,11 @@ class GuessCase(Base):
         self.assertNotIn("weather", told.lower())
         self.meet("犬")
         self.assertIn("weather", " ".join(line["text"] for line in practice.view()["session"]["lines"]).lower())
+        reply = self.meet("元気ですか", green.RED, answers.REPLY)
+        asked = {"role": "assistant", "text": "元気ですか?", "meta": {"result": {"coach": {"id": reply["id"], "line": reply["line"]}, "say": ["元気ですか?"]}}}
+        told = {"role": "assistant", "text": "You'd say 元気です. 犬?", "meta": {"result": {
+            "coach": {"id": "next", "line": "犬"}, "say": ["You'd say 元気です.", "犬?"], "was": {"id": reply["id"], "line": reply["answer"]}}}}
+        self.assertEqual([text for _, text in practice._told([asked, told], dict(reply, id="again"))], ["犬?"])
 
     def test_the_new_lines_are_calm_and_ask_for_the_english(self):
         spoken = [*practice_lines.KNOW, *practice_lines.GO_ON, *practice_lines.NOT_QUITE, *sum(practice_lines.GUESS.values(), ()),

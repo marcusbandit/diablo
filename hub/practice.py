@@ -18,7 +18,7 @@ Marcus asked on 2026-12-13 to guess before he is told anything. So a word he has
 green, is said and he is asked whether he knows it. A no gets him one guess, and only a wrong guess, or
 not wanting to guess, gets the meaning. He is first asked to say a word in Japanese, and told how only
 when that did not work. A green word he gets wrong has a hint and a second try before the answer. A right guess after a no
-counts as met, never as known (green.GUESS). A missed word comes back a few questions later. Every question
+counts as met, never as known (green.GUESS, and green.ECHO for a word he had to say). A missed word comes back a few questions later. Every question
 carries the colour of its word, which is left out where the name of the colour is the answer itself.
 
 Everything he says gets something said back, and every time a question is asked it says whether it
@@ -261,7 +261,7 @@ def choose(state, now, rng=random):
         for card in due + first:
             source = _line_for(dict(card, box=0), held, skip, rng)
             if source:
-                failed = card["how"] == coach.SAID and not card["box"] and card["wrong_count"]
+                failed = card["how"] == coach.SAID and (card["last_wrong"] or 0) > (card["last_right"] or 0)
                 return _item(source, answers.SAY_AFTER if failed else answers.SAY, card["word"], colour=card["colour"])
         return None
 
@@ -324,9 +324,9 @@ def _onwards(state, now, rng):
 def _mark(state, right, now):
     item = state["item"]
     how = {answers.MEAN: coach.HEARD, answers.SAY_AFTER: green.ECHO}.get(item["kind"], coach.SAID)
-    guessed = right and item["kind"] == answers.MEAN and item.get("guessing")
+    guessed = right and item.get("guessing")
     if guessed:
-        how = green.GUESS
+        how = green.GUESS if item["kind"] == answers.MEAN else green.ECHO
     words = item["words"] if right and not guessed else [word for word in item["words"] if word["word"] == item["target"]] or item["words"][:1]
     if not (item["tries"] and right):
         for word in words:
@@ -806,7 +806,7 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
         if current != session or state["item"]["id"] != item_id:
             return _stale(state)
         item = state["item"]
-        if verdict == answers.RIGHT and item.get("if_known") and answers.doubted(text):
+        if verdict == answers.RIGHT and item.get("if_known") and answers.doubted(text, item["accept"]):
             item["guessing"] = True
         said = settle(state, verdict, now, rng, aside)
         if passed:
@@ -814,7 +814,7 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
         result = dict(_result(state, said, verdict), **({"passed": True} if passed else {}))
         if state["item"]["id"] != item_id:
             state["was"] = result["was"] = {
-                "line": item["answer"] or item["line"], "meaning": item["meaning"], "right": verdict == answers.RIGHT,
+                "id": item["id"], "line": item["answer"] or item["line"], "meaning": item["meaning"], "right": verdict == answers.RIGHT,
                 "colour": item.get("colour", ""), "pitch": pitch.of(item["line"], item["reading"]) if item["kind"] == answers.SAY else None}
         _keep(session, state, said, verdict, now, text, source, client_id, result)
         return result
@@ -834,10 +834,11 @@ def _told(rows, item):
             result = meta.get("result") or {}
             opened, say = result.get("coach") or {}, list(result.get("say") or [])
             asked[opened.get("id")] = opened.get("line")
-            was = (result.get("was") or {}).get("line") == item["line"]
+            before = result.get("was") or {}
+            was = item["line"] in (before.get("line"), asked.get(before.get("id")))
             again = opened.get("line") == item["line"] and opened.get("id") != item["id"]
             if was or again:
-                moved = say[-1:] if result.get("was") else []
+                moved = say[-1:] if before else []
                 said = [] if was else say[:-1] if moved else []
                 text = " ".join(said + ([] if again else moved))
         if text:
