@@ -239,10 +239,17 @@ def _heard(b, data, filename, expect, meaning):
     clip is heard as Japanese, and as English too, so what was plainly English stays so."""
     if not expect:
         return _post(b, data, filename)
+
+    def told():
+        try:
+            return _post(b, data, filename, "ja", expect)[0], None
+        except ERRORS as error:
+            log.warning("no reading told the word from %s: %s", b["name"], type(error).__name__)
+            return None
+
     japanese, _, model = _post(b, data, filename, "ja")
     english = _post(b, data, filename, "en")[0]
-    text = japanesefirst.pick(english, [lambda: (japanese, None)], expect,
-                              biased=lambda: (_post(b, data, filename, "ja", expect)[0], None), meaning=meaning)
+    text = japanesefirst.pick(english, [lambda: (japanese, None)], expect, biased=told, meaning=meaning)
     return text, "ja" if answers.SCRIPT.search(text) else "en", model
 
 

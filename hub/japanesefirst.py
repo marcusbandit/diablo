@@ -12,7 +12,7 @@ writes down sounds can still find the Japanese in it.
 
 import re
 
-from . import answers, personas, romaji
+from . import answers, personas, romaji, route
 
 INVENTED = re.compile("ご視聴|ご清聴|チャンネル登録|次の動画|字幕|お会いしましょう")
 WORST_LOGPROB = -1.25
@@ -21,7 +21,7 @@ CHARS_PER_S = 14.0
 SENTENCE_WORDS = 4
 MIXED_WORDS = 3
 NOISE = frozenset(("こ",))
-KATAKANA = re.compile("[\u30a1-\u30fa\u30fc]")
+NATIVE = re.compile("[\u3040-\u309f\u3400-\u4dbf\u4e00-\u9fff]")
 CLAUSE = re.compile("[.,;:!?。、！？]+")
 SENSES = re.compile(r"[,;/]|\bor\b|\([^)]*\)")
 
@@ -48,10 +48,19 @@ def _sentence(text, logprob):
     return not any(word not in romaji.english() and romaji.is_japanese(word) for word in words)
 
 
+def _ordered(text):
+    """Whether an English line too long to be a guess is an order about the home, mail or a reminder,
+    which Whisper told Japanese would translate."""
+    if answers.guesswork(text):
+        return False
+    found = route.features(text)
+    return bool(found["request"] and (found["home"] or found["mail"] or found["reminder"]))
+
+
 def _spelled_out(text):
-    """Whether a reading is mostly katakana, the way a model told Japanese writes down the sound of
-    English."""
-    return 2 * len(KATAKANA.findall(text)) > len(answers.SCRIPT.findall(text))
+    """Whether a reading has no hiragana and no kanji, the way a model told Japanese writes down the
+    sound of English."""
+    return not NATIVE.search(text)
 
 
 def _mixed(text):
@@ -85,7 +94,7 @@ def pick(english, readers, expect, logprob=None, seconds=0.0, biased=None, meani
         if answers.said_right(text, expect) == answers.RIGHT:
             return text
         readings.append(text)
-    if _sentence(english, logprob):
+    if _sentence(english, logprob) or _ordered(english):
         return english
     if biased and any(answers.said_right(text, expect) == answers.CLOSE for text in readings):
         text, sure = biased() or ("", None)

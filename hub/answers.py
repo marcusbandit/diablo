@@ -133,7 +133,9 @@ _NOT_THAT = re.compile(r"\W*(?:or|no|not|means?)\b", re.I)
 _TOLD = re.compile(r"^(?:(?:but|and|well|oh|no|yes|yeah) )*i (?:just |already |did )*(?:say|said)\b")
 _ASIDE_WORDS = 3
 _GUESS_WORDS = 2
-_ABOUT_WORD = re.compile(r"\b(?:what|which|why|how|kanji|mean|means|meaning|word|japanese|english|say|spell|pronounce|read)\b")
+_GUESS_CHARS = 6
+_ABOUT_WORD = re.compile(r"\b(?:what|which|why|how|kanji|mean|means|meaning|word|japanese|english|say|spell|pronounce|read|explain|"
+                         r"polite|formal|casual|informal|rude|slang|example|grammar|particle|verb|noun|adjective)\b|意味|いみ|どういう|英語|えいご")
 _SAYS_IT = re.compile(
     r"^(?:(?:um+|uh+|oh|well|so|okay|and|but|no|wait) )*"
     r"(?:(?:shall|should|must|do|did|can|could|may|am) (?:i|you want me to)(?: (?:have|need) to)?|(?:you )?want me to|"
@@ -320,14 +322,15 @@ def _nothing_said(words):
 
 def guesswork(text):
     """Whether a line is short enough that it can only be his answer: a word or two once the words
-    around an answer are taken off."""
+    around an answer are taken off, and no more Japanese than a word or a short phrase."""
     words = plain(text, fold=False)
-    return len((_LEAD.sub("", words).strip() or words).split()) <= _GUESS_WORDS
+    written = SCRIPT.findall(str(text or ""))
+    return len(written) <= _GUESS_CHARS and len((_LEAD.sub("", words).strip() or words).split()) <= _GUESS_WORDS
 
 
 def about(text):
     """Whether a line asks something about the word, the line or what he is to do."""
-    return bool(_ABOUT_WORD.search(plain(text, fold=False)))
+    return bool(_ABOUT_WORD.search(plain(text, fold=False)) or _ABOUT_WORD.search(str(text or "")))
 
 
 def control(text):

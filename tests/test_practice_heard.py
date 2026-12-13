@@ -56,6 +56,16 @@ class GuessCase(Case):
         self.brain.assert_not_awaited()
         self.assertEqual(db.messages_since(0), [])
 
+    def test_a_question_about_the_word_is_not_a_guess(self):
+        for line in ("Explain that.", "Is that polite?", "Is it formal?", "どういう意味"):
+            with self.subTest(line=line):
+                self.assertTrue(answers.about(line))
+        self.assertFalse(answers.guesswork("どういう意味ですか、もう少し説明してください"))
+        self.assertTrue(answers.guesswork("水です"))
+        self.judged("explain")
+        item = self.asked(practice_words_item("水"), answers.MEAN)
+        self.assertNotEqual(self.chat("Explain that.", practice=item["id"]).get("verdict"), "wrong")
+
     def test_ready_is_a_guess_at_what_a_word_means(self):
         self.judged("thinking")
         item = self.asked(RIGHT_SIDE, answers.MEAN)
@@ -168,6 +178,12 @@ class Desk(unittest.TestCase):
                 self.assertNotEqual(answers.said_right(got, ["猫", "ねこ"]), answers.RIGHT)
                 self.assertEqual(got, english)
 
+    def test_a_short_order_is_not_taken_as_its_translation(self):
+        self.assertEqual(self.heard("Turn lights off.", "電気を消して", ["猫", "ねこ"], japanese="電気を消して"), "Turn lights off.")
+
+    def test_an_answer_in_katakana_with_grammar_stays_japanese(self):
+        self.assertEqual(self.heard("Call he this.", "コーヒーです", ["水です"], japanese="コーヒーです"), "コーヒーです")
+
     def test_the_english_word_is_not_the_japanese_one_translated(self):
         for sense in ("Today.", None):
             with self.subTest(sense=sense):
@@ -261,6 +277,18 @@ class HubCase(Case):
         _, _, fields = hub_stt._request(dict(openai, kind="elevenlabs"), "clip.wav", "ja", ("これ",))
         self.assertIn(("language_code", "ja"), fields)
         self.assertIn(("keyterms", "これ"), fields)
+
+
+class BiasCase(unittest.TestCase):
+    def test_a_failed_reading_told_the_word_keeps_the_others(self):
+        def post(b, data, filename, language="", words=()):
+            if words:
+                raise httpx.ReadTimeout("slow")
+            return ("Neck.", "en", "m") if language == "en" else ("ねっこ", "ja", "m")
+
+        with mock.patch.object(hub_stt, "_post", post):
+            text = hub_stt._heard({"name": "local"}, b"", "a.wav", ("猫", "ねこ"), "cat")[0]
+        self.assertEqual(text, "ねっこ")
 
 
 class CalmCase(Case):

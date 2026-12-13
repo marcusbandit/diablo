@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass, field
 
 from hub import furigana, japanese, romaji
-from hub.japanesefirst import CHARS_PER_S, INVENTED, WORST_LOGPROB
+from hub.japanesefirst import CHARS_PER_S, INVENTED, NATIVE, WORST_LOGPROB
 
 LOW_LOGPROB = -0.55
 LOST_WORD_S = 2.5
@@ -47,7 +47,6 @@ NEARBY = 6
 FEW_WORDS = 8
 
 SCRIPT = re.compile("[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ々]")
-NATIVE = re.compile("[\u3040-\u309f\u3400-\u4dbf\u4e00-\u9fff]")
 ABOUT = re.compile(r"\b(?:means?|meant|meaning|say|said|saying|word|translate|translation|japanese|kanji)\b", re.IGNORECASE)
 LEADING = frozenset("wa ga wo".split())
 ENDINGS = frozenset("ka ne yo na no wa ga o de desu des mas ni to mo".split())
