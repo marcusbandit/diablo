@@ -68,6 +68,8 @@ function meal(v: unknown): Meal | null {
   };
 }
 
+export const readMealList = (v: unknown): Meal[] => arr(v).map(meal).filter((x): x is Meal => x !== null);
+
 /** How the log and Health Connect stand, from GET /v1/health/meals. */
 export type MealSync = { logged: number; written: number; waiting: number; read: number; maybeTwice: number };
 
@@ -84,7 +86,7 @@ export function readMeals(blocks: Block[] | null): Meals | null {
   return {
     dayStart: num(b.day_start) ?? 0,
     now: num(b.now) ?? Date.now() / 1000,
-    meals: arr(b.meals).map(meal).filter((x): x is Meal => x !== null),
+    meals: readMealList(b.meals),
     today: {
       kcal: num(t.kcal) ?? 0,
       meals: num(t.meals) ?? 0,
@@ -180,23 +182,4 @@ export const unitOf = (k: Key) => (k.endsWith("_mg") ? "mg" : "g");
 export function amount(v: number | undefined): string {
   if (v === undefined) return "";
   return v >= 10 ? String(Math.round(v)) : String(round1(v));
-}
-
-/**
- * The meals by the day they count for, newest day first. The hub names each meal's day by its own
- * 04:00 roll in local time; rounding the gap in days keeps a 23 or 25 hour day around a clock change
- * whole. A meal without a day falls back to its own time.
- */
-export function byDay(meals: Meal[], dayStart: number): { offset: number; start: number; meals: Meal[] }[] {
-  const out: { offset: number; start: number; meals: Meal[] }[] = [];
-  for (const m of meals) {
-    const offset = Math.max(0, m.day !== null ? Math.round((dayStart - m.day) / 86400) : Math.ceil((dayStart - m.ts) / 86400));
-    let day = out.find((d) => d.offset === offset);
-    if (!day) {
-      day = { offset, start: dayStart - offset * 86400, meals: [] };
-      out.push(day);
-    }
-    day.meals.push(m);
-  }
-  return out.sort((a, b) => a.offset - b.offset);
 }

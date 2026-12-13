@@ -214,6 +214,19 @@ def display_name(text):
 
 
 def load_custom(path):
+    out = read_custom(path)
+    CUSTOM_BY_ID.update(out)
+    return out
+
+
+def swap_custom(path=None):
+    """Makes the file's custom moves the only ones, in one step, so a reader on another thread never finds
+    the list empty or changing under it."""
+    global CUSTOM_BY_ID
+    CUSTOM_BY_ID = read_custom(path) if path is not None else {}
+
+
+def read_custom(path):
     p = Path(path)
     if not p.exists():
         return {}
@@ -237,7 +250,6 @@ def load_custom(path):
                 **({"muscles": meta["muscles"]} if isinstance(meta.get("muscles"), dict) else {}),
                 **({"tendons": meta["tendons"]} if isinstance(meta.get("tendons"), dict) else {}),
             }
-    CUSTOM_BY_ID.update(out)
     return out
 
 
@@ -304,8 +316,9 @@ def is_deictic(text):
 def entry(ident):
     if ident in BY_ID:
         return dict(BY_ID[ident])
-    if ident in CUSTOM_BY_ID:
-        return dict(CUSTOM_BY_ID[ident])
+    custom = CUSTOM_BY_ID.get(ident)
+    if custom:
+        return dict(custom)
     return None
 
 

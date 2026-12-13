@@ -42,6 +42,8 @@ SESSION_SETS = 3
 DAY_END_H = 3
 SET_SPACING_S = 90
 LOG_TAIL = 256 * 1024
+LOG_WHOLE = 8 * 1024 * 1024
+MAX_DAYS = 400
 PLAN_GROUPS = ("push", "legs", "pull", "core")
 PLAN_DEFAULT = {"push": "push-ups", "legs": "squats", "pull": "inverted rows", "core": "lying leg raises"}
 PLAN_TASK = "Plan Marcus's next"
@@ -218,12 +220,11 @@ def custom_file():
 
 
 def _sync_custom():
-    exercises.CUSTOM_BY_ID.clear()
     try:
         path = custom_file()
     except Exception:
-        return
-    exercises.load_custom(path)
+        path = None
+    exercises.swap_custom(path)
 
 
 def _number(key, default, low, high):
@@ -294,33 +295,45 @@ def pending(since, lines=None):
 _tail_cache = {"key": None, "lines": []}
 
 
+_whole_cache = {"key": None, "lines": []}
+
+
 def log_tail():
     """The newest part of pushup's own log, for recent exercises, set sizes and the desktop's
     sessions. Read only, and read again only when the file changed."""
+    return _read_log(_tail_cache, LOG_TAIL)
+
+
+def whole_log():
+    """pushup's log far enough back for the history, years of it."""
+    return _read_log(_whole_cache, LOG_WHOLE)
+
+
+def _read_log(cache, limit):
     path = state_dir() / "log.jsonl"
     try:
         stat = path.stat()
     except OSError:
         return []
     key = (str(path), stat.st_mtime_ns, stat.st_size)
-    if _tail_cache["key"] == key:
-        return list(_tail_cache["lines"])
-    lines = _read_tail(path)
-    _tail_cache.update(key=key, lines=lines)
+    if cache["key"] == key:
+        return list(cache["lines"])
+    lines = _read_tail(path, limit)
+    cache.update(key=key, lines=lines)
     return list(lines)
 
 
-def _read_tail(path):
+def _read_tail(path, limit=LOG_TAIL):
     try:
         with open(path, "rb") as handle:
             handle.seek(0, os.SEEK_END)
             size = handle.tell()
-            handle.seek(max(0, size - LOG_TAIL))
+            handle.seek(max(0, size - limit))
             raw = handle.read().decode("utf-8", "replace")
     except OSError:
         return []
     lines = raw.splitlines()
-    if size > LOG_TAIL and lines:
+    if size > limit and lines:
         lines = lines[1:]
     out = []
     for line in lines:
@@ -998,6 +1011,79 @@ def day_name(date, today):
     if gap == 1:
         return "Yesterday"
     return f"{day.strftime('%a')} {day.day} {day.strftime('%b')}"
+
+
+def day_moves(sets):
+    """One day's sets by exercise, in the order he first did them."""
+    moves = {}
+    for entry in sets:
+        ident = exercises.resolve(entry["exercise"])
+        known = exercises.entry(ident) if ident else None
+        key = ident or exercises.clean_id(entry["exercise"])
+        move = moves.setdefault(key, {
+            "id": key, "name": exercises.name_of(entry["exercise"]), "group": known["group"] if known else "other",
+            "timed": bool(known and known.get("timed")), "sets": [], "kg": [], "kinds": []})
+        weight = entry.get("weight_kg")
+        heavy = isinstance(weight, (int, float)) and not isinstance(weight, bool) and weight > 0
+        move["sets"].append(entry["did"])
+        move["kg"].append(round(float(weight), 2) if heavy else None)
+        move["kinds"].append((entry.get("weight_kind") or "total") if heavy else None)
+    return [move if any(move["kg"]) else {k: v for k, v in move.items() if k not in ("kg", "kinds")} for move in moves.values()]
+
+
+def trainings(lines, log, now):
+    """Every training logged as a whole (climbing, a run), oldest first. A day's activity that pushup's own
+    log has is not read from the inbox too, as pushup counts it; two runs in the inbox are two runs."""
+    out, had, seen = [], set(), set()
+    for mine, entry in [*((True, e) for e in log), *((False, e) for e in lines)]:
+        minutes = entry.get("minutes")
+        if entry.get("result") != "session" or entry["ts"] > now or isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
+            continue
+        day = day_of(entry["ts"])
+        what = entry.get("label") or entry.get("activity") or "training"
+        key = (day, entry.get("activity"))
+        if entry.get("id") and entry["id"] in seen or not mine and key in had:
+            continue
+        seen.add(entry.get("id"))
+        if mine:
+            had.add(key)
+        out.append({"day": day, "ts": entry["ts"], "what": str(what)[:60], "minutes": int(minutes),
+                    "effort": entry.get("effort") if entry.get("effort") in EFFORTS else None})
+    return sorted(out, key=lambda one: one.pop("ts"))
+
+
+def wanted_days(since, until, today):
+    try:
+        first, last = dt.date.fromisoformat(str(since)), min(dt.date.fromisoformat(str(until)), today)
+    except ValueError:
+        raise ValueError("since and until are dates like 2026-03-10")
+    if (last - first).days >= MAX_DAYS:
+        raise ValueError(f"at most {MAX_DAYS} days at a time")
+    return [(first + dt.timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
+
+
+def days(since, until, now=None):
+    """The history the app draws: a row per training day (07:00 to 07:00) from since to until, rest days
+    included, each with its exercises and their sets and the trainings logged as a whole. first is the first
+    day anything was logged; a day before it is unknown, not a rest day."""
+    now = time.time() if now is None else now
+    _sync_custom()
+    today = day_of(now)
+    asked = wanted_days(since, until, dt.date.fromisoformat(today))
+    lines, log_lines = inbox_lines(), whole_log()
+    by_day, seen = {}, set()
+    for entry in done_sets(lines, log_lines):
+        if entry["ts"] > now or (entry.get("id") and entry["id"] in seen):
+            continue
+        seen.add(entry.get("id"))
+        by_day.setdefault(day_of(entry["ts"]), []).append(entry)
+    whole = {}
+    for one in trainings(lines, log_lines, now):
+        whole.setdefault(one.pop("day"), []).append(one)
+    return {
+        "today": today, "first": min([*by_day, *whole], default=None), "now": now,
+        "days": [{"day": day, "moves": day_moves(by_day.get(day, [])), "trainings": whole.get(day, [])} for day in asked],
+    }
 
 
 def push_ups_today(data, waiting):
