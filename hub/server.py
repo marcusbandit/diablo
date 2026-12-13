@@ -146,6 +146,10 @@ class ChatIn(BaseModel):
     transcript: str = ""
     # "attached" or "detached": which of its windows the launcher sent the line from. Only shown.
     window: str = ""
+    # The phone reads the reply to this line aloud by itself, also when it was typed. The brain is told,
+    # so it writes for the ear; nothing else changes, and the line is never taken for speech. Source
+    # phone only.
+    aloud: bool = False
     # The question this line answers, when it was heard in the window the ears reopen after a
     # question asked aloud: {"question", "said" (the reply it was said in), "persona" (who asked),
     # "age_s", "options" (optional names)}. The line then runs no quick path, goes to whoever asked,
@@ -170,7 +174,7 @@ async def line_origin(body, caller, source, attached, wait=True):
             kind=body.device_kind, spoken=spoken_turn(source, body.persona), context=body.context,
             images=len(body.images or []), where=body.where, attached=attached, desktop=body.desktop,
             transcript=body.transcript, phone_device=phone_reporter(caller),
-            machine=body.host, window=body.window)
+            machine=body.host, window=body.window, aloud=body.aloud and source == "phone")
     except Exception:
         logger.exception("could not record where the line came from")
         return None
@@ -1661,6 +1665,7 @@ class AnswerIn(BaseModel):
     client: str = ""
     host: str = ""
     window: str = ""
+    aloud: bool = False
 
 
 class CancelIn(BaseModel):
@@ -1730,7 +1735,7 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
     # turn, and may_answer above read the desk's.
     heard = source == "voice"
     sent = {"source": source, "client_id": body.client_id, "client": body.client, "window": body.window,
-            "host": "" if heard else body.host, "input": "" if heard else "typed"}
+            "host": "" if heard else body.host, "input": "" if heard else "typed", "aloud": body.aloud}
     if found.get("action"):
         came = await line_origin(ChatIn(text=body.text, **sent), caller, source, None, wait=False)
         try:
@@ -3256,6 +3261,9 @@ class SumUpIn(BaseModel):
     text: str = ""
     said: str = ""
     persona: str = ""
+    # "phone" for a reply the phone app reads aloud: the sum-up then ends by saying the rest is in the
+    # chat, since he typed and no microphone waits for an answer.
+    place: str = ""
 
 
 @app.post("/v1/voice/sum-up")
@@ -3263,7 +3271,7 @@ async def voice_sum_up(body: SumUpIn, caller: dict = Depends(require_token)):
     """What to say aloud for a reply too long to read out: {"text", "said", "persona"} gives
     {"say", "via", "ms"}, an opening that it ran long, the gist, and the offer to read it all or open
     the chat. said is what was already spoken of it. An empty say means it failed; the ears then cut it."""
-    return await sumup.sum_up(body.text, body.said, body.persona)
+    return await sumup.sum_up(body.text, body.said, body.persona, body.place)
 
 
 class VoiceTimingIn(BaseModel):
@@ -3312,12 +3320,24 @@ class VoicePlaceIn(BaseModel):
     state: str = ""
 
 
+def own_phone_reply(message, caller):
+    """Whether this is a reply to a line the calling device itself sent as a phone."""
+    message, name = message.strip(), origin_mod.record(caller, "phone")["device"]
+    found = db.get_message(int(message)) if message.isdecimal() and len(message) < 19 else None
+    if not name or found is None or found["role"] != "assistant" or found["source"] != "phone":
+        return False
+    meta = found["meta"] or {}
+    line, _ = db.by_client_id(meta.get("client_id"), meta.get("section"))
+    return (((line or {}).get("meta") or {}).get("origin") or {}).get("device") == name
+
+
 @app.post("/v1/voice/place")
 def voice_place(body: VoicePlaceIn, caller: dict = Depends(require_token)):
-    """How far the desk's voice got in a reply: every line heard, the last one up to the word it stopped on,
+    """How far the voice got in a reply: every line heard, the last one up to the word it stopped on,
     and whether the whole reply was said. The reply gets meta.voice_place, or loses it. state is how much of
-    the reply was played, kept as meta.aloud (hub/heard.py)."""
-    if not caller.get("master"):
+    the reply was played, kept as meta.aloud (hub/heard.py). A paired phone may tell it of a reply to a
+    line it sent, by the reply's id, since it reads those aloud itself."""
+    if not caller.get("master") and not own_phone_reply(body.message, caller):
         raise HTTPException(status_code=403, detail="only the hub token may report what was said")
     if not body.client_id.strip() and not body.message.strip():
         raise HTTPException(status_code=400, detail="client_id or message is needed")

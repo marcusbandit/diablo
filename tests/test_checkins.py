@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, checkins, db, devices, events, personas, proactive, questions, server, settings, standby
+from hub import autoship, brains, checkins, db, devices, events, personas, proactive, questions, server, settings, standby
 from hub.modules import meals
 
 TOKEN = "test-token"
@@ -188,7 +188,7 @@ class ReplyCase(unittest.TestCase):
 ME = "someone-example"
 
 
-def fake_github(now, reviews=(), issues=(), runs=None):
+def fake_github(now, reviews=(), issues=(), runs=None, repos=(f"{ME}/hub",)):
     def get(path, params=None):
         if path == "/user":
             return {"login": ME}
@@ -197,7 +197,7 @@ def fake_github(now, reviews=(), issues=(), runs=None):
             return {"items": list(items)}
         if path == "/user/repos":
             pushed = dt.datetime.fromtimestamp(now - 600, dt.timezone.utc).isoformat()
-            return [{"full_name": f"{ME}/hub", "default_branch": "main", "pushed_at": pushed},
+            return [*({"full_name": name, "default_branch": "main", "pushed_at": pushed} for name in repos),
                     {"full_name": f"{ME}/old-fork", "fork": True, "default_branch": "main", "pushed_at": pushed}]
         if path.endswith("/actions/runs"):
             return {"workflow_runs": list(runs or [])}
@@ -232,6 +232,19 @@ class GitHubCase(unittest.TestCase):
     def test_an_old_or_fixed_failure_is_quiet(self):
         get = fake_github(NOON, runs=[run(9, "success"), run(8, "failure"), run(7, "failure", workflow=2, age_s=8 * 3600)])
         self.assertEqual(checkins.github_events(ME, get, NOON), [])
+
+
+    def test_a_failed_run_in_diablos_own_repo_is_never_news(self):
+        own = f"{ME}/Own-Repo"
+        get = fake_github(NOON, runs=[run(3, "failure")], repos=(own, f"{ME}/hub"))
+        with mock.patch.object(autoship, "REPO", own.lower()):
+            self.assertEqual([e["line"] for e in checkins.github_events(ME, get, NOON)], ["CI failed on main in hub."])
+
+    def test_other_news_from_diablos_own_repo_still_counts(self):
+        get = fake_github(NOON, issues=[item("sam-example", "Crash on start")], runs=[run(3, "failure")])
+        with mock.patch.object(autoship, "REPO", f"{ME}/hub"):
+            self.assertEqual([e["line"] for e in checkins.github_events(ME, get, NOON)],
+                             ["sam-example opened an issue on hub, Crash on start."])
 
 
 class LoopBase(unittest.TestCase):
@@ -466,6 +479,18 @@ class GitHubLoopCase(LoopBase):
         out, _ = self.ticks([T0 + 400, T0 + 460], loop=loop)
         self.assertEqual(out, [None, "github"])
         self.assertEqual(self.said, [("tell", "alex-example opened an issue on hub, New crash.", personas.DIABLO)])
+
+
+    def test_a_notice_queued_by_an_older_hub_is_dropped_and_another_repos_is_told(self):
+        settings.set_setting("checkins.github", "on")
+        settings.set_setting("checkins.meal", "off")
+        own = checkins.repo_name(autoship.REPO)
+        queue = [{"key": "ci:1", "line": f"ci failed on main in {own}.", "at": T0 - 60},
+                 {"key": "ci:2", "line": f"ci failed on main in not-{own}.", "at": T0 - 60}]
+        self.state.write_text(json.dumps({"github": {"queue": queue, "seen": ["ci:1", "ci:2"], "seeded": True, "polled_at": T0}}))
+        self.ticks([T0, T0 + 60, T0 + 200, T0 + 400])
+        self.assertEqual(self.said, [("tell", f"ci failed on main in not-{own}.", personas.DIABLO)])
+        self.assertEqual(json.loads(self.state.read_text())["github"]["queue"], [])
 
 
 class ServerCase(LoopBase):

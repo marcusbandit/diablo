@@ -181,6 +181,19 @@ object HubLink {
     return postBytes(context, "/v1/speech", "application/json", body, readMs = readMs, retrySlow = false)
   }
 
+  /** What to say for a reply too long to read out, or empty when the hub has nothing. Blocks. */
+  fun sumUp(context: Context, text: String, persona: String?): String {
+    val body = JSONObject().put("text", text).put("place", "phone").apply { persona?.let { put("persona", it) } }
+    return JSONObject(post(context, "/v1/voice/sum-up", "application/json", body.toString().toByteArray(), readMs = 25_000, retrySlow = false)).optString("say", "").trim()
+  }
+
+  /** How much of a reply was played here: all, part, short, cut or none, and the words heard. Blocks. */
+  fun played(context: Context, message: Long, state: String, said: String) {
+    val body = JSONObject().put("message", message.toString()).put("state", state).put("over", state == "all")
+      .put("said", JSONArray().apply { if (said.isNotEmpty()) put(said) })
+    post(context, "/v1/voice/place", "application/json", body.toString().toByteArray(), readMs = 8_000)
+  }
+
   /** A clip transcribed by the hub's speech to text, in the order the hub keeps for phones. */
   fun transcribe(context: Context, wav: ByteArray): String {
     val out = post(context, "/v1/stt", "audio/wav", wav, readMs = 60_000 + wav.size / 32, extra = mapOf("X-Filename" to "phone.wav", "X-Stt-For" to "phone"), retrySlow = false)
