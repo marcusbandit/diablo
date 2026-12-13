@@ -100,18 +100,20 @@ _ENDS = re.compile(
     rf"|\b{_COACH_MODE} (?:and|ant|an|hand|send|in|n)$|^(?:and|ant|an|hand|send|in)(?: the)? {_COACH_MODE}$"
 )
 _ENDS_PRACTICE = re.compile(
-    r"(?:^|\b(?:please|just|now|and|so|okay|ok|then|well|let us|want to|like to|(?:can|could|will|would) you|(?:can|could|shall|should|may) (?:we|i)) )"
-    r"(?:end|stop|quit|finish|exit|leave|close|pause|(?:turn|switch|shut) off)(?: (?:this|that|the|our|my|with|japanese|language))* "
-    r"(?:practi[cs](?:e|ing)|session|lesson|training)(?: (?:session|lesson|now|here|for now|for today|today|please|thanks|thank you|sir|diablo|milim))*$"
+    r"\b(?:end|stop|quit|finish|exit|leave|close|pause|(?:turn|switch|shut) off)(?: (?:it|this|that|the|our|my|with|japanese|language))* "
+    r"(?:practi[cs](?:e|ing)|session|lesson|training)\b"
 )
+_ANOTHER_MATTER = re.compile(
+    r"\b(?:remind(?:er)?|timer|alarm|tell|text|message|e?mail|send|call|calendar|schedule|add|note|list|tomorrow|tonight|yesterday|later|"
+    r"morning|evening|week|at|after|what|how|when|why|where|who|which)\b")
 _NOT_ENDING = re.compile(r"\b(?:do not|never|not|why|how|when|what time|what happens|before|until|if|whether|did|remind me)"
                          r"(?: (?:you|we|i|to|want|do|does|did|can|could|should|will|would|the|my))* $")
 _SENTENCE = re.compile(
     r"^(?:(?:i|we|you|me|us|it|this|that|one|a|an|the|and|but|so|oh|okay|ok|um+|uh+|well|no|yes|please|just|also|maybe|now|then|first|again|"
-    r"can|could|would|will|may|do|is|are|there|have|has|not|know|sure|idea|like|want|need|to|let|give|tell|say|said|hear|show|get|use|used|using|"
+    r"can|could|would|will|may|do|be|is|are|there|have|has|not|know|sure|idea|like|want|need|to|let|give|tell|say|said|hear|show|get|use|used|using|"
     r"put|make|read|another|more|other|some|any|short|different|new|japanese|example|sample|word|for|in|of|with|how|what|about|sorry) )*"
-    r"(?:sentences?|examples?|context)"
-    r"(?: (?:please|with|for|of|in|using|it|this|that|the|word|one|again|first|now|then|too|instead|japanese|sentence|thanks|thank|you|sir|diablo|milim))*$"
+    r"(?:(?:use|put|say) (?:\w+ ){1,4}in (?:a|an|another) (?:\w+ )?)?(?:sentences?|examples?|context)"
+    r"(?: (?:please|me|how|to|use|used|would|do|i|is|with|for|of|in|using|it|this|that|the|word|one|again|first|now|then|too|instead|japanese|sentence|thanks|thank|you|sir|diablo|milim))*$"
 )
 _GIVE_UP = re.compile(
     r"^(?:(?:um+|uh+|hm+|well|no|nope|nah|oh|sorry|okay) )*(?:(?:i )?(?:really |still )?(?:do not|dunno|did not) ?(?:know|remember|get it|get that|"
@@ -407,9 +409,11 @@ def names_practice(text):
 
 def ends(text):
     """Whether a line, or a part of one, asks for practice to end, also when coach mode was heard as code
-    mode. Asking why or when it ends, or not to end it, does not."""
+    mode. Asking why or when it ends, or not to end it, does not. A lesson or a training may be another than this,
+    so a line with a reminder, a person or a time in it is none."""
     words = plain(text, fold=False)
-    return any(not _NOT_ENDING.search(words[:found.start()]) for pattern in (_ENDS, _ENDS_PRACTICE) for found in pattern.finditer(words))
+    patterns = (_ENDS,) if _ANOTHER_MATTER.search(words) else (_ENDS, _ENDS_PRACTICE)
+    return any(not _NOT_ENDING.search(words[:found.start()]) for pattern in patterns for found in pattern.finditer(words))
 
 
 def control(text):

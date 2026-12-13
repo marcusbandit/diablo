@@ -127,11 +127,27 @@ class SentenceCase(Case):
         out = self.take("Weather. Code mode end.")
         self.assertEqual((out["verdict"], self.tries("天気")[-1]), (answers.STOP, (coach.HEARD, True)))
 
+    def test_a_sentence_after_a_near_miss_keeps_the_answer_back(self):
+        self.red(("大丈夫", "だいじょうぶ", "it's okay"))
+        self.ask("大丈夫", answers.SAY)
+        out = self.take("daijoube. Example?")
+        self.assertEqual(out["verdict"], "unclear")
+        self.assertNotIn("大丈夫", out["reply"])
+
+    def test_a_sentence_after_the_answer_does_not_hold_the_word_asked_next(self):
+        self.red(("大丈夫", "だいじょうぶ", "it's okay"), ("いいえ", "いいえ", "no"))
+        self.ask("いいえ")
+        session, state = practice._open()
+        state["plan"]["item"] = practice._item(practice_words.BY_LINE["大丈夫"], answers.MEAN, "大丈夫", colour=green.RED)
+        db.coach_save(session, state["persona"], state)
+        self.assertNotIn("大丈夫", self.take("No. Can you use it in a sentence?")["say"][1])
+
     def test_a_request_about_something_else_is_no_sentence_request(self):
         for text in ("give me an example of a good email subject", "for example, weather", "what is the sentence for murder", "put the lamp in the right context",
                      "tell me the first sentence of my mail"):
             self.assertNotEqual(answers.control(text), answers.SENTENCE, text)
-        for text in ("I don't know, can you use it in a sentence?", "Could I hear an example sentence with it please?", "What's an example?", "Do you have another sentence for this word?"):
+        for text in ("I don't know, can you use it in a sentence?", "Could I hear an example sentence with it please?", "What's an example?", "Do you have another sentence for this word?",
+                     "Can you give me an example of how to use it?", "Can you use it in a sentence for me?", "use weather in a sentence", "What would be an example?"):
             self.assertEqual(answers.control(text), answers.SENTENCE, text)
 
     def test_a_sentence_holds_the_word_and_not_one_written_alike(self):
@@ -351,11 +367,15 @@ class EndingCase(Case):
     def test_other_lines_do_not_end_it(self):
         for text in ("why did you end coach mode", "don't stop the practice", "when does coach mode end", "It means the end.", "stop it", "leave",
                      "turn off the lights", "code", "my coach", "end the workout session", "coach mode on",
-                     "remind me to finish my lesson tomorrow", "what time do I finish my training today", "how do I end coach mode", "when can I leave the session"):
+                     "remind me to finish my lesson tomorrow", "what time do I finish my training today", "how do I end coach mode", "when can I leave the session",
+                     "Remind me to call mom and then finish the lesson.", "Set a timer for ten minutes and then end the session.",
+                     "Tell Alex I would like to close the session"):
             self.assertNotEqual(answers.control(text), answers.STOP, text)
 
     def test_practice_by_any_name_ends(self):
-        for text in ("okay so can we stop practicing now", "I think that was good, please end the lesson", "let's finish the session for today", "I want to stop the training"):
+        for text in ("okay so can we stop practicing now", "I think that was good, please end the lesson", "let's finish the session for today", "I want to stop the training",
+                     "Stop the practice, I have to go.", "I have to go, stop the practice.", "Yes, stop the lesson.", "Thank you, end the lesson.",
+                     "I think we should stop the practice.", "Stop this session right now.", "End the session, thank you very much."):
             self.assertEqual(answers.control(text), answers.STOP, text)
 
     def test_coach_mode_alone_is_not_graded(self):
@@ -486,6 +506,16 @@ class ReturnCase(Case):
         state = self.ask_back("右", NOW + 260)
         self.assertTrue(state["plan"]["kept"])
         self.assertRegex(self.take("right", at=NOW + 263)["say"][0], "stuck|kept|stayed")
+
+    def test_right_after_a_hint_did_not_stick(self):
+        self.red()
+        self.ask("右")
+        self.take("left", said("answer"))
+        self.ask_back("右", NOW + 300)
+        self.take("give me a hint", at=NOW + 303)
+        self.assertNotRegex(self.take("right", at=NOW + 306)["say"][0], "stuck|kept|stayed")
+        self.assertFalse(self.state["words"]["右"]["stuck"])
+        self.assertTrue(self.back("右"))
 
     def test_a_second_try_gets_the_plain_praise(self):
         for n in range(3):

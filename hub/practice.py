@@ -414,7 +414,7 @@ def _mark(state, right, now):
         state["new"].append(item["target"])
     if item["target"]:
         item["colour"] = coach.colour_of(item["target"])
-    return proven and not _told_lately(state, item["target"], now)
+    return proven and not item.get("hinted") and not _told_lately(state, item["target"], now)
 
 
 def _learned(state, stuck, now, told=True):
@@ -846,10 +846,16 @@ def _taught(state, rng):
     return [aid["tip"] if aid else "", lines.vary(lines.EXAMPLE, state["phrases"], rng, sentence=sentence, translation=translation)]
 
 
-def _example(state, rng):
-    """The sentence he asked for while the question is open, with nothing in it that answers the question.
-    Each time he asks he gets the next one there is."""
+def _example(state, rng, answered=False):
+    """The sentence he asked for. While the question is open nothing in it answers the question, and each time
+    he asks he gets the next one there is. After a right answer he gets it with its English, and the word asked next is
+    not in it."""
     item = state["item"]
+    if answered:
+        following = state["plan"]["item"]
+        sentence, translation = (item["line"], item["meaning"]) if not item["target"] else teaching.sentences(
+            item["target"], _meaning_of(item), item["line"], following["target"] or following["line"])[0]
+        return lines.vary(lines.EXAMPLE, state["phrases"], rng, sentence=sentence, translation=translation)
     if item["kind"] == answers.REPLY:
         return _line(lines.HINT, item, state, rng)
     found = teaching.sentences(item["target"], _meaning_of(item), item["line"])
@@ -986,8 +992,7 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
             verdict = {"lost": answers.GIVE_UP, "tell": answers.TELL, "hint": answers.HINT, "sentence": answers.SENTENCE,
                        UNCLEAR: UNCLEAR}.get(found["kind"], "thinking")
     elif asks and answers.control(asks) == answers.SENTENCE:
-        sentence, translation = teaching.sentences(item["target"], _meaning_of(item), item["line"])[0] if item["target"] else (item["line"], item["meaning"])
-        aside = lines.vary(lines.EXAMPLE, state["phrases"], rng, sentence=sentence, translation=translation)
+        aside = _example(state, rng, answered=verdict == answers.RIGHT)
     elif asks:
         found = None if _elsewhere(asks) else await _decided(item, asks, ask, settled=True)
         if _elsewhere(asks) or found and found["kind"] == "other":
