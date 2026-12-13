@@ -108,34 +108,24 @@ STRETCH_LINES = {
 REST_LINES = ["You trained hard. Just stretch.", "Rest day. Loosen up what you used.",
               "Nothing heavy today. Breathe and hold."]
 
-GENTLE_FOR = {"hurt": "hurt", "training": "recovery"}
-GENTLE_DAY = {"recovery": "recovery day", "hurt": "a gentle day"}
+GENTLE_FOR = {"hurt": "hurt", "rest": "rest", "training": "recovery"}
+GENTLE_DAY = {"recovery": "recovery day", "hurt": "a gentle day", "rest": "a rest day"}
 GENTLE_PASS = {
     "recovery": "Recovering from heavy training. A pass doesn't count against you.",
     "hurt": "Something hurts today. A pass doesn't count against you.",
+    "rest": "It's a rest day. A pass doesn't count against you.",
 }
 
-LOG_TRAINING = ("Log it in a few clicks", "\"I trained today\" on the card, or Log training on the receipts. Climbing, weights, "
-                                          "a run, anything, with how long and how hard.")
+LOG_TRAINING = "Log any training from the card or the receipts"
 TRAINING_COUNTS = {
     "reported": {
         "title": "You say when you're sore",
-        "rows": (
-            LOG_TRAINING,
-            ("Sore parts get a break", "Press \"It hurts\" and pick the spot. Moves that use it sit out or ask for less."),
-            ("Trained today? Stretches only", "After a real session, today's cards are calm stretches, "
-                                              "and passing one costs nothing."),
-        ),
+        "rows": (LOG_TRAINING, "Press \"It hurts\" and that spot gets a break", "Trained today? Stretches only"),
         "example": "Climbing 2h hard. Stretches only the rest of the day",
     },
     "estimated": {
         "title": "It knows when you're tired",
-        "rows": (
-            LOG_TRAINING,
-            ("Sore parts get a break", "Climbed yesterday? Back and core exercises sit out, and push-ups ask for less."),
-            ("A heavy day means stretches only", "After two hard hours the cards turn into calm stretches, "
-                                                 "and passing one costs nothing."),
-        ),
+        "rows": (LOG_TRAINING, "Tired muscles sit out or ask for less", "After a heavy day, stretches only"),
         "example": "Climbing 2h hard. Stretches only until tomorrow 14:20",
     },
 }
@@ -1597,6 +1587,7 @@ class Card:
             if isinstance(o, dict) and isinstance(o.get("exercise"), str):
                 o["exercise"] = catalog.current(o["exercise"])
         self.at = 0
+        self.passed = []
         self.calm = bool(args.calm)
         # The day's push-ups are in: the card is a bonus, passing it is free and quick.
         self.bonus = bool(self.reminder_mode and self.challenge and self.challenge.get("left", 1) <= 0)
@@ -2543,6 +2534,7 @@ class Card:
     def swap(self, step=1):
         if self.closing or len(self.offer) < 2:
             return
+        self.passed = [name for name in self.passed if name != self.exercise] + [self.exercise]
         self.at = (self.at + step) % len(self.offer)
         self.show_offer()
 
@@ -2647,10 +2639,12 @@ class Card:
     def answer(self, result):
         """What the card prints for the daemon: JSON with the exercise it was about."""
         gentle = self.calm or self.bonus or self.easy_now()
+        passed = [name for name in self.passed if name != self.exercise]
+        about = {"exercise": self.exercise, **({"swapped": passed} if passed else {})}
         if result == "skip" or (result == "done 0" and gentle):
-            return json.dumps({"result": "pass" if gentle else "skip", "exercise": self.exercise})
+            return json.dumps({"result": "pass" if gentle else "skip", **about})
         if result.startswith("done "):
-            return json.dumps({"result": "done", "did": int(result.split()[1]), "exercise": self.exercise})
+            return json.dumps({"result": "done", "did": int(result.split()[1]), **about})
         return result
 
     # The hold timer, for stretches: counts the hold down, each side in turn, then logs it.
@@ -3653,8 +3647,8 @@ class Card:
         # Training counts: what you did elsewhere buys you rest.
         rest_rows = vbox(10)
         counts = TRAINING_COUNTS[self.args.recovery]
-        for title, body in counts["rows"]:
-            text = vbox(3, label(title, "row-title", xalign=0), label(body, "row-body", wrap=True, xalign=0, width=40))
+        for title in counts["rows"]:
+            text = vbox(0, label(title, "row-title", wrap=True, xalign=0, width=40))
             text.set_hexpand(True)
             row = vbox(0, text, cls="row")
             rest_rows.append(row)

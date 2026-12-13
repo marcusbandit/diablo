@@ -27,8 +27,7 @@ nemurenai while banditbox is off. The Diablo hub writes its own inbox file,
 One JSON object a line, appended by pushup on banditbox only. Never edit it from elsewhere.
 
 - A card's set: `{"ts", "exercise", "reps", "did", "result"}`, plus `session_id` and `set_no` when
-  the card is a session of several sets, and `swapped`, the move the card opened with, when he tabbed
-  to another one. `reps` is the goal, `did` what got done;
+  the card is a session of several sets, and `swapped`, the moves he tabbed past on that card. `reps` is the goal, `did` what got done;
   `result` is `done`, `skip`, `pass` (a rest day or bonus card let go, never held against you) or `lost`
   (the card died). Holds count seconds.
 - A set logged by hand: `{"ts", "exercise", "did", "result": "manual", "source"}`.

@@ -155,6 +155,11 @@ def muscle_blocks(exercise, hurt_muscles):
     return None
 
 
+def part_blocks(exercise, hurt_parts):
+    ex_parts = catalog.info(exercise)["parts"]
+    return next((h for h in hurt_parts if ex_parts.get(h["part"], 0) >= 0.7), None)
+
+
 def is_rest_logged(entries, day, day_of):
     for e in reversed(entries):
         if day_of(e["ts"]) != day:
@@ -205,8 +210,8 @@ def turns(entries):
     for e in entries:
         if e.get("result") not in TURNS or (e["result"] == "manual" and catalog.did(e) <= 0):
             continue
-        for name in (e.get("swapped"), catalog.exercise_of(e)):
-            if not name or catalog.is_stretch(name):
+        for name in (*(e.get("swapped") or ()), catalog.exercise_of(e)):
+            if catalog.is_stretch(name):
                 continue
             by_hand = e["result"] == "manual"
             if out and out[-1][0] == name:
@@ -217,10 +222,11 @@ def turns(entries):
 
 def waits(pool, had):
     longest = LONGEST_WAIT * len(pool)
-    out = dict.fromkeys(pool, longest)
-    for ago, (name, by_hand) in enumerate(reversed([turn for turn in had if turn[0] in out])):
-        out[name] = min(out[name], 2 * ago if by_hand else ago)
-    return out
+    card, own = dict.fromkeys(pool, longest), dict.fromkeys(pool, longest)
+    for ago, (name, by_hand) in enumerate(reversed([turn for turn in had if turn[0] in card])):
+        since = own if by_hand else card
+        since[name] = min(since[name], ago)
+    return {name: min(card[name], max(card[name] / 2, 2 * own[name])) if own[name] else 0 for name in pool}
 
 
 def rotation(pool, entries, liking):
@@ -280,11 +286,11 @@ def day_plan(cfg, entries, now=None, day_of=None):
     }
 
     if is_rest_logged(entries, day, day_of):
-        return {**base, "focus": "rest", "label": "Rest day", "reason": "You marked today as a rest day", "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": "Rest day", "reason": "You marked today as a rest day", "rest": True, "gentle": True, "gentle_for": "rest"}
 
     if trained_today:
         what = ", ".join(catalog.describe(e) for e in trained_today)
-        return {**base, "focus": "rest", "label": "Trained today", "reason": f"Already logged {what} today", "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": "Trained today", "reason": f"Already logged {what} today", "rest": True, "gentle": True, "gentle_for": "rest"}
 
     if scheduled in ("rest", "climbing", "gym"):
         why = {
@@ -292,12 +298,12 @@ def day_plan(cfg, entries, now=None, day_of=None):
             "climbing": f"{WEEKDAY_NAMES[weekday]} is scheduled for climbing",
             "gym": f"{WEEKDAY_NAMES[weekday]} is scheduled for the gym",
         }[scheduled]
-        return {**base, "focus": "rest", "label": DAY_LABELS[scheduled], "reason": why, "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": DAY_LABELS[scheduled], "reason": why, "rest": True, "gentle": True, "gentle_for": "rest"}
 
     if max((p_load.get(p, 0) for p in catalog.HURT_PARTS), default=0) >= catalog.REST_LOAD or max(t_load.values(), default=0) >= 1.35:
         heaviest = max(heavy_recent, key=lambda e: catalog.session_load(e) * catalog.faded(e, now), default=None)
         what = catalog.describe(heaviest) if heaviest else "heavy training"
-        return {**base, "focus": "rest", "label": "Recovery day", "reason": f"Recovering from {what}", "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": "Recovery day", "reason": f"Recovering from {what}", "rest": True, "gentle": True, "gentle_for": "training"}
 
     usable = [e for e in cfg.get("exercises", catalog.DEFAULT_EXERCISES) if catalog.can_do(e, gear)]
     if not usable:
@@ -312,13 +318,14 @@ def day_plan(cfg, entries, now=None, day_of=None):
                 continue
             if tendon_blocks(e, hurts["tendons"]):
                 continue
-            if muscle_blocks(e, hurts["muscles"]):
+            if muscle_blocks(e, hurts["muscles"]) or part_blocks(e, hurts["parts"]):
                 continue
             out.append(e)
         return out
 
     focus = scheduled
-    gentle = bool(heavy_recent or hurts["tendons"] or hurts["muscles"])
+    hurting = bool(hurts["tendons"] or hurts["muscles"] or hurts["parts"])
+    gentle = bool(heavy_recent or hurting)
     reason = ""
     pool = safe_for(focus)
 
@@ -335,7 +342,7 @@ def day_plan(cfg, entries, now=None, day_of=None):
                     reason = f"Shifted from {DAY_LABELS[scheduled].lower()} to protect your {t_names}"
                 elif heaviest:
                     reason = f"Shifted from {DAY_LABELS[scheduled].lower()} while recovering from {catalog.describe(heaviest)}"
-                elif hurts["muscles"] or estimated:
+                elif hurting or estimated:
                     reason = f"Shifted from {DAY_LABELS[scheduled].lower()} to fresh muscles"
                 else:
                     reason = f"None of your moves fit a {DAY_LABELS[scheduled].lower()}"
@@ -347,7 +354,8 @@ def day_plan(cfg, entries, now=None, day_of=None):
     if not pool:
         heaviest = max(heavy_recent, key=lambda e: catalog.session_load(e) * catalog.faded(e, now), default=None)
         why = f"Recovering from {catalog.describe(heaviest)}" if heaviest else "Resting sore muscles and tendons"
-        return {**base, "focus": "rest", "label": "Recovery day", "reason": why, "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": "Recovery day", "reason": why, "rest": True, "gentle": True,
+                "gentle_for": "hurt" if hurting and not heaviest else "training"}
 
     if not reason and heavy_recent:
         heaviest = max(heavy_recent, key=lambda e: catalog.session_load(e) * catalog.faded(e, now))
@@ -375,6 +383,6 @@ def day_plan(cfg, entries, now=None, day_of=None):
         "reason": reason,
         "rest": False,
         "gentle": gentle,
-        "gentle_for": ("training" if heavy_recent or not (hurts["tendons"] or hurts["muscles"]) else "hurt") if gentle else "",
+        "gentle_for": ("training" if heavy_recent or not hurting else "hurt") if gentle else "",
         "exercises": ranked,
     }

@@ -108,13 +108,15 @@ class TestReportedRecovery(RecoveryCase):
         self.assertIn("recovering", said("estimated").lower())
 
     def test_a_sore_chest_he_reports_still_keeps_dips_out(self):
-        hurt = {"ts": NOW - 3600, "result": "hurt", "part": "push", "spots": [["chest", "left", "muscle"], ["chest", "right", "muscle"]]}
+        whole = {"ts": NOW - 3600, "result": "hurt", "part": "push"}
+        spots = {**whole, "spots": [["chest", "left", "muscle"], ["chest", "right", "muscle"]]}
         for mode in ("schedule", "mixed"):
-            offer = self.offer([*self.log, hurt], mode=mode)
-            self.assertNotIn("dips", offer)
-            self.assertIn("squats", offer)
-            healed = {**hurt, "ts": NOW - 60, "result": "healed"}
-            self.assertIn("dips", self.offer([*self.log, hurt, healed], mode=mode))
+            for hurt in (whole, spots):
+                offer = self.offer([*self.log, hurt], mode=mode)
+                self.assertNotIn("dips", offer)
+                self.assertEqual(offer["squats"]["gentle_for"], "hurt")
+                healed = {**hurt, "ts": NOW - 60, "result": "healed"}
+                self.assertIn("dips", self.offer([*self.log, hurt, healed], mode=mode))
 
     def test_a_card_that_is_gentle_for_a_report_says_so(self):
         hurt = {"ts": NOW - 3600, "result": "hurt", "part": "push", "spots": [["chest", "left", "muscle"]]}
@@ -124,6 +126,22 @@ class TestReportedRecovery(RecoveryCase):
     def test_a_rest_day_he_marks_is_a_rest_day(self):
         plan = schedule.day_plan(config(self.m), [*self.log, {"ts": NOW - 60, "result": "rest"}], NOW, self.m.day_of)
         self.assertTrue(plan["rest"])
+
+    def test_a_rest_day_never_blames_recovery(self):
+        off = config(self.m, split=dict.fromkeys(schedule.WEEKDAYS, "rest"))
+        climb = {"ts": NOW - 3600, "result": "session", "activity": "bouldering", "minutes": 120, "effort": "hard"}
+        for cfg, entries in ((off, self.log), (config(self.m), [*self.log, climb])):
+            card = self.m.options(cfg, entries, NOW)[0]
+            self.assertEqual((card["gentle"], card["gentle_for"]), (True, "rest"))
+
+    def test_logging_training_says_the_rest_of_today_is_stretches(self):
+        out = io.StringIO()
+        args = mock.Mock(activity="climbing", duration="2h", effort="hard", yesterday=False)
+        with mock.patch.object(self.m, "load_config", return_value=config(self.m)), contextlib.redirect_stdout(out):
+            self.m.cmd_train(args)
+            self.m.cmd_status(mock.Mock(json=False))
+        self.assertIn("Stretches only for the rest of today.", out.getvalue())
+        self.assertIn("next card is a stretch", out.getvalue())
 
     def test_a_day_without_moves_for_its_focus_is_not_called_recovery(self):
         cfg = config(self.m, split=dict.fromkeys(schedule.WEEKDAYS, "pull"), exercises=["push-ups", "squats", "plank"])
@@ -158,7 +176,7 @@ class TestRotation(RecoveryCase):
             return sets(offer[0]["exercise"], now, count=1, result="skip", did=0)
 
         def tab(offer, now):
-            return sets(offer[1]["exercise"], now, swapped=offer[0]["exercise"])
+            return sets(offer[1]["exercise"], now, swapped=[offer[0]["exercise"]])
 
         self.assertEqual(set(self.days(5, skip)), set(MOVES))
         tabbed_to = []
@@ -166,21 +184,33 @@ class TestRotation(RecoveryCase):
         self.assertTrue(all(a != b for a, b in zip(led, led[1:])), led)
         self.assertEqual({*led, *tabbed_to}, set(MOVES))
 
-    def test_the_log_keeps_the_move_he_tabbed_past(self):
-        answers = iter([json.dumps({"result": "skip", "exercise": "squats"})])
+    def test_the_log_keeps_every_move_he_tabbed_past(self):
+        answers = iter([json.dumps({"result": "skip", "exercise": "squats", "swapped": ["dips", "plank", 7]})])
         offer = [{"exercise": "dips", "goal": 6, "top": 10, "why": ""}, {"exercise": "squats", "goal": 15, "top": 30, "why": ""}]
         with mock.patch.object(self.m, "options", return_value=offer), mock.patch.object(self.m, "pause_videos", return_value=[]), \
                 mock.patch.object(self.m, "play_sound"), mock.patch.object(self.m, "resume"), \
                 mock.patch.object(self.m, "overlay", side_effect=lambda *_a, **_k: next(answers)):
             self.m.remind(self.m.load_config())
         [line] = self.m.read_local()
-        self.assertEqual((line["exercise"], line["swapped"], line["result"]), ("squats", "dips", "skip"))
-        self.assertEqual([name for name, _ in schedule.turns([line])], ["dips", "squats"])
+        self.assertEqual((line["exercise"], line["swapped"], line["result"]), ("squats", ["dips", "plank"], "skip"))
+        self.assertEqual([name for name, _ in schedule.turns([line])], ["dips", "plank", "squats"])
 
     def test_sets_he_logs_himself_count_for_half_a_turn(self):
         had = [("dips", True), ("squats", False), ("plank", False), ("lunges", False)]
         waits = schedule.waits(["dips", "squats", "plank", "lunges", "push-ups"], had)
-        self.assertEqual(waits, {"dips": 6, "squats": 2, "plank": 1, "lunges": 0, "push-ups": 15})
+        self.assertEqual(waits, {"dips": 7.5, "squats": 2, "plank": 1, "lunges": 0, "push-ups": 15})
+
+    def test_a_move_he_does_on_his_own_every_day_still_gets_a_card(self):
+        for mode in ("schedule", "mixed"):
+            cards = iter(range(1000))
+
+            def answer(offer, now):
+                done = sets(offer[0]["exercise"], now)
+                return done + sets("push-ups", now + 1800, result="manual") if next(cards) % 4 == 3 else done
+
+            led = self.days(7, answer, mode=mode)
+            self.assertIn("push-ups", led, led)
+            self.assertEqual(set(led), set(MOVES))
 
     def test_three_sets_are_one_turn(self):
         self.assertEqual(schedule.turns([*sets("dips", NOW), *sets("squats", NOW + 3600), *sets("squats", NOW + 7200, result="manual")]),

@@ -1688,8 +1688,9 @@ def remind(cfg, env=None, rest=None, held=None):
                and answer.get("result") == "done" and answer.get("did", 0) > 0 and answer.get("exercise") == offered["exercise"])
     sid = f"desk-{uuid.uuid4().hex[:10]}" if session else None
     extra = {"session_id": sid, "set_no": 1} if sid else {}
-    if offered is not first and not offered.get("stretch"):
-        extra["swapped"] = first["exercise"]
+    swapped = [name for name in answer.get("swapped") or [] if name in EXERCISES]
+    if swapped:
+        extra["swapped"] = swapped
     logged = log_answer(answer, offered, extra)
     if sid:
         SESSION_RAN[0] = True
@@ -2136,7 +2137,7 @@ def cmd_status(args):
     print(f"least hit  {', '.join(week['neglected'])} this week")
     if stretching_on(cfg):
         print(f"stretch    every {cfg['stretch_every']} cards, {len(cfg['stretches'])} stretches in, next card is "
-              f"{'a stretch' if rest or stretch_due(cfg, entries) else 'an exercise'}")
+              f"{'a stretch' if rest or dp['rest'] or stretch_due(cfg, entries) else 'an exercise'}")
     else:
         print("stretch    off (pushup stretches on)")
     print(f"spice      {cfg['spice']}")
@@ -2464,6 +2465,8 @@ def cmd_train(args):
     if rest:
         what = "Stretches only" if stretching_on(load_config()) else "No cards"
         print(f"{what} until {dt.datetime.fromtimestamp(rest[0]):%a %H:%M}. Rest up.")
+    elif not args.yesterday and schedule.day_plan(load_config(), read_log(), time.time(), day_of)["rest"]:
+        print(f"{'Stretches only' if stretching_on(load_config()) else 'No cards'} for the rest of today. Rest up.")
 
 
 def cmd_add(_, env=None, stop=None):
