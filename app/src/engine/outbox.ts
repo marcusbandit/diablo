@@ -43,7 +43,7 @@ const status = (error: unknown) => {
 export async function flush(
   store: Store,
   send: (line: Outgoing) => Promise<ChatReply>,
-  hooks: { started?: (line: Outgoing) => void; finished?: (line: Outgoing, outcome: Verdict | "sent") => void; hold?: (line: Outgoing) => boolean } = {},
+  hooks: { started?: (line: Outgoing) => void; finished?: (line: Outgoing, outcome: Verdict | "sent", reply?: ChatReply) => void; hold?: (line: Outgoing) => boolean } = {},
 ): Promise<Flushed> {
   let sent = 0;
   let failed = 0;
@@ -52,8 +52,9 @@ export async function flush(
     if (!line) return { sent, failed, stopped: "empty" };
     hooks.started?.(line);
     let outcome: Verdict | "sent" = "fail";
+    let reply: ChatReply | undefined;
     try {
-      const reply = await send(line);
+      reply = await send(line);
       store.addMessages(line.section, turnMessages(line, reply));
       await store.drop(line.clientId);
       sent += 1;
@@ -65,7 +66,7 @@ export async function flush(
       await store.markFailed(line.clientId, message);
       failed += 1;
     } finally {
-      hooks.finished?.(line, outcome);
+      hooks.finished?.(line, outcome, reply);
     }
   }
 }

@@ -5,10 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
-import android.media.AudioManager
-import android.media.MediaPlayer
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
@@ -116,13 +113,7 @@ object Talk {
   private var wordsAt = 0L
   @Volatile private var recording: Thread? = null
   @Volatile private var stopRecording = false
-  private var player: MediaPlayer? = null
-  private var audio: AudioManager? = null
-  private var focus: AudioFocusRequest? = null
-  private val speech = AudioAttributes.Builder()
-    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-    .build()
+  private val player = Player(AudioAttributes.USAGE_ASSISTANT)
 
   fun listen(fn: (Now) -> Unit) {
     listeners.add(fn)
@@ -644,7 +635,7 @@ object Talk {
     val app = context.applicationContext
     voice.execute {
       val wav = try {
-        HubLink.speech(app, plain(why), persona, readMs = TROUBLE_SPEECH_MS)
+        HubLink.speech(app, Spoken.plain(why), persona, readMs = TROUBLE_SPEECH_MS)
       } catch (_: Exception) {
         return@execute
       }
@@ -676,7 +667,7 @@ object Talk {
       }
       Unit
     }
-    val words = spoken(plain(reply))
+    val words = spoken(Spoken.plain(reply))
     if (words.isEmpty()) {
       done(false)
       return
@@ -704,70 +695,16 @@ object Talk {
     }
   }
 
-  private fun play(context: Context, file: File, started: () -> Unit, done: (Boolean) -> Unit) {
-    stopPlayer()
-    val manager = context.getSystemService(AudioManager::class.java)
-    val p = MediaPlayer()
-    var begun = false
-    var ended = false
-    val finish = { ok: Boolean ->
-      if (!ended) {
-        ended = true
-        if (player === p) stopPlayer()
-        done(ok)
-      }
-    }
-    val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-      .setAudioAttributes(speech)
-      .setOnAudioFocusChangeListener({ change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-          // Cut off before a sound came out, the reply still shows, silently.
-          if (begun) stopSpeaking()
-          finish(false)
-        }
-      }, main)
-      .build()
-    if (manager == null || manager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-      p.release()
-      done(false)
-      return
-    }
-    audio = manager
-    focus = request
-    player = p
-    try {
-      p.setAudioAttributes(speech)
-      p.setDataSource(file.path)
-      p.setOnPreparedListener {
-        if (player === p) {
-          it.start()
-          begun = true
-          started()
-        }
-      }
-      p.setOnCompletionListener { finish(true) }
-      p.setOnErrorListener { _, _, _ ->
-        finish(false)
-        true
-      }
-      p.prepareAsync()
-    } catch (e: Exception) {
-      finish(false)
-    }
-  }
+  private fun play(context: Context, file: File, started: () -> Unit, done: (Boolean) -> Unit) =
+    player.play(context, file, started, lost = { stopSpeaking() }, done = done)
 
   /** Whether the reply playing now has a measured loudness for voiceLevel. */
-  fun voiceMeasured(): Boolean = player != null && envelope != null
+  fun voiceMeasured(): Boolean = player.playing && envelope != null
 
   /** How loud his voice is at this moment of the reply, 0 to 1, for the halo and his mouth. */
   fun voiceLevel(): Float {
-    val p = player ?: return 0f
     val env = envelope ?: return 0f
-    val at = try {
-      p.currentPosition
-    } catch (_: IllegalStateException) {
-      return 0f
-    }
+    val at = player.position ?: return 0f
     val i = at / ENV_MS
     return if (i in env.indices) env[i] else 0f
   }
@@ -819,20 +756,6 @@ object Talk {
     return null
   }
 
-  private fun stopPlayer() {
-    player?.let {
-      player = null
-      try {
-        it.stop()
-      } catch (_: IllegalStateException) {
-        // Never started: nothing to stop.
-      }
-      it.release()
-    }
-    focus?.let { audio?.abandonAudioFocusRequest(it) }
-    focus = null
-  }
-
   /** He was sent away: whatever he was hearing, thinking or saying ends here, and a late reply stays unsaid. */
   fun quiet() {
     turn++
@@ -843,19 +766,14 @@ object Talk {
   }
 
   fun stopSpeaking() {
-    stopPlayer()
+    player.stop()
     if (now.phase == Phase.SPEAKING) set(now.copy(phase = Phase.RESTING))
   }
 
   private const val SPOKEN_MAX = 3800
 
   /** The hub renders at most 4000 characters: a longer reply is said up to the last full sentence that fits. */
-  private fun spoken(words: String): String {
-    if (words.length <= SPOKEN_MAX) return words
-    val cut = words.substring(0, SPOKEN_MAX)
-    val end = maxOf(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "), cut.lastIndexOf('\n'))
-    return if (end > SPOKEN_MAX / 2) cut.substring(0, end + 1).trim() else cut.substringBeforeLast(' ').trim()
-  }
+  private fun spoken(words: String): String = Spoken.upTo(words, SPOKEN_MAX)
 
   /**
    * His reply as the card shows it: bold stays bold, the other markdown marks go, links keep
@@ -886,13 +804,6 @@ object Talk {
     }
     return out
   }
-
-  /** Markdown and links read badly aloud. */
-  private fun plain(text: String) = text
-    .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
-    .replace(Regex("https?://\\S+"), "the link")
-    .replace(Regex("[*_`#>]+"), "")
-    .trim()
 }
 
 /**

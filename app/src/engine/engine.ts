@@ -15,6 +15,9 @@ const WATCH_KEY = "hubwatch";
 const UNVOICED_S = 24 * 3600;
 const UNVOICED_LINES = 30;
 
+/** A reply to a line older than this only shows: nothing speaks up long after he asked. */
+const ALOUD_S = 30 * 60;
+
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
 const SHARE_MS = 1000;
@@ -101,6 +104,19 @@ export type EngineState = {
 /** A call that did not go through: the hub's own words, and its status, 0 when it never answered. */
 export type Failed = { error: string; status: number };
 
+/**
+ * Reading replies aloud, on a device that can (modules/diablo-assist). `waiting` is told while a
+ * line of his is on its way, so the device stays awake for its reply. `asked` is when he sent the
+ * line, in seconds. Nothing here may hold a line or its reply up.
+ */
+export type ReadAloud = {
+  on(): boolean;
+  waiting(on: boolean): void;
+  say(reply: { id: number; text: string; persona: string | null; asked: number }): void;
+};
+
+const SILENT: ReadAloud = { on: () => false, waiting: () => undefined, say: () => undefined };
+
 export type EngineOptions = {
   disk: Disk;
   secrets: Secrets;
@@ -121,6 +137,8 @@ export type EngineOptions = {
   pingS?: number;
   /** How long his face shows he is talking after a reply lands. */
   speakMs?: number;
+  /** Reads the replies to what he sends from here out loud, while he has that on. */
+  aloud?: ReadAloud;
   leaveMs?: number;
   shareMs?: number;
 };
@@ -175,6 +193,13 @@ export class Engine {
   /** Bumped by reconnect: a send run from before it can no longer touch the outbox. */
   private flushRun = 0;
   private flushTries = 0;
+  /** The device was told a reply is on its way that will be read aloud. */
+  private awaited = false;
+  /** When he sent a failed line again, in seconds, by its client id. */
+  private readonly resent = new Map<string, number>();
+  /** Answers to questions on their way to the hub. */
+  private answering = 0;
+  private nudging = 0;
   private readonly o: Required<EngineOptions>;
   private markOpen!: () => void;
   /** Resolves once the store is read. Everything he does waits for it, so nothing is dropped. */
@@ -214,7 +239,7 @@ export class Engine {
   };
 
   constructor(options: EngineOptions) {
-    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, ...options };
+    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, aloud: SILENT, ...options };
   }
 
   subscribe = (fn: () => void) => {
@@ -437,6 +462,7 @@ export class Engine {
     await this.store.enqueue(section, line, clientId, files, undefined, where, reply);
     this.change(section, said);
     this.show(section);
+    this.awaitAloud();
     void this.flushOutbox();
   }
 
@@ -444,8 +470,10 @@ export class Engine {
     await this.opened;
     const line = this.store.outbox.find((l) => l.clientId === clientId);
     if (!line) return;
+    this.resent.set(clientId, Date.now() / 1000);
     await this.store.retry(clientId);
     this.show(line.section);
+    this.awaitAloud();
     void this.flushOutbox();
   }
 
@@ -479,6 +507,7 @@ export class Engine {
     this.set({ answered: this.store.answered.map((a) => a.key) });
     this.saveSoon();
     this.show(line.section);
+    this.settleAloud();
   }
 
   /** Ends the turn running in a section. */
@@ -496,15 +525,86 @@ export class Engine {
     const section = question.section ?? MAIN;
     this.set({ questions: this.state.questions.filter((q) => q.id !== question.id) });
     this.setTurn(section, { state: "thinking", step: "", tool: "" });
+    this.answering += 1;
+    this.awaitAloud();
+    const asked = Date.now() / 1000;
     try {
-      await hub.answer(question.id, answer, newClientId(this.o.source), this.o.source);
-      await this.pull(hub, section);
+      const reply = await hub.answer(question.id, answer, newClientId(this.o.source), this.o.source, this.readsAloud());
+      try {
+        await this.pull(hub, section);
+      } finally {
+        this.readAloud(reply, asked);
+      }
       return null;
     } catch (error) {
       void this.syncDen(hub).catch(() => undefined);
       return error instanceof HubError ? error.message : "The hub did not take the answer.";
     } finally {
       this.setTurn(section, null);
+      this.answering -= 1;
+      this.settleAloud();
+    }
+  }
+
+  // ---- reading aloud ----------------------------------------------------------------------
+
+  private readsAloud(): boolean {
+    try {
+      return this.o.aloud.on();
+    } catch {
+      return false;
+    }
+  }
+
+  private awaitAloud() {
+    if (!this.readsAloud() || this.state.link === "refused") return;
+    this.awaited = true;
+    try {
+      this.o.aloud.waiting(true);
+    } catch {
+      // the reply still comes, as text
+    }
+  }
+
+  /** Lets the device rest once nothing of his is on its way. */
+  private settleAloud() {
+    if (!this.awaited || this.answering || (this.state.link !== "refused" && this.store.outbox.some((l) => l.state === "queued"))) return;
+    this.awaited = false;
+    try {
+      this.o.aloud.waiting(false);
+    } catch {
+      // it gives up by itself
+    }
+  }
+
+  /** Hands a reply over to be read. It is on screen already, and whatever goes wrong here stays here. */
+  private readAloud(reply: ChatReply, asked: number) {
+    if (!reply.reply.trim() || Date.now() / 1000 - asked > ALOUD_S || !this.readsAloud()) return;
+    try {
+      this.o.aloud.say({ id: reply.id, text: reply.reply, persona: reply.persona ?? null, asked });
+    } catch {
+      // it is there to read
+    }
+  }
+
+  /**
+   * Sends what waits while the app is away: its timers stand still behind a dark screen, so the
+   * device calls this every few seconds while a reply is to be read. In front the timers do it.
+   */
+  async nudge(): Promise<void> {
+    const now = Date.now();
+    if (!this.started || this.stopped || this.foreground || !this.store || !this.token || this.state.link === "refused" || this.flushing || now - this.nudging < 30_000) return;
+    if (!this.store.outbox.some((l) => l.state === "queued")) return;
+    this.nudging = now;
+    try {
+      const hub = await this.pick();
+      if (!hub || this.foreground || this.stopped || this.flushing) return;
+      this.hub = hub;
+      if (this.flushTimer) clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+      void this.flushOutbox();
+    } finally {
+      this.nudging = 0;
     }
   }
 
@@ -919,6 +1019,10 @@ export class Engine {
     await this.store.save();
     this.stopStream();
     this.set({ device: null, link: "unpaired" });
+    if (this.awaited) {
+      this.awaited = false;
+      this.o.aloud.waiting(false);
+    }
     return heard;
   }
 
@@ -1026,6 +1130,7 @@ export class Engine {
       const status = error instanceof HubError ? error.status : 0;
       this.stopStream();
       this.set({ link: status === 401 || status === 403 ? "refused" : "offline", hub: status === 401 || status === 403 ? hub.base : null });
+      this.settleAloud();
       if (status !== 401 && status !== 403) this.hub = null;
     } finally {
       this.saveSoon();
@@ -1100,12 +1205,14 @@ export class Engine {
           if (!this.state.turns[line.section]) this.setTurn(line.section, { state: "thinking", step: "", tool: "" });
           this.show(line.section);
         },
-        finished: (line, outcome) => {
+        finished: (line, outcome, reply) => {
           if (!mine()) return;
           this.set({ sending: null });
           // A line that only has to wait may still be running on the hub: its turn stays until the stream says it ended.
           if (outcome !== "wait") this.setTurn(line.section, null);
           this.show(line.section);
+          if (outcome === "sent" && reply) this.readAloud(reply, this.resent.get(line.clientId) ?? line.created);
+          if (outcome !== "wait") this.resent.delete(line.clientId);
         },
       });
       if (!mine()) return;
@@ -1117,7 +1224,10 @@ export class Engine {
         this.set({ link: "refused" });
       }
     } finally {
-      if (mine()) this.flushing = false;
+      if (mine()) {
+        this.flushing = false;
+        this.settleAloud();
+      }
       this.saveSoon();
     }
   }
@@ -1131,7 +1241,7 @@ export class Engine {
     const abort = new AbortController();
     this.inflight = abort;
     const gone = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new HubError(0, "the hub went away")), { once: true }));
-    const sent = hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where, abort.signal, line.reply?.id);
+    const sent = hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where, abort.signal, line.reply?.id, this.readsAloud());
     return Promise.race([sent, gone]).finally(() => {
       if (this.inflight === abort) this.inflight = null;
     });

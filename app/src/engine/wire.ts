@@ -218,6 +218,8 @@ export type ChatReply = {
   objects: Block[];
   /** The question this line answered, when it named one of its options. */
   answered?: string;
+  /** Who answered. */
+  persona?: string | null;
 };
 
 export type Paired = { token: string; device: { id: number; name: string }; hub: string };
