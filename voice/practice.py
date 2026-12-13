@@ -26,7 +26,7 @@ from . import endturn
 
 log = logging.getLogger("diablo.ears.practice")
 
-SETTLED = (answers.RIGHT, answers.GIVE_UP, answers.REPEAT, answers.STOP, answers.HINT)
+SETTLED = (answers.RIGHT, answers.GIVE_UP, answers.REPEAT, answers.STOP, answers.HINT, answers.SENTENCE)
 LISTEN_S = 12.0
 CLOSE_S = 0.9
 UNSURE_S = 1.5

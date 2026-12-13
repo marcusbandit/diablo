@@ -294,6 +294,11 @@ CREATE TABLE IF NOT EXISTS coach_bank (
     item TEXT NOT NULL,
     added REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS coach_aids (
+    word TEXT PRIMARY KEY,
+    aid TEXT NOT NULL,
+    added REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS study_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -2360,4 +2365,17 @@ def coach_bank_add(items, now):
     with _lock:
         _conn.executemany("INSERT OR IGNORE INTO coach_bank (line, item, added) VALUES (?, ?, ?)",
                           [(item["line"], json.dumps(item, ensure_ascii=False), now) for item in items])
+        _conn.commit()
+
+
+def coach_aids():
+    """The example sentences and memory aids Haiku wrote, {word: aid}."""
+    with _lock:
+        return {row["word"]: json.loads(row["aid"]) for row in _conn.execute("SELECT word, aid FROM coach_aids")}
+
+
+def coach_aids_add(aids, now):
+    with _lock:
+        _conn.executemany("INSERT OR IGNORE INTO coach_aids (word, aid, added) VALUES (?, ?, ?)",
+                          [(word, json.dumps(aid, ensure_ascii=False), now) for word, aid in aids.items()])
         _conn.commit()
