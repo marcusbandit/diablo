@@ -123,20 +123,33 @@ def _listed(path, key, **params):
 
 def fetch_checks(repo, sha):
     """(check runs, commit statuses) of one commit. A token that may not read check runs gets the
-    workflow runs instead, which carry the same status and conclusion."""
+    workflow runs instead, which carry the same status and conclusion, and one that may not read commit
+    statuses goes by the runs alone."""
     try:
         runs = _listed(f"/repos/{repo}/commits/{sha}/check-runs", "check_runs")
     except httpx.HTTPStatusError as error:
         if error.response.status_code != 403:
             raise
         runs = _listed(f"/repos/{repo}/actions/runs", "workflow_runs", head_sha=sha)
-    return runs, _listed(f"/repos/{repo}/commits/{sha}/status", "statuses")
+    try:
+        return runs, _listed(f"/repos/{repo}/commits/{sha}/status", "statuses")
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != 403:
+            raise
+        logger.info("the hub's token may not read commit statuses in %s, going by its check runs", repo)
+        return runs, []
 
 
 def _counted(runs):
-    """The check runs that say something: a cancelled one gives way to another run of the same name."""
-    kept = {run.get("name") for run in runs if run["conclusion"] != "cancelled"}
-    return [run for run in runs if run["conclusion"] != "cancelled" or run.get("name") not in kept]
+    """The newest run of each check, since every trigger on a commit leaves one of its own. A cancelled one
+    counts only when the check has no other."""
+    newest = {}
+    for run in runs:
+        key = run.get("name"), (run.get("app") or {}).get("id")
+        rank = (run["conclusion"] != "cancelled", str(run.get("started_at") or run.get("run_started_at") or ""), run.get("id") or 0)
+        if key not in newest or rank >= newest[key][0]:
+            newest[key] = rank, run
+    return [run for _, run in newest.values()]
 
 
 def problem(pr):

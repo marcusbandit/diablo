@@ -21,8 +21,9 @@ is settled. advance() takes one finished thread a step further:
 
 A thread that waits on T3's pull request watch, or on a command of its own, counts as working, yet the watch
 goes blind when T3 cannot reach GitHub. stalled() covers that: GitHub done with the pull request for
-WATCH_WAIT_S (COMMAND_WAIT_S when a command is running, which may have more to do) gets the same message,
-from the same count, and the same question in the end.
+WATCH_WAIT_S (COMMAND_WAIT_S when a command is running, which may have more to do) gets a message too, from
+the same count, and the same question in the end. One whose watched pull requests are all merged or closed
+is told so once, and settled when it still waits after that.
 
 A settled thread that a scheduled task wakes again is picked up once more by revive(). What the hub did for
 a thread (its follow-ups and the open question) is in STATE, dropped once the thread is settled, kept or gone.
@@ -67,7 +68,7 @@ WORDS = {
     "ship": "{title} is finished, but {prs} still open. Should this be merged?",
     "stuck": "{title}: {prs} still {why} after several tries. Try again or let it go?",
     "why_red": "failing checks",
-    "why_conflicts": "in conflict with main",
+    "why_conflicts": "in conflict with the base branch",
     "failed": "{title} failed before it finished. Resume it or let it go?",
     "stopped": "{title} was stopped before it finished. Resume it or let it go?",
     "overdue": "{title} is still open after a week because {why}. Finish it or let it go?",
@@ -116,9 +117,15 @@ RULES = OWNS + (
 MESSAGES = {
     "follow": "Diablo's hub here. Your last run ended, but this work is not finished: {prs}. Please carry it to the end. "
               "This message is not Marcus's approval of anything. " + RULES,
-    "stalled": "Diablo's hub here. You are still waiting, but GitHub has nothing left to wait for: {prs}. Your watch or "
-               "wait may never wake you, so stop it and carry this to the end now. This message is not Marcus's approval "
-               "of anything. " + RULES,
+    "stalled": "Diablo's hub here. You are still waiting, but GitHub has nothing left to wait for: {prs}. T3's watch may "
+               "never wake you, so stop it and carry this to the end now. This message is not Marcus's approval of "
+               "anything. " + RULES,
+    "waiting": "Diablo's hub here. A command of yours is still running while GitHub is done with your pull request: {prs}. "
+               "If the command only waits for GitHub, stop it and carry this to the end now. If it still does work you "
+               "need, let it finish and then do so. This message is not Marcus's approval of anything. " + RULES,
+    "landed": "Diablo's hub here. You are still waiting on a pull request that is over: {prs}. T3's watch may never wake "
+              "you, so stop it, do what is left after the merge under this repo's own rules, and say plainly how it "
+              "ended. This message is not Marcus's approval of anything.",
     "ship": "Marcus was asked whether to merge {prs} and said yes. That is his approval for those pull requests. " + RULES,
     "thread": "You asked Marcus: {question}\nHis answer is yes. Carry on with it and finish the job. " + RULES,
     "resume": "Your last run ended before the work was finished. Marcus wants it resumed: pick it up where it stopped and "
@@ -416,6 +423,10 @@ def _stuck(prs, now):
 def _seen(record, stuck, now):
     """When these pull requests were first seen needing the thread just as they do now."""
     sign = " ".join(sorted(f"{p['url']}@{p['head']}:{problem}" for p, problem in stuck))
+    return _since(record, sign, now)
+
+
+def _since(record, sign, now):
     if record.get("stuck") != sign:
         record.update(stuck=sign, stuck_at=now)
     return float(record["stuck_at"])
@@ -438,9 +449,11 @@ def _unmerged(watch, data, record, prs, kind, now):
         record.pop("stuck", None)
         return _later(watch, record, "merging", data, now)
     seen = _seen(record, stuck, now)
-    if _spent(record, stuck):
-        return _give_up(watch, data, record, stuck, now)
     ended = _time(latest_run(data).get("completedAt")) or _time(thread.get("updatedAt"))
+    if _spent(record, stuck):
+        if now - max(seen, ended) < FOLLOW_AFTER_S:
+            return _mark(watch, "done", record)
+        return _give_up(watch, data, record, stuck, now)
     readable = (kind != "self_improvement" and not record.get("sent")
                 and all(problem == pulls.GREEN for _, problem in stuck))
     early = now - ended < (PARTNER_GRACE_S if readable else FOLLOW_AFTER_S)
@@ -524,6 +537,8 @@ def _stalled(watch, data, record, now):
         logger.info("t3 thread %s on %s waiting, GitHub is unclear: %s", watch["thread_id"], watch["env"], error)
         return None
     _card_pr(watch, asked)
+    if asked and not prs and grace == WATCH_WAIT_S:
+        return _landed(watch, data, record, asked, now)
     if not stuck:
         record.pop("stuck", None)
         return None
@@ -539,7 +554,27 @@ def _stalled(watch, data, record, now):
         return _give_up(watch, data, record, stuck, now)
     if not record.get("sent") and watch["state"] == "open":
         record["unreported"] = True
-    return _follow_up(watch, data, record, stuck, "stalled", now)
+    return _follow_up(watch, data, record, stuck, "stalled" if grace == WATCH_WAIT_S else "waiting", now)
+
+
+def _landed(watch, data, record, asked, now):
+    """A thread on T3's watch whose pull requests are all over. One word to it, then it is settled."""
+    run = latest_run(data)
+    seen = _since(record, "over " + " ".join(sorted(p["url"] for p in asked)), now)
+    if now - max(seen, _time(run.get("completedAt")), float(record.get("mine_at") or 0)) < WATCH_WAIT_S:
+        return None
+    if record.get("mine_at") and marcus_came_back(watch, data, record["mine_at"]):
+        return _finished(watch, "kept", WORDS["step_taken"])
+    if record.get("landed"):
+        return _settle(watch, record, now, data)
+    if not record.get("sent") and watch["state"] == "open":
+        record["unreported"] = True
+    prs = "; ".join(f"{p['url']} is {p['state']}" for p in asked)
+    line = WORDS["step_finishing"].format(prs_short=_numbers(asked))
+    request = f"landed-{watch['thread_id']}-{run.get('runId') or ''}"
+    if send(watch, dict(record, landed=True), MESSAGES["landed"].format(prs=prs), line, now, request, run.get("runId") or ""):
+        return step("open")
+    return None
 
 
 def send(watch, record, message, line, now, request, run):
@@ -785,7 +820,8 @@ def _held(watch, data, record, now):
 def _resume(watch, record, now):
     """The thread moved on without his answer, so it is watched again."""
     fresh = {"created": watch["created"], "since": now, "sent": int(record.get("sent") or 0),
-             "asks": int(record.get("asks") or 0), "mine_at": now}
+             "asks": int(record.get("asks") or 0), "mine_at": now,
+             **({"unreported": True} if record.get("unreported") else {})}
     out = _mark(watch, "open", fresh)
     _card_works(watch)
     return out
