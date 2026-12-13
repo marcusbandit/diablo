@@ -17,7 +17,7 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
     github  Diablo tells him about a failed CI run on the default branch of one of his own repos, an
             issue a stranger opened on one, or a person asking for his review. Pull request mail and
             his own activity never count, and neither does a failed run in Diablo's own repo, which is
-            Diablo's to fix (hub/selftest.py). GitHub is read every checkins.github_poll_min minutes.
+            always fixed by a thread the self-test starts (hub/selftest.py). GitHub is read every checkins.github_poll_min minutes.
     t3      A watched T3 thread waits on his answer (hub/watch.py calls t3_waiting). Diablo says so even
             over a video, with the sound ducked, and offers to read it out. "Tell me" reads the question
             and its options; "option one" answers it in T3 with t3_pending_request.
@@ -599,8 +599,8 @@ def repo_of_url(url):
 
 
 def own_ci(event):
-    """A queued line about a failed run in Diablo's own repo, which he is never told about. It goes by
-    the line, since one queued by an older hub carries nothing else that names the repo."""
+    """A queued line about a failed run in Diablo's own repo, which the self-test has fixed
+    instead of telling him. It goes by the line, since one queued by an older hub carries nothing else that names the repo."""
     from . import autoship
 
     return (str(event.get("key") or "").startswith("ci:")

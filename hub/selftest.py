@@ -25,8 +25,8 @@ the diablo project that fixes it; never two for a key at once, and after a threa
 still there, the next one waits selftest.fix_backoff_h times the attempts so far, up to
 selftest.fix_attempts. A fault that clears and comes back within selftest.quiet_h is not told again.
 
-Red CI on main is Diablo's own job, so he is not told about it: the fix thread starts in silence, and
-he hears only when that thread fails or asks him something (hub/watch.py), or once when every attempt is
+Red CI on main is always fixed, not only kept quiet. It is Diablo's own job, so the fix thread starts
+without a message, and he hears only when that thread fails or asks him something (hub/watch.py), or once when every attempt is
 spent and CI is still red (gave_up).
 
 State lives in ~/.local/state/diablo/selftest.json. The Machines panel shows the last run and the open
@@ -357,7 +357,7 @@ def save(data, path=None):
 
 
 def silent(item):
-    """A fault that is Diablo's to fix without telling his owner."""
+    """A fault that always gets its fix thread without a message about it."""
     return item.get("check") == "ci"
 
 

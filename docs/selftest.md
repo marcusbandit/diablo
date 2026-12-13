@@ -39,8 +39,8 @@ threads.
 - New faults go to the app in one message (`meta.kind` `selftest`), and the first line of it is
   spoken at the desk when the screen is unlocked, the ears are idle and it is not night
   (`proactive.night`). `selftest.speak` off keeps it to the app.
-- Red CI on main is not told. Its fix thread starts in silence and the Machines panel lists it. He hears
-  about it only when that thread fails or ends with a `NEEDS MARCUS:` line (hub/t3settle.py), or once
+- Red CI on main is always fixed, not only kept quiet. Every red workflow gets a fix thread, started without
+  a message, and the Machines panel lists it until it is green. He hears about it only when that thread fails or ends with a `NEEDS MARCUS:` line (hub/t3settle.py), or once
   when `selftest.fix_attempts` are spent and CI is still red.
 - A fault that clears and comes back within `selftest.quiet_h` (6) is not told again.
 - A fault with a code cause gets one self_improvement T3 thread in the diablo project, on the

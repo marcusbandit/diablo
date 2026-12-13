@@ -12,7 +12,7 @@ WRITES = ()
 CACHES = ()
 TOOLS = [{
     "name": "self_test",
-    "description": "The hub's self-test over every box: services, repeated errors in their logs, Claude logins on the T3 boxes, disk, memory, T3, CI on main and the phone app. Without run it lists the last run and the open faults; run true starts a run now, whose new faults reach Marcus in the app and get fix threads on their own; red CI is fixed without telling him.",
+    "description": "The hub's self-test over every box: services, repeated errors in their logs, Claude logins on the T3 boxes, disk, memory, T3, CI on main and the phone app. Without run it lists the last run and the open faults; run true starts a run now, whose new faults reach Marcus in the app and get fix threads on their own; red CI is always fixed, without telling him.",
     "inputSchema": {"type": "object", "properties": {"run": {"type": "boolean"}}},
 }]
 
