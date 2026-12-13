@@ -1007,7 +1007,7 @@ def warning_text(name, window, info):
     reset = dt.datetime.fromtimestamp(float(info.get("resetsAt") or 0), COPENHAGEN).strftime("%a %d %b at %H:%M")
     used = round(float(info.get("utilization") or 0) * 100)
     return (f"Hi {name},\n\nA friendly heads up, as we agreed: my {WINDOWS.get(window, window.replace('_', ' '))} usage "
-            f"limit is at {used}%, so I may go quiet soon. Don't take it personally! I'll be fully back by {reset} "
+            f"limit is at {used}%, so I may go quiet soon. Don't take it personally. I'll be fully back by {reset} "
             f"(Copenhagen time).\n\nTalk soon,\nDiablo")
 
 

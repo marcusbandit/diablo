@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import sqlite3
@@ -165,6 +166,19 @@ CREATE TABLE IF NOT EXISTS meals (
     created REAL
 );
 CREATE INDEX IF NOT EXISTS meals_ts ON meals (ts);
+CREATE TABLE IF NOT EXISTS meal_out (
+    meal_id INTEGER PRIMARY KEY,
+    v INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    water INTEGER NOT NULL DEFAULT 0,
+    gone INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS meal_out_v ON meal_out (v);
+CREATE TABLE IF NOT EXISTS meal_in (
+    record TEXT PRIMARY KEY,
+    meal_id INTEGER,
+    hash TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS activity (
     day TEXT PRIMARY KEY,
     report TEXT NOT NULL,
@@ -527,6 +541,14 @@ def set_voice_place(message_id, place):
         else:
             _conn.execute("UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.voice_place', json(?)) WHERE id = ?",
                           (json.dumps(place), message_id))
+        _conn.commit()
+
+
+def set_aloud(message_id, aloud):
+    """Writes meta.aloud on one reply, how much of it was played: {"state", "at"} (hub/heard.py)."""
+    with _lock:
+        _conn.execute("UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.aloud', json(?)) WHERE id = ?",
+                      (json.dumps(aloud), message_id))
         _conn.commit()
 
 
@@ -1265,7 +1287,8 @@ def meals_to_sort(limit):
     with _lock:
         rows = _conn.execute(
             f"SELECT {MEAL_COLUMNS} FROM meals WHERE detail IS NULL OR (detail NOT LIKE '%\"kind_by\": \"model\"%' "
-            "AND detail NOT LIKE '%\"kind_by\": \"him\"%') ORDER BY ts DESC LIMIT ?", (int(limit),)).fetchall()
+            "AND detail NOT LIKE '%\"kind_by\": \"him\"%' AND detail NOT LIKE '%\"kind_by\": \"health\"%') "
+            "ORDER BY ts DESC LIMIT ?", (int(limit),)).fetchall()
     return [_meal(row) for row in rows]
 
 
@@ -1274,6 +1297,109 @@ def remove_meal(meal_id):
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
         _conn.commit()
         return cur.rowcount > 0
+
+
+@contextlib.contextmanager
+def _writing():
+    """One write transaction from its first read on, so another process cannot change a meal in between."""
+    with _lock:
+        if _conn.in_transaction:
+            _conn.rollback()
+        _conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            _conn.commit()
+        except BaseException:
+            _conn.rollback()
+            raise
+
+
+def refresh_meal_out(describe, now):
+    """Brings meal_out in line with the meal log: describe(meal) is (hash, holds water), or None for a meal
+    that is not ours to send. A new, changed or removed meal gets the next version. Versions follow the
+    clock in milliseconds and only go up, also after the database was put back from a copy."""
+    with _writing():
+        known = {row["meal_id"]: row for row in _conn.execute("SELECT meal_id, v, hash, water, gone FROM meal_out")}
+        top = max([int(now * 1000)] + [row["v"] for row in known.values()])
+        seen = set()
+        for row in _conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals ORDER BY ts, id").fetchall():
+            said = describe(_meal(row))
+            if said is None:
+                continue
+            digest, water = said
+            seen.add(row["id"])
+            old = known.get(row["id"])
+            if old is not None and old["hash"] == digest and not old["gone"]:
+                continue
+            top += 1
+            _conn.execute(
+                "INSERT INTO meal_out (meal_id, v, hash, water, gone) VALUES (?, ?, ?, ?, 0) ON CONFLICT(meal_id) DO UPDATE "
+                "SET v = excluded.v, hash = excluded.hash, water = MAX(water, excluded.water), gone = 0",
+                (row["id"], top, digest, int(water)))
+        for meal_id, old in known.items():
+            if meal_id not in seen and not old["gone"]:
+                top += 1
+                _conn.execute("UPDATE meal_out SET v = ?, gone = 1 WHERE meal_id = ?", (top, meal_id))
+
+
+def meal_out(after, limit):
+    """What changed past a version, oldest change first, each with the meal as it is now."""
+    with _lock:
+        rows = _conn.execute("SELECT meal_id, v, hash, water, gone FROM meal_out WHERE v > ? ORDER BY v LIMIT ?",
+                             (int(after), int(limit))).fetchall()
+        return [dict(row, meal=_meal(_conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?",
+                                                   (row["meal_id"],)).fetchone())) for row in rows]
+
+
+def meal_out_counts(cursor):
+    with _lock:
+        row = _conn.execute(
+            "SELECT COALESCE(SUM(gone = 0), 0) AS live, COALESCE(SUM(gone = 0 AND v <= ?), 0) AS written, "
+            "COALESCE(SUM(v > ?), 0) AS waiting FROM meal_out", (int(cursor), int(cursor))).fetchone()
+    return dict(row)
+
+
+def import_meal(record, digest, build):
+    """One nutrition record of another app as a meal. build(meal or None) gives the row to keep, or None to
+    leave things as they are. A record whose meal he removed here stays away. True when the log changed."""
+    with _writing():
+        link = _conn.execute("SELECT meal_id, hash FROM meal_in WHERE record = ?", (record,)).fetchone()
+        if link is not None and link["hash"] == digest:
+            return False
+        meal_id = link["meal_id"] if link is not None else None
+        row = None
+        if meal_id is not None:
+            row = _meal(_conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?", (meal_id,)).fetchone())
+        made = None if link is not None and row is None else build(row)
+        if made is not None and row is not None:
+            _conn.execute("UPDATE meals SET ts = ?, text = ?, kcal = ?, detail = ? WHERE id = ?",
+                          (made["ts"], made["text"], made["kcal"], json.dumps(made["detail"]), meal_id))
+        elif made is not None:
+            meal_id = _conn.execute(
+                "INSERT INTO meals (ts, text, kcal, detail, source, created) VALUES (?, ?, ?, ?, ?, ?)",
+                (made["ts"], made["text"], made["kcal"], json.dumps(made["detail"]), made["source"], made["created"])).lastrowid
+        _conn.execute("INSERT INTO meal_in (record, meal_id, hash) VALUES (?, ?, ?) ON CONFLICT(record) DO UPDATE "
+                      "SET meal_id = excluded.meal_id, hash = excluded.hash", (record, meal_id, digest))
+        return made is not None
+
+
+def drop_imported(record, keep):
+    """A record deleted in the app it came from takes its meal along, unless keep(meal) gives the detail of
+    one he changed here, which stays. True when the log changed."""
+    with _writing():
+        link = _conn.execute("SELECT meal_id FROM meal_in WHERE record = ?", (record,)).fetchone()
+        if link is None:
+            return False
+        _conn.execute("DELETE FROM meal_in WHERE record = ?", (record,))
+        row = _meal(_conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?", (link["meal_id"],)).fetchone())
+        if row is None:
+            return False
+        detail = keep(row)
+        if detail is not None:
+            _conn.execute("UPDATE meals SET detail = ? WHERE id = ?", (json.dumps(detail), row["id"]))
+        else:
+            _conn.execute("DELETE FROM meals WHERE id = ?", (row["id"],))
+        return True
 
 
 def put_activity(day, report, received=None, keep_days=60):

@@ -42,6 +42,8 @@ Item {
     readonly property var channelList: Object.keys(history.channels).filter(c => c !== "" && history.channels[c] > 0)
         .sort((a, b) => history.rank(a) - history.rank(b) || a.localeCompare(b))
 
+    readonly property var saidAs: ({ all: "Spoken", cut: "Cut off", part: "Partly spoken", short: "Summary spoken", none: "Not spoken" })
+
     function rank(channel: string): int {
         const at = history.order.indexOf(channel);
         return at < 0 ? history.order.length : at;
@@ -127,7 +129,7 @@ Item {
 
     function row(m: var): var {
         return { mid: m.id, ts: m.ts, role: m.role ?? "", body: m.text ?? "", channel: m.channel ?? "", spoken: !!m.spoken,
-            persona: m.persona ?? "", acted: m.expressive ?? "", voice: Cues.voiceName(m.voice),
+            persona: m.persona ?? "", aloud: m.aloud ?? "", acted: m.expressive ?? "", voice: Cues.voiceName(m.voice),
             dropped: Cues.dropped(m.text ?? "", m.expressive ?? "", m.voice), day: history.dayOf(m.ts) };
     }
 
@@ -248,26 +250,27 @@ Item {
         });
     }
 
-    // The ears say which voice spoke a reply only once it is said, after the reply is shown here: the
-    // rows of the last minutes still without one are asked for again.
+    // The ears say which voice spoke a reply, and how much of it was played, only once it is said, after the
+    // reply is shown here: the rows of the last minutes not known as spoken are asked for again.
     function voices() {
         const since = Date.now() / 1000 - 300;
         let first = 0;
         for (let i = 0; i < Math.min(rows.count, 20); i++) {
             const one = rows.get(i);
-            if (one.ts >= since && one.role === "assistant" && !one.voice)
+            if (one.ts >= since && one.role === "assistant" && (!one.voice || one.aloud !== "all"))
                 first = one.mid;
         }
         if (!first || !history.loaded)
             return;
         history.fetch({ after: first - 1, q: history.query, channel: history.channel, persona: history.persona }, reply => {
             for (const m of reply.messages ?? []) {
-                const at = Cues.voiceName(m.voice) ? history.rowOf(m.id) : -1;
+                const at = Cues.voiceName(m.voice) || m.aloud ? history.rowOf(m.id) : -1;
                 if (at < 0)
                     continue;
                 const now = history.row(m);
                 rows.setProperty(at, "voice", now.voice);
                 rows.setProperty(at, "dropped", now.dropped);
+                rows.setProperty(at, "aloud", now.aloud);
             }
         });
     }
@@ -596,6 +599,7 @@ Item {
             required property string body
             required property string channel
             required property bool spoken
+            required property string aloud
             required property string persona
             required property string day
             required property string acted
@@ -728,6 +732,15 @@ Item {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: history.nameOf(line.channel)
+                                    color: history.style.quiet
+                                    font.family: history.style.family
+                                    font.pixelSize: history.style.caption + 1
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: !line.mine && text !== ""
+                                    text: history.saidAs[line.aloud] ?? ""
                                     color: history.style.quiet
                                     font.family: history.style.family
                                     font.pixelSize: history.style.caption + 1

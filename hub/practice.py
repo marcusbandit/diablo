@@ -8,12 +8,20 @@ question is asked (hub/practice_words.py), so most answers are judged here with 
 itself ("ahead"), so the ears can have the audio made while he thinks. Haiku decides only what the
 matcher cannot: a near synonym, whether a guess is near enough, a question about the word. Opus
 takes no part. A line that is not practice at all, an order or another question, gives None and goes
-to the main brain as ever; the practice question is asked again after the reply.
+to the main brain as ever; the practice question is asked again after the reply. While a question is
+open a line is his answer unless it plainly is not: one of a word or two is a guess whatever the
+model says of it, so it never reaches a command or the chat.
 
 Four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese. Which words come is decided by the
-cards (hub/coach.py): due words first, then new ones at the pace he is managing. A first wrong answer
-gets a hint, a second one the answer, and a missed word comes back a few questions later.
+cards (hub/coach.py): due words first, then new ones at the pace he is managing.
+
+Marcus asked on 2026-12-13 to guess before he is told anything. So a word he has not learned, any that is not
+green, is said and he is asked whether he knows it. A no gets him one guess, and only a wrong guess, or
+not wanting to guess, gets the meaning. He is first asked to say a word in Japanese, and told how only
+when that did not work. A green word he gets wrong has a hint and a second try before the answer. A right guess after a no
+counts as met, never as known (green.GUESS, and green.ECHO for a word he had to say). A missed word comes back a few questions later. Every question
+carries the colour of its word, which is left out where the name of the colour is the answer itself.
 
 Everything he says gets something said back, and every time a question is asked it says whether it
 wants the English or the Japanese (hub/practice_lines.py). A repeat of the Japanese where the English
@@ -34,7 +42,7 @@ import threading
 import time
 import uuid
 
-from . import answers, coach, db, events, green, hearing, personas, practice_lines as lines, practice_words, romaji, route, settings, threads
+from . import answers, coach, cues, db, events, green, hearing, personas, pitch, practice_lines as lines, practice_words, romaji, route, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.practice")
 
@@ -43,7 +51,7 @@ MODEL = "claude-haiku-5-5"
 EFFORT = "medium"
 JUDGE_S = 7.0
 RETRY_S = 4.0
-KINDS = ("answer", "explain", "lost", "repeat", "hint", "thinking", "other")
+KINDS = ("answer", "explain", "lost", "tell", "repeat", "hint", "thinking", "other")
 FAILS = 2
 ROUNDS = 4
 OPEN_S = 180
@@ -51,13 +59,14 @@ PAUSE_RESUME_S = 600
 PAUSE_END_S = 1800
 TICK_S = 5
 COME_BACK = 3
+SPOKEN_BOX = 2
 RECENT_LINES = 6
 BANK_LOW = 6
 BANK_ASK = 12
 ORDER_WORDS = 3
 ASKING, PAUSED = "asking", "paused"
 HEARD_FROM = ("voice", "phone")
-FRESH = {"tries": 0, "fails": 0, "rounds": 0, "hinted": False}
+FRESH = {"tries": 0, "fails": 0, "rounds": 0, "hinted": False, "guessing": False}
 
 START = re.compile(
     r"^(?:(?:please|hey|okay|ok|so|now|and|let us|can we|could we|shall we|can you|i want to|i would like to|start|begin|turn on|"
@@ -78,24 +87,27 @@ JUDGE = (
     "remark on them: he sees the word as the question has it. Decide at once what his line is and reply with one JSON object and "
     "nothing else: {\"kind\": ..., \"right\": ..., \"say\": ...}.\n"
     "kind is \"answer\" when he tries to answer, a vague guess or a description included, \"lost\" only when he says "
-    "that he does not know, \"repeat\" when he only says the Japanese of the question back, also when the tool wrote it as English "
+    "that he does not know, \"tell\" when he asks to be told the answer or does not want to guess, \"repeat\" when he only says the Japanese of the question back, also when the tool wrote it as English "
     "words that sound like it, \"hint\" when he asks for help, \"explain\" when he asks something about this word, the line, Japanese or what he is to do, or complains that practice "
     "does not answer him or is stuck, \"thinking\" when he is only thinking aloud or talking to himself, and \"other\" when it is "
     "not practice: an order, small talk, or a real question about his day or the world, also when it happens to hold the word, such "
-    "as asking what the weather will be when the line means weather.\n"
+    "as asking what the weather will be when the line means weather. While the question is open his line is his answer "
+    "unless it plainly is not: a single word or a short phrase is always a guess, so its kind is \"answer\", never "
+    "\"thinking\" or \"other\", even when it sounds like an order or a remark.\n"
     "right, only for an answer: true when a fair teacher would accept it, a synonym or a looser wording with the same meaning "
     "included, or when the transcript is most likely a mishearing of a right answer; false when it is clearly wrong.\n"
     "say is spoken aloud. It is empty unless he asked something about the word, the line, Japanese or what he is to do, alone or "
     "along with his answer; then it is the short answer to that, one plain, warm sentence of at most twelve words. Never put a "
     "verdict, praise or a hint in it, and never the answer to the open question unless he has just given it himself. The coach asks "
     "the question again after it, so do not. Always speak English; a Japanese word in it is written in kana or kanji, never romaji. "
-    "No dashes, no quotes, no markdown, no question at the end."
+    "No exclamation marks, no dashes, no quotes, no markdown, no question at the end."
 )
 WRITER = (
     "You write practice lines for a beginner in Japanese who trains his ear: single everyday words and very short polite sentences. "
     "Reply with a JSON list and nothing else. Each entry: {\"line\": Japanese in kana and common kanji, \"reading\": the whole line "
     "in hiragana, \"meaning\": short natural English, \"accept\": [every other English answer a beginner could rightly give, short], "
-    "\"words\": [{\"word\", \"reading\", \"meaning\"}] the content words of the line in dictionary form, without particles}."
+    "\"words\": [{\"word\", \"reading\", \"meaning\"}] the content words of the line in dictionary form, without particles}. "
+    "No exclamation marks, full width ones included."
 )
 
 _lock = threading.RLock()
@@ -118,6 +130,13 @@ def ready():
         return
     _model("judge", JUDGE).prepare()
     fill_soon()
+    pitch.learn(_lines_to_say, db.japanese_mark())
+
+
+def _lines_to_say():
+    """Every (line, reading) practice may show, for its pitch accent."""
+    lines_ = [(item["line"], item["reading"]) for item in (*coach.bank(), *practice_words.PROMPTS)]
+    return lines_ + [(word["word"], word["reading"] or word["word"]) for word in db.japanese_words()]
 
 
 def starts(text):
@@ -138,9 +157,10 @@ def _line(choices, item, state, rng, **more):
 
 
 def _question(item, state, rng):
-    if item["kind"] == answers.SAY_AFTER and item.get("new"):
-        return _line(lines.NEW, item, state, rng)
-    return _line(lines.ASK, item, state, rng)
+    """The question as it is asked first: the colour of its word by name, then what he is to give."""
+    colour = shown_colour(item)
+    named = _line(lines.COLOUR[colour], item, state, rng) if colour else ""
+    return f"{named} {_line(lines.KNOW if item.get('if_known') else lines.ASK, item, state, rng)}".strip()
 
 
 def _again(state, rng):
@@ -148,14 +168,36 @@ def _again(state, rng):
     return _line(lines.AGAIN, state["item"], state, rng)
 
 
-def _item(source, kind, target="", new=False):
+def shown_colour(item):
+    """The colour of the open word as he may see and hear it: "" when the name of the colour would answer
+    the question, such as red for 赤."""
+    colour = item.get("colour") or ""
+    if item["kind"] == answers.MEAN and any(colour in answers.plain(answer, fold=False).split() for answer in item["accept"]):
+        return ""
+    return colour
+
+
+def _coloured(item, colour):
+    """The item with its word's colour. A word that is not green is asked as "do you know it", unless a
+    yes or a no could be its meaning."""
+    item["colour"] = colour
+    item["if_known"] = (item["kind"] == answers.MEAN and colour not in ("", green.GREEN)
+                        and not any(map(answers.steers, item["accept"])))
+    return item
+
+
+def _unlearned(item):
+    return item["kind"] == answers.MEAN and item.get("colour", "") not in ("", green.GREEN)
+
+
+def _item(source, kind, target="", new=False, colour=""):
     """One question: a practice line as it is asked. accept is what he is to say: English for a
-    meaning, the line itself where he is to speak Japanese."""
+    meaning, the line itself where he is to speak Japanese. colour is that of the target word."""
     item = {key: source[key] for key in ("line", "reading", "meaning", "level", "words")}
     item.update(id=uuid.uuid4().hex[:12], kind=kind, target=target, new=new, **FRESH)
     item["answer"] = source.get("answer", "")
     item["accept"] = list(source["accept"]) if kind in (answers.MEAN, answers.REPLY) else [source["line"], source["reading"]]
-    return item
+    return _coloured(item, colour)
 
 
 def _of_card(card):
@@ -194,7 +236,8 @@ def choose(state, now, rng=random):
     for back in state["again"]:
         if back["at"] <= state["count"]:
             state["again"].remove(back)
-            return dict(back["item"], id=uuid.uuid4().hex[:12], new=False, **FRESH)
+            item = dict(back["item"], id=uuid.uuid4().hex[:12], new=False, **FRESH)
+            return _coloured(item, coach.colour_of(item["target"], held) if item["target"] else "")
     waiting = [back["item"]["line"] for back in state["again"]]
     skip = set(used) | set(waiting)
     heard = {word: card for word, card in held[coach.HEARD].items() if word not in skip}
@@ -206,23 +249,25 @@ def choose(state, now, rng=random):
         source = rng.choice([item for item in fresh if item["level"] == fresh[0]["level"]])
         target = next(part["word"] for part in source["words"] if part["word"] not in held[coach.HEARD])
         state["since_new"] = 0
-        return _item(source, answers.MEAN if source["level"] == 0 else answers.SAY_AFTER, target, new=True)
+        return _item(source, answers.MEAN, target, new=True, colour=coach.colour_of(target, held))
 
     def listening(cards):
         for card in cards:
             source = _line_for(card, held, skip, rng)
             if source and source["line"] not in skip:
-                return _item(source, answers.MEAN, card["word"])
+                return _item(source, answers.MEAN, card["word"], colour=card["colour"])
         return None
 
     def speaking():
+        """Words to say, always tried from the English first. Only one he could not say the last time is
+        said to him to repeat."""
         due = [card for card in coach.due_cards(now, coach.SAID, held) if card["word"] not in skip]
-        first = [card for word, card in heard.items() if card["box"] >= 1 and word not in held[coach.SAID]]
-        for kind, cards in ((answers.SAY, due), (answers.SAY_AFTER, first)):
-            for card in cards:
-                source = _line_for(dict(card, box=0), held, skip, rng)
-                if source:
-                    return _item(source, kind, card["word"])
+        first = [card for word, card in heard.items() if card["box"] >= SPOKEN_BOX and word not in held[coach.SAID]]
+        for card in due + first:
+            source = _line_for(dict(card, box=0), held, skip, rng)
+            if source:
+                failed = card["how"] == coach.SAID and (card["last_wrong"] or 0) > (card["last_right"] or 0)
+                return _item(source, answers.SAY_AFTER if failed else answers.SAY, card["word"], colour=card["colour"])
         return None
 
     def replying():
@@ -244,7 +289,7 @@ def choose(state, now, rng=random):
         if found:
             return found
     source = rng.choice([item for item in practice_words.BANK if item["level"] == 0 and item["line"] not in used])
-    return _item(source, answers.MEAN, source["words"][0]["word"])
+    return _item(source, answers.MEAN, source["words"][0]["word"], colour=coach.colour_of(source["words"][0]["word"], held))
 
 
 def _plan(state, now, rng):
@@ -266,8 +311,14 @@ def _ask(state, item, question, now, rng):
 
 
 def _onwards(state, now, rng):
-    """Moves to the question made ready while he thought. Returns it."""
+    """Moves to the question made ready while he thought. Returns it, asked anew when his answer gave its
+    word another colour."""
     plan, item = state["plan"], state["item"]
+    following = plan["item"]
+    colour = coach.colour_of(following["target"]) if following["target"] else ""
+    if colour != following.get("colour", ""):
+        _coloured(following, colour)
+        plan["question"] = _question(following, dict(state, phrases=plan["phrases"]), rng)
     state["used"] = (state["used"] + [item["line"]])[-RECENT_LINES * 2:]
     state["count"] += 1
     state.update(phrases=plan["phrases"], since_new=plan["since_new"], again=plan["again"] + state["late"], late=[])
@@ -278,21 +329,31 @@ def _onwards(state, now, rng):
 def _mark(state, right, now):
     item = state["item"]
     how = {answers.MEAN: coach.HEARD, answers.SAY_AFTER: green.ECHO}.get(item["kind"], coach.SAID)
-    words = item["words"] if right else [word for word in item["words"] if word["word"] == item["target"]] or item["words"][:1]
+    guessed = right and item.get("guessing")
+    if guessed:
+        how = green.GUESS if item["kind"] == answers.MEAN else green.ECHO
+    words = item["words"] if right and not guessed else [word for word in item["words"] if word["word"] == item["target"]] or item["words"][:1]
     if not (item["tries"] and right):
         for word in words:
             coach.mark(word["word"], right, word["reading"], word["meaning"], how, now)
         if item.get("new") and item["target"] and item["target"] not in state["new"]:
             state["new"].append(item["target"])
+        if item["target"]:
+            item["colour"] = coach.colour_of(item["target"])
 
 
 def _comes_back(state):
-    item = dict(state["item"], new=False)
-    if item["kind"] == answers.SAY_AFTER and state["item"].get("new"):
-        item["kind"] = answers.MEAN
-        known = practice_words.BY_LINE.get(item["line"])
-        item["accept"] = list(known["accept"]) if known else [item["meaning"]]
-    state["late"].append({"item": item, "at": state["count"] + COME_BACK})
+    state["late"].append({"item": dict(state["item"], new=False), "at": state["count"] + COME_BACK})
+
+
+def _pitch(item):
+    """The pitch accent of the open line, or None: there is none, or he is the one to say the Japanese."""
+    return None if item["kind"] == answers.SAY else pitch.of(item["line"], item["reading"])
+
+
+def _word(item):
+    """The word the colour is of, when the line he sees holds more than it."""
+    return "" if item["kind"] == answers.SAY or item["target"] == item["line"] else item["target"]
 
 
 def public(state, now=None):
@@ -301,7 +362,7 @@ def public(state, now=None):
     item = state["item"]
     return {
         "id": item["id"], "kind": item["kind"], "line": item["line"], "reading": item["reading"], "accept": item["accept"],
-        "meaning": item["meaning"], "right": state["right"], "missed": state["missed"], "question": state["question"], "persona": state["persona"], "status": state["status"],
+        "meaning": item["meaning"], "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "if_known": bool(item.get("if_known")), "right": state["right"], "missed": state["missed"], "question": state["question"], "persona": state["persona"], "status": state["status"],
         "ahead": [state["plan"]["right"], state["plan"]["question"]] if state.get("plan") else [],
         "filler": lines.FILLER[state["persona"]][state["count"] % len(lines.FILLER[state["persona"]])],
     }
@@ -328,6 +389,25 @@ def answered(client_id):
 def _open():
     row = db.coach_session()
     return (row["id"], row["state"]) if row else (None, None)
+
+
+def voiced(text, now=None):
+    """text for a voice, calm where it is what practice said: a phone or a watch sends a reply back as
+    its plain words, alone or after the reply of the main conversation."""
+    now = _now(now)
+    past = db.coach_sessions(1)
+    if not past or now - (past[0]["ended"] or now) > OPEN_S:
+        return text
+    heard = sentences.key(text)
+    for row in reversed(db.coach_lines(past[0]["id"], RECENT_LINES)):
+        said = row["text"] if row["role"] == "assistant" else ""
+        if not said or not heard:
+            continue
+        if f" {heard} " in f" {sentences.key(said)} ":
+            return lines.calmly(text)
+        if text.endswith(said):
+            return cues.join([text[:-len(said)].strip(), lines.calmly(said)])
+    return text
 
 
 def _keep(session, state, said, verdict, now, text=None, source="", client_id=None, result=None):
@@ -454,7 +534,7 @@ def an_order(text, item):
     """Whether an unsettled line is plainly for the main brain, so it goes there with no model asked
     first: an order, or a question about his day, his mail or his work, with none of the answer's own
     words in it."""
-    if answers.SCRIPT.search(text):
+    if answers.SCRIPT.search(text) or answers.guesswork(text):
         return False
     found = route.features(text)
     ordered = found["request"] and (found["actions"] or found["home"])
@@ -463,6 +543,12 @@ def an_order(text, item):
         return False
     mine = set(answers.plain(text).split())
     return not any(len(word) > 3 and word in mine for answer in item["accept"] for word in answers.plain(answer).split())
+
+
+def gone():
+    """What an answer gets on a box that does not run his practice: nothing is said and it goes nowhere
+    else."""
+    return _stale(None)
 
 
 def waits(flagged, source, now=None):
@@ -475,6 +561,17 @@ def waits(flagged, source, now=None):
     if state is None or not state.get("item"):
         return False
     return source in HEARD_FROM and state["status"] == ASKING and not state.get("aside") and now - state["asked_at"] <= OPEN_S
+
+
+def expected(now=None):
+    """(the Japanese the open question asks him to say, its English) for speech to text to listen for,
+    or ((), "")."""
+    now = _now(now)
+    _, state = _open()
+    if state is None or not state.get("item") or state["status"] != ASKING or state.get("aside") or now - state["asked_at"] > OPEN_S:
+        return (), ""
+    item = state["item"]
+    return (tuple(item["accept"]), item["meaning"]) if item["kind"] in answers.SPEAKING else ((), "")
 
 
 def aside():
@@ -490,6 +587,17 @@ def aside():
 def _first_letters(item):
     word = next((word for word in re.findall("[a-z']+", item["meaning"].lower()) if word not in ("a", "an", "the", "to", "it's", "i")), "")
     return word[:1].upper()
+
+
+def _guess(state, rng):
+    """He does not know it: he is asked for a guess at the meaning, or for a try at the Japanese with what
+    help there is."""
+    item = state["item"]
+    item["guessing"] = True
+    if item["kind"] == answers.MEAN:
+        return [_line(lines.GUESS, item, state, rng)]
+    item["hinted"] = True
+    return [_line(lines.GUESS, item, state, rng), _hint(item, state, rng), _again(state, rng)]
 
 
 def _hint(item, state, rng):
@@ -514,6 +622,10 @@ def judge_prompt(item, text, tries, settled=False):
                        "sensible answer is right.",
     }[item["kind"]]
     right = "; ".join(item["accept"][:12])
+    if item.get("guessing"):
+        asked += " He said he does not know it and was asked to guess."
+    elif item.get("if_known"):
+        asked += " He was asked whether he knows it."
     return f"{asked}\nRight answers: {right}\nThis is his {'first' if not tries else 'second'} try.\nHe said: {threads.clip(text, 400)}"
 
 
@@ -603,15 +715,15 @@ def _missed_once(state, aside, now, rng):
     return [_line(lines.TRY_AGAIN, item, state, rng), hint, aside, _again(state, rng)]
 
 
-def _reveal(state, now, rng, aside="", missed=True):
+def _reveal(state, now, rng, aside="", missed=True, guessed=False):
     """The answer, and on to the next question. missed is False when nothing he said was a wrong answer,
-    so the word is not marked as one he does not know."""
+    so the word is not marked as one he does not know. guessed says this comes on a wrong guess."""
     item = state["item"]
     if missed and not item["tries"]:
         _mark(state, False, now)
     state["missed"] += bool(missed or item["tries"])
     _comes_back(state)
-    choices = lines.REVEAL if item["kind"] == answers.MEAN else lines.REVEAL_SAID
+    choices = lines.NOT_QUITE if guessed else lines.REVEAL if item["kind"] == answers.MEAN else lines.REVEAL_SAID
     return [_line(choices, item, state, rng, line=item["answer"] or item["line"]), aside, _onwards(state, now, rng)]
 
 
@@ -623,26 +735,30 @@ def settle(state, verdict, now, rng, aside=""):
     if verdict == answers.RIGHT:
         _mark(state, True, now)
         state["right"] += 1
-        if item["tries"] or item.get("new") and item["kind"] == answers.SAY_AFTER:
+        if item["tries"] or item.get("guessing"):
             _comes_back(state)
         right = state["plan"]["right"]
         return [right, aside, _onwards(state, now, rng)]
     if verdict == answers.CLOSE:
-        if item.get("new"):
-            _comes_back(state)
         return [_line(lines.CLOSE, item, state, rng, line=item["answer"] or item["line"]), aside, _onwards(state, now, rng)]
     if verdict == "explain":
         return [aside, _again(state, rng)]
     if verdict == answers.REPEAT:
         return [_line(lines.REPEATED, item, state, rng)]
-    if verdict == answers.GIVE_UP or verdict == answers.HINT and item.get("hinted"):
+    if verdict == answers.GIVE_UP and item["kind"] in lines.GUESS and not (item.get("guessing") or item["tries"]):
+        return _guess(state, rng)
+    if verdict in (answers.GIVE_UP, answers.TELL) or verdict == answers.HINT and item.get("hinted"):
         return _reveal(state, now, rng, aside)
+    if verdict == "wrong" and (_unlearned(item) or item["kind"] == answers.MEAN and item.get("guessing")):
+        return _reveal(state, now, rng, aside, guessed=True)
     if _spent(state, failed=verdict in ("wrong", answers.ECHO)):
         return _reveal(state, now, rng, aside, missed=verdict == "wrong")
     if verdict == "wrong":
         return _missed_once(state, aside, now, rng)
     if verdict == answers.ECHO:
         return [_line(lines.ECHOED, item, state, rng)]
+    if verdict == answers.KNOWS:
+        return [_line(lines.GO_ON, item, state, rng)]
     if verdict == answers.HINT:
         item["hinted"] = True
         return [_hint(item, state, rng), _again(state, rng)]
@@ -676,8 +792,11 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
         if called or named or an_order(bare, item):
             return None
         found = await _decided(item, left or bare, ask)
+        short = answers.guesswork(bare)
         if found is None:
             verdict = "misheard"
+        elif short and (found["kind"] in ("other", "thinking") or found["kind"] == "explain" and not answers.about(bare)):
+            verdict = "wrong"
         elif found["kind"] == "other":
             return None
         elif found["kind"] == "answer":
@@ -691,7 +810,7 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
             if _steers(item, aside):
                 aside = ""
         else:
-            verdict = {"lost": answers.GIVE_UP, "hint": answers.HINT}.get(found["kind"], "thinking")
+            verdict = {"lost": answers.GIVE_UP, "tell": answers.TELL, "hint": answers.HINT}.get(found["kind"], "thinking")
     elif asks:
         found = None if _elsewhere(asks) else await _decided(item, asks, ask, settled=True)
         if _elsewhere(asks) or found and found["kind"] == "other":
@@ -704,6 +823,8 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
         aside = found and found["say"] or lines.vary(lines.NO_ANSWER, state["phrases"], rng)
     if verdict == answers.STOP:
         return await asyncio.to_thread(_stopped, bare, source, client_id, stamp, rng)
+    if verdict == answers.GIVE_UP and answers.tells(bare):
+        verdict = answers.TELL
     return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, verdict, aside, stamp, rng)
 
 
@@ -729,18 +850,50 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
         if current != session or state["item"]["id"] != item_id:
             return _stale(state)
         item = state["item"]
+        if verdict == answers.RIGHT and item.get("if_known") and answers.doubted(text, item["accept"]):
+            item["guessing"] = True
         said = settle(state, verdict, now, rng, aside)
         if passed:
             said = []
         result = dict(_result(state, said, verdict), **({"passed": True} if passed else {}))
         if state["item"]["id"] != item_id:
-            result["was"] = {"line": item["answer"] or item["line"], "meaning": item["meaning"], "right": verdict == answers.RIGHT}
+            state["was"] = result["was"] = {
+                "id": item["id"], "line": item["answer"] or item["line"], "meaning": item["meaning"], "right": verdict == answers.RIGHT,
+                "colour": item.get("colour", ""), "pitch": pitch.of(item["line"], item["reading"]) if item["kind"] == answers.SAY else None}
         _keep(session, state, said, verdict, now, text, source, client_id, result)
         return result
 
 
+def _told(rows, item):
+    """The lines of the session for a screen, [(row, text)]. What was said about the open line in an earlier
+    round would answer it now, so that is left out: its question, his answers and what came back on them."""
+    asked, out = {}, []
+    for row in rows:
+        meta, text = row["meta"] or {}, row["text"]
+        if row["role"] == "user":
+            mine = meta.get("item")
+            if mine != item["id"] and asked.get(mine) == item["line"]:
+                continue
+        else:
+            result = meta.get("result") or {}
+            opened, say = result.get("coach") or {}, list(result.get("say") or [])
+            asked[opened.get("id")] = opened.get("line")
+            before = result.get("was") or {}
+            was = item["line"] in (before.get("line"), asked.get(before.get("id")))
+            again = opened.get("line") == item["line"] and opened.get("id") != item["id"]
+            if was or again:
+                moved = say[-1:] if before else []
+                said = [] if was else say[:-1] if moved else []
+                text = " ".join(said + ([] if again else moved))
+        if text:
+            out.append((row, text))
+    return out
+
+
 def view():
-    """The session for a screen: the question that is open, without its answer, and what was said."""
+    """The session for a screen: the question that is open, without its answer, the colour of its word and
+    what was said. word is the one the colour is of when the line holds more than it. was is the line he
+    answered last, with the colour his answer gave it, and its pitch accent when he had to say it."""
     session, state = _open()
     if state is None:
         past = db.coach_sessions(1)
@@ -749,12 +902,12 @@ def view():
     hidden = item["kind"] == answers.SAY
     shown = {"id": item["id"], "kind": item["kind"], "question": state["question"], "asked_at": state["asked_at"],
              "line": "" if hidden else item["line"], "reading": "" if hidden else item["reading"],
-             "meaning": item["meaning"] if item["kind"] in (answers.SAY, answers.SAY_AFTER) else ""}
+             "meaning": item["meaning"] if hidden else "", "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item)}
     return {"on": True, "last": None, "session": {
         "id": session, "persona": state["persona"], "status": state["status"], "started": state["started"],
-        "right": state["right"], "missed": state["missed"], "item": shown,
-        "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": row["text"],
-                   "verdict": (row["meta"] or {}).get("verdict", ""), "client_id": row["client_id"]} for row in db.coach_lines(session, 60) if row["text"]],
+        "right": state["right"], "missed": state["missed"], "item": shown, "was": state.get("was"),
+        "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": text,
+                   "verdict": (row["meta"] or {}).get("verdict", ""), "client_id": row["client_id"]} for row, text in _told(db.coach_lines(session, 60), item)],
     }}
 
 

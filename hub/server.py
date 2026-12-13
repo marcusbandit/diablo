@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, wakepack, watch
 from . import cues
 from . import heard as heard_place
 from . import voiced as voiced_lines
@@ -558,7 +558,9 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     skip = tuple(part.strip() for part in (request.headers.get("x-stt-skip") or "").split(",") if part.strip())
     caller = re.sub(r"[^a-z]", "", (request.headers.get("x-stt-for") or "").lower())
     try:
-        text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller)
+        expect, meaning = await asyncio.to_thread(practice.expected)
+        asked = {"expect": expect, "meaning": meaning} if expect else {}
+        text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, **asked)
     except stt.TranscriptionError as error:
         raise HTTPException(status_code=503, detail=str(error))
     return {"text": text, "language": language, "backend": backend}
@@ -628,6 +630,8 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     acted = cues.read((body.expressive.strip() or (said or {}).get("expressive") or "")[:SPEECH_MAX_CHARS * 2])
     if acted and sentences.key(acted) == sentences.key(text):
         text = cues.over(text, acted)
+    else:
+        text = await asyncio.to_thread(practice.voiced, text)
     sent = []
     try:
         audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona, sent)
@@ -1017,7 +1021,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN
-    if plain_line:
+    if plain_line or body.practice and picking is None and question is None and edited is None and replied is None:
         practised = await practice_turn(text, body, source, aloud)
         if practised is not None:
             return practised
@@ -1242,7 +1246,9 @@ async def practice_turn(text, body, source, aloud=None):
     """His line as part of Japanese practice (hub/practice.py): the first question when he asks for
     practice, or what practice makes of his answer. None when the line is for the main brain."""
     aloud_now = said_aloud(body, source)
-    if standby.is_standby() or not body.practice and (aloud is not None or not aloud_now):
+    if standby.is_standby():
+        return practice_out(practice.gone()) if body.practice and answers.guesswork(text) else None
+    if not body.practice and (aloud is not None or not aloud_now):
         return None
     client_id = None if body.client_id is None else str(body.client_id)
     earlier = await asyncio.to_thread(practice.answered, client_id)
@@ -1811,9 +1817,11 @@ def publish_voice(message_id):
 
 
 def spoken_versions(m):
-    """The two extra fields of a reply: expressive, as the model wrote it with its cues, and voice, what was
-    sent to which voice (hub/voiced.py). Both null for his own lines, and for replies from before they were kept."""
-    return {"expressive": m.get("expressive"), "voice": voiced_lines.summary(m.get("voiced"))}
+    """The extra fields of a reply: expressive, as the model wrote it with its cues, voice, what was sent to
+    which voice (hub/voiced.py), and aloud, how much of it was played (hub/heard.py). All null for his own
+    lines, and for replies from before they were kept."""
+    return {"expressive": m.get("expressive"), "voice": voiced_lines.summary(m.get("voiced")),
+            "aloud": heard_place.aloud(m["meta"]) if m["role"] == "assistant" else None}
 
 
 def message_out(m):
@@ -1843,6 +1851,23 @@ def section_messages(section_id: str, after: int = 0, limit: int = 100, before: 
     limit = max(1, min(limit, 500))
     rows = db.section_messages(section_id, after, limit, MAIN_SOURCES, before=before if after <= 0 else 0)
     return {"messages": [message_out(m) for m in rows]}
+
+
+class ReadIn(BaseModel):
+    section: str
+    id: int = Field(ge=0)
+
+
+@app.get("/v1/read")
+def read_marks(_: None = Depends(require_token)):
+    return {"read": readmarks.all_marks()}
+
+
+@app.post("/v1/read")
+def mark_read(body: ReadIn, _: None = Depends(require_token)):
+    if sections.find(body.section) is None:
+        raise HTTPException(status_code=404, detail="no such section")
+    return {"section": body.section, "id": readmarks.mark(body.section, body.id)}
 
 
 class ThreadIn(BaseModel):
@@ -1901,7 +1926,8 @@ HISTORY_PAGE = 60
 def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
-            "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
+            "spoken": heard_place.aloud(meta) == "all" if m["role"] == "assistant"
+            else m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
             "persona": personas.of(meta.get("persona")), **spoken_versions(m),
             **({"client_id": str(meta["client_id"])} if meta.get("client_id") is not None else {}),
             **({"reply_to": meta["reply_to"]} if isinstance(meta.get("reply_to"), dict) else {}),
@@ -2084,6 +2110,22 @@ async def health_records(request: Request, _: dict = Depends(require_token)):
     except modules.healthdata.RecordsError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return result
+
+
+@app.get("/v1/health/meals")
+def health_meals_state(_: None = Depends(require_token)):
+    """How the meal log and Health Connect stand: written, waiting, read in and maybe logged twice."""
+    return modules.mealsync.status()
+
+
+@app.post("/v1/health/meals")
+async def health_meals(request: Request, _: dict = Depends(require_token)):
+    """The phone asks what changed in the meal log since its last write to Health Connect."""
+    body = await _small_json(request, PHONE_REPORT_BYTES, "the body")
+    try:
+        return await asyncio.to_thread(modules.mealsync.changes, body)
+    except modules.mealsync.SyncError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 PHONE_REPORT_BYTES = 20 * 1024
@@ -3182,17 +3224,6 @@ async def voice_control(body: ControlIn, caller: dict = Depends(require_token)):
             "choice": (answer or {}).get("desktop"), "confidence": (answer or {}).get("desktop_confidence")}
 
 
-class MergeIn(BaseModel):
-    turns: list[dict] = []
-
-
-@app.post("/v1/voice/merge")
-async def voice_merge(body: MergeIn, caller: dict = Depends(require_token)):
-    """One spoken reply for a burst of spoken turns: {"turns": [{"heard", "reply"}], oldest first}
-    gives {"say", "via", "ms"}. An empty say means the merge failed; the ears then make their own."""
-    return await voicemerge.merge(body.turns)
-
-
 class SumUpIn(BaseModel):
     text: str = ""
     said: str = ""
@@ -3250,21 +3281,23 @@ class VoicePlaceIn(BaseModel):
     message: str = ""
     said: list[str] = []
     over: bool = False
+    state: str = ""
 
 
 @app.post("/v1/voice/place")
 def voice_place(body: VoicePlaceIn, caller: dict = Depends(require_token)):
     """How far the desk's voice got in a reply: every line heard, the last one up to the word it stopped on,
-    and whether the whole reply was said. The reply gets meta.voice_place, or loses it (hub/heard.py)."""
+    and whether the whole reply was said. The reply gets meta.voice_place, or loses it. state is how much of
+    the reply was played, kept as meta.aloud (hub/heard.py)."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may report what was said")
     if not body.client_id.strip() and not body.message.strip():
         raise HTTPException(status_code=400, detail="client_id or message is needed")
-    stored, changed = heard_place.note(body.said, body.over, body.client_id.strip(), body.message.strip())
+    stored, changed = heard_place.note(body.said, body.over, body.client_id.strip(), body.message.strip(), body.state)
     if changed is not None:
         m = db.get_message(changed)
         publish({"kind": "voice_place", "section": (m["meta"] or {}).get("section") or sections.MAIN_ID, "id": changed,
-                 "place": (m["meta"] or {}).get("voice_place")})
+                 "place": (m["meta"] or {}).get("voice_place"), "aloud": heard_place.aloud(m["meta"])})
     return {"ok": True, "stored": stored}
 
 
@@ -3470,6 +3503,7 @@ async def on_startup():
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
     asyncio.create_task(modules.meals.sorter())
+    asyncio.create_task(modules.mealsync.run())
     asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())

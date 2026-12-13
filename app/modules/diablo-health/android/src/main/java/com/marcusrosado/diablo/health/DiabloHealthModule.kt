@@ -38,10 +38,14 @@ class DiabloHealthModule : Module() {
       Health.wanted(context).toList()
     }
 
+    AsyncFunction("wantedForMeals") Coroutine { ->
+      Health.wantedForMeals(context).toList()
+    }
+
     // Opens Health Connect's own page for the permissions and answers once it closes.
-    AsyncFunction("request") Coroutine { ->
+    AsyncFunction("request") Coroutine { meals: Boolean ->
       if (Health.sdk(context) == "available") {
-        val wanted = Health.wanted(context)
+        val wanted = if (meals) Health.wantedForMeals(context) else Health.wanted(context)
         val intent = PermissionController.createRequestPermissionResultContract(Health.PROVIDER).createIntent(context, wanted)
         withContext(Dispatchers.Main) {
           val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
@@ -66,6 +70,10 @@ class DiabloHealthModule : Module() {
       Health.sync(context)
     }
 
+    AsyncFunction("syncMeals") Coroutine { ->
+      Health.syncMeals(context)
+    }
+
     AsyncFunction("reportPhone") Coroutine { ->
       val kinds = Health.status(context)["kinds"] as? List<*>
       Phone.send(context, kinds?.size ?: 0)?.toString()
@@ -86,6 +94,12 @@ class DiabloHealthModule : Module() {
       open(intent)
     }
 
+    // Google Health by its package, or its page in Play when it is not on the phone.
+    Function("openGoogleHealth") {
+      val launch = context.packageManager.getLaunchIntentForPackage(GOOGLE_HEALTH)
+      (launch != null && open(launch)) || open(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$GOOGLE_HEALTH")))
+    }
+
     Function("openStore") {
       open(
         Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${Health.PROVIDER}&url=healthconnect%3A%2F%2Fonboarding"))
@@ -104,5 +118,6 @@ class DiabloHealthModule : Module() {
 
   private companion object {
     const val REQUEST = 4207
+    const val GOOGLE_HEALTH = "com.fitbit.FitbitMobile"
   }
 }

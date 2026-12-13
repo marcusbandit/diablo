@@ -1,13 +1,15 @@
 import QtQuick
 
 // The open question of a Japanese practice session (voice/practice.py): the line he hears, or the
-// English he is to say in Japanese, large, and under it the one he just answered.
+// English he is to say in Japanese, large, with the colour of its word above it and its pitch accent
+// beside it, and under it the one he just answered, in the colour his answer gave it. The pitch accent of
+// one he had to say himself comes there too.
 Column {
     id: practice
 
     required property var style
     property var readings: null
-    property var info: ({})       // {ask, say, right, missed, was: {line, meaning, right}}
+    property var info: ({})       // {ask, say, colour, word, pitch, right, missed, was: {line, meaning, right, colour, pitch}}
     readonly property bool listening: (practice.info.ask ?? "") !== ""
     readonly property var was: practice.info.was ?? null
     readonly property int asked: (practice.info.right ?? 0) + (practice.info.missed ?? 0)
@@ -16,14 +18,46 @@ Column {
     topPadding: 4
     bottomPadding: 4
 
-    Ruby {
+    WordColour {
+        id: standing
+
+        style: practice.style
+        colour: practice.info.colour ?? ""
+        word: practice.info.word ?? ""
+    }
+
+    Item {
         width: parent.width
+        height: !pitch.visible ? asked.height : pitch.beside ? Math.max(asked.height, pitch.height) : asked.height + 12 + pitch.height
         visible: practice.listening
-        text: practice.info.ask ?? ""
-        readings: practice.readings
-        color: practice.style.strong
-        family: practice.style.family
-        size: practice.style.display
+
+        Ruby {
+            id: asked
+
+            width: parent.width
+            height: implicitHeight
+            text: practice.info.ask ?? ""
+            readings: practice.readings
+            color: practice.style.strong
+            family: practice.style.family
+            size: practice.style.display
+        }
+
+        PitchSteps {
+            id: pitch
+
+            readonly property real start: asked.used + 24
+            readonly property bool beside: pitch.longest <= parent.width - pitch.start
+
+            visible: pitch.phrases.length > 0
+            x: pitch.beside ? pitch.start : 0
+            y: pitch.beside ? Math.max(0, asked.height - pitch.height - 6) : asked.height + 12
+            width: pitch.beside ? pitch.longest : parent.width
+            phrases: practice.info.pitch ?? []
+            ink: practice.info.colour ? standing.ink : practice.style.quiet
+            textColor: practice.style.strong
+            family: practice.style.family
+        }
     }
 
     Text {
@@ -79,7 +113,7 @@ Column {
         Text {
             anchors.left: mark.right
             anchors.leftMargin: 10
-            anchors.right: count.left
+            anchors.right: after.visible ? after.left : count.left
             anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
             visible: !!practice.was
@@ -88,6 +122,16 @@ Column {
             font.family: practice.style.family
             font.pixelSize: practice.style.caption
             elide: Text.ElideRight
+        }
+
+        WordColour {
+            id: after
+
+            anchors.right: count.left
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            style: practice.style
+            colour: practice.was?.colour ?? ""
         }
 
         Text {
@@ -101,5 +145,14 @@ Column {
             font.pixelSize: practice.style.caption
             font.features: ({ "tnum": 1 })
         }
+    }
+    PitchSteps {
+        width: parent.width
+        visible: phrases.length > 0
+        phrases: practice.was?.pitch ?? []
+        ink: after.visible ? after.ink : practice.style.quiet
+        textColor: practice.style.text
+        family: practice.style.family
+        size: practice.style.caption - 1
     }
 }

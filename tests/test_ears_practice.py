@@ -56,6 +56,15 @@ class EndsCase(unittest.TestCase):
         self.assertTrue(practice.ends(item, 1.6, "the blue bus."))
         self.assertFalse(practice.ends(item, 1.6, "it is the"))
 
+    def test_a_guess_may_follow_a_no(self):
+        item = question(if_known=True)
+        for text in ("No.", "I don't know"):
+            self.assertIsNone(practice.settled(item, text), text)
+            self.assertFalse(practice.ends(item, practice.CLOSE_S - 0.2, text), text)
+            self.assertTrue(practice.ends(item, practice.CLOSE_S, text), text)
+        self.assertEqual(practice.settled(item, "No, maybe weather"), answers.RIGHT)
+        self.assertEqual(practice.settled(item, "Just tell me"), answers.GIVE_UP)
+
     def test_thank_you_is_an_answer_here_and_not_noise(self):
         self.assertEqual(practice.settled(question("ありがとう"), "Thank you."), answers.RIGHT)
 
@@ -400,6 +409,14 @@ class CardCase(unittest.TestCase):
             shown = cards[0]["practice"]
             self.assertEqual((shown["ask"], shown["say"], shown["was"]["line"]), ("", "station", "天気"))
             self.assertNotIn("駅", str(cards))
+            steps = [{"moras": [["え", 1], ["き", 0]], "drop": False}]
+            more = {"colour": "red", "word": "駅", "pitch": steps}
+            presence.show_practice(question("駅", answers.SAY, **more))
+            shown = presence._read()[0]["practice"]
+            self.assertEqual((shown["colour"], shown["word"], shown["pitch"]), ("red", "", None))
+            presence.show_practice(question("駅", **more))
+            shown = presence._read()[0]["practice"]
+            self.assertEqual({key: shown[key] for key in more}, more)
             presence.show_practice(None)
             self.assertEqual(presence._read(), [])
 
