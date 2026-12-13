@@ -260,6 +260,16 @@ export const Torii = ({ ink }: { ink: string }) => (
   </Glyph>
 );
 
+/** A calendar page, for his plans over time. */
+export const Calendar = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M5 5.500h14a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.500a2 2 0 0 1 2-2Z" />
+      <Path d="M3 10.500h18" />
+      <Path d="M8 3v4.500" />
+      <Path d="M16 3v4.500" />
+  </Glyph>
+);
+
 /** An open book, for what he knows. */
 export const Book = ({ ink }: { ink: string }) => (
   <Glyph ink={ink}>

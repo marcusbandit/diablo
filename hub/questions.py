@@ -7,9 +7,11 @@ id, in one conversation, and is in one of these states:
 
     pending      shown and waiting; at most one per conversation, a new one supersedes it
     answered     he picked; the answer is kept on it
-    expired      nobody answered within questions.ttl_s (an hour by default)
+    expired      nobody answered within its time: questions.ttl_s (an hour by default), or waiting.KEEP_S
+                 for a question asked with ask_user, which the hub keeps open and asks again (hub/waiting.py)
     cancelled    Diablo withdrew it (cancel_question), or a client dismissed it
-    superseded   Diablo asked a newer question in the same conversation
+    superseded   Diablo asked a newer question in the same conversation. One of ask_user's that the new one
+                 does not say again is parked: it still waits on him, and put_again brings it back
 
 The turn that asked claims it (claim), so it rides in that reply's meta.objects as a block of
 kind question, and the reply's message id and threads are kept on it (link). Every change
@@ -54,6 +56,9 @@ FIELD_LABEL_CHARS = 24
 FIELD_VALUE_CHARS = 200
 BODY_CHARS = 600
 BODY_LINES = 12
+MAIN = "main"
+ALIKE = 0.7
+PARKED_LIMIT = 50
 ALWAYS_SOURCE = "always"
 
 listeners = []
@@ -298,6 +303,102 @@ def pending(conv=None, now=None):
     return found
 
 
+def waits(question):
+    """Whether this is a question ask_user put to him in the main conversation: no action of the hub's own
+    hangs on it, it stands for no task card, and nobody gave it a time of its own."""
+    return question.get("conv") == MAIN and not any(question.get(key) for key in ("action", "about", "fixed"))
+
+
+def stamp(question):
+    """When he was last asked it."""
+    return max(float(question.get("created") or 0), float(question.get("asked_at") or 0))
+
+
+def live(conv=None, now=None):
+    """The pending questions a plain line of his may still answer, newest ask first: one the hub only keeps
+    open needs a fresh ask, or his tap, so a yes hours later never lands on it."""
+    now = time.time() if now is None else now
+    found = [q for q in pending(conv, now) if not q.get("kept") or now - stamp(q) < ttl()]
+    return sorted(found, key=stamp, reverse=True)
+
+
+def unanswered(now=None):
+    """Every question of ask_user's that still waits on him, also the parked ones."""
+    now = time.time() if now is None else now
+    parked = [q for q in listed(("superseded",), MAIN, PARKED_LIMIT) if q.get("parked") and not is_stale(q, now)]
+    return [q for q in pending(MAIN, now) + parked if waits(q)]
+
+
+def keep(question, until, now=None):
+    """Holds a question open until then, once. The question as it stands."""
+    if question.get("kept") or not waits(question):
+        return question
+    kept = dict(question, kept=True, expires=max(float(question.get("expires") or 0), until))
+    if not _put(kept, now, expect=question["state"]):
+        return get(question["id"], now) or question
+    if kept["state"] == "pending":
+        _patch_message(kept)
+        _publish(kept)
+    return kept
+
+
+def put_again(question, now=None):
+    """He is asked this question anew: a parked one is pending again. The question, or None once it was
+    settled meanwhile."""
+    now = time.time() if now is None else now
+    fresh = get(question["id"], now)
+    if fresh is None:
+        return None
+    if fresh["state"] == "pending":
+        fresh["asked_at"] = now
+        return fresh if _put(fresh, now, expect="pending") else None
+    if fresh["state"] != "superseded" or not fresh.get("parked"):
+        return None
+    return _change(fresh, "pending", now, expect="superseded", parked=False, asked_at=now,
+                   expires=max(float(fresh.get("expires") or 0), now + ttl()))
+
+
+def _said(text):
+    return set(_words(text)) - FILLER
+
+
+def _marks(text):
+    """The numbers and names in a question, which make it another question however alike the rest is."""
+    out = set()
+    for sentence in re.split(r"[.!?:]\s+", str(text or "")):
+        for index, word in enumerate(re.findall(r"[\w'-]+", sentence)):
+            if any(c.isdigit() for c in word) or (index and word[0].isupper() and word.lower() != "i"):
+                out.add(word.lower())
+    return out
+
+
+def alike(one, other):
+    """Whether two questions say the same thing, by the words they share and every number and name in them."""
+    a, b = _said(one), _said(other)
+    return bool(a and b) and len(a & b) / len(a | b) >= ALIKE and _marks(one) == _marks(other)
+
+
+def _labels(question):
+    return {str(o.get("label") if isinstance(o, dict) else o).lower() for o in question.get("options") or []}
+
+
+def repeats(one, other):
+    """Whether one question asks what the other does: the same words, choices and thing to approve."""
+    if not alike(one.get("question"), other.get("question")):
+        return False
+    labels = [_labels(q) for q in (one, other)]
+    if all(labels) and labels[0] != labels[1]:
+        return False
+    approvals = [q.get("approval") or {} for q in (one, other)]
+    return all(approvals[0].get(key) == approvals[1].get(key) for key in ("kind", "target", "fields", "body"))
+
+
+def fits(labels):
+    """Whether these options can be put on one question: two to four, still distinct once cut to length."""
+    short = {_flat(label, LABEL_CHARS).lower() for label in labels} - {""}
+    return len(short) == len(labels) and OPTIONS_MIN <= len(labels) <= OPTIONS_MAX
+
+
 def public(question):
     """The block clients draw: kind question."""
     out = {
@@ -335,7 +436,8 @@ def public(question):
 turns = {}
 
 
-def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None):
+def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
+        about=None):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -344,7 +446,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     questions.ttl_s. action, like {"kind": "mail", "id": 4, "decisions": ["approve", "deny"]}, makes an
     answer run that action (hub/deliver.py) instead of a brain turn. origin is where the turn that asked
     came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
-    standing approval kinds its approval block may name.
+    standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
+    question stands for (hub/waiting.py).
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
@@ -360,13 +463,18 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     persona = personas.valid(persona)
     for old in pending(conv, now):
         if not (persona and old.get("persona") and old["persona"] != persona):
-            _change(old, "superseded", now, expect="pending")
+            parked = waits(old) and not repeats(old, body)
+            _change(old, "superseded", now, expect="pending", **({"parked": True} if parked else {}))
     question = dict(body, id=new_id(), conv=conv, state="pending", created=now, updated=now, turn=turn,
                     expires=now + (ttl_s or ttl()), claimed=False, message=None, section=None, threads=[])
     if persona:
         question["persona"] = persona
     if action:
         question["action"] = action
+    if about:
+        question["about"] = about
+    if ttl_s:
+        question["fixed"] = True
     if origin:
         question["origin"] = str(origin)[:160]
     _put(question, now)
@@ -517,7 +625,7 @@ def _patch_message(question):
         db._conn.commit()
 
 
-def _announce(question):
+def _publish(question):
     event = {"kind": "question", "question": public(question)}
     if question.get("message"):
         event["message"] = question["message"]
@@ -526,6 +634,10 @@ def _announce(question):
         events.publish(event)
     except Exception:
         logger.exception("could not publish the question event")
+
+
+def _announce(question):
+    _publish(question)
     for listener in list(listeners):
         try:
             listener(question)
@@ -534,10 +646,10 @@ def _announce(question):
 
 
 def cancel(conv=None, question_id=None, now=None):
-    """Withdraw one pending question, or the newest pending one in conv. The question, or None."""
+    """Withdraw one pending or parked question, or the newest pending one in conv. The question, or None."""
     if question_id:
         question = get(question_id, now)
-        if question is None or question["state"] != "pending":
+        if question is None or not (question["state"] == "pending" or question["state"] == "superseded" and question.get("parked")):
             return None
         if conv and question["conv"] != conv:
             return None
@@ -546,7 +658,7 @@ def cancel(conv=None, question_id=None, now=None):
         if not found:
             return None
         question = found[0]
-    return _change(question, "cancelled", now)
+    return _change(question, "cancelled", now, parked=False) if question.get("parked") else _change(question, "cancelled", now)
 
 
 def sweep(now=None):
@@ -636,7 +748,16 @@ def reopen(question, now=None):
 
 
 def answer_line(question):
-    """The structured line Diablo gets as the answer turn."""
+    """The structured line Diablo gets as the answer turn. One for a task card says which, since the hub
+    asked it and not he."""
+    about = question.get("about") or {}
+    if not about:
+        return _answer_line(question)
+    return (f"{_answer_line(question)} The hub asked him this about the waiting task card \"{about.get('title') or ''}\" "
+            f"({about.get('task')}): {question.get('question') or ''} Act on his answer and move the card on with update_task.")
+
+
+def _answer_line(question):
     answer = question.get("answer") or {}
     labels = "; ".join(answer.get("labels") or [])
     text = answer.get("text") or ""
@@ -858,7 +979,8 @@ def tool_text(question):
     return (f"Asked as question {question['id']}. The hub shows it to him with its options: a card in the apps, "
             "a keyboard on Telegram, read aloud with numbers on a spoken turn. End your turn now with at most one "
             "short line; do not repeat the question or the options. His answer comes as a new turn starting "
-            f"[answer to question {question['id']}: ...]. It expires in {int(ttl() // 60)} minutes.")
+            f"[answer to question {question['id']}: ...]. It stays open until he answers: when he is away the hub asks him "
+            "again once he is back, so never ask it again yourself. Withdraw it with cancel_question when it no longer matters.")
 
 
 def call(name, arguments, conv, turn=None, persona=None):
@@ -880,8 +1002,9 @@ ASK_TOOL = {
         "Ask Marcus one question with two to four choices and wait for his pick, the way a form does, instead of "
         "asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on "
         "a spoken turn; his answer comes back as a new turn "
-        "[answer to question <id>: <label>]. One question at a time: a new one replaces any still open. After "
-        "calling it, end your turn with at most one short line."
+        "[answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, "
+        "so never repeat it yourself. A new question goes first and an older open one waits its turn: withdraw what no "
+        "longer matters with cancel_question. After calling it, end your turn with at most one short line."
     ),
     "parameters": {
         "type": "object",

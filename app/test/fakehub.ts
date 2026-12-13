@@ -221,6 +221,8 @@ export class FakeHub {
     { id: 7, person: "Alex", category: "food", item: "Sushi", context: "", stance: "love", note: "", certainty: "low", aspiration: "" },
     { id: 8, person: "Alex", category: "food", item: "Peanuts", context: "", stance: "avoid", note: "Allergic", certainty: "low", aspiration: "" },
   ];
+  /** The calendar room's block: an invented degree, the real plan and one what-if. */
+  calendar: Block = calendarBlock();
   /** The reminders the den counts down to: invented. */
   reminders: Reminder[] = [];
   /** The next flight, as GET /v1/flights/next answers; null when there is none. */
@@ -521,6 +523,7 @@ export class FakeHub {
     if (path === "/v1/reminders") return this.json({ reminders: this.reminders, now: Date.now() / 1000 });
     if (path === "/v1/flights/next") return this.json({ trip: this.trip, now: Date.now() / 1000 });
     if (path === "/v1/sections/taste/panel") return this.json({ section: "taste", objects: [this.tasteBlock()], generated: Date.now() / 1000 });
+    if (path === "/v1/sections/calendar/panel") return this.json({ section: "calendar", objects: [this.calendar], generated: Date.now() / 1000 });
     if (path === "/v1/sections/groceries/panel") return this.json({ section: "groceries", objects: [this.groceriesBlock()], generated: Date.now() / 1000 });
     if (path === "/v1/act" && req.method === "POST") {
       const body = (await req.json()) as { module: string; action: string; args: Record<string, unknown> };
@@ -1264,6 +1267,46 @@ export function mailBlocks(): Record<string, unknown>[] {
 /** The mail pushes, each one plain line with its mail card. Every value is invented. */
 export function seedMail(hub: FakeHub) {
   for (const b of mailBlocks()) hub.say(`${b.from}: ${b.summary}`, "diablo", "assistant", { kind: "mail", pushed: true, objects: [b] });
+}
+
+/** The calendar as hub/modules/calendar.py sends it: an invented degree, the real plan and a what-if with an extra year. */
+export function calendarBlock(): Block {
+  const c = (code: string, name: string, ects: number, state: string, more: Record<string, unknown> = {}) => ({
+    key: code.toLowerCase(), code, name, ects, runs: [], state, term: "", period: "", grade: "", tries: [], optional: false, unconfirmed: false, note: "", warning: "", ...more,
+  });
+  const term = (key: string, name: string, number: number, first: string, last: string, courses: ReturnType<typeof c>[]) => ({
+    key, name, number, first, last, now: key === "2030-autumn", ects: courses.reduce((n, x) => n + x.ects, 0), courses,
+  });
+  const autumn = term("2030-autumn", "Autumn 2030", 3, "2030-08-01", "2031-01-31", [
+    c("X200", "Kite Design", 10, "enrolled"),
+    c("X210", "Lantern Lab", 5, "enrolled", { period: "january", unconfirmed: true }),
+    c("X110", "Knots", 5, "planned", { tries: [{ term: "2029-autumn", period: "", grade: "00" }] }),
+  ]);
+  const maps = c("X300", "River Maps and Other Long Course Names", 7.5, "planned");
+  const balloon = c("X310", "Balloon Engineering Project", 10, "planned");
+  const loose = [c("X100", "Basket Weaving", 10, "passed", { grade: "10" }), c("X120", "Whistling", 5, "passed", { grade: "7" })];
+  const owed = [c("X130", "Juggling", 5, "failed", { grade: "00" }), c("X400", "Cloud Reading", 5, "unplaced", { unconfirmed: true })];
+  const optional = [c("X500", "Pottery", 5, "unplaced", { optional: true })];
+  const totals = { total: 75, passed: 15, enrolled: 15, planned: 22.5, unplaced: 10, failed: 5, optional: 5, unconfirmed: 5, expected: 52.5, short: 22.5, left: 12.5 };
+  const late = "X310 Balloon Engineering Project sits in Autumn 2031 but runs in spring";
+  const plan = (id: number, name: string, terms: unknown[], warnings: string[]) => ({ id, name, real: id === 0, degree: "BSc Applied Whimsy", note: "", totals, warnings, terms, loose, owed, optional });
+  return {
+    kind: "calendar",
+    title: "Calendar",
+    today: "2030-10-01",
+    kinds: { exam: "Exam", deadline: "Deadline", event: "Event" },
+    entries: [
+      { id: 1, kind: "deadline", title: "Choose electives", day: "2030-11-15", until: "", at: "", ref: "", note: "", unconfirmed: false },
+      { id: 2, kind: "exam", title: "Kite Design", day: "2030-12-10", until: "", at: "09:00", ref: "x200", note: "", unconfirmed: false },
+      { id: 3, kind: "event", title: "Study trip", day: "2031-03-28", until: "2031-04-03", at: "", ref: "", note: "", unconfirmed: true },
+    ],
+    study: {
+      plans: [
+        plan(0, "Real plan", [autumn, term("2031-spring", "Spring 2031", 4, "2031-02-01", "2031-07-31", [maps, balloon])], []),
+        plan(2, "Extra year", [autumn, term("2031-spring", "Spring 2031", 4, "2031-02-01", "2031-07-31", [maps]), term("2031-autumn", "Autumn 2031", 5, "2031-08-01", "2032-01-31", [{ ...balloon, warning: late }]), term("2032-spring", "Spring 2032", 6, "2032-02-01", "2032-07-31", [])], [late]),
+      ],
+    },
+  };
 }
 
 /** A made up room, drawn for the tests: no real camera picture ever goes in the repo. */

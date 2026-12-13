@@ -137,7 +137,6 @@ class Case(unittest.TestCase):
             mock.patch.object(pulls, "fetch_checks", side_effect=lambda *a: self.world.fetch_checks(*a)),
             mock.patch.object(events, "publish"),
             mock.patch.object(watch.brains, "ask", self.ask),
-            mock.patch.object(watch.checkins, "t3_waiting"),
             *(mock.patch.object(module, "time", clock) for module in (db, t3settle, tasks, watch)),
         ):
             patch.start()
@@ -577,6 +576,84 @@ class TestBrokenOff(Case):
                 self.assertEqual(card["ask"]["question"], W[words].format(title="Timer app"))
                 self.tick(DAY)
                 self.assertEqual(len(self.turns()), 1)
+
+    def test_work_merged_before_the_failure_is_finished_without_a_question(self):
+        link = self.world.pr(7)
+        self.launch(project=HUB, prs=[link], status="running")
+        self.world.run("mcp:a")
+        self.world.merged(7)
+        self.world.github[7]["merged_at"] = iso(self.world.now + 60)
+        self.world.now += 600
+        self.woken("failed")
+        self.tick()
+        self.assertEqual((self.state(), self.card()["state"], self.turns()), ("settled", "done", []))
+
+    def test_new_work_after_the_merge_is_still_asked_about(self):
+        self.merged_long_ago("mcp:a")
+        self.world.run("mcp:a", "failed")
+        self.tick()
+        self.assertEqual((self.state(), self.card()["state"]), ("held", "waiting"))
+
+    def test_a_run_cut_off_after_its_own_merge_is_asked_about(self):
+        self.merged_long_ago("mcp:a")
+        self.woken("failed", merged_in_it=True)
+        self.tick()
+        self.assertEqual(self.state(), "held")
+
+    def test_one_open_pull_request_beside_a_merged_one_is_asked_about(self):
+        self.merged_long_ago("mcp:a")
+        self.world.threads["mcp:a"]["prs"].append(self.world.pr(8))
+        self.woken("failed")
+        self.tick()
+        self.assertEqual(self.state(), "held")
+
+    def test_github_out_of_reach_holds_the_question_back(self):
+        self.merged_long_ago("mcp:a")
+        self.woken("failed")
+        self.world.github_down = True
+        self.tick()
+        self.assertEqual((self.state(), self.turns()), ("done", []))
+        self.world.github_down = False
+        self.tick(HOUR)
+        self.assertEqual((self.state(), self.card()["state"]), ("settled", "done"))
+
+    def test_a_question_already_asked_goes_once_the_work_turns_out_merged(self):
+        link = self.world.pr(7)
+        self.launch(project=HUB, prs=[link], status="failed")
+        self.assertEqual(self.state(), "held")
+        self.world.merged(7)
+        self.world.github[7]["merged_at"] = iso(self.world.now + 60)
+        self.tick(HOUR)
+        self.assertEqual((self.state(), self.card()["state"]), ("settled", "done"))
+
+    def merged_long_ago(self, thread_id):
+        self.world.thread(thread_id, HUB, [self.world.pr(7)])
+        db.add_watch(thread_id, "box-a", "Timer app", "main")
+        self.world.run(thread_id)
+        self.world.merged(7)
+        self.world.github[7]["merged_at"] = iso(self.world.now + 60)
+        self.world.now += 600
+
+    def woken(self, status, thread_id="mcp:a", merged_in_it=False):
+        """A run T3 started itself, the way a finished background job does: no message of anyone's."""
+        self.world.run(thread_id, status)
+        held = self.world.threads[thread_id]
+        held["items"] = [i for i in held["items"] if i["updatedAt"] != held["run"]["requestedAt"]]
+        if merged_in_it:
+            self.world.github[7]["merged_at"] = iso(self.world.now - 30)
+
+    def test_failed_cards_of_threads_that_are_over_clear(self):
+        for thread_id, fields in (("mcp:settled", {"settled": True}), ("mcp:later", {}), ("mcp:broken", {})):
+            self.world.thread(thread_id, HUB, **fields)
+            self.world.run(thread_id, "failed" if thread_id == "mcp:broken" else "completed")
+        self.world.threads["mcp:settled"]["thread"]["settled"] = True
+        for thread_id in ("mcp:settled", "mcp:later", "mcp:broken", "mcp:gone"):
+            tasks.save(thread_id, {"title": thread_id, "state": "failed", "source": f"t3:{thread_id}", "machine": "box-a"})
+        tasks.save("task-own", {"title": "Not a thread", "state": "failed"})
+        self.tick(HOUR)
+        states = {t["id"]: t["state"] for t in db.list_tasks()}
+        self.assertEqual(states, {"mcp:settled": "done", "mcp:later": "done", "mcp:gone": "done", "mcp:broken": "failed",
+                                  "task-own": "failed"})
 
     def test_resume_reaches_the_thread(self):
         self.launch(project=HUB, status="failed")

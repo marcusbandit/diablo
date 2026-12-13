@@ -62,18 +62,23 @@ def wakes(kind, state):
     return False
 
 
+def broke_off(task):
+    """Whether the card says the run failed or was stopped."""
+    return (task or {}).get("state") == "failed" or (task or {}).get("step") == tasks.STOPPED_STEP
+
+
 ASKS = {
     "waiting": "Read what it asks with t3_thread_read, tell Marcus in one short line, and wait for his answer before you respond to it.",
     "failed": "Read it with t3_thread_read and tell Marcus in one short line what failed and what you will do about it.",
     "done": "Tell Marcus in one short line that it is done, with its pull request link if it made one.",
     "stopped": "Tell Marcus in one short line that it stopped before it finished, and why if the thread says.",
     "held": ("Tell Marcus in one short line what it needs from him, with no question card of your own, and do nothing "
-             "to the thread before he answers. A tap on its card is carried to the thread by the hub. If he answers you "
-             "in his own words, pass them on with t3_thread_send and call watch_t3_thread again, or settle the thread "
+             "to the thread before he answers: the hub asks him aloud at his desk and carries his answer, or a tap on its "
+             "card, to the thread. If he answers you in his own words, pass them on with t3_thread_send and call watch_t3_thread again, or settle the thread "
              "with t3_thread_organize if he lets it go."),
 }
-SPOKEN_WAITING = ("Tell Marcus in one short line what it asks, with no question card of your own: at his desk the hub "
-                  "offers to read it out and answers it from his spoken pick. If he answers you instead, respond to it.")
+SPOKEN_WAITING = ("Tell Marcus in one short line what it asks, with no question card of your own: the hub asks him aloud at "
+                  "his desk and answers it from his spoken pick. If he answers you instead, respond to it.")
 TAIL = 8
 TAIL_PAGES = 3
 
@@ -214,20 +219,18 @@ async def _check_watches(deliver):
             if out == "open" or (followed and (task or {}).get("state") == "done"):
                 logger.info("t3 thread %s is being finished, no turn", watch["thread_id"])
                 continue
+            if broke_off(task) and t3settle.enabled() and out in ("settled", "done"):
+                logger.info("t3 thread %s broke off but its work is merged or not known yet, no turn", watch["thread_id"])
+                continue
         else:
             db.set_watch(watch["thread_id"], state, watch["created"])
         if what is None:
             continue
         card = "waiting" if state == "asking" else (task or {}).get("state") or "done"
-        if card == "waiting":
-            try:
-                await asyncio.to_thread(checkins.t3_waiting, watch)
-            except Exception:
-                logger.exception("could not queue the spoken line for %s", watch["thread_id"])
         if not wakes(kind, card):
             logger.info("t3 %s for %s (%s): card only, no turn", card, watch["thread_id"], kind)
             continue
-        if card == "done" and (task or {}).get("step") == tasks.STOPPED_STEP:
+        if card == "done" and broke_off(task):
             card = "stopped"
         await tell(deliver, watch, what, card, (task or {}).get("ask"))
 
