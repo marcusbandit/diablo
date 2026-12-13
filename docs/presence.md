@@ -290,8 +290,8 @@ lines with the newest in view. The full transcription takes its place there and 
 History open in the central card the words are its newest row, which becomes the stored line once it is
 in the history. `busy.py` passes the hub's `live_words` on as its `words` line.
 
-A small blue count on his disc says how much waits on Marcus: every pending question
-(`GET /v1/questions` and the `question` event) and every task card waiting on him, as `busy.py`'s
+A small blue count on his disc says how much waits on Marcus: the hub's own list of what it will ask
+him aloud (`GET /v1/needs` and the `needs` event, docs/proactive.md, What waits on him), as `busy.py`'s
 `needs` line (`NeedsYou.qml`). It only shows while he is up and never raises him on its own.
 Hovering it lists each ask by name with its question; the count and the list take the pointer,
 and he holds still once the pointer is on them. Unlike a card, heading towards the count does not
@@ -527,6 +527,9 @@ monitor, read from `diablo-hands front` like `draw_diagram`, and sent as one mar
 characters), then one `choice` piece per option, each its own beat whose line is "One, <label>.",
 so the cards come in one by one as the options are read out. The title's own line is just the
 title, so on a typed turn the first card is not held back by a long question.
+
+A question the hub asks him at his desk by itself (docs/proactive.md, What waits on him) gets the same
+cards each time it is asked, wherever the turn behind it came from.
 
 The MCP server sends the origin of its own turn (its turn file) with `ask_user`, and the hub keeps it
 on the question. Only the desktop app, or a turn spoken on the lock host, counts as the desk; ears on

@@ -443,11 +443,11 @@ def is_mine(question):
 
 
 def waiting_on_him():
-    """A question already waits on him: Diablo's own in the main conversation, an open offer, or an
-    interview question another agent asked through him."""
-    from . import brains, interview, questions
+    """A question already waits on him: Diablo's own in the main conversation, unless he let it rest
+    (hub/waiting.py), or anything he is being asked aloud."""
+    from . import brains, questions, waiting
 
-    return bool(questions.pending(brains.MAIN) or questions.pending(CONV) or interview.asking())
+    return any(not waiting.settled(q["id"]) for q in questions.live(brains.MAIN)) or waiting.busy()
 
 
 class Loop:
@@ -568,30 +568,36 @@ def pending_offer():
 
 def withdraw():
     """He said something else while an offer was open: he moved on, so the offer goes, and the
-    cooldown counts it as a no."""
+    cooldown counts it as a no. A question that waits on him stays (hub/waiting.py)."""
     from . import questions
 
     found = pending_offer()
-    return questions.cancel(question_id=found["id"]) if found else None
+    if found is None or str((found.get("action") or {}).get("checkin") or "").startswith("t3_"):
+        return None
+    return questions.cancel(question_id=found["id"])
 
 
 def view():
     """The settings the central card shows, and why the last look did not offer. mail is the new mail
-    announcements' two switches (hub/mailnews.py), checkins the spoken check-ins' (hub/checkins.py) and
-    bedtime the bedtime reading nudge's (hub/bedtime.py), which sit in the same section."""
-    from . import bedtime, checkins, mailnews
+    announcements' two switches (hub/mailnews.py), checkins the spoken check-ins' (hub/checkins.py), asks the
+    one for his open questions and task cards (hub/waiting.py) and bedtime the bedtime reading nudge's
+    (hub/bedtime.py), which sit in the same section."""
+    from . import bedtime, checkins, mailnews, waiting
 
     cfg = config()
     return {"enabled": cfg["enabled"], "quiet_min": int(cfg["quiet_min"]), "choices": list(QUIET_CHOICES),
             "last": _loop.last, "mail": mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status(),
+            "asks": waiting.enabled(),
             "bedtime": bedtime.view(), "bedtime_last": bedtime.status()}
 
 
-def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None, bedtime=None):
-    from . import bedtime as reading, checkins as spoken, mailnews
+def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None, bedtime=None, asks=None):
+    from . import bedtime as reading, checkins as spoken, mailnews, waiting
 
     if checkins:
         spoken.change(checkins)
+    if asks is not None:
+        waiting.change(asks)
     if bedtime is not None:
         reading.change(bedtime)
 

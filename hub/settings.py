@@ -141,6 +141,7 @@ DEFAULTS = {
     "selftest.speak": "on",
     "mail.announce": "on",
     "mail.announce_spoken": "on",
+    "asks.desk": "on",
     "checkins.meal": "on",
     "checkins.github": "on",
     "checkins.t3": "on",

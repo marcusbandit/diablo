@@ -18,9 +18,9 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             issue a stranger opened on one, or a person asking for his review. Pull request mail and
             his own activity never count, and neither does a failed run in Diablo's own repo, which is
             always fixed by a thread the self-test starts (hub/selftest.py). GitHub is read every checkins.github_poll_min minutes.
-    t3      A watched T3 thread waits on his answer (hub/watch.py calls t3_waiting). Diablo says so even
-            over a video, with the sound ducked, and offers to read it out. "Tell me" reads the question
-            and its options; "option one" answers it in T3 with t3_pending_request.
+    t3      A watched T3 thread waits on his answer, or the hub needs his word on one (hub/waiting.py).
+            Diablo asks it outright, options and all, even over a video with the sound ducked; "option one"
+            answers it in T3 with t3_pending_request.
     creatine
             Diablo asks once a day whether he took his creatine, checkins.creatine_buffer_min minutes after
             the desktop's ears first report on that day (days start at 04:00 in Copenhagen, like the meal
@@ -33,14 +33,18 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             looks for it every minute, and the ask, its reminder, meal_status and a due creatine reminder
             (POST /v1/notify and hub/duereminders.py) all read it.
 
+The same loop and gate ask the rest of what waits on him, his open questions and the task cards in
+waiting, under a switch of their own (asks.desk, kind asks). hub/waiting.py says which and when.
+
 Every line passes one gate (blockers): the switch is on, he is at the desk with the screen unlocked
 and the ears asleep, no turn runs, no question waits on him, no guests, no call, not dictating. Meal
 and GitHub lines also need a recent touch of the desk and no fullscreen window, never come at night
 (proactive.night), and wait proactive.after_turn_min minutes after the last turn of any conversation
 with either persona. A meal line also waits while food came up in the last checkins.meal_talk_min
 minutes: the words, or a meal or health tool in a reply (proactive.talk), so Milim never asks
-whether he ate right after they talked about it. A T3 line may come over a fullscreen video, and at
-night only while he is plainly working. Two check-ins are never closer than GAP_S apart.
+whether he ate right after they talked about it. A thing that waits on him may come over a fullscreen
+video, and at night only while he is plainly working. Two check-ins are never closer than GAP_S apart;
+after something that waited on him the next line may follow ASK_GAP_S later, once he has answered.
 
 The lines go through the ears like the music offer (voice/quiet.py say or tell), in the persona's own
 voice: meals as Milim, the rest as Diablo. The cards are questions in proactive.CONV with an action of
@@ -74,12 +78,12 @@ COPENHAGEN = ZoneInfo("Europe/Copenhagen")
 TICK_S = 15
 PROBE_S = 60
 GAP_S = 120
+ASK_GAP_S = 10
 OFFER_TTL_S = 600
 EARS_FRESH_S = 60
 EARS_AWAY = ("off", "untrained")
 NIGHT_ACTIVE_S = 120
 GITHUB_TTL_S = 3 * 3600
-T3_TTL_S = 36 * 3600
 SEEN_KEPT = 500
 CI_FRESH_S = 6 * 3600
 REPOS_PUSHED_S = 24 * 3600
@@ -104,14 +108,6 @@ LINES = {
     "review": "{who} requested your review on {repo}, {title}.",
     "issue": "{who} opened an issue on {repo}, {title}.",
     "ci": "{workflow} failed on {branch} in {repo}.",
-    "t3": ("{title} in T3 waits on you, sir; will you look yourself, or shall I read it out?",
-           "Pardon me, {title} in T3 needs your answer; will you look yourself, or shall I read it here?"),
-    "t3_look": "Very well, I will leave it for you in T3.",
-    "t3_gone": "That one is already settled.",
-    "t3_approval": "It needs an approval, which only works in T3.",
-    "t3_multi": "It takes more than one pick, which only works in T3.",
-    "t3_many": "It has too many options to read out, so it is waiting in T3.",
-    "t3_unread": "I could not read the question, so it is waiting in T3.",
     "t3_asks": "It asks: {question}",
     "t3_option": "Option {number}, {label}",
     "t3_recommended": "{option}, recommended",
@@ -126,7 +122,7 @@ LINES = {
     "creatine_reminder": "Time to take your creatine.",
 }
 HEADERS = {"meal": "Meals", "t3": "T3", "creatine": "Creatine"}
-LABELS = {"meal": ("Yes, I ate", "Not yet"), "t3": ("Read it out", "I will look"), "creatine": ("Yes, I took it", "Not yet")}
+LABELS = {"meal": ("Yes, I ate", "Not yet"), "creatine": ("Yes, I took it", "Not yet")}
 NUMBERS = ("one", "two", "three", "four", "five", "six")
 
 WORD_RE = re.compile(r"[a-z0-9æøå']+")
@@ -135,10 +131,6 @@ LIGHT_CHARS = 40
 LONG_AGO_S = 36 * 3600
 YES_LOGGED_S = 180
 NIGHT_LEAD_S = 1800
-LOOK_WORDS = {"look", "myself", "later", "leave", "skip", "mine", "own"}
-READ_WORDS = {"tell", "read", "here", "out", "aloud", "loud"}
-YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "please", "ok", "okay", "go", "ahead", "alright", "ja"}
-NO_WORDS = {"no", "nope", "nah", "nej"}
 PICKS = {"one": 0, "first": 0, "1": 0, "two": 1, "second": 1, "2": 1, "three": 2, "third": 2, "3": 2,
          "four": 3, "fourth": 3, "4": 3, "five": 4, "fifth": 4, "5": 4, "six": 5, "sixth": 5, "6": 5}
 
@@ -151,8 +143,12 @@ def _number(key, low=0.0):
 
 
 def config():
-    """The checkins.* settings, with the desk's activity window and the night from proactive.*."""
+    """The checkins.* settings, with the desk's activity window and the night from proactive.*, and whether
+    the other things that wait on him are asked (asks)."""
+    from . import waiting
+
     return {
+        waiting.OWN: waiting.enabled(),
         "meal": proactive.on(settings.get("checkins.meal")),
         "github": proactive.on(settings.get("checkins.github")),
         "t3": proactive.on(settings.get("checkins.t3")),
@@ -190,8 +186,10 @@ def blockers(kind, ctx, cfg, now, moment=None):
     ctx holds what the hub knows: guests, ears (state), ears_age, screen, busy, waiting, talk (what
     proactive.talk found in the recent conversation), and desk, the probe snapshot with idle_s (seconds
     since the pointer or focused window last moved, None until a move is seen), call, dictating and
-    fullscreen. A T3 wait is urgent, so only the meal and GitHub lines hold back after a turn."""
-    out = []
+    fullscreen. What waits on him is urgent, so only the other lines hold back after a turn."""
+    from . import waiting
+
+    out, urgent = [], kind in waiting.SWITCHES
     if not cfg.get(kind):
         out.append(f"{kind} check-ins are off")
     if ctx.get("guests"):
@@ -218,15 +216,15 @@ def blockers(kind, ctx, cfg, now, moment=None):
         out.append("he is dictating")
     idle = desk.get("idle_s")
     working = idle is not None and idle <= cfg["active_min"] * 60
-    if kind != "t3":
+    if not urgent:
         if desk.get("fullscreen"):
             out.append("a window is fullscreen")
         if not working:
             out.append("he has not touched the desk lately")
     if proactive.at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
-        if kind != "t3" or idle is None or idle > NIGHT_ACTIVE_S:
+        if not urgent or idle is None or idle > NIGHT_ACTIVE_S:
             out.append("it is night")
-    if kind != "t3":
+    if not urgent:
         out += proactive.talk_blockers(ctx.get("talk"), cfg.get("after_turn_min", 0), TALK_TOPIC.get(kind))
     return out
 
@@ -671,20 +669,6 @@ def plain(text):
     return WORD_RE.findall(personas.strip_name(low).lower())
 
 
-def t3_choice(text):
-    """0 to have the question read out, 1 when he will look himself, None for anything else."""
-    words = plain(text)
-    if not words or len(words) > REPLY_WORDS:
-        return None
-    if LOOK_WORDS.intersection(words) and not READ_WORDS.intersection(words):
-        return 1
-    if READ_WORDS.intersection(words) or YES_WORDS.intersection(words):
-        return 0
-    if NO_WORDS.intersection(words):
-        return 1
-    return None
-
-
 def pick_choice(text, labels, recommended=None):
     """The option he picked by voice ("option one", "the second", "the recommended one", or its label),
     or None."""
@@ -781,6 +765,11 @@ def reply_choice(question, text):
     """A short spoken or typed answer to one of these cards, as an option index, or None."""
     action = question.get("action") or {}
     kind = action.get("checkin")
+    if str(kind or "").startswith("t3_") and proactive.reply_choice(text) is not None:
+        from . import waiting
+
+        if waiting.moved_on(question):
+            return None
     if kind == "meal":
         return meal_choice(text)
     if kind == "creatine":
@@ -788,8 +777,10 @@ def reply_choice(question, text):
         if picked is None:
             picked = creatine_snooze(question, text)
         return picked
-    if kind == "t3":
-        return t3_choice(text)
+    if kind in ("t3_held", "t3_look"):
+        from . import waiting
+
+        return waiting.reply_choice(question, text)
     if kind == "t3_pick":
         labels = [o.get("label") or "" for o in question.get("options") or []]
         return pick_choice(text, labels, action.get("recommended"))
@@ -813,7 +804,7 @@ def creatine_snooze(question, text):
 
 def persona_of(question):
     kind = ((question or {}).get("action") or {}).get("checkin")
-    return PERSONA.get("t3" if kind == "t3_pick" else kind, personas.DIABLO)
+    return PERSONA.get(kind, personas.DIABLO)
 
 
 def load(path=None):
@@ -841,11 +832,10 @@ _lock = threading.Lock()
 def update(change_state, path=None):
     with _lock:
         state = load(path)
-        for key in ("meal", "github", "t3", "creatine"):
+        for key in ("meal", "github", "creatine"):
             state.setdefault(key, {})
         state["github"].setdefault("queue", [])
         state["github"].setdefault("seen", [])
-        state["t3"].setdefault("queue", [])
         change_state(state)
         save(state, path)
         return state
@@ -865,19 +855,6 @@ def meal_ask_from(now=None, path=None):
     """The moment from which the desktop's meal card may ask, the same one Milim waits for."""
     now = time.time() if now is None else now
     return meal_from(meal_last(load(path).get("meal"), now), config(), now)
-
-
-def t3_waiting(watch, now=None, path=None):
-    """A watched thread waits on his answer: queue a line about it, once per wait."""
-    now = time.time() if now is None else now
-
-    def queued(state):
-        queue = [item for item in state["t3"]["queue"] if item.get("thread_id") != watch["thread_id"]]
-        queue.append({"thread_id": watch["thread_id"], "env": watch.get("env") or "", "title": short(watch.get("title") or "A thread", 60),
-                      "at": now})
-        state["t3"]["queue"] = queue
-
-    update(queued, path)
 
 
 def still_waiting(thread_id):
@@ -961,20 +938,15 @@ class Loop:
         record["seen"] = (record["seen"] + [event["key"] for event in fresh])[-SEEN_KEPT:]
 
     def candidates(self, state, cfg, now):
-        """What could be said now, most pressing first: (kind, item)."""
+        """The check-ins that could be said now, most pressing first: (kind, item)."""
         from . import questions
         from .modules import meals
 
-        state["t3"]["queue"] = [i for i in state["t3"]["queue"] if now - i["at"] <= T3_TTL_S]
         state["github"]["queue"] = [i for i in state["github"]["queue"] if now - i["at"] <= GITHUB_TTL_S and not own_ci(i)]
         meal = state["meal"]
         if meal.get("question"):
             state["meal"] = meal = settle(meal, questions.get(meal["question"]), now)
         out = []
-        if cfg["t3"]:
-            out += [("t3", item) for item in state["t3"]["queue"]]
-        else:
-            state["t3"]["queue"] = []
         if cfg["github"]:
             out += [("github", item) for item in state["github"]["queue"]]
         else:
@@ -1019,12 +991,13 @@ class Loop:
         return {"reminder": bool(record.get("remind_at"))}
 
     def context(self, now, need_probe, cfg=None):
-        from . import brains, character, lockguard, selfrestart
+        from . import brains, character, lockguard, selfrestart, waiting
 
         ears = selfrestart.ears_view()
         ctx = {"guests": character.guests(), "ears": ears["state"], "ears_age": ears["age"],
-               "busy": brains.any_busy(), "waiting": proactive.waiting_on_him()}
-        cheap = blockers("t3", dict(ctx, screen="unlocked", desk={"call": None, "idle_s": 0}), {"t3": True, "active_min": 1e9, "night": ""}, now)
+               "busy": brains.any_busy(), "waiting": proactive.waiting_on_him(), "asking": waiting.busy(now)}
+        cheap = blockers("t3", dict(ctx, screen="unlocked", desk={"call": None, "idle_s": 0}, waiting=ctx["asking"]),
+                         {"t3": True, "active_min": 1e9, "night": ""}, now)
         if cheap:
             return dict(ctx, screen=None, desk={}), cheap
         ctx["screen"] = lockguard.screen()
@@ -1037,11 +1010,16 @@ class Loop:
         return ctx, []
 
     def tick(self, now=None):
-        """Synchronous, in a worker thread: one look, and at most one line. The kind said, or None."""
+        """Synchronous, in a worker thread: one look, and at most one line. The kind said, or None. What waits
+        on him goes first. While something waits that he may not be asked yet, the desk is still looked at
+        every PROBE_S, so his return is seen."""
+        from . import waiting
+
         now = time.time() if now is None else now
         cfg = config()
         self.last = {"at": now}
         work = {}
+        ready = waiting.look(now)
 
         if cfg["github"]:
             self.poll_github(cfg, now)
@@ -1049,25 +1027,30 @@ class Loop:
         def gather(state):
             work["items"] = self.candidates(state, cfg, now)
             work["said_at"] = float(state.get("said_at") or 0)
+            work["gap"] = ASK_GAP_S if state.get("said_kind") in waiting.SWITCHES else GAP_S
 
         if cfg["creatine"] and not 0 <= now - self.creatine_looked < PROBE_S:
             self.creatine_looked = now
             creatine_done(now, self.path)
         update(gather, self.path)
-        items = work["items"]
+        items = [(item["switch"], item) for item in ready if cfg[item["switch"]]] + work["items"]
         if not items:
+            if waiting.any_left() and now - self.probed_at >= PROBE_S:
+                waiting.saw(self.context(now, True, cfg)[0], now)
             return None
-        if now - work["said_at"] < GAP_S:
+        if now - work["said_at"] < work["gap"]:
             self.last["why"] = ["a check-in was said a moment ago"]
             return None
-        ctx, held = self.context(now, any(kind == "t3" for kind, _ in items), cfg)
+        ctx, held = self.context(now, False, cfg)
         if held:
             self.last["why"] = held
             return None
+        waiting.saw(ctx, now)
         for kind, item in items:
-            why = blockers(kind, ctx, cfg, now)
-            if not why and now - self.failed.get(kind, 0) < RETRY_S:
-                why = ["the ears refused it a moment ago"]
+            why = self.held(kind, item, ctx, cfg, now)
+            if not why and kind in waiting.SWITCHES and self.probed_at < now:
+                ctx = self.context(now, True, cfg)[0]
+                why = self.held(kind, item, ctx, cfg, now)
             if why:
                 self.last.setdefault("held", {})[kind] = why
                 continue
@@ -1075,9 +1058,21 @@ class Loop:
                 return kind
         return None
 
+    def held(self, kind, item, ctx, cfg, now):
+        """Every reason this one may not be said now."""
+        from . import waiting
+
+        if now - self.failed.get(kind, 0) < RETRY_S:
+            return ["the ears refused it a moment ago"]
+        if kind not in waiting.SWITCHES:
+            return blockers(kind, ctx, cfg, now)
+        return blockers(kind, dict(ctx, waiting=ctx.get("asking")), cfg, now) + waiting.holds(item, ctx, now)
+
     def speak(self, kind, item, now):
-        if kind == "t3":
-            return self.speak_t3(item, now)
+        from . import waiting
+
+        if kind in waiting.SWITCHES:
+            return self.speak_waiting(kind, item, now)
         if kind == "github":
             return self.speak_github(item, now)
         if kind == "creatine":
@@ -1104,10 +1099,20 @@ class Loop:
         self.done(asked_creatine, now)
         return True
 
-    def done(self, change_state, now):
+    def speak_waiting(self, kind, item, now):
+        from . import waiting
+
+        asked = waiting.speak(item, now)
+        if asked is False:
+            self.failed[kind] = now
+        if asked:
+            self.done(lambda state: None, now, kind)
+        return bool(asked)
+
+    def done(self, change_state, now, kind=None):
         def wrapped(state):
             change_state(state)
-            state["said_at"] = now
+            state.update(said_at=now, said_kind=kind)
 
         update(wrapped, self.path)
 
@@ -1148,22 +1153,6 @@ class Loop:
         self.done(dropped, now)
         return True
 
-    def speak_t3(self, item, now):
-        def dropped(state):
-            state["t3"]["queue"] = [i for i in state["t3"]["queue"] if i.get("thread_id") != item["thread_id"]]
-
-        if not still_waiting(item["thread_id"]):
-            update(dropped, self.path)
-            return False
-        line = self.rng.choice(LINES["t3"]).format(title=item["title"])
-        asked = offer("t3", line, f"{item['title']} waits on you. Read it out here?",
-                      {"env": item["env"], "thread_id": item["thread_id"], "title": item["title"],
-                       "decisions": ["read", "look"]}, now)
-        if asked is None:
-            self.failed["t3"] = now
-            return False
-        self.done(dropped, now)
-        return True
 
 
 def read_request(env, thread_id):
@@ -1199,19 +1188,20 @@ def read_request(env, thread_id):
     return (ids[0], out) if out else (None, "unread")
 
 
-def read_out(question):
+def read_out(question, asks=None):
+    """The question with its options, numbered, to say aloud. asks opens it in place of LINES["t3_asks"]."""
     options = []
     for index, label in enumerate(question["labels"]):
         number = NUMBERS[index] if index < len(NUMBERS) else str(index + 1)
         option = LINES["t3_option"].format(number=number, label=label)
         options.append(LINES["t3_recommended"].format(option=option) if index == question.get("recommended") else option)
-    asks = LINES["t3_asks"].format(question=question["question"].rstrip())
+    asks = (asks or LINES["t3_asks"].format(question=question["question"])).rstrip()
     if not asks.endswith((".", "?", "!")):
         asks += "."
     return " ".join([asks] + [o + "." for o in options] + [LINES["t3_which"]])
 
 
-def pick_block(action, index):
+def pick_block(action, index, now=None):
     """The card for question number index of the request, and the line that reads it out."""
     from . import questions
 
@@ -1219,7 +1209,7 @@ def pick_block(action, index):
     asked = questions.ask(proactive.CONV, {
         "header": question.get("header") or HEADERS["t3"], "question": question["question"], "allow_text": False,
         "options": [{"label": label} for label in question["labels"]], "recommended": question.get("recommended"),
-    }, ttl_s=OFFER_TTL_S, action=dict(action, kind=proactive.KIND, checkin="t3_pick", index=index,
+    }, now=now, ttl_s=OFFER_TTL_S, action=dict(action, kind=proactive.KIND, checkin="t3_pick", index=index,
                                       recommended=question.get("recommended")), origin="checkin")
     return read_out(question), questions.public(asked)
 
@@ -1254,26 +1244,22 @@ def answer(question, now=None, path=None):
         return LINES["meal_yes"] if picked == 0 else LINES["meal_no"]
     if kind == "creatine":
         return creatine_answer(picked, now, path, minutes=_snoozes.pop(question.get("id"), None))
-    if kind == "t3":
-        if picked != 0:
-            return LINES["t3_look"]
-        try:
-            request_id, found = read_request(action["env"], action["thread_id"])
-        except Exception as error:
-            logger.info("check-in: request of %s not readable: %s", action.get("thread_id"), error)
-            return LINES["t3_unread"]
-        if request_id is None:
-            return LINES["t3_" + found] if f"t3_{found}" in LINES else LINES["t3_unread"]
-        base = {"env": action["env"], "thread_id": action["thread_id"], "title": action.get("title") or "",
-                "request_id": request_id, "questions": found, "answers": {}}
-        return pick_block(base, 0)
+    if kind in ("t3_held", "t3_look"):
+        from . import waiting
+
+        return waiting.answer(question, now)
     if kind == "t3_pick":
         index = int(action.get("index") or 0)
         current = action["questions"][index]
         answers = dict(action.get("answers") or {})
         answers[current["id"]] = (current.get("raw") or current["labels"])[picked]
         if index + 1 < len(action["questions"]):
-            return pick_block(dict(action, answers=answers), index + 1)
+            from . import choices, questions
+
+            line, block = pick_block(dict(action, answers=answers), index + 1)
+            if action.get("desk"):
+                choices.show(questions.get(block["id"]))
+            return line, block
         if not respond(action["env"], action["thread_id"], action["request_id"], answers):
             return LINES["t3_failed"]
         spoken = [question["labels"][(question.get("raw") or question["labels"]).index(answers[question["id"]])]

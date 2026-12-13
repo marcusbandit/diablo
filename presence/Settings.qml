@@ -636,6 +636,12 @@ Item {
                     }
 
                     SwitchRow {
+                        label: "Ask about open questions and tasks"
+                        on: settings.proactive?.asks ?? false
+                        onToggled: on => settings.proactiveSet({ asks: on })
+                    }
+
+                    SwitchRow {
                         label: "Ask about creatine"
                         on: settings.proactive?.checkins?.creatine ?? false
                         onToggled: on => settings.proactiveSet({ checkins: { creatine: on } })

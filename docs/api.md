@@ -520,8 +520,10 @@ answer from a locked banditbox. The hub keeps it with an `id` (`q` and eight hex
 
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
 its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, source, at}`),
-`expired` (after `questions.ttl_s`, an hour by default), `cancelled` or `superseded` (he asked a
-newer one in the same conversation; only one is pending at a time). The stored block is kept up
+`expired` (an `ask_user` question after 36 hours, any other after `questions.ttl_s`, an hour by default,
+or its own `ttl_s`), `cancelled` or `superseded` (he asked a newer one in the same conversation). A
+superseded `ask_user` question still waits on him and turns `pending` again, with the same id, when the hub
+asks it anew (docs/proactive.md, What waits on him). The stored block is kept up
 to date, so a client that fetches the message later sees the current state.
 
 - `POST /v1/questions/{id}/answer {"choices": [0], "text": "", "source", "client_id", "client", "host", "window"}` answers it
@@ -550,6 +552,9 @@ to date, so a client that fetches the message later sees the current state.
   with its options numbered, for the ears to read aloud after the reply.
 - `GET /v1/questions?state=pending` lists questions, newest first, each with `message` (the reply
   it hangs under) and `section`. `POST /v1/questions/cancel {"id"}` withdraws one.
+- `GET /v1/needs` answers `{"needs": [{"id", "kind", "title", "text", "since"}], "now"}`: everything that
+  waits on him, oldest first, where `kind` is `question` or `task` and `id` is that question's or task's. A
+  `needs` event carries the new list on every change.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
@@ -734,11 +739,11 @@ hub/proactive.py offers things tied to the goals he saved, such as music when th
 answers it through `POST /v1/questions/<id>/answer`; a short yes or no sent to `POST /v1/chat` in the
 main conversation answers it with no brain turn and `backend: "proactive"`.
 
-`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last"}`,
+`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last", "asks"}`,
 where `last` says why the last look did not offer, `mail` is `{"enabled", "spoken"}`, the new mail
 announcements (docs/mail.md), `checkins` is `{"meal", "github", "t3", "creatine"}`, the spoken check-ins' switches
 (docs/proactive.md, Spoken check-ins), and `checkins_last` what held them back at the last look.
-`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins"}` changes any of them and
+`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins", "asks"}` changes any of them and
 answers the same; `checkins` takes any of its four keys. A check-in card is answered the same way as an
 offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
 
