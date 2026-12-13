@@ -7,6 +7,9 @@ name: app release
 # that is out already it still builds and keeps the APK as a workflow artifact, so the signing can
 # be checked without a release. A version without its one-liners in app/changes.json is refused, and
 # they open the release's notes, where the hub reads them for the app's What changed card. Every build keeps its APK as an artifact for a week.
+# The workflow token may not tag a commit whose workflow files differ from main's, but it may publish
+# on a tag that is there. So the run builds main's tip, tags it before the build, and takes the tag
+# back when the build fails (#655). What counts as released is a release, never a bare tag.
 # app/scripts/release.sh does the same from a box and stays the fallback.
 
 on:
@@ -30,6 +33,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: version check
         id: v
@@ -39,10 +44,10 @@ jobs:
           version=$(field version); code=$(field versionCode)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version '$version' in app/app.config.ts is not X.Y.Z"; exit 1; }
           [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::versionCode '$code' in app/app.config.ts is not a number"; exit 1; }
-          tags=$(git ls-remote --tags --refs origin 'refs/tags/app-v*' | sed 's#.*refs/tags/app-v##' | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V)
-          last=$(printf '%s\n' "$tags" | tail -1)
+          released=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' | sed -n 's/^app-v//p' | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V)
+          last=$(printf '%s\n' "$released" | tail -1)
           build=true; publish=true
-          if grep -qx "$version" <<<"$tags"; then
+          if grep -qx "$version" <<<"$released"; then
             publish=false
             echo "::notice::app-v$version is released already; raise version and versionCode in app/app.config.ts to publish a new one"
             [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || build=false
@@ -59,6 +64,19 @@ jobs:
             || { echo "::error::app/changes.json has no good lines for $version; the app shows them as What changed"; exit 1; }
           echo "app-v$version, versionCode $code, last release ${last:-none}: build=$build publish=$publish"
           { echo "version=$version"; echo "code=$code"; echo "last=$last"; echo "build=$build"; echo "publish=$publish"; } >> "$GITHUB_OUTPUT"
+
+      - name: tag the commit
+        id: tag
+        if: steps.v.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/app-v$VERSION" >/dev/null 2>&1; then
+            echo "::notice::app-v$VERSION was tagged by a run that never published it; tagging again"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/app-v$VERSION"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/app-v$VERSION" -f sha="$(git rev-parse HEAD)" --silent
 
       - if: steps.v.outputs.build == 'true'
         uses: actions/setup-java@v4
@@ -152,5 +170,14 @@ jobs:
           fi
           start=(); [ -z "$LAST" ] || start=(--notes-start-tag "app-v$LAST")
           gh release create "app-v$VERSION" "$RUNNER_TEMP/diablo-next-$VERSION.apk" -R "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "Diablo next $VERSION" \
+            --verify-tag --title "Diablo next $VERSION" \
             --notes "$(node app/scripts/what-changed.mjs "$VERSION")" --generate-notes "${start[@]}"
+
+      - name: take the tag back
+        if: (failure() || cancelled()) && steps.tag.outcome == 'success'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "app-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/app-v$VERSION"

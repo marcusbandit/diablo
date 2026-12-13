@@ -33,12 +33,13 @@ code=$(field versionCode app.config.ts)
 tag="app-v$version"
 changed=$(node scripts/what-changed.mjs "$version") || die "app/changes.json needs the What changed lines for $version"
 
-git fetch -q --tags origin main
+git fetch -q --tags --force origin main
+tags=$(git ls-remote --tags --refs origin 'refs/tags/app-v*' | sed 's#.*refs/tags/##')
 git merge-base --is-ancestor HEAD origin/main || die "HEAD is not on origin/main; release after the merge, from main"
 [ -z "$(git status --porcelain -- .)" ] || die "app/ has uncommitted changes"
-git rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "$tag exists already; bump the version"
+if grep -qxF "$tag" <<<"$tags"; then die "$tag exists already: it is published, or the app release workflow is building it; otherwise bump the version"; fi
 
-last=$(git tag -l 'app-v*' | sed 's/^app-v//' | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -1)
+last=$(sed 's/^app-v//' <<<"$tags" | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -1)
 if [ -n "$last" ]; then
   [ "$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -1)" = "$version" ] && [ "$last" != "$version" ] \
     || die "version $version is not higher than the last release, $last"
