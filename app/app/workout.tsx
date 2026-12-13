@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Pressable, ScrollView, Text, TextInput, View } from "react-native";
@@ -339,6 +339,7 @@ export default function Workout() {
   const [effort, setEffort] = useState<Effort | null>(null);
   const [field, setField] = useState<string | null>(null);
   const [talkOpen, setTalkOpen] = useState(false);
+  const focused = useIsFocused();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -796,7 +797,7 @@ export default function Workout() {
         <View style={{ height: insets.bottom }} />
       ) : (
         <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2), gap: space(2) }, bar]}>
-          <RoomTalk section={SECTION} open={talkOpen} onOpen={() => setTalkOpen(true)} onClose={() => setTalkOpen(false)} />
+          <RoomTalk section={SECTION} open={talkOpen} seeing={focused} onOpen={() => setTalkOpen(true)} onClose={() => setTalkOpen(false)} />
           <Composer section={SECTION} placeholder={T.talk} />
         </Animated.View>
       )}

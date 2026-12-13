@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -175,6 +175,7 @@ export default function Home() {
   const link = useEngine((s) => s.link);
   const assistLeft = useAssistLeft();
   const [open, setOpen] = useState(false);
+  const focused = useIsFocused();
   const onOpen = useCallback(() => setOpen(true), []);
   const onClose = useCallback(() => setOpen(false), []);
   // Split there is no drawer; a fold back to the phone starts with it shut.
@@ -297,7 +298,7 @@ export default function Home() {
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style="light" />
       <Drawer open={open} onOpen={onOpen} onClose={onClose} drawer={<Overview variant="drawer" go={go} open={open} close={onClose} />}>
-        <TalkPane band={false} header={<Top onMenu={onOpen} />} notices={<Notices />} />
+        <TalkPane band={false} open={focused} seeing={!open} header={<Top onMenu={onOpen} />} notices={<Notices />} />
       </Drawer>
     </View>
   );

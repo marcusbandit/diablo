@@ -224,6 +224,8 @@ export class FakeHub {
   /** What he remembers: invented facts. */
   facts: MemoryFact[] = [];
   settings = new Map<string, string>();
+  reads: Record<string, number> = {};
+  readsMissing = false;
   coach = new FakeCoach();
   readings: Record<string, string> = { 今日: "きょう", 天気: "てんき", 大丈夫: "だいじょうぶ", 行: "い", 食: "た", 疲: "つか", 様: "さま", 日本語: "にほんご", 勉強: "べんきょう", 先生: "せんせい", 明日: "あした", 雨: "あめ" };
   readerMissing = false;
@@ -346,6 +348,14 @@ export class FakeHub {
     return m;
   }
 
+  read(sectionId: string, id: number): number {
+    if (id > (this.reads[sectionId] ?? 0)) {
+      this.reads[sectionId] = id;
+      this.push({ kind: "read", section: sectionId, id });
+    }
+    return this.reads[sectionId];
+  }
+
   push(event: Record<string, unknown>) {
     const data = new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
     for (const c of this.streams) c.enqueue(data);
@@ -398,6 +408,12 @@ export class FakeHub {
       return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
     }
     if (path === "/v1/sections") return this.json({ sections: this.sections });
+    if (path === "/v1/read") {
+      if (this.readsMissing) return this.json({ detail: "Not Found" }, 404);
+      if (req.method !== "POST") return this.json({ read: this.reads });
+      const body = (await req.json()) as { section: string; id: number };
+      return this.json({ section: body.section, id: this.read(body.section, body.id) });
+    }
     const msgs = path.match(/^\/v1\/sections\/([^/]+)\/messages$/);
     if (msgs) {
       const id = decodeURIComponent(msgs[1]);
@@ -1074,6 +1090,43 @@ export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
     fact(9, "Marcus drinks his coffee black", { heard: 2, ts: now - 40 * day, let_go: now - 9 * day, reason: "replaced", replaced_by: 5 }),
     fact(10, "Marcus works nights at the example bakery", { ts: now - 90 * day, let_go: now - 20 * day, reason: "stale" }),
   ];
+}
+
+export function seedGroups(hub: FakeHub, now = Date.now() / 1000) {
+  const at = (back: number, h: number, m: number) => {
+    const d = new Date(now * 1000);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, h, m).getTime() / 1000;
+  };
+  hub.messages = [];
+  for (let back = 9; back > 2; back--)
+    for (let i = 0; i < 6; i++) {
+      hub.say(`Note ${i + 1} for the example project`, "diablo", "user").ts = at(back, 9 + i, 10);
+      hub.say(`Noted, sir. That makes ${i + 1} today.`, "diablo", "assistant").ts = at(back, 9 + i, 11);
+    }
+  const lines: [number, number, number, string, string, Record<string, unknown>?][] = [
+    [2, 18, 40, "user", "What did the example shop say about the chair?"],
+    [2, 18, 41, "assistant", "It ships Friday, sir."],
+    [2, 18, 43, "assistant", "They apologise for the wait and take the delivery fee off."],
+    [1, 9, 12, "user", "Morning. Is the example parcel on its way?"],
+    [1, 9, 13, "user", "And did Alex Example write back?"],
+    [1, 9, 13, "assistant", "The parcel left the depot an hour ago, sir."],
+    [1, 9, 14, "assistant", "Alex wrote at eight. The plan stands."],
+    [1, 9, 16, "assistant", "I can read you the whole message if you want it."],
+    [1, 9, 17, "assistant", "I already put the kettle picture in your notes!", { persona: "milim" }],
+    [1, 9, 18, "assistant", "The blue one, like you asked.", { persona: "milim" }],
+    [1, 9, 24, "assistant", "And a red one, just in case.", { persona: "milim" }],
+    [1, 21, 5, "user", "Turn the corner lamp blue"],
+    [1, 21, 5, "assistant", "Done, sir. The corner lamp is blue, the others are off."],
+  ];
+  for (const [back, h, m, role, text, meta] of lines) hub.say(text, "diablo", role, meta).ts = at(back, h, m);
+}
+
+export async function fakeSay(hub: FakeHub, req: Request): Promise<Response> {
+  const { text, role, persona, section: id, ago } = (await req.json().catch(() => ({}))) as { text?: string; role?: string; persona?: string; section?: string; ago?: number };
+  const m = hub.say(text ?? "Hello, sir.", id ?? "diablo", role ?? "assistant", persona ? { persona } : {});
+  if (ago) m.ts -= ago;
+  hub.push({ kind: "message", section: id ?? "diablo", id: m.id });
+  return Response.json({ id: m.id, read: hub.reads });
 }
 
 /**

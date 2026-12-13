@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { labels, only, speakers } from "../src/persona";
+import { only, speakers } from "../src/persona";
 
 type Line = { key: string; id: number | null; role: string; persona: string | null };
 const line = (key: string, role: string, persona: string | null = null, id: number | null = 1): Line => ({ key, id, role, persona });
@@ -39,20 +39,5 @@ describe("one persona's conversation", () => {
 
   test("Diablo's hides Milim's turns", () => {
     expect(only(lines, "diablo").map((l) => l.key)).toEqual(["a", "b", "e"]);
-  });
-});
-
-describe("names above replies", () => {
-  test("the first reply and each change of persona are named, a run only once", () => {
-    const lines = [
-      line("a", "user"),
-      line("b", "assistant", "diablo"),
-      line("c", "user"),
-      line("d", "assistant", "milim"),
-      line("e", "user"),
-      line("f", "assistant", "milim"),
-      line("g", "assistant"),
-    ];
-    expect(labels(lines)).toEqual([null, "diablo", null, "milim", null, null, "diablo"]);
   });
 });

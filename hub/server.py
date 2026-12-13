@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, wakepack, watch
+from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, wakepack, watch
 from . import cues
 from . import heard as heard_place
 from . import voiced as voiced_lines
@@ -1845,6 +1845,23 @@ def section_messages(section_id: str, after: int = 0, limit: int = 100, before: 
     limit = max(1, min(limit, 500))
     rows = db.section_messages(section_id, after, limit, MAIN_SOURCES, before=before if after <= 0 else 0)
     return {"messages": [message_out(m) for m in rows]}
+
+
+class ReadIn(BaseModel):
+    section: str
+    id: int = Field(ge=0)
+
+
+@app.get("/v1/read")
+def read_marks(_: None = Depends(require_token)):
+    return {"read": readmarks.all_marks()}
+
+
+@app.post("/v1/read")
+def mark_read(body: ReadIn, _: None = Depends(require_token)):
+    if sections.find(body.section) is None:
+        raise HTTPException(status_code=404, detail="no such section")
+    return {"section": body.section, "id": readmarks.mark(body.section, body.id)}
 
 
 class ThreadIn(BaseModel):

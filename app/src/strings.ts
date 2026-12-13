@@ -676,6 +676,8 @@ export const S = {
     weekday: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
     month: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
     date: (day: number, month: string, year: number | null) => (year == null ? `${day} ${month}` : `${day} ${month} ${year}`),
+    yesterdayAt: (time: string) => `Yesterday at ${time}`,
+    unread: "New",
   },
 
   /** Voice mode: the four dots, full screen. */
