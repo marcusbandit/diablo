@@ -375,7 +375,8 @@ them in `coach_aids`, and until it has, a practice line with the word in it or a
 **A missed word comes back** after about a minute, and when he has it then, once more three minutes later
 (`RETURN_S`). A right answer within 150 s of being told the word proves nothing and is kept as `told` (`told say` when he
 says it): it moves neither the colour nor the box. A right one after that is the recall that counts, and the word
-is done for the session.
+is done for the session. The return is announced as one from earlier, and on the recall that counts he hears
+that the word has stuck (`KEPT_IT`). What did not stick opens the next session.
 
 **He guesses first.** Nothing tells him what a word means before he has had a try at it, not the question, the
 card, the app nor a hint. Any word that is not green yet is said and he is asked whether he knows it:

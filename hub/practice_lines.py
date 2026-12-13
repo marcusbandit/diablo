@@ -6,7 +6,8 @@ session never falls into one phrase. {meaning} is the English, {line} the Japane
 ASK, AGAIN, REPEATED and STILL hold a list for each kind of question. Every line in them says in words
 what he is to give back, the English meaning or the Japanese, since a bare word with a question mark
 sounds the same for both. KNOW asks for the meaning of a word he has not learned yet, and COLOUR names
-how well he has a word, right before the question. Only lines said after his guess hold {meaning}, but
+how well he has a word, right before the question, as BACK does for a word that comes back in the same session. KEPT_IT is
+for one he still has minutes after he was told it. Only lines said after his guess hold {meaning}, but
 for the questions that ask for its Japanese: a word he is to repeat always comes with what it means.
 
 EXAMPLE gives a sentence with its English, for a word he has been told. EXAMPLE_OPEN holds the Japanese alone and
@@ -31,6 +32,8 @@ SAID = {
     personas.DIABLO: ("Beautifully said.", "That was clear.", "Well said.", "Very good.", "Nicely done.", "I heard that perfectly."),
     personas.MILIM: ("That sounded great.", "Nice, I heard that.", "Lovely.", "Well said.", "So good.", "Clear as day."),
 }
+KEPT_IT = ("Right, {meaning}. That one has stuck.", "{meaning}, yes. You kept that one.", "Yes, {meaning}. That one stayed with you.")
+KEPT_IT_SAID = ("Well said. That one has stuck.", "Very good. You kept that one.", "Nicely done. That one stayed with you.")
 CLOSE = ("Almost there. It's {line}, for {meaning}.", "Very close. The word is {line}, {meaning}.", "Nearly right. That's {line}, for {meaning}.")
 CLOSE_ANSWER = ("Almost there. You could say {line}.", "Very close. One answer is {line}.", "Nearly right. You'd say {line}.")
 REVEAL = {
@@ -49,6 +52,8 @@ COLOUR = {
     green.YELLOW: ("A yellow one.", "Yellow word.", "This one's yellow."),
     green.GREEN: ("A green one.", "Green word.", "This one's green."),
 }
+BACK = ("This {colour} one is from earlier.", "Back to a {colour} one from earlier.", "You heard this {colour} one earlier.")
+BACK_PLAIN = ("This one is from earlier.", "Back to one from earlier.", "You heard this one earlier.")
 KNOW = ("{line}. Do you know what that means?", "Do you know what {line} means in English?", "{line}. Any idea what that means?")
 GUESS = {
     answers.MEAN: ("Have a guess. What could {line} mean?", "Try one guess. What might {line} mean in English?",

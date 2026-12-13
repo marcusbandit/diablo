@@ -27,7 +27,8 @@ He asked the same day that practice teach him. A word he misses gets a sentence 
 (hub/teaching.py), comes back after about a minute and once more minutes later (RETURN_S). Right within
 SPACED_S of being told is no proof that he has it (green.TOLD), so only the later one counts. A word that
 counted is done for the session and another takes its place among the five. The session ends with the words
-that stuck and those that did not (summary()). An answer that sounds like the right one, or a repeat that
+that stuck and those that did not (summary()), and the next one opens with those that did not. From how Duolingo
+brings mistakes back: the return is announced as one from earlier, and he hears it when a word has stuck. An answer that sounds like the right one, or a repeat that
 came out as another word, was more likely misheard than wrong: he is asked to say it again, once, and nothing
 is marked for it either way.
 
@@ -174,9 +175,13 @@ def _line(choices, item, state, rng, **more):
 
 
 def _question(item, state, rng):
-    """The question as it is asked first: the colour of its word by name, then what he is to give."""
+    """The question as it is asked first: the colour of its word by name, and that it is back when he missed it
+    earlier, then what he is to give."""
     colour = shown_colour(item)
-    named = _line(lines.COLOUR[colour], item, state, rng) if colour else ""
+    if item.get("back"):
+        named = _line(lines.BACK if colour else lines.BACK_PLAIN, item, state, rng, colour=colour)
+    else:
+        named = _line(lines.COLOUR[colour], item, state, rng) if colour else ""
     return f"{named} {_line(lines.KNOW if item.get('if_known') else lines.ASK, item, state, rng)}".strip()
 
 
@@ -269,7 +274,7 @@ def choose(state, now, rng=random):
         for back in again:
             if back["item"]["line"] not in used[-1:] and ready(back):
                 state["again"].remove(back)
-                item = dict(back["item"], id=uuid.uuid4().hex[:12], new=False, **FRESH)
+                item = dict(back["item"], id=uuid.uuid4().hex[:12], new=False, back=True, **FRESH)
                 return _coloured(item, coach.colour_of(item["target"], held) if item["target"] else "")
         return None
 
@@ -330,7 +335,7 @@ def choose(state, now, rng=random):
         found = new()
         if found:
             return found
-    roll = rng.random()
+    roll = rng.random() if state["count"] or not state.get("left") else 1.0
     order = (replying, speaking) if roll < 0.06 else (speaking,) if roll < 0.4 else ()
     order += (reviewing, learning) if state["count"] % REVIEW_EVERY == REVIEW_EVERY - 1 else (learning, reviewing)
     for make in (*order, new, resting, lambda: returning(lambda back: state["count"] - back.get("count", 0) >= APART), speaking):
@@ -341,6 +346,13 @@ def choose(state, now, rng=random):
     return _item(source, answers.MEAN, source["words"][0]["word"], colour=coach.colour_of(source["words"][0]["word"], held))
 
 
+def _praise(state, phrases, rng, kept=False):
+    """What a right answer gets. kept says he was told the word minutes ago and still has it."""
+    item = state["item"]
+    meant, said = (lines.KEPT_IT, lines.KEPT_IT_SAID) if kept else (lines.RIGHT, lines.SAID)
+    return lines.vary(meant if item["kind"] == answers.MEAN else said, phrases, rng, persona=state["persona"], meaning=item["meaning"], line=item["line"])
+
+
 def _plan(state, now, rng):
     """Makes the next question and the words for a right answer, while he is still on this one."""
     ahead = json.loads(json.dumps(state))
@@ -348,9 +360,9 @@ def _plan(state, now, rng):
     ahead["since_new"] = 0 if state["item"].get("new") else state["since_new"] + 1
     ahead["used"].append(state["item"]["line"])
     following = choose(ahead, now, rng)
-    praise = lines.SAID if state["item"]["kind"] != answers.MEAN else lines.RIGHT
-    right = lines.vary(praise, ahead["phrases"], rng, persona=state["persona"], meaning=state["item"]["meaning"], line=state["item"]["line"])
-    state["plan"] = {"right": right, "item": following, "question": _question(following, ahead, rng), "again": ahead["again"],
+    kept = state["item"]["target"] in state["told"] and state["item"]["kind"] != answers.SAY_AFTER and not _told_lately(state, state["item"]["target"], now)
+    right = _praise(state, ahead["phrases"], rng, kept)
+    state["plan"] = {"right": right, "kept": kept, "item": following, "question": _question(following, ahead, rng), "again": ahead["again"],
                      "phrases": ahead["phrases"], "since_new": ahead["since_new"], "pool": ahead["pool"]}
 
 
@@ -511,7 +523,8 @@ def start(persona=None, now=None, rng=random, greet=True):
         persona = personas.valid(persona) or personas.DIABLO
         past = db.coach_sessions(1)
         before = past[0]["state"] if past else {}
-        state = {"told": {word: at for word, at in before.get("told", {}).items() if now - at < SPACED_S}, "pool": before.get("pool", []),
+        left = {word for word, one in before.get("words", {}).items() if not one["stuck"]}
+        state = {"left": bool(left & set(before.get("pool", []))), "told": {word: at for word, at in before.get("told", {}).items() if now - at < SPACED_S}, "pool": sorted(before.get("pool", []), key=lambda word: word not in left),
                  "words": {}, "persona": persona, "status": ASKING, "item": None, "asked_at": now, "silences": 0, "count": 0, "since_new": 0,
                  "right": 0, "missed": 0, "new": [], "used": [], "again": [], "late": [], "phrases": [], "started": now}
         first = choose(state, now, rng)
@@ -876,7 +889,7 @@ def settle(state, verdict, now, rng, aside=""):
         else:
             _learned(state, False, now)
             _comes_back(state, now)
-        right = state["plan"]["right"]
+        right = state["plan"]["right"] if proven or not state["plan"].get("kept") else _praise(state, state["phrases"], rng)
         return [right, aside, _onwards(state, now, rng)]
     if verdict == UNCLEAR:
         item["unclear"] = True

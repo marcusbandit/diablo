@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import random
 import re
 import sys
 import unittest
@@ -463,10 +464,61 @@ class AidsCase(Case):
         self.assertEqual(teaching.of("傘立て")["sentence"], "傘立てです")
 
 
+class ReturnCase(Case):
+    def ask_back(self, word, at):
+        session, state = practice._open()
+        item = next(back["item"] for back in state["again"] if back["item"]["target"] == word)
+        state["again"] = [back for back in state["again"] if back["item"]["target"] != word]
+        item = practice._coloured(dict(item, id="back", back=True, **practice.FRESH), coach.colour_of(word))
+        practice._ask(state, item, practice._question(item, state, self.rng), at, self.rng)
+        db.coach_save(session, state["persona"], state)
+        return self.state
+
+    def test_a_returning_word_is_announced_and_praised_only_when_it_stuck(self):
+        self.red()
+        self.ask("右")
+        self.take("left", said("answer"))
+        state = self.ask_back("右", NOW + 60)
+        self.assertIn("earlier", state["question"])
+        self.assertIn("red", state["question"])
+        self.assertFalse(state["plan"]["kept"])
+        self.take("right", at=NOW + 63)
+        state = self.ask_back("右", NOW + 260)
+        self.assertTrue(state["plan"]["kept"])
+        self.assertRegex(self.take("right", at=NOW + 263)["say"][0], "stuck|kept|stayed")
+
+    def test_a_second_try_gets_the_plain_praise(self):
+        for n in range(3):
+            coach.mark("右", True, "みぎ", "right", now=NOW - (5 - n) * DAY)
+        self.ask("右")
+        session, state = practice._open()
+        state["told"]["右"] = NOW - 400
+        practice._ask(state, state["item"], "?", NOW, self.rng)
+        db.coach_save(session, state["persona"], state)
+        self.take("left", said("answer"))
+        self.assertNotRegex(self.take("right")["say"][0], "stuck|kept|stayed")
+
+    def test_the_next_session_opens_with_what_did_not_stick(self):
+        self.red()
+        practice.start("diablo", NOW, self.rng)
+        last = self.state["pool"][-1]
+        self.ask(last)
+        self.take("banana", said("answer"))
+        practice.stop(NOW + 10)
+        for seed in range(8):
+            practice.start("diablo", NOW + 3600 + seed * 60, random.Random(seed))
+            self.assertEqual(self.state["item"]["target"], last)
+            session, state = practice._open()
+            state["words"] = {last: {"meaning": "", "worked": True, "stuck": False}}
+            db.coach_save(session, state["persona"], state)
+            practice.stop(NOW + 3610 + seed * 60)
+
+
 class CalmCase(unittest.TestCase):
     def test_the_new_lines_are_calm(self):
         for line in (*practice_lines.EXAMPLE, *practice_lines.EXAMPLE_OPEN, *practice_lines.EXAMPLE_ENGLISH, *practice_lines.STUCK,
-                     *practice_lines.NOT_YET, *practice_lines.CLOSE, *practice_lines.CLOSE_ANSWER, *sum(practice_lines.END.values(), ())):
+                     *practice_lines.NOT_YET, *practice_lines.CLOSE, *practice_lines.CLOSE_ANSWER, *practice_lines.BACK,
+                     *practice_lines.BACK_PLAIN, *practice_lines.KEPT_IT, *practice_lines.KEPT_IT_SAID, *sum(practice_lines.END.values(), ())):
             self.assertNotRegex(line, "[!" + DASHES + "]")
         for line in practice_lines.EXAMPLE_OPEN:
             self.assertNotIn("{translation}", line)
