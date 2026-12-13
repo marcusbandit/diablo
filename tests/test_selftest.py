@@ -396,6 +396,7 @@ class TellCase(unittest.TestCase):
 
         red = selftest.fix_prompt(selftest.finding("ci:web", "github", "CI web is red on main", "ci", code=True))
         self.assertIn("NEEDS MARCUS: <one short question", red)
+        self.assertIn(t3settle.OWNS, red)
         self.assertNotIn("NEEDS MARCUS", selftest.fix_prompt(self.new()[0]))
         self.assertTrue(t3settle.NEEDS.search("Found it.\nNEEDS MARCUS: Shall I raise the spending limit?"))
 

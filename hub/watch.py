@@ -146,6 +146,7 @@ async def check_once(deliver):
 
 HELD = {
     "ship": "its run ended with a pull request still open",
+    "stuck": "it was told several times and its pull request still does not get through",
     "thread": "its run ended and it needs his word to go on",
     "failed": "its run failed",
     "stopped": "its run was stopped before it finished",
@@ -201,7 +202,12 @@ async def _check_watches(deliver):
         state, what = judge(watch, data)
         if state is None and old and t3settle.at_rest(data):
             state, what = "done", "it came to rest"
-        if state is None or (state == "done" and t3settle.not_begun(watch, data)):
+        if state is None:
+            out = await asyncio.to_thread(t3settle.stalled, watch, data)
+            if out and out.ask:
+                await tell_held(deliver, watch, out)
+            continue
+        if state == "done" and t3settle.not_begun(watch, data):
             continue
         kind = (task or {}).get("kind") or "partner"
         if state == "done":

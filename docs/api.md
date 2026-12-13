@@ -1311,9 +1311,12 @@ once.
 A finished self-improvement thread only updates its card: Diablo gets a turn, and the app a
 message, only when a watched thread waits on Marcus, fails, or is partner work that finished.
 
-The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). When only
+The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). It asks
+GitHub about an open pull request itself, so a thread that stopped, or waits on a pull request watch
+that never fires, is messaged once the checks have failed, the branch conflicts, or it is green and
+unmerged: three times at most, then it asks. When only
 Marcus can say how it ends, the thread's card goes back to `waiting` with the hub's own question in
-`ask`: merge the pull request, resume a failed or stopped run, finish work that stayed undone for a
+`ask`: merge the pull request, try a red or conflicting one again, resume a failed or stopped run, finish work that stayed undone for a
 week, or keep checking a machine that stopped answering, each with `Let it go` beside it. Its `id`
 starts with `finish-`, and a new id means it is asked anew. The apps answer it as they answer any
 card, with a line in the main conversation (`About "<title>": <label>`); the hub recognises the tap,

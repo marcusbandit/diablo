@@ -34,6 +34,7 @@ class World:
         self.threads, self.github = {}, {}
         self.sent, self.calls = [], []
         self.up, self.settles, self.broken, self.github_down = True, True, set(), False
+        self.checks = {}
 
     def thread(self, thread_id, project=APP, prs=(), **fields):
         self.threads[thread_id] = {
@@ -45,9 +46,24 @@ class World:
     def pr(self, number, state="open", cached=None, **fields):
         self.github[number] = dict({"number": number, "state": "closed" if state == "merged" else state, "merged": state == "merged",
                                     "html_url": f"https://github.com/{REPO}/pull/{number}", "title": f"Change {number}",
-                                    "draft": False, "mergeable": True, "labels": [], "updated_at": iso(self.now - 2 * DAY)}, **fields)
+                                    "draft": False, "mergeable": True, "labels": [], "updated_at": iso(self.now - 2 * DAY),
+                                    "head": {"sha": f"sha-{number}"}}, **fields)
         return {"number": number, "repository": REPO, "host": "github.com", "state": cached,
                 "url": f"https://github.com/{REPO}/pull/{number}"}
+
+    def ci(self, number, *conclusions):
+        """The check runs of the pull request's head: a conclusion each, None for one still running."""
+        self.checks[f"sha-{number}"] = [{"status": "completed" if c else "in_progress", "conclusion": c} for c in conclusions]
+
+    def wait_on(self, thread_id, *jobs, kind="monitor"):
+        """The thread's run ended and T3 has it waiting on these background tasks."""
+        self.threads[thread_id]["thread"].update(status="waiting", pendingBackgroundTasks=[
+            {"taskId": job, "kind": kind, "awaited": True} for job in jobs])
+
+    def fetch_checks(self, repo, sha):
+        if self.github_down:
+            raise httpx.ConnectError("no route")
+        return self.checks.get(sha, []), []
 
     def merged(self, number):
         self.github[number].update(state="closed", merged=True)
@@ -118,6 +134,7 @@ class Case(unittest.TestCase):
             mock.patch("hub.t3link.call_tool", side_effect=lambda *a, **k: self.world.call(*a, **k)),
             mock.patch("hub.t3link.is_up", side_effect=lambda env, *a, **k: self.world.up),
             mock.patch.object(pulls, "fetch", side_effect=lambda *a: self.world.fetch(*a)),
+            mock.patch.object(pulls, "fetch_checks", side_effect=lambda *a: self.world.fetch_checks(*a)),
             mock.patch.object(events, "publish"),
             mock.patch.object(watch.brains, "ask", self.ask),
             *(mock.patch.object(module, "time", clock) for module in (db, t3settle, tasks, watch)),
@@ -247,6 +264,8 @@ class TestFollowUps(Case):
             self.tick(HOUR)
             self.world.run("mcp:a")
             self.tick()
+        self.assertEqual(self.state(), "done", "its last push gets time for its checks to start")
+        self.tick(HOUR)
         self.assertEqual(self.state(), "held")
         self.assertEqual(self.card()["ask"]["question"],
                          "Timer app is finished, but pull requests 7 and 8 are still open. Should this be merged?")
@@ -262,6 +281,7 @@ class TestFollowUps(Case):
         self.tick(HOUR)
         self.world.run("mcp:a")
         self.tick()
+        self.tick(HOUR)
         self.assertEqual((len(self.world.sent), self.state()), (1, "held"))
 
     def test_the_threads_own_question_is_put_to_him(self):
@@ -308,6 +328,241 @@ class TestFollowUps(Case):
         with mock.patch.object(t3settle, "_save", return_value=False):
             self.tick(HOUR)
         self.assertEqual(self.world.sent, [])
+
+
+PR_WATCH = "pull-request-watch:github.com/example/app#7"
+
+
+class TestWaitingOnABlindWatch(Case):
+    """T3 says waiting and never wakes the thread, though GitHub is done with its pull request."""
+
+    def waiting(self, pr=None, ci=("success",), job=PR_WATCH, kind="monitor", project=HUB, said=""):
+        link = self.world.pr(7, **(pr or {}))
+        self.world.ci(7, *ci)
+        self.world.thread("mcp:a", project, [link])
+        db.add_watch("mcp:a", "box-a", "Timer app", "main")
+        self.world.run("mcp:a", said=said)
+        self.world.wait_on("mcp:a", job, kind=kind)
+        self.tick()
+
+    def minutes(self, count):
+        for _ in range(count):
+            self.tick(60)
+
+    def nudged_after_ten_minutes(self, words):
+        self.minutes(9)
+        self.assertEqual(self.world.sent, [])
+        self.minutes(8)
+        self.assertEqual(len(self.world.sent), 1)
+        thread_id, message, _ = self.world.sent[0]
+        self.assertIn(f"/pull/7 is still open and {words}", message)
+        self.assertIn("You are still waiting", message)
+        self.assertIn("not Marcus's approval", message)
+        self.assertIn("never by weakening or skipping a test", message)
+        self.assertEqual((self.state(), self.card()["state"], self.turns()), ("open", "working", []))
+
+    def test_failed_checks_reach_the_thread(self):
+        self.waiting(ci=("success", "failure"))
+        self.nudged_after_ten_minutes("its checks failed")
+
+    def test_green_and_unmerged_reaches_the_thread(self):
+        self.waiting()
+        self.nudged_after_ten_minutes("its checks are green and it is not merged")
+
+    def test_a_conflict_reaches_the_thread_even_while_checks_run(self):
+        self.waiting(pr={"mergeable": False}, ci=(None,))
+        self.nudged_after_ten_minutes("it is in conflict with its base")
+
+    def test_running_checks_are_waited_for_however_long(self):
+        self.waiting(ci=("failure", None))
+        self.minutes(200)
+        self.assertEqual((self.world.sent, self.state()), ([], "open"))
+        self.world.ci(7, "failure", "success")
+        self.minutes(20)
+        self.assertEqual(len(self.world.sent), 1)
+
+    def test_github_out_of_reach_never_guesses(self):
+        self.world.github_down = True
+        self.waiting(ci=("failure",))
+        self.minutes(60)
+        self.assertEqual((self.world.sent, self.state()), ([], "open"))
+
+    def test_a_merge_under_way_is_left_to_github(self):
+        self.waiting(pr={"auto_merge": {"merge_method": "squash"}, "updated_at": iso(self.world.now)})
+        self.minutes(60)
+        self.assertEqual(self.world.sent, [])
+
+    def test_a_command_of_its_own_gets_an_hour(self):
+        self.waiting(ci=("failure",), job="b1", kind="command")
+        self.minutes(55)
+        self.assertEqual(self.world.sent, [])
+        self.minutes(15)
+        self.assertEqual(len(self.world.sent), 1)
+        self.assertIn("If it still does work you need, let it finish", self.world.sent[0][1])
+
+    def test_work_of_its_own_is_left_alone(self):
+        self.waiting(ci=("failure",), job="child", kind="subagent")
+        self.minutes(120)
+        self.assertEqual(self.world.sent, [])
+
+    def test_it_asks_him_once_after_the_tries_are_spent(self):
+        self.waiting(ci=("failure",))
+        for _ in range(3 * 60):
+            self.tick(60)
+        self.assertEqual(len(self.world.sent), t3settle.FOLLOW_UPS)
+        self.assertEqual(len({request for _, _, request in self.world.sent}), t3settle.FOLLOW_UPS)
+        self.assertEqual((self.state(), len(self.turns())), ("held", 1))
+        self.assertEqual(self.card()["ask"]["question"],
+                         "Timer app: pull request 7 is still failing checks after several tries. Try again or let it go?")
+        self.assertEqual(self.labels(), ["Try again", "Let it go"])
+        self.assertEqual(self.tap("Try again"), W["reply_sent"])
+        self.assertIn("Marcus wants it finished", self.world.sent[-1][1])
+
+    def test_green_after_the_tries_asks_whether_to_merge(self):
+        self.waiting()
+        self.minutes(180)
+        self.assertEqual(self.labels(), ["Merge it", "Let it go"])
+        self.assertEqual(len(self.turns()), 1)
+
+    def test_a_held_thread_that_runs_again_is_watched_again(self):
+        self.waiting(ci=("failure",))
+        self.minutes(180)
+        self.world.run("mcp:a")
+        self.world.wait_on("mcp:a", PR_WATCH)
+        self.tick(t3settle.HELD_EVERY_S)
+        self.assertEqual((self.state(), self.card()["state"]), ("open", "working"))
+
+    def test_merged_while_held_and_still_waiting_goes_back_to_the_watch(self):
+        self.waiting(ci=("failure",))
+        self.minutes(180)
+        self.world.merged(7)
+        self.tick(t3settle.HELD_EVERY_S)
+        self.assertEqual(self.state(), "open")
+        self.world.run("mcp:a")
+        self.tick()
+        self.assertEqual(self.state(), "settled")
+
+    def test_its_own_question_comes_before_a_message(self):
+        self.waiting(said="NEEDS MARCUS: May I drop the old table?")
+        self.minutes(30)
+        self.assertEqual((self.world.sent, self.state()), ([], "held"))
+        self.assertEqual(self.card()["ask"]["question"], "May I drop the old table?")
+        self.minutes(30)
+        self.assertEqual((self.state(), len(self.turns())), ("held", 1))
+
+    def test_one_he_let_go_is_not_messaged(self):
+        self.waiting(ci=("failure",))
+        self.minutes(180)
+        sent, self.world.settles = len(self.world.sent), False
+        self.tap("Let it go")
+        for _ in range(12):
+            self.tick(t3settle.RECHECK_S)
+        self.assertEqual(len(self.world.sent), sent)
+
+    def test_his_own_message_in_it_makes_it_his(self):
+        self.waiting(ci=("failure",))
+        self.minutes(16)
+        self.world.run("mcp:a", by="user")
+        self.world.wait_on("mcp:a", PR_WATCH)
+        self.minutes(30)
+        self.assertEqual((len(self.world.sent), self.state()), (1, "kept"))
+
+    def test_partner_work_finished_after_a_message_is_still_reported(self):
+        self.waiting(project=APP)
+        self.minutes(16)
+        self.assertEqual((len(self.world.sent), self.turns()), (1, []))
+        self.world.merged(7)
+        self.world.threads["mcp:a"]["thread"]["pendingBackgroundTasks"] = []
+        self.world.run("mcp:a")
+        self.tick()
+        self.assertEqual(len(self.turns()), 1)
+
+    def test_partner_work_that_ends_after_its_question_is_still_reported(self):
+        self.waiting(project=APP, ci=("failure",))
+        self.minutes(180)
+        self.assertEqual((self.state(), len(self.turns())), ("held", 1))
+        self.world.merged(7)
+        self.tick(t3settle.HELD_EVERY_S)
+        self.world.threads["mcp:a"]["thread"]["pendingBackgroundTasks"] = []
+        self.world.run("mcp:a")
+        self.tick()
+        self.assertEqual(len(self.turns()), 2)
+
+    def test_a_merge_its_watch_missed_is_told_once_then_settled(self):
+        self.waiting(ci=(None,))
+        self.world.merged(7)
+        self.minutes(19)
+        self.assertEqual(len(self.world.sent), 1)
+        self.assertIn("/pull/7 is merged", self.world.sent[0][1])
+        self.minutes(60)
+        self.assertEqual((len(self.world.sent), self.state(), self.card()["state"]), (1, "settled", "done"))
+
+    def test_a_watch_already_reported_as_done_is_looked_into_too(self):
+        self.waiting(ci=("failure",))
+        db.set_watch("mcp:a", "done", db.get_watch("mcp:a")["created"])
+        self.tick(t3settle.RECHECK_S + 60)
+        self.assertEqual((len(self.world.sent), self.state()), (1, "open"))
+
+
+class TestIdleWithAPullRequest(Case):
+    def test_running_checks_are_waited_for_then_failures_named(self):
+        self.world.ci(7, None)
+        self.launch(project=HUB, prs=[self.world.pr(7)])
+        self.tick(3 * HOUR)
+        self.assertEqual(self.world.sent, [])
+        self.world.ci(7, "failure")
+        self.tick(HOUR)
+        self.assertIn("its checks failed", self.world.sent[0][1])
+
+    def test_a_watch_t3_reports_does_not_protect_a_finished_pull_request(self):
+        link = self.world.pr(7)
+        link["watching"] = True
+        self.launch(project=HUB, prs=[link])
+        self.tick(HOUR)
+        self.assertEqual(len(self.world.sent), 1)
+
+    def test_failed_checks_on_partner_work_do_not_wait_an_hour(self):
+        self.world.ci(7, "failure")
+        self.launch(prs=[self.world.pr(7)])
+        self.tick(20 * 60)
+        self.assertEqual(len(self.world.sent), 1)
+
+
+class TestChecks(unittest.TestCase):
+    PR = {"conflicts": False, "head": "abc", "repo": REPO, "url": "u"}
+
+    def problem(self, runs=(), statuses=(), **pr):
+        with mock.patch.object(pulls, "fetch_checks", return_value=(list(runs), list(statuses))):
+            return pulls.problem(dict(self.PR, **pr))
+
+    def test_what_a_pull_request_waits_for(self):
+        done = lambda conclusion: {"status": "completed", "conclusion": conclusion}
+        running = {"status": "in_progress", "conclusion": None}
+        self.assertEqual(self.problem(), pulls.GREEN)
+        self.assertEqual(self.problem([done("success"), done("skipped"), done("neutral")]), pulls.GREEN)
+        self.assertEqual(self.problem([done("failure"), running]), pulls.PENDING)
+        self.assertEqual(self.problem([done("cancelled")]), pulls.FAILED)
+        self.assertEqual(self.problem([done("cancelled"), done("success")]), pulls.GREEN)
+        first, second = (dict(done(c), name="tests", started_at=f"2026-01-01T0{n}:00:00Z") for n, c in ((1, "failure"), (2, "success")))
+        self.assertEqual(self.problem([second, first]), pulls.GREEN)
+        self.assertEqual(self.problem([second, dict(first, name="lint")]), pulls.FAILED)
+        self.assertEqual(self.problem(statuses=[{"state": "error"}]), pulls.FAILED)
+        self.assertEqual(self.problem(statuses=[{"state": "pending"}]), pulls.PENDING)
+        self.assertEqual(self.problem([running], conflicts=True), pulls.CONFLICTS)
+        with self.assertRaises(pulls.Unknown):
+            self.problem(head="")
+
+    def test_a_token_without_check_runs_or_statuses_reads_the_workflow_runs(self):
+        def get(path, params):
+            if path.endswith(("/check-runs", "/status")):
+                request = httpx.Request("GET", "https://api.github.com" + path)
+                raise httpx.HTTPStatusError("no", request=request, response=httpx.Response(403, request=request))
+            if path.endswith("/actions/runs"):
+                return {"total_count": 1, "workflow_runs": [{"status": "completed", "conclusion": "failure"}]}
+            raise AssertionError(path)
+
+        with mock.patch.object(pulls, "_get", side_effect=get):
+            self.assertEqual(pulls.problem(self.PR), pulls.FAILED)
 
 
 class TestBrokenOff(Case):
@@ -435,6 +690,7 @@ class TestAnswers(Case):
         self.tick(HOUR)
         self.world.run("mcp:a")
         self.tick()
+        self.tick(HOUR)
         self.tap("Merge it")
         self.assertIn(f"merge https://github.com/{REPO}/pull/7 and said yes", self.world.sent[-1][1])
 
