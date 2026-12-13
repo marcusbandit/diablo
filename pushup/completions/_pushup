@@ -22,7 +22,8 @@ _pushup() {
         'level:reps per set'
         'spice:how mean it talks'
         'intro:show the first-run walkthrough again'
-        'check:what it sees right now: calls, lock, players'
+        'check:what it sees right now: calls, lock, the game in front, players'
+        'thaw:wake a game a card left paused'
         'daemon:run the timer (systemd starts this)'
     )
     exercises=(${(f)"$(pushup names exercises 2>/dev/null)"})

@@ -193,6 +193,13 @@ WORDS = {
     "snoozed_brow": "SNOOZED",
     "snoozed_now": "Open now",
     "snoozed_end": "Dismiss",
+    "pause_it": "Hold up, I'll pause it",
+    "in_match": "I'm in a match, wait {n} min",
+    "frozen": "{what} {are} paused until you're done",
+    "running": "{game} looks online, so it is still running",
+    "unsure": "{game} could not be paused safely, so it is still running",
+    "aside_brow": "SET WAITING",
+    "aside_go": "Bring it back",
 }
 HOLD_W = 420  # the Log it button's width: 360 plus its padding
 PAIN_SCALE = 6  # the body map you click when it hurts: big enough to hit a forearm
@@ -261,6 +268,10 @@ window.pushup {{ background-color: transparent; }}
 .meta {{ color: {s['fg8']}; font-size: 16px; }}
 .meta.big {{ color: {s['fg9']}; font-size: 18px; }}
 .hint {{ color: {s['fg9']}; font-size: 16px; }}
+.how {{ color: {s['fg10']}; font-size: 20px; }}
+.coach {{ color: {s['fg8']}; font-size: 16px; }}
+.reaction {{ color: {s['fg10']}; font-size: 24px; font-weight: 600; }}
+.reaction.red {{ color: {RED}; }}
 .keycap {{
     color: {s['fg10']};
     font-size: 14px;
@@ -371,6 +382,14 @@ button.side {{
     font-size: 18px;
     font-weight: 600;
 }}
+button.aside {{
+    background-color: {s['bg3']};
+    border: 2px solid {s['fg6']};
+    border-radius: 16px;
+    padding: 12px 16px 12px 22px;
+    color: {s['fg10']};
+}}
+button.aside:hover {{ background-color: {s['bg5']}; border-color: {s['fg8']}; }}
 button.side:hover {{ background-color: alpha({accent}, 0.12); border-color: alpha({accent}, 0.8); color: {s['fg10']}; }}
 button.pill.first {{ background-color: alpha({accent}, 0.30); color: {s['fg10']}; }}
 button.pill:hover {{ background-color: alpha({s['dim']}, 0.26); color: {s['fg10']}; }}
@@ -1033,6 +1052,11 @@ def headline(text, color=SLATE["fg10"]):
     return pt
 
 
+def name_size(text):
+    """The biggest crisp size that still fits the exercise's name on the card."""
+    return 54 if len(text) <= 22 else 45 if len(text) <= 27 else 36 if len(text) <= 34 else 27
+
+
 def set_headline(pt, text):
     small = len(text) > 66
     pt.set_text(balance(text, 50 if small else 33), 18 if small else 27)
@@ -1576,6 +1600,7 @@ class Card:
         self.result = ""
         self.armed = []
         self.ready = False
+        self.came, self.seen = time.monotonic(), False
         self.closing = False
         self.level = None
         self.spice = args.spice if args.spice in INSULTS else "spicy"
@@ -1586,6 +1611,8 @@ class Card:
         for o in self.offer:
             if isinstance(o, dict) and isinstance(o.get("exercise"), str):
                 o["exercise"] = catalog.current(o["exercise"])
+        self.game = json.loads(args.game) if self.reminder_mode and getattr(args, "game", "") else {}
+        self.aside_row = None
         self.at = 0
         self.passed = []
         self.calm = bool(args.calm)
@@ -1695,6 +1722,9 @@ class Card:
                 self.below = label("nothing paused", "chip below")
                 self.below.set_opacity(0)
             column.append(self.below)
+            if self.aside_ways():
+                self.aside_row = self.game_row()
+                column.prepend(self.aside_row)
         column.set_halign(Gtk.Align.CENTER)
         column.set_valign(Gtk.Align.CENTER)
         column.set_hexpand(True)
@@ -1737,10 +1767,15 @@ class Card:
         if self.reminder_mode and self.args.swap:
             for _ in range(self.args.swap):
                 self.swap()
+        if self.reminder_mode and self.args.swapped:
+            self.passed = json.loads(self.args.swapped)
         if self.args.value is not None and self.reminder_mode:
             self.adj.set_value(self.args.value)
         if self.reminder_mode and self.args.hurt:
             self.say_hurt()
+        # The half second in which a key is still the game's counts from when the card takes the keyboard.
+        for signal in ("map", "notify::is-active"):
+            win.connect(signal, self.arrived)
         win.present()
         if self.resting and self.spot is not None:
             GLib.timeout_add(50, lambda: self.settle_spot(win))
@@ -1792,6 +1827,11 @@ class Card:
                 win.set_default_size(1600, 1000)
                 win.maximize()
 
+    def arrived(self, win, *_):
+        if not self.seen:
+            self.came = time.monotonic()
+            self.seen = win.is_active()
+
     def arm(self):
         for b in self.armed:
             b.set_sensitive(True)
@@ -1805,6 +1845,12 @@ class Card:
                 self.finish(self.pending)
             elif self.with_receipts and self.key_released and name in ("r", "R"):
                 self.open_receipts()
+            return True
+        if name in ("p", "P", "m", "M") and self.game:
+            # Before the card is armed, since every second behind it counts. Nobody reads a card in half a
+            # second though: a press that early was meant for the game.
+            if time.monotonic() - self.came > 0.6:
+                self.step_aside("pause" if name in "pP" else "match")
             return True
         if not self.ready:
             return True
@@ -1895,17 +1941,17 @@ class Card:
         total = max(1.0, float(a.rest_for))
         self.rest_ends = time.time() + total
         self.rest_ring = RestRing(total)
-        brow = PixelText(WORDS["snoozed_brow"] if a.snoozed else "REST", 18, STRETCHED, spacing=4, align=Pango.Alignment.LEFT)
+        brow = PixelText(WORDS["aside_brow"] if a.aside else WORDS["snoozed_brow"] if a.snoozed else "REST", 18, STRETCHED, spacing=4, align=Pango.Alignment.LEFT)
         brow.set_halign(Gtk.Align.START)
         nxt = label(a.next or "", "bubble-next", xalign=0)
         words = vbox(6, brow, nxt)
         words.set_valign(Gtk.Align.CENTER)
-        go = button(WORDS["snoozed_now"] if a.snoozed else "Start next set", "primary bubble-go",
+        go = button(WORDS["aside_go"] if a.aside else WORDS["snoozed_now"] if a.snoozed else "Start next set", "primary bubble-go",
                     lambda: self.finish(json.dumps({"result": "rested", "early": True})))
         end = button(WORDS["snoozed_end"] if a.snoozed else "End session", "pill bubble-end",
                      lambda: self.finish(json.dumps({"result": "end"})))
         self.armed += [go, end]
-        actions = hbox(8, go, end)
+        actions = hbox(8, go) if a.aside else hbox(8, go, end)
         actions.set_valign(Gtk.Align.CENTER)
         card = hbox(18, self.rest_ring, words, actions, center=False)
         if self.spot is not None:
@@ -2131,14 +2177,15 @@ class Card:
         brow = self.session_brow(first)
 
         self.eyebrow = PixelText(brow, 18, brow_color, spacing=4)
-        # The headline always gets room for two lines, so every card is the same height.
-        self.line = headline(text)
-        self.line.set_valign(Gtk.Align.CENTER)
-        self.line.set_hexpand(True)
-        line_slot = Gtk.Box()
-        line_slot.set_size_request(-1, 27 * 2 + 9)
-        line_slot.append(self.line)
-        line_slot.set_margin_top(16)
+        # The move's name is the headline, how to do it right under it, and the coach's line small below.
+        self.name = PixelText(" ", 54, SLATE["fg10"])
+        self.name.set_margin_top(18)
+        self.how = label(" ", "how", wrap=True, width=92)
+        self.how.set_margin_top(12)
+        self.line = label(text, "coach", wrap=True, width=92)
+        self.line.set_margin_top(8)
+        self.line_slot = line_slot = vbox(0, self.name, self.how, self.line)
+        line_slot.set_size_request(-1, 136)
 
         # The move and the muscles it hits on the left, how many on the right.
         self.figure = FigureView(move_for(self.exercise), tint_for(self.exercise), crop=STAGE_CROP)
@@ -2158,13 +2205,10 @@ class Card:
         self.progress = label(" ", "meta", wrap=True, width=38)
         self.progress.set_justify(Gtk.Justification.CENTER)
         self.progress.set_margin_top(10)
-        self.hits_label = label(" ", "meta", wrap=True, width=42)
+        self.hits_label = label(" ", "legend", wrap=True, width=42)
         self.hits_label.set_justify(Gtk.Justification.CENTER)
         self.hits_label.set_margin_top(6)
-        self.point_label = label(" ", "legend", wrap=True, width=42)
-        self.point_label.set_justify(Gtk.Justification.CENTER)
-        self.point_label.set_margin_top(4)
-        count = vbox(0, self.hero, self.unit, self.side, self.progress, self.hits_label, self.point_label)
+        count = vbox(0, self.hero, self.unit, self.side, self.progress, self.hits_label)
         count.set_valign(Gtk.Align.CENTER)
         count.set_hexpand(True)
         count.set_size_request(320, -1)
@@ -2269,16 +2313,14 @@ class Card:
         self.timer_stop()
         o = self.offer[self.at]
         self.exercise, self.goal = o["exercise"], o["goal"]
+        self.show_name()
         if not self.stretching and getattr(self, "base_brow", None) is not None:
             self.eyebrow.set_text(self.session_brow(o))
         self.figure.set_move(move_for(self.exercise))
         self.muscles.show(*muscles_of(self.exercise))
         hits = o.get("muscles_text") or catalog.muscle_summary(self.exercise)
-        pt = o.get("point") or catalog.point_of(self.exercise)
         self.hits_label.set_label(f"Hits: {hits}" if hits else " ")
         self.hits_label.set_visible(bool(hits))
-        self.point_label.set_label(pt or " ")
-        self.point_label.set_visible(bool(pt))
         if self.stretching:
             self.eyebrow.set_text(("REST DAY: " if self.calm else "STRETCH: ")
                                   + catalog.GOALS[catalog.STRETCHES[self.exercise]["goal"]].upper())
@@ -2288,16 +2330,66 @@ class Card:
         self.on_slide(self.adj)
         self.slider.queue_draw()
         why = o.get("why") if not (self.stretching and not self.calm) else ""
-        notes = ([why] if why else []) + (
-            [f"{self.args.paused} is paused until you're done"] if self.args.paused else [])
+        notes = ([why] if why else []) + self.paused_notes()
         self.below.set_label(". ".join(notes) or "nothing paused")
         if self.said and self.at:
-            set_headline(self.line, self.said[0].format(**self.said[1], **self.words(self.goal)))
+            self.line.set_label(self.said[0].format(**self.said[1], **self.words(self.goal)))
         hurts = not (self.calm or self.stretching or o.get("easy"))
         self.hurt_btn.set_visible(hurts)
         self.hold_w = HOLD_W - HURT_W - 12 if hurts else HOLD_W
         self.hold_frame.set_size_request(self.hold_w, 58)
         self.below.set_opacity(1 if notes else 0)
+
+    def show_name(self):
+        name = title_case(self.exercise)
+        size = name_size(name)
+        self.name.set_text(balance(name, 46) if size == 27 else name, size)
+        how = catalog.how(self.exercise)
+        self.how.set_label(how or " ")
+        self.how.set_visible(bool(how))
+
+    def react_line(self, text, color=None):
+        """An ending's line: the how-to has done its job, so the coach gets its place, larger."""
+        self.how.set_visible(False)
+        self.line.remove_css_class("coach")
+        self.line.add_css_class("reaction")
+        if color == RED:
+            self.line.add_css_class("red")
+        self.line.set_label(text)
+
+    # A game behind the card. Its row only shows while a game is in front: one press and the card steps
+    # aside, so he can pause the game himself, or play a match out. The daemon brings the same set back.
+
+    def paused_notes(self):
+        g = self.game
+        stopped = [w for w in (self.args.paused or "").split(", ") if w]
+        if g.get("state") == "frozen":
+            stopped.append(g["name"])
+        notes = []
+        if stopped:
+            what = " and ".join(filter(None, (", ".join(stopped[:-1]), stopped[-1])))
+            notes.append(WORDS["frozen"].format(what=what, are="are" if len(stopped) > 1 else "is"))
+        if g and g.get("state") != "frozen":
+            notes.append(WORDS["running" if g.get("state") == "online" else "unsure"].format(game=g["name"]))
+        return notes
+
+    def aside_ways(self):
+        """The ways left to step aside on this set: pause it himself, and for a game still running, a match."""
+        g = self.game
+        ways = ["pause"] if g.get("pauses", 0) > 0 else []
+        return ways + (["match"] if g.get("state") != "frozen" and g.get("matches", 0) > 0 else [])
+
+    def game_row(self):
+        words = {"pause": (WORDS["pause_it"], "P"),
+                 "match": (WORDS["in_match"].format(n=self.game.get("match_minutes", 5)), "M")}
+        return hbox(12, *(keyed(*words[way], "aside", lambda way=way: self.step_aside(way)) for way in self.aside_ways()))
+
+    def step_aside(self, way):
+        """Nothing is logged and nothing is skipped: the daemon wakes the game, waits, and shows this card again."""
+        if self.closing or self.result or way not in self.aside_ways():
+            return
+        self.finish(json.dumps({"result": "aside", "way": way, "exercise": self.exercise, "at": self.at, "swapped": self.passed,
+                                "value": round(self.adj.get_value())}))
 
     def words(self, n):
         go, get = catalog.place(self.exercise)
@@ -2510,15 +2602,20 @@ class Card:
         self.pain_changed()
         self.swap_btn.get_parent().set_visible(False)
         self.stage_row.set_visible(False)
-        self.was_said = (self.line.text, self.line.size, self.eyebrow.text)
-        set_headline(self.line, "Where does it hurt?")
+        self.was_said = self.eyebrow.text
+        self.name.set_text("Where does it hurt?", 36)
+        self.line_slot.set_size_request(-1, 70)
+        self.how.set_visible(False)
+        self.line.set_visible(False)
         self.eyebrow.set_text("IT HURTS")
         self.foot.set_visible(False)
         self.where_box.set_visible(True)
 
     def where_back(self):
-        self.line.set_text(*self.was_said[:2])
-        self.eyebrow.set_text(self.was_said[2])
+        self.show_name()
+        self.line_slot.set_size_request(-1, 136)
+        self.line.set_visible(True)
+        self.eyebrow.set_text(self.was_said)
         self.swap_btn.get_parent().set_visible(True)
         self.stage_row.set_visible(True)
         self.where_box.set_visible(False)
@@ -2541,23 +2638,22 @@ class Card:
     def unit_text(self, v):
         e = catalog.info(self.exercise)
         if e.get("hard") and e.get("sets", 1) > 1:
-            return f"{catalog.unit(self.exercise, v)}, {e['sets']} sets"
+            return f"{catalog.count_word(self.exercise, v, not e.get('sided'))}, {e['sets']} sets"
         per = not catalog.each_side(self.exercise)
-        return (catalog.unit(self.exercise, v, per) if v == self.goal
-                else f"of {self.goal} {catalog.unit(self.exercise, self.goal, per)}")
+        return (catalog.count_word(self.exercise, v, per) if v == self.goal
+                else f"of {self.goal} {catalog.count_word(self.exercise, self.goal, per)}")
 
     def side_text(self, v):
         e = catalog.info(self.exercise)
         if e.get("stretch"):
-            # A stretch card says which stretch, how it's split up, and nothing about totals.
-            return self.exercise.upper() if e.get("hard") else " "
+            return "EACH SIDE" if e.get("sided") else " "
         side = catalog.each_side(self.exercise)
         return f"EACH {side.upper()}: {2 * v} IN TOTAL" if side else " "
 
     def progress_text(self, v):
         e = catalog.info(self.exercise)
         if e.get("hard"):
-            return e["cue"] + (". Sink in, squeeze, then go deeper" if e.get("pnf") else "")
+            return "Sink in, squeeze, then go deeper" if e.get("pnf") else " "
         c = self.challenge
         if not c:
             return " "
@@ -2934,9 +3030,9 @@ class Card:
                 return "resumed", {}
             if cmd == "resume":
                 return "not_paused", {}
-            if cmd == "stop":
+            if cmd == "stop" and not self.args.aside:
                 return ("let_go" if self.args.snoozed else "session_ended"), {"close": True, "close_with": json.dumps({"result": "end"})}
-            return ("back" if self.args.snoozed else "next_set"), {"close": True, "close_with": json.dumps({"result": "rested", "early": True})}
+            return ("back" if self.args.snoozed or self.args.aside else "next_set"), {"close": True, "close_with": json.dumps({"result": "rested", "early": True})}
         if self.where_box.get_visible():
             self.where_back()
         if not self.stretching:
@@ -3016,6 +3112,9 @@ class Card:
             self.card.set_cursor_from_name("default")  # the ending screen holds still
         self.key_released = False
         self.hold_stop()
+        if self.aside_row:
+            self.aside_row.set_opacity(0)
+            self.aside_row.set_sensitive(False)
         self.lead = None  # its tick sees it gone and stops, so no tick or bell over the ending
         self.paused = False
         if self.timer:
@@ -3040,7 +3139,7 @@ class Card:
             else:
                 self.eyebrow.set_text("BONUS LOGGED" if self.bonus and not self.stretching else "LOGGED. SHORT.")
                 self.eyebrow.set_color(SLATE["fg8"])
-            set_headline(self.line, self.reaction_text(did))
+            self.react_line(self.reaction_text(did))
             if self.stretching:
                 # A stretch adds no reps: its ending is the hold and what it loosened.
                 # The hero already says how long; the ending says where the hold is going.
@@ -3085,15 +3184,15 @@ class Card:
             self.eyebrow.set_text("PASSED")
             self.eyebrow.set_color(SLATE["fg8"])
             if self.easy_now() and not (self.calm or self.bonus):
-                set_headline(self.line, random.choice(HURT_PASSES))
+                self.react_line(random.choice(HURT_PASSES))
                 why_msg = (GENTLE_PASS.get(self.easy_now())
                            or f"Your {catalog.PART_NAMES.get(self.easy_now(), 'muscles')} hurt. A pass doesn't count against you.")
                 self.after.append(label(why_msg, "meta big"))
             elif self.calm:
-                set_headline(self.line, "Fine. Rest up, then.")
+                self.react_line("Fine. Rest up, then.")
                 self.after.append(label("Rest days don't count against you.", "meta big"))
             else:
-                set_headline(self.line, random.choice(BONUS_PASSES[self.spice]))
+                self.react_line(random.choice(BONUS_PASSES[self.spice]))
                 c = self.challenge
                 why = ("The push-ups are in." if self.stretching
                        else f"{c['done']} push-ups today, {c['done'] - c['target']} past the target.")
@@ -3105,11 +3204,10 @@ class Card:
             self.eyebrow.set_text("SKIPPED" if result == "skip" else "ZERO")
             self.eyebrow.set_color(RED)
             text = SKIP_REACTIONS[self.spice][min(self.args.skips, 4)] if result == "skip" else "Zero is a skip. Next one, do something."
-            set_headline(self.line, text)
-            self.line.set_color(RED)
+            self.react_line(text, RED)
             self.hero.set_text(str(self.goal))
             self.hero.set_color(SLATE["fg6"], strike=RED)
-            self.unit.set_text(f"{catalog.unit(self.exercise, self.goal)}, not done", 18)
+            self.unit.set_text(f"{catalog.count_word(self.exercise, self.goal)}, not done", 18)
             self.unit.set_color(SLATE["fg7"])
             # Where the chart would be: the shame.
             skips = self.args.skips + 1
