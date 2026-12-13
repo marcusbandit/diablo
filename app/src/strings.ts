@@ -111,12 +111,13 @@ export const S = {
 
   tasks: {
     working: (n: number) => `${n} working`,
-    needs: (n: number) => `${n} needs you`,
+    needs: (n: number) => (n === 1 ? "1 needs you" : `${n} need you`),
     done: (n: number) => `${n} done`,
     failed: (n: number) => `${n} failed`,
     state: { queued: "Queued", working: "Working", waiting: "Needs you", done: "Done", failed: "Failed" } as Record<string, string>,
     on: (machine: string) => `on ${machine}`,
-    pr: (n: number | null) => (n ? `Pull request #${n}` : "Pull request"),
+    pr: (n: number | null) => (n ? `PR #${n}` : "PR"),
+    prSpoken: (n: number | null) => (n ? `Pull request ${n}` : "Pull request"),
     thread: "Open the thread",
     putAway: "Put away",
   },
@@ -348,11 +349,22 @@ export const S = {
     },
   },
 
-  /** Every task card, opened from the den's Work panel. */
+  /** Every task card in its group, opened from the den's Work panel. */
   work: {
     title: "Work",
-    label: "Running and finished",
-    empty: "Nothing running, sir.",
+    label: "All clear",
+    empty: "Nothing to report, sir.",
+    needs: "Needs you",
+    running: "Running",
+    failed: "Failed",
+    done: "Done",
+    run: (n: number) => `${n} running`,
+    ago: (took: string) => `${took} ago`,
+    now: "Just now",
+    sent: "Answer sent",
+    unsent: "Answer waiting for the hub",
+    again: "Send again",
+    answer: "Answer",
   },
 
   /** The room camera, live. */

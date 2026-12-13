@@ -4,7 +4,7 @@ import { AppState, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../../modules/diablo-assist";
-import { useAsks } from "../answers";
+import { useAsks, useTasks } from "../answers";
 import { doing } from "../engine/derive";
 import { MAIN } from "../engine/engine";
 import { focusLine } from "../focus";
@@ -15,7 +15,7 @@ import { cause } from "../engine/hubload";
 import { useChosenPersona } from "../persona";
 import { BarButton, Face } from "../MoodBlock";
 import { S } from "../strings";
-import { stack, stackLine } from "../tasks";
+import { board, boardLine, stack } from "../tasks";
 import { color, font, radius, space, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
 import { costText, stillToday } from "../usage";
@@ -46,12 +46,14 @@ function Row({ icon: Icon, label, value, onPress, strong }: { icon: Glyph; label
       accessibilityLabel={value ? `${label}, ${value}` : label}
       style={({ pressed }) => ({ minHeight: 50, flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: space(4), borderRadius: radius.field, backgroundColor: pressed ? color.press : "transparent" })}
     >
-      <Icon ink={strong ? color.attention : color.sub} />
-      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.body, fontWeight: "500", ...type.row }}>
+      <View style={{ flexShrink: 0 }}>
+        <Icon ink={strong ? color.attention : color.sub} />
+      </View>
+      <Text numberOfLines={1} style={{ flexGrow: 1, flexShrink: 0, color: color.text, fontFamily: font.body, fontWeight: "500", ...type.row }}>
         {label}
       </Text>
       {value ? (
-        <Text numberOfLines={1} style={{ flexShrink: 1, color: strong ? color.attention : color.dim, fontFamily: font.body, ...type.sub, ...tabular }}>
+        <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: strong ? color.attention : color.dim, fontFamily: font.body, ...type.sub, ...tabular }}>
           {value}
         </Text>
       ) : null}
@@ -99,7 +101,8 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   const state = doing(s, false);
   const spent = stillToday(glance.usage, now)?.total;
   const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
-  const tasks = useMemo(() => stack(s.tasks, now), [s.tasks, now]);
+  const cards = useTasks();
+  const tasks = useMemo(() => stack(cards, now), [cards, now]);
   const live = working ? liveLine(s.busy, s.turns, now) : null;
   const [width, setWidth] = useState(0);
   const page = variant === "page";
@@ -147,7 +150,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
         <>
           {asks.length ? <Row icon={Alert} label={S.needs.title} value={String(asks.length)} strong onPress={() => go("/needs")} /> : null}
           <Row icon={Bell} label={S.glance.reminders} value={soon ? (soon[0] ? S.glance.in(countdown(soon[0].due, now)) : S.glance.noReminders) : null} onPress={() => go("/reminders")} />
-          <Row icon={Briefcase} label={S.glance.work} value={stackLine(tasks)} onPress={() => go("/work")} />
+          <Row icon={Briefcase} label={S.glance.work} value={boardLine(board(cards, now))} onPress={() => go("/work")} />
           {leg ? <Row icon={Plane} label={S.glance.trip} value={`${leg.leg.from.code} ${leg.leg.to.code}`} onPress={openTrip} /> : null}
           <Row icon={Meter} label={S.rooms.usage} value={spent && spent.cost !== null ? S.usage.today(costText(spent.cost, spent.state)) : null} onPress={() => go("/usage")} />
           <Rule />
