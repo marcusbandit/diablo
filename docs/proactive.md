@@ -97,16 +97,15 @@ all on).
   pushed in the last day, when it failed in the last six hours. Bots, his own doing (and the logins in
   `checkins.github_self`) and every other pull request stay quiet. The first look after a fresh state
   only marks what is there as seen. A line waits up to three hours for a moment and is kept in the app.
-- T3, as Diablo. When hub/watch.py sees a watched thread waiting on him, it queues a line. Diablo says
-  the thread waits and asks whether he will look himself or have it read out. "Tell me" reads the
-  first pending question and its numbered options, the recommended one marked, as a card too; "option
-  one", "the second", "the recommended one" or a label answers it in T3 with `t3_pending_request`
+- T3, as Diablo. A watched thread that waits on him is asked outright (What waits on him, below): the
+  pending question and its numbered options, the recommended one marked, with the same options as cards.
+  "Option one", "the second", "the recommended one" or a label answers it in T3 with `t3_pending_request`
   respond, question by question when a request holds several, with each option's full label. An
   approval, a question that takes several picks or one with more than six options cannot be answered by
-  voice, so he hears that it waits in T3. A thread answered elsewhere is dropped before it is said. A
-  spoken pick counts only from an unlocked desk, like any card that is not harmless. While this switch
-  is on, the [t3 event] turn tells the brain to say what the thread asks without a question card of its
-  own, so the two never compete.
+  voice, so he is asked whether he will look in T3 or be asked later. A thread answered elsewhere is
+  dropped before it is said. A spoken pick counts only from an unlocked desk, like any card that is not
+  harmless. While this switch is on, the [t3 event] turn tells the brain to say what the thread asks
+  without a question card of its own, so the two never compete.
 
 - Creatine, as Diablo. Once a day he asks "Sir, did you remember to take your creatine today?" with a yes
   or no card. The day starts at 04:00 in Copenhagen, like the meal log, so a session past midnight still counts for the day
@@ -134,10 +133,10 @@ all on).
 The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
 unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no
 dictation. Meal and GitHub lines also need a touch of the desk in the last `proactive.active_min`
-minutes and no fullscreen window, and never come during `proactive.night`. A T3 line may come over a
+minutes and no fullscreen window, and never come during `proactive.night`. What waits on him may come over a
 fullscreen video, the ears ducking it while they speak, and at night only when he moved the pointer in
-the last two minutes. Two check-ins are at least two minutes apart, and a kind the ears refused waits
-two minutes before it tries again. `GET /v1/proactive` shows what held
+the last two minutes. Two check-ins are at least two minutes apart, a line after something that waited on
+him at least ten seconds, and a kind the ears refused waits two minutes before it tries again. `GET /v1/proactive` shows what held
 them back in `checkins_last`.
 
 Aware of the conversation (2026-12-09, after Milim's meal nudge asked whether he had eaten ten seconds
@@ -147,9 +146,45 @@ lines a persona said on her own carry a kind and do not count, nor do T3 events 
 scheduled task's prompt. Meal and GitHub check-ins, music offers
 and spoken mail news wait `proactive.after_turn_min` (5) minutes after the newest turn. A meal check-in
 also waits while food came up in the last `checkins.meal_talk_min` (90) minutes: food words from him or
-Milim, or a desk, app or Telegram reply that ran meal_status, meal_log, meal_kind, meal_remove or health_status. A T3 wait is urgent and only
-holds for a running turn or the ears being awake, as before. Reminders are their own service and are
+Milim, or a desk, app or Telegram reply that ran meal_status, meal_log, meal_kind, meal_remove or health_status. What waits on him is urgent and only
+holds for a running turn, the ears being awake, or a turn in the last five minutes about that very thing. Reminders are their own service and are
 not gated by any of this (Due reminders, below). Every line is a fixed template, so the gate lives in code, not in a prompt. The state lives in `~/.local/state/diablo/checkins.json` on the hub.
+
+## What waits on him
+
+Until 2026-12-13 the count on the orb said something waited on him and nothing asked him. A T3 question was
+offered once and then forgotten, a thread the hub held for him and an update_task card in `waiting` were
+never spoken, and an `ask_user` question died after an hour or when a newer one came. hub/waiting.py is now
+the one list of it, and the check-in loop asks it at his desk, aloud and with the choice cards, one thing at
+a time:
+
+- his open `ask_user` questions, also the ones a newer question pushed aside (`asks.desk`),
+- update_task cards in `waiting` (`asks.desk`); his answer reaches Diablo with the card's id,
+- watched T3 threads with a question or an approval, and the ones hub/t3settle.py holds for his word
+  (`checkins.t3`); the hub carries that answer to the thread itself.
+
+`GET /v1/needs` and the `needs` event are that same list, so the count on the orb is what he will be asked.
+A pending mail approval, a device asking to pair and a due reminder have askers of their own and are neither
+in the list nor in the count.
+
+Each item keeps what became of its last ask:
+
+- No line of his within two and a half minutes means he was not there. Nothing more is asked until he is
+  back: he speaks or types to Diablo or Milim at the desk, the pointer or window moves after ten minutes
+  without, or the screen is unlocked. A return is an event and never a timer. The second ask also needs an
+  hour since the first, and later ones three.
+- "Later" or "not now" keeps it quiet for 3 hours, then 12, then a day, "ask me in an hour" for as long as he
+  said, and after that it waits for his next return. No brain turn is spent on it.
+- Talking about something else lets it rest for an hour, then until his next return.
+- A pick or an answer in his own words ends it. "Let it go" ends a card or a thread.
+
+The next thing follows once he has dealt with the one before. A reason that holds a line back (the gate
+above) only defers it. An open question lives for 36 hours; after its first hour only a tap or a fresh ask
+lets a plain "yes" answer it. The records are in `~/.local/state/diablo/waiting.json`.
+
+A thread whose last run failed is not asked about when its work landed first: every pull request it has is
+merged or closed, at least one merged, and nobody gave it new work after that (`t3settle.work_landed`). Its
+card finishes quietly. A failed card whose thread was settled, deleted or completed later clears as well.
 
 ## Due reminders
 

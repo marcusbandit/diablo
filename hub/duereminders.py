@@ -576,9 +576,9 @@ def awaiting_reply(now=None, path=None, text=""):
     for found in sorted(spoken, key=lambda f: float(f["spoken_at"]), reverse=True):
         asked = questions.get(found.get("question") or "", now)
         if asked is not None and asked.get("state") == "pending":
-            others = [q for q in questions.pending(now=now) if (q.get("action") or {}).get("kind") != KIND
+            others = [q for q in questions.live(now=now) if (q.get("action") or {}).get("kind") != KIND
                       and not str(q.get("conv") or "").startswith("web-")]
-            if any(float(q["created"]) > float(found["spoken_at"]) for q in others) or (others and vague(text)):
+            if any(questions.stamp(q) > float(found["spoken_at"]) for q in others) or (others and vague(text)):
                 return None
             return asked
     return None
