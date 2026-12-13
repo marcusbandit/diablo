@@ -278,7 +278,7 @@ much of it and in what shape (hub/japanese.py).
 | green | right the last time, and on `japanese.green_days` (3) separate days since the last miss |
 
 Neither a level nor time passing makes a word green, any number of right answers on one day counts as one
-day, saying a word after the voice proves nothing either way, and a green word he misses, by ear or
+day, saying a word after the voice proves nothing either way, nor does a right guess after he said he did not know it, and a green word he misses, by ear or
 saying it himself, is red until it has earned green again. Outside
 practice the two use green words only, in replies and in the intro line, and the phrases of
 hub/practice_words.py made of nothing but green words and particles. Two things are free of it: when he
@@ -333,6 +333,37 @@ only about what the matcher cannot settle: a new synonym, whether a guess is nea
 question about the word. It starts as soon as the ears have an unsettled line, while they still
 wait to hear whether he goes on. Opus takes no part.
 
+**He guesses first.** Nothing tells him what a word means before he has had a try at it, not the question, the
+card, the app nor a hint. Any word that is not green yet is said and he is asked whether he knows it:
+
+| He says | What happens |
+|---|---|
+| the meaning, with or without a yes | right |
+| yes, and nothing more | he is asked what it means |
+| no, or that he does not know | he is asked for one guess, and nothing is marked |
+| then a right guess | right, and the word comes back later in the session and the next day |
+| then a wrong guess, or a wrong answer at once | "not quite, it actually means", and on to the next |
+| no again, or "just tell me" at any time | the meaning, and on to the next |
+
+A right guess after a no is kept as a try of its own (`guess` in `japanese_tries`): it leaves the word's colour
+and its box as they were, since it proves nothing yet. Something to say in Japanese goes the same way: "I
+don't know" gets the first sound and a try before the answer, and a right one after that is kept as said after the
+voice, which moves no colour either. Only a word he could not say the last time is said to
+him to repeat. A no at the desk waits 0.9 s, so a guess may follow in the same breath.
+
+**The colour of the word** (the table below) is named right before the question, "a red one", and stands beside it on
+the desk card and in the app by dot and name. An answer that changes it shows the new one. Where the name of
+the colour is the answer, 新しい while it is new or 赤 while it is red, it is left out. When the line holds more
+than the word the colour is of, that word stands next to it.
+
+**The pitch accent** of the line stands beside it as a staircase, one step for each kana, high or low, with a
+short step down at the end when the voice falls after the last one, as in 犬. Standard Japanese has those two
+heights and no middle one. hub/pitch.py gets them from Open JTalk and its NAIST and UniDic based dictionary
+(`pyopenjtalk-plus`, MIT, the dictionary BSD), which joins words into accent phrases by rule. No model guesses
+any of it: a line it does not know, or reads another way than the practice line, has no staircase. The dictionary takes
+170 MB of memory, so it runs in a process of its own for a second or two when new words came in, and the answers stay in
+`pitch.json` beside the database. A line he is to say in Japanese shows its staircase only after his answer.
+
 **Every question says what it wants.** The lines for each kind (hub/practice_lines.py) say in words whether
 the English meaning or the Japanese is asked for, the first time and every time after: a repeat, a hint, a long
 quiet, a return from another topic. A bare word with a question mark sounds the same for both, so there is none.
@@ -343,11 +374,12 @@ wanted. It is no wrong answer and marks nothing. Said together with a meaning, o
 Where he is asked to speak Japanese, his Japanese is the answer. A question he puts after an answer ("犬. Is
 that the kanji for it?") leaves the answer an answer and gets a short reply before the next question. Hints are
 made here, not by Haiku, and point at what is asked for: the first letter of the English, or the first sound
-of the Japanese. None is offered up front, only after a first miss or when he asks.
+of the Japanese. None is offered up front, only when he asks or after a first miss on a green word, which has a
+second try.
 
 **No word goes on for long.** A second try that did not get there, a wrong answer or a repeat, gets the answer
 and the next question, and so does a fourth round of anything else: a hum, a moment to think, a line nothing
-could be made of. "I don't know" gets it at once. The word comes back a few questions later; it is
+could be made of. The word comes back a few questions later; it is
 marked as missed only when he gave a wrong answer or said he does not know it.
 
 **Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for

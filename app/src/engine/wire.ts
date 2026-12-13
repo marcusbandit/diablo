@@ -46,6 +46,7 @@ export type Section = {
 export type Message = {
   id: number;
   role: "user" | "assistant" | "system" | string;
+  source?: string;
   text: string;
   /** Unix seconds. */
   ts: number;
@@ -285,6 +286,7 @@ export type LiveWords = {
 export type HubEvent =
   | { kind: "message"; section: string; id?: number }
   | { kind: "sections" }
+  | { kind: "read"; section: string; id: number }
   | { kind: "panel"; modules: string[] }
   | TurnEvent
   | { kind: "question"; question: Question; message?: number; section?: string }

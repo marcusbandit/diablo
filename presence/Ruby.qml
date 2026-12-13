@@ -4,7 +4,7 @@ import "furigana.js" as Furi
 // A text with the reading of each kanji drawn small above it. Until the readings are in, and for
 // a text with no kanji, it is the plain Text it always was. With readings it is laid out by hand,
 // since Qt's rich text has no ruby: rows of pieces that wrap at its width, every row with room for
-// a reading, so the lines stay evenly spaced. `marked` underlines one word, for the captions.
+// a reading, so the lines stay evenly spaced. `used` is how wide they came out. `marked` underlines one word, for the captions.
 Item {
     id: ruby
 
@@ -26,6 +26,16 @@ Item {
     readonly property int rubySize: Math.max(9, Math.round(ruby.size * 0.55))
     readonly property real band: Math.ceil(over.ascent + over.descent * 0.4)
     readonly property real lineHeight: Math.ceil(under.height * 1.06)
+
+    property real widest: 0
+    readonly property real used: ruby.lit ? ruby.widest : fallback.contentWidth
+
+    function measure() {
+        let wide = 0;
+        for (let at = 0; at < blocks.count; at++)
+            wide = Math.max(wide, blocks.itemAt(at)?.childrenRect.width ?? 0);
+        ruby.widest = wide;
+    }
 
     implicitWidth: fallback.implicitWidth
     implicitHeight: ruby.lit ? paragraphs.implicitHeight : ruby.plain ? fallback.implicitHeight : 0
@@ -75,6 +85,8 @@ Item {
         visible: ruby.lit
 
         Repeater {
+            id: blocks
+
             model: ruby.rows
 
             Flow {
@@ -82,6 +94,7 @@ Item {
 
                 required property var modelData
 
+                onPositioningComplete: Qt.callLater(ruby.measure)
                 width: paragraphs.width
                 height: paragraph.modelData.length ? implicitHeight : Math.round(ruby.lineHeight * 0.6)
 
