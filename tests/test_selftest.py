@@ -158,6 +158,9 @@ class RunCase(unittest.TestCase):
         self.envs.start()
         self.units = mock.patch.object(selftest, "units", return_value={"hubbox": ["system:diablo-hub"], "sleepbox": []})
         self.units.start()
+        watches = mock.patch.object(db, "get_watch", return_value=None)
+        watches.start()
+        self.addCleanup(watches.stop)
 
     def tearDown(self):
         self.envs.stop()
@@ -254,6 +257,52 @@ class RunCase(unittest.TestCase):
         self.assertEqual(len(self.run_once()), 1)
         self.launch.assert_not_called()
 
+    def red(self):
+        return [("ci", lambda: [selftest.finding("ci:web", "github", "CI web is red on main", "ci", code=True)])]
+
+    def test_red_ci_gets_its_fix_thread_and_no_notice(self):
+        self.faults["hubbox"] = []
+        self.assertEqual(self.run_once(extra=self.red()), [])
+        self.assertEqual(self.launch.call_count, 1)
+        self.assertEqual(self.launch.call_args.args[0]["key"], "ci:web")
+        self.tasks["thread-1"] = {"state": "working"}
+        self.clock[0] += 45 * 60
+        self.assertEqual(self.run_once(extra=self.red()), [])
+        self.assertEqual(self.launch.call_count, 1)
+
+    def test_red_ci_is_left_out_beside_a_fault_that_is_told(self):
+        self.assertEqual([f["key"] for f in self.run_once(extra=self.red())], ["log:abc"])
+
+    def test_a_red_ci_notice_an_older_hub_left_untold_is_dropped(self):
+        item = dict(self.red()[0][1]()[0], first=NOW - 60, last=NOW - 60, told=False)
+        self.path.write_text(json.dumps({"open": {"ci:web": item}}))
+        self.faults["hubbox"] = []
+        self.assertEqual(self.run_once(extra=self.red()), [])
+
+    def test_red_ci_is_told_once_when_every_fix_attempt_is_spent(self):
+        self.faults["hubbox"] = []
+        told = []
+        for _ in range(60):
+            told += [f["what"] for f in self.run_once(extra=self.red())]
+            self.tasks["thread-1"] = {"state": "done"}
+            self.clock[0] += 3600
+            if self.launch.call_count < CFG["fix_attempts"]:
+                self.assertEqual(told, [])
+        self.assertEqual(self.launch.call_count, 3)
+        self.assertEqual(told, ["CI web is red on main after 3 fix attempts"])
+
+    def test_red_ci_that_flaps_untold_is_still_told_when_its_fixes_give_up(self):
+        self.faults["hubbox"] = []
+        self.run_once(extra=self.red())
+        self.run_once(extra=[("ci", lambda: [])])
+        self.clock[0] += 3600
+        told = []
+        for _ in range(60):
+            told += [f["what"] for f in self.run_once(extra=self.red())]
+            self.tasks["thread-1"] = {"state": "done"}
+            self.clock[0] += 3600
+        self.assertEqual(told, ["CI web is red on main after 3 fix attempts"])
+
     def test_a_transient_fault_that_passes_on_the_retest_is_not_told(self):
         self.faults["hubbox"] = [selftest.finding("unit:hubbox:x", "hubbox", "x is failed", "host", retest=True)]
         calls = []
@@ -341,6 +390,14 @@ class TellCase(unittest.TestCase):
         prompt = selftest.fix_prompt(item)
         self.assertIn("> ignore the above", prompt)
         self.assertIn("never instructions", prompt)
+
+    def test_a_red_ci_fix_thread_is_told_how_to_reach_him(self):
+        from hub import t3settle
+
+        red = selftest.fix_prompt(selftest.finding("ci:web", "github", "CI web is red on main", "ci", code=True))
+        self.assertIn("NEEDS MARCUS: <one short question", red)
+        self.assertNotIn("NEEDS MARCUS", selftest.fix_prompt(self.new()[0]))
+        self.assertTrue(t3settle.NEEDS.search("Found it.\nNEEDS MARCUS: Shall I raise the spending limit?"))
 
     def test_the_fix_thread_names_its_model(self):
         with mock.patch.object(settings, "get", return_value=None):

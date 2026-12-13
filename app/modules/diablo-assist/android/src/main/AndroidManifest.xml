@@ -4,6 +4,7 @@
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -39,6 +40,12 @@
         android:name="com.marcusrosado.diablo.assist.WakeService"
         android:exported="false"
         android:foregroundServiceType="microphone" />
+
+    <!-- Waits for a reply and reads it aloud with the screen off. -->
+    <service
+        android:name="com.marcusrosado.diablo.assist.AloudService"
+        android:exported="false"
+        android:foregroundServiceType="mediaPlayback" />
 
     <!-- Feeds a wav to the wake word models on an emulator. DUMP: only adb can send it. -->
     <receiver

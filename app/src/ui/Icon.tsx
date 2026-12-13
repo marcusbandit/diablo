@@ -175,6 +175,15 @@ function Glyph({ ink, children }: { ink: string; children: ReactNode }) {
   );
 }
 
+/** A loudspeaker, for replies read aloud. */
+export const Speaker = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4Z" />
+      <Path d="M15.500 9a4.200 4.200 0 0 1 0 6" />
+      <Path d="M18 6.500a7.800 7.800 0 0 1 0 11" />
+  </Glyph>
+);
+
 /** A ring with an exclamation mark, for what needs you. */
 export const Alert = ({ ink }: { ink: string }) => (
   <Glyph ink={ink}>

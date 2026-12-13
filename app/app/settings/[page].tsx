@@ -9,6 +9,7 @@ import { S } from "../../src/strings";
 import { color, font, space, state, type } from "../../src/tokens";
 import { Group, Line, SettingsPage } from "../../src/ui/SettingsRows";
 import { UpdateOffer } from "../../src/ui/Update";
+import { setReadAloud, useReadAloud } from "../../src/useAloud";
 import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
 import { useEars, useFocused, usePhoneLines } from "../../src/useSettings";
@@ -33,6 +34,7 @@ export default function SettingsCategory() {
 function Voice() {
   const ears = useEars();
   const cues = useVoiceCues();
+  const aloud = useReadAloud();
   return (
     <SettingsPage title={S.settings.voice} label={S.settings.title} onBack={back}>
       {assist.available ? (
@@ -48,6 +50,13 @@ function Voice() {
         </Group>
       ) : null}
       <Group>
+        {assist.available ? (
+          <Line
+            label={S.aloud.title}
+            right={<Switch value={aloud} onValueChange={setReadAloud} trackColor={{ false: color.press, true: state.listening }} thumbColor={aloud ? color.text : color.sub} accessibilityLabel={S.aloud.title} />}
+            onPress={() => setReadAloud(!aloud)}
+          />
+        ) : null}
         <Line
           label={S.voiceCues.title}
           right={<Switch value={cues} onValueChange={showVoiceCues} trackColor={{ false: color.press, true: state.listening }} thumbColor={cues ? color.text : color.sub} accessibilityLabel={S.voiceCues.title} {...WEB_THUMB} />}

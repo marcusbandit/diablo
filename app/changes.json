@@ -1,9 +1,12 @@
 {
-  "0.54.0": [
+  "0.55.0": [
     "A Calendar room with your study plan, term by term",
     "See what you have passed and what is still missing",
     "Try an extra year without changing the real plan",
     "Exams and deadlines listed with their dates"
+  ],
+  "0.54.0": [
+    "Option to read every reply aloud, even for typed messages"
   ],
   "0.53.0": [
     "Messages sent close together share one name and time",
