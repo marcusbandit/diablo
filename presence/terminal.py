@@ -381,6 +381,7 @@ def end(unit, job):
             os.killpg(job.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        job.wait()
 
 
 def main(argv):
