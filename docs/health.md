@@ -22,6 +22,7 @@ last activity report, else the `time.tz` of its last phone report, else the hub'
 - `records`: at most 1000 a request. Each is upserted by `id`.
 - `deleted`: at most 1000 Health Connect ids. Ids are unique across kinds, so a deletion removes the
   record whatever its kind.
+  An id in both lists was deleted and written again, and the record wins.
 - `kinds`: optional, every kind the phone may read right now. It is stored with the time it came
   (setting `health.kinds`), and the activity report's own `kinds` updates the same setting. A kind
   missing from the newest list is answered as not shared.

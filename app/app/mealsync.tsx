@@ -90,11 +90,15 @@ export default function MealSyncIntro() {
   }, [tick]);
 
   useEffect(() => {
-    if (!allowed) return;
-    count();
+    if (allowed) count();
+  }, [allowed, tick, count]);
+
+  const moving = allowed && (!counts || counts.waiting > 0);
+  useEffect(() => {
+    if (!moving) return;
     const every = setInterval(count, 2000);
     return () => clearInterval(every);
-  }, [allowed, count]);
+  }, [moving, count]);
 
   const leave = useCallback(() => {
     void mealsIntro.mark();
@@ -145,7 +149,7 @@ export default function MealSyncIntro() {
               </View>
             </Card>
           ) : null}
-          <Card title={T.step.diablo} value={allowed ? T.allowed : T.notAllowed}>
+          <Card title={T.step.diablo} value={!allowed ? T.notAllowed : status?.mealsWater ? T.allowed : T.noWater}>
             {allowed && counts ? (
               <View style={{ flexDirection: "row", gap: space(3) }}>
                 <Count label={T.sent} value={T.of(counts.written, counts.logged)} />

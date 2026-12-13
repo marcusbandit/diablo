@@ -48,6 +48,13 @@ describe("correcting the foods", () => {
     expect(lineFood({ ...lineOf(null), name: "Apple", grams: "180" })).toEqual({ name: "Apple", grams: 180, kcal: null, n: null });
   });
 
+  test("a food without a weight keeps its numbers until it gets one or another name", () => {
+    const pasta = { name: "Tomato pasta", grams: null, kcal: 640, n: { protein_g: 21 } };
+    expect(lineFood(lineOf(pasta))).toEqual(pasta);
+    expect(lineFood({ ...lineOf(pasta), grams: "300" }).kcal).toBeNull();
+    expect(lineFood({ ...lineOf(pasta), name: "Pesto pasta" }).kcal).toBeNull();
+  });
+
   test("totals add what is known and count what is not", () => {
     const t = totals([rice, scale(rice, 100), { name: "Apple", grams: 180, kcal: null, n: null }]);
     expect(t).toEqual({ kcal: 390, n: { protein_g: 7.5, carbs_g: 84, fat_g: 0.9 }, unknown: 1 });

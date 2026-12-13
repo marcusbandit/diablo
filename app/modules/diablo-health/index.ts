@@ -45,6 +45,7 @@ export type HealthStatus = {
   last: string | null;
   /** May write the hub's meals to Health Connect. */
   mealsWrite: boolean;
+  mealsWater: boolean;
   /** May read the food other apps wrote there. */
   mealsRead: boolean;
   /** Why the meals last failed to go over, or null. */
@@ -104,6 +105,7 @@ const NONE: HealthStatus = {
   lastError: null,
   last: null,
   mealsWrite: false,
+  mealsWater: false,
   mealsRead: false,
   mealsError: null,
 };

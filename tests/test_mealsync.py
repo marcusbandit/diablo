@@ -2,6 +2,8 @@ import datetime as dt
 import json
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -216,7 +218,40 @@ class InCase(SyncCase):
         self.assertEqual((meal["what"], meal["kcal"], meal["ts"]), ("Soup with bread", 420, at(12, 20)))
         self.arrive(deleted=["b"])
         self.assertEqual([m["id"] for m in self.log()], [ids["Soup"]])
-        self.arrive(food("a", at(12, 20), "Soup with bread", 420, "lunch"), deleted=["a"])
+        self.arrive(deleted=["a"])
+        self.assertEqual(self.log(), [])
+
+    def test_deleted_and_written_again_in_one_post_it_stays(self):
+        self.arrive(food("a", at(12), "Soup", 300, "lunch"))
+        self.arrive(food("a", at(12), "Soup with bread", 420, "lunch"), deleted=["a"])
+        self.assertEqual([(m["what"], m["kcal"]) for m in self.log()], [("Soup with bread", 420)])
+        self.assertEqual([r["id"] for r in db.health_records(["nutrition"])], ["a"])
+
+    def test_a_new_title_keeps_the_other_apps_numbers(self):
+        self.arrive(food("a", at(12), "Tomato pasta", 640, "lunch", protein_g=21.4))
+        meal = self.log()[0]
+        line = {"name": meal["items"][0]["name"], "grams": None, "base": meal["items"][0]}
+        after = meals.edit(meal["id"], [line], what="Pasta at work", now=at(13))
+        self.assertEqual((after["what"], after["kcal"], after["nutrients"]), ("Pasta at work", 640, {"protein_g": 21.4}))
+        self.thought.assert_not_called()
+
+    def test_a_record_deleted_during_a_catch_up_stays_away(self):
+        self.arrive(food("a", at(12), "Soup", 300, "lunch"))
+        meal = self.log()[0]["id"]
+        looked, take = threading.Event(), mealsync.take
+
+        def slow(record, now=None):
+            looked.set()
+            time.sleep(0.2)
+            return take(record, now)
+
+        with mock.patch.object(mealsync, "take", side_effect=slow):
+            running = threading.Thread(target=mealsync.catch_up, args=(at(21),))
+            running.start()
+            looked.wait(5)
+            self.arrive(deleted=["a"])
+            running.join(5)
+        self.assertIsNone(db.meal(meal))
         self.assertEqual(self.log(), [])
 
     def test_the_same_history_twice_gives_one_meal_each(self):
@@ -272,6 +307,12 @@ class InCase(SyncCase):
         self.arrive(food("a", at(0), "Curry", 600, "dinner"), food("b", at(0), "Day total", 1500, end=at(0, day=11)), now=at(20, day=12))
         times = {m["what"]: m["ts"] for m in self.log()}
         self.assertEqual(times, {"Curry": at(18), "Day total": at(12)})
+
+    def test_a_date_read_early_in_the_day_gets_its_hour_later(self):
+        self.arrive(food("a", at(0), "Curry", 600, "dinner"), now=at(9))
+        self.assertEqual(self.log()[0]["ts"], at(9))
+        mealsync.catch_up(at(21))
+        self.assertEqual([m["ts"] for m in self.log()], [at(18)])
 
     def test_other_health_records_are_no_meals(self):
         healthdata.ingest({"records": [

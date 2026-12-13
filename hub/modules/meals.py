@@ -32,6 +32,7 @@ that looks like an entry he logged himself is kept beside it and flagged (twins)
 
 import asyncio
 import base64
+import bisect
 import concurrent.futures
 import datetime as dt
 import json
@@ -490,8 +491,8 @@ def estimate_items(foods):
 
 def settle(raw_items):
     """The foods he confirmed, each with its numbers. One that still carries the name of the item it came
-    from (base) keeps that item's numbers per gram at its new weight; a new or renamed one is estimated
-    again, all of them in one call. One the estimate missed is kept with unknown calories."""
+    from (base) keeps that item's numbers, per gram at its new weight or as they are without one; a new or
+    renamed one is estimated again, all of them in one call. One the estimate missed is kept with unknown calories."""
     ready, ask = [], []
     for raw in (raw_items or [])[:MAX_ITEMS]:
         if not isinstance(raw, dict):
@@ -503,6 +504,8 @@ def settle(raw_items):
         base = item(raw.get("base"))
         if base and _key(base["name"]) == _key(name) and base.get("grams") and base.get("kcal") is not None:
             ready.append(scale(dict(base, name=name), grams or base["grams"]))
+        elif base and _key(base["name"]) == _key(name) and not grams and base.get("kcal") is not None:
+            ready.append(dict(base, name=name))
         else:
             ask.append((len(ready), name, grams))
             ready.append(None)
@@ -766,12 +769,14 @@ def alike(one, other):
 def twins(rows):
     """{id of an entry from another app: id of the one logged here that may be the same food}, for shaped rows.
     Both stay and both count until he says which to drop; settled means he said to keep both."""
-    ours = [m for m in rows if not m["app"]]
+    ours = sorted((m for m in rows if not m["app"]), key=lambda m: m["ts"])
+    at = [m["ts"] for m in ours]
     out = {}
     for meal in rows:
         if not meal["app"] or meal["settled"]:
             continue
-        near = [m for m in ours if abs(m["ts"] - meal["ts"]) <= TWIN_S and alike(meal, m)]
+        close = ours[bisect.bisect_left(at, meal["ts"] - TWIN_S):bisect.bisect_right(at, meal["ts"] + TWIN_S)]
+        near = [m for m in close if alike(meal, m)]
         if near:
             out[meal["id"]] = min(near, key=lambda m: abs(m["ts"] - meal["ts"]))["id"]
     return out

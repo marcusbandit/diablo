@@ -137,6 +137,7 @@ object Health {
       "lastError" to p.getString("last_error", null),
       "last" to p.getString("last_report", null),
       "mealsWrite" to (Meals.WRITE_FOOD in have),
+      "mealsWater" to (Meals.WRITE_WATER in have),
       "mealsRead" to (Meals.READ_FOOD in have),
       "mealsError" to p.getString("meals_error", null),
     )

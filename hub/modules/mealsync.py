@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -76,6 +77,11 @@ VOLUME_RE = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|l|lit(?:er|re)
 LITRES = {"ml": 0.001, "cl": 0.01, "dl": 0.1}
 COUNT_RE = re.compile(r"\b(?:\d+\s*[x×]|[x×]\s*\d+|two|three|four|five|six|half|to|tre|fire|halv)\b|^\s*\d+\s+(?!ml|cl|dl|l\b|lit)",
                       re.IGNORECASE)
+
+
+turn = threading.Lock()
+"""Held while records and the meals they stand for change together, so a catch-up never brings back a record
+deleted meanwhile."""
 
 
 class SyncError(ValueError):
@@ -212,7 +218,8 @@ def incoming(record, now):
             kind = meals.SNACK
     else:
         kind = meals.SNACK if said == "snack" or said is None and kcal is not None and kcal < meals.SMALL_KCAL else meals.MEAL
-    detail = {"what": what, "items": [], "estimated": False, "from": "health", "kind": kind, "kind_by": "health",
+    food = meals.item({"name": what, "kcal": kcal, "n": nutrients})
+    detail = {"what": what, "items": [food] if food else [], "estimated": False, "from": "health", "kind": kind, "kind_by": "health",
               "health": {"id": record["id"], "app": app_name(record.get("origin")), "start": record["start"],
                          "end": record["end"], **({"meal": said} if said else {})}}
     if nutrients:
@@ -251,6 +258,7 @@ def take(record, now=None):
         return made
 
     seen = {key: record.get(key) for key in ("start", "end", "off", "origin", "data")}
+    seen["at"] = round(made["ts"])
     return db.import_meal(record["id"], digest(seen), build)
 
 
@@ -286,7 +294,8 @@ def follow(records, deleted, now=None):
 
 def catch_up(now=None):
     """Takes in the nutrition the hub already holds. Running it again changes nothing."""
-    return follow(db.health_records(["nutrition"]), (), now)
+    with turn:
+        return follow(db.health_records(["nutrition"]), (), now)
 
 
 def backup_file():

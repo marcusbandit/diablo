@@ -131,6 +131,21 @@ class MealsTest {
   }
 
   @Test
+  fun accessTakenAwayAndGivenAgainBringsEveryMealBack() {
+    val hub = FakeHub((1L..5L).map { change(it, 100 + it) { put("water_l", 0.5) } })
+    val pile = Pile()
+    val notes = Notes()
+    run(hub, pile, notes)
+    pile.food.clear()
+    pile.water.clear()
+    notes.startOver()
+    assertTrue(run(hub, pile, notes))
+    assertEquals(5, pile.food.size)
+    assertEquals(5, pile.water.size)
+    assertEquals(5, hub.asked.last().getInt("held"))
+  }
+
+  @Test
   fun correctionsAndRemovalsFollowAfterAnOfflineSpell() {
     val hub = FakeHub(listOf(change(1, 101) { put("kcal", 300) }, change(2, 102)))
     val pile = Pile()

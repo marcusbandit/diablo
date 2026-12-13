@@ -125,11 +125,12 @@ export function gramsOf(line: Line): number | null {
   return Number.isFinite(g) && g > 0 && g <= 5000 ? g : null;
 }
 
-/** What a line weighs in now: its base scaled while the name is the base's, else unknown until the hub estimates it. */
+/** What a line weighs in now: its base, scaled when the weight is known, while the name is the base's, else unknown until the hub estimates it. */
 export function lineFood(line: Line): Food {
   const grams = gramsOf(line);
   const base = line.base;
   if (base && base.grams && nameKey(base.name) === nameKey(line.name) && nameKey(line.name)) return scale({ ...base, name: line.name.trim() }, grams ?? base.grams);
+  if (base && !base.grams && !grams && nameKey(base.name) === nameKey(line.name)) return { ...base, name: line.name.trim() };
   return { name: line.name.trim(), grams, kcal: null, n: null };
 }
 

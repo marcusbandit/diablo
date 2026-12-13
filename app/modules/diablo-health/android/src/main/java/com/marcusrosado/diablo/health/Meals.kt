@@ -33,6 +33,13 @@ interface Mark {
   var after: Long
   var water: Boolean
   var counted: Boolean
+
+  /** Access went, and the records may have gone with it, so the next yes writes every meal again. */
+  fun startOver() {
+    after = 0
+    water = false
+    counted = false
+  }
 }
 
 /**
@@ -207,7 +214,11 @@ object Meals {
 
   /** Brings Health Connect up to the hub's meal log, when he allowed it. Never throws: it is tried again later. */
   suspend fun sync(context: Context, have: Set<String>, budgetMs: Long): Boolean = lock.withLock {
-    if (WRITE_FOOD !in have || !Hub.paired(context)) return@withLock false
+    if (WRITE_FOOD !in have) {
+      Kept(context).startOver()
+      return@withLock false
+    }
+    if (!Hub.paired(context)) return@withLock false
     val p = Hub.prefs(context)
     try {
       val shelf = Phone(HealthConnectClient.getOrCreate(context), context.packageName)

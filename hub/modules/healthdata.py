@@ -255,7 +255,8 @@ def shared_kinds():
 
 
 def ingest(body, now=None):
-    """One POST /v1/health/records body: upserts, deletions and the kinds the phone may read."""
+    """One POST /v1/health/records body: upserts, deletions and the kinds the phone may read. An id in both was
+    deleted and written again, since Health Connect makes it from the app's own id, so the record wins."""
     now = time.time() if now is None else now
     if not isinstance(body, dict):
         raise RecordsError("the body must be an object")
@@ -280,12 +281,13 @@ def ingest(body, now=None):
         else:
             kept.append(record)
     ids = [d for d in deleted if isinstance(d, str) and 0 < len(d) <= MAX_ID]
-    gone = set(ids)
-    kept = [r for r in kept if r["id"] not in gone]
-    stored, removed = db.put_health_records(kept, ids, received=now, keep_days=keep_days())
+    back = {r["id"] for r in kept}
+    ids = [d for d in ids if d not in back]
+    with mealsync.turn:
+        stored, removed = db.put_health_records(kept, ids, received=now, keep_days=keep_days())
+        mealsync.follow(kept, ids, now)
     if kinds is not None:
         remember_kinds(kinds, now)
-    mealsync.follow(kept, ids, now)
     return {"ok": True, "stored": stored, "deleted": removed, "skipped": skipped}
 
 

@@ -193,6 +193,7 @@ export const S = {
     step: { diablo: "Diablo", google: "Google Health" },
     allowed: "Allowed",
     notAllowed: "Not allowed",
+    noWater: "Nutrition only",
     allow: "Allow nutrition and water",
     openHealthConnect: "Open Health Connect",
     get: "Get Health Connect",

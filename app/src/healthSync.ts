@@ -5,11 +5,22 @@ const EVERY_MS = 10 * 60_000;
 
 let lastAt = 0;
 let running: Promise<HealthDay | null> | null = null;
+let after: Promise<HealthDay | null> | null = null;
 
-/** Reads today from Health Connect and sends it to the hub, at most every ten minutes unless forced. */
+/**
+ * Reads today from Health Connect and sends it to the hub, at most every ten minutes unless forced. Forced
+ * while one runs, another follows it, since the running one may have looked before he allowed something.
+ */
 export function syncHealth(force = false): Promise<HealthDay | null> {
   if (!health.available) return Promise.resolve(null);
-  if (running) return running;
+  if (running) {
+    if (!force) return running;
+    after ??= running.then(() => {
+      after = null;
+      return syncHealth(true);
+    });
+    return after;
+  }
   if (!force && Date.now() - lastAt < EVERY_MS) return Promise.resolve(null);
   lastAt = Date.now();
   running = health
