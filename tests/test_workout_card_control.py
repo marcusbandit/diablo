@@ -44,6 +44,16 @@ class TestSpokenCommands(unittest.TestCase):
             "snooze for half an hour": ("snooze", 30),
             "not now": ("snooze", 5),
             "remind me later": ("snooze", 5),
+            "Diablo, remove this exercise.": ("remove", None),
+            "can you remove this exercise from my list please": ("remove", None),
+            "take this off my list": ("remove", None),
+            "take this exercise out of the rotation": ("remove", None),
+            "get rid of that move": ("remove", None),
+            "I don't want to do this exercise anymore": ("remove", None),
+            "stop giving me this one": ("remove", None),
+            "undo": ("undo", None),
+            "undo that": ("undo", None),
+            "put it back on the list": ("undo", None),
         }
         for line, want in cases.items():
             with self.subTest(line=line):
@@ -52,7 +62,9 @@ class TestSpokenCommands(unittest.TestCase):
     def test_everything_else_goes_on_as_before(self):
         for line in ("pause the music", "start a new thread in diablo", "what time is it", "stop the music",
                      "start the dishwasher", "I did 10 of these", "snooze my alarm for five minutes",
-                     "remind me to call mum tomorrow", "go to sleep", "that's it", "later", "not", ""):
+                     "remind me to call mum tomorrow", "go to sleep", "that's it", "later", "not", "",
+                     "remove it", "remove that", "take that off the list", "remove that from my list", "take it off the list", "remove the milk from the list", "remove dips from my list", "take it off",
+                     "put it back in the fridge", "undo the last commit"):
             with self.subTest(line=line):
                 self.assertIsNone(cardwords.command(line))
 

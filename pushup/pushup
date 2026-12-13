@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cardctl
 import catalog
 import games
+import rounds
 import schedule
 import stats
 from catalog import ACTIVITIES, EFFORT, EXERCISES, STRETCHES
@@ -57,6 +58,7 @@ DEFAULTS = {
     "reps_min": 10,
     "reps_max": 20,
     "exercises": list(catalog.DEFAULT_EXERCISES),
+    "first": list(rounds.FIRST),
     "gear": list(catalog.DEFAULT_GEAR),
     "goals": list(catalog.DEFAULT_GOALS),
     "split": dict(schedule.DEFAULT_SPLIT),
@@ -145,6 +147,7 @@ def load_config():
     cfg["interval_min"], cfg["interval_max"] = sorted((cfg["interval_min"], cfg["interval_max"]))
     cfg["reps_min"], cfg["reps_max"] = sorted((cfg["reps_min"], cfg["reps_max"]))
     cfg["exercises"] = list(dict.fromkeys(catalog.current(e) for e in cfg["exercises"] if isinstance(e, str) and e)) or ["push-ups"]
+    cfg["first"] = [catalog.current(e) for e in cfg["first"] if isinstance(e, str)] if isinstance(cfg["first"], list) else []
     cfg["stretches"] = [e for e in cfg["stretches"] if e in STRETCHES] or list(catalog.MIXED_STRETCHES)
     if "gear" not in raw:
         cfg["gear"] = list(catalog.DEFAULT_GEAR)
@@ -174,7 +177,36 @@ def save_config(cfg):
         lines.append(f"[{tname}]")
         for k, v in tval.items():
             lines.append(f"{k} = {json.dumps(v)}")
-    CONFIG_FILE.write_text("\n".join(lines) + "\n")
+    write_text(CONFIG_FILE, "\n".join(lines) + "\n")
+
+
+def in_order(names, catalog_names):
+    """His picks in the catalog's order, his own ones last."""
+    at = {name: i for i, name in enumerate(catalog_names)}
+    return sorted(names, key=lambda name: at.get(name, len(at)))
+
+
+def known_move(name):
+    """A name as his lists keep it, or None when no move or stretch is called that."""
+    return catalog.current(catalog.find(name) or "") or None
+
+
+def edit_list(add=(), remove=()):
+    """Put moves and stretches on his lists or take them off, and keep it. The last one left on a list stays."""
+    cfg = load_config()
+    added = list(dict.fromkeys(filter(None, map(known_move, add))))
+    removed = {catalog.current(name) for name in remove}
+    out = {"added": [], "removed": []}
+    for key, names in (("exercises", EXERCISES), ("stretches", STRETCHES)):
+        before = list(cfg[key])
+        kept = [name for name in before if name not in removed]
+        kept += [name for name in added if name not in kept and catalog.is_stretch(name) == (key == "stretches")]
+        cfg[key] = in_order(kept or before[:1], names)
+        out["added"] += [name for name in cfg[key] if name not in before]
+        out["removed"] += [name for name in before if name not in cfg[key]]
+    if out["added"] or out["removed"]:
+        save_config(cfg)
+    return {**out, "exercises": cfg["exercises"], "stretches": cfg["stretches"]}
 
 
 def read_float(path):
@@ -293,7 +325,7 @@ def inbox_entry(e, now):
         out["exercise"] = catalog.current(catalog.find(e["exercise"]) or e["exercise"])
         return out
     if res == "config":
-        for key in ("split", "goals", "gear"):
+        for key in ("split", "goals", "gear", "add", "remove"):
             if key in e:
                 out[key] = e[key]
         return out
@@ -301,31 +333,30 @@ def inbox_entry(e, now):
 
 
 def apply_inbox_config(inbox_entries):
-    configs = [e for e in inbox_entries if e.get("result") == "config"]
-    if not configs:
-        return
-    latest = configs[-1]
+    """Every change from the other devices since the last one applied, oldest first."""
     stamp_file = STATE_DIR / "last_inbox_config"
-    if latest["ts"] <= read_float(stamp_file):
-        return
-    cfg = load_config()
-    changed = False
-    if isinstance(latest.get("split"), dict):
-        merged = dict(cfg["split"])
-        for k, v in latest["split"].items():
-            if k in schedule.WEEKDAYS and v in schedule.DAY_TYPES:
-                merged[k] = v
-                changed = True
-        cfg["split"] = merged
-    if isinstance(latest.get("goals"), list):
-        cfg["goals"] = schedule.normalize_goals(latest["goals"])
-        changed = True
-    if isinstance(latest.get("gear"), list):
-        cfg["gear"] = [t for t in catalog.TOOLS if t in latest["gear"]]
-        changed = True
-    if changed:
-        save_config(cfg)
-    write_text(stamp_file, str(latest["ts"]))
+    since = read_float(stamp_file)
+    fresh = sorted((e for e in inbox_entries if e.get("result") == "config" and e["ts"] > since), key=lambda e: e["ts"])
+    for e in fresh:
+        cfg = load_config()
+        changed = False
+        if isinstance(e.get("split"), dict):
+            good = {k: v for k, v in e["split"].items() if k in schedule.WEEKDAYS and v in schedule.DAY_TYPES}
+            cfg["split"] = {**cfg["split"], **good}
+            changed = bool(good)
+        if isinstance(e.get("goals"), list):
+            cfg["goals"] = schedule.normalize_goals(e["goals"])
+            changed = True
+        if isinstance(e.get("gear"), list):
+            cfg["gear"] = [t for t in catalog.TOOLS if t in e["gear"]]
+            changed = True
+        if changed:
+            save_config(cfg)
+        add, remove = ([n for n in e.get(key) or [] if isinstance(n, str)] if isinstance(e.get(key), list) else [] for key in ("add", "remove"))
+        if add or remove:
+            edit_list(add, [known_move(name) or name for name in remove])
+    if fresh:
+        write_text(stamp_file, str(fresh[-1]["ts"]))
 
 
 def read_inbox(local=()):
@@ -427,6 +458,14 @@ def week_moves(cfg, entries, now, days=7):
     return out
 
 
+def day_round(dp):
+    """Where the day's round stands: what is done, what is still to come, and the next session. None on a rest day."""
+    today = dp.get("round")
+    if not today:
+        return None
+    return {"done": [m for m in today.pool if m in today.done], "left": today.ranked(today.owed), "next": today.session()}
+
+
 def overview(entries=None, now=None):
     now = time.time() if now is None else now
     entries = read_log() if entries is None else entries
@@ -453,6 +492,12 @@ def overview(entries=None, now=None):
         "split": cfg["split"],
         "gear": cfg["gear"],
         "moves": list(dp["exercises"]),
+        "round": day_round(dp),
+        "list": [{"id": name, "group": rounds.group(name), "needs": "" if catalog.can_do(name, cfg["gear"]) else catalog.needs(name)}
+                 for name in cfg["exercises"]],
+        "stretches": cfg["stretches"],
+        "stretch_names": list(STRETCHES),
+        "needs": {name: catalog.needs(name) for name in (*EXERCISES, *catalog.LOGGED) if not catalog.can_do(name, cfg["gear"])},
         "week": week_moves(cfg, entries, now),
         "next_exercises": [
             {"id": name, "muscles": catalog.muscle_summary(name), "point": catalog.point_of(name)}
@@ -948,7 +993,7 @@ def step_aside(answer, env, stop, cfg, exercise, paused, waits):
         ends = time.time() + seconds
         write_text(NEXT_DUE, str(ends + RESTART_GRACE))  # a restart in the middle still owes him this set
         said = overlay(["--rest-for", str(seconds), "--aside", "--next", f"Next: {name[:1].upper() + name[1:]}",
-                        "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
+                        "--about", name, "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
         if said == "stopped":
             return None
         while not parse_answer(said).get("result") and time.time() < ends:
@@ -966,17 +1011,31 @@ def step_aside(answer, env, stop, cfg, exercise, paused, waits):
     return back
 
 
+def still_listed(args, cfg):
+    """The card's arguments without the moves he took off his list while it was away."""
+    if args[:1] != ["--options"]:
+        return args
+    offer = json.loads(args[1])
+    left = [o for o in offer if not taken_off(cfg, o["exercise"])]
+    return args if not left or len(left) == len(offer) else ["--options", json.dumps(left), *args[2:]]
+
+
 def through_snoozes(args, env, stop, cfg, exercise, paused, waits=None):
     """The card, through any snoozes and waits for the game. A snooze (said to Diablo, never a button) puts it away as the
     corner bubble for that many minutes, the videos it paused play on meanwhile, then the same card
     comes back. Letting the bubble go passes the card: never a skip. paused holds what the caller
     resumes, the same as before."""
     waits = {"pause": 0, "match": 0} if waits is None else waits
-    back = []
+    back, left_at = [], None
     while True:
+        whole, args = args, still_listed(args, cfg)
+        if "--swap" in back and args is not whole:
+            names = [o["exercise"] for o in json.loads(args[1])]
+            back[back.index("--swap") + 1] = str(names.index(left_at) if left_at in names else 0)
         text = overlay([*args, *paused_args(cfg, paused, waits), *back], env, stop=stop)
         answer = parse_answer(text) if text and text != "stopped" else {}
         if answer.get("result") == "aside":
+            left_at = answer.get("exercise")
             back = step_aside(answer, env, stop, cfg, exercise, paused, waits)
             if back is None:
                 return "stopped"
@@ -992,7 +1051,7 @@ def through_snoozes(args, env, stop, cfg, exercise, paused, waits=None):
         print(f"pushup: {exercise} snoozed for {minutes} min", flush=True)
         while minutes:
             bubble = overlay(["--rest-for", str(minutes * 60), "--snoozed", "--next", SNOOZED_NEXT.format(m=minutes, name=name),
-                              "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
+                              "--about", exercise, "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
             minutes = snooze_of(bubble)
         if bubble == "stopped":
             return "stopped"
@@ -1003,7 +1062,7 @@ def through_snoozes(args, env, stop, cfg, exercise, paused, waits=None):
 
 
 def cmd_card(args):
-    """What the card on screen is doing, or a command for it: start, countdown, pause, resume, stop, snooze."""
+    """What the card on screen is doing, or a command for it: start, countdown, pause, resume, stop, snooze, remove, undo."""
     if not args.action:
         state = cardctl.read_state()
         if args.json:
@@ -1339,27 +1398,35 @@ def available(cfg):
 
 
 def options(cfg, entries, now=None, week=None):
+    """The moves a card can offer, the one it leads with first. `with` is what shares the session with each."""
     now = time.time() if now is None else now
     load, t_load = catalog.guessed_loads(cfg, entries, now)
     dp = schedule.day_plan(cfg, entries, now, day_of)
     if cfg.get("mode", "schedule") == "schedule" and dp["exercises"]:
-        return [option(cfg, entries, e, load, now, day_plan=dp) for e in dp["exercises"]]
-    usable = available(cfg)
-    hurts = hurting(entries, now)
-    active_h = schedule.active_hurts(entries, day_of(now), day_of)
-    pool = [e for e in usable if not catalog.sore(e, load, t_load)
-            and not schedule.tendon_blocks(e, active_h["tendons"])
-            and not any(hurt_weight(e, h) >= 0.7 for h in hurts.values())]
-    if not pool:
-        pool = [max(usable, key=lambda e: catalog.recovery_factor(e, load, t_load))]
-    return [option(cfg, entries, e, load, now, day_plan=dp) for e in mixed_order(pool, entries, now, week)]
+        today = dp["round"]
+    else:
+        usable = available(cfg)
+        hurts = hurting(entries, now)
+        active_h = schedule.active_hurts(entries, day_of(now), day_of)
+        pool = [e for e in usable if not catalog.sore(e, load, t_load)
+                and not schedule.tendon_blocks(e, active_h["tendons"])
+                and not any(hurt_weight(e, h) >= 0.7 for h in hurts.values())]
+        if not pool:
+            pool = [max(usable, key=lambda e: catalog.recovery_factor(e, load, t_load))]
+        work = (week or catalog.muscle_week(entries, now))[0]
+        today = rounds.Round(cfg, pool, entries, now, day_of, lambda e: catalog.balance_weight(e, work))
+    out = []
+    order = today.order()
+    for i, name in enumerate(order):
+        o = option(cfg, entries, name, load, now, day_plan=dp)
+        o["with"] = today.partners(name, order[:i])
+        if today.extra and not o.get("easy"):
+            o.update(gentle=True, gentle_for="extra", why=o["why"] or EXTRA_WHY)
+        out.append(o)
+    return out
 
 
-def mixed_order(pool, entries, now, week=None):
-    """The moves in the order to offer them: the one that waited longest first, give or take a roll
-    of the dice, leaning to muscles that got little this week."""
-    work = (week or catalog.muscle_week(entries, now))[0]
-    return schedule.rotation(pool, entries, lambda e: catalog.balance_weight(e, work) ** 0.25 * random.uniform(0.75, 1.25))
+EXTRA_WHY = "Every exercise on your list is done today, so this one is extra"
 
 
 def shuffle_stretches(pool, entries, now, week=None):
@@ -1425,19 +1492,19 @@ def rest_card(cfg, entries, now, forced=False):
 
 
 def stretch_due(cfg, entries):
-    """Every stretch_every-th card is a stretch: true once that many cards in a row weren't."""
+    """Every stretch_every-th card is a stretch: true once that many sessions in a row had none."""
     every = int(cfg.get("stretch_every") or 0)
     if every < 2 or not stretching_on(cfg):
         return False
     # Cards, plus stretches logged by hand: stretching on your own counts as the stretch.
     cards = [e for e in entries if (e.get("result") in ("done", "skip", "pass") and e.get("reps"))
              or (e.get("result") == "manual" and catalog.is_stretch(exercise_of(e)))]
-    run = 0
+    run = set()
     for e in reversed(cards):
         if catalog.is_stretch(exercise_of(e)):
             break
-        run += 1
-    return run >= every - 1
+        run.add(rounds.session_key(e))
+    return len(run) >= every - 1
 
 
 def challenge_on(cfg):
@@ -1745,8 +1812,7 @@ def remind(cfg, env=None, rest=None, held=None, waits=None):
         elif challenge_stretch_due(cfg, entries, c):
             offer = stretch_options({**cfg, "stretches": challenge_stretches(cfg)}, entries, now, week=week)
     else:
-        stretch = bool(rest) or stretch_due(cfg, entries)
-        offer = stretch_options(cfg, entries, now, rest, week) if stretch else options(cfg, entries, now, week)
+        offer = stretch_options(cfg, entries, now, rest, week) if rest else options(cfg, entries, now, week)
     first = offer[0]
     waits = {"pause": 0, "match": 0} if waits is None else waits
     paused = [*held, *pause_videos()] if held else pause_all(cfg, env)
@@ -1766,7 +1832,7 @@ def remind(cfg, env=None, rest=None, held=None, waits=None):
     elif int(cfg.get("sets") or 1) > 1:
         for o in offer:
             if not o.get("stretch"):
-                o["set_of"] = session_sets(cfg, o["exercise"], entries, now, logged=False)
+                o["set_of"] = session_sets(cfg, o["exercise"], entries, now, logged=False, moves=1 + len(o.get("with") or []))
         args[1] = json.dumps(offer)
         args += ["--set-no", "1", "--set-of", str(first.get("set_of") or 1)]
     if not cfg.get("sound"):
@@ -1778,20 +1844,10 @@ def remind(cfg, env=None, rest=None, held=None, waits=None):
         hold_until_unlock(paused)
         return "locked"
     answer = parse_answer(text)
-    if answer.get("result") == "trained":
-        # "Already trained": the logging card takes over, and whatever it logs ends this set.
-        text = overlay(["--add", "--from-card", "--recent", json.dumps(recent_sets(entries)),
-                        *record_args(entries, week=week, with_stats=False)], env, stop=session_locked)
-        if text == "stopped":
-            hold_until_unlock(paused)
-            return "locked"
-        logged = log_answer(parse_answer(text))
-        resume(paused)
-        return logged or "lost"
-    if answer.get("result") == "rest":
-        log_event(result="rest", source="card")
-        resume(paused)
-        return "rest day"
+    said = day_answer(answer, env, entries, week)
+    if said:
+        (hold_until_unlock if said == "locked" else resume)(paused)
+        return said
     if answer.get("result") == "hurt" and isinstance(answer.get("exercise"), str):
         spots = catalog.spots_by_part(answer.get("spots") or [])
         for part, where in spots.items():
@@ -1807,22 +1863,31 @@ def remind(cfg, env=None, rest=None, held=None, waits=None):
         answer["result"] = "pass"  # a rest day card, or a bonus one past the target, never feeds the grudge
     if answer.get("result") == "done":
         answer["goal"] = offered["goal"]
-    session = (int(cfg.get("sets") or 1) > 1 and not rest and not offered.get("stretch")
+    others = [name for name in offered.get("with") or [] if name not in (answer.get("swapped") or [])]
+    session = ((int(cfg.get("sets") or 1) > 1 or bool(others)) and not rest and not offered.get("stretch")
                and answer.get("result") == "done" and answer.get("did", 0) > 0 and answer.get("exercise") == offered["exercise"])
     sid = f"desk-{uuid.uuid4().hex[:10]}" if session else None
-    extra = {"session_id": sid, "set_no": 1} if sid else {}
+    circuit = f"day-{uuid.uuid4().hex[:10]}" if sid and others else None
+    extra = {"session_id": sid, "set_no": 1, **({"circuit": circuit} if circuit else {})} if sid else {}
     swapped = [name for name in answer.get("swapped") or [] if name in EXERCISES]
     if swapped:
         extra["swapped"] = swapped
     logged = log_answer(answer, offered, extra)
     if sid:
         SESSION_RAN[0] = True
-        rest_of, wants_receipts = run_session(cfg, env, offered["exercise"], sid, week, paused)
+        rest_of, wants_receipts = run_session(cfg, env, offered["exercise"], sid, week, paused, others, circuit,
+                                             offered.get("gentle_for") == "extra")
         logged = f"{logged}, {rest_of}"
         if rest_of == "locked":
             hold_until_unlock(paused)
             return logged
         answer["receipts"] = wants_receipts
+    worked = answer.get("result") == "done" and answer.get("did", 0) > 0 and not (rest or offered.get("stretch"))
+    whole = not sid or rest_of.startswith("all ")
+    if worked and whole and not answer.get("receipts") and not challenge_on(cfg) and stretch_due(cfg, read_log()):
+        if stretch_after(cfg, env, week, paused) == "locked":
+            hold_until_unlock(paused)
+            return logged
     if logged and answer.get("receipts"):
         # Asked for the full stats from the ending: they open once the set is in them.
         if after_receipts(receipts(env, stop=session_locked), env, stop=session_locked) == "stopped":
@@ -1836,11 +1901,47 @@ def remind(cfg, env=None, rest=None, held=None, waits=None):
     return "lost"
 
 
-def session_sets(cfg, exercise, entries=None, now=None, logged=True):
+def stretch_after(cfg, env, week, paused):
+    """A stretch on the end of a session, after one more rest, so it never takes a session's place.
+    Letting the rest or the card go is a pass."""
+    entries = read_log()
+    offer = [{**o, "gentle": True, "gentle_for": "after"} for o in stretch_options(cfg, entries, time.time(), week=week)]
+    first = offer[0]
+    resume(paused)
+    paused.clear()
+    line = f"Next: {first['exercise']}, {first['goal']} s"
+    text = rest_through_snoozes(STRETCH_REST, ["--next", line, "--about", first["exercise"], "--spice", cfg["spice"], "--arm-delay", "0.5"], env, session_locked)
+    if text == "stopped":
+        return "locked"
+    if parse_answer(text).get("result") != "rested":
+        log_event(reps=first["goal"], did=0, exercise=first["exercise"], result="pass")
+        return "passed"
+    paused.extend(pause_all(cfg, env))
+    play_sound(cfg)
+    args = ["--options", json.dumps(offer), "--spice", cfg["spice"], *record_args(entries, week=week),
+            "--get-ready", str(cfg.get("get_ready", 10)), *([] if cfg.get("sound") else ["--quiet"])]
+    text = through_snoozes(args, env, session_locked, cfg, first["exercise"], paused)
+    if text == "stopped":
+        return "locked"
+    answer = parse_answer(text)
+    said = day_answer(answer, env, entries, week)
+    if said:
+        return said
+    if answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0):
+        answer["result"] = "pass"
+    offered = next((o for o in offer if o["exercise"] == answer.get("exercise")), first)
+    answer["goal"] = offered["goal"]
+    return log_answer(answer, offered) or "ended"
+
+
+STRETCH_REST = 30
+
+
+def session_sets(cfg, exercise, entries=None, now=None, logged=True, moves=1):
     """How many sets a session of this move has: the sets setting, and in the challenge no more than
     the Bulgarians or rows have room for today. logged: the session's first set is already in the
     log, so it is added back to the room left."""
-    total = max(1, min(10, int(cfg.get("sets") or 1)))
+    total = rounds.sets_each(max(1, min(10, int(cfg.get("sets") or 1))), moves)
     if challenge_on(cfg) and exercise in (BSS, ROWS):
         c = challenge(cfg, read_log() if entries is None else entries, now)
         side = c["bss" if exercise == BSS else "rows"]
@@ -1859,24 +1960,73 @@ def next_offer(cfg, entries, exercise, now):
     return option(cfg, entries, exercise, catalog.guessed_loads(cfg, entries, now)[0], now)
 
 
-def run_session(cfg, env, exercise, sid, week, paused=None):
-    """Sets 2 and on of a session: a counted rest, then the same move again, until its sets are done.
-    Ending it on the rest, a skip, a hurt or a lock ends it early. Returns a line for the daemon log,
-    and whether the last card asked for the receipts. The videos in paused play on through each rest
-    and the next set pauses whatever plays then, so paused always holds what the caller resumes."""
+def taken_off(cfg, name):
+    """Whether a move or stretch left his lists since this session's config was read."""
+    now = load_config()
+    return any(name in cfg[key] and name not in now[key] for key in ("exercises", "stretches"))
+
+
+def hurt_since(entries, since):
+    return any(e.get("result") == "hurt" and e["ts"] > since for e in entries)
+
+
+def dropped(cfg, name, since):
+    """Whether a move has no place in the session any more: off his list, or leaning on a part he said hurts since it began."""
+    if taken_off(cfg, name):
+        return True
+    entries, now = read_log(), time.time()
+    return hurt_since(entries, since) and name not in [o["exercise"] for o in options(cfg, entries, now)]
+
+
+def day_answer(answer, env, entries, week):
+    """"I trained today" and "Rest day" say the same on every card: the logging card takes over, or the day is marked.
+    What was logged, "locked" when the lock ended it, "lost" when nothing was, None for any other answer."""
+    if answer.get("result") == "rest":
+        log_event(result="rest", source="card")
+        return "rest day"
+    if answer.get("result") != "trained":
+        return None
+    text = overlay(["--add", "--from-card", "--recent", json.dumps(recent_sets(entries)),
+                    *record_args(entries, week=week, with_stats=False)], env, stop=session_locked)
+    return "locked" if text == "stopped" else log_answer(parse_answer(text)) or "lost"
+
+
+def partner_offer(cfg, entries, exercise, taken, now):
+    """The first card of a move that shares the session: that move, then the others he can swap it
+    for, the ones still owed today first."""
+    found = options(cfg, entries, now)
+    mine = [o for o in found if o["exercise"] == exercise]
+    return (mine or [option(cfg, entries, exercise, catalog.guessed_loads(cfg, entries, now)[0], now)]) + [
+        o for o in found if o["exercise"] != exercise and o["exercise"] not in taken]
+
+
+def run_session(cfg, env, exercise, sid, week, paused=None, others=(), circuit=None, extra=False):
+    """The cards after a session's first: a counted rest, then the next set, until every move's sets are done.
+    With others the moves take turns, so each one rests while the next works. Ending it on the rest, a hurt, a
+    lock or a pass on a later set ends it early; a pass on a move's first set only drops that move. Returns a
+    line for the daemon log, and whether the last card asked for the receipts. The videos in paused play on
+    through each rest and the next set pauses whatever plays then, so paused always holds what the caller resumes."""
     paused = [] if paused is None else paused
-    wants = False
-    total = session_sets(cfg, exercise, read_log(), time.time())  # the first set is in the log by now
-    for k in range(2, total + 1):
+    wants, began = False, time.time()
+    moves = [exercise, *others]
+    ids = {exercise: sid, **{name: f"desk-{uuid.uuid4().hex[:10]}" for name in others}}
+    each = session_sets(cfg, exercise, read_log(), time.time(), moves=len(moves))
+    ahead = [(name, k) for k in range(1, each + 1) for name in moves][1:]
+    total, did_sets = len(ahead) + 1, 1
+    while ahead:
+        name, k = ahead.pop(0)
+        if dropped(cfg, name, began):
+            total -= 1
+            continue
         entries = read_log()
         now = time.time()
         # Worked out once: the rest screen promises the same number the card then asks for.
-        nxt = {**next_offer(cfg, entries, exercise, now), "set_of": total}
-        line = f"Next: set {k} of {total}, {nxt['goal']} {catalog.unit(exercise, nxt['goal'])}"
+        nxt = {**next_offer(cfg, entries, name, now), "set_of": each, **({"gentle": True, "gentle_for": "extra"} if extra else {})}
+        line = f"Next: {f'set {k} of {each}, ' if each > 1 else ''}{nxt['goal']} {catalog.unit(name, nxt['goal'])}"
         # The rest is a bubble in the corner: whatever the set paused plays again until the next set.
         resume(paused)
         paused.clear()
-        text = rest_through_snoozes(cfg["rest_seconds"], ["--next", line, "--spice", cfg["spice"], "--arm-delay", "0.5"],
+        text = rest_through_snoozes(cfg["rest_seconds"], ["--next", line, "--about", name, "--spice", cfg["spice"], "--arm-delay", "0.5"],
                                     env, session_locked)
         if text == "stopped":
             paused.extend(pause_all(cfg, env))
@@ -1884,19 +2034,29 @@ def run_session(cfg, env, exercise, sid, week, paused=None):
         if parse_answer(text).get("result") != "rested":
             if wants:
                 paused.extend(pause_all(cfg, env))
-            return f"ended after set {k - 1} of {total}", wants
+            return f"ended after set {did_sets} of {total}", wants
+        if dropped(cfg, name, began):
+            total -= 1
+            continue
         paused.extend(pause_all(cfg, env))
         play_sound(cfg)
         entries = read_log()
+        if hurt_since(entries, now):
+            nxt.update(next_offer(cfg, entries, name, time.time()))
         now = time.time()
-        args = ["--options", json.dumps([nxt]), "--spice", cfg["spice"], *record_args(entries, week=week),
-                "--set-no", str(k), "--set-of", str(total)]
+        offer = [nxt]
+        if k == 1:
+            offer += [{**o, "set_of": each} for o in partner_offer(cfg, entries, name, moves, now)[1:]]
+        for o in offer:
+            o["with"] = [m for m, _ in ahead[:1] if m != name]
+        args = ["--options", json.dumps(offer), "--spice", cfg["spice"], *record_args(entries, week=week),
+                "--set-no", str(k), "--set-of", str(each)]
         if challenge_on(cfg):
             args += challenge_args(challenge(cfg, entries, now))
         if not cfg.get("sound"):
             args += ["--quiet"]
         args += ["--get-ready", str(cfg.get("get_ready", 10))]
-        text = through_snoozes(args, env, session_locked, cfg, exercise, paused)
+        text = through_snoozes(args, env, session_locked, cfg, name, paused)
         if text == "stopped":
             return "locked", False
         answer = parse_answer(text)
@@ -1908,16 +2068,33 @@ def run_session(cfg, env, exercise, sid, week, paused=None):
             part = answer.get("part") if answer.get("part") in HURT_PARTS else hurt_part(answer["exercise"])
             if not spots and part:
                 log_hurt(part)
-            return f"ended at set {k} of {total}: it hurts", False
+            return f"ended at set {did_sets + 1} of {total}: it hurts", False
         if answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0):
             answer["result"] = "pass"  # tired at set three is not a skipped card
+        said = day_answer(answer, env, entries, week)
+        if said:
+            return ("locked" if said == "locked" else f"ended at set {did_sets + 1} of {total}: {said}"), False
         if answer.get("result") not in ("done", "pass"):
-            return f"ended at set {k} of {total}", False
-        answer["goal"] = nxt["goal"]
-        answer.setdefault("exercise", exercise)
-        log_answer(answer, nxt, {"session_id": sid, "set_no": k})
-        if answer["result"] != "done":
-            return f"ended at set {k} of {total}", wants
+            return f"ended at set {did_sets + 1} of {total}", False
+        answer.setdefault("exercise", name)
+        offered = next((o for o in offer if o["exercise"] == answer["exercise"]), nxt)
+        answer["goal"] = offered["goal"]
+        chose = offered["exercise"]
+        if chose != name:
+            moves = [chose if m == name else m for m in moves]
+            ahead = [(chose if m == name else m, n) for m, n in ahead]
+            ids[chose] = ids[name]
+        swapped = [m for m in answer.get("swapped") or [] if m in EXERCISES]
+        log_answer(answer, offered, {"session_id": ids[chose], "set_no": k, **({"circuit": circuit} if circuit else {}),
+                                     **({"swapped": swapped} if swapped else {})})
+        if answer["result"] == "done":
+            did_sets += 1
+            continue
+        rest_of = [(m, n) for m, n in ahead if m != chose] if k == 1 else []
+        if not rest_of:
+            return f"ended at set {did_sets + 1} of {total}", wants
+        total -= len(ahead) - len(rest_of) + 1
+        ahead = rest_of
     return f"all {total} sets", wants
 
 
@@ -1940,12 +2117,14 @@ def voice_session(cfg, env, timer):
         entries = read_log()
         nxt = {**next_offer(cfg, entries, exercise, now), "set_of": total}
         line = f"Next: set {k} of {total}, {nxt['goal']} {catalog.unit(exercise, nxt['goal'])}"
-        text = rest_through_snoozes(max(1, round(until - now)), ["--next", line, "--spice", cfg["spice"],
+        text = rest_through_snoozes(max(1, round(until - now)), ["--next", line, "--about", exercise, "--spice", cfg["spice"],
                                     "--arm-delay", "0.5"], env, superseded)
         if text == "stopped":
             return ("rest taken over" if not session_locked() else "locked"), False
         if parse_answer(text).get("result") != "rested":
             return f"ended the session after set {k - 1}", False
+        if taken_off(cfg, exercise):
+            return f"off the list after set {k - 1}", False
         if night(time.time()):
             return "rest ran into the night, no next set", False
         paused = pause_all(cfg, env)
@@ -1974,6 +2153,9 @@ def voice_session(cfg, env, timer):
             return f"ended at set {k} of {total}: it hurts", False
         if answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0):
             answer["result"] = "pass"  # a set he chose to do on his own is never a skipped card
+        said = day_answer(answer, env, entries, week)
+        if said:
+            return ("locked" if said == "locked" else f"ended at set {k} of {total}: {said}"), False
         if answer.get("result") not in ("done", "pass"):
             return f"ended at set {k} of {total}", wants
         answer["goal"] = nxt["goal"]
@@ -2015,6 +2197,47 @@ def next_interval(cfg, session=False, rest=False):
     return random.uniform(cfg["interval_min"], cfg["interval_max"]) * 60
 
 
+def settle(cfg):
+    """The least time between coming back to the desk and a card."""
+    return min(LOCK_CREDIT, longest_gap(cfg))
+
+
+def pacing(cfg):
+    """What the gap between cards is worked out from. When it changes, the next card moves with it."""
+    return tuple(cfg.get(key) for key in ("interval_min", "interval_max", "session_every_min", "session_every_max", "sets"))
+
+
+def last_card(entries, now):
+    """When the last card or hand-logged set was, 0 when the log has none."""
+    return max((e["ts"] for e in entries if e.get("result") in rounds.OFFERED and e["ts"] <= now), default=0)
+
+
+def due_after_start(cfg, entries, now):
+    """When the first card after a start comes: where it was already due, else the usual gap after the
+    last card, and soon after he sits down when that has passed. A restart never makes the gap longer."""
+    held, last = read_float(NEXT_DUE), last_card(entries, now)
+    if held > now and held <= max(last, now) + longest_gap(cfg):
+        return held
+    if last < held <= now:
+        return now + settle(cfg)
+    if last and now - last < longest_gap(cfg):
+        return max(now + settle(cfg), last + next_interval(cfg, session=True))
+    return now + min(FIRST_SET, next_interval(cfg, session=True))
+
+
+_inbox_seen = [None]
+
+
+def inbox_moved():
+    """Whether another device wrote to the inbox since the last look, so a change said to Diablo applies at once."""
+    try:
+        key = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in sorted(INBOX.glob("*.jsonl")))
+    except OSError:
+        return False
+    moved, _inbox_seen[0] = key != _inbox_seen[0], key
+    return moved
+
+
 def cmd_daemon(_):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     if games.thaw():
@@ -2026,10 +2249,9 @@ def cmd_daemon(_):
     elif not SEEN_EXERCISES.exists():
         run_intro(page=5)
         cfg = load_config()
-    due = read_float(NEXT_DUE)
-    if due < time.time() or due - time.time() > longest_gap(cfg):
-        due = time.time() + next_interval(cfg, session=True)
-        write_text(NEXT_DUE, str(due))
+    due = due_after_start(cfg, read_log(), time.time())
+    write_text(NEXT_DUE, str(due))
+    paced, ran = pacing(cfg), True
     print(f"pushup: next set at {fmt_clock(due)}", flush=True)
     last_tick = time.time()
     was_locked = False
@@ -2044,27 +2266,33 @@ def cmd_daemon(_):
             exported = now
         locked = session_locked()
         if now - last_tick > 600:
-            due = now + next_interval(cfg, session=True)
+            due = max(due, now + settle(cfg))
             write_text(NEXT_DUE, str(due))
             print(f"pushup: woke from a {fmt_left(now - last_tick)} sleep, next set at {fmt_clock(due)}", flush=True)
-        elif locked:
-            # The countdown stands still behind the lock screen.
-            due += now - last_tick
-            if not was_locked:
-                due = min(max(due, now) + LOCK_CREDIT, now + longest_gap(cfg))
-                WAITING.unlink(missing_ok=True)
-                print(f"pushup: locked, holding {fmt_left(due - now)} until after the unlock", flush=True)
-            write_text(NEXT_DUE, str(due))
-        elif was_locked:
+        if locked and not was_locked:
+            # The clock runs on behind the lock screen; the card waits for him to be back.
+            WAITING.unlink(missing_ok=True)
+            print(f"pushup: locked, next set at {fmt_clock(due)} or after the unlock", flush=True)
+        elif was_locked and not locked:
             resume(HELD_PLAYERS)
             HELD_PLAYERS.clear()
+            due = max(due, now + settle(cfg))
+            write_text(NEXT_DUE, str(due))
             print(f"pushup: unlocked, next set at {fmt_clock(due)}", flush=True)
         was_locked = locked
         last_tick = now
+        if inbox_moved():
+            refresh_overview()
         cfg = load_config()  # `pushup challenge` changes it while this runs
+        set_day_end(cfg)
         written = read_float(NEXT_DUE)
         if written and abs(written - due) > 1:
             due = written  # moved from outside, by `pushup challenge start`
+        if pacing(cfg) != paced:
+            paced = pacing(cfg)
+            due = max(now + 60, last_card(read_log(), now) + next_interval(cfg, session=ran))
+            write_text(NEXT_DUE, str(due))
+            print(f"pushup: the spacing changed, next set at {fmt_clock(due)}", flush=True)
         talking = None if locked else speaking(now)  # every tick, so the quiet window starts at the last word
         timer = None if locked or read_float(PAUSED_UNTIL) > now else pending_rest_timer(now)
         # A rest timer comes from a set just said to Diablo, so his reply is no reason to hold it; dictation is.
@@ -2100,6 +2328,8 @@ def cmd_daemon(_):
                 write_text(LAST_ACTIVE, str(now))
         else:
             quiet, quiet_at = False, 0.0
+        if locked:
+            continue
         forced = TRIGGER.exists()
         if not forced and (now < due or read_float(PAUSED_UNTIL) > now or quiet):
             continue
@@ -2127,11 +2357,12 @@ def cmd_daemon(_):
         quiet_at = 0.0
         if result == "locked":
             # Still owed, a few minutes after the unlock.
-            due, was_locked = last_tick + min(LOCK_CREDIT, longest_gap(cfg)), True
+            due, was_locked = last_tick + settle(cfg), True
             write_text(NEXT_DUE, str(due))
             print("pushup: locked with the card up, closed it", flush=True)
             continue
-        due = last_tick + next_interval(cfg, session=SESSION_RAN[0], rest=bool(rest))
+        ran = SESSION_RAN[0]
+        due = last_tick + next_interval(cfg, session=ran, rest=bool(rest))
         write_text(NEXT_DUE, str(due))
         print(f"pushup: {result}, next set at {fmt_clock(due)}", flush=True)
 
@@ -2218,6 +2449,11 @@ def cmd_status(args):
         return
     dp = schedule.day_plan(cfg, entries, now, day_of)
     print(f"today plan {dp['label']}" + (f" ({dp['reason']})" if dp["reason"] else ""))
+    at = day_round(dp)
+    if at:
+        print(f"round      {len(at['done'])} of {len(dp['exercises'])} moves done, next {', '.join(at['next'])}")
+        if at["left"] and at["done"]:
+            print(f"to come    {', '.join(at['left'])}")
     print(f"goals      {', '.join(dp['goals'])}")
     print(f"gear       {', '.join(cfg['gear']) or 'floor and wall only'}")
     if dp["hurting_tendons"]:
@@ -2257,12 +2493,13 @@ def cmd_status(args):
     week = muscle_args(entries, now)
     print(f"least hit  {', '.join(week['neglected'])} this week")
     if stretching_on(cfg):
-        print(f"stretch    every {cfg['stretch_every']} cards, {len(cfg['stretches'])} stretches in, next card is "
-              f"{'a stretch' if rest or dp['rest'] or stretch_due(cfg, entries) else 'an exercise'}")
+        print(f"stretch    at the end of every {cfg['stretch_every']} sessions, {len(cfg['stretches'])} stretches in, next card is "
+              f"{'a stretch' if rest or dp['rest'] else 'an exercise'}")
     else:
         print("stretch    off (pushup stretches on)")
     print(f"spice      {cfg['spice']}")
-    print(f"interval   every {cfg['interval_min']} to {cfg['interval_max']} min")
+    print(f"interval   every {cfg['interval_min']} to {cfg['interval_max']} min after a skip, "
+          f"{cfg['session_every_min']} to {cfg['session_every_max']} after a session")
     entries = read_log()
     print(f"today      {day_line(done_on(today(), entries))}")
     last = last_set(entries)
@@ -2610,18 +2847,12 @@ def cmd_exercises(args):
                 word = ""
         if word or not names:
             raise SystemExit(f"pushup: pick from {', '.join([*EXERCISES, *STRETCHES])}")
-        for key, catalog_names in (("exercises", EXERCISES), ("stretches", STRETCHES)):
-            mine = [n for n in names if n in catalog_names]
-            if not mine:
-                continue
-            if args.action == "on":
-                cfg[key] = [e for e in catalog_names if e in cfg[key] or e in mine]
-                for e in mine:
-                    if not catalog.can_do(e, cfg["gear"]):
-                        print(f"{e} is on, but needs {catalog.needs(e)} first: pushup gear on {catalog.GEAR[e][0]}")
-            else:
-                cfg[key] = [e for e in cfg[key] if e not in mine] or [next(iter(catalog_names))]
-        save_config(cfg)
+        edit_list(**{"add" if args.action == "on" else "remove": names})
+        cfg = load_config()
+        for e in names if args.action == "on" else ():
+            if not catalog.can_do(e, cfg["gear"]):
+                print(f"{e} is on, but needs {catalog.needs(e)} first: pushup gear on {catalog.GEAR[e][0]}")
+        refresh_overview()
     load = catalog.guessed_loads(cfg, read_log(), time.time())[0]
     for name, e in EXERCISES.items():
         mark = "on " if name in cfg["exercises"] else "off"
@@ -2756,7 +2987,13 @@ def cmd_overlay(args):
         # A bare card for screenshots and tests: one exercise, the goal given.
         args.options = json.dumps([{"exercise": args.exercise, "goal": args.reps, "top": args.top, "why": args.why}])
     from pushup_ui import show
+    args.edit_list, args.load_config = edit_list, load_config
     print(show(args), flush=True)
+
+
+def set_day_end(cfg):
+    global DAY_END
+    DAY_END = int(cfg["day_ends"]) % 24
 
 
 def main():
@@ -2764,7 +3001,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("daemon", help="run the timer (systemd starts this)").set_defaults(fn=cmd_daemon)
     sub.add_parser("now", help="show a set right now").set_defaults(fn=cmd_now)
-    p = sub.add_parser("card", help="the card on screen: start, countdown, pause, resume, stop, snooze [MIN]")
+    p = sub.add_parser("card", help="the card on screen: start, countdown, pause, resume, stop, snooze [MIN], remove, undo")
     p.add_argument("action", nargs="?", choices=cardctl.COMMANDS)
     p.add_argument("minutes", nargs="?")
     p.add_argument("--json", action="store_true")
@@ -2896,11 +3133,13 @@ def main():
     p.add_argument("--set-no", type=int, default=1)  # a session's set: SET 2 OF 3 on the card
     p.add_argument("--set-of", type=int, default=1)
     p.add_argument("--rest-for", type=float, default=0)  # the rest between two sets, counted down
+    p.add_argument("--about", default="")  # the move the rest leads to, for "remove this exercise" said on it
+    p.add_argument("--remove", action="store_true")
+    p.add_argument("--list-tab", default="")
     p.add_argument("--next", default="")  # what comes after the rest, said on the rest screen
     p.set_defaults(fn=cmd_overlay)
     args = ap.parse_args()
-    global DAY_END
-    DAY_END = int(load_config()["day_ends"]) % 24
+    set_day_end(load_config())
     args.fn(args)
 
 

@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "pushup"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import catalog
+import rounds
 import schedule
 from hub.modules import exercises, workout
 from test_modules import ModuleCase
@@ -153,39 +154,42 @@ class TestReportedRecovery(RecoveryCase):
 
 
 class TestRotation(RecoveryCase):
-    def days(self, count, answer=None, per_day=4, **over):
-        cfg, entries, led = config(self.m, **over), list(self.log), []
+    def days(self, count, answer=None, per_day=11, **over):
+        """The moves each session asked for, per_day of them a day from late morning on."""
+        cfg, entries, came = config(self.m, session_every_min=45, session_every_max=60, **over), list(self.log), []
         for i in range(count * per_day):
-            now = NOW + DAY * (1 + i // per_day) - (per_day - i % per_day) * 2 * 3600
+            now = NOW + DAY * (1 + i // per_day) - 9 * 3600 + i % per_day * 3900
             offer = self.m.options(cfg, entries, now)
-            led.append(offer[0]["exercise"])
-            entries += answer(offer, now) if answer else sets(offer[0]["exercise"], now, offer[0]["goal"])
-        return led
+            names = [offer[0]["exercise"], *offer[0]["with"]]
+            came.append(names)
+            for n, name in enumerate(names):
+                o = next(o for o in offer if o["exercise"] == name)
+                entries += answer(name, o, now + n * 60) if answer else sets(name, now + n * 60, o["goal"], circuit=f"c{i}")
+        return came
 
-    def test_every_move_leads_a_card_within_a_few_days_and_never_twice_in_a_row(self):
+    def test_every_move_comes_up_every_day_and_never_twice_in_a_row(self):
         for mode in ("schedule", "mixed"):
-            for _ in range(5):
-                led = self.days(5, mode=mode)
-                self.assertEqual(set(led), set(MOVES), led)
-                self.assertIn("dips", led[:12], led)
-                self.assertTrue(all(a != b for a, b in zip(["push-ups", *led], led)), led)
+            came = self.days(5, mode=mode)
+            for day in range(5):
+                self.assertEqual({name for names in came[day * 11:day * 11 + 11] for name in names}, set(MOVES), mode)
+            self.assertTrue(all(not set(a) & set(b) for a, b in zip(came, came[1:])), came)
 
     def test_the_body_parts_take_turns(self):
-        led = [catalog.hurt_part(name) for name in self.days(5)]
-        self.assertLessEqual(sum(a == b for a, b in zip(led, led[1:])), 3, led)
+        came = [{catalog.hurt_part(name) for name in names} for names in self.days(5)]
+        self.assertLessEqual(sum(bool(a & b) for a, b in zip(came, came[1:])), 5, came)
 
-    def test_a_skipped_move_and_one_tabbed_past_have_had_their_turn(self):
-        def skip(offer, now):
-            return sets(offer[0]["exercise"], now, count=1, result="skip", did=0)
+    def test_a_skipped_move_is_still_owed_the_same_day(self):
+        skipped = set()
 
-        def tab(offer, now):
-            return sets(offer[1]["exercise"], now, swapped=[offer[0]["exercise"]])
+        def answer(name, o, now):
+            if name in ("dips", "squats") and name not in skipped:
+                skipped.add(name)
+                return sets(name, now, count=1, result="skip", did=0)
+            return sets(name, now, o["goal"])
 
-        self.assertEqual(set(self.days(5, skip)), set(MOVES))
-        tabbed_to = []
-        led = self.days(5, lambda offer, now: tabbed_to.append(offer[1]["exercise"]) or tab(offer, now))
-        self.assertTrue(all(a != b for a, b in zip(led, led[1:])), led)
-        self.assertEqual({*led, *tabbed_to}, set(MOVES))
+        came = self.days(1, answer)
+        for name in ("dips", "squats"):
+            self.assertGreaterEqual(sum(name in names for names in came), 2, came)
 
     def test_the_log_keeps_every_move_he_tabbed_past(self):
         answers = iter([json.dumps({"result": "skip", "exercise": "squats", "swapped": ["dips", "plank", 7]})])
@@ -196,28 +200,20 @@ class TestRotation(RecoveryCase):
             self.m.remind(self.m.load_config())
         [line] = self.m.read_local()
         self.assertEqual((line["exercise"], line["swapped"], line["result"]), ("squats", ["dips", "plank"], "skip"))
-        self.assertEqual([name for name, _ in schedule.turns([line])], ["dips", "plank", "squats"])
+        had = rounds.offers([line], self.m.day_of(line["ts"]), self.m.day_of)
+        self.assertEqual([(name, did) for name, did, _ in had], [("dips", False), ("plank", False), ("squats", False)])
 
-    def test_sets_he_logs_himself_count_for_half_a_turn(self):
-        had = [("dips", True), ("squats", False), ("plank", False), ("lunges", False)]
-        waits = schedule.waits(["dips", "squats", "plank", "lunges", "push-ups"], had)
-        self.assertEqual(waits, {"dips": 7.5, "squats": 2, "plank": 1, "lunges": 0, "push-ups": 15})
-
-    def test_a_move_he_does_on_his_own_every_day_still_gets_a_card(self):
+    def test_sets_he_logs_himself_are_that_moves_turn_today_and_owed_again_tomorrow(self):
+        mine = sets("dips", NOW - 3600, result="manual")
         for mode in ("schedule", "mixed"):
-            cards = iter(range(1000))
-
-            def answer(offer, now):
-                done = sets(offer[0]["exercise"], now)
-                return done + sets("push-ups", now + 1800, result="manual") if next(cards) % 4 == 3 else done
-
-            led = self.days(7, answer, mode=mode)
-            self.assertIn("push-ups", led, led)
-            self.assertEqual(set(led), set(MOVES))
+            cfg = config(self.m, mode=mode)
+            self.assertEqual(self.m.options(cfg, mine, NOW)[-1]["exercise"], "dips")
+            tomorrow = rounds.Round(cfg, MOVES, mine, NOW + DAY, self.m.day_of)
+            self.assertIn("dips", tomorrow.owed)
 
     def test_three_sets_are_one_turn(self):
-        self.assertEqual(schedule.turns([*sets("dips", NOW), *sets("squats", NOW + 3600), *sets("squats", NOW + 7200, result="manual")]),
-                         [("dips", False), ("squats", False)])
+        today = self.m.day_of(NOW)
+        self.assertEqual(rounds.done([*sets("dips", NOW), *sets("squats", NOW + 600, result="manual")], today, self.m.day_of), {"dips", "squats"})
 
 
 class TestHubPlan(ModuleCase):
