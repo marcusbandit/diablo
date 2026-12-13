@@ -447,9 +447,18 @@ class TestWaitingOnABlindWatch(Case):
         self.minutes(30)
         self.assertEqual((self.state(), len(self.turns())), ("held", 1))
 
+    def test_one_he_let_go_is_not_messaged(self):
+        self.waiting(ci=("failure",))
+        self.minutes(180)
+        sent, self.world.settles = len(self.world.sent), False
+        self.tap("Let it go")
+        for _ in range(12):
+            self.tick(t3settle.RECHECK_S)
+        self.assertEqual(len(self.world.sent), sent)
+
     def test_his_own_message_in_it_makes_it_his(self):
         self.waiting(ci=("failure",))
-        self.minutes(12)
+        self.minutes(16)
         self.world.run("mcp:a", by="user")
         self.world.wait_on("mcp:a", PR_WATCH)
         self.minutes(30)
@@ -457,7 +466,7 @@ class TestWaitingOnABlindWatch(Case):
 
     def test_partner_work_finished_after_a_message_is_still_reported(self):
         self.waiting(project=APP)
-        self.minutes(20)
+        self.minutes(16)
         self.assertEqual((len(self.world.sent), self.turns()), (1, []))
         self.world.merged(7)
         self.world.threads["mcp:a"]["thread"]["pendingBackgroundTasks"] = []
@@ -468,7 +477,7 @@ class TestWaitingOnABlindWatch(Case):
     def test_a_watch_already_reported_as_done_is_looked_into_too(self):
         self.waiting(ci=("failure",))
         db.set_watch("mcp:a", "done", db.get_watch("mcp:a")["created"])
-        self.tick(t3settle.RECHECK_S)
+        self.tick(t3settle.RECHECK_S + 60)
         self.assertEqual((len(self.world.sent), self.state()), (1, "open"))
 
 
@@ -510,6 +519,7 @@ class TestChecks(unittest.TestCase):
         self.assertEqual(self.problem([done("success"), done("skipped"), done("neutral")]), pulls.GREEN)
         self.assertEqual(self.problem([done("failure"), running]), pulls.PENDING)
         self.assertEqual(self.problem([done("cancelled")]), pulls.FAILED)
+        self.assertEqual(self.problem([done("cancelled"), done("success")]), pulls.GREEN)
         self.assertEqual(self.problem(statuses=[{"state": "error"}]), pulls.FAILED)
         self.assertEqual(self.problem(statuses=[{"state": "pending"}]), pulls.PENDING)
         self.assertEqual(self.problem([running], conflicts=True), pulls.CONFLICTS)

@@ -514,7 +514,7 @@ def stalled(watch, data, now=None):
 
 def _stalled(watch, data, record, now):
     grace = waits_on_a_watch(data)
-    if grace is None or now - float(record.get("looked_at") or 0) < LOOK_S:
+    if grace is None or record.get("let_go") or now - float(record.get("looked_at") or 0) < LOOK_S:
         return None
     record["looked_at"] = now
     try:

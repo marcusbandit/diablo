@@ -133,6 +133,12 @@ def fetch_checks(repo, sha):
     return runs, _listed(f"/repos/{repo}/commits/{sha}/status", "statuses")
 
 
+def _counted(runs):
+    """The check runs that say something: a cancelled one gives way to another run of the same name."""
+    kept = {run.get("name") for run in runs if run["conclusion"] != "cancelled"}
+    return [run for run in runs if run["conclusion"] != "cancelled" or run.get("name") not in kept]
+
+
 def problem(pr):
     """What an open pull request from read() waits for its thread to do: CONFLICTS with its base, FAILED
     checks once all of them have finished, GREEN and still not merged, or PENDING while checks run. A
@@ -145,7 +151,7 @@ def problem(pr):
         runs, statuses = fetch_checks(pr["repo"], pr["head"])
         if any(run["status"] != "completed" for run in runs) or any(one["state"] == "pending" for one in statuses):
             return PENDING
-        red = any(run["conclusion"] in RED for run in runs) or any(one["state"] in ("failure", "error") for one in statuses)
+        red = any(run["conclusion"] in RED for run in _counted(runs)) or any(one["state"] in ("failure", "error") for one in statuses)
     except (httpx.HTTPError, ValueError, KeyError, AttributeError, TypeError) as error:
         raise Unknown(f"GitHub did not list the checks of {pr['url']}: {type(error).__name__} {error}"[:200]) from error
     return FAILED if red else GREEN
