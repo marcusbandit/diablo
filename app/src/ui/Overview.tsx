@@ -18,7 +18,7 @@ import { S } from "../strings";
 import { stack, stackLine } from "../tasks";
 import { color, font, radius, space, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
-import { money } from "../usage";
+import { costText } from "../usage";
 import { useGlance } from "../useGlance";
 import { useNow } from "../useNow";
 import { useUpdate } from "../useUpdate";
@@ -148,7 +148,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
           <Row icon={Bell} label={S.glance.reminders} value={soon ? (soon[0] ? S.glance.in(countdown(soon[0].due, now)) : S.glance.noReminders) : null} onPress={() => go("/reminders")} />
           <Row icon={Briefcase} label={S.glance.work} value={stackLine(tasks)} onPress={() => go("/work")} />
           {leg ? <Row icon={Plane} label={S.glance.trip} value={`${leg.leg.from.code} ${leg.leg.to.code}`} onPress={openTrip} /> : null}
-          <Row icon={Meter} label={S.rooms.usage} value={glance.usage && glance.usage.total.cost !== null ? S.usage.today(money(glance.usage.total.cost)) : null} onPress={() => go("/usage")} />
+          <Row icon={Meter} label={S.rooms.usage} value={glance.usage && glance.usage.total.cost !== null ? S.usage.today(costText(glance.usage.total.cost, glance.usage.total.state)) : null} onPress={() => go("/usage")} />
           <Rule />
           <Row icon={Basket} label={S.glance.groceries} value={shop ? (shop.count ? `${shop.count} ${S.glance.toBuy}` : S.glance.nothingToBuy) : null} onPress={() => go("/groceries")} />
         </>

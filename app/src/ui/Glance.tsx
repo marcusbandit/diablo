@@ -180,6 +180,7 @@ export const UsagePanel = memo(function UsagePanel({ u }: { u: Usage | null }) {
       {u ? (
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
           <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.body }}>
+            {u.total.cost !== null && u.total.state === "at least" ? S.usage.atLeast("") : ""}
             <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{u.total.cost === null ? S.usage.unknown : money(u.total.cost)}</Text>
             {` ${S.usage.spentToday}`}
           </Text>

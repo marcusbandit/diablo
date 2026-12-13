@@ -13,6 +13,7 @@ const TOP = 10;
 const GUTTER = 50;
 const EDGE = 6;
 const CARD = 172;
+const WIDE_CARD = 204;
 const TICK = 64;
 const DAY_TICK = 40;
 const BLANK = 72;
@@ -20,9 +21,9 @@ const tabular = { fontVariant: ["tabular-nums"] } as const;
 
 export const tintOf = (id: string) => tint[id] ?? color.sub;
 
-function Reading({ slot, metric, left, right }: { slot: Slot; metric: Counted; left?: number; right?: number }) {
+function Reading({ slot, metric, width, left, right }: { slot: Slot; metric: Counted; width: number; left?: number; right?: number }) {
   return (
-    <View pointerEvents="none" style={{ position: "absolute", top: 0, left, right, width: CARD, padding: space(2.5), gap: space(1), borderRadius: radius.field, backgroundColor: color.press }}>
+    <View pointerEvents="none" style={{ position: "absolute", top: 0, left, right, width, padding: space(2.5), gap: space(1), borderRadius: radius.field, backgroundColor: color.press }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(2) }}>
         <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.sub }}>{slot.name}</Text>
         {slot.parts.length === 1 ? null : <Text style={{ color: color.text, fontFamily: font.medium, ...type.sub, ...tabular }}>{slot.parts.length ? slotText(slot.total, slot.state !== "exact", metric) : S.usage.nothing}</Text>}
@@ -48,6 +49,7 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric, he
   const plot = Math.max(0, width - GUTTER - EDGE);
   const at = picked !== null && picked < list.length ? picked : null;
   const n = list.length;
+  const card = plot > WIDE_CARD * 1.6 ? WIDE_CARD : CARD;
   const tick = chart.step === "day" && n <= 7 ? DAY_TICK : TICK;
 
   const gesture = useMemo(() => {
@@ -129,7 +131,7 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric, he
                 {t.text}
               </Text>
             ))}
-            {at !== null ? <Reading slot={list[at]} metric={metric} {...(x(at) - GUTTER > plot / 2 ? { left: Math.max(0, Math.min(GUTTER, x(at) - CARD - space(3))) } : { right: Math.max(0, Math.min(EDGE, width - x(at) - CARD - space(3))) })} /> : null}
+            {at !== null ? <Reading slot={list[at]} metric={metric} width={card} {...(x(at) - GUTTER > plot / 2 ? { left: Math.max(0, Math.min(GUTTER, x(at) - card - space(3))) } : { right: Math.max(0, Math.min(EDGE, width - x(at) - card - space(3))) })} /> : null}
           </>
         ) : width ? (
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>

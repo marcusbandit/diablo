@@ -198,7 +198,7 @@ function Spending({ u, metric, wide }: { u: Usage; metric: Counted; wide: boolea
           </View>
         </>
       )}
-      <Breakdown u={u} list={list} metric={metric} />
+      {u.total.calls ? <Breakdown u={u} list={list} metric={metric} /> : null}
     </View>
   );
 }
