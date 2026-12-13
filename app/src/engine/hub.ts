@@ -31,6 +31,7 @@ const MEAL_PHOTO = 120_000;
 const PRACTICE = 20_000;
 /** A big app is named in a few calls of up to two minutes each; past this the saved names are read instead. */
 const NAMING = 5 * 60_000;
+const USAGE = 30_000;
 /** A cold hub asks GitHub first, which can take a while. */
 const RELEASE = 30_000;
 /** The hub waits up to 25 s for claude to show its sign-in link. */
@@ -204,6 +205,10 @@ export class Hub {
 
   async nextTrip(): Promise<Trip | null> {
     return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
+  }
+
+  usage(days: number): Promise<unknown> {
+    return this.call("GET", `/v1/usage?days=${days}`, undefined, { timeoutMs: USAGE });
   }
 
   async furigana(texts: string[]): Promise<[string, string][][] | null> {

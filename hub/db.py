@@ -1884,7 +1884,8 @@ def usage_totals(since, until=None):
     query = (
         "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
         " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
-        " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced FROM usage_calls WHERE ts >= ?"
+        " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced,"
+        " MAX(CASE WHEN ok = 1 AND cost IS NULL THEN ts END) AS unpriced_at FROM usage_calls WHERE ts >= ?"
     )
     args = [since]
     if until is not None:
@@ -1899,7 +1900,7 @@ def usage_days(since):
     with _lock:
         rows = _conn.execute(
             "SELECT service, date(ts, 'unixepoch', 'localtime') AS day, COUNT(*) AS calls, SUM(units) AS units,"
-            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost"
+            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
             " FROM usage_calls WHERE ts >= ? GROUP BY service, day ORDER BY day",
             (since,),
         ).fetchall()
@@ -1911,7 +1912,7 @@ def usage_hours(start):
     with _lock:
         rows = _conn.execute(
             "SELECT service, CAST((ts - ?) / 3600 AS INTEGER) AS hour, COUNT(*) AS calls,"
-            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost"
+            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
             " FROM usage_calls WHERE ts >= ? GROUP BY service, hour ORDER BY hour",
             (start, start),
         ).fetchall()

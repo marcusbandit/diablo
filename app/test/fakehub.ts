@@ -7,6 +7,7 @@ import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, L
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
 import { type FakeMeal, fakeMeals, mealDays, workoutHistory } from "./fakehistory";
+import { type UsageMode, usageReport } from "./fakeusage";
 
 export const CODE = "ABCD-EFGH";
 
@@ -229,6 +230,7 @@ export class FakeHub {
   calendar: Block = calendarBlock();
   /** The reminders the den counts down to: invented. */
   reminders: Reminder[] = [];
+  usage: UsageMode = "full";
   /** The next flight, as GET /v1/flights/next answers; null when there is none. */
   trip: Trip | null = null;
   /** What he remembers: invented facts. */
@@ -530,6 +532,12 @@ export class FakeHub {
     }
     if (path === "/v1/workout/days") return this.json(workoutHistory(daysAgo(0), url.searchParams.get("since") ?? "", url.searchParams.get("until") ?? ""));
     if (path === "/v1/reminders") return this.json({ reminders: this.reminders, now: Date.now() / 1000 });
+    if (path === "/v1/usage") {
+      if (this.usage === "down") return this.json({ detail: "down" }, 503);
+      if (this.usage === "old") return this.json({ services: [], free: [], generated: Date.now() / 1000 });
+      if (this.usage === "slow") await Bun.sleep(20_000);
+      return this.json(usageReport(Number(url.searchParams.get("days") ?? 14), this.usage));
+    }
     if (path === "/v1/flights/next") return this.json({ trip: this.trip, now: Date.now() / 1000 });
     if (path === "/v1/sections/taste/panel") return this.json({ section: "taste", objects: [this.tasteBlock()], generated: Date.now() / 1000 });
     if (path === "/v1/sections/calendar/panel") return this.json({ section: "calendar", objects: [this.calendar], generated: Date.now() / 1000 });

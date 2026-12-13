@@ -647,6 +647,10 @@ export class Engine {
     }
   }
 
+  async usage(days: number): Promise<unknown> {
+    return (await this.hub?.usage(days).catch(() => null)) ?? null;
+  }
+
   /** What his plain words meant, or null when no hub answered in time. */
   async resolve(kind: string, text: string, signal?: AbortSignal): Promise<Resolved | null> {
     return (await this.hub?.resolve(kind, text, signal).catch(() => null)) ?? null;

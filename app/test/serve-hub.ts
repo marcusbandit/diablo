@@ -18,6 +18,7 @@
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
 import { fakeSay, FakeHub, seed, seedCues, seedDays, seedFlight, seedGroups, seedJapanese, seedLong, seedMail, seedMilim, seedWork } from "./fakehub";
+import { USAGE_MODES, type UsageMode } from "./fakeusage";
 
 const port = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 8799);
 const hub = new FakeHub(port + 1);
@@ -250,6 +251,11 @@ Bun.serve({
       const { seconds } = (await req.json().catch(() => ({}))) as { seconds?: number };
       hub.restart((seconds ?? 20) * 1000);
       return Response.json({ ok: true });
+    }
+    if (url.pathname === "/fake/usage") {
+      const { mode } = (await req.json().catch(() => ({}))) as { mode?: UsageMode };
+      if (mode && USAGE_MODES.includes(mode)) hub.usage = mode;
+      return Response.json({ mode: hub.usage });
     }
     if (url.pathname === "/fake/say") return fakeSay(hub, req);
     if (url.pathname === "/fake/fail") {

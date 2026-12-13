@@ -202,6 +202,8 @@ export type UsageDay = {
   calls?: number;
   cost?: number | null;
   tokens?: number;
+  /** Calls that day without a known price. */
+  unpriced?: number;
 };
 
 export type UsageHour = {
@@ -210,6 +212,8 @@ export type UsageHour = {
   calls: number;
   cost: number | null;
   tokens: number;
+  /** Calls that hour without a known price. */
+  unpriced?: number;
 };
 
 export type UsageService = {
@@ -239,6 +243,60 @@ export type UsageService = {
   hours?: UsageHour[];
   history_unit: string;
   models: UsageModelRow[];
+  /** What to show over the days asked for, or null when none were. */
+  shown?: UsageShown | null;
+};
+
+/** `at least` is short by calls without a price, `unknown` has a null cost, `plan` and `credits` are not money. */
+export type CostState = "exact" | "at least" | "unknown" | "plan" | "credits";
+
+export type UsageLeft = {
+  label: string;
+  /** The share left, 0 to 1. */
+  left: number;
+  /** What is left in `unit`, or null for a plan window. */
+  amount: number | null;
+  unit: string;
+  resets_at: number | null;
+  starts_at: number | null;
+  /** The share that would be left at an even pace since the period began. */
+  even: number | null;
+  renews: boolean;
+  state: "ok" | "near" | "out";
+};
+
+export type UsageShown = {
+  active: boolean;
+  counts: boolean;
+  cost: number | null;
+  cost_state: CostState;
+  plan_month: number | null;
+  tokens: number;
+  calls: number;
+  call_word: string;
+  unplaced: number;
+  limits: UsageLeft[];
+  balance: { amount: number; unit: string } | null;
+  models: { model: string | null; calls: number; tokens: number; cost: number | null; cost_state: CostState }[];
+};
+
+export type UsageTotal = {
+  cost: number | null;
+  cost_state: CostState;
+  /** The flat plans a month, beside the cost and never in it. */
+  plan_month: number | null;
+  plan_unknown: boolean;
+  tokens: number;
+  calls: number;
+};
+
+/** What each hour of today or each day used, by service id, never a running total. */
+export type UsageChart = {
+  step: "hour" | "day";
+  start: number;
+  end: number;
+  points: { at: number; cost: Record<string, number>; tokens: Record<string, number>; unpriced: string[] }[];
+  unplaced: number;
 };
 
 export type UsageReport = {
@@ -247,4 +305,7 @@ export type UsageReport = {
   generated: number;
   since?: number | null;
   ttl?: number;
+  days?: number | null;
+  total?: UsageTotal | null;
+  chart?: UsageChart | null;
 };

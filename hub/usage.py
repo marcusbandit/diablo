@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import db, fishaudio, settings
+from . import db, fishaudio, settings, usageview
 
 logger = logging.getLogger(__name__)
 
@@ -491,7 +491,7 @@ def _history(days, service, field, start, count=DAYS):
         value = row.get(field)
         out.append({"day": day, "value": round(float(value or 0), 4), "calls": int(row.get("calls") or 0),
                     "cost": round(float(row["cost"]), 6) if row.get("cost") is not None else None,
-                    "tokens": int(row.get("tokens") or 0)})
+                    "tokens": int(row.get("tokens") or 0), "unpriced": int(row.get("unpriced") or 0)})
     return out
 
 
@@ -502,7 +502,7 @@ def _hours(rows, service, midnight, now):
         row = by_hour.get(n) or {}
         out.append({"at": midnight + n * 3600, "calls": int(row.get("calls") or 0),
                     "cost": round(float(row["cost"]), 6) if row.get("cost") is not None else None,
-                    "tokens": int(row.get("tokens") or 0)})
+                    "tokens": int(row.get("tokens") or 0), "unpriced": int(row.get("unpriced") or 0)})
     return out
 
 
@@ -825,7 +825,8 @@ HISTORY_UNIT = {"claude": "usd", "openrouter": "calls", "fireworks": "tokens", "
 
 def report(since=None, now=None, wait=False, days=None):
     """The report GET /v1/usage answers with. days, when named, sets how far history and models reach
-    back, today counted, and adds each service's `window` over the same days."""
+    back, today counted, and adds each service's `window` and `shown` over the same days, `total` and
+    `chart` (usageview.py)."""
     now = now or time.time()
     reach = min(KEEP_DAYS, max(1, int(days))) if days else None
     midnight = _midnight(now)
@@ -854,13 +855,19 @@ def report(since=None, now=None, wait=False, days=None):
         service["history"] = _history(by_day, sid, HISTORY_FIELD[sid], start, reach or DAYS)
         service["hours"] = _hours(by_hour, sid, midnight.timestamp(), now)
         service["history_unit"] = HISTORY_UNIT[sid]
-        service["models"] = [
+        rows = [
             {"model": row["model"] or "unknown", "calls": row["calls"], "units": round(float(row["units"] or 0), 1),
              "tokens": int(row["tokens"] or 0), "cost": round(float(row["cost"]), 6) if row["cost"] is not None else None,
              "unpriced": int(row["unpriced"] or 0)}
             for row in models if row["service"] == sid
-        ][:6]
-    return {"services": services, "free": FREE, "generated": now, "since": since, "ttl": PROVIDER_TTL}
+        ]
+        service["models"] = rows[:6]
+        service["shown"] = usageview.shown(service, rows, start.timestamp(), now, reach == 1,
+                                             (window.get(sid) or {}).get("unpriced_at")) if reach else None
+    end = midnight + datetime.timedelta(days=1)
+    return {"services": services, "free": FREE, "generated": now, "since": since, "ttl": PROVIDER_TTL, "days": reach,
+            "total": usageview.total(services) if reach else None,
+            "chart": usageview.chart(services, reach == 1, start.timestamp(), end.timestamp()) if reach else None}
 
 
 def warm():
@@ -891,8 +898,8 @@ def headline(service):
     month, provider_numbers = service["month"], service.get("provider") or {}
     if service["id"] in ("openrouter", "fireworks") and provider_numbers.get("month") is not None:
         figure = _money(float(provider_numbers["month"]))
-    elif service["id"] == "claude" and month["cost"] is not None:
-        figure = _money(month["cost"])
+    elif service["cost_kind"] == "api value":
+        figure = f"{_money(service['plan_month'])} a month" if service["plan_month"] else "a flat plan"
     else:
         figure = _amount(month["units"], service["unit"])
     worst = max((limit for limit in service["limits"] if not limit.get("renews")), key=lambda limit: limit.get("fraction") or 0, default=None)
@@ -913,6 +920,7 @@ def summary():
     lines = []
     for service in report()["services"]:
         figure, words = headline(service)
-        lines.append(f"{service['name']} ({service['does']}): {figure} {service.get('span') or 'this month'}, {words}. "
+        span = "" if service["cost_kind"] == "api value" else f" {service.get('span') or 'this month'}"
+        lines.append(f"{service['name']} ({service['does']}): {figure}{span}, {words}. "
                      f"{service['source_note']}")
     return "\n".join(lines)

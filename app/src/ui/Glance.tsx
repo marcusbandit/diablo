@@ -12,6 +12,7 @@ import type { Groceries } from "../groceries";
 import { S } from "../strings";
 import { type Stack, taskTime } from "../tasks";
 import { color, font, radius, space, type } from "../tokens";
+import { money, tightest, type Usage } from "../usage";
 import { useNow } from "../useNow";
 import { openAsk } from "./Ask";
 import { Path, StatusChip } from "./Flight";
@@ -167,6 +168,28 @@ export const WorkPanel = memo(function WorkPanel({ stack }: { stack: Stack }) {
         <Text style={{ color: color.dim, fontFamily: font.medium, ...type.sub }}>
           {[more ? S.needs.more(more) : "", failed ? S.tasks.failed(failed) : "", done ? S.glance.done(done) : ""].filter(Boolean).join(S.live.sep)}
         </Text>
+      ) : null}
+    </Panel>
+  );
+});
+
+export const UsagePanel = memo(function UsagePanel({ u }: { u: Usage | null }) {
+  const near = u ? tightest(u) : null;
+  return (
+    <Panel title={S.rooms.usage} onPress={() => router.push("/usage")}>
+      {u ? (
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
+          <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.body }}>
+            {u.total.cost !== null && u.total.state === "at least" ? S.usage.atLeast("") : ""}
+            <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{u.total.cost === null ? S.usage.unknown : money(u.total.cost)}</Text>
+            {` ${S.usage.spentToday}`}
+          </Text>
+          {near ? (
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: near.limit.state === "ok" ? color.sub : color.attention, fontFamily: font.medium, ...type.sub, ...tabular }}>
+              {`${near.service.name} ${near.limit.state === "out" ? S.usage.state.out.toLowerCase() : S.usage.left(`${Math.round(near.limit.left * 100)}%`)}`}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
     </Panel>
   );

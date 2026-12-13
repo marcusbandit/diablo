@@ -32,6 +32,7 @@ const ROOMS: Record<string, { section: string; name: string }> = {
   "/calendar": { section: "calendar", name: S.rooms.calendar },
   "/practice": { section: "home", name: S.rooms.practice },
   "/reminders": { section: "home", name: S.rooms.reminders },
+  "/usage": { section: "home", name: S.rooms.usage },
   "/camera": { section: "home", name: S.rooms.camera },
 };
 

@@ -270,6 +270,14 @@ export const Calendar = ({ ink }: { ink: string }) => (
   </Glyph>
 );
 
+export const Meter = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M4.600 18.500a9 9 0 1 1 14.800 0" />
+      <Path d="M12 14l4-5" />
+      <Circle cx={12} cy={14} r={1} />
+  </Glyph>
+);
+
 /** An open book, for what he knows. */
 export const Book = ({ ink }: { ink: string }) => (
   <Glyph ink={ink}>

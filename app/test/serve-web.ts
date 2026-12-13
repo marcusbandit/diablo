@@ -6,6 +6,7 @@
 import { join } from "node:path";
 
 import { fakeSay, FakeHub, seed, seedCues, seedFlight, seedGroups, seedLong, seedMail, seedMilim, seedWork } from "./fakehub";
+import { USAGE_MODES, type UsageMode } from "./fakeusage";
 
 const hub = new FakeHub();
 hub.chatDelayMs = 9000;
@@ -43,6 +44,11 @@ const server = Bun.serve({
       const { on } = (await req.json().catch(() => ({}))) as { on?: boolean };
       if (typeof on === "boolean") hub.cameraOn = on;
       return Response.json({ on: hub.cameraOn });
+    }
+    if (url.pathname === "/fake/usage") {
+      const { mode } = (await req.json().catch(() => ({}))) as { mode?: UsageMode };
+      if (mode && USAGE_MODES.includes(mode)) hub.usage = mode;
+      return Response.json({ mode: hub.usage });
     }
     if (url.pathname === "/fake/say") return fakeSay(hub, req);
     if (url.pathname === "/fake/fail") {

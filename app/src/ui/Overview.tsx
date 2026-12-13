@@ -18,15 +18,16 @@ import { S } from "../strings";
 import { board, boardLine, stack } from "../tasks";
 import { color, font, radius, space, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
+import { costText, stillToday } from "../usage";
 import { useGlance } from "../useGlance";
 import { useNow } from "../useNow";
 import { useUpdate } from "../useUpdate";
 import { useWhatChanged } from "../useWhatChanged";
 import { AskRow, Chip } from "./Ask";
 import { claudeOut, ClaudeNotice } from "./Claude";
-import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "./Glance";
+import { GroceriesPanel, RemindersPanel, TripPanel, UsagePanel, WorkPanel } from "./Glance";
 import { EarsToggle } from "./Ears";
-import { Alert, Basket, Bell, Book, Briefcase, Calendar, Camera, Cutlery, Dumbbell, Plane, Power, Sliders, Torii } from "./Icon";
+import { Alert, Basket, Bell, Book, Briefcase, Calendar, Camera, Cutlery, Dumbbell, Meter, Plane, Power, Sliders, Torii } from "./Icon";
 import { PersonaSwitch } from "./PersonaSwitch";
 import { offered, UpdateOffer, WhatChanged } from "./Update";
 
@@ -98,6 +99,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   // The drawer stays mounted while shut: its clock runs only while it shows.
   const now = useNow(variant === "page" || working || open, 30_000);
   const state = doing(s, false);
+  const spent = stillToday(glance.usage, now)?.total;
   const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const cards = useTasks();
   const tasks = useMemo(() => stack(cards, now), [cards, now]);
@@ -150,6 +152,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
           <Row icon={Bell} label={S.glance.reminders} value={soon ? (soon[0] ? S.glance.in(countdown(soon[0].due, now)) : S.glance.noReminders) : null} onPress={() => go("/reminders")} />
           <Row icon={Briefcase} label={S.glance.work} value={boardLine(board(cards, now))} onPress={() => go("/work")} />
           {leg ? <Row icon={Plane} label={S.glance.trip} value={`${leg.leg.from.code} ${leg.leg.to.code}`} onPress={openTrip} /> : null}
+          <Row icon={Meter} label={S.rooms.usage} value={spent && spent.cost !== null ? S.usage.today(costText(spent.cost, spent.state)) : null} onPress={() => go("/usage")} />
           <Rule />
           <Row icon={Basket} label={S.glance.groceries} value={shop ? (shop.count ? `${shop.count} ${S.glance.toBuy}` : S.glance.nothingToBuy) : null} onPress={() => go("/groceries")} />
         </>
@@ -224,6 +227,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
               <GroceriesPanel g={glance.groceries} />
             </View>
             <WorkPanel stack={tasks} />
+            <UsagePanel u={stillToday(glance.usage, now)} />
           </View>
           {glance.trip ? (
             <View style={{ flex: wide ? 1 : undefined, minWidth: 0 }}>

@@ -74,6 +74,20 @@ export const macro = {
 } as const;
 
 /**
+ * Each paid service in the usage chart, its colour wherever it shows. The same checked steps as the
+ * training groups with the palette's orange and magenta, in the order its validator passed them;
+ * the desktop launcher uses the same hues. Only dots and lines wear them.
+ */
+export const service: Record<string, string> = {
+  openrouter: group.push,
+  claude: "#e76624",
+  fish: group.pull,
+  groq: group.legs,
+  cartesia: "#e24d8b",
+  fireworks: group.core,
+};
+
+/**
  * Eaten minus burned, on either side of zero: a cool and a warm step checked against raised with the
  * dataviz validator, neither of them a macro's colour. Charts also say it with an arrow and a word.
  */
