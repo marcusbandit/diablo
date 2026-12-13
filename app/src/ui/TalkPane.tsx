@@ -303,8 +303,10 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const atEnd = useRef(true);
   const [away, setAway] = useState(false);
   const pane = useId();
+  const focus = useFocus();
+  const wanted = focus && focus.section === section ? focus : null;
   const report = useRef(() => undefined as void);
-  report.current = () => engine.look(pane, open ? { section, seeing, atEnd: atEnd.current, who } : null);
+  report.current = () => engine.look(pane, open ? { section, seeing, atEnd: atEnd.current && !wanted, who } : null);
   const setEnd = useCallback((end: boolean) => {
     atEnd.current = end;
     report.current();
@@ -315,7 +317,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
     atEnd.current = true;
     lastY.current = 0;
   }, [section, who]);
-  useEffect(() => report.current(), [section, who, open, seeing]);
+  useEffect(() => report.current(), [section, who, open, seeing, wanted]);
   useEffect(() => () => engine.look(pane, null), [pane]);
   const places = useRef(new Map<number, number>());
 
@@ -344,7 +346,15 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const lines = useMemo(() => only(all, who), [all, who]);
   const shown = lines.length > limit ? lines.slice(-limit) : lines;
   const line = s.unread[section] ?? null;
-  const filteredKey = useMemo(() => lines[firstUnread(lines, line) ?? -1]?.key ?? null, [view, line]);
+  const filtered = useRef<{ view: string; line: number | null; key: string | null; seen: number }>({ view: "", line: null, key: null, seen: 0 });
+  const filteredKey = useMemo(() => {
+    const held = filtered.current.view === view && filtered.current.line === line ? filtered.current : { view, line, key: null, seen: 0 };
+    const key = held.key ?? (line == null ? null : (lines[firstUnread(lines, Math.max(line, held.seen + 1)) ?? -1]?.key ?? null));
+    const fresh = held !== filtered.current;
+    const watched = !fresh && held.key == null && atEnd.current;
+    filtered.current = { view, line, key: watched ? null : key, seen: watched ? (lines.findLast((l) => l.id != null)?.id ?? 0) : held.seen };
+    return filtered.current.key;
+  }, [view, line, lines]);
   const rows = useMemo(() => {
     const at = who == null ? firstUnread(lines, line) : lines.findIndex((l) => l.key === filteredKey);
     return arrange(lines, at);
@@ -356,17 +366,15 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
 
   // A line asked for from elsewhere, such as where a memory came from: fetch back until it is
   // held, show enough lines to hold it, scroll to it and mark it for a moment.
-  const focus = useFocus();
-  const wanted = focus && focus.section === section ? focus : null;
   useEffect(() => {
     if (!wanted) return;
     choosePersona(null);
     let live = true;
     void engine.reach(section, wanted.id).then((found) => {
       if (!live) return;
+      if (found) setEnd(false);
       clearFocus();
       if (!found) return;
-      setEnd(false);
       const all = engine.getState().conversations[section] ?? EMPTY;
       const need = all.length - all.findIndex((l) => l.id === wanted.id) + 2;
       seek.current = wanted.id;

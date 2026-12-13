@@ -1092,10 +1092,6 @@ export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
   ];
 }
 
-/**
- * A conversation spread over days, so the day lines show: one from nine days back, the past week
- * by weekday, yesterday evening and this morning, and nothing else. Every line invented.
- */
 export function seedGroups(hub: FakeHub, now = Date.now() / 1000) {
   const at = (back: number, h: number, m: number) => {
     const d = new Date(now * 1000);
@@ -1133,6 +1129,10 @@ export async function fakeSay(hub: FakeHub, req: Request): Promise<Response> {
   return Response.json({ id: m.id, read: hub.reads });
 }
 
+/**
+ * A conversation spread over days, so the day lines show: one from nine days back, the past week
+ * by weekday, yesterday evening and this morning, and nothing else. Every line invented.
+ */
 export function seedDays(hub: FakeHub, now = Date.now() / 1000) {
   const day = 86400;
   hub.messages = [];

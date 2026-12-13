@@ -373,7 +373,7 @@ export class Engine {
     const list = fresh.flatMap(({ id, sent }): Arrival[] => {
       const m = byId.get(id);
       if (!m || m.meta?.superseded_by != null) return [];
-      const from = m.role === "assistant" ? "theirs" : m.role === "user" && !sent ? "own" : "other";
+      const from = m.role === "assistant" ? "theirs" : m.role === "user" && !sent && m.source !== "schedule" ? "own" : "other";
       const seen = !this.behind && looks.some((l) => l.atEnd && (l.who == null || l.who === this.speaker(m)));
       return [{ id, from, seen, open: !this.behind && looks.length > 0 }];
     });
@@ -410,7 +410,7 @@ export class Engine {
     for (const [section, mark] of Object.entries(this.store.marks)) {
       if (!mark.share) continue;
       try {
-        await hub.markRead(section, mark.read);
+        if ((await hub.markRead(section, mark.read)) < mark.read) continue;
       } catch {
         continue;
       }

@@ -195,6 +195,34 @@ describe("the New line in the app", () => {
     expect(line(e)).toBeNull();
   });
 
+  test("a scheduled prompt is not his message, so it reads nothing", async () => {
+    const h = fakeHub();
+    const e = await open(h, memoryDisk(), null);
+    const missed = say(h, "The example page changed, sir.");
+    await until(() => line(e) === missed.id);
+    const prompt = h.say("Check the example page", MAIN, "user", { client_id: "scheduled-1" });
+    prompt.source = "schedule";
+    h.push({ kind: "message", section: MAIN, id: prompt.id });
+    await until(() => e.state.conversations[MAIN].some((l) => l.id === prompt.id));
+    expect(line(e)).toBe(missed.id);
+    expect(h.reads[MAIN] ?? 0).toBeLessThan(missed.id);
+  });
+
+  test("a position the hub could not take in full is sent again", async () => {
+    const h = fakeHub();
+    const e = await open(h);
+    const asked: number[] = [];
+    h.read = (_section: string, id: number) => {
+      asked.push(id);
+      return asked.length < 2 ? id - 1 : id;
+    };
+    const m = say(h, "Dinner is at eight, sir.");
+    await until(() => asked.length === 1);
+    e.kick();
+    await until(() => asked.length === 2);
+    expect(asked).toEqual([m.id, m.id]);
+  });
+
   test("a line sent from the outbox later does not read what came meanwhile", async () => {
     const hub = fakeHub();
     const e = await open(hub, memoryDisk(), null);

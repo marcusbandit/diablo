@@ -14,7 +14,7 @@ const midnight = (ts: number) => {
 };
 
 /**
- * The divider above a day's first line: Today, Yesterday, the weekday within the past week, then
+ * The day of a quoted line: Today, Yesterday, the weekday within the past week, then
  * the date, with the year only when it is not this year. Local time, so midnight is his midnight.
  */
 export function dayLabel(ts: number, now: number = Date.now() / 1000): string {

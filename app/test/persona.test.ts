@@ -41,6 +41,3 @@ describe("one persona's conversation", () => {
     expect(only(lines, "diablo").map((l) => l.key)).toEqual(["a", "b", "e"]);
   });
 });
-
-describe("names above replies", () => {
-});
