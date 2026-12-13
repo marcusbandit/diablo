@@ -5,12 +5,14 @@ session never falls into one phrase. {meaning} is the English, {line} the Japane
 
 ASK, AGAIN, REPEATED and STILL hold a list for each kind of question. Every line in them says in words
 what he is to give back, the English meaning or the Japanese, since a bare word with a question mark
-sounds the same for both.
+sounds the same for both. KNOW asks for the meaning of a word he has not learned yet, and COLOUR names
+how well he has a word, right before the question. Only lines said after his guess hold {meaning}, but
+for the questions that ask for its Japanese.
 """
 
 import random
 
-from . import answers, personas
+from . import answers, green, personas
 
 RIGHT = {
     personas.DIABLO: ("Exactly, {meaning}.", "Correct.", "{meaning}, yes.", "Very good.", "Precisely.", "Just so.", "That's it.",
@@ -34,8 +36,22 @@ REVEAL_SAID = {
     personas.DIABLO: ("It's {line}.", "That would be {line}.", "You'd say {line}."),
     personas.MILIM: ("It's {line}!", "You say {line}!", "That's {line}."),
 }
-NEW = ("Here's a new one. {line} means {meaning}. Can you say {line}?", "New word. {line} is {meaning}. Try saying {line}.",
-       "Here's a new word. {line} means {meaning}. Say it after me, {line}.")
+NOT_QUITE = ("Not quite, {line} actually means {meaning}.", "Good try, but {line} means {meaning}.",
+             "Not that one, {line} means {meaning}.", "Fair guess, but {line} means {meaning}.")
+COLOUR = {
+    green.NEW: ("A new one.", "New word.", "Brand new one."),
+    green.RED: ("A red one.", "Red word.", "This one's red."),
+    green.YELLOW: ("A yellow one.", "Yellow word.", "This one's yellow."),
+    green.GREEN: ("A green one.", "Green word.", "This one's green."),
+}
+KNOW = ("{line}. Do you know what that means?", "Do you know what {line} means in English?", "{line}. Any idea what that means?")
+GUESS = {
+    answers.MEAN: ("Have a guess. What could {line} mean?", "Try one guess. What might {line} mean in English?",
+                   "Take a wild guess. What does {line} mean?", "Give it one guess. What could {line} mean in English?"),
+    answers.SAY: ("Have a try anyway.", "Give it a go in Japanese.", "Just try to say it in Japanese."),
+    answers.REPLY: ("Have a try anyway.", "Give it a go in Japanese.", "Just try to say it in Japanese."),
+}
+GO_ON = ("Go on then, what does {line} mean?", "Tell me then, what is {line} in English?", "Good, what does {line} mean in English?")
 ASK = {
     answers.MEAN: ("{line}. What does that mean in English?", "What does {line} mean?", "{line}. What's that in English?",
                    "What's the English for {line}?", "How about {line}? What does it mean?"),

@@ -247,6 +247,32 @@ class ColourCase(CoachCase):
         self.assertEqual(row["ruby"], [["鳥", "とり"]])
 
 
+class GuessCase(CoachCase):
+    def test_a_right_guess_brings_the_word_back_and_moves_no_colour(self):
+        coach.mark("水", False, now=NOW)
+        coach.mark("水", True, how=green.GUESS, now=NOW + 2 * DAY)
+        held = coach.cards()[coach.HEARD]["水"]
+        self.assertEqual((colour("水"), held["box"]), (green.RED, 0))
+        self.assertTrue(NOW + 2 * DAY < held["due"] < NOW + 3 * DAY)
+        for days in (3, 4):
+            self.assertEqual(colour("水"), green.RED)
+            coach.mark("水", True, now=NOW + days * DAY)
+        self.assertEqual(colour("水"), green.YELLOW)
+
+    def test_a_guess_keeps_a_learned_word_in_its_box(self):
+        due = learn("水")
+        box = coach.cards()[coach.HEARD]["水"]["box"]
+        coach.mark("水", True, how=green.GUESS, now=due)
+        held = coach.cards()[coach.HEARD]["水"]
+        self.assertEqual(held["box"], box)
+        self.assertLess(held["due"], due + DAY)
+
+    def test_a_guess_is_not_counted_as_right(self):
+        coach.mark("水", True, how=green.GUESS, now=NOW)
+        word = next(one for one in coach.words() if one["word"] == "水")
+        self.assertEqual((word["right"], word["missed"], word["days"]), (0, 0, 0))
+
+
 class SpellingCase(CoachCase):
     def two_waters(self):
         old_word("みず", [(NOW - 5 * DAY, True, "heard"), (NOW - 4 * DAY, True, "heard")], 2, NOW, "みず", "water")

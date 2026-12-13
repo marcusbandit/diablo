@@ -9,8 +9,9 @@ only a little off counts as close, never as a miss, since the ears mishear more 
 judge() reads an answer by the kind of question that is open. Asked what a line means, he may say the
 line to himself first: a repeat of it, a piece of it or a fragment of Japanese gives ECHO, a filler
 alone gives HUM, and a meaning after it is judged alone. Asked to say something in Japanese, his
-Japanese is the answer. A question he puts after an answer (asked()) does not spoil the answer. What it
-cannot settle it calls UNSURE and Haiku decides
+Japanese is the answer. A question he puts after an answer (asked()) does not spoil the answer. Where he was
+asked whether he knows the word (if_known), a yes alone gives KNOWS, and a yes or no in front of a meaning is
+taken off it. What it cannot settle it calls UNSURE and Haiku decides
 (hub/practice.py). The ears use the same functions to end his turn the moment a clear answer is in
 (voice/practice.py), so both sides always agree.
 """
@@ -24,6 +25,7 @@ from . import furigana, romaji
 
 RIGHT, CLOSE, UNSURE, ECHO = "right", "close", "unsure", "echo"
 GIVE_UP, REPEAT, STOP, WAIT, HINT, HUM = "give up", "repeat", "stop", "wait", "hint", "hum"
+KNOWS, TELL = "knows", "tell"
 MEAN, SAY_AFTER, SAY, REPLY = "mean", "repeat", "say", "answer"
 SPEAKING = (SAY_AFTER, SAY, REPLY)
 
@@ -81,11 +83,27 @@ _STOP = re.compile(
     r"(?: (?:please|thanks|thank you|now|diablo|milim|sir))*$"
 )
 _GIVE_UP = re.compile(
-    r"^(?:(?:um+|uh+|hm+|well|no|oh|sorry|okay) )*(?:(?:i )?(?:really |still )?(?:do not|dunno|did not) ?(?:know|remember|get it|get that|"
-    r"have a clue|recall)?(?: (?:that|this)(?: one)?| it| what that (?:is|means))?|no idea|no clue|not sure|i am not sure|i have no (?:idea|clue)|"
+    r"^(?:(?:um+|uh+|hm+|well|no|nope|nah|oh|sorry|okay) )*(?:(?:i )?(?:really |still )?(?:do not|dunno|did not) ?(?:know|remember|get it|get that|"
+    r"have a clue|recall)?(?: (?:that|this)(?: one)?| it| what (?:that |it |this )?(?:is|means?))?(?: yet| either| sorry)?|no idea|no clue|not sure|i am not sure|"
+    r"i have no (?:idea|clue)|i do not think so|not really|not yet|never heard (?:it|that|of it|of that)|nope|nah|"
     r"pass|skip(?: (?:it|this|that)(?: one)?)?|next(?: (?:one|word|please))?|i give up|give up|tell me(?: the answer)?|"
     r"what (?:is|was) (?:it|the answer)|what does (?:it|that) mean|i forgot(?: (?:it|that)(?: one)?)?|you tell me|no)$"
 )
+_TELL = re.compile(
+    r"^(?:(?:um+|uh+|hm+|well|no|nope|nah|oh|sorry|okay|yes|please|just|can you|could you|will you|i do not know|no idea|not sure|i want you to) )*"
+    r"(?:(?:please |just )?tell me(?: (?:the answer|it|what (?:it|that|this) (?:is|means)))?|you tell me|pass|"
+    r"skip(?: (?:it|this|that)(?: one)?)?|next(?: (?:one|word))?|i give up|give up|"
+    r"what (?:is|was) (?:it|the answer)|what does (?:it|that|this) mean|"
+    r"(?:i )?(?:do not|would not|can not) (?:want to |like to )?(?:guess|try)|no guess(?:es)?)(?: please)?$"
+)
+_KNOWS = re.compile(
+    r"^(?:(?:um+|uh+|oh|well|hm+|ah+) )*(?:(?:yes|yeah|yep|yup|sure|of course|okay|all right|definitely|i (?:think )?(?:i )?(?:do|know)"
+    r"(?: (?:it|that|this|that one|this one|what (?:it|that|this) (?:is|means)))?|i think so|i believe so|maybe|"
+    r"(?:i will|i can|let me) (?:try|guess)) ?)+$"
+)
+_OPENING = re.compile(
+    r"^\W*(?:(?:um+|uh+|oh|well|hm+)\W+)*(?:(yes|yeah|yep|yup|sure|i do|i know (?:it|that|this)(?: one)?|i think so|maybe)|"
+    r"no idea|no|nope|nah|not really|not sure|i'?m not sure|i (?:don'?t|do not)(?: know)?(?: (?:it|that|this)(?: one)?)?)\b[\s,.;:!?、。]+(?:(?:but|and)\s+)?", re.I)
 _REPEAT = re.compile(
     r"^(?:(?:sorry|um+|uh+|wait|oh|please|can you|could you|will you|would you|hm+|okay) )*"
     r"(?:(?:say|play|repeat|read|do|hear)(?: (?:it|that|this|the word|the line|that one|me))?(?: (?:again|once more|one more time|slower|slowly|more slowly))*"
@@ -308,6 +326,50 @@ def control(text):
     return ""
 
 
+def tells(text):
+    """Whether he asks to be told the answer, or will not guess, rather than only not knowing it."""
+    return bool(_TELL.match(plain(text, fold=False)))
+
+
+def steers(text):
+    """Whether these words alone would steer the practice or answer "do you know it?", so a line that has
+    them for its meaning is not asked that way."""
+    return bool(_KNOWS.match(plain(text, fold=False)) or control(text))
+
+
+def _opened(text):
+    """(the rest, whether he doubts it) of a line that opens with a yes or a no, or (text, False)."""
+    rest, doubts = str(text or "").replace("’", "'"), False
+    while found := _OPENING.match(rest):
+        if not _TOKEN.search(rest[found.end():].lower()):
+            break
+        rest, doubts = rest[found.end():], doubts or not found.group(1)
+    return rest, doubts
+
+
+def doubted(text):
+    """Whether he said he does not know it before he gave a meaning in the same line."""
+    return _opened(text)[1]
+
+
+def _known(text, item):
+    """judge() for a line to "do you know what it means?" that matches no meaning as it stands."""
+    if _KNOWS.match(plain(text, fold=False)):
+        return KNOWS, ""
+    if tells(text):
+        return GIVE_UP, text
+    steered = control(text)
+    if steered:
+        return steered, text
+    rest, doubts = _opened(text)
+    if rest == text:
+        return None
+    found, left = judge(rest, dict(item, if_known=False))
+    if found == UNSURE:
+        return UNSURE, text
+    return (GIVE_UP if doubts else KNOWS, "") if found in (ECHO, HUM) else (found, left)
+
+
 def _consonants(heard):
     return re.sub("[aiueo]", "", heard)
 
@@ -403,7 +465,7 @@ def _one_word_off(text, left, line):
 
 def judge(text, item):
     """(verdict, words) for his line while item is the open question. words is what is left of his line
-    to judge, without the practice line he said to himself. item has kind, line, reading and accept."""
+    to judge, without the practice line he said to himself. item has kind, line, reading, accept and if_known."""
     text = str(text or "")
     accepted = item.get("accept") or ()
     if item.get("kind") in SPEAKING:
@@ -418,6 +480,10 @@ def judge(text, item):
     bare = " ".join(word for word in _tokens(text) if not _UM.match(word))
     if any(plain(bare) == plain(answer) for answer in accepted):
         return RIGHT, text
+    if item.get("if_known"):
+        found = _known(text, item)
+        if found:
+            return found
     before, question = asked(text)
     if question and not _GUESS.match(plain(question, fold=False)) and judge(before, item)[0] == RIGHT:
         return RIGHT, text

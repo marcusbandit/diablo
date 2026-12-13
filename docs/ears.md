@@ -144,7 +144,7 @@ it, or he goes quiet.
 - The audio for a right answer and the next question is made while he thinks.
 - A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
   matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, 3 s after a
-  line that only repeats the question, so the meaning can still follow, and 9 s after a hum. That first
+  line that only repeats the question, so the meaning can still follow, 0.9 s after a no to "do you know it", and 9 s after a hum. That first
   unsettled reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
 - Every line of his goes to the hub, which always has something to say to it. Only a window without words
   is silence. When the hub needs the model, which takes 1 to 5 s, the `filler` of the question is said

@@ -8,10 +8,14 @@ describe("reading the session", () => {
   test("a question about a word shows the word, one to say in Japanese shows the English", () => {
     const coach = new FakeCoach();
     coach.take("start", "");
-    expect(readPractice(coach.view())?.session?.open).toEqual({ id: "q0", ask: "mean", big: "天気", small: "" });
+    expect(readPractice(coach.view())?.session?.open).toEqual({
+      id: "q0", ask: "mean", big: "天気", small: "", colour: "red", word: "",
+      pitch: [{ moras: [["て", 1], ["ん", 0], ["き", 0]], drop: false }],
+    });
     coach.take("answer", "weather");
     const now = readPractice(coach.view())?.session;
-    expect(now?.open).toEqual({ id: "q1", ask: "say", big: "water, please", small: "" });
+    expect(now?.open).toEqual({ id: "q1", ask: "say", big: "water, please", small: "", colour: "yellow", word: "", pitch: null });
+    expect(now?.was).toEqual({ line: "天気", meaning: "weather", right: true, colour: "yellow", word: "", pitch: null });
     expect(now?.right).toBe(1);
   });
 
@@ -22,7 +26,25 @@ describe("reading the session", () => {
     coach.take("stop", "");
     expect(readPractice(coach.view())).toEqual({ on: false, session: null, last: { right: 0, missed: 1 } });
     expect(readPractice(null)).toBeNull();
-    expect(readPractice({ on: true, session: { id: 2, status: "paused", item: { kind: "else" }, lines: "bad" } })?.session).toEqual({ id: 2, asking: false, right: 0, missed: 0, open: null, lines: [] });
+    expect(readPractice({ on: true, session: { id: 2, status: "paused", item: { kind: "else" }, lines: "bad" } })?.session).toEqual({ id: 2, asking: false, right: 0, missed: 0, open: null, was: null, lines: [] });
+  });
+
+  test("a line to say in Japanese never carries its word or its pitch while it is open, and has the pitch after", () => {
+    const coach = new FakeCoach();
+    coach.take("start", "");
+    coach.take("answer", "weather");
+    const view = coach.view();
+    Object.assign(view.session!.item, { word: "水", pitch: [{ moras: [["み", 0]], drop: false }] });
+    expect(readPractice(view)?.session?.open).toMatchObject({ word: "", pitch: null });
+    coach.take("answer", "水をください");
+    const now = readPractice(coach.view())?.session;
+    expect(now?.was?.pitch?.[0].moras.map(([kana]) => kana).join("")).toBe("みずをください");
+    expect(now?.open).toMatchObject({ word: "買う", colour: "green" });
+  });
+
+  test("a hub that sends no colour or a broken pitch shows neither", () => {
+    const item = { id: "a", kind: "mean", line: "犬", colour: "blue", pitch: [{ moras: [] }] };
+    expect(readPractice({ on: true, session: { id: 1, status: "asking", item } })?.session?.open).toEqual({ id: "a", ask: "mean", big: "犬", small: "", colour: null, word: "", pitch: null });
   });
 });
 
