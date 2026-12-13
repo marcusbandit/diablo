@@ -101,7 +101,7 @@ function Answers({ ask }: { ask: Ask }) {
   if (stuck?.state === "failed")
     return (
       <View style={{ gap: space(2) }}>
-        <Text style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{stuck.error || S.ask.failed}</Text>
+        <Text style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{S.ask.failed}</Text>
         <Option label={S.work.again} strong disabled={false} share={false} onPress={() => void engine.retry(stuck.clientId)} />
       </View>
     );
