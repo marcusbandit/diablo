@@ -463,9 +463,12 @@ presence draw them natively.
 The coach mode session (docs/voice.md). Nothing of it is in the messages.
 
 - `GET /v1/coach`: `{on, session, last}`. `session` is null when none is open, else `{id, persona, status
-  ("asking" or "paused"), started, right, missed, item, lines}`. `item` is the open question without its
+  ("asking" or "paused"), started, right, missed, item, was, lines}`. `item` is the open question without its
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
-  they would give it away. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
+  they would give it away. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
+  word when the line holds more, and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
+  `{moras: [[kana, 0 or 1], ...], drop}`, 1 for high, `drop` true when the voice falls after the last one. `was` is the
+  line he answered last, `{id, line, meaning, right, colour, pitch}`, with the colour his answer gave it, or null. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
   session.
 - `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
   much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked
@@ -481,6 +484,7 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
 A spoken `POST /v1/chat` reaches practice by itself while a question is open. The ears send `practice`, the
 id of the question it answers. Such a reply has `backend` `coach` and `id` null, and adds `coach` (the
 open question with its accepted answers and `ahead`, the words for a right answer and the next question,
+`colour`, `word` and `pitch` as above and `if_known`, true when he was asked whether he knows the word,
 or null when it is over), `say_parts` (what to say, line by line), `verdict`, `was` (the question just
 answered) and `quiet`, true when nothing is to be said: practice waits for him after a second silence. `coach` has
 `filler` too, a word to say while a line that needs the model is judged. A reply of the

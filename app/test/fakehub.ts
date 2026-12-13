@@ -50,6 +50,9 @@ export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
   };
 }
 
+/** An accent phrase from kana with their heights, such as "い0 ぬ1". */
+const phrase = (steps: string, drop = false) => ({ moras: steps.split(" ").map((s) => [s.slice(0, -1), Number(s.slice(-1))]), drop });
+
 /** Japanese practice with a handful of fixed questions, judged by a plain match. */
 export class FakeCoach {
   on = false;
@@ -58,11 +61,14 @@ export class FakeCoach {
   missed = 0;
   last: { right: number; missed: number } | null = null;
   lines: { id: number; ts: number; role: string; text: string; verdict: string }[] = [];
+  was: object | null = null;
   readonly items = [
-    { kind: "mean", line: "天気", reading: "てんき", meaning: "weather", ask: "天気?", accept: ["weather"] },
-    { kind: "say", line: "水をください", reading: "みずをください", meaning: "water, please", ask: "How do you say water, please?", accept: ["水をください", "みずをください"] },
-    { kind: "repeat", line: "駅はどこですか", reading: "えきはどこですか", meaning: "where is the station", ask: "A new one. 駅はどこですか", accept: ["駅はどこですか"] },
-    { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"] },
+    { kind: "mean", line: "天気", reading: "てんき", meaning: "weather", ask: "A red one. 天気. Do you know what that means?", accept: ["weather"], colour: "red", after: "yellow", word: "天気", pitch: [phrase("て1 ん0 き0")] },
+    { kind: "say", line: "水をください", reading: "みずをください", meaning: "water, please", ask: "A yellow one. How do you say water, please?", accept: ["水をください", "みずをください"], colour: "yellow", after: "yellow", word: "水", pitch: [phrase("み0 ず1 を1 く1 だ1 さ1 い0")] },
+    { kind: "mean", line: "昨日本を買いました", reading: "きのうほんをかいました", meaning: "I bought a book yesterday", ask: "This one's green. What does 昨日本を買いました mean?", accept: ["I bought a book yesterday"], colour: "green", after: "green", word: "買う", pitch: [phrase("き0 の1 う0"), phrase("ほ1 ん0 を0"), phrase("か0 い1 ま1 し0 た0")] },
+    { kind: "mean", line: "犬", reading: "いぬ", meaning: "dog", ask: "A new one. Do you know what 犬 means in English?", accept: ["dog"], colour: "new", after: "red", word: "犬", pitch: [phrase("い0 ぬ1", true)] },
+    { kind: "repeat", line: "駅はどこですか", reading: "えきはどこですか", meaning: "where is the station", ask: "A red one. Say 駅はどこですか.", accept: ["駅はどこですか"], colour: "red", after: "red", word: "駅", pitch: null },
+    { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"], colour: "", after: "", word: "", pitch: null },
   ];
 
   words() {
@@ -107,15 +113,15 @@ export class FakeCoach {
   view() {
     const it = this.item;
     const hidden = it.kind === "say";
-    const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden || it.kind === "repeat" ? it.meaning : "" };
+    const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden ? it.meaning : "", colour: it.colour, word: hidden || it.word === it.line ? "" : it.word, pitch: hidden ? null : it.pitch };
     return this.on
-      ? { on: true, last: null, session: { id: 1, persona: "diablo", status: "asking", right: this.right, missed: this.missed, item, lines: this.lines } }
+      ? { on: true, last: null, session: { id: 1, persona: "diablo", status: "asking", right: this.right, missed: this.missed, item, was: this.was, lines: this.lines } }
       : { on: false, last: this.last, session: null };
   }
 
   take(what: string, text: string) {
     if (what === "start") {
-      Object.assign(this, { on: true, right: 0, missed: 0, lines: [] });
+      Object.assign(this, { on: true, right: 0, missed: 0, was: null, lines: [] });
       this.say("assistant", `With pleasure. ${this.item.ask}`);
     } else if (what === "stop") {
       if (this.on) this.last = { right: this.right, missed: this.missed };
@@ -129,6 +135,7 @@ export class FakeCoach {
       const good = this.item.accept.some((a) => a === text.toLowerCase().trim());
       this.say("user", text, good ? "right" : "give_up");
       const was = this.item;
+      this.was = { line: was.line, meaning: was.meaning, right: good, colour: good ? was.after : was.colour && "red", pitch: was.kind === "say" ? was.pitch : null };
       this.at += 1;
       if (good) this.right += 1;
       else this.missed += 1;

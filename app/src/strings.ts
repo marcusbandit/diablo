@@ -227,6 +227,7 @@ export const S = {
     empty: "No practice yet, sir.",
     words: "Words",
     colour: { green: "Green", yellow: "Yellow", red: "Red", new: "New" },
+    pitch: "Pitch pattern",
     none: { green: "No green words yet, sir.", yellow: "No yellow words, sir.", red: "No red words, sir.", new: "No new words, sir." },
     offline: "I can't reach the hub, sir.",
   },

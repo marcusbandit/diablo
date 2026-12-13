@@ -123,7 +123,15 @@ def verdict(item, text):
 def settled(item, text):
     """The verdict when his words so far already answer the question, else None."""
     found = verdict(item, text) if str(text or "").strip() else None
+    if _may_guess(item, found, text):
+        return None
     return found if found in SETTLED and not answers.aside(found, text, item) else None
+
+
+def _may_guess(item, found, text):
+    """Whether he only said he does not know a word he was asked about, and did not ask to be told it. A
+    guess may follow, so his turn waits as long as after a near answer."""
+    return bool(found == answers.GIVE_UP and (item or {}).get("if_known") and not answers.tells(text))
 
 
 def ends(item, quiet, text):
@@ -132,6 +140,8 @@ def ends(item, quiet, text):
     if text is None:
         return quiet >= TRAILING_S
     found = verdict(item, text) if text.strip() else answers.HUM
+    if _may_guess(item, found, text):
+        return quiet >= CLOSE_S
     if found in SETTLED and not answers.aside(found, text, item):
         return True
     if found == answers.HUM:
