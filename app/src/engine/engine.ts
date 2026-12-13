@@ -803,6 +803,16 @@ export class Engine {
     return this.hub.mealPhoto(file);
   }
 
+  /** The food log by day, or null while no hub answers. */
+  async mealDays(since: string, until: string, detail?: string): Promise<unknown> {
+    return (await this.hub?.mealDays(since, until, detail).catch(() => null)) ?? null;
+  }
+
+  /** The training log by day, or null while no hub answers. */
+  async workoutDays(since: string, until: string): Promise<unknown> {
+    return (await this.hub?.workoutDays(since, until).catch(() => null)) ?? null;
+  }
+
   /** How the meal log and Health Connect stand. Rejects while no hub answers. */
   async mealSync(): Promise<unknown> {
     if (!this.hub) throw new HubError(0, "no hub answers");

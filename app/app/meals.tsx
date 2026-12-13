@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Image, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated";
@@ -14,7 +14,6 @@ import { newClientId } from "../src/engine/store";
 import {
   type Amounts,
   amount,
-  byDay,
   canSave,
   type Draft,
   editAct,
@@ -27,28 +26,31 @@ import {
   logTextAct,
   MACROS,
   type Meal,
-  type Meals,
   readDraft,
-  readMeals,
   reestimateAct,
   removeAct,
-  REST,
-  split,
   totals,
-  unitOf,
 } from "../src/meals";
+import { readMealHistory } from "../src/mealdays";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
+import { addDays, rangeOf } from "../src/periods";
 import { pickPhotos } from "../src/pick";
 import { S } from "../src/strings";
-import { color, font, macro, radius, space, tone, type } from "../src/tokens";
+import { color, font, radius, space, tone, type } from "../src/tokens";
+import { Card, SpanSwitch, Stepper } from "../src/ui/Charts";
 import { Cross, Picture, Plus } from "../src/ui/Icon";
+import { BalanceTrend, CalorieTrend, count, DayEnergy, DayNutrients, NutrientTrend } from "../src/ui/MealCharts";
 import { Group, Line as SettingLine } from "../src/ui/SettingsRows";
 import { useStored } from "../src/ui/Stored";
 import { engine, useEngine } from "../src/useEngine";
+import { before, localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
 
 const SECTION = "meals";
-const WIDE = 600;
+/** Two columns of cards from here, each still wide enough for a month of bars. */
+const WIDE = 720;
+/** The meal day rolls over at this hour, as on the hub. */
+const DAY_ROLL = 4;
 const ROW = 56;
 const MAX = 980;
 /** The hub gives the estimate a minute, so a log waits a little longer than that. */
@@ -70,14 +72,15 @@ type Sheet = {
 
 type Pending = { key: string; what: string };
 
+/** A day comes with the 30 before it, for its averages; a week or month with the one before. */
+async function readHistory({ span, day }: PeriodView) {
+  if (span === "day") return readMealHistory(await engine.mealDays(addDays(day, -30), day, day));
+  const range = rangeOf(span, day);
+  return readMealHistory(await engine.mealDays(before(range, span).since, range.until));
+}
+
 const label = (k: Key) => T.nutrients[k] ?? k;
 const clock = (ts: number) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-
-function dayName(offset: number, start: number) {
-  if (offset === 0) return T.today;
-  if (offset === 1) return T.yesterday;
-  return new Date(start * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
-}
 
 function macroLine(n: Amounts | null) {
   if (!n) return "";
@@ -86,12 +89,8 @@ function macroLine(n: Amounts | null) {
     .join(", ");
 }
 
-function Heading({ children, big = false }: { children: string; big?: boolean }) {
-  return big ? (
-    <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{children}</Text>
-  ) : (
-    <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small, letterSpacing: 0.2 }}>{children}</Text>
-  );
+function Heading({ children }: { children: string }) {
+  return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small, letterSpacing: 0.2 }}>{children}</Text>;
 }
 
 function Chip({ label: text, onPress, ink = color.text }: { label: string; onPress: () => void; ink?: string }) {
@@ -99,7 +98,7 @@ function Chip({ label: text, onPress, ink = color.text }: { label: string; onPre
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      style={({ pressed }) => ({ alignSelf: "flex-start", backgroundColor: color.raised, opacity: pressed ? 0.7 : 1, borderRadius: radius.control, paddingHorizontal: space(3), paddingVertical: space(2) })}
+      style={({ pressed }) => ({ alignSelf: "flex-start", backgroundColor: color.press, opacity: pressed ? 0.7 : 1, borderRadius: radius.control, paddingHorizontal: space(3), paddingVertical: space(2) })}
     >
       <Text style={{ color: ink, fontFamily: font.medium, ...type.sub }}>{text}</Text>
     </Pressable>
@@ -121,55 +120,10 @@ function Button({ text, onPress, kind = "plain", disabled = false }: { text: str
   );
 }
 
-/** Where the day's energy came from: one bar split by protein, carbs and fat, their grams under it. */
-function MacroBar({ n }: { n: Amounts }) {
-  const parts = split(n);
-  return (
-    <View style={{ gap: space(3) }}>
-      <View style={{ flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: color.raised, gap: parts ? 2 : 0 }}>
-        {parts ? MACROS.map((k) => (parts[k] > 0 ? <View key={k} style={{ flex: parts[k], backgroundColor: macro[k] }} /> : null)) : null}
-      </View>
-      <View style={{ flexDirection: "row", gap: space(3) }}>
-        {MACROS.map((k) => (
-          <View key={k} style={{ flex: 1, minWidth: 0, gap: space(0.5) }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: macro[k] }} />
-              <Text numberOfLines={1} style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{label(k)}</Text>
-            </View>
-            <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>
-              {n[k] !== undefined ? amount(n[k]) : "0"}
-              <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}> g</Text>
-            </Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-/** The rest of the day's nutrients in a grid of small tiles. */
-function Rest({ n, columns }: { n: Amounts; columns: number }) {
-  const shown = REST.filter((k) => n[k] !== undefined);
-  if (!shown.length) return null;
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
-      {shown.map((k) => (
-        <View key={k} style={{ flexBasis: `${100 / columns - 3}%`, flexGrow: 1, minWidth: 0, backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5) }}>
-          <Text numberOfLines={1} style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{label(k)}</Text>
-          <Text style={{ color: color.text, fontFamily: font.medium, ...type.row }}>
-            {amount(n[k])}
-            <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{` ${unitOf(k)}`}</Text>
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function MealRow({ m, onPress, onReestimate, busy }: { m: Meal; onPress: () => void; onReestimate: () => void; busy: boolean }) {
+function MealRow({ m, last, onPress, onReestimate, busy }: { m: Meal; last: boolean; onPress: () => void; onReestimate: () => void; busy: boolean }) {
   const line = macroLine(m.nutrients);
   return (
-    <View style={{ borderBottomWidth: 1, borderBottomColor: color.line, paddingVertical: space(2.5), gap: space(2) }}>
+    <View style={{ borderBottomWidth: last ? 0 : 1, borderBottomColor: color.hisLine, paddingVertical: space(2.5), gap: space(2) }}>
       <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={m.what} style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: space(3), opacity: pressed ? 0.6 : 1 })}>
         <Text style={{ width: 44, color: color.dim, fontFamily: font.medium, ...type.sub, paddingTop: 1 }}>{clock(m.ts)}</Text>
         <View style={{ flex: 1, minWidth: 0, gap: space(0.5) }}>
@@ -183,7 +137,7 @@ function MealRow({ m, onPress, onReestimate, busy }: { m: Meal; onPress: () => v
           ) : null}
         </View>
         <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>
-          {m.kcal !== null ? m.kcal : ""}
+          {m.kcal !== null ? count(m.kcal) : ""}
           {m.kcal !== null ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}> kcal</Text> : null}
         </Text>
       </Pressable>
@@ -320,15 +274,22 @@ export default function MealsRoom() {
   const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
   const tick = s.panelTick[SECTION] ?? 0;
 
-  const [data, setData] = useState<Meals | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [known, setKnown] = useState<{ today: string; first: string | null | undefined }>({ today: localDay(DAY_ROLL), first: undefined });
+  const period = usePeriod("day", known.today, known.first);
+  const { span, day } = period;
+  const held = useHeld({ span, day }, readHistory, `${tick}/${s.link}`);
+  const data = held.data;
+  useEffect(() => {
+    if (data) setKnown((cur) => (cur.today === data.today && cur.first === data.first ? cur : { today: data.today, first: data.first }));
+  }, [data]);
+  /** Entries he just removed, or said are two meals, until the hub's answer is read again. */
+  const [removed, setRemoved] = useState<number[]>([]);
+  const [settled, setSettled] = useState<number[]>([]);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [busyIds, setBusyIds] = useState<number[]>([]);
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const running = useRef(0);
-  const taps = useRef(0);
   const looking = useRef(0);
   const retry = useRef<{ text: string; key: string } | null>(null);
 
@@ -339,32 +300,19 @@ export default function MealsRoom() {
     }, []),
   );
 
-  const load = useCallback(() => {
-    const at = taps.current;
-    void engine.panel(SECTION).then((got) => {
-      if (running.current > 0 || at !== taps.current) return;
-      const read = readMeals(got);
-      if (read) setData(read);
-      setFailed(!read);
-    });
-  }, []);
-  useEffect(load, [load, tick, s.link]);
+  const load = held.reload;
 
   const send = async (act: Record<string, unknown>): Promise<boolean> => {
-    running.current += 1;
-    taps.current += 1;
     setError("");
     const out = await engine.act(act, SECTION, LOG_MS);
-    running.current -= 1;
-    if ("error" in out) {
-      setError(out.error);
-      if (running.current === 0) load();
-      return false;
-    }
-    const read = readMeals(out.panel);
-    if (read) setData(read);
-    else if (running.current === 0) load();
-    return true;
+    if ("error" in out) setError(out.error);
+    await load();
+    return !("error" in out);
+  };
+
+  /** The newest entry is always today's, so that is the page to see it on. */
+  const showToday = () => {
+    if (span !== "day" || day !== known.today) period.home();
   };
 
   const logText = () => {
@@ -375,6 +323,7 @@ export default function MealsRoom() {
     retry.current = null;
     const p = { key, what: said.charAt(0).toUpperCase() + said.slice(1) };
     setPending((cur) => [p, ...cur]);
+    showToday();
     void send(logTextAct(said, key)).then((ok) => {
       setPending((cur) => cur.filter((x) => x.key !== key));
       if (ok) return;
@@ -434,6 +383,7 @@ export default function MealsRoom() {
     }
     const p = { key: kept.clientId, what: kept.what.trim() || kept.lines.map((l) => l.name.trim()).filter(Boolean).join(", ") };
     setPending((cur) => [p, ...cur]);
+    showToday();
     void send(logItemsAct(kept.lines, kept.what, kept.photo, kept.clientId)).then((ok) => {
       setPending((cur) => cur.filter((x) => x.key !== p.key));
       if (!ok) setSheet((cur) => cur ?? kept);
@@ -444,16 +394,16 @@ export default function MealsRoom() {
     const meal = sheet?.meal;
     if (!meal) return;
     close();
-    setData((cur) => (cur ? { ...cur, meals: cur.meals.filter((x) => x.id !== meal.id) } : cur));
-    void send(removeAct(meal.id));
+    setRemoved((cur) => [...cur, meal.id]);
+    void send(removeAct(meal.id)).then(() => setRemoved((cur) => cur.filter((x) => x !== meal.id)));
   };
 
   const keep = () => {
     const meal = sheet?.meal;
     if (!meal) return;
     close();
-    setData((cur) => (cur ? { ...cur, meals: cur.meals.map((x) => (x.id === meal.id ? { ...x, twin: null } : x)) } : cur));
-    void send(keepAct(meal.id));
+    setSettled((cur) => [...cur, meal.id]);
+    void send(keepAct(meal.id)).then(() => setSettled((cur) => cur.filter((x) => x !== meal.id)));
   };
 
   const reestimate = (id: number) => {
@@ -461,18 +411,28 @@ export default function MealsRoom() {
     void send(reestimateAct(id)).then(() => setBusyIds((cur) => cur.filter((x) => x !== id)));
   };
 
+  const { undo } = period;
+  const leave = () => {
+    if (undo()) return;
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => scroller.current?.scrollTo({ y: 0, animated: false }), [span]);
+
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS === "web") return;
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
         if (sheet) return close(), true;
         if (text) return setText(""), true;
+        if (undo()) return true;
         if (router.canGoBack()) return false;
         router.replace("/");
         return true;
       });
       return () => sub.remove();
-    }, [sheet, text]),
+    }, [sheet, text, undo]),
   );
 
   const keyboard = useReanimatedKeyboardAnimation();
@@ -481,62 +441,82 @@ export default function MealsRoom() {
   const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
   const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
 
-  const today = data?.today;
-  const days = data ? byDay(data.meals, data.dayStart) : [];
-  if (pending.length && !days.some((d) => d.offset === 0)) days.unshift({ offset: 0, start: data?.dayStart ?? 0, meals: [] });
+  const at = held.view;
+  const range = rangeOf(at.span, at.day);
+  const shown = data?.days.find((d) => d.day === at.day) ?? null;
+  const entries = (data?.detail?.day === at.day ? data.detail.meals : []).filter((x) => !removed.includes(x.id)).map((x) => (settled.includes(x.id) ? { ...x, twin: null } : x));
+  const waiting = data && at.day === data.today ? pending : [];
 
-  const summary = (
-    <View style={{ gap: space(6) }}>
-      <View>
-        <Text style={{ color: color.text, fontFamily: font.display, ...type.big, letterSpacing: -1 }}>{today?.kcal ?? 0}</Text>
-        <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{T.kcalToday}</Text>
-      </View>
-      {failed ? (
-        <Pressable onPress={load} accessibilityRole="button">
-          <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
-        </Pressable>
-      ) : null}
-      {error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{error}</Text> : null}
-      {today ? <MacroBar n={today.nutrients} /> : null}
-      {today ? <Rest n={today.nutrients} columns={2} /> : null}
-      <Group>
-        <SettingLine label={S.rooms.taste} onPress={() => router.push("/taste")} />
-        {synced === null ? null : <SettingLine label={T.sync} value={synced ? T.syncOn : T.syncOff} onPress={() => router.push("/mealsync")} />}
-      </Group>
-    </View>
+  const links = (
+    <Group>
+      <SettingLine label={S.rooms.taste} onPress={() => router.push("/taste")} />
+      {synced === null ? null : <SettingLine label={T.sync} value={synced ? T.syncOn : T.syncOff} onPress={() => router.push("/mealsync")} />}
+    </Group>
   );
 
-  const list = data ? (
-    <View style={{ gap: space(6) }}>
-      {!days.length ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.empty}</Text> : null}
-      {days.map((d) => (
-        <View key={d.offset} style={{ gap: space(1) }}>
-          <Heading big>{dayName(d.offset, d.start)}</Heading>
-          {d.offset === 0 ? pending.map((p) => <PendingRow key={p.key} p={p} />) : null}
-          {d.meals.map((meal) => (
-            <MealRow key={meal.id} m={meal} onPress={() => openMeal(meal)} onReestimate={() => reestimate(meal.id)} busy={busyIds.includes(meal.id)} />
-          ))}
-        </View>
-      ))}
-    </View>
-  ) : null;
+  const list = (
+    <Card title={T.entriesTitle}>
+      <View style={{ marginVertical: -space(2.5) }}>
+        {waiting.map((p) => <PendingRow key={p.key} p={p} />)}
+        {entries.map((meal, i) => (
+          <MealRow key={meal.id} m={meal} last={i === entries.length - 1} onPress={() => openMeal(meal)} onReestimate={() => reestimate(meal.id)} busy={busyIds.includes(meal.id)} />
+        ))}
+        {!entries.length && !waiting.length ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body, paddingVertical: space(2.5) }}>{T.emptyDay}</Text> : null}
+      </View>
+    </Card>
+  );
+
+  let left: ReactNode = null;
+  let right: ReactNode = null;
+  if (data && at.span === "day") {
+    left = (
+      <>
+        {shown ? <DayEnergy d={shown} history={data} /> : null}
+        {wide && shown ? <DayNutrients d={shown} history={data} /> : null}
+      </>
+    );
+    right = (
+      <>
+        {list}
+        {!wide && shown ? <DayNutrients d={shown} history={data} /> : null}
+        {links}
+      </>
+    );
+  } else if (data && at.span !== "day") {
+    const plot = { history: data, range, span: at.span, onPick: period.open };
+    left = (
+      <>
+        <CalorieTrend {...plot} />
+        <BalanceTrend {...plot} />
+      </>
+    );
+    right = (
+      <>
+        <NutrientTrend {...plot} />
+        {links}
+      </>
+    );
+  }
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
-      <MoodBlock mood={{ ...m, headline: S.rooms.meals }} label={S.state[now]} height={118} inset={insets.top} onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} backLabel={S.back} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6), width: "100%", maxWidth: MAX, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
-        {wide ? (
-          <View style={{ flexDirection: "row", gap: space(8) }}>
-            <View style={{ flex: 1, minWidth: 0 }}>{summary}</View>
-            <View style={{ flex: 1.2, minWidth: 0, paddingTop: space(2) }}>{list}</View>
-          </View>
-        ) : (
-          <View style={{ gap: space(8) }}>
-            {summary}
-            {list}
-          </View>
-        )}
+      <MoodBlock mood={{ ...m, headline: S.rooms.meals }} label={S.state[now]} height={118} inset={insets.top} onBack={leave} backLabel={S.back} />
+      <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6), gap: space(3), width: "100%", maxWidth: MAX, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
+        <View style={{ width: "100%", maxWidth: 480, alignSelf: "center" }}>
+          <SpanSwitch span={span} onChange={period.choose} />
+          <Stepper title={period.title} span={span} onBack={period.back} onNext={period.next} />
+        </View>
+        {held.failed && s.link !== "starting" ? (
+          <Pressable onPress={() => void load()} accessibilityRole="button" style={{ minHeight: 48, justifyContent: "center" }}>
+            <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
+          </Pressable>
+        ) : null}
+        {error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{error}</Text> : null}
+        <View style={{ flexDirection: wide ? "row" : "column", gap: space(3), opacity: held.stale ? 0.5 : 1 }}>
+          <View style={{ ...(wide ? { flex: 1 } : null), minWidth: 0, gap: space(3) }}>{left}</View>
+          <View style={{ ...(wide ? { flex: 1 } : null), minWidth: 0, gap: space(3) }}>{right}</View>
+        </View>
       </ScrollView>
       <Animated.View style={[{ flexDirection: "row", gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2), width: "100%", maxWidth: MAX, alignSelf: "center" }, bar]}>
         <Pressable

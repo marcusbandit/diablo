@@ -509,7 +509,8 @@ answered) and `quiet`, true when nothing is to be said: practice waits for him a
 main brain while practice is on carries `coach` and `say_parts` too, for the question to ask after it, with
 `later` true when the reply asks something itself and his answer to that comes first. A phone gets the
 question at the end of `reply`. An answer to a question that is no longer open is never judged against the
-new one: its `verdict` is `stale`, with the open question to ask, or `ended`.
+new one: its `verdict` is `stale`, with the open question to ask, or `ended`. `unclear` is a likely mishearing
+that he is asked to say again, and `sentence` a sentence he asked for; neither is an answer, and the question stays open.
 
 ## Questions
 
@@ -901,6 +902,26 @@ re-estimates an old meal (act `reestimate`, `{id}`) through `/v1/act`, and reads
 meals section's panel. The desktop meal card (meals/) reads and writes through `/v1/meals`; the brain has
 the same log through `meal_log`, `meal_status`, `meal_kind` and `meal_remove`. Act `kind` `{id?, kind}` says what an entry was, the
 newest one without an id, the same as `meal_kind`.
+
+`GET /v1/meals/days?since=YYYY-MM-DD&until=YYYY-MM-DD&detail=YYYY-MM-DD` is the history behind the Meals
+room's day, week and month: `{"today", "first", "targets", "estimated": true, "now", "days", "detail"?}`.
+`days` holds every day from `since` to `until` (at most today, at most 120 days), logged or not:
+`{day, state, kcal, entries, kinds, without_kcal, nutrients, have, burned, balance}`. `state` is `none`
+(nothing logged, which is no data and not zero, so `kcal` is null), `running` (today), `part` (an entry
+without calories, or only snacks and drinks) or `whole`. `have` counts the entries that carry each
+nutrient. `burned` is `{kcal, until, state: whole | running | part}` or null, the total he burned that
+day, resting and active, from the phone's `total_calories` records clipped to the day: the app that
+covers the most of it, else the day's report. `balance` is `kcal` minus burned, only when both sides are
+whole, or both still running with the burn at most two hours old, else null. `first` is the first day with an entry. `targets` has only what
+he set: `food.target_kcal` as `kcal`, and `meals.target.<nutrient>`. `detail` adds that day's entries
+newest first, `{day, meals}`. A date that is not one is a 400.
+
+`GET /v1/workout/days?since=&until=` is the same for training: `{"today", "first", "now", "days": [{day,
+moves: [{id, name, group, timed, sets: [reps or seconds], kg?: [kg or null],
+kinds?: [total | added | assisted | null]}], trainings: [{what,
+minutes, effort}]}]}`, at most 400 days, a day running 07:00 to 07:00. It reads pushup's whole log and the
+hub's inbox. `group` is the library's, or `other` for a move it does not know. A day after `first` with
+nothing in it is a rest day; one before it is unknown.
 
 `food_delivery_options` (hub/modules/food.py) answers "what should I order?" from Uber Eats, read
 only. It needs no login: Uber Eats' web endpoints (`getSearchFeedV1`, `getStoreV1` under

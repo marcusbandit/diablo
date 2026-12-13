@@ -13,7 +13,8 @@ A day runs from four in the morning to four in the morning, so one late evening 
 there were cards does not count, since the ears wrote his Japanese down as English; counted() leaves
 those out, and the card's own count of misses says how many there are. Saying a word after the voice is no
 proof that he knows it, right or wrong, so such a try (how ECHO) is kept and moves no colour. Neither does a
-right guess at a word he first said he did not know (how GUESS).
+right guess at a word he first said he did not know (how GUESS), nor a right answer to one whose answer he
+was told moments before (how TOLD by ear, TOLD_SAY when he says it himself).
 
 A word he has met in kana and in kanji is one word: two spellings with one reading and a shared
 meaning, unless they are written with different kanji, which are then different words (home()). It
@@ -28,7 +29,8 @@ from . import furigana, settings
 NEW, RED, YELLOW, GREEN = "new", "red", "yellow", "green"
 COLOURS = (GREEN, YELLOW, RED, NEW)
 ECHO, GUESS = "echo", "guess"
-UNPROVEN = (ECHO, GUESS)
+TOLD, TOLD_SAY = "told", "told say"
+UNPROVEN = (ECHO, GUESS, TOLD, TOLD_SAY)
 DAYS = 3
 DAY_STARTS_S = 4 * 3600
 _KANJI = re.compile(f"[{furigana.KANJI}]")

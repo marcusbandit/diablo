@@ -95,9 +95,9 @@ class SessionCase(Base):
         self.assertIn("weather", out["reply"].lower())
         self.assertEqual(self.card("天気")["wrong_count"], 1)
         seen = []
-        for _ in range(5):
+        for turn in range(8):
             seen.append(self.state["item"]["line"])
-            self.take(self.state["item"]["accept"][0])
+            self.take(self.state["item"]["accept"][0], at=NOW + 20 + 13 * turn)
         self.assertIn("天気", seen)
 
     def test_i_do_not_know_twice_tells_it(self):
@@ -191,7 +191,7 @@ class SessionCase(Base):
         self.open("犬")
         self.take("the cat", said("answer"))
         out = self.take("the cow. Is that the kanji for cow?", said("answer", say="No, that one is 牛."))
-        self.assertEqual((len(out["say"]), out["say"][1]), (3, "No, that one is 牛."))
+        self.assertEqual((len(out["say"]), out["say"][-2]), (5, "No, that one is 牛."))
 
     def test_no_reply_sends_him_back_to_the_japanese(self):
         for say, kept in (("The tool mishears you; say the Japanese word again.", False), ("Try saying 天気 slowly.", False),
@@ -268,6 +268,7 @@ class SessionCase(Base):
 
     def test_a_likely_mishearing_says_the_right_form_once_and_is_no_miss(self):
         self.open("友達", answers.SAY)
+        self.assertEqual(self.take("tomotaki")["verdict"], practice.UNCLEAR)
         out = self.take("tomotaki")
         self.assertEqual(out["verdict"], answers.CLOSE)
         self.assertIn("友達", out["reply"])
@@ -334,7 +335,7 @@ class SessionCase(Base):
         self.assertIsNone(out["coach"])
         kept = db.messages_since(0)
         self.assertEqual(len(kept), 1)
-        self.assertIn("1 right and 1 missed", kept[0]["text"])
+        self.assertIn("Stuck: 天気. Not there yet: ", kept[0]["text"])
         self.assertEqual(kept[0]["meta"]["kind"], "coach")
         self.assertFalse(coach.coaching())
         self.assertIsNone(self.state)
@@ -470,6 +471,7 @@ class GuessCase(Base):
     def test_not_wanting_to_guess_is_told_and_goes_on(self):
         for text, ask in (("I don't know.", None), ("no", None), ("I don't want to guess", None), ("just tell me", None),
                           ("ah come on I have nothing here", said("tell"))):
+            db.init(str(Path(self.tmp.name) / f"{len(text)}-tell.db"))
             item = self.meet("天気")
             self.take("No.")
             out = self.take(text, ask)

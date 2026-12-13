@@ -1,8 +1,14 @@
 {
-  "0.57.0": [
+  "0.58.0": [
     "A Usage page with cost, tokens and limits for every service",
     "See today hour by hour, or daily over 7, 30 and 90 days",
     "Today's cost appears in the menu and on the overview"
+  ],
+  "0.57.0": [
+    "Meals and Workout by day, week or month",
+    "Calories, nutrients and eaten against burned in Meals",
+    "Sets, muscle groups and training time in Workout",
+    "Follow each exercise's best set over twelve weeks"
   ],
   "0.56.0": [
     "What needs you now stands out at the top of Work",

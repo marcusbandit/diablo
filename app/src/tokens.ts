@@ -87,6 +87,15 @@ export const service: Record<string, string> = {
   fireworks: group.core,
 };
 
+/**
+ * Eaten minus burned, on either side of zero: a cool and a warm step checked against raised with the
+ * dataviz validator, neither of them a macro's colour. Charts also say it with an arrow and a word.
+ */
+export const energy = {
+  deficit: "#2fa7b5",
+  surplus: "#e0708c",
+} as const;
+
 /** Who is speaking: each assistant's stripe and name colour in the conversation. The desktop cards
  * (presence/Style.qml) and the watch (Theme.kt) hold the same values; tests/presence/speakers.test.mjs
  * checks them. */

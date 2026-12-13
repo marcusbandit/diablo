@@ -128,7 +128,9 @@ this table.
 
 ## What the brain hears
 
-`health_status` keeps today's totals from the activity report, adds one line on the last sleep and
+`health_status` keeps today's totals from the activity report, except total calories: those come from the
+`total_calories` records of the app that covers the most of the day when they reach about as far as the
+report or further (`health.burn`, the same number the Meals room draws). It adds one line on the last sleep and
 one naming the kinds `health_query` has data for. The last sleep is the longest that ended in the
 last 36 hours, with shorter ones from the last 24 hours as naps; an older one says how many days
 ago it ended.

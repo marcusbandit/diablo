@@ -12,6 +12,7 @@ import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
+import { Meter } from "../src/ui/Charts";
 import { tintOf, UsageChart } from "../src/ui/UsageChart";
 import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, modelRows, money, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, type Usage } from "../src/usage";
 import { engine, useEngine } from "../src/useEngine";
@@ -216,10 +217,7 @@ function LimitRow({ l, now }: { l: Limit; now: number }) {
         <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.body }}>{l.label}</Text>
         <Text style={{ color: ink, fontFamily: font.medium, ...type.row, ...tabular }}>{l.state === "out" ? T.state.out : T.left(left)}</Text>
       </View>
-      <View style={{ height: 10, borderRadius: 5, backgroundColor: color.press }}>
-        <View style={{ width: `${l.left * 100}%`, minWidth: l.left > 0 ? 10 : 0, height: 10, borderRadius: 5, backgroundColor: ink }} />
-        {l.even !== null && l.state !== "out" ? <View style={{ position: "absolute", left: `${l.even * 100}%`, top: -3, width: 2, height: 16, marginLeft: -1, borderRadius: 1, backgroundColor: color.sub, borderColor: color.raised }} /> : null}
-      </View>
+      <Meter share={l.left} tick={l.state === "out" ? null : l.even} tickInk={color.sub} ink={ink} height={10} />
       {under ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub, ...tabular }}>{under}</Text> : null}
     </View>
   );

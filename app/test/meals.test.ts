@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { amount, byDay, canSave, editAct, itemsArg, keepAct, lineFood, lineOf, logItemsAct, readDraft, readMeals, readMealSync, scale, split, totals } from "../src/meals";
+import { amount, canSave, editAct, itemsArg, keepAct, lineFood, lineOf, logItemsAct, readDraft, readMeals, readMealSync, scale, split, totals } from "../src/meals";
 
 const rice = { name: "Rice", grams: 200, kcal: 260, n: { protein_g: 5, carbs_g: 56, fat_g: 0.6 } };
 
@@ -78,16 +78,6 @@ describe("showing the day", () => {
 
   test("amounts read short", () => {
     expect([amount(123.4), amount(2.44), amount(0), amount(undefined)]).toEqual(["123", "2.4", "0", ""]);
-  });
-
-  test("meals group by the day they count for", () => {
-    const day = 100_000;
-    const meal = (id: number, ts: number, mealDay: number | null = null) => ({ id, ts, day: mealDay, what: "", kcal: 1, items: [], nutrients: null, estimated: true, partial: false, photo: null, app: null, twin: null });
-    const days = byDay([meal(1, day + 10), meal(2, day), meal(3, day - 1), meal(4, day - 86400), meal(5, day - 86401)], day);
-    expect(days.map((d) => [d.offset, d.meals.map((m) => m.id)])).toEqual([[0, [1, 2]], [1, [3, 4]], [2, [5]]]);
-    // A spring-forward day is 23 hours long: the hub's day for the meal decides, not its distance in hours.
-    const shifted = byDay([meal(6, day - 84600, day - 2 * 86400 + 3600)], day);
-    expect(shifted.map((d) => d.offset)).toEqual([2]);
   });
 });
 

@@ -6,6 +6,7 @@ import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, L
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
+import { type FakeMeal, fakeMeals, mealDays, workoutHistory } from "./fakehistory";
 import { type UsageMode, usageReport } from "./fakeusage";
 
 export const CODE = "ABCD-EFGH";
@@ -180,6 +181,9 @@ export class FakeHub {
   revoked: number[] = [];
   /** Sections whose messages answer 404, like one deleted between two calls. */
   broken = new Set<string>();
+  /** The food log by day, and targets only when a test sets them. */
+  meals: FakeMeal[] = fakeMeals(daysAgo(0));
+  mealTargets: Record<string, number> = {};
   /** The workout room's sessions, newest last: invented sets and reps. */
   workout: FakeSession[] = [
     { id: "s-1", exercise: "squats", sets: [15, 15, 12], at: "10:40", open: false, effort: "normal" },
@@ -522,6 +526,11 @@ export class FakeHub {
       return this.json(fakeResolve(String(body.text ?? ""), this.workoutRecent));
     }
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
+    if (path === "/v1/meals/days") {
+      const q = url.searchParams;
+      return this.json(mealDays(this.meals, daysAgo(0), q.get("since") ?? "", q.get("until") ?? "", q.get("detail"), this.mealTargets));
+    }
+    if (path === "/v1/workout/days") return this.json(workoutHistory(daysAgo(0), url.searchParams.get("since") ?? "", url.searchParams.get("until") ?? ""));
     if (path === "/v1/reminders") return this.json({ reminders: this.reminders, now: Date.now() / 1000 });
     if (path === "/v1/usage") {
       if (this.usage === "down") return this.json({ detail: "down" }, 503);
@@ -541,6 +550,11 @@ export class FakeHub {
         this.reminders = this.reminders.filter((r) => r.id !== body.args.id);
         this.push({ kind: "panel", modules: ["reminders"] });
         return this.json({ ok: true, message: "cancelled", panel: null });
+      }
+      if (body.module === "meals") {
+        if (body.action === "remove") this.meals = this.meals.filter((m) => m.id !== body.args.id);
+        if (body.action === "log") this.meals.push({ id: Date.now(), day: daysAgo(0), hour: 15, minute: 10, what: String(body.args.text ?? body.args.what ?? ""), kind: "meal", kcal: 540, nutrients: { protein_g: 24, carbs_g: 60, fat_g: 18 } });
+        return this.json({ ok: true, message: "done", panel: null });
       }
       if (body.module !== "workout") return this.json({ detail: "no module" }, 404);
       const open = this.workout.find((w) => w.open);

@@ -294,6 +294,11 @@ CREATE TABLE IF NOT EXISTS coach_bank (
     item TEXT NOT NULL,
     added REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS coach_aids (
+    word TEXT PRIMARY KEY,
+    aid TEXT NOT NULL,
+    added REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS study_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -1520,6 +1525,12 @@ def drop_imported(record, keep):
         return True
 
 
+def first_meal():
+    """When the oldest entry on the log was eaten, or None with none."""
+    with _lock:
+        return _conn.execute("SELECT MIN(ts) FROM meals").fetchone()[0]
+
+
 def put_activity(day, report, received=None, keep_days=60):
     received = time.time() if received is None else received
     with _lock:
@@ -1605,6 +1616,25 @@ def health_records(kinds=None, since=None, until=None, limit=None):
     with _lock:
         rows = _conn.execute(sql, args).fetchall()
     return [_health(row) for row in rows]
+
+
+def health_totals(kind, field, since, until):
+    """Per app, what its records of one kind add up to between since and until: {origin, total, seconds, until},
+    where seconds is how much of that time they cover. A record that crosses an edge counts for the part
+    inside, and where one app's records overlap the total is scaled down to the time they cover once.
+    Records longer than two days are left out."""
+    with _lock:
+        rows = _conn.execute(
+            "WITH part AS (SELECT COALESCE(origin, '') AS origin, MAX(start, :since) AS a, MIN(\"end\", :until) AS b, "
+            "json_extract(data, :field) AS value, \"end\" - start AS length FROM health_records WHERE kind = :kind AND start < :until AND start >= :since - 172800 "
+            """AND "end" > :since AND "end" > start AND json_type(data, :field) IN ('integer', 'real')), """
+            "reach AS (SELECT *, COALESCE(MAX(b) OVER (PARTITION BY origin ORDER BY a, b "
+            "ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), a) AS so_far FROM part) "
+            "SELECT origin, SUM(MAX(0, b - MAX(a, so_far))) AS seconds, MAX(b) AS until, "
+            "SUM(value * (b - a) / length) * SUM(MAX(0, b - MAX(a, so_far))) / SUM(b - a) AS total FROM reach GROUP BY origin",
+            {"kind": kind, "field": f"$.{field}", "since": since, "until": until},
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def health_kinds():
@@ -2361,4 +2391,17 @@ def coach_bank_add(items, now):
     with _lock:
         _conn.executemany("INSERT OR IGNORE INTO coach_bank (line, item, added) VALUES (?, ?, ?)",
                           [(item["line"], json.dumps(item, ensure_ascii=False), now) for item in items])
+        _conn.commit()
+
+
+def coach_aids():
+    """The example sentences and memory aids Haiku wrote, {word: aid}."""
+    with _lock:
+        return {row["word"]: json.loads(row["aid"]) for row in _conn.execute("SELECT word, aid FROM coach_aids")}
+
+
+def coach_aids_add(aids, now):
+    with _lock:
+        _conn.executemany("INSERT OR IGNORE INTO coach_aids (word, aid, added) VALUES (?, ?, ?)",
+                          [(word, json.dumps(aid, ensure_ascii=False), now) for word, aid in aids.items()])
         _conn.commit()

@@ -25,9 +25,6 @@ export type Session = {
 /** A session the plan suggests next. */
 export type Slot = { at: string; exercise: string; name: string; group: string; sets: number; reps: number; timed: boolean };
 
-/** Sets a day by group, the last two weeks, oldest first. */
-export type Bars = { labels: string[]; dates: string[]; series: { name: string; values: number[] }[] };
-
 export type DayPlan = {
   day: string;
   weekday: string;
@@ -141,18 +138,6 @@ export function readLogger(blocks: Block[] | null): Logger | null {
       Object.entries((b.history as Record<string, unknown>) ?? {}).map(([k, v]) => [k, arr<unknown>(v).map(session).filter((x): x is Session => x !== null)]),
     ),
   };
-}
-
-/** The hub's sets-a-day chart, or null when there is nothing trained to draw. */
-export function readBars(blocks: Block[] | null): Bars | null {
-  const b = blocks?.find((x) => x && x.kind === "bars") as Record<string, unknown> | undefined;
-  if (!b) return null;
-  const labels = arr<string>(b.labels).map(String);
-  const series = arr<Record<string, unknown>>(b.series)
-    .filter((x) => x && str(x.name))
-    .map((x) => ({ name: str(x.name), values: labels.map((_, i) => num(arr<unknown>(x.values)[i])) }));
-  if (!labels.length || !series.some((x) => x.values.some((v) => v > 0))) return null;
-  return { labels, dates: arr<string>(b.dates).map(String), series };
 }
 
 /** What to log next for one exercise: the last session's size, one more when it felt easy, the same when hard. */

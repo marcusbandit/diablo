@@ -2071,6 +2071,24 @@ def meals_state(_: None = Depends(require_token)):
                 ask_from=checkins.meal_ask_from())
 
 
+@app.get("/v1/meals/days")
+def meals_days(since: str, until: str, detail: str | None = None, _: None = Depends(require_token)):
+    """The meal log by day, with calories, nutrients and what he burned, for the app's charts."""
+    try:
+        return modules.meals.days(since, until, detail)
+    except modules.meals.MealError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/v1/workout/days")
+def workout_days(since: str, until: str, _: None = Depends(require_token)):
+    """The training log by day, with every exercise's sets, for the app's charts."""
+    try:
+        return modules.workout.days(since, until)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 @app.get("/v1/creatine")
 def creatine_state(days: int = 30, _: None = Depends(require_token)):
     """The answers to Diablo's daily creatine question over the last days, oldest first."""
