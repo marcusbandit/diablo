@@ -253,7 +253,7 @@ def answer_of(job, intro=True):
     return cues.join(w for w in list(job["early"]) + [job["words"]] if w and w.strip() and w != opened).strip()
 
 
-STOPS = re.compile(r"[.!?][\"')\]\u201d\u2019]*(?=\s)|[\u3002\uff01\uff1f][\u300d\u300f\u201d\u2019)]*")
+STOPS = re.compile(r"[.!?][\"')\]\u201d\u2019]*(?=\s)|[\u3002\uff01\uff1f]+[\u300d\u300f\u201d\u2019)]*")
 
 
 def stop_in(text, room):

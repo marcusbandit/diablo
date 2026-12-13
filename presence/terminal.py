@@ -379,7 +379,8 @@ def end(unit, job):
     if job.poll() is None:
         try:
             os.killpg(job.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            job.wait(STOP_S)
+        except (ProcessLookupError, subprocess.TimeoutExpired):
             pass
 
 

@@ -34,6 +34,8 @@ MAX_S = 240.0
 QUEUED = 400
 LANGUAGE = "auto"
 COACH = "coach"
+JAPANESE = "japanese"
+WHOLE_S = 1.5
 
 
 def socket_path():
@@ -68,6 +70,25 @@ def connect():
     return link
 
 
+def read_japanese(audio, connect=connect):
+    """What diablo-livewords hears in a finished clip told it is Japanese, "" when there is no speech
+    in it, or None when it cannot say. A service from before it could reads the clip as any other and
+    marks no line "whole", which is no answer."""
+    try:
+        with connect() as link:
+            link.settimeout(WHOLE_S)
+            link.sendall(json.dumps({"language": JAPANESE, "whole": True}).encode() + b"\n")
+            link.sendall((np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes())
+            link.shutdown(socket.SHUT_WR)
+            data = b""
+            while more := link.recv(65536):
+                data += more
+        reply = json.loads(data.splitlines()[-1])
+        return str(reply.get("text") or "") if reply.get("whole") else None
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+
+
 class LiveWords:
     """The words of one utterance as he says it. coach says coach mode is on, so he may mix Japanese
     into it, and japanese that a Japanese answer was asked for. shows(text), when given, says whether
@@ -79,7 +100,7 @@ class LiveWords:
         self.cfg, self.persona, self.section = cfg, persona, section
         self.asks = {"language": COACH if coach else LANGUAGE}
         if japanese:
-            self.asks["without_coach"] = "ja"
+            self.asks = {"language": JAPANESE, "without_coach": "ja"}
         self.shows = shows
         self._connect, self._send = connect, send or hubclient.live_words
         self._blocks = queue.Queue(QUEUED)

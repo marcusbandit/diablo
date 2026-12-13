@@ -113,6 +113,36 @@ mark follows, and names the voice. "Cues not spoken" means a backup voice said t
 The quick intro line may open with one cue. Lines the hub writes itself, such as reminders and the
 acknowledgement bank, carry none.
 
+`[excited]` belongs to nobody and is left out before Fish, because it strains the voice as much as an
+exclamation mark does. `[shouting]` and `<forceful>` still work but are not in the charters' lists: they
+are for when he asks for a shout.
+
+### Exclamation marks
+No voice is sent one. A voice takes the mark as an order to raise itself, so `saying.calm` (hub/saying.py)
+turns it into calm punctuation right before every engine, at the desk and on the hub: a full stop at the
+end of a sentence, a comma where the sentence goes on, a question mark for `?!`, and one mark for a run of
+them. Japanese gets `。` and `？`. A `!` that is code, such as `!=`, stays. No word comes or goes, so word
+times, captions and the mouth line up as before, the screens show the line as written, and `voiced` holds
+what the voice got. The charters and the other prompts ask for none in the first place.
+
+Audio in `voice/spoken.py` is named by the calmed words, so a clip made from a shouted line is never read
+back.
+
+Measured on Fish S3 Pro on 2026-12-13, 396 takes of three English and three Japanese lines in both voices.
+Each cell is the median pitch in Hz and the level in dB.
+
+| Line ends with | Diablo en | Diablo ja | Milim en | Milim ja |
+|---|---|---|---|---|
+| `!` | 261, -15.8 | 253, -15.3 | 339, -16.1 | 308, -14.9 |
+| `.` | 218, -16.8 | 139, -20.1 | 253, -17.5 | 218, -17.6 |
+| `[calm]` and `.` | 167, -20.2 | 149, -24.3 | 224, -19.9 | 204, -19.1 |
+| `[happy]` and `.` | 267, -16.8 | 192, -18.5 | 305, -17.2 | 305, -16.1 |
+| `[excited]` and `.` | 290, -15.4 | 173, -17.9 | 344, -16.0 | 300, -14.5 |
+| `[shouting]` and `.` | 302, -13.2 | 188, -17.7 | 420, -14.5 | 351, -13.6 |
+
+The full stop alone brings both voices down, so no line gets `[calm]` by itself, practice lines apart
+(Coach mode).
+
 ### Pace
 
 Each Fish voice has its own pace, `fish.speed` for Diablo and `milim.fish_speed` for Milim, instead
@@ -294,6 +324,24 @@ and the practice question is asked again after the reply.
 
 There are four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese.
+
+**While a question is open, what he says is his answer.** A word or two is always a guess, whatever
+Haiku makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
+media or answered in the chat. Only these leave the question: asking for a hint, to skip or not knowing,
+asking for a moment, ending practice in words that say so ("stop", "end coach mode"), a name (Diablo or
+Milim), or a whole request of its own.
+
+**No line is shouted.** Every line practice says, in both voices, goes to Fish with `[calm]` in front
+(`practice_lines.calmly`), at the desk and through `POST /v1/speech`. The cue is in no text he reads and
+no other voice gets it. Measured on Fish on 2026-12-13, five practice lines, two takes each, median pitch
+and level:
+
+| Voice | Plain | `[calm]` | `[soft tone]` |
+| --- | --- | --- | --- |
+| Diablo | 160 Hz, -18.5 dB | 130 Hz, -21.3 dB | 132 Hz, -23.7 dB |
+| Milim | 215 Hz, -17.9 dB | 193 Hz, -19.9 dB | 192 Hz, -20.7 dB |
+
+`[soft tone]` calms no more than `[calm]` and is much quieter, so `[calm]` it is.
 
 **Judged here, with no model.** What counts as right is known before a question is asked: the lines in
 hub/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the

@@ -103,7 +103,7 @@ LINES = {
                    "I only see the {light} since your last real meal {since} ago, have you had a full meal yet?",
                    "Hey, other than the {light}, your last real meal was {since} ago, have you eaten a proper meal yet?"),
     "meal_yes": "Glad to hear it, what did you have?",
-    "meal_no": "Go grab some food soon, even something small!",
+    "meal_no": "Go grab some food soon, even something small.",
     "review": "{who} requested your review on {repo}, {title}.",
     "issue": "{who} opened an issue on {repo}, {title}.",
     "ci": "{workflow} failed on {branch} in {repo}.",

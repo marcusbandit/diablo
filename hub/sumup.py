@@ -31,7 +31,7 @@ RULES = (
     "said. Keep a number, name or open question only when it changes what he does next, never add facts, "
     "and never say something worked when the answer does not say so. Last, ask him whether to read out the "
     "whole thing or open the chat, in your own words, as one short question that ends with a question mark. "
-    "Plain spoken sentences only, no lists, no markdown, no quotes, no dashes, no links or code. "
+    "Plain spoken sentences only, no lists, no markdown, no quotes, no dashes, no exclamation marks, no links or code. "
     "Answer in the language the answer is written in. Reply with the words to speak and nothing else."
 )
 

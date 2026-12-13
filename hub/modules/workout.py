@@ -145,7 +145,7 @@ TOOLS = [
         "name": "workout_stats",
         "description": (
             "Marcus's training right now: today's scheduled day focus and why, active goals, home gear, "
-            "muscle and tendon recovery status, active muscle/tendon pain spots, the open session, today's sets "
+            "the muscles and tendons he said hurt, the open session, today's sets "
             "with weights, streak, and last seven days. Answer with the short facts he asked about."
         ),
         "inputSchema": {"type": "object", "properties": {}},
@@ -178,7 +178,8 @@ TOOLS = [
         "name": "workout_plan",
         "description": (
             "Show or schedule his workout plan ('show me the workout plan'): short sessions spread through the day "
-            "inside his training window, taking the moves pushup planned from his weekly split, gear and sore spots "
+            "inside his training window, taking the moves pushup planned from his weekly split, gear and what he said hurts, "
+            "the ones that waited longest first "
             "(a full body split means every day draws from the whole list), sized from his recent sets. Rest days "
             "come from the split. Without schedule it only proposes the plan; tell him in a line or two. With schedule true, "
             "after he agrees, each slot is set as a reminder through add_reminder, plus one task at the end that "
@@ -825,7 +826,7 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
     have = recent(lines, tail, limit=20)
     choices = {group: [e["id"] for e in have if e["group"] == group][:2] or [PLAN_DEFAULT[group]] for group in PLAN_GROUPS}
     turns = {group: 0 for group in PLAN_GROUPS}
-    slots, order = [], 0
+    slots, order, planned_times, last = [], 0, {}, None
     for offset in range(days):
         day = now_dt.date() + dt.timedelta(days=offset)
         planned = week.get(day.isoformat())
@@ -836,15 +837,15 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
         timed_moves = set((planned or {}).get("timed") or [])
         if not planned and WEEKDAYS[day.weekday()] == rest:
             continue
-        turn = offset * per_day
         for index in range(per_day):
             minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / per_day / 15) * 15
             at = dt.datetime.combine(day, dt.time(minute // 60 % 24, minute % 60))
             if at < now_dt + dt.timedelta(minutes=30):
                 continue
             if moves:
-                move = moves[turn % len(moves)]
-                turn += 1
+                move = min(moves, key=lambda m: (m == last, planned_times.get(m, 0)))
+                planned_times[move] = planned_times.get(move, 0) + 1
+                last = move
                 ident = exercises.resolve(move) or move
                 info = dict(exercises.entry(ident) or {"name": exercises.name_of(move), "group": "full"})
                 info["timed"] = move in timed_moves
@@ -1035,9 +1036,10 @@ def stats_text(data, waiting, lines=(), now=None):
                 out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves[:6] if isinstance(m, str)) + ".")
             if day_plan.get("goals"):
                 out.append("Goals: " + ", ".join(day_plan["goals"]) + ".")
-            if day_plan.get("sore_parts"):
+            guessed = day_plan.get("recovery") != "reported"
+            if guessed and day_plan.get("sore_parts"):
                 out.append("Recovering muscles: " + ", ".join(day_plan["sore_parts"]) + ".")
-            if day_plan.get("sore_tendons"):
+            if guessed and day_plan.get("sore_tendons"):
                 out.append("Recovering tendons: " + ", ".join(day_plan["sore_tendons"]) + ".")
             if day_plan.get("hurting_tendons"):
                 out.append("Protected tendons: " + ", ".join(f"{h['side']} {h['label'].lower()}" for h in day_plan["hurting_tendons"]) + ".")

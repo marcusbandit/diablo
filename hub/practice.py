@@ -8,7 +8,9 @@ question is asked (hub/practice_words.py), so most answers are judged here with 
 itself ("ahead"), so the ears can have the audio made while he thinks. Haiku decides only what the
 matcher cannot: a near synonym, whether a guess is near enough, a question about the word. Opus
 takes no part. A line that is not practice at all, an order or another question, gives None and goes
-to the main brain as ever; the practice question is asked again after the reply.
+to the main brain as ever; the practice question is asked again after the reply. While a question is
+open a line is his answer unless it plainly is not: one of a word or two is a guess whatever the
+model says of it, so it never reaches a command or the chat.
 
 Four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese. Which words come is decided by the
@@ -40,7 +42,7 @@ import threading
 import time
 import uuid
 
-from . import answers, coach, db, events, green, hearing, personas, pitch, practice_lines as lines, practice_words, romaji, route, settings, threads
+from . import answers, coach, cues, db, events, green, hearing, personas, pitch, practice_lines as lines, practice_words, romaji, route, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.practice")
 
@@ -89,20 +91,23 @@ JUDGE = (
     "words that sound like it, \"hint\" when he asks for help, \"explain\" when he asks something about this word, the line, Japanese or what he is to do, or complains that practice "
     "does not answer him or is stuck, \"thinking\" when he is only thinking aloud or talking to himself, and \"other\" when it is "
     "not practice: an order, small talk, or a real question about his day or the world, also when it happens to hold the word, such "
-    "as asking what the weather will be when the line means weather.\n"
+    "as asking what the weather will be when the line means weather. While the question is open his line is his answer "
+    "unless it plainly is not: a single word or a short phrase is always a guess, so its kind is \"answer\", never "
+    "\"thinking\" or \"other\", even when it sounds like an order or a remark.\n"
     "right, only for an answer: true when a fair teacher would accept it, a synonym or a looser wording with the same meaning "
     "included, or when the transcript is most likely a mishearing of a right answer; false when it is clearly wrong.\n"
     "say is spoken aloud. It is empty unless he asked something about the word, the line, Japanese or what he is to do, alone or "
     "along with his answer; then it is the short answer to that, one plain, warm sentence of at most twelve words. Never put a "
     "verdict, praise or a hint in it, and never the answer to the open question unless he has just given it himself. The coach asks "
     "the question again after it, so do not. Always speak English; a Japanese word in it is written in kana or kanji, never romaji. "
-    "No dashes, no quotes, no markdown, no question at the end."
+    "No exclamation marks, no dashes, no quotes, no markdown, no question at the end."
 )
 WRITER = (
     "You write practice lines for a beginner in Japanese who trains his ear: single everyday words and very short polite sentences. "
     "Reply with a JSON list and nothing else. Each entry: {\"line\": Japanese in kana and common kanji, \"reading\": the whole line "
     "in hiragana, \"meaning\": short natural English, \"accept\": [every other English answer a beginner could rightly give, short], "
-    "\"words\": [{\"word\", \"reading\", \"meaning\"}] the content words of the line in dictionary form, without particles}."
+    "\"words\": [{\"word\", \"reading\", \"meaning\"}] the content words of the line in dictionary form, without particles}. "
+    "No exclamation marks, full width ones included."
 )
 
 _lock = threading.RLock()
@@ -386,6 +391,25 @@ def _open():
     return (row["id"], row["state"]) if row else (None, None)
 
 
+def voiced(text, now=None):
+    """text for a voice, calm where it is what practice said: a phone or a watch sends a reply back as
+    its plain words, alone or after the reply of the main conversation."""
+    now = _now(now)
+    past = db.coach_sessions(1)
+    if not past or now - (past[0]["ended"] or now) > OPEN_S:
+        return text
+    heard = sentences.key(text)
+    for row in reversed(db.coach_lines(past[0]["id"], RECENT_LINES)):
+        said = row["text"] if row["role"] == "assistant" else ""
+        if not said or not heard:
+            continue
+        if f" {heard} " in f" {sentences.key(said)} ":
+            return lines.calmly(text)
+        if text.endswith(said):
+            return cues.join([text[:-len(said)].strip(), lines.calmly(said)])
+    return text
+
+
 def _keep(session, state, said, verdict, now, text=None, source="", client_id=None, result=None):
     if text:
         db.coach_add_line(session, "user", text, {"source": source, "verdict": verdict, "item": state["item"]["id"]}, now, client_id)
@@ -510,7 +534,7 @@ def an_order(text, item):
     """Whether an unsettled line is plainly for the main brain, so it goes there with no model asked
     first: an order, or a question about his day, his mail or his work, with none of the answer's own
     words in it."""
-    if answers.SCRIPT.search(text):
+    if answers.SCRIPT.search(text) or answers.guesswork(text):
         return False
     found = route.features(text)
     ordered = found["request"] and (found["actions"] or found["home"])
@@ -519,6 +543,12 @@ def an_order(text, item):
         return False
     mine = set(answers.plain(text).split())
     return not any(len(word) > 3 and word in mine for answer in item["accept"] for word in answers.plain(answer).split())
+
+
+def gone():
+    """What an answer gets on a box that does not run his practice: nothing is said and it goes nowhere
+    else."""
+    return _stale(None)
 
 
 def waits(flagged, source, now=None):
@@ -531,6 +561,17 @@ def waits(flagged, source, now=None):
     if state is None or not state.get("item"):
         return False
     return source in HEARD_FROM and state["status"] == ASKING and not state.get("aside") and now - state["asked_at"] <= OPEN_S
+
+
+def expected(now=None):
+    """(the Japanese the open question asks him to say, its English) for speech to text to listen for,
+    or ((), "")."""
+    now = _now(now)
+    _, state = _open()
+    if state is None or not state.get("item") or state["status"] != ASKING or state.get("aside") or now - state["asked_at"] > OPEN_S:
+        return (), ""
+    item = state["item"]
+    return (tuple(item["accept"]), item["meaning"]) if item["kind"] in answers.SPEAKING else ((), "")
 
 
 def aside():
@@ -751,8 +792,11 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
         if called or named or an_order(bare, item):
             return None
         found = await _decided(item, left or bare, ask)
+        short = answers.guesswork(bare)
         if found is None:
             verdict = "misheard"
+        elif short and (found["kind"] in ("other", "thinking") or found["kind"] == "explain" and not answers.about(bare)):
+            verdict = "wrong"
         elif found["kind"] == "other":
             return None
         elif found["kind"] == "answer":

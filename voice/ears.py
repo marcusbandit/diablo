@@ -40,7 +40,7 @@ from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_ap
 from . import spoken as kept
 from . import livewords
 from . import state as vstate
-from hub import coach, cues, personas, sentences
+from hub import coach, cues, personas, practice_lines, sentences
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
 
@@ -780,16 +780,18 @@ def _start_early(clip, probe, early, noise=stt.is_noise):
     return job
 
 
-def transcribe(audio, cfg, tl=None, fallback=False, japanese=False):
+def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), meaning=""):
     """The words in audio. fallback lets a failed gvoice hand the clip to Groq through the hub;
     only a request's final words ask for it, so checks, dictation and training never pay for a
-    cloud call. japanese says a Japanese answer was asked for. tl gets stt_via."""
+    cloud call. japanese says a Japanese answer was asked for, expect which and meaning its English.
+    tl gets stt_via."""
     TMP.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".wav", dir=TMP, delete=False) as handle:
         path = handle.name
     try:
         stt.write_wav(audio, wake.RATE, path)
-        text, via = stt.transcribe(path, cfg, fallback, **({"japanese": True} if japanese else {}))
+        heard_as = {"japanese": True, "expect": expect, "meaning": meaning} if japanese else {}
+        text, via = stt.transcribe(path, cfg, fallback, **heard_as)
         if tl is not None:
             tl.note(stt_via=via)
         return text
@@ -3332,11 +3334,12 @@ class PracticeDesk:
 
     def prepare(self, item):
         self.persona(item)
-        self.speaker.keep_ready([line for line in (*item.get("ahead", []), item.get("filler")) if line], self.cfg())
+        self.speaker.keep_ready([practice_lines.calmly(line) for line in (*item.get("ahead", []), item.get("filler")) if line], self.cfg())
 
     def say(self, lines, item):
         """True when his name cut it off."""
         self.persona(item)
+        lines = [practice_lines.calmly(line) for line in lines]
         tl = self.tl or timeline.Timeline("practice")
         self.speaker.follow_on()
         tl.note(reply=" ".join(lines)[:300])
@@ -3379,7 +3382,7 @@ class PracticeDesk:
             reached = time.monotonic()
         set_state("listening", holding=False)
         self.seen = surroundings.Snapshot()
-        japanese = practice.speaking(item)
+        asked = {"japanese": True, "expect": item.get("accept") or (), "meaning": item.get("meaning") or ""} if practice.speaking(item) else {}
 
         def settled(words):
             found = practice.settled(item, words)
@@ -3390,11 +3393,11 @@ class PracticeDesk:
 
         with speakers.Hold(gap=0):
             heard = record(self.mic, cfg, reached + 0.001, self.vad, start_audio=lead,
-                           probe=lambda clip: transcribe(clip, cfg, japanese=japanese), tl=tl, early=settled,
+                           probe=lambda clip: transcribe(clip, cfg, **asked), tl=tl, early=settled,
                            ends=lambda quiet, words: practice.ends(item, quiet, words), early_talk_s=practice.EARLY_TALK_S,
                            noise=lambda words: False, no_speech_s=practice.LISTEN_S, interrupt=lambda: PENDING.has_speech() or not self.may(),
                            judge=own_voice(cfg, self.tap, 0.0),
-                           live=live_words(cfg, tl, section="practice", japanese=japanese))
+                           live=live_words(cfg, tl, section="practice", japanese=bool(asked)))
         audio, spoke = heard
         if not spoke:
             set_state("thinking", step="")
@@ -3406,7 +3409,7 @@ class PracticeDesk:
             return practice.Answer(why="not him")
         set_state("thinking", step="")
         try:
-            text = heard.text if heard.text is not None else transcribe(audio, cfg, tl, fallback=True, japanese=japanese)
+            text = heard.text if heard.text is not None else transcribe(audio, cfg, tl, fallback=True, **asked)
         except Exception as error:
             log.warning("speech to text failed: %s", error)
             return practice.Answer(why="failed")
@@ -3446,7 +3449,7 @@ class PracticeDesk:
         line = str(item.get("filler") or "")
         if line:
             log.info("practice: %s", line)
-            self.speaker.say_stream([line], cfg, interruptible=False)
+            self.speaker.say_stream([practice_lines.calmly(line)], cfg, interruptible=False)
 
     def silence(self, item, spoke=False):
         """Tells the hub nothing came, or that he spoke and no words came out of it. What it answers waits

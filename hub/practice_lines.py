@@ -8,33 +8,37 @@ what he is to give back, the English meaning or the Japanese, since a bare word 
 sounds the same for both. KNOW asks for the meaning of a word he has not learned yet, and COLOUR names
 how well he has a word, right before the question. Only lines said after his guess hold {meaning}, but
 for the questions that ask for its Japanese.
+
+No line of practice is shouted: each goes to the voice through calmly().
 """
 
 import random
 
-from . import answers, green, personas
+from . import answers, cues, green, personas
+
+CALM = "[calm]"
 
 RIGHT = {
     personas.DIABLO: ("Exactly, {meaning}.", "Correct.", "{meaning}, yes.", "Very good.", "Precisely.", "Just so.", "That's it.",
                       "Right, {meaning}.", "Splendid.", "Quite right.", "Yes, {meaning}."),
-    personas.MILIM: ("Yes, {meaning}!", "You got it!", "Yep!", "{meaning}, right!", "Nice one!", "That's it!", "Right!",
-                     "Exactly, {meaning}!", "Perfect!", "Easy for you!", "Yay, correct!"),
+    personas.MILIM: ("Yes, {meaning}.", "You got it.", "Yep.", "{meaning}, right.", "Nice one.", "That's it.", "Right.",
+                     "Exactly, {meaning}.", "Perfect.", "Easy for you.", "Yay, correct."),
 }
 SAID = {
     personas.DIABLO: ("Beautifully said.", "That was clear.", "Well said.", "Very good.", "Nicely done.", "I heard that perfectly."),
-    personas.MILIM: ("That sounded great!", "Nice, I heard that!", "Lovely!", "Well said!", "So good!", "Clear as day!"),
+    personas.MILIM: ("That sounded great.", "Nice, I heard that.", "Lovely.", "Well said.", "So good.", "Clear as day."),
 }
 CLOSE = {
     personas.DIABLO: ("Nearly, it's {line}.", "Close. {line}.", "Almost. Listen, {line}."),
-    personas.MILIM: ("So close! {line}.", "Almost! It's {line}.", "Nearly! {line}."),
+    personas.MILIM: ("So close. {line}.", "Almost. It's {line}.", "Nearly. {line}."),
 }
 REVEAL = {
     personas.DIABLO: ("It means {meaning}.", "That one is {meaning}.", "{line} is {meaning}.", "The answer is {meaning}."),
-    personas.MILIM: ("It means {meaning}!", "That one's {meaning}.", "{line} is {meaning}!", "It's {meaning}, we'll get it next time."),
+    personas.MILIM: ("It means {meaning}.", "That one's {meaning}.", "{line} is {meaning}.", "It's {meaning}, we'll get it next time."),
 }
 REVEAL_SAID = {
     personas.DIABLO: ("It's {line}.", "That would be {line}.", "You'd say {line}."),
-    personas.MILIM: ("It's {line}!", "You say {line}!", "That's {line}."),
+    personas.MILIM: ("It's {line}.", "You say {line}.", "That's {line}."),
 }
 NOT_QUITE = ("Not quite, {line} actually means {meaning}.", "Good try, but {line} means {meaning}.",
              "Not that one, {line} means {meaning}.", "Fair guess, but {line} means {meaning}.")
@@ -94,13 +98,13 @@ TRY_AGAIN = ("Not quite.", "Not that one.", "That's not it.")
 FILLER = {personas.DIABLO: ("One moment.", "Let me see."), personas.MILIM: ("Hmm, let me see.", "One second.")}
 START = {
     personas.DIABLO: ("Let's begin.", "Very well, Japanese it is.", "With pleasure."),
-    personas.MILIM: ("Let's go!", "Japanese time!", "Yay, let's practise!"),
+    personas.MILIM: ("Let's go.", "Japanese time.", "Yay, let's practise."),
 }
 END = {
     personas.DIABLO: ("Good work. {score}.", "We'll leave it there. {score}.", "That will do for now. {score}."),
-    personas.MILIM: ("Good job! {score}.", "That was fun! {score}.", "Okay, done! {score}."),
+    personas.MILIM: ("Good job. {score}.", "That was fun. {score}.", "Okay, done. {score}."),
 }
-STOPPED = {personas.DIABLO: ("As you wish.", "Very well."), personas.MILIM: ("Okay!", "Sure, later then!")}
+STOPPED = {personas.DIABLO: ("As you wish.", "Very well."), personas.MILIM: ("Okay.", "Sure, later then.")}
 KEPT = 8
 
 
@@ -116,3 +120,10 @@ def vary(choices, recent, rng=random, **words):
     del recent[:-KEPT * 3]
     said = picked.format(**words)
     return said[:1].upper() + said[1:]
+
+
+def calmly(line):
+    """A line of practice as a voice is sent it, told to stay calm (docs/voice.md). Its words stay the
+    line's, so the cue is never shown and only a voice that performs cues gets it."""
+    text = str(line or "")
+    return cues.Line(text, f"{CALM} {text}") if text.strip() else text

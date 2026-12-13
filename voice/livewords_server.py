@@ -13,7 +13,12 @@ write: it picks one language for the whole utterance. There SenseVoice small (in
 utterance phrase by phrase, cut at his pauses, so every phrase gets its own language. The words of the
 phrase he is still saying may change, so those lines carry "revise": true and replace what was shown.
 Without that model coach mode is read like any other utterance, in the language "without_coach" names
-when it does."""
+when it does.
+
+Where a Japanese answer was asked for ({"language": "japanese"}) SenseVoice is told the speech is
+Japanese. With "whole": true the clip is read once, after the sender stops writing, and one line comes
+back, its text empty when there is no speech in it. That is the reading the answer is judged by
+(voice/stt.py); without the model the connection closes with no line."""
 
 import asyncio
 import copy
@@ -29,6 +34,7 @@ from pathlib import Path
 
 import numpy as np
 
+from hub import japanesefirst
 from voice import config, livewords
 
 log = logging.getLogger("livewords")
@@ -82,7 +88,7 @@ class Utterance:
         return text
 
 
-def load_coach(folder):
+def load_coach(folder, language="auto"):
     """decode(audio) -> (language, text), or None when the model is not installed."""
     import sherpa_onnx
 
@@ -91,7 +97,7 @@ def load_coach(folder):
     if not model.is_file() or not tokens.is_file():
         return None
     recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-        model=str(model), tokens=str(tokens), num_threads=THREADS, use_itn=True, language="auto", provider="cpu")
+        model=str(model), tokens=str(tokens), num_threads=THREADS, use_itn=True, language=language, provider="cpu")
 
     def decode(audio):
         stream = recognizer.create_stream()
@@ -103,11 +109,12 @@ def load_coach(folder):
 
 
 def written(language, text):
-    """What of one reading is shown. A language he does not speak is a mishearing of noise."""
+    """What of one reading is shown. A language he does not speak is a mishearing of noise, and so is
+    the lone syllable SenseVoice writes over a tone or silence told it is Japanese."""
     if str(language).strip("<|>") not in SPOKEN:
         return ""
     text = BETWEEN.sub("", " ".join(str(text).split()))
-    return text if any(c.isalnum() for c in text) else ""
+    return text if any(c.isalnum() for c in text) and text.strip("。.？? ") not in japanesefirst.NOISE else ""
 
 
 def joined(phrases):
@@ -171,10 +178,33 @@ class Phrases:
         return written(*self.decode(np.concatenate(self.phrase)))
 
 
+class Whole:
+    """A finished clip, read once. said() is "" when there is no speech in it, so a model never makes
+    a word out of silence."""
+
+    revises = False
+
+    def __init__(self, decode, detector):
+        self.decode, self.detector = decode, detector
+        self.parts = []
+
+    def hear(self, audio):
+        self.parts.append(audio)
+        return None
+
+    def said(self):
+        audio = np.concatenate(self.parts) if self.parts else np.zeros(0, dtype=np.float32)
+        chunks = (audio[at:at + CHUNK] for at in range(0, len(audio) - CHUNK + 1, CHUNK))
+        if not any(self.detector.prob(chunk) > SPEECH for chunk in chunks):
+            return ""
+        return written(*self.decode(audio))
+
+
 class Server:
-    def __init__(self, recognizer, coach=None):
+    def __init__(self, recognizer, coach=None, japanese=None):
         self.recognizer = recognizer
         self.coach = coach
+        self.japanese = japanese
         self.worker = ThreadPoolExecutor(1)
         self.open = 0
 
@@ -183,6 +213,12 @@ class Server:
 
     def utterance(self, asked):
         language = str(asked.get("language") or "auto")
+        if language == livewords.JAPANESE:
+            if self.japanese:
+                return self.japanese(bool(asked.get("whole")))
+            if asked.get("whole"):
+                return None
+            language = str(asked.get("without_coach") or "ja")
         if language == livewords.COACH:
             if self.coach:
                 return self.coach()
@@ -197,6 +233,8 @@ class Server:
         try:
             asked = json.loads(await asyncio.wait_for(reader.readline(), 5))
             utterance = await self.run(self.utterance, asked)
+            if utterance is None:
+                return
             held = b""
             while data := await reader.read(READ_BYTES * 16):
                 held += data
@@ -208,6 +246,9 @@ class Server:
                     line = {"text": text, "revise": True} if utterance.revises else {"text": text}
                     writer.write(json.dumps(line).encode() + b"\n")
                     await writer.drain()
+            if isinstance(utterance, Whole):
+                writer.write(json.dumps({"text": await self.run(utterance.said), "whole": True}).encode() + b"\n")
+                await writer.drain()
         except (OSError, ValueError, AttributeError, asyncio.TimeoutError):
             pass
         finally:
@@ -237,17 +278,41 @@ def coach_phrases(folder, silero):
     return phrases
 
 
+def japanese_readers(folder, silero):
+    """A maker of readers for speech known to be Japanese, or None without the model."""
+    try:
+        from voice import vad
+
+        decode = load_coach(folder, "ja")
+        if decode is None:
+            return None
+        detector = vad.SileroVAD(silero)
+        decode(np.zeros(livewords.RATE, dtype=np.float32))
+    except Exception:
+        log.exception("the Japanese reader did not load")
+        return None
+
+    def reader(whole):
+        own = copy.copy(detector)
+        own.reset()
+        return (Whole if whole else Phrases)(decode, own)
+
+    return reader
+
+
 async def main(folder):
     began = time.monotonic()
     recognizer = load(folder)
     Utterance(recognizer).hear(np.zeros(livewords.RATE * 2, dtype=np.float32))
-    coach = coach_phrases(livewords.coach_model_dir(), config.load_config()["silero_path"])
+    silero = config.load_config()["silero_path"]
+    coach = coach_phrases(livewords.coach_model_dir(), silero)
+    japanese = japanese_readers(livewords.coach_model_dir(), silero)
     path = livewords.socket_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
     was = os.umask(0o177)
     try:
-        server = await asyncio.start_unix_server(Server(recognizer, coach).serve, path=str(path))
+        server = await asyncio.start_unix_server(Server(recognizer, coach, japanese).serve, path=str(path))
     finally:
         os.umask(was)
     log.info("ready in %.1f s", time.monotonic() - began)
