@@ -94,6 +94,8 @@ export function readUsage(body: unknown): Usage | null {
   };
 }
 
+export const stillToday = (u: Usage | null, now: number) => (u && now < u.chart.end * 1000 ? u : null);
+
 function grouped(n: number, digits = 0): string {
   const [whole, rest] = n.toFixed(digits).split(".");
   const commas = whole.replace(/\B(?=(\d{3})+$)/g, ",");
@@ -106,7 +108,7 @@ export function money(value: number): string {
 }
 
 export function compact(value: number): string {
-  const step = ([[1e9, "B"], [1e6, "M"], [1e3, "k"]] as const).find(([size]) => value >= size);
+  const step = ([[1e9, "B"], [1e6, "M"], [1e3, "k"]] as const).find(([size]) => value >= size * 0.9995);
   if (!step) return String(Math.round(value));
   const short = value / step[0];
   return `${short >= 100 ? Math.round(short) : Number(short.toFixed(1))}${step[1]}`;

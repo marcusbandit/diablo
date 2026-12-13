@@ -1192,8 +1192,8 @@ and only draws. The fields above are counts and raw figures; a client that shows
 
 | field | means |
 | --- | --- |
-| `active` | false for a service not set up, or with nothing to show over these days. Leave it out |
-| `cost`, `cost_state` | USD over the days. `exact`; `at least`, when some calls had no price (the provider's own figure fills in what it can); `unknown`, when it cost something nobody told us, and `cost` is null, never 0; `plan`, a flat subscription; `credits`, plan credits, which are not money. `cost` is null for the last two |
+| `active` | false for a service with nothing to show over these days. One switched off since still counts what it used. Leave an inactive one out |
+| `cost`, `cost_state` | USD over the days. `exact`; `at least`, when some calls had no price or the provider counted more than the hub (its own figure fills in what it can); `unknown`, when it cost something nobody told us, and `cost` is null, never 0; `plan`, a flat subscription; `credits`, plan credits, which are not money. `cost` is null for the last two |
 | `counts` | whether its cost is part of `total.cost`. A flat plan's and plan credits' never are |
 | `plan_month` | what a flat plan costs a month, null when `usage.claude.plan_month` is not set or it is no plan |
 | `tokens`, `calls`, `call_word` | tokens in and out, calls, and what one call of it is (`turn`, `line`, `clip`, `call`) |

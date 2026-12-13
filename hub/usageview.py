@@ -33,28 +33,30 @@ def _provider_periods(service):
             if isinstance(found.get(name), (int, float))]
 
 
-def cost_of(service, start):
-    """(cost, state) of a service since start. A call the hub could not price is filled in from the
-    provider's own figures: one for the same span settles it, one for a part of it is the least it was."""
+def cost_of(service, start, unpriced_at=None):
+    """(cost, state) of a service since start. The provider's own figures fill in what the hub could not
+    price or did not see: one for the same span settles it, one for a part of it is the least it was. A
+    bill read before the last unpriced call, or one that says 0 after it, has not caught up yet."""
     if service["cost_kind"] == "api value":
         return None, "plan"
     if service["cost_kind"] == "credits":
         return None, "credits"
     span = service["window"]
-    ours, went = span["cost"], span["calls"] - span["failed"]
-    if ours is not None and not span["unpriced"]:
-        return ours, "exact"
+    ours = span["cost"] or 0.0
     periods = _provider_periods(service)
-    whole = [value for value, begins in periods if abs(begins - start) <= SLACK_S]
-    if whole:
-        return round(max(ours or 0.0, *whole), 6), "exact"
-    least = max([ours or 0.0] + [value for value, begins in periods if begins > start])
-    if least > 0:
-        return round(least, 6), "at least"
-    if went > 0:
-        return None, "unknown"
-    missing = service["cost_kind"] == "provider" and service["error"] and not periods
-    if missing or any(value > 0 for value, begins in periods if begins < start):
+    inside = [(value, begins) for value, begins in periods if begins >= start - SLACK_S]
+    theirs = max([value for value, _ in inside], default=0.0)
+    whole = any(abs(begins - start) <= SLACK_S for _, begins in inside)
+    if span["unpriced"]:
+        most = max(ours, theirs)
+        if whole and theirs > 0 and float(service["checked"]) >= (unpriced_at or 0):
+            return round(most, 6), "exact"
+        return (round(most, 6), "at least") if most > 0 else (None, "unknown")
+    if theirs - ours >= (CENT if ours else 0.000001):
+        return round(theirs, 6), "exact" if whole else "at least"
+    if ours or inside or span["calls"]:
+        return ours, "exact"
+    if service["cost_kind"] == "provider" and (service["error"] and not periods or any(value > 0 for value, _ in periods)):
         return None, "unknown"
     return 0.0, "exact"
 
@@ -116,17 +118,17 @@ def models_of(rows, cost, state, calls):
     return sorted(out, key=lambda row: (-(row["cost"] or 0), -row["tokens"], -row["calls"]))
 
 
-def shown(service, rows, start, now, hourly):
+def shown(service, rows, start, now, hourly, unpriced_at=None):
     """What a client shows for one service over the days asked for."""
     span = service["window"]
-    cost, state = cost_of(service, start)
+    cost, state = cost_of(service, start, unpriced_at)
     limits = limits_of(service, now)
     placed = sum(slot["cost"] or 0 for slot in service["hours" if hourly else "history"]) if state in MONEY else 0
     gap = (cost or 0) - placed
     on = service["status"] != "off"
     return {
-        "active": on and bool(span["calls"] or cost or state == "unknown" or limits or service["error"]
-                              or service["status"] == "out" or service["plan_month"]),
+        "active": bool(span["calls"] or cost or on and (state == "unknown" or limits or service["error"]
+                                                        or service["status"] == "out" or service["plan_month"])),
         "counts": state in MONEY,
         "cost": cost,
         "cost_state": state,
@@ -148,9 +150,10 @@ def total(services):
     known = [view["cost"] for view in money if view["cost"] is not None]
     plans = [view["plan_month"] for view in views if view["cost_state"] == "plan"]
     sure = all(view["cost_state"] == "exact" for view in money)
+    state = "exact" if sure else "at least" if sum(known) > 0 else "unknown"
     return {
-        "cost": round(sum(known), 6) if known or not money else None,
-        "cost_state": "exact" if sure else "at least" if sum(known) > 0 else "unknown",
+        "cost": None if state == "unknown" else round(sum(known), 6),
+        "cost_state": state,
         "plan_month": round(sum(plan for plan in plans if plan), 2) if any(plans) else None,
         "plan_unknown": any(plan is None for plan in plans),
         "tokens": sum(view["tokens"] for view in views),

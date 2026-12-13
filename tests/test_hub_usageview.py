@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, usage
+from hub import db, usage, usageview
 
 NOW = datetime.datetime(2026, 12, 16, 17, 30).timestamp()
 MIDNIGHT = datetime.datetime(2026, 12, 16).timestamp()
@@ -105,6 +105,42 @@ class TestCost(ViewCase):
         self.assertEqual((self.read(1)[1]["fireworks"]["cost"], self.read(1)[1]["fireworks"]["cost_state"]), (0.4, "exact"))
         self.assertEqual((self.read(7)[1]["fireworks"]["cost"], self.read(7)[1]["fireworks"]["cost_state"]), (0.4, "at least"))
 
+    def test_a_bill_that_has_not_caught_up_does_not_settle_it(self):
+        db.set_setting("llm_api_key", "k")
+        db.set_setting("llm_base_url", "https://api.fireworks.ai/inference/v1")
+        self.call("fireworks", NOW - 120, tokens=(100, 20))
+        bill = {"today": {"cost": 0.0, "tokens": 0}, "month": {"cost": 6.0, "tokens": 900, "models": {}}, "spend_cap": None, "spend_used": None}
+        self.told("fireworks", **bill)
+        self.assertEqual((self.read(1)[1]["fireworks"]["cost"], self.read(1)[1]["fireworks"]["cost_state"]), (None, "unknown"))
+        self.told("fireworks", **{**bill, "today": {"cost": 0.4, "tokens": 120}})
+        self.assertEqual(self.read(1)[1]["fireworks"]["cost_state"], "exact")
+        self.call("fireworks", NOW - 10, tokens=(100, 20))
+        self.assertEqual((self.read(1)[1]["fireworks"]["cost"], self.read(1)[1]["fireworks"]["cost_state"]), (0.4, "at least"))
+
+    def test_a_priced_call_never_hides_what_the_provider_counted(self):
+        self.told("openrouter", **openrouter(today=0, week=2.0, month=9.0))
+        self.assertEqual((self.read(7)[1]["openrouter"]["cost"], self.read(7)[1]["openrouter"]["cost_state"]), (2.0, "at least"))
+        self.call("openrouter", NOW - 3600, 0.01)
+        self.assertEqual((self.read(7)[1]["openrouter"]["cost"], self.read(7)[1]["openrouter"]["cost_state"]), (2.0, "at least"))
+
+    def test_the_hubs_own_sum_stands_when_the_provider_agrees_to_the_cent(self):
+        self.call("openrouter", NOW - 3600, 2.001)
+        self.told("openrouter", **openrouter(today=2.003, week=2.003, month=2.003))
+        self.assertEqual((self.read(7)[1]["openrouter"]["cost"], self.read(7)[1]["openrouter"]["cost_state"]), (2.001, "exact"))
+
+    def test_a_quiet_day_is_zero_although_the_week_was_not(self):
+        with mock.patch.object(usageview, "_provider_periods", lambda service: [
+                (0.0, MIDNIGHT + 3600), (2.0, MIDNIGHT - 2 * DAY), (9.0, MIDNIGHT - 15 * DAY)] if service["id"] == "openrouter" else []):
+            self.told("openrouter", **openrouter(today=0, week=2.0, month=9.0))
+            report, shown = self.read(1)
+        self.assertEqual((shown["openrouter"]["cost"], shown["openrouter"]["cost_state"], report["total"]["cost_state"]), (0, "exact", "exact"))
+
+    def test_a_total_with_nothing_but_zero_and_unknown_is_unknown(self):
+        self.call("fish", NOW - 60, 0.0)
+        self.call("openrouter", NOW - 60)
+        report, _ = self.read(1)
+        self.assertEqual((report["total"]["cost"], report["total"]["cost_state"]), (None, "unknown"))
+
     def test_plan_credits_are_not_money(self):
         db.set_setting("tts_provider", "cartesia")
         db.set_setting("tts_api_key", "k")
@@ -119,6 +155,13 @@ class TestActive(ViewCase):
     def test_what_is_not_set_up_or_not_used_stays_away(self):
         _, shown = self.read(7)
         self.assertEqual([sid for sid, view in shown.items() if view["active"]], [])
+
+    def test_a_service_switched_off_keeps_what_it_cost(self):
+        self.call("fireworks", NOW - DAY, 5.0)
+        report, shown = self.read(7)
+        fireworks = next(s for s in report["services"] if s["id"] == "fireworks")
+        self.assertEqual((fireworks["status"], shown["fireworks"]["active"], report["total"]["cost"]), ("off", True, 5.0))
+        self.assertFalse(self.read(1)[1]["fireworks"]["active"])
 
     def test_a_provider_that_did_not_answer_is_still_there(self):
         self.told("openrouter", error="answered 500")

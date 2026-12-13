@@ -109,6 +109,7 @@ function Breakdown({ u, list, metric }: { u: Usage; list: Service[]; metric: Cou
   const [by, setBy] = useState<"model" | "time">("model");
   const models = useMemo(() => modelRows(list, metric), [list, metric]);
   const times = useMemo(() => slots(u.chart, list, metric).filter((s) => s.parts.length).reverse(), [u, list, metric]);
+  const loose = metric === "cost" ? list.reduce((sum, s) => sum + s.unplaced, 0) : 0;
   const row = (key: string, id: string | null, name: string, under: string, value: string, known: boolean) => (
     <View key={key}>
       <Rule />
@@ -152,6 +153,7 @@ function Breakdown({ u, list, metric }: { u: Usage; list: Service[]; metric: Cou
           : times.map((t) =>
               row(String(t.at), null, t.name, list.length === 1 ? "" : t.parts.map((p) => (t.parts.length > 1 ? `${p.service.name} ${slotText(p.value, p.unpriced, metric)}` : p.service.name)).join(S.live.sep), slotText(t.total, t.state !== "exact", metric), t.state !== "unknown"),
             )}
+        {by === "time" && loose >= 0.005 ? row("loose", null, T.unplaced[u.chart.step], "", money(loose), true) : null}
         {(by === "model" ? models : times).length ? null : <Text style={{ color: color.dim, fontFamily: font.regular, ...type.body }}>{by === "model" ? T.noModels : T.nothing}</Text>}
       </View>
     </View>
@@ -163,13 +165,11 @@ function Spending({ u, metric, wide }: { u: Usage; metric: Counted; wide: boolea
   const all = useMemo(() => ranked(u.services, metric), [u, metric]);
   const one = all.find((s) => s.id === only);
   const list = useMemo(() => (one ? [one] : all), [one, all]);
-  const loose = metric === "cost" ? list.reduce((sum, s) => sum + s.unplaced, 0) : 0;
   if (!u.services.length) return <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.empty}</Text>;
   const chart = (
     <View style={{ flex: wide ? 1.7 : undefined, minWidth: 0, gap: space(2) }}>
       <Heading>{T.chart[metric][u.chart.step]}</Heading>
       <UsageChart chart={u.chart} services={list} metric={metric} height={wide ? 340 : 200} />
-      {loose >= 0.005 ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.unplaced[u.chart.step](money(loose))}</Text> : null}
     </View>
   );
   const services = (

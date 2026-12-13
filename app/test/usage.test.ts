@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { across, costText, heightOn, logScale, modelRows, money, pace, planText, ranked, readUsage, runs, type Service, slots, ticks, tightest, type Usage } from "../src/usage";
+import { across, compact, costText, heightOn, logScale, modelRows, money, pace, planText, ranked, readUsage, runs, type Service, slots, stillToday, ticks, tightest, type Usage } from "../src/usage";
 import { CODE, FakeHub } from "./fakehub";
 import { usageReport } from "./fakeusage";
 
@@ -115,4 +115,15 @@ test("the fake hub answers the report the page reads", async () => {
   } finally {
     hub.stop();
   }
+});
+
+test("a count rounds up into the next unit", () => {
+  expect([999, 1000, 999_400, 999_600, 999_600_000].map(compact)).toEqual(["999", "1k", "999k", "1M", "1B"]);
+});
+
+test("a cost kept past midnight is not today's any more", () => {
+  const u = read(1);
+  expect(stillToday(u, NOON * 1000)).toBe(u);
+  expect(stillToday(u, (NOON + 12 * 3600) * 1000)).toBeNull();
+  expect(stillToday(null, NOON * 1000)).toBeNull();
 });

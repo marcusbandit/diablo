@@ -1854,7 +1854,8 @@ def usage_totals(since, until=None):
     query = (
         "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
         " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
-        " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced FROM usage_calls WHERE ts >= ?"
+        " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced,"
+        " MAX(CASE WHEN ok = 1 AND cost IS NULL THEN ts END) AS unpriced_at FROM usage_calls WHERE ts >= ?"
     )
     args = [since]
     if until is not None:

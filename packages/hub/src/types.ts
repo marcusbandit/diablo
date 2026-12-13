@@ -202,6 +202,8 @@ export type UsageDay = {
   calls?: number;
   cost?: number | null;
   tokens?: number;
+  /** Calls that day without a known price. */
+  unpriced?: number;
 };
 
 export type UsageHour = {
@@ -210,6 +212,8 @@ export type UsageHour = {
   calls: number;
   cost: number | null;
   tokens: number;
+  /** Calls that hour without a known price. */
+  unpriced?: number;
 };
 
 export type UsageService = {

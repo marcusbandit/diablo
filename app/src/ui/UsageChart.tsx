@@ -47,7 +47,8 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric, he
   const list = useMemo(() => slots(chart, services, metric), [chart, services, metric]);
   const scale = useMemo(() => logScale(list, metric), [list, metric]);
   const plot = Math.max(0, width - GUTTER - EDGE);
-  const at = picked !== null && picked < list.length ? picked : null;
+  const found = picked === null ? -1 : chart.points.findIndex((p) => p.at === picked);
+  const at = found < 0 ? null : found;
   const n = list.length;
   const card = plot > WIDE_CARD * 1.6 ? WIDE_CARD : CARD;
   const tick = chart.step === "day" && n <= 7 ? DAY_TICK : TICK;
@@ -57,7 +58,7 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric, he
       if (!plot || !n) return null;
       let best = 0;
       for (let i = 1; i < n; i++) if (Math.abs(across(chart, i) * plot - (x - GUTTER)) < Math.abs(across(chart, best) * plot - (x - GUTTER))) best = i;
-      return best;
+      return chart.points[best].at;
     };
     const move = (x: number) => setPicked(nearest(x));
     const toggle = (x: number) => setPicked((was) => (was === nearest(x) ? null : nearest(x)));

@@ -862,7 +862,8 @@ def report(since=None, now=None, wait=False, days=None):
             for row in models if row["service"] == sid
         ]
         service["models"] = rows[:6]
-        service["shown"] = usageview.shown(service, rows, start.timestamp(), now, reach == 1) if reach else None
+        service["shown"] = usageview.shown(service, rows, start.timestamp(), now, reach == 1,
+                                             (window.get(sid) or {}).get("unpriced_at")) if reach else None
     end = midnight + datetime.timedelta(days=1)
     return {"services": services, "free": FREE, "generated": now, "since": since, "ttl": PROVIDER_TTL, "days": reach,
             "total": usageview.total(services) if reach else None,
