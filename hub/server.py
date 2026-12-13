@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, wakepack, watch
+from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch
 from . import cues
 from . import heard as heard_place
 from . import voiced as voiced_lines
@@ -1036,6 +1036,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         reminded = await reminder_turn(text, body, source, caller)
         if reminded is not None:
             return reminded
+        later = await put_off_turn(text, body, source, section)
+        if later is not None:
+            return later
         decided = await finish_turn(text, body, source, section, caller)
         if decided is not None:
             return decided
@@ -1464,10 +1467,10 @@ async def interview_cancel(interview_id: str, _: dict = Depends(require_token)):
 
 async def proactive_turn(text, body, source, caller=None):
     """A short yes or no to an offer Diablo made on his own (hub/proactive.py): answered here with no
-    brain turn, the way a tap on its card is. None when no offer is open, a question Diablo asked
-    himself waits (the yes is his), or the line is not one; the caller then withdraws the offer."""
+    brain turn, the way a tap on its card is. None when no offer is open, he was asked something else
+    since (the yes is for that), or the line is not one; the caller then withdraws the offer."""
     found = proactive.pending_offer()
-    if found is None or questions.pending(brains.MAIN):
+    if found is None or any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN)):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
@@ -1503,6 +1506,24 @@ async def reminder_turn(text, body, source, caller=None):
     return dict(out, backend="reminder", threads=[], persona=persona)
 
 
+async def put_off_turn(text, body, source, section):
+    """ "Later" or "ask me in an hour" to something the hub just asked at his desk (hub/waiting.py): noted
+    here with no brain turn, and asked again when he is back after that. None when nothing was, or the
+    line is no such thing."""
+    noted = await asyncio.to_thread(waiting.put_off, text)
+    if noted is None:
+        return None
+    line, persona = noted
+    where = {"kind": "turn", "section": section["id"], "source": source}
+    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
+                                                                "persona": persona}))
+    reply_id = db.add_message(source, "assistant", line, {"section": section["id"], "client_id": body.client_id, "objects": [],
+                                                          "backend": waiting.BACKEND, "persona": persona})
+    publish(dict(where, state="done", id=reply_id))
+    return {"reply": line, "backend": waiting.BACKEND, "id": reply_id, "section": section["id"], "user_id": user_id,
+            "objects": [], "threads": [], "persona": persona}
+
+
 class ProactiveIn(BaseModel):
     enabled: Optional[bool] = None
     quiet_min: Optional[int] = None
@@ -1510,6 +1531,7 @@ class ProactiveIn(BaseModel):
     mail_spoken: Optional[bool] = None
     checkins: Optional[dict] = None
     bedtime: Optional[bool] = None
+    asks: Optional[bool] = None
 
 
 @app.get("/v1/proactive")
@@ -1522,7 +1544,7 @@ def proactive_view(_: dict = Depends(require_token)):
 def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
     """Turns the proactive offers on or off, sets how long the desk stays quiet before one, or turns the new
     mail announcements, all of them or only the spoken ones, on or off."""
-    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime)
+    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime, body.asks)
 
 
 async def new_thread_turn(conv, text, body, caller, source, section, commands=True):
@@ -1533,8 +1555,8 @@ async def new_thread_turn(conv, text, body, caller, source, section, commands=Tr
     plan = newthread.plan(text, body.desktop, body.context, host or devices.desk_host()) if commands else None
     found, rows, choices = None, None, None
     if plan is None:
-        waiting = questions.pending(conv)
-        found = waiting[0] if waiting and newthread.is_mine(waiting[0]) else None
+        asked = questions.live(conv)
+        found = asked[0] if asked and newthread.is_mine(asked[0]) else None
         if found is None or not newthread.might_answer(found, text):
             return None
         rows = await asyncio.to_thread(newthread.projects)
@@ -1605,7 +1627,7 @@ async def workout_card_turn(conv, text, body, source, section):
     the desk: sent to the card here with no brain turn (hub/cardwords.py). None when the line is not
     one, no card is up, a question waits for its answer, or the desk's ears have gone quiet (the
     desk is likely off, so the line goes to the brain without waiting on ssh)."""
-    if conv != brains.MAIN or cardwords.command(text) is None or questions.pending(conv):
+    if conv != brains.MAIN or cardwords.command(text) is None or questions.live(conv):
         return None
     age = selfrestart.ears_view().get("age")
     if age is None or age > CARD_EARS_FRESH_S:
@@ -1672,6 +1694,12 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
         return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/v1/needs")
+def list_needs(_: dict = Depends(require_token)):
+    """Everything that waits on him, oldest first (hub/waiting.py): the count on the orb."""
+    return {"needs": waiting.needs(), "now": time.time()}
 
 
 @app.get("/v1/questions")
@@ -3514,6 +3542,8 @@ async def on_startup():
         return
     if choices.on_question not in questions.listeners:
         questions.listeners.append(choices.on_question)
+    if waiting.on_question not in questions.listeners:
+        questions.listeners.append(waiting.on_question)
     answering_mod.watch(asyncio.get_running_loop())
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())

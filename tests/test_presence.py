@@ -155,6 +155,8 @@ class FeedCase(unittest.TestCase):
         feed.SKEW[0] = 0.0
         feed.TURNS_AT[0] = 0.0
         feed.LAST_NEEDS[0] = None
+        feed.HUB_NEEDS[0] = None
+        feed.NEEDS_EVENTS[0] = 0
 
 
 def busy(*turns):
@@ -283,6 +285,40 @@ class TestNeedsYou(FeedCase):
                 mock.patch.object(feed.sys, "stderr"):
             feed.ask("http://hub.example", {})
         self.assertEqual(list(feed.QUESTIONS), ["q1"])
+
+    def serve(self, needs):
+        def opened(request, timeout):
+            if "/v1/needs" in request.full_url and needs is None:
+                raise feed.urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+            body = {"needs": needs} if "/v1/needs" in request.full_url else {}
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = json.dumps(body).encode()
+            return reply
+
+        return mock.patch.object(feed.urllib.request, "urlopen", side_effect=opened)
+
+    def test_the_count_is_the_list_the_hub_will_ask_him_from(self):
+        feed.track({"id": "t1", "state": "waiting", "title": "Already settled", "started_at": 1})
+        feed.track_question({"id": "q1", "state": "pending", "question": "A due reminder?", "created": 2.0})
+        feed.SKEW[0] = 5.0
+        with self.serve([{"id": "t2", "kind": "task", "title": "Rename the button", "text": "Which name?", "since": 20.0}, "junk"]):
+            feed.ask_needs("http://hub.example", {})
+        self.assertEqual(feed.needs_line(now=100.0)["needs"], [
+            {"id": "t2", "kind": "task", "title": "Rename the button", "text": "Which name?", "since": 25.0}])
+        feed.keep_needs([])
+        self.assertEqual(feed.needs_line(now=100.0), {"needs": []})
+
+    def test_a_hub_without_the_list_is_counted_the_old_way(self):
+        feed.track({"id": "t1", "state": "waiting", "title": "Rename the button", "started_at": 1})
+        with self.serve(None):
+            feed.ask_needs("http://hub.example", {})
+        self.assertEqual([n["id"] for n in feed.needs_line(now=100.0)["needs"]], ["t1"])
+
+    def test_a_slow_read_never_undoes_a_newer_needs_event(self):
+        before = feed.NEEDS_EVENTS[0]
+        feed.keep_needs([])
+        feed.keep_needs([{"id": "q1", "kind": "question", "text": "A?", "since": 1.0}], before)
+        self.assertEqual(feed.needs_line(now=100.0), {"needs": []})
 
     def test_the_same_needs_are_printed_once(self):
         feed.track_question({"id": "q1", "state": "pending", "question": "A?"})

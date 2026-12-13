@@ -165,17 +165,6 @@ class MealDueCase(unittest.TestCase):
 
 
 class ReplyCase(unittest.TestCase):
-    def test_t3_offer(self):
-        for text in ("tell me", "just tell me", "read it out", "take it here", "yes please", "Diablo, read it", "no, read it"):
-            with self.subTest(text=text):
-                self.assertEqual(checkins.t3_choice(text), 0)
-        for text in ("I'll look myself", "later", "no", "I will look at it myself", "leave it"):
-            with self.subTest(text=text):
-                self.assertEqual(checkins.t3_choice(text), 1)
-        for text in ("what's the weather like", ""):
-            with self.subTest(text=text):
-                self.assertIsNone(checkins.t3_choice(text))
-
     def test_picks(self):
         labels = ["Ship it now", "Wait for CI", "Cancel"]
         for text, want in (("option one", 0), ("pick option one", 0), ("the second one", 1), ("two", 1),
@@ -403,24 +392,6 @@ class MealTalkLoopCase(LoopBase):
 
 
 class T3LoopCase(LoopBase):
-    def test_t3_wait_is_said_over_a_video_and_dropped_once_answered(self):
-        settings.set_setting("checkins.meal", "off")
-        checkins.t3_waiting({"thread_id": "thread-1", "env": "box", "title": "Fix the parser"}, now=T0, path=self.state)
-        with mock.patch.object(checkins, "still_waiting", return_value=True):
-            out, _ = self.ticks([T0 + 15], fullscreen=True)
-        self.assertEqual(out, ["t3"])
-        verb, line, persona = self.said[0]
-        self.assertEqual((verb, persona), ("say", personas.DIABLO))
-        self.assertIn("Fix the parser", line)
-        self.assertEqual(json.loads(self.state.read_text())["t3"]["queue"], [])
-
-        checkins.t3_waiting({"thread_id": "thread-2", "env": "box", "title": "Other"}, now=T0, path=self.state)
-        questions.cancel(proactive.CONV)
-        with mock.patch.object(checkins, "still_waiting", return_value=False):
-            out, _ = self.ticks([T0 + 400])
-        self.assertEqual(out, [None])
-        self.assertEqual(json.loads(self.state.read_text())["t3"]["queue"], [])
-
     def test_read_out_then_pick_answers_in_t3(self):
         calls = []
         request = {"requestId": "req-1", "questions": [
@@ -435,11 +406,10 @@ class T3LoopCase(LoopBase):
                 return request
             return {"sequence": 1}
 
-        offer = questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
-                              action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
-                                      "title": "Fix", "decisions": ["read", "look"]})
         with mock.patch("hub.t3link.call_tool", side_effect=call_tool):
-            line, block = checkins.answer(questions.choose(offer, [0], "", "voice"))
+            request_id, found = checkins.read_request("box", "thread-1")
+            line, block = checkins.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
+                                               "questions": found, "answers": {}}, 0)
             self.assertEqual(line, "It asks: Ship it? Option one, Ship now. Option two, Wait for CI, recommended. Which shall it be?")
             pick = questions.get(block["id"])
             self.assertEqual(checkins.reply_choice(pick, "option two"), 1)
@@ -449,21 +419,8 @@ class T3LoopCase(LoopBase):
         self.assertEqual(calls[-1], ("t3_pending_request", {"action": "respond", "threadId": "thread-1", "requestId": "req-1",
                                                             "answers": {"Ship it?": "Wait for CI (recommended)"}}))
 
-    def test_an_approval_cannot_be_given_by_voice(self):
-        offer = questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
-                              action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
-                                      "decisions": ["read", "look"]})
-        with mock.patch("hub.t3link.call_tool", return_value={"requestIds": []}), \
-                mock.patch.object(checkins, "still_waiting", return_value=True):
-            self.assertEqual(checkins.answer(questions.choose(offer, [0], "", "voice")), checkins.LINES["t3_approval"])
-
 
 class MoreT3Case(LoopBase):
-    def offer(self):
-        return questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
-                             action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
-                                     "decisions": ["read", "look"]})
-
     def tool(self, question):
         def call_tool(env, name, args, timeout):
             self.calls.append(args)
@@ -479,7 +436,9 @@ class MoreT3Case(LoopBase):
         long = "Use the existing worker pool and add a retry queue for the jobs that time out (Recommended)"
         question = {"id": "q", "question": "How?", "options": [{"label": "Start over"}, {"label": long}]}
         with mock.patch("hub.t3link.call_tool", side_effect=self.tool(question)):
-            line, block = checkins.answer(questions.choose(self.offer(), [0], "", "voice"))
+            request_id, found = checkins.read_request("box", "thread-1")
+            line, block = checkins.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
+                                               "questions": found, "answers": {}}, 0)
             self.assertIn("recommended", line)
             self.assertNotIn("(Recommended)", line)
             checkins.answer(questions.choose(questions.get(block["id"]), [1], "", "voice"))
@@ -488,32 +447,7 @@ class MoreT3Case(LoopBase):
     def test_a_multi_pick_question_stays_in_t3(self):
         question = {"id": "q", "question": "Which?", "multiSelect": True, "options": [{"label": "A"}, {"label": "B"}]}
         with mock.patch("hub.t3link.call_tool", side_effect=self.tool(question)):
-            self.assertEqual(checkins.answer(questions.choose(self.offer(), [0], "", "voice")), checkins.LINES["t3_multi"])
-
-    def test_refused_lines_wait_before_the_next_try(self):
-        settings.set_setting("checkins.meal", "off")
-        checkins.t3_waiting({"thread_id": "thread-1", "env": "box", "title": "Fix"}, now=T0, path=self.state)
-        tries = []
-
-        def desk(args, timeout=0, persona=None):
-            if args[0] == "probe":
-                return {"cursor": "1, 0", "window": "w", "call": None, "dictating": False, "fullscreen": False}
-            tries.append(args[1])
-            return {"ok": False, "why": "busy (thinking)"}
-
-        loop = checkins.Loop(path=self.state, get=self.github)
-        with mock.patch.object(proactive, "desk_call", side_effect=desk), \
-                mock.patch.object(checkins, "still_waiting", return_value=True), \
-                mock.patch("hub.lockguard.screen", return_value="unlocked"), \
-                mock.patch("hub.selfrestart.ears_view", return_value={"state": "asleep", "age": 3}), \
-                mock.patch("hub.character.guests", return_value=False), \
-                mock.patch("hub.brains.any_busy", return_value=False):
-            for n in range(6):
-                loop.tick(T0 + n * 15)
-            self.assertEqual(len(tries), 1)
-            loop.tick(T0 + checkins.RETRY_S + 1)
-        self.assertEqual(len(tries), 2)
-        self.assertIsNone(questions.pending(proactive.CONV) or None)
+            self.assertEqual(checkins.read_request("box", "thread-1"), (None, "multi"))
 
 
 class MealYesCase(LoopBase):
@@ -601,25 +535,6 @@ class ServerCase(LoopBase):
             self.client.post("/v1/chat", headers=HEADERS, json={"text": "option two", "source": "voice"})
         tool.assert_not_called()
         ask.assert_called_once()
-
-    def test_a_spoken_read_out_carries_its_question_card(self):
-        # The ears reopen the mic after a reply that holds a question card (2026-12-09).
-        questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
-                      action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
-                              "title": "Fix", "decisions": ["read", "look"]})
-        request = {"questions": [{"id": "q", "question": "Free space?",
-                                  "options": [{"label": "Clear the cache (recommended)"}, {"label": "Touch nothing"}]}]}
-
-        def call_tool(env, name, args, timeout):
-            return {"requestIds": ["req-1"]} if args["action"] == "list" else request
-
-        with mock.patch.object(server.brains, "ask", mock.AsyncMock()) as ask, mock.patch.object(server, "publish"), \
-                mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=False)), \
-                mock.patch("hub.t3link.call_tool", side_effect=call_tool):
-            body = self.client.post("/v1/chat", headers=HEADERS, json={"text": "read it out", "source": "voice"}).json()
-        ask.assert_not_called()
-        self.assertTrue(body["reply"].endswith(checkins.LINES["t3_which"]))
-        self.assertEqual([o["kind"] for o in body["objects"]], ["question"])
 
     def test_switches_round_trip(self):
         view = self.client.get("/v1/proactive", headers=HEADERS).json()

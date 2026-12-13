@@ -236,6 +236,10 @@ def _save(task_id, fields, now=None):
     db.put_task(task)
     shown = public(task)
     events.publish({"kind": "task", "change": "updated" if before else "created", "task": shown})
+    if "waiting" in (task["state"], (before or {}).get("state")):
+        from . import waiting
+
+        waiting.announce()
     return shown
 
 
@@ -347,12 +351,13 @@ def sweep(now=None):
     a T3 thread's card whose watch is closed (one that asks him what to do with the thread stays until
     he answers, hub/t3settle.py), a card made with update_task that has had no update
     for UNTRACKED_S, a card that has waited on Marcus with no question on it for bare_wait_s, and
-    an update_task card whose question has gone unanswered for ASKED_KEPT_S.
+    an update_task card whose question has gone unanswered for ASKED_KEPT_S. One hub/waiting.py has still to
+    ask him stays until then.
     Each card is read again under the write lock, so one rewritten meanwhile (a new watch, a fresh
     update) stays. A running card's finish time is its last update, so an old card does not show
     as just finished; a waiting card that expires finishes now, so list_tasks reports it.
     Returns the finished cards; the waiting ones that expired carry expired=True."""
-    from . import t3settle
+    from . import t3settle, waiting
 
     now = time.time() if now is None else now
     bare = bare_wait_s()
@@ -368,6 +373,8 @@ def sweep(now=None):
             if task["state"] == "waiting":
                 waited = taken({"started_at": last}, now)
                 if from_t3 and not watched and t3settle.holds(task["id"]):
+                    continue
+                if not from_t3 and waiting.keeps(task, now):
                     continue
                 if from_t3 and not watched:
                     fields, expired = {"step": UNWATCHED_STEP, "result": "It waited on you when its watch closed"}, False

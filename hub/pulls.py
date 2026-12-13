@@ -47,20 +47,26 @@ def unfinished_links(env, thread):
     links = {_key(p): p for p in shown if isinstance(p, dict) and _state(p) not in OVER}
     if count <= len(links):
         return list(links.values())
-    cursor = None
+    links.update({_key(p): p for p in listed_links(env, thread) if _state(p) not in OVER})
+    if len(links) < count:
+        raise Unknown(f"T3 counts {count} open pull requests and lists {len(links)}")
+    return list(links.values())
+
+
+def listed_links(env, thread):
+    """Every pull request link T3 lists for the thread, merged and closed ones too."""
+    links, cursor = {}, None
     try:
         for _ in range(PAGES):
             page = t3link.call_tool(env, "list_thread_pull_requests",
                                     {"threadId": thread.get("threadId") or thread.get("id"), **({"cursor": cursor} if cursor else {})}, 20)
             page = page if isinstance(page, dict) else {}
-            links.update({_key(p): p for p in page.get("pullRequests") or [] if isinstance(p, dict) and _state(p) not in OVER})
+            links.update({_key(p): p for p in page.get("pullRequests") or [] if isinstance(p, dict)})
             cursor = page.get("nextCursor")
             if not cursor:
                 break
     except Exception as error:
         raise Unknown(f"T3 did not list its pull requests: {error}") from error
-    if len(links) < count:
-        raise Unknown(f"T3 counts {count} open pull requests and lists {len(links)}")
     return list(links.values())
 
 
@@ -72,7 +78,8 @@ def fetch(repo, number):
 
 
 def read(link):
-    """What GitHub says about one link: {number, repo, url, title, state, draft, conflicts, merging, updated}."""
+    """What GitHub says about one link: {number, repo, url, title, state, draft, conflicts, merging, updated,
+    merged_at}."""
     repo, number = _key(link)
     host = str(link.get("host") or "github.com").lower()
     if host != "github.com" or not repo or not number:
@@ -88,6 +95,7 @@ def read(link):
         "title": str(body.get("title") or ""), "state": state, "draft": body.get("draft") is True,
         "conflicts": body.get("mergeable") is False, "merging": bool(body.get("auto_merge")) or MERGES_ITSELF in labels,
         "updated": str(body.get("updated_at") or ""), "watching": link.get("watching") is True,
+        "merged_at": str(body.get("merged_at") or "") if state == "merged" else "",
     }
 
 
@@ -96,3 +104,12 @@ def unfinished(env, thread):
     any of them could not be read."""
     asked = [read(link) for link in unfinished_links(env, thread)]
     return sorted((p for p in asked if p["state"] not in OVER), key=lambda p: p["number"]), asked
+
+
+def landed(env, thread):
+    """When the thread's last pull request merged, as GitHub writes it, once every one it has is merged or
+    closed. Empty while one is open and when none of them merged. Raises Unknown when that could not be read."""
+    asked = [read(link) for link in listed_links(env, thread)]
+    if any(p["state"] not in OVER for p in asked):
+        return ""
+    return max((p["merged_at"] for p in asked), default="")

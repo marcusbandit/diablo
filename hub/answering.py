@@ -4,7 +4,8 @@ A question asked with ask_user stays open, with its buttons in his apps and its 
 desk, until he really answers it. Each line he says or types while one is open is judged here:
 
 - rule: an option by its number or label ("two", "option three", "Hall A"), or an Always on an
-  approval, is a pick at once (questions.parse_answer). A short line that only asks for time
+  approval, is a pick at once (questions.parse_answer), and a whole line that drops it ("let it go")
+  is an answer in his own words. A short line that only asks for time
   ("give me a moment", "let me think", "hold on") and a question about the options ("what does
   option two mean?") are no answer, also at once.
 - model: anything else goes to a one-shot Haiku call that says pick (and which option), own (a
@@ -23,7 +24,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from . import answerwindow, questions, settings, threads
+from . import answerwindow, questions, settings, threads, waiting
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +114,8 @@ def by_rule(question, text, spoken=False):
     words = questions._words(text)
     if not words:
         return Verdict("other")
+    if question.get("allow_text") and waiting.is_let_go(text):
+        return Verdict("own")
     normal = " ".join(words)
     if len(words) <= DEFER_WORDS and DEFER_RE.search(normal) and not names_an_option(question, words):
         rest = DEFER_RE.sub(" ", normal).split()
@@ -201,15 +204,23 @@ async def judge(question, text, spoken=False):
 
 
 async def match(conv, text, judged=True, spoken=False):
-    """The newest pending question in conv and the verdict on this line, or (None, None). judged
-    false keeps to the rules, for lines that are not his, like another agent's."""
-    found = questions.pending(conv)
+    """The question in conv he was asked last and the verdict on this line, or (None, None). In the main
+    conversation the questions the hub asks about task cards count too. judged false keeps to the rules,
+    for lines that are not his, like another agent's."""
+    found = open_in(conv)
     if not found:
         return None, None
     if not judged:
         verdict = by_rule(found[0], text)
         return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
     return found[0], await judge(found[0], text, spoken)
+
+
+def open_in(conv):
+    """The questions a line in conv may answer, the one he was asked last first."""
+    if conv != questions.MAIN:
+        return questions.live(conv)
+    return [q for q in questions.live() if q["conv"] == conv or q.get("about")]
 
 
 def record(question, verdict, text, source):
@@ -243,7 +254,7 @@ def watch(loop):
     _loop["loop"] = loop
     if on_question not in questions.listeners:
         questions.listeners.append(on_question)
-    if questions.pending():
+    if questions.live():
         loop.call_soon(_prepare)
 
 
@@ -258,7 +269,7 @@ def on_question(question):
 
 
 def _prepare():
-    if not _on() or quick.spare is not None or not threads.executable() or not questions.pending():
+    if not _on() or quick.spare is not None or not threads.executable() or not questions.live():
         return
     try:
         quick.spare = asyncio.get_running_loop().create_task(quick._spawn())
@@ -267,7 +278,7 @@ def _prepare():
 
 
 def _drop():
-    if questions.pending():
+    if questions.live():
         return
     task, quick.spare = quick.spare, None
     if task is None:

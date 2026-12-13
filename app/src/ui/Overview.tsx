@@ -26,7 +26,7 @@ import { AskRow, Chip } from "./Ask";
 import { claudeOut, ClaudeNotice } from "./Claude";
 import { GroceriesPanel, RemindersPanel, TripPanel, WorkPanel } from "./Glance";
 import { EarsToggle } from "./Ears";
-import { Alert, Basket, Bell, Book, Briefcase, Camera, Cutlery, Dumbbell, Plane, Power, Sliders, Torii } from "./Icon";
+import { Alert, Basket, Bell, Book, Briefcase, Calendar, Camera, Cutlery, Dumbbell, Plane, Power, Sliders, Torii } from "./Icon";
 import { PersonaSwitch } from "./PersonaSwitch";
 import { offered, UpdateOffer, WhatChanged } from "./Update";
 
@@ -154,6 +154,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
       <Row icon={Cutlery} label={S.rooms.meals} onPress={() => go("/meals")} />
       <Row icon={Dumbbell} label={S.rooms.workout} onPress={() => go("/workout")} />
       <Row icon={Torii} label={S.rooms.practice} onPress={() => go("/practice")} />
+      <Row icon={Calendar} label={S.rooms.calendar} onPress={() => go("/calendar")} />
     </View>
   );
 

@@ -15,9 +15,11 @@ crowd a live one out of the hub's cap, then each `task` event, printed as {"task
 each; the Tasks section of the central card lists them all, finished ones too until they are
 DONE_KEPT_S (FAILED_KEPT_S for a failure) old, so the list and the moons read one feed.
 
-What waits on Marcus goes out as {"needs": [{"id", "kind", "title", "text", "since"}]}: every
-pending question (GET /v1/questions with each recheck, then each `question` event) and every
-waiting task card, for the count on the orb and the list hovering it shows.
+What waits on Marcus goes out as {"needs": [{"id", "kind", "title", "text", "since"}]}, for the count
+on the orb and the list hovering it shows. The hub keeps that list, so the count is what it will ask
+him aloud (hub/waiting.py): GET /v1/needs with each recheck, then each `needs` event. From a hub
+without one it is every pending question (GET /v1/questions and the `question` event) and every
+waiting task card.
 
 Before each connection it prints {"hub": {"url", "token"}} from config.toml, so History in the
 central card reads the hub with the same pair.
@@ -286,6 +288,8 @@ QUESTIONS = {}
 QUESTION_EVENTS = [0]
 LAST_NEEDS = [None]
 NEED_CHARS = 160
+HUB_NEEDS = [None]
+NEEDS_EVENTS = [0]
 
 
 def question_entry(question):
@@ -322,9 +326,39 @@ def replace_questions(listing, events_before=None):
         return True
 
 
+def keep_needs(listing, events_before=None):
+    """The hub's own list, from an event or, with events_before, from a read no event has overtaken. None is
+    a hub that keeps none."""
+    with TASKS_LOCK:
+        if events_before is None:
+            NEEDS_EVENTS[0] += 1
+        elif events_before != NEEDS_EVENTS[0]:
+            return
+        HUB_NEEDS[0] = None if not isinstance(listing, list) else [
+            {"id": str(need["id"]), "kind": "question" if need.get("kind") == "question" else "task",
+             "title": " ".join(str(need.get("title") or "").split())[:60],
+             "text": " ".join(str(need.get("text") or "").split())[:NEED_CHARS],
+             "since": number(need.get("since"), 0.0)}
+            for need in listing if isinstance(need, dict) and need.get("id")]
+
+
+def ask_needs(base, headers):
+    with TASKS_LOCK:
+        before = NEEDS_EVENTS[0]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/needs", headers=headers), timeout=10) as reply:
+            keep_needs(json.loads(reply.read()).get("needs"), before)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        keep_needs(None, before)
+
+
 def needs_line(now=None):
     now = time.time() if now is None else now
     with TASKS_LOCK:
+        if HUB_NEEDS[0] is not None:
+            return {"needs": [{**need, "since": need["since"] + SKEW[0]} for need in HUB_NEEDS[0]]}
         asks = [{key: q[key] for key in ("id", "kind", "title", "text", "since")}
                 for q in QUESTIONS.values() if not q["expires"] or q["expires"] > now]
         asks += [{"id": t["id"], "kind": "task", "title": t["title"], "text": t.get("ask") or t["step"], "since": t["started_at"]}
@@ -719,6 +753,10 @@ def ask(base, headers):
             replace_questions(json.loads(reply.read()).get("questions") or [], asked)
     except Exception as error:
         sys.stderr.write(f"questions feed: {error}\n")
+    try:
+        ask_needs(base, headers)
+    except Exception as error:
+        sys.stderr.write(f"needs feed: {error}\n")
     say_needs()
 
 
@@ -767,6 +805,9 @@ def follow(cfg):
                             changed = track_question(event.get("question"))
                         if changed:
                             say_needs()
+                    elif isinstance(event, dict) and event.get("kind") == "needs":
+                        keep_needs(event.get("needs"))
+                        say_needs()
                     elif isinstance(event, dict) and event.get("kind") == "live_words":
                         words = words_line(event)
                         if words is not None:
@@ -810,6 +851,7 @@ def main():
         with TASKS_LOCK:
             TASKS.clear()
             QUESTIONS.clear()
+            HUB_NEEDS[0] = None
             LAST_TASKS[0] = {"tasks": []}
             LAST_NEEDS[0] = {"needs": []}
         with TURNS_LOCK:

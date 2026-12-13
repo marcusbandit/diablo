@@ -57,10 +57,15 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
 
     monkeypatch.setattr(checkins, "STATE", tmp_path / "checkins.json")
     monkeypatch.setattr(checkins, "CREATINE_LOG", tmp_path / "creatine.jsonl")
+    from hub import waiting
+
+    monkeypatch.setattr(waiting, "STATE", tmp_path / "waiting.json")
+    monkeypatch.setitem(waiting._shown, "needs", None)
     from hub import t3settle
 
     monkeypatch.setattr(t3settle, "STATE", tmp_path / "t3-finish.json")
     monkeypatch.setattr(t3settle, "_revived", [0.0])
+    monkeypatch.setattr(t3settle, "_cleared", [0.0])
 
 
 @pytest.fixture(autouse=True)

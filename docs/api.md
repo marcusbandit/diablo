@@ -521,8 +521,10 @@ answer from a locked banditbox. The hub keeps it with an `id` (`q` and eight hex
 
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
 its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, source, at}`),
-`expired` (after `questions.ttl_s`, an hour by default), `cancelled` or `superseded` (he asked a
-newer one in the same conversation; only one is pending at a time). The stored block is kept up
+`expired` (an `ask_user` question after 36 hours, any other after `questions.ttl_s`, an hour by default,
+or its own `ttl_s`), `cancelled` or `superseded` (he asked a newer one in the same conversation). A
+superseded `ask_user` question still waits on him and turns `pending` again, with the same id, when the hub
+asks it anew (docs/proactive.md, What waits on him). The stored block is kept up
 to date, so a client that fetches the message later sees the current state.
 
 - `POST /v1/questions/{id}/answer {"choices": [0], "text": "", "source", "client_id", "client", "host", "window"}` answers it
@@ -551,6 +553,9 @@ to date, so a client that fetches the message later sees the current state.
   with its options numbered, for the ears to read aloud after the reply.
 - `GET /v1/questions?state=pending` lists questions, newest first, each with `message` (the reply
   it hangs under) and `section`. `POST /v1/questions/cancel {"id"}` withdraws one.
+- `GET /v1/needs` answers `{"needs": [{"id", "kind", "title", "text", "since"}], "now"}`: everything that
+  waits on him, oldest first, where `kind` is `question` or `task` and `id` is that question's or task's. A
+  `needs` event carries the new list on every change.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
@@ -735,11 +740,11 @@ hub/proactive.py offers things tied to the goals he saved, such as music when th
 answers it through `POST /v1/questions/<id>/answer`; a short yes or no sent to `POST /v1/chat` in the
 main conversation answers it with no brain turn and `backend: "proactive"`.
 
-`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last"}`,
+`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last", "asks"}`,
 where `last` says why the last look did not offer, `mail` is `{"enabled", "spoken"}`, the new mail
 announcements (docs/mail.md), `checkins` is `{"meal", "github", "t3", "creatine"}`, the spoken check-ins' switches
 (docs/proactive.md, Spoken check-ins), and `checkins_last` what held them back at the last look.
-`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins"}` changes any of them and
+`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins", "asks"}` changes any of them and
 answers the same; `checkins` takes any of its four keys. A check-in card is answered the same way as an
 offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
 
@@ -1404,6 +1409,7 @@ it does not know, so adding a kind never breaks an older client.
 | `sets` | `title, gap_min, current, last, today, sets_today, recent, defaults, library` | the Workout room's logger, drawn by `app/` only (other clients skip it). `current` is the open session or null, `{id, exercise, name, timed, sets: [reps], at, open, suggest}`; `today` holds today's sessions newest first in the same shape; `last` is `{exercise, name, did, timed}` for the exercise logged last anywhere; `recent`, `defaults` and `library` are `[{id, name, group, timed}]`, the library also with `aliases` for search. A log posts `POST /v1/act` with module `workout` and action `set` (`{exercise?, did}`), `sets` (`{exercise?, reps: [n, ...]}`) or `close` (`{}`); an exercise left out goes on the open session, then the last one logged |
 | `groceries` | `title, need, got, home, often` | the Groceries room's list, drawn by `app/` only (other clients show the `list` blocks beside it). `need` is what is to buy, `got` what he ticked in the shop, `home` what is bought and not yet used, each `[{id, name}]`; `often` is `[{name, times}]`, what he bought at least twice in 120 days and is not on the list, leaving out what he threw out at least twice and more often than he used it. A tap posts `POST /v1/act` with module `groceries` and action `add` (`{name}`), `bought`, `unbought`, `remove`, `used` or `tossed` (`{id}`), or `clear` (`{}`, every ticked row goes home) |
 | `taste` | `title, owner, stances, categories, people: [{person, key, own, groups: [{category, entries: [{id, item, context, stance, note, certainty, aspiration, source, updated}]}]}]` | the Taste room's profile, drawn by `app/` only (other clients show the `list` blocks beside it, one per person). `own` marks the owner's own entries. `stance` is `love`, `like`, `neutral`, `dislike`, `hate` or `avoid`; `certainty` `high`, `medium` (guessed) or `low` (second hand); `aspiration` `toward`, `away` or empty. A tap posts `POST /v1/act` with module `taste` and action `add` (`{item, stance, category?, person?, context?, note?, aspiration?}`), `update` (`{id, ...}` the fields to change, `aspiration` `none` clears it) or `remove` (`{id}`) |
+| `calendar` | `title, today, kinds: {id: name}, entries: [{id, kind, title, day, until, at, ref, note, unconfirmed}], study: {plans: [{id, name, real, degree, note, totals, warnings, terms: [{key, name, number, first, last, now, ects, courses}], loose, owed, optional}]}` | the Calendar room, drawn by `app/` only (other clients show the `list` blocks beside it). Days are `YYYY-MM-DD`, `until` and `at` (`HH:MM`) empty when there is none. `plans` holds the real plan first (`id` 0) and then every what-if; `loose` are results with no term noted, `owed` what still needs a term, `optional` electives. A course is `{key, code, name, ects, runs, state, term, period, grade, tries, optional, unconfirmed, note, warning}`, `state` one of `passed`, `failed`, `enrolled`, `planned`, `unplaced`. It takes no taps. The sums are explained in docs/calendar.md |
 | `goal` | `title, value, max, caption?, icon?, badges: [{icon, label}], updated?: {age, at, every}, stale?` | the section's main number as a ring, with short facts beside it |
 | `stats` | `items: [{label, value, unit?, icon?, open?}]`, `title?`, `caption?` | a row of number tiles; `open` names a module whose section a tap opens |
 | `progress` | `label, value, max, caption?, icon?` | one bar towards a goal |

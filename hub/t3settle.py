@@ -10,8 +10,8 @@ is settled. advance() takes one finished thread a step further:
     open      a pull request really is open: the hub sends the thread a message to finish the job under its
               own repo's rules and watches it again, at most FOLLOW_UPS times. The hub never merges.
     held      only Marcus can say: the thread wrote a NEEDS MARCUS line, its pull requests are still drafts
-              or still open after the follow-ups, its run failed or was stopped, it stayed undone for
-              OVERDUE_S, or its box stopped answering. The task card waits with one question and its
+              or still open after the follow-ups, its run failed or was stopped with the work not merged
+              (work_landed), it stayed undone for OVERDUE_S, or its box stopped answering. The task card waits with one question and its
               options. answer() carries his pick back to the thread; his own words reach it through Diablo.
     done      not yet: partner grace, a run going, checks or a merge under way, GitHub out of reach. Read
               again every RECHECK_S for as long as it takes.
@@ -20,6 +20,7 @@ is settled. advance() takes one finished thread a step further:
 
 A settled thread that a scheduled task wakes again is picked up once more by revive(). What the hub did for
 a thread (its follow-ups and the open question) is in STATE, dropped once the thread is settled, kept or gone.
+A failed card whose thread came to its end some other way is closed by clear().
 """
 
 import datetime
@@ -108,6 +109,7 @@ SENDS = {"ship": "ship", "thread": "thread", "failed": "resume", "stopped": "res
 _file = threading.Lock()
 _step = threading.RLock()
 _revived = [0.0]
+_cleared = [0.0]
 
 
 class Step(str):
@@ -255,6 +257,21 @@ def needs_marcus(watch, data):
     return found[-1].strip() if found else ""
 
 
+def work_landed(watch, data):
+    """Whether a thread whose last run broke off had its work merged all the same: every pull request it has is
+    over, at least one of them merged, nobody gave it anything new since, and the run was not cut off in between.
+    What fails after that, such as a finished background job that wakes the thread again, is nothing to ask
+    him about. Raises pulls.Unknown."""
+    merged = _time(pulls.landed(watch["env"], dict((data or {}).get("thread") or {}, threadId=watch["thread_id"])))
+    if not merged:
+        return False
+    run = latest_run(data)
+    began, ended = _time(run.get("requestedAt") or run.get("startedAt")), _time(run.get("completedAt"))
+    if began < merged and not (ended and ended <= merged):
+        return False
+    return not any(i.get("type") == "user_message" for i in messages_since(watch, merged))
+
+
 def _numbers(prs):
     repos = {p["repo"] for p in prs}
     names = [str(p["number"]) if len(repos) == 1 else f"{p['number']} in {p['repo'].split('/')[-1]}" for p in prs]
@@ -317,6 +334,13 @@ def _advance(watch, data, record, kind, now):
     if record.get("let_go"):
         return _settle(watch, record, now)
     if found:
+        try:
+            if work_landed(watch, data):
+                logger.info("t3 thread %s on %s broke off after its work was merged", watch["thread_id"], watch["env"])
+                return _settle(watch, record, now, data)
+        except pulls.Unknown as error:
+            logger.info("t3 thread %s on %s waits, its pull requests are unclear: %s", watch["thread_id"], watch["env"], error)
+            return _later(watch, record, "github", data, now)
         reason = "failed" if str(run.get("status") or thread.get("status")) == "failed" else "stopped"
         return hold(watch, record, reason, WORDS[reason].format(title=_title(watch, thread)), data, now)
     try:
@@ -350,10 +374,10 @@ def _card_pr(watch, asked):
 
 
 def _finished(watch, state, line=None):
-    """The end of the hub's part: the record goes, and a card that still waits on him is closed with it."""
+    """The end of the hub's part: the record goes, and a card still running, waiting or failed is closed with it."""
     out = _mark(watch, state)
     card = db.get_task(watch["thread_id"])
-    if out == state and card and card.get("state") in tasks.ACTIVE:
+    if out == state and card and card.get("state") != "done":
         tasks.save(watch["thread_id"], {"state": "done", "step": line or WORDS["step_settled"]})
     return out
 
@@ -563,6 +587,7 @@ def recheck(read, now=None):
     if not enabled():
         return []
     now = now or time.time()
+    clear(read, now)
     asked = revive(read, now)
     due = [w for w in db.watches_in("done", "held")
            if now - (w["checked"] or 0) >= (HELD_EVERY_S if w["state"] == "held" else RECHECK_S)]
@@ -628,6 +653,13 @@ def _held(watch, data, record, now):
         out = _mark(watch, "open", fresh)
         _card_works(watch)
         return out
+    if record.get("reason") in ("failed", "stopped") and now - float(record.get("landed_at") or 0) >= RECHECK_S:
+        record["landed_at"] = now
+        try:
+            if work_landed(watch, data):
+                return _settle_held(watch, record)
+        except pulls.Unknown:
+            return _mark(watch, "held", record)
     if record.get("prs"):
         try:
             prs, asked = pulls.unfinished(watch["env"], dict((data or {}).get("thread") or {}, threadId=watch["thread_id"]))
@@ -658,6 +690,39 @@ def _settle_held(watch, record):
 
 def _card_works(watch):
     tasks.save(watch["thread_id"], {"state": "working", "step": WORDS["step_resumed"]})
+
+
+def clear(read, now):
+    """Closes the failed cards of threads that are over: settled or archived in T3, gone from it, or with a later
+    run that completed. A thread the hub still carries is left to that."""
+    if now - _cleared[0] < RECHECK_S:
+        return
+    _cleared[0] = now
+    for card in db.list_tasks(("failed",), limit=200):
+        if not str(card.get("source") or "").startswith("t3:"):
+            continue
+        watch = db.get_watch(card["id"]) or {"thread_id": card["id"], "env": card.get("machine") or "", "state": ""}
+        if watch["state"] in ("open", "asking", "done", "held"):
+            continue
+        try:
+            if watch["state"] in ("settled", "gone") or (t3link.is_up(watch["env"]) and over(read, watch)):
+                tasks.save(card["id"], {"state": "done", "step": WORDS["step_settled"]}, now)
+        except Exception as error:
+            logger.info("t3 thread %s on %s not readable for its card: %s", card["id"], watch["env"], error)
+
+
+def over(read, watch):
+    try:
+        data, _ = read(watch)
+    except Exception as error:
+        if not_found(error):
+            return True
+        raise
+    thread = (data or {}).get("thread") or {}
+    if thread.get("settled") or thread.get("archived"):
+        return True
+    found = blocker(data)
+    return bool(thread) and latest_run(data).get("status") == "completed" and not (found and found[1] == WAIT)
 
 
 def unsettled(env):
