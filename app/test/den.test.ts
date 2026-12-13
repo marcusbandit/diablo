@@ -5,7 +5,7 @@ import type { BusyTurn, Task } from "../src/engine/wire";
 import { elapsed, liveLine, receiptFor, stepsLine, stepWords, turnSince, type LiveTurn } from "../src/live";
 import { parse, plain } from "../src/markdown";
 import { S } from "../src/strings";
-import { board, boardLine, type Carried, stack, stackLine, taskTime, withAnswers, young } from "../src/tasks";
+import { board, boardLine, type Carried, stack, taskTime, withAnswers, young } from "../src/tasks";
 import { question, task } from "./fakehub";
 
 const busy = (extra: Partial<BusyTurn>): BusyTurn => ({ id: 1, conv: "main", origin: "phone", since: 100, words: "thinking", step: "", ...extra });
@@ -176,11 +176,9 @@ describe("the receipt", () => {
 describe("the task stack", () => {
   const at = (t: Task, extra: Partial<Task>): Task => ({ ...t, ...extra });
 
-  test("folds into one line", () => {
+  test("sorts cards by what they wait for", () => {
     const s = stack([task("a", "working"), task("b", "queued"), task("c", "waiting"), at(task("d", "done"), { finished_at: 90 })], 100);
-    expect(stackLine(s)).toBe("2 working · 1 needs you · 1 done");
-    expect(stackLine(stack([task("a", "waiting")], 100))).toBe("1 needs you");
-    expect(stackLine(stack([], 100))).toBeNull();
+    expect([s.running, s.waiting, s.finished].map((l) => l.length)).toEqual([2, 1, 1]);
   });
 
   test("finished cards stay only until put away, and not for ever", () => {
@@ -216,6 +214,7 @@ describe("the Work page's groups", () => {
     expect(ids(b.failed)).toEqual(["f"]);
     expect(ids(b.done)).toEqual(["d2", "d1"]);
     expect(boardLine(b)).toBe("2 need you · 2 running · 1 failed · 2 done");
+    expect(boardLine(board([task("a", "waiting")], 100))).toBe("1 needs you");
     expect(boardLine(board([], 100))).toBeNull();
   });
 

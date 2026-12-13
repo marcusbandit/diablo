@@ -28,19 +28,6 @@ export function stack(tasks: Task[], now: number): Stack {
   return { running, waiting, finished };
 }
 
-/** The stack folded into one line: "2 working · 1 needs you", or null when it is empty. */
-export function stackLine(s: Stack): string | null {
-  const failed = s.finished.filter((t) => t.state === "failed").length;
-  const done = s.finished.length - failed;
-  const parts = [
-    s.running.length ? S.tasks.working(s.running.length) : "",
-    s.waiting.length ? S.tasks.needs(s.waiting.length) : "",
-    failed ? S.tasks.failed(failed) : "",
-    done ? S.tasks.done(done) : "",
-  ].filter(Boolean);
-  return parts.length ? parts.join(S.live.sep) : null;
-}
-
 /** Where his answer to an ask is: taken by the hub, still on this device, or refused. */
 export type Carried = "sent" | "queued" | "failed";
 
