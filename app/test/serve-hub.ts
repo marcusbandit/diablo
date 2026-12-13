@@ -1,6 +1,6 @@
 // A seeded fake hub on a fixed port, for the app on an emulator: adb reverse the port, then pair
 // with diablo-next://pair?host=http://127.0.0.1:<port>&code=ABCD-EFGH. Every value is invented.
-//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --mail | --milim | --cues | --empty | --days | --groups]
+//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --mail | --work | --milim | --cues | --empty | --days | --groups]
 // --japanese ends it on replies with kanji, for the furigana over them.
 // --cues ends it on replies with expression cues, for the Voice cues switch.
 // --days holds only a conversation from nine days back to now, so the day lines show; --long ends it on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
@@ -17,7 +17,7 @@
 // real hub/hooknames.py with Haiku through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
-import { fakeSay, FakeHub, seed, seedCues, seedDays, seedFlight, seedGroups, seedJapanese, seedLong, seedMail, seedMilim } from "./fakehub";
+import { fakeSay, FakeHub, seed, seedCues, seedDays, seedFlight, seedGroups, seedJapanese, seedLong, seedMail, seedMilim, seedWork } from "./fakehub";
 
 const port = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 8799);
 const hub = new FakeHub(port + 1);
@@ -29,6 +29,7 @@ if (process.argv.includes("--cues")) seedCues(hub);
 if (process.argv.includes("--japanese")) seedJapanese(hub);
 if (process.argv.includes("--flight")) seedFlight(hub);
 if (process.argv.includes("--mail")) seedMail(hub);
+if (process.argv.includes("--work")) seedWork(hub);
 if (process.argv.includes("--claude-out")) hub.claude = { ...hub.claude, needed: true, since: Date.now() / 1000 - 3600 };
 hub.claudeLoginMs = 1500;
 hub.claudeCodeMs = 3000;

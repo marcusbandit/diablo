@@ -5,7 +5,7 @@ import type { BusyTurn, Task } from "../src/engine/wire";
 import { elapsed, liveLine, receiptFor, stepsLine, stepWords, turnSince, type LiveTurn } from "../src/live";
 import { parse, plain } from "../src/markdown";
 import { S } from "../src/strings";
-import { stack, stackCards, stackLine, taskTime } from "../src/tasks";
+import { board, boardLine, stack, stackLine, taskTime, young } from "../src/tasks";
 import { question, task } from "./fakehub";
 
 const busy = (extra: Partial<BusyTurn>): BusyTurn => ({ id: 1, conv: "main", origin: "phone", since: 100, words: "thinking", step: "", ...extra });
@@ -188,14 +188,48 @@ describe("the task stack", () => {
     expect(s.finished).toEqual([]);
   });
 
-  test("lists his first, then running, then finished", () => {
-    const s = stack([at(task("d", "done"), { finished_at: 90 }), task("a", "working"), task("c", "waiting")], 100);
-    expect(stackCards(s).map((t) => t.id)).toEqual(["c", "a", "d"]);
-  });
-
   test("time runs to now, or to the finish", () => {
     expect(taskTime(at(task("a", "working"), { started_at: 100 }), 340)).toBe("4 min");
     expect(taskTime(at(task("a", "done"), { started_at: 100, finished_at: 160 }), 9999)).toBe("1 min");
+  });
+});
+
+describe("the Work page's groups", () => {
+  const at = (t: Task, extra: Partial<Task>): Task => ({ ...t, ...extra });
+  const ids = (list: Task[]) => list.map((t) => t.id);
+  const asks = at(task("c", "waiting"), { ask: { kind: "question", id: "r1", header: "", question: "Go?", options: [], multi: false, more: 0 } });
+
+  test("his first, then running, then failed, then done, the newest first", () => {
+    const tasks = [
+      at(task("d1", "done"), { finished_at: 80 }),
+      at(task("d2", "done"), { finished_at: 90 }),
+      at(task("f", "failed"), { finished_at: 70 }),
+      at(task("away", "done"), { finished_at: 95, seen_at: 96 }),
+      task("q", "queued"),
+      task("a", "working"),
+      asks,
+      task("bare", "waiting"),
+    ];
+    const b = board(tasks, 100);
+    expect(ids(b.needs)).toEqual(["c", "bare"]);
+    expect(ids(b.running)).toEqual(["a", "q"]);
+    expect(ids(b.failed)).toEqual(["f"]);
+    expect(ids(b.done)).toEqual(["d2", "d1"]);
+    expect(boardLine(b)).toBe("2 need you · 2 running · 1 failed · 2 done");
+    expect(boardLine(board([], 100))).toBeNull();
+  });
+
+  test("a card he answered here stops waiting until it asks something else", () => {
+    const sent = new Set(["t:c:r1"]);
+    const b = board([asks, task("a", "working"), task("q", "queued")], 100, sent);
+    expect(b.needs).toEqual([]);
+    expect(ids(b.running)).toEqual(["a", "c", "q"]);
+    expect(ids(board([at(asks, { ask: { ...asks.ask!, id: "r2" } })], 100, sent).needs)).toEqual(["c"]);
+  });
+
+  test("seconds count only while a card has worked under a minute", () => {
+    expect(young([at(task("a", "working"), { started_at: 50 })], 100)).toBe(true);
+    expect(young([at(task("a", "working"), { started_at: 30 }), at(task("q", "queued"), { started_at: 90 })], 100)).toBe(false);
   });
 });
 
