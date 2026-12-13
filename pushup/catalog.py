@@ -850,6 +850,7 @@ HEAVY_HALF_LIFE = 28 * 3600
 LIGHT_HALF_LIFE = 10 * 3600
 TENDON_HALF_LIFE = 36 * 3600
 REST_LOAD = 1.6
+RECOVERY_MODES = ("reported", "estimated")
 SORE_LOAD = 0.7
 TENDON_SORE_LOAD = 0.75
 
@@ -1240,6 +1241,17 @@ def loads(entries, now):
     return out
 
 
+def recovery_mode(cfg):
+    mode = cfg.get("recovery")
+    return mode if mode in RECOVERY_MODES else RECOVERY_MODES[0]
+
+
+def guessed_loads(cfg, entries, now):
+    if recovery_mode(cfg) == "estimated":
+        return loads(entries, now), tendon_loads(entries, now)
+    return dict.fromkeys(PARTS, 0.0), dict.fromkeys(TENDONS, 0.0)
+
+
 TRAINING_DAY = 0.5
 
 
@@ -1247,8 +1259,8 @@ def training_day(e):
     return session_load(e) * max(ACTIVITIES[e["activity"]]["parts"].values(), default=0) >= TRAINING_DAY
 
 
-def resting(entries, now):
-    load = loads(entries, now)
+def resting(cfg, entries, now):
+    load, _ = guessed_loads(cfg, entries, now)
     part = max(load, key=load.get)
     if load[part] < REST_LOAD:
         return None
