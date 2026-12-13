@@ -48,7 +48,7 @@ CLOSING = {
 }
 
 MANNER = (
-    "Plain spoken sentences only, no lists, no markdown, no quotes, no dashes, no links or code. "
+    "Plain spoken sentences only, no lists, no markdown, no quotes, no dashes, no exclamation marks, no links or code. "
     "Answer in the language the answer is written in. Reply with the words to speak and nothing else."
 )
 

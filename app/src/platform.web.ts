@@ -106,6 +106,11 @@ export const bedtimeIntro = {
   mark: async () => undefined,
 };
 
+export const mealsIntro = {
+  seen: async () => true,
+  mark: async () => undefined,
+};
+
 /** Whether replies show their voice cues. */
 export const voiceCues = {
   read: async () => window.localStorage.getItem("diablo-voice-cues") === "1",

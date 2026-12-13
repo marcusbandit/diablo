@@ -29,18 +29,6 @@ export function only<T extends Said>(lines: T[], who: Persona | null): T[] {
   return lines.filter((_, i) => by[i] == null || by[i] === who);
 }
 
-export function labels(lines: Said[]): (Persona | null)[] {
-  const by = speakers(lines);
-  let last: Persona | null = null;
-  return lines.map((l, i) => {
-    if (l.role !== "assistant") return null;
-    const who = by[i];
-    const show = who !== last ? who : null;
-    last = who;
-    return show;
-  });
-}
-
 let chosen: Persona | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {

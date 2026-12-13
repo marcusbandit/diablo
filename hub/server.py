@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, wakepack, watch
+from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, wakepack, watch
 from . import cues
 from . import heard as heard_place
 from . import voiced as voiced_lines
@@ -1852,6 +1852,23 @@ def section_messages(section_id: str, after: int = 0, limit: int = 100, before: 
     return {"messages": [message_out(m) for m in rows]}
 
 
+class ReadIn(BaseModel):
+    section: str
+    id: int = Field(ge=0)
+
+
+@app.get("/v1/read")
+def read_marks(_: None = Depends(require_token)):
+    return {"read": readmarks.all_marks()}
+
+
+@app.post("/v1/read")
+def mark_read(body: ReadIn, _: None = Depends(require_token)):
+    if sections.find(body.section) is None:
+        raise HTTPException(status_code=404, detail="no such section")
+    return {"section": body.section, "id": readmarks.mark(body.section, body.id)}
+
+
 class ThreadIn(BaseModel):
     title: str = ""
     descriptor: str = ""
@@ -2092,6 +2109,22 @@ async def health_records(request: Request, _: dict = Depends(require_token)):
     except modules.healthdata.RecordsError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return result
+
+
+@app.get("/v1/health/meals")
+def health_meals_state(_: None = Depends(require_token)):
+    """How the meal log and Health Connect stand: written, waiting, read in and maybe logged twice."""
+    return modules.mealsync.status()
+
+
+@app.post("/v1/health/meals")
+async def health_meals(request: Request, _: dict = Depends(require_token)):
+    """The phone asks what changed in the meal log since its last write to Health Connect."""
+    body = await _small_json(request, PHONE_REPORT_BYTES, "the body")
+    try:
+        return await asyncio.to_thread(modules.mealsync.changes, body)
+    except modules.mealsync.SyncError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 PHONE_REPORT_BYTES = 20 * 1024
@@ -3484,6 +3517,7 @@ async def on_startup():
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
     asyncio.create_task(modules.meals.sorter())
+    asyncio.create_task(modules.mealsync.run())
     asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())

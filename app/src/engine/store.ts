@@ -1,4 +1,5 @@
 import type { Disk } from "./disk";
+import type { Mark } from "./unread";
 import type { Attached, Block, Message, Question, ReplyLink, Section, Task } from "./wire";
 
 /** The device this app is paired as, and the hub that paired it. */
@@ -23,7 +24,7 @@ const ANSWERED_KEPT = 50;
 /** How many pairing links the store remembers having tried. */
 const LINKS_KEPT = 20;
 
-type Meta = { device: Device | null; hubs: string[]; cursors: Record<string, number>; answered: Answered[]; links: string[] };
+type Meta = { device: Device | null; hubs: string[]; cursors: Record<string, number>; answered: Answered[]; links: string[]; marks: Record<string, Mark> };
 type Den = { questions: Question[]; tasks: Task[] };
 
 const parse = <T,>(text: string | null, fallback: T): T => {
@@ -55,12 +56,13 @@ export class Store {
   private den: Den;
   private bySection = new Map<string, Map<number, Message>>();
   private dirty = new Set<string>();
+  private fresh = new Map<string, { id: number; sent: boolean }[]>();
 
   private constructor(
     private readonly disk: Disk,
     raw: { meta: string | null; sections: string | null; outbox: string | null; den: string | null },
   ) {
-    this.meta = { device: null, hubs: [], cursors: {}, answered: [], links: [], ...parse<Partial<Meta>>(raw.meta, {}) };
+    this.meta = { device: null, hubs: [], cursors: {}, answered: [], links: [], marks: {}, ...parse<Partial<Meta>>(raw.meta, {}) };
     this.sectionList = parse<Section[]>(raw.sections, []);
     this.lines = parse<Outgoing[]>(raw.outbox, []);
     this.den = { questions: [], tasks: [], ...parse<Partial<Den>>(raw.den, {}) };
@@ -158,13 +160,18 @@ export class Store {
     if (!held) this.bySection.set(section, (held = new Map()));
     let added = 0;
     const taken = new Set<string>();
+    const fresh = this.fresh.get(section) ?? [];
     for (const m of list) {
-      if (!held.has(m.id)) added += 1;
+      const clientId = m.meta?.client_id;
+      if (!held.has(m.id)) {
+        added += 1;
+        fresh.push({ id: m.id, sent: m.role === "user" && this.lines.some((l) => l.clientId === String(clientId)) });
+      }
       held.set(m.id, m);
       this.withdraw(held, m);
-      const clientId = m.meta?.client_id;
       if (m.role === "user" && clientId != null) taken.add(String(clientId));
     }
+    this.fresh.set(section, fresh);
     this.dirty.add(`messages:${section}`);
     if (taken.size && this.lines.some((l) => taken.has(l.clientId))) {
       this.lines = this.lines.filter((l) => !taken.has(l.clientId));
@@ -199,6 +206,21 @@ export class Store {
       this.meta.cursors[section] = id;
       this.dirty.add("meta");
     }
+  }
+
+  takeFresh(section: string): { id: number; sent: boolean }[] {
+    const list = this.fresh.get(section) ?? [];
+    this.fresh.delete(section);
+    return list;
+  }
+
+  get marks(): Record<string, Mark> {
+    return this.meta.marks;
+  }
+
+  setMark(section: string, mark: Mark): void {
+    this.meta.marks = { ...this.meta.marks, [section]: mark };
+    this.dirty.add("meta");
   }
 
   oldest(section: string): number | null {
@@ -285,7 +307,9 @@ export class Store {
   forgetHub(): void {
     for (const id of this.bySection.keys()) this.dirty.add(`messages:${id}`);
     this.bySection.clear();
+    this.fresh.clear();
     this.meta.cursors = {};
+    this.meta.marks = {};
     this.den = { questions: [], tasks: [] };
     this.sectionList = [];
     for (const key of ["meta", "den", "sections"]) this.dirty.add(key);

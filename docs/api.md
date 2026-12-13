@@ -210,6 +210,12 @@ The section only adds a note with its brief to the turn.
   what was really sent to the voice: `{"engine", "model", "cues", "text"}`, `cues` false when a
   fallback voice took the line without them. Both are null when there is nothing to show. `GET
   /v1/history` and search carry the same two.
+- `GET /v1/read`: `{"read": {"<section>": <message id>}}`, the newest message he has read in each section,
+  on any device. A section nobody has read yet is left out.
+- `POST /v1/read {"section", "id"}`: he read that section up to that message; answers `{"section", "id"}`
+  with the position as it now stands. It only moves forward and never past the newest message
+  (hub/readmarks.py). Post it when he really saw the messages. A standby refuses the write, so keep
+  it and post it again later.
 
 ## Threads
 
@@ -474,9 +480,12 @@ presence draw them natively.
 The coach mode session (docs/voice.md). Nothing of it is in the messages.
 
 - `GET /v1/coach`: `{on, session, last}`. `session` is null when none is open, else `{id, persona, status
-  ("asking" or "paused"), started, right, missed, item, lines}`. `item` is the open question without its
+  ("asking" or "paused"), started, right, missed, item, was, lines}`. `item` is the open question without its
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
-  they would give it away. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
+  they would give it away. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
+  word when the line holds more, and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
+  `{moras: [[kana, 0 or 1], ...], drop}`, 1 for high, `drop` true when the voice falls after the last one. `was` is the
+  line he answered last, `{id, line, meaning, right, colour, pitch}`, with the colour his answer gave it, or null. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
   session.
 - `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
   much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked
@@ -492,6 +501,7 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
 A spoken `POST /v1/chat` reaches practice by itself while a question is open. The ears send `practice`, the
 id of the question it answers. Such a reply has `backend` `coach` and `id` null, and adds `coach` (the
 open question with its accepted answers and `ahead`, the words for a right answer and the next question,
+`colour`, `word` and `pitch` as above and `if_known`, true when he was asked whether he knows the word,
 or null when it is over), `say_parts` (what to say, line by line), `verdict`, `was` (the question just
 answered) and `quiet`, true when nothing is to be said: practice waits for him after a second silence. `coach` has
 `filler` too, a word to say while a line that needs the model is judged. A reply of the
@@ -960,6 +970,14 @@ no id, `end` before `start`) is skipped and counted. The answer is `{"ok": true,
 ends. `kinds`, when sent, replaces the newest shared kinds, so a kind he takes away in Health
 Connect reads as not shared. The standby refuses the write like `/v1/activity`.
 
+`POST /v1/health/meals` (device token) is how the phone writes the meal log to Health Connect: `{"after", "held"?}`,
+the last version it wrote and, once nothing is left, how many of our records Health Connect holds. It answers
+`{"changes": [{"id", "v", "gone"?, "no_water"?, "ts", "name", "meal", "kcal"?, "nutrients"?, "water_l"?}], "cursor", "more"}`,
+at most 200, oldest change first. `meal` is `breakfast`, `lunch`, `dinner` or `snack`; `nutrients` are in grams by
+Health Connect's names; what is not known is left out. `gone` drops the meal's record and `no_water` its water.
+`GET /v1/health/meals` answers `{"logged", "written", "waiting", "held", "read", "maybe_twice", "asked_at", "now"}`.
+A bad body is a 400. The standby refuses the write. docs/meals.md says how the two sides stay in step.
+
 The brain reads the records through `health_query` (`type`, `days`, `since`, `until`, `detail`):
 sessions with stages, per-day totals, latest readings with min, max, average and change, sample
 series summed up and never dumped, nutrition per day and cycle events, each with how fresh it is.
@@ -1073,6 +1091,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 
 - `message`: a message was added to `section`. Fetch it.
 - `sections`: the section list changed. Fetch it.
+- `read`: he read `section` up to the message `id`, on some device. An id at or below what this client
+  already holds as read is its own echo.
 - `panel`: the panels of `modules` changed. Refetch the panel of any section that shows one of them.
   It comes after the change is made: at the end of a turn whose tools wrote something, or right
   after a tap.
