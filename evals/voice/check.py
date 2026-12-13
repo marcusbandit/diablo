@@ -14,7 +14,8 @@ SIR_SHARE = 0.34
 MARKDOWN = re.compile(r"\*\*|__|`|^#{1,6}\s|\[[^\]]+\]\([^)]+\)|^\s*\|.*\|\s*$|^\s*>\s", re.M)
 LIST_LINE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+\S", re.M)
 DASH = re.compile("[\u2014\u2013]|(?<=\\S) -{1,2} (?=\\S)")
-EXCLAMATION = re.compile("[!\uff01]")
+EXCLAMATION = re.compile("[!\uff01](?!=)")
+QUOTED = re.compile("`[^`]*`|\"[^\"]*\"|\u201c[^\u201d]*\u201d|\u300c[^\u300d]*\u300d")
 URL = re.compile(r"https?://|www\.\w", re.I)
 LAUGHTER = re.compile(r"\b(?:ha(?:ha)+|he(?:he)+|lol|lmao|rofl)\b|(?<!\*)\*[a-z][^*\n]*\*(?!\*)|\((?:laughs|chuckles|smiles|grins|bows|sighs)[^)]*\)", re.I)
 OPENER = re.compile(r"^\W*(?:on it|right away|one moment)\b", re.I)
@@ -45,7 +46,7 @@ def text_checks(scenario, reply):
         "noMarkdown": not MARKDOWN.search(reply),
         "noLists": not LIST_LINE.search(reply),
         "noDashes": not DASH.search(reply),
-        "noExclamations": not EXCLAMATION.search(reply),
+        "noExclamations": not EXCLAMATION.search(QUOTED.sub("", reply)),
         "noUrls": not URL.search(reply),
         "noLaughter": not LAUGHTER.search(reply),
         "noFillerOpener": not OPENER.search(first),

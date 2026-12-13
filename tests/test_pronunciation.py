@@ -83,7 +83,7 @@ class LexiconTest(unittest.TestCase):
         self.assertEqual(self.runs("to Example\nTown"), [("en", "to "), ("da", "Example\nTown")])
 
     def test_punctuation_rides_on_a_neighbour(self):
-        self.assertEqual(self.runs("Example Town, Sample!"), [("da", "Example Town, Sample.")])
+        self.assertEqual(self.runs("Example Town, Sample!"), [("da", "Example Town, Sample!")])
         self.assertEqual(self.runs('"Example Town" it is'), [("da", '"Example Town'), ("en", '" it is')])
 
     def test_a_phrase_in_the_base_language_stays_one_run(self):

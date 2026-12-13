@@ -20,16 +20,25 @@ _RUN = re.compile(f"[{_ASKS}]*[{_SHOUTS}][{_SHOUTS}{_ASKS}︎️]*|¡")
 _STOPS = ".．。…,，、;；:："
 _CLOSERS = "\"'”’»)]}）］」』】〉》*_"
 _JAPANESE = re.compile("[々぀-ヿㇰ-ㇿ㐀-䶿一-鿿ｦ-ﾟ]")
-_OPENED = re.compile(r"(?:\A|[\s(\[{=&|,;])[\"'“‘`(]*\Z")
+_OPENED = re.compile(r"(?:[(\[{=&|,;?:`]|\b(?:if|elif|while|until|return|and|or|not|assert|let|then|case))\s*\Z")
+_ALONE = re.compile(r"[\w$.()\[\]]+\s*(?:\Z|[&|=?;)])")
+_MACRO = re.compile(r"\b(?:e?print(?:ln)?|format|vec|panic|assert|todo|unimplemented|unreachable|writeln|write|dbg|matches|"
+                    r"[a-z]+_[a-z_]+)\Z")
 _GOES_ON = re.compile(r"[\"'”’)\]]*[ \t]+[a-z]")
 
 
 def _operator(before, run, after):
-    """Whether the mark is code and not the end of something said: !=, !important, !ready, #!/bin/sh."""
-    if run != "!":
+    """Whether the mark is code and not the end of something said: !=, !important, !ready, !!on, #!/bin/sh,
+    println!(x)."""
+    if run not in ("!", "!!"):
         return False
-    return after.startswith("=") or before.endswith("#") and after.startswith("/") or (
-        bool(re.match(r"[a-z_$(]", after)) and bool(_OPENED.search(before)))
+    if run == "!" and (after.startswith("=") or before.endswith("#") and after.startswith("/")
+                       or re.match(r"important\b", after) and before[-1:].isspace()
+                       or after[:1] in ("(", "[", "{") and _MACRO.search(before)):
+        return True
+    if not re.match(r"[A-Za-z_$(]", after):
+        return False
+    return bool(_OPENED.search(before) or not before.strip() and _ALONE.match(after))
 
 
 def _calmed(found):
@@ -44,7 +53,7 @@ def _calmed(found):
         return "？" if japanese else "?"
     if not re.search(r"\w", before) or before[-1] in _STOPS or after[:1] and after[0] in _STOPS:
         return ""
-    if re.match(r"['’][a-z]", after):
+    if re.match(r"['’][a-z]", after) or before[-1].isspace() and re.match(r"\w", after):
         return ""
     if japanese:
         return "。"

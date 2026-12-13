@@ -38,6 +38,10 @@ TABLE = (
     ("Done!) Next.", "Done.) Next."),
     ("Wait...! Fine.", "Wait... Fine."),
     ("Yes!. No.", "Yes. No."),
+    ("Wow !nice", "Wow nice"),
+    ("!nice one", "nice one"),
+    ("Great!(laughs)", "Great.(laughs)"),
+    ("All done![1]", "All done.[1]"),
     ("¡Hola! Bien.", "Hola. Bien."),
     ("Yes‼ No⁉ Go❗️", "Yes. No? Go."),
     ("**Done!**", "**Done.**"),
@@ -53,7 +57,8 @@ TABLE = (
     ("", ""),
 )
 
-CODE = ("if a != b: stop", "a!=b", "#!/bin/sh", "color: red !important", "if (!ready) return", "x && !done")
+CODE = ("if a != b: stop", "a!=b", "#!/bin/sh", "color: red !important", "if (!ready) return", "x && !done", "!DEBUG",
+        "if (!Ready)", "x = !!ready", "println!(1)", "assert_eq!(a, b)", "vec![1, 2]", "if !found", "`!ready`", "!a && b")
 
 MIXED = "Great! You did it!! Really?! すごい！ 本当！？ Yes!"
 
@@ -193,7 +198,8 @@ class TestDesk(DeskCase):
 
     def test_a_line_of_only_marks_is_not_said(self):
         self.speaker._cloud_wav = mock.Mock()
-        self.assertIsNone(self.speaker._fetch("!!!", {}))
+        for line in ("!!!", "! !", "！ !"):
+            self.assertIsNone(self.speaker._fetch(line, {}))
         self.speaker._cloud_wav.assert_not_called()
 
     def test_a_line_made_ready_ahead_goes_the_same_way(self):
@@ -241,6 +247,14 @@ class TestHub(HubCase):
         self.assertEqual(loud(post.call_args.kwargs["json"]["input"]), [])
 
 
+    def test_a_line_of_only_marks_is_not_said(self):
+        settings.set_setting("tts_provider", "cartesia")
+        settings.set_setting("tts_api_key", "c")
+        with mock.patch("httpx.stream") as stream, self.assertRaises(RuntimeError):
+            hub_tts.speak("! !", origin="phone")
+        stream.assert_not_called()
+
+
 class TestKeptAudio(unittest.TestCase):
     def test_a_line_is_kept_under_the_words_the_voice_was_sent(self):
         self.assertEqual(spoken.name("Yes!", personas.MILIM), spoken.name("Yes.", personas.MILIM))
@@ -267,6 +281,11 @@ class TestNobodyWritesOne(unittest.TestCase):
         for persona in (personas.DIABLO, personas.MILIM):
             self.assertNotIn("excited", cues.voiced(cues.read("[excited] We won."), persona))
             self.assertIn("[shouting]", cues.voiced(cues.read("[shouting] We won."), persona))
+
+    def test_a_cue_no_voice_has_does_not_read_as_a_backup_voice(self):
+        wav = tts.TimedWav(b"x").by("fish", "s3-pro", "We won.")
+        self.assertFalse(tts.Speaker._acted(cues.read("[excited] We won."), wav)["voice"]["dropped"])
+        self.assertTrue(tts.Speaker._acted(cues.read("[happy] We won."), wav)["voice"]["dropped"])
 
     def test_no_fixed_line_has_one(self):
         shout = re.compile("\\w[\"')]*[!！]+(?=[\\s\"')]|$)")

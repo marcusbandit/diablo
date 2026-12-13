@@ -371,7 +371,8 @@ def unpaired(text):
 
 
 def has(text):
-    return any(part.cue for part in _parts(str(text or "")))
+    """Whether it holds a cue some voice is sent."""
+    return any(part.cue and part.cue.who for part in _parts(str(text or "")))
 
 
 def listed(persona, kind):

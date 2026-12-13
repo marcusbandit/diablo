@@ -596,7 +596,7 @@ class Speaker:
         with Piper always last. A voice out of credits is skipped for OUT_SKIP_S. None when nothing can
         speak."""
         text = scrubbed(text)
-        if not saying.calm(text):
+        if not saying.calm(text).strip():
             return None
         try:
             wav = self._cloud_wav(text, cfg)
