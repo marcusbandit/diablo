@@ -20,6 +20,8 @@ ENDINGS = ("Oh come on, code mode end.", "Code mode end.", "Coach mode and.", "A
            "I don't know, end coach mode.", "Okay I have had enough for now so could you please just end coach mode thank you.", "Stop the practice, please sir.",
            "コーチモードエンド", "コードモードエンド")
 
+DASHES = chr(8211) + chr(8212)
+
 
 class Case(Base):
     def red(self, *words, at=NOW - 2 * DAY):
@@ -112,6 +114,45 @@ class SentenceCase(Case):
         out = self.take("Weather. Can you use it in a sentence?")
         self.assertEqual((out["verdict"], len(out["say"])), (answers.RIGHT, 3))
         self.assertIn("いい天気ですね", out["say"][1])
+
+    def test_the_answer_counts_when_a_request_follows_it(self):
+        for known in (True, False):
+            item = {"kind": answers.MEAN, "line": "天気", "reading": "てんき", "accept": ["weather"], "if_known": known}
+            for text in ("Weather. Can you use it in a sentence?", "Weather. End coach mode.", "Weather. Code mode end.", *(["Yes, weather. In a sentence please."] if known else [])):
+                self.assertEqual(answers.judge(text, item)[0], answers.RIGHT, (known, text))
+            self.assertEqual(answers.judge("I don't know, end coach mode.", item)[0], answers.STOP)
+        self.red(("天気", "てんき", "weather"))
+        self.assertTrue(self.ask("天気")["if_known"])
+        out = self.take("Weather. Code mode end.")
+        self.assertEqual((out["verdict"], self.tries("天気")[-1]), (answers.STOP, (coach.HEARD, True)))
+
+    def test_a_request_about_something_else_is_no_sentence_request(self):
+        for text in ("give me an example of a good email subject", "for example, weather", "what is the sentence for murder", "put the lamp in the right context",
+                     "tell me the first sentence of my mail"):
+            self.assertNotEqual(answers.control(text), answers.SENTENCE, text)
+        for text in ("I don't know, can you use it in a sentence?", "Could I hear an example sentence with it please?", "What's an example?", "Do you have another sentence for this word?"):
+            self.assertEqual(answers.control(text), answers.SENTENCE, text)
+
+    def test_a_sentence_holds_the_word_and_not_one_written_alike(self):
+        for word in ("本", "車", "人", "家"):
+            for sentence, _ in teaching.sentences(word)[1:]:
+                item = next(item for item in coach.bank() if item["line"] == sentence)
+                self.assertIn(word, [part["word"] for part in item["words"]])
+
+    def test_a_small_question_has_a_sentence_and_a_close_line_of_its_own(self):
+        prompt = practice_words.PROMPTS[0]
+        for texts in ((prompt["answer"] + "。Can you use it in a sentence?",), ("hmm something", "hmm something")):
+            self.open("天気")
+            session, state = practice._open()
+            practice._ask(state, practice._item(prompt, answers.REPLY), "?", NOW, self.rng)
+            db.coach_save(session, state["persona"], state)
+            for text in texts:
+                out = self.take(text, said("unclear"))
+            if len(texts) == 1:
+                self.assertIn(prompt["line"], " ".join(out["say"][:2]))
+            else:
+                self.assertIn(prompt["answer"], out["say"][0])
+                self.assertNotIn(prompt["meaning"], out["say"][0])
 
     def test_a_word_that_means_example_is_still_answered(self):
         item = {"kind": answers.MEAN, "line": "例", "reading": "れい", "accept": ["example"]}
@@ -308,8 +349,13 @@ class EndingCase(Case):
 
     def test_other_lines_do_not_end_it(self):
         for text in ("why did you end coach mode", "don't stop the practice", "when does coach mode end", "It means the end.", "stop it", "leave",
-                     "turn off the lights", "code", "my coach", "end the workout session", "coach mode on"):
+                     "turn off the lights", "code", "my coach", "end the workout session", "coach mode on",
+                     "remind me to finish my lesson tomorrow", "what time do I finish my training today", "how do I end coach mode", "when can I leave the session"):
             self.assertNotEqual(answers.control(text), answers.STOP, text)
+
+    def test_practice_by_any_name_ends(self):
+        for text in ("okay so can we stop practicing now", "I think that was good, please end the lesson", "let's finish the session for today", "I want to stop the training"):
+            self.assertEqual(answers.control(text), answers.STOP, text)
 
     def test_coach_mode_alone_is_not_graded(self):
         item = self.open("天気")
@@ -390,7 +436,7 @@ class AidsCase(Case):
                 self.assertLessEqual(len(aid["meaning"].split()), 9)
                 self.assertIn(word, aid["tip"])
                 self.assertLessEqual(len(aid["tip"].split()), 17)
-                self.assertNotRegex(" ".join(aid.values()), "[!()\"–—]")
+                self.assertNotRegex(" ".join(aid.values()), "[!()\"" + DASHES + "]")
                 self.assertNotRegex(aid["meaning"], "[.?]$")
 
     def test_haiku_writes_the_missing_ones_and_bad_ones_are_dropped(self):
@@ -420,8 +466,8 @@ class AidsCase(Case):
 class CalmCase(unittest.TestCase):
     def test_the_new_lines_are_calm(self):
         for line in (*practice_lines.EXAMPLE, *practice_lines.EXAMPLE_OPEN, *practice_lines.EXAMPLE_ENGLISH, *practice_lines.STUCK,
-                     *practice_lines.NOT_YET, *practice_lines.CLOSE, *sum(practice_lines.END.values(), ())):
-            self.assertNotRegex(line, "[!–—]")
+                     *practice_lines.NOT_YET, *practice_lines.CLOSE, *practice_lines.CLOSE_ANSWER, *sum(practice_lines.END.values(), ())):
+            self.assertNotRegex(line, "[!" + DASHES + "]")
         for line in practice_lines.EXAMPLE_OPEN:
             self.assertNotIn("{translation}", line)
 

@@ -32,6 +32,7 @@ SAID = {
     personas.MILIM: ("That sounded great.", "Nice, I heard that.", "Lovely.", "Well said.", "So good.", "Clear as day."),
 }
 CLOSE = ("Almost there. It's {line}, for {meaning}.", "Very close. The word is {line}, {meaning}.", "Nearly right. That's {line}, for {meaning}.")
+CLOSE_ANSWER = ("Almost there. You could say {line}.", "Very close. One answer is {line}.", "Nearly right. You'd say {line}.")
 REVEAL = {
     personas.DIABLO: ("It means {meaning}.", "That one is {meaning}.", "{line} is {meaning}.", "The answer is {meaning}."),
     personas.MILIM: ("It means {meaning}.", "That one's {meaning}.", "{line} is {meaning}.", "It's {meaning}, we'll get it next time."),

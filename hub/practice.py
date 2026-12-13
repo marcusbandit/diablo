@@ -884,7 +884,8 @@ def settle(state, verdict, now, rng, aside=""):
     if verdict == answers.CLOSE:
         _learned(state, False, now)
         _comes_back(state, now)
-        return [_line(lines.CLOSE, item, state, rng, line=item["answer"] or item["line"]), aside, _onwards(state, now, rng)]
+        choices = lines.CLOSE_ANSWER if item["kind"] == answers.REPLY else lines.CLOSE
+        return [_line(choices, item, state, rng, line=item["answer"] or item["line"]), aside, _onwards(state, now, rng)]
     if verdict == answers.SENTENCE:
         return [_example(state, rng), _again(state, rng)]
     if verdict == "explain":
@@ -972,7 +973,7 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
             verdict = {"lost": answers.GIVE_UP, "tell": answers.TELL, "hint": answers.HINT, "sentence": answers.SENTENCE,
                        UNCLEAR: UNCLEAR}.get(found["kind"], "thinking")
     elif asks and answers.control(asks) == answers.SENTENCE:
-        sentence, translation = teaching.sentences(item["target"], _meaning_of(item), item["line"])[0]
+        sentence, translation = teaching.sentences(item["target"], _meaning_of(item), item["line"])[0] if item["target"] else (item["line"], item["meaning"])
         aside = lines.vary(lines.EXAMPLE, state["phrases"], rng, sentence=sentence, translation=translation)
     elif asks:
         found = None if _elsewhere(asks) else await _decided(item, asks, ask, settled=True)

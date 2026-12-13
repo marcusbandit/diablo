@@ -95,14 +95,23 @@ _COACH_MODE = (r"(?:(?:coach(?:ed|es|ing)?|couch|code[ds]?|coats?|coast|cold|coa
 _NAMES_IT = re.compile(rf"\b{_COACH_MODE}\b")
 _ENDS = re.compile(
     rf"\b(?:end|stop|quit|finish|exit|leave|close|pause|disable|(?:turn|switch|shut) off|shut down)(?: (?:it|this|that|the|our|my|with|japanese|language))* "
-    rf"(?:{_COACH_MODE}|coach(?:ing)?|practi[cs](?:e|ing)|session|lesson|training)\b"
+    rf"(?:{_COACH_MODE}|coach(?:ing)?)\b"
     rf"|\b(?:{_COACH_MODE}|coach(?:ing)?)(?: (?:please|now|just|is|to|should|can))* (?:end(?:ed|ing|s)?|stop(?:ped|s)?|off|over|quit|finish(?:ed)?|done|exit|closed?)\b"
     rf"|\b{_COACH_MODE} (?:and|ant|an|hand|send|in|n)$|^(?:and|ant|an|hand|send|in)(?: the)? {_COACH_MODE}$"
 )
-_NOT_ENDING = re.compile(r"\b(?:do not|never|not|why|when|before|until|if|whether|did)(?: (?:you|we|i|to|want|does|did|should|will|would|the|my))* $")
+_ENDS_PRACTICE = re.compile(
+    r"(?:^|\b(?:please|just|now|and|so|okay|ok|then|well|let us|want to|like to|(?:can|could|will|would) you|(?:can|could|shall|should|may) (?:we|i)) )"
+    r"(?:end|stop|quit|finish|exit|leave|close|pause|(?:turn|switch|shut) off)(?: (?:this|that|the|our|my|with|japanese|language))* "
+    r"(?:practi[cs](?:e|ing)|session|lesson|training)(?: (?:session|lesson|now|here|for now|for today|today|please|thanks|thank you|sir|diablo|milim))*$"
+)
+_NOT_ENDING = re.compile(r"\b(?:do not|never|not|why|how|when|what time|what happens|before|until|if|whether|did|remind me)"
+                         r"(?: (?:you|we|i|to|want|do|does|did|can|could|should|will|would|the|my))* $")
 _SENTENCE = re.compile(
-    r"^(?:(?:an? |one )?(?:example|sample) ?)?(?:sentences?|examples?)(?: please)?$"
-    r"|\b(?:use|put|give|say|tell|hear|have|need|want|make|show|get|with|in|another|an|one|for)\b.*\b(?:sentences?|examples?|context)\b"
+    r"^(?:(?:i|we|you|me|us|it|this|that|one|a|an|the|and|but|so|oh|okay|ok|um+|uh+|well|no|yes|please|just|also|maybe|now|then|first|again|"
+    r"can|could|would|will|may|do|is|are|there|have|has|not|know|sure|idea|like|want|need|to|let|give|tell|say|said|hear|show|get|use|used|using|"
+    r"put|make|read|another|more|other|some|any|short|different|new|japanese|example|sample|word|for|in|of|with|how|what|about|sorry) )*"
+    r"(?:sentences?|examples?|context)"
+    r"(?: (?:please|with|for|of|in|using|it|this|that|the|word|one|again|first|now|then|too|instead|japanese|sentence|thanks|thank|you|sir|diablo|milim))*$"
 )
 _GIVE_UP = re.compile(
     r"^(?:(?:um+|uh+|hm+|well|no|nope|nah|oh|sorry|okay) )*(?:(?:i )?(?:really |still )?(?:do not|dunno|did not) ?(?:know|remember|get it|get that|"
@@ -400,7 +409,7 @@ def ends(text):
     """Whether a line, or a part of one, asks for practice to end, also when coach mode was heard as code
     mode. Asking why or when it ends, or not to end it, does not."""
     words = plain(text, fold=False)
-    return any(not _NOT_ENDING.search(words[:found.start()]) for found in _ENDS.finditer(words))
+    return any(not _NOT_ENDING.search(words[:found.start()]) for pattern in (_ENDS, _ENDS_PRACTICE) for found in pattern.finditer(words))
 
 
 def control(text):
@@ -415,7 +424,7 @@ def control(text):
     if not words or len(words.split()) > MAX_WORDS:
         return ""
     for found, pattern in ((STOP, _STOP), (SENTENCE, _SENTENCE), (GIVE_UP, _GIVE_UP), (HINT, _HINT), (REPEAT, _REPEAT), (WAIT, _WAIT)):
-        if (pattern.search if found == SENTENCE else pattern.match)(words):
+        if pattern.match(words):
             return found
     return ""
 
@@ -501,7 +510,7 @@ def asked(text):
     starts += [found.end() for found in re.finditer(rf"{SCRIPT.pattern}\s*(?=[A-Za-z])", text)]
     for at in sorted(set(starts)):
         words = plain(text[at:], fold=False)
-        asks = len(words.split()) >= _ASIDE_WORDS and (_ASKS.match(words) or _ORDER.match(words)) or _STOP.match(words)
+        asks = len(words.split()) >= _ASIDE_WORDS and (_ASKS.match(words) or _ORDER.match(words)) or control(text[at:]) in (STOP, SENTENCE)
         if asks and _TOKEN.search(text[:at].lower()) and not SCRIPT.match(text[at:]):
             return text[:at], text[at:].strip()
     return text, ""
@@ -585,13 +594,13 @@ def judge(text, item):
     bare = " ".join(word for word in _tokens(text) if not _UM.match(word))
     if any(plain(bare) == plain(answer) for answer in accepted):
         return RIGHT, text
+    before, question = asked(text)
+    if question and not _GUESS.match(plain(question, fold=False)) and judge(before, item)[0] == RIGHT:
+        return RIGHT, text
     if item.get("if_known"):
         found = _known(text, item)
         if found:
             return found
-    before, question = asked(text)
-    if question and not _GUESS.match(plain(question, fold=False)) and judge(before, item)[0] == RIGHT:
-        return RIGHT, text
     steered = control(text)
     if steered and sound(text) not in sound(item.get("reading") or item.get("line")):
         return steered, text

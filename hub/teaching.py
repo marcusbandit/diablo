@@ -45,7 +45,8 @@ def sentences(word, meaning="", line="", without=""):
     line he has just heard, and without a word none of them may hold, since it is asked next."""
     aid = of(word)
     found = [(aid["sentence"], aid["meaning"])] if aid else []
-    found += [(item["line"], item["meaning"]) for item in coach.bank() if word in item["line"] and item["line"] not in (word, line)]
+    found += [(item["line"], item["meaning"]) for item in coach.bank()
+              if word in item["line"] and item["line"] not in (word, line) and any(part["word"] == word for part in item["words"])]
     found = [one for one in dict.fromkeys(found) if not without or without in word or without not in one[0]]
     return found or [(f"先生は{word}と言いました", f"the teacher said {meaning}")]
 
