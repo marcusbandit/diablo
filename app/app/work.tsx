@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAsks } from "../src/answers";
+import { useAsks, useTasks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { cause } from "../src/engine/hubload";
 import { mood } from "../src/mood";
@@ -28,13 +28,14 @@ export default function Work() {
   const [width, setWidth] = useState(0);
   const s = useEngine((x) => x);
   const asks = useAsks();
+  const cards = useTasks();
   const away = s.link !== "online" && s.link !== "starting";
   const why = cause(s.hubWatch, Date.now());
   const m = mood(doing(s, false), asks.length, s.link, why);
-  const tick = useNow(true, young(s.tasks, Date.now() / 1000) ? 1000 : 30_000);
+  const tick = useNow(true, young(cards, Date.now() / 1000) ? 1000 : 30_000);
   // Away, a running card's time stands at the last word from the hub.
   const heard = away && s.hubWatch.okAt != null ? Math.min(tick, s.hubWatch.okAt / 1000) : tick;
-  const b = useMemo(() => board(s.tasks, tick, new Set(s.answered)), [s.tasks, s.answered, tick]);
+  const b = useMemo(() => board(cards, tick), [cards, tick]);
   const openWork = b.needs.length + b.running.length > 0;
   const ended = b.failed.length + b.done.length > 0;
   const beside = width >= TWO_COLUMNS && openWork && ended;
@@ -43,8 +44,8 @@ export default function Work() {
 
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flex: 1, backgroundColor: color.bg }}>
-      <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
-      <MoodBlock mood={{ ...m, headline: S.work.title }} label={boardLine(b) ?? (away ? " " : S.work.label)} height={118} inset={insets.top} onBack={back} backLabel={S.backToDen} />
+      <StatusBar style="light" />
+      <MoodBlock mood={{ ...m, headline: S.work.title }} label={boardLine(b) ?? (away || asks.length ? " " : S.work.label)} height={118} inset={insets.top} onBack={back} backLabel={S.backToDen} />
       {openWork || ended ? (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space(5), paddingTop: space(2), paddingBottom: space(8) + insets.bottom, gap: space(5) }}>
           {away ? <Away text={lost} /> : null}
@@ -90,7 +91,7 @@ export default function Work() {
           </View>
         </ScrollView>
       ) : (
-        <Nothing away={away} text={away ? lost : S.work.empty} />
+        <Nothing away={away} text={away ? lost : asks.length ? m.headline : S.work.empty} onPress={asks.length && !away ? () => router.push("/needs") : undefined} />
       )}
     </View>
   );

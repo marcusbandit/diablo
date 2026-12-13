@@ -5,7 +5,7 @@ import type { BusyTurn, Task } from "../src/engine/wire";
 import { elapsed, liveLine, receiptFor, stepsLine, stepWords, turnSince, type LiveTurn } from "../src/live";
 import { parse, plain } from "../src/markdown";
 import { S } from "../src/strings";
-import { board, boardLine, stack, stackLine, taskTime, young } from "../src/tasks";
+import { board, boardLine, type Carried, stack, stackLine, taskTime, withAnswers, young } from "../src/tasks";
 import { question, task } from "./fakehub";
 
 const busy = (extra: Partial<BusyTurn>): BusyTurn => ({ id: 1, conv: "main", origin: "phone", since: 100, words: "thinking", step: "", ...extra });
@@ -219,12 +219,14 @@ describe("the Work page's groups", () => {
     expect(boardLine(board([], 100))).toBeNull();
   });
 
-  test("a card he answered here stops waiting until it asks something else", () => {
-    const sent = new Set(["t:c:r1"]);
-    const b = board([asks, task("a", "working"), task("q", "queued")], 100, sent);
-    expect(b.needs).toEqual([]);
-    expect(ids(b.running)).toEqual(["a", "c", "q"]);
-    expect(ids(board([at(asks, { ask: { ...asks.ask!, id: "r2" } })], 100, sent).needs)).toEqual(["c"]);
+  test("a card he answered here runs until it asks something else, and waits again when the answer was refused", () => {
+    const on = (state: Carried) => (key: string) => (key === "t:c:r1" ? state : null);
+    const shown = (t: Task, state: Carried) => board(withAnswers([t, task("q", "queued")], on(state)), 100);
+    expect(ids(shown(asks, "sent").needs)).toEqual([]);
+    expect(shown(asks, "sent").running.map((t) => [t.id, t.step])).toEqual([["c", S.work.sent], ["q", ""]]);
+    expect(shown(asks, "queued").running[0].step).toBe(S.work.unsent);
+    expect(ids(shown(asks, "failed").needs)).toEqual(["c"]);
+    expect(ids(shown(at(asks, { ask: { ...asks.ask!, id: "r2" } }), "sent").needs)).toEqual(["c"]);
   });
 
   test("seconds count only while a card has worked under a minute", () => {

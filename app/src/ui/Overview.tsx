@@ -4,7 +4,7 @@ import { AppState, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist } from "../../modules/diablo-assist";
-import { useAsks } from "../answers";
+import { useAsks, useTasks } from "../answers";
 import { doing } from "../engine/derive";
 import { MAIN } from "../engine/engine";
 import { focusLine } from "../focus";
@@ -97,7 +97,8 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   const now = useNow(variant === "page" || working || open, 30_000);
   const state = doing(s, false);
   const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
-  const tasks = useMemo(() => stack(s.tasks, now), [s.tasks, now]);
+  const cards = useTasks();
+  const tasks = useMemo(() => stack(cards, now), [cards, now]);
   const live = working ? liveLine(s.busy, s.turns, now) : null;
   const [width, setWidth] = useState(0);
   const page = variant === "page";

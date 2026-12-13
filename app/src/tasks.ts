@@ -41,29 +41,38 @@ export function stackLine(s: Stack): string | null {
   return parts.length ? parts.join(S.live.sep) : null;
 }
 
+/** Where his answer to an ask is: taken by the hub, still on this device, or refused. */
+export type Carried = "sent" | "queued" | "failed";
+
+/**
+ * The cards with his own answers counted in: one he answered here runs on until its thread takes
+ * the answer or asks something else. An answer the hub refused leaves the card waiting on him.
+ */
+export function withAnswers(tasks: Task[], carried: (key: string) => Carried | null): Task[] {
+  return tasks.map((t) => {
+    const ask = fromTask(t);
+    const at = ask && carried(ask.key);
+    if (!at || at === "failed") return t;
+    return { ...t, state: "working", ask: null, step: at === "sent" ? S.work.sent : S.work.unsent };
+  });
+}
+
 /** The Work page's four groups. */
 export type Board = {
-  /** Stopped on him, and not answered from here yet. */
+  /** Stopped on him. */
   needs: Task[];
-  /** Working, then cards he just answered, then queued. */
+  /** Working, then queued. */
   running: Task[];
   failed: Task[];
   done: Task[];
 };
 
-/**
- * Every card on the Work page by group. A card whose ask he already answered here runs on until
- * its thread takes the answer or asks something else. `answered` holds the asks' keys.
- */
-export function board(tasks: Task[], now: number, answered: ReadonlySet<string> = new Set()): Board {
+/** Every card on the Work page by group. */
+export function board(tasks: Task[], now: number): Board {
   const s = stack(tasks, now);
-  const sent = (t: Task) => {
-    const ask = fromTask(t);
-    return ask != null && answered.has(ask.key);
-  };
   return {
-    needs: s.waiting.filter((t) => !sent(t)),
-    running: [...s.running.filter((t) => t.state === "working"), ...s.waiting.filter(sent), ...s.running.filter((t) => t.state === "queued")],
+    needs: s.waiting,
+    running: s.running,
     failed: s.finished.filter((t) => t.state === "failed"),
     done: s.finished.filter((t) => t.state === "done"),
   };

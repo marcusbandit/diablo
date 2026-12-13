@@ -22,10 +22,7 @@ const LONG = 90;
 const tabular = { fontVariant: ["tabular-nums"] } as const;
 const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
 
-const since = (at: number, now: number) => {
-  const took = elapsed(now - at);
-  return took ? S.work.ago(took) : S.work.now;
-};
+const since = (at: number, now: number) => (now - at < 60 ? S.work.now : S.work.ago(elapsed(now - at)));
 
 type Shape = "spin" | "still" | "ring" | "check" | "cross";
 
@@ -95,11 +92,19 @@ function Answers({ ask }: { ask: Ask }) {
   const { failed } = useAnswers();
   const [busy, setBusy] = useState(false);
   const error = failed.get(ask.key);
+  const stuck = engine.answerLine(ask.key);
   const tap = (i: number) => {
     if (!simple(ask)) return openAsk(ask, i);
     setBusy(true);
     void answer(ask, [i], "").finally(() => setBusy(false));
   };
+  if (stuck?.state === "failed")
+    return (
+      <View style={{ gap: space(2) }}>
+        <Text style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{stuck.error || S.ask.failed}</Text>
+        <Option label={S.work.again} strong disabled={false} share={false} onPress={() => void engine.retry(stuck.clientId)} />
+      </View>
+    );
   const share = ask.options.length === 2 && ask.options.every((o) => o.label.length <= 12);
   return (
     <View style={{ gap: space(2) }}>
@@ -175,7 +180,7 @@ function Row({ mark, first, title, right, line, lines, children }: { mark: Shape
         <Mark shape={mark} />
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: space(1) }}>
-        <Pressable onPress={() => setAll((x) => !x)} accessibilityState={{ expanded: all }} style={{ gap: space(1) }}>
+        <Pressable onPress={() => setAll((x) => !x)} accessibilityRole="button" accessibilityState={{ expanded: all }} style={{ gap: space(1) }}>
           <View style={{ flexDirection: "row", gap: space(3) }}>
             <Text numberOfLines={all ? undefined : 2} style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.medium, ...type.body }}>
               {title}
@@ -197,9 +202,8 @@ function Row({ mark, first, title, right, line, lines, children }: { mark: Shape
 /** A card that runs or waits its turn: what it does right now and for how long. `live` is off while the hub is away, so nothing turns on old news. */
 export const RunningRow = memo(function RunningRow({ t, now, first, live }: { t: Task; now: number; first: boolean; live: boolean }) {
   const works = t.state === "working";
-  const sent = t.state === "waiting";
   return (
-    <Row mark={works ? (live ? "spin" : "still") : "ring"} first={first} title={t.title} right={works ? taskTime(t, now) : sent ? undefined : S.tasks.state.queued} line={sent ? S.work.sent : t.step} lines={2}>
+    <Row mark={works ? (live ? "spin" : "still") : "ring"} first={first} title={t.title} right={works ? taskTime(t, now) : S.tasks.state.queued} line={t.step} lines={2}>
       <Meta t={t} />
     </Row>
   );
@@ -219,13 +223,13 @@ export const EndedRow = memo(function EndedRow({ t, now, first }: { t: Task; now
   );
 });
 
-/** His face and one line in the middle of an empty page. */
-export function Nothing({ away, text }: { away: boolean; text: string }) {
+/** His face and one line in the middle of an empty page; a tap leads on when something else waits. */
+export function Nothing({ away, text, onPress }: { away: boolean; text: string; onPress?: () => void }) {
   return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: space(4), padding: space(6), paddingBottom: space(20) }}>
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? "button" : undefined} style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: space(4), padding: space(6), paddingBottom: space(20) }}>
       <Image source={face(away ? "sorry" : "asleep")} style={{ width: 88, height: 88, tintColor: color.dim }} accessibilityIgnoresInvertColors />
       <Text style={{ color: color.sub, fontFamily: font.display, ...type.title, textAlign: "center" }}>{text}</Text>
-    </View>
+    </Pressable>
   );
 }
 

@@ -320,6 +320,8 @@ export const S = {
     ago: (took: string) => `${took} ago`,
     now: "Just now",
     sent: "Answer sent",
+    unsent: "Answer waiting for the hub",
+    again: "Send again",
     answer: "Answer",
   },
 
