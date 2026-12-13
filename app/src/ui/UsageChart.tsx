@@ -50,7 +50,6 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric, he
   const found = picked === null ? -1 : chart.points.findIndex((p) => p.at === picked);
   const at = found < 0 ? null : found;
   const n = list.length;
-  const card = plot > WIDE_CARD * 1.6 ? WIDE_CARD : CARD;
   const tick = chart.step === "day" && n <= 7 ? DAY_TICK : TICK;
 
   const gesture = useMemo(() => {
@@ -79,6 +78,8 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric, he
 
   const x = (i: number) => GUTTER + across(chart, i) * plot;
   const y = (height: number) => TOP + tall * (1 - height);
+  const beside = at === null ? 0 : Math.max(x(at) - GUTTER, width - EDGE - x(at)) - space(3);
+  const card = Math.max(CARD, Math.min(WIDE_CARD, beside));
   const order = [...services].reverse();
 
   const said = list.filter((s) => s.parts.length).map((s) => `${s.name} ${slotText(s.total, s.state !== "exact", metric)}`);

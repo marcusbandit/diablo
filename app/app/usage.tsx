@@ -25,6 +25,7 @@ const EVERY_MS = 5 * 60_000;
 const DOT = 9;
 const T = S.usage;
 const tabular = { fontVariant: ["tabular-nums"] } as const;
+const midline = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
 const kept = new Map<number, Usage>();
@@ -151,7 +152,7 @@ function Breakdown({ u, list, metric }: { u: Usage; list: Service[]; metric: Cou
               row(`${m.service.id}${m.name ?? ""}${i}`, m.service.id, m.name ?? T.rest, [m.service.name, m.calls ? calls(m.calls, m.service.word) : ""].filter(Boolean).join(S.live.sep), metric === "tokens" ? compact(m.tokens) : costText(m.cost, m.state), metric === "tokens" || m.cost !== null),
             )
           : times.map((t) =>
-              row(String(t.at), null, t.name, list.length === 1 ? "" : t.parts.map((p) => (t.parts.length > 1 ? `${p.service.name} ${slotText(p.value, p.unpriced, metric)}` : p.service.name)).join(S.live.sep), slotText(t.total, t.state !== "exact", metric), t.state !== "unknown"),
+              row(String(t.at), null, t.name, list.length === 1 ? "" : t.parts.map((p) => (t.parts.length > 1 ? `${p.service.name} ${midline(slotText(p.value, p.unpriced, metric))}` : p.service.name)).join(S.live.sep), slotText(t.total, t.state !== "exact", metric), t.state !== "unknown"),
             )}
         {by === "time" && loose >= 0.005 ? row("loose", null, T.unplaced[u.chart.step], "", money(loose), true) : null}
         {(by === "model" ? models : times).length ? null : <Text style={{ color: color.dim, fontFamily: font.regular, ...type.body }}>{by === "model" ? T.noModels : T.nothing}</Text>}
