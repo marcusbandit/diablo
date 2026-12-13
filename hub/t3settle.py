@@ -7,16 +7,22 @@ is settled. advance() takes one finished thread a step further:
 
     settled   its last run completed, nothing runs, waits or is queued, and GitHub says none of its pull
               requests is open (hub/pulls.py). Partner work waits PARTNER_GRACE_S first, so Marcus can read it.
-    open      a pull request really is open: the hub sends the thread a message to finish the job under its
-              own repo's rules and watches it again, at most FOLLOW_UPS times. The hub never merges.
+    open      a pull request really is open and needs the thread (pulls.problem: conflicts, failed checks, or
+              green and not merged): the hub sends the thread a message to finish the job under its own repo's
+              rules and watches it again, at most FOLLOW_UPS times. The hub never merges.
     held      only Marcus can say: the thread wrote a NEEDS MARCUS line, its pull requests are still drafts
-              or still open after the follow-ups, its run failed or was stopped, it stayed undone for
+              or still not through after the follow-ups, its run failed or was stopped, it stayed undone for
               OVERDUE_S, or its box stopped answering. The task card waits with one question and its
               options. answer() carries his pick back to the thread; his own words reach it through Diablo.
     done      not yet: partner grace, a run going, checks or a merge under way, GitHub out of reach. Read
               again every RECHECK_S for as long as it takes.
     kept      Marcus's: pinned or snoozed, a child thread, one he started, wrote in again or unsettled.
     gone      T3 no longer has the thread.
+
+A thread that waits on T3's pull request watch, or on a command of its own, counts as working, yet the watch
+goes blind when T3 cannot reach GitHub. stalled() covers that: GitHub done with the pull request for
+WATCH_WAIT_S (COMMAND_WAIT_S when a command is running, which may have more to do) gets the same message,
+from the same count, and the same question in the end.
 
 A settled thread that a scheduled task wakes again is picked up once more by revive(). What the hub did for
 a thread (its follow-ups and the open question) is in STATE, dropped once the thread is settled, kept or gone.
@@ -42,17 +48,26 @@ HELD_EVERY_S = 120
 OVERDUE_S = 7 * 86400
 PARTNER_GRACE_S = 3600
 FOLLOW_AFTER_S = 600
-FOLLOW_UPS = 2
+FOLLOW_UPS = 3
+WATCH_WAIT_S = 600
+COMMAND_WAIT_S = 3600
+LOOK_S = 300
+WATCH_TASK = "pull-request-watch:"
 MERGING_S = 86400
 SEND_TRIES = 3
 LIST_PAGES = 10
 MESSAGE_PAGES = 5
 BUSY = {"running", "queued", "pending", "starting", "requested", "preparing"}
 WAIT, KEEP, ASK = "wait", "keep", "ask"
+SAID = {pulls.CONFLICTS: "it is in conflict with its base", pulls.FAILED: "its checks failed",
+        pulls.GREEN: "its checks are green and it is not merged"}
 NEEDS = re.compile(r"^[\s>*_`-]*NEEDS MARCUS[*_`]*\s*:[*_`]*\s*(\S.*?)[\s*_`]*$", re.MULTILINE)
 
 WORDS = {
     "ship": "{title} is finished, but {prs} still open. Should this be merged?",
+    "stuck": "{title}: {prs} still {why} after several tries. Try again or let it go?",
+    "why_red": "failing checks",
+    "why_conflicts": "in conflict with main",
     "failed": "{title} failed before it finished. Resume it or let it go?",
     "stopped": "{title} was stopped before it finished. Resume it or let it go?",
     "overdue": "{title} is still open after a week because {why}. Finish it or let it go?",
@@ -76,7 +91,7 @@ WORDS = {
     "reply_keep": "I will keep checking.",
     "reply_failed": "Your answer did not get through, so the question is still waiting.",
 }
-OPTION = {"ship": "opt_ship", "thread": "opt_yes", "failed": "opt_resume", "stopped": "opt_resume",
+OPTION = {"ship": "opt_ship", "stuck": "opt_retry", "thread": "opt_yes", "failed": "opt_resume", "stopped": "opt_resume",
           "overdue": "opt_finish", "unsent": "opt_retry", "lost": "opt_keep"}
 WHY = {
     "github": "its pull request could not be checked",
@@ -85,7 +100,12 @@ WHY = {
     "other": "it never came to rest",
 }
 
-RULES = (
+OWNS = (
+    "You own your pull request until it is merged. Wait for its checks with gh in a background command, never only "
+    "with T3's pull request watch. When a check fails, read its log, fix the cause and push, never by weakening or "
+    "skipping a test. When it conflicts, update from main and resolve. Never end on failed or running checks. "
+)
+RULES = OWNS + (
     "Work under this repo's own rules (AGENTS.md, CLAUDE.md): resolve conflicts, get the checks green, do the review the "
     "rules ask for and fix what it finds, merge when the rules let you merge it yourself, clean up after yourself, and say "
     "plainly at the end that it is merged. A pull request nobody wants any more is closed with a reason instead. "
@@ -96,6 +116,9 @@ RULES = (
 MESSAGES = {
     "follow": "Diablo's hub here. Your last run ended, but this work is not finished: {prs}. Please carry it to the end. "
               "This message is not Marcus's approval of anything. " + RULES,
+    "stalled": "Diablo's hub here. You are still waiting, but GitHub has nothing left to wait for: {prs}. Your watch or "
+               "wait may never wake you, so stop it and carry this to the end now. This message is not Marcus's approval "
+               "of anything. " + RULES,
     "ship": "Marcus was asked whether to merge {prs} and said yes. That is his approval for those pull requests. " + RULES,
     "thread": "You asked Marcus: {question}\nHis answer is yes. Carry on with it and finish the job. " + RULES,
     "resume": "Your last run ended before the work was finished. Marcus wants it resumed: pick it up where it stopped and "
@@ -103,7 +126,7 @@ MESSAGES = {
     "finish": "This work has been left undone for a while. Marcus wants it finished: see where it stands and carry it to "
               "the end. " + RULES,
 }
-SENDS = {"ship": "ship", "thread": "thread", "failed": "resume", "stopped": "resume", "overdue": "finish", "unsent": "finish"}
+SENDS = {"ship": "ship", "stuck": "finish", "thread": "thread", "failed": "resume", "stopped": "resume", "overdue": "finish", "unsent": "finish"}
 
 _file = threading.Lock()
 _step = threading.RLock()
@@ -266,13 +289,10 @@ def _open_prs(prs):
     return f"{_numbers(prs)} {'is' if len(prs) == 1 else 'are'}"
 
 
-def _described(prs):
-    """The open pull requests with their addresses, for the thread itself."""
-    out = []
-    for p in prs:
-        notes = [word for word, so in (("a draft", p["draft"]), ("in conflict with its base", p["conflicts"])) if so]
-        out.append(f"{p['url']} is still open" + (f" and is {' and '.join(notes)}" if notes else ""))
-    return "; ".join(out)
+def _described(stuck):
+    """The pull requests that need the thread, with their addresses, for the thread itself."""
+    return "; ".join(f"{p['url']} is still open{' as a draft' if p['draft'] else ''} and {SAID[problem]}"
+                     for p, problem in stuck)
 
 
 def settle(env, thread_id):
@@ -310,7 +330,8 @@ def _advance(watch, data, record, kind, now):
     if found and found[0] == "waits on Marcus":
         return _mark(watch, "open", record)
     if found and found[1] == WAIT:
-        return _mark(watch, "done", dict(record, since=now))
+        out = _stalled(watch, data, record, now) if found[0] == "still working" else None
+        return out or _mark(watch, "done", dict(record, since=now))
     if record.get("mine_at") and marcus_came_back(watch, data, record["mine_at"]):
         logger.info("t3 thread %s on %s is Marcus's again, left unsettled", watch["thread_id"], watch["env"])
         return _finished(watch, "kept", WORDS["step_taken"])
@@ -381,24 +402,144 @@ def _later(watch, record, why, data, now):
     return hold(watch, record, "overdue", WORDS["overdue"].format(title=_title(watch, thread), why=WHY[why]), data, now)
 
 
+def _stuck(prs, now):
+    """(pull request, problem) for each open one that needs its thread: one that is merging by itself does not."""
+    found = []
+    for p in prs:
+        problem = pulls.problem(p)
+        merging = p["merging"] and problem == pulls.GREEN and now - _time(p["updated"]) < MERGING_S
+        if problem != pulls.PENDING and not merging:
+            found.append((p, problem))
+    return found
+
+
+def _seen(record, stuck, now):
+    """When these pull requests were first seen needing the thread just as they do now."""
+    sign = " ".join(sorted(f"{p['url']}@{p['head']}:{problem}" for p, problem in stuck))
+    if record.get("stuck") != sign:
+        record.update(stuck=sign, stuck_at=now)
+    return float(record["stuck_at"])
+
+
+def _spent(record, stuck):
+    sent = int(record.get("sent") or 0)
+    return sent >= FOLLOW_UPS or bool(sent) and all(p["draft"] and problem == pulls.GREEN for p, problem in stuck)
+
+
 def _unmerged(watch, data, record, prs, kind, now):
-    """A finished run that left a pull request open: wait for a merge under way, follow up, or ask him."""
-    thread, sent = (data or {}).get("thread") or {}, int(record.get("sent") or 0)
-    if all(p["watching"] or (p["merging"] and not p["conflicts"] and now - _time(p["updated"]) < MERGING_S) for p in prs):
+    """A finished run that left a pull request open: wait while GitHub is busy with it, follow up, or ask him."""
+    thread = (data or {}).get("thread") or {}
+    try:
+        stuck = _stuck(prs, now)
+    except pulls.Unknown as error:
+        logger.info("t3 thread %s on %s waits, its checks are unclear: %s", watch["thread_id"], watch["env"], error)
+        return _later(watch, record, "github", data, now)
+    if not stuck:
+        record.pop("stuck", None)
         return _later(watch, record, "merging", data, now)
-    if sent >= FOLLOW_UPS or (sent and all(p["draft"] for p in prs)):
-        return hold(watch, record, "ship", WORDS["ship"].format(title=_title(watch, thread), prs=_open_prs(prs)), data, now, prs)
+    seen = _seen(record, stuck, now)
+    if _spent(record, stuck):
+        return _give_up(watch, data, record, stuck, now)
     ended = _time(latest_run(data).get("completedAt")) or _time(thread.get("updatedAt"))
-    if now - ended < (PARTNER_GRACE_S if kind != "self_improvement" and not sent else FOLLOW_AFTER_S):
+    readable = (kind != "self_improvement" and not record.get("sent")
+                and all(problem == pulls.GREEN for _, problem in stuck))
+    early = now - ended < (PARTNER_GRACE_S if readable else FOLLOW_AFTER_S)
+    if early or any(p["watching"] for p, _ in stuck) and now - seen < WATCH_WAIT_S:
         return _mark(watch, "done", record)
-    request = f"finish-{watch['thread_id']}-{latest_run(data).get('runId') or sent}"
+    return _follow_up(watch, data, record, stuck, "follow", now) or _mark(watch, "done", record)
+
+
+def _follow_up(watch, data, record, stuck, message, now):
+    """Message the thread about what needs it. A Step, or None when the message did not go out."""
+    sent, run = int(record.get("sent") or 0), latest_run(data).get("runId") or ""
+    prs = [p for p, _ in stuck]
+    request = f"finish-{watch['thread_id']}-{run}-{sent}"
     line = WORDS["step_finishing"].format(prs_short=_numbers(prs))
-    if send(watch, record, MESSAGES["follow"].format(prs=_described(prs)), line, now, request, latest_run(data).get("runId") or ""):
-        logger.info("followed up t3 thread %s on %s, %s of %s: %s", watch["thread_id"], watch["env"], sent + 1, FOLLOW_UPS, _open_prs(prs))
+    if send(watch, record, MESSAGES[message].format(prs=_described(stuck)), line, now, request, run):
+        logger.info("followed up t3 thread %s on %s, %s of %s: %s", watch["thread_id"], watch["env"], sent + 1,
+                    FOLLOW_UPS, _described(stuck))
         return step("open")
     if int(record.get("unsent") or 0) >= SEND_TRIES:
-        return hold(watch, record, "unsent", WORDS["unsent"].format(title=_title(watch, thread)), data, now, prs)
-    return _mark(watch, "done", record)
+        title = _title(watch, (data or {}).get("thread"))
+        return hold(watch, record, "unsent", WORDS["unsent"].format(title=title), data, now, prs)
+    return None
+
+
+def _give_up(watch, data, record, stuck, now):
+    """The tries are spent: ask him whether to merge what is green, or whether to try what is not once more."""
+    title = _title(watch, (data or {}).get("thread"))
+    broken = [(p, problem) for p, problem in stuck if problem != pulls.GREEN]
+    if not broken:
+        prs = [p for p, _ in stuck]
+        return hold(watch, record, "ship", WORDS["ship"].format(title=title, prs=_open_prs(prs)), data, now, prs)
+    prs = [p for p, _ in broken]
+    why = WORDS["why_red" if any(problem == pulls.FAILED for _, problem in broken) else "why_conflicts"]
+    return hold(watch, record, "stuck", WORDS["stuck"].format(title=title, prs=_open_prs(prs), why=why), data, now, prs)
+
+
+def waits_on_a_watch(data):
+    """How long a waiting thread gets to act on a pull request that needs it, or None when it waits on something
+    that is still its own work: a subagent, a child thread, a running turn."""
+    thread = (data or {}).get("thread") or {}
+    if (str(thread.get("status") or "") != "waiting" or thread.get("activeRunId") or thread.get("blockedOnThreadWait")
+            or not latest_run(data).get("completedAt")):
+        return None
+    jobs = [j for j in thread.get("pendingBackgroundTasks") or [] if isinstance(j, dict) and j.get("awaited") is not False]
+    if not jobs or any(j.get("kind") not in ("monitor", "command") for j in jobs):
+        return None
+    return WATCH_WAIT_S if all(str(j.get("taskId") or "").startswith(WATCH_TASK) for j in jobs) else COMMAND_WAIT_S
+
+
+def stalled(watch, data, now=None):
+    """A thread that waits while GitHub is already done with its pull request. A Step when the hub messaged it
+    or put a question to him, else None."""
+    if not enabled() or waits_on_a_watch(data) is None:
+        return None
+    found = blocker(data)
+    if not found or found[0] != "still working":
+        return None
+    now = now or time.time()
+    with _step:
+        record = record_of(watch)
+        before = dict(record)
+        try:
+            out = _stalled(watch, data, record, now)
+        except Exception as error:
+            logger.info("t3 thread %s on %s waiting, not looked into: %s", watch["thread_id"], watch["env"], error)
+            return None
+        if out is None and record != before:
+            keep_record(watch["thread_id"], record)
+        return out
+
+
+def _stalled(watch, data, record, now):
+    grace = waits_on_a_watch(data)
+    if grace is None or now - float(record.get("looked_at") or 0) < LOOK_S:
+        return None
+    record["looked_at"] = now
+    try:
+        prs, asked = pulls.unfinished(watch["env"], dict(data["thread"], threadId=watch["thread_id"]))
+        stuck = _stuck(prs, now)
+    except pulls.Unknown as error:
+        logger.info("t3 thread %s on %s waiting, GitHub is unclear: %s", watch["thread_id"], watch["env"], error)
+        return None
+    _card_pr(watch, asked)
+    if not stuck:
+        record.pop("stuck", None)
+        return None
+    since = max(_seen(record, stuck, now), _time(latest_run(data).get("completedAt")), float(record.get("mine_at") or 0))
+    if now - since < grace:
+        return None
+    if record.get("mine_at") and marcus_came_back(watch, data, record["mine_at"]):
+        return _finished(watch, "kept", WORDS["step_taken"])
+    question = needs_marcus(watch, data)
+    if question:
+        return hold(watch, record, "thread", question, data, now, [p for p, _ in stuck])
+    if _spent(record, stuck):
+        return _give_up(watch, data, record, stuck, now)
+    if not record.get("sent") and watch["state"] == "open":
+        record["unreported"] = True
+    return _follow_up(watch, data, record, stuck, "stalled", now)
 
 
 def send(watch, record, message, line, now, request, run):
@@ -425,8 +566,13 @@ def send(watch, record, message, line, now, request, run):
 
 
 def followed_up(watch):
-    """Whether the run the hub watches now is one it asked for itself, after the first one was reported."""
-    return bool(record_of(watch).get("sent"))
+    """Whether the run the hub watches now is one it asked for itself, after the first one was reported. A thread
+    messaged while it still waited was never reported, so the run that ends that is."""
+    record = record_of(watch)
+    if record.pop("unreported", None):
+        keep_record(watch["thread_id"], record)
+        return False
+    return bool(record.get("sent"))
 
 
 def not_begun(watch, data):
@@ -621,13 +767,9 @@ def _held(watch, data, record, now):
     if found and found[1] == KEEP:
         return _finished(watch, "kept", WORDS["step_taken"])
     run = str(latest_run(data).get("runId") or "")
-    moved = record.get("reason") == "lost" or (found and found[1] == WAIT) or (run and run != record.get("run"))
-    if moved:
-        fresh = {"created": watch["created"], "since": now, "sent": int(record.get("sent") or 0), "asks": int(record.get("asks") or 0),
-                 "mine_at": now}
-        out = _mark(watch, "open", fresh)
-        _card_works(watch)
-        return out
+    waiting = bool(found) and found[0] == "still working" and waits_on_a_watch(data) is not None
+    if record.get("reason") == "lost" or (found and found[1] == WAIT and not waiting) or (run and run != record.get("run")):
+        return _resume(watch, record, now)
     if record.get("prs"):
         try:
             prs, asked = pulls.unfinished(watch["env"], dict((data or {}).get("thread") or {}, threadId=watch["thread_id"]))
@@ -635,9 +777,18 @@ def _held(watch, data, record, now):
             return _mark(watch, "held", record)
         if not prs:
             _card_pr(watch, asked)
-            return _settle_held(watch, record)
+            return _resume(watch, record, now) if waiting else _settle_held(watch, record)
     _show_again(watch, record)
     return _mark(watch, "held", record)
+
+
+def _resume(watch, record, now):
+    """The thread moved on without his answer, so it is watched again."""
+    fresh = {"created": watch["created"], "since": now, "sent": int(record.get("sent") or 0),
+             "asks": int(record.get("asks") or 0), "mine_at": now}
+    out = _mark(watch, "open", fresh)
+    _card_works(watch)
+    return out
 
 
 def _show_again(watch, record):

@@ -5,6 +5,9 @@ a GitHub credential a link stays without any state, and T3 counts that as open. 
 closed from T3 is taken at its word. Anything else, open or no state, is read from GitHub with the
 hub's own access (hub/releases.py token). When GitHub cannot say, Unknown is raised and the caller
 waits: a guess would either settle unfinished work or nag about finished work.
+
+problem() says what an open pull request needs from its thread. T3's own watch wakes a thread for
+that, but it goes blind with the credential, so the hub asks GitHub too.
 """
 
 import logging
@@ -20,6 +23,8 @@ API = "https://api.github.com"
 TIMEOUT_S = 15
 PAGES = 10
 OVER = ("merged", "closed")
+RED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
+CONFLICTS, FAILED, GREEN, PENDING = "conflicts", "red", "green", "pending"
 URL = re.compile(r"^https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
 MERGES_ITSELF = "automerge"
 
@@ -88,6 +93,7 @@ def read(link):
         "title": str(body.get("title") or ""), "state": state, "draft": body.get("draft") is True,
         "conflicts": body.get("mergeable") is False, "merging": bool(body.get("auto_merge")) or MERGES_ITSELF in labels,
         "updated": str(body.get("updated_at") or ""), "watching": link.get("watching") is True,
+        "head": str((body.get("head") or {}).get("sha") or ""),
     }
 
 
@@ -96,3 +102,50 @@ def unfinished(env, thread):
     any of them could not be read."""
     asked = [read(link) for link in unfinished_links(env, thread)]
     return sorted((p for p in asked if p["state"] not in OVER), key=lambda p: p["number"]), asked
+
+
+def _get(path, params):
+    response = httpx.get(f"{API}{path}", params=params, headers=releases._headers(), timeout=TIMEOUT_S, follow_redirects=True)
+    response.raise_for_status()
+    return response.json()
+
+
+def _listed(path, key, **params):
+    """Every row of a counted list, over as many pages as it takes."""
+    rows = []
+    for page in range(1, PAGES + 1):
+        body = _get(path, dict(params, per_page=100, page=page))
+        rows += body[key]
+        if not body[key] or len(rows) >= int(body.get("total_count") or 0):
+            return rows
+    raise Unknown(f"too many rows at {path}")
+
+
+def fetch_checks(repo, sha):
+    """(check runs, commit statuses) of one commit. A token that may not read check runs gets the
+    workflow runs instead, which carry the same status and conclusion."""
+    try:
+        runs = _listed(f"/repos/{repo}/commits/{sha}/check-runs", "check_runs")
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != 403:
+            raise
+        runs = _listed(f"/repos/{repo}/actions/runs", "workflow_runs", head_sha=sha)
+    return runs, _listed(f"/repos/{repo}/commits/{sha}/status", "statuses")
+
+
+def problem(pr):
+    """What an open pull request from read() waits for its thread to do: CONFLICTS with its base, FAILED
+    checks once all of them have finished, GREEN and still not merged, or PENDING while checks run. A
+    head with no checks at all counts as green. Raises Unknown when GitHub cannot say."""
+    if pr["conflicts"]:
+        return CONFLICTS
+    if not pr["head"]:
+        raise Unknown(f"no head commit for {pr['url']}")
+    try:
+        runs, statuses = fetch_checks(pr["repo"], pr["head"])
+        if any(run["status"] != "completed" for run in runs) or any(one["state"] == "pending" for one in statuses):
+            return PENDING
+        red = any(run["conclusion"] in RED for run in runs) or any(one["state"] in ("failure", "error") for one in statuses)
+    except (httpx.HTTPError, ValueError, KeyError, AttributeError, TypeError) as error:
+        raise Unknown(f"GitHub did not list the checks of {pr['url']}: {type(error).__name__} {error}"[:200]) from error
+    return FAILED if red else GREEN
