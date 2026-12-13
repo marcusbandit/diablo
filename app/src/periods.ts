@@ -40,6 +40,9 @@ export function daysIn(range: Range): string[] {
   return Array.from({ length: daysBetween(range.since, range.until) + 1 }, (_, i) => addDays(range.since, i));
 }
 
+/** Nothing lies before this period: the log begins in it, or is empty. Not so while `first` is still unknown. */
+export const startsLog = (range: Range, first: string | null | undefined) => first === null || (first !== undefined && range.since <= first);
+
 export const holds = (range: Range, day: string) => range.since <= day && day <= range.until;
 
 const month = (day: string) => S.days.month[Number(day.slice(5, 7)) - 1];

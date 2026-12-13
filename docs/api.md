@@ -911,12 +911,13 @@ without calories, or only snacks and drinks) or `whole`. `have` counts the entri
 nutrient. `burned` is `{kcal, until, state: whole | running | part}` or null, the total he burned that
 day, resting and active, from the phone's `total_calories` records clipped to the day: the app that
 covers the most of it, else the day's report. `balance` is `kcal` minus burned, only when both sides are
-whole or both still running, else null. `first` is the first day with an entry. `targets` has only what
+whole, or both still running with the burn at most two hours old, else null. `first` is the first day with an entry. `targets` has only what
 he set: `food.target_kcal` as `kcal`, and `meals.target.<nutrient>`. `detail` adds that day's entries
 newest first, `{day, meals}`. A date that is not one is a 400.
 
 `GET /v1/workout/days?since=&until=` is the same for training: `{"today", "first", "now", "days": [{day,
-moves: [{id, name, group, timed, sets: [reps or seconds], kg?: [kg or null]}], trainings: [{what,
+moves: [{id, name, group, timed, sets: [reps or seconds], kg?: [kg or null],
+kinds?: [total | added | assisted | null]}], trainings: [{what,
 minutes, effort}]}]}`, at most 400 days, a day running 07:00 to 07:00. It reads pushup's whole log and the
 hub's inbox. `group` is the library's, or `other` for a move it does not know. A day after `first` with
 nothing in it is a rest day; one before it is unknown.

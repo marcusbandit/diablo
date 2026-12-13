@@ -71,6 +71,7 @@ MAX_AGO_MIN = 48 * 60
 RECENT = 8
 ROOM_MEALS = 60
 MAX_DAYS = 120
+BURN_LATE_S = 2 * 3600
 MEAL, SNACK, DRINK = KINDS = ("meal", "snack", "drink")
 SMALL_KCAL = 200
 LOOK_BACK = 200
@@ -1186,8 +1187,8 @@ def targets():
 def day_row(day, rows, now):
     """One day of the history. state is none with nothing logged, running for today, part when the log plainly
     misses something (an entry without calories, or only snacks and drinks), else whole. have counts the
-    entries that carry each nutrient. balance is eaten minus burned, only where both sides are whole or both
-    are still running."""
+    entries that carry each nutrient. balance is eaten minus burned, only where both sides are whole, or both
+    are still running and the burn is read up to about now."""
     from . import health
 
     sums = day_sums(rows)
@@ -1200,6 +1201,7 @@ def day_row(day, rows, now):
     burned = health.burn_on(day, now)
     kcal = sums["kcal"] if any(m["kcal"] is not None for m in rows) else None
     even = burned and kcal is not None and state in ("whole", "running") and burned["state"] == state
+    even = even and (state == "whole" or now - burned["until"] <= BURN_LATE_S)
     return {
         "day": day.isoformat(), "state": state, "kcal": kcal, "entries": len(rows), "kinds": sums["kinds"],
         "without_kcal": sums["without_kcal"], "nutrients": sums["nutrients"],

@@ -27,9 +27,11 @@ records each time, with nothing stored. The rules that keep the numbers honest:
 - A finished day is `part` when an entry has no calories, or when it holds only snacks and drinks. It is drawn, hollow,
   and stays out of the averages. Today is `running` and stays out too.
 - Burned is total energy, resting and active. `health.burn` clips the phone's `total_calories` records to the day
-  and believes the app that covers the most of it, the larger when two cover it alike, so one app's long records and
-  another's short ones are never added together. Active calories alone are never used.
-- A balance needs both sides whole, or both still running.
+  and counts one app's overlapping records once. It believes the app that covers the most of the day, the larger
+  when two cover it alike, so one app's long records and another's short ones are never added together. Active
+  calories alone are never used.
+- A balance needs both sides whole, or both still running with the burn at most two hours old: food eaten since
+  then against burning that is not in yet would read as a surplus.
 - A nutrient's average counts the days that have it, and carries a `+` when some entry on them lacked it.
 - Targets are only what he set: `food.target_kcal` and `meals.target.<nutrient>`. Without one, the day's nutrients
   stand against his own average of the 30 days before, once three of those days have it.

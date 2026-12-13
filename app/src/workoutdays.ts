@@ -4,8 +4,10 @@ import { addDays, daysBetween, isDay, weekdayOf } from "./periods";
 export const GROUPS = ["push", "pull", "legs", "core", "cardio", "other"] as const;
 export type GroupName = (typeof GROUPS)[number];
 
+export type WeightKind = "total" | "added" | "assisted";
+const KINDS: readonly WeightKind[] = ["total", "added", "assisted"];
 /** One exercise on one day: its sets in reps, or seconds when timed, and the kilos behind each set when he used any. */
-export type Move = { id: string; name: string; group: GroupName; timed: boolean; sets: number[]; kg: (number | null)[] };
+export type Move = { id: string; name: string; group: GroupName; timed: boolean; sets: number[]; kg: (number | null)[]; kinds: (WeightKind | null)[] };
 export type Training = { what: string; minutes: number; effort: Effort | null };
 export type WorkoutDay = { day: string; moves: Move[]; trainings: Training[] };
 export type WorkoutHistory = { today: string; first: string | null; days: WorkoutDay[] };
@@ -21,8 +23,9 @@ function readMove(v: unknown): Move | null {
   const sets = arr(o.sets).map(num).filter((n): n is number => n !== null && n > 0);
   if (!sets.length) return null;
   const kg = arr(o.kg).map(num);
+  const kinds = arr(o.kinds).map((k) => KINDS.find((x) => x === k) ?? null);
   const group = GROUPS.find((g) => g === o.group) ?? "other";
-  return { id: o.id, name: typeof o.name === "string" && o.name ? o.name : o.id, group, timed: o.timed === true, sets, kg: sets.map((_, i) => kg[i] ?? null) };
+  return { id: o.id, name: typeof o.name === "string" && o.name ? o.name : o.id, group, timed: o.timed === true, sets, kg: sets.map((_, i) => kg[i] ?? null), kinds: sets.map((_, i) => (kg[i] ? (kinds[i] ?? "total") : null)) };
 }
 
 function readTraining(v: unknown): Training | null {
@@ -73,15 +76,24 @@ export function exercisesIn(days: readonly WorkoutDay[]): { id: string; name: st
   return [...out.values()].sort((a, b) => b.days - a.days || (a.last < b.last ? 1 : -1)).map(({ last: _, ...e }) => e);
 }
 
-export type Point = { day: string; best: number; total: number; kg: number | null };
+export type Point = { day: string; best: number; total: number; kg: number | null; kind: WeightKind | null };
 
-/** One exercise over time: its best set and everything it added up to, on each day he did it. */
+/** How much a set's weight made it harder: an assisted one counts under none at all. */
+const load = (m: Move, i: number) => (m.kinds[i] === "assisted" ? -(m.kg[i] ?? 0) : (m.kg[i] ?? 0));
+
+/**
+ * One exercise over time: its best set and everything it added up to, on each day he did it. The best
+ * is one set he did, its weight its own: the most reps, the heavier of two alike, and an assisted set
+ * only on a day without any other.
+ */
 export function progress(days: readonly WorkoutDay[], id: string): Point[] {
   return days.flatMap((d) => {
     const m = d.moves.find((x) => x.id === id);
     if (!m) return [];
-    const kg = m.kg.filter(known);
-    return [{ day: d.day, best: Math.max(...m.sets), total: m.sets.reduce((a, b) => a + b, 0), kg: kg.length ? Math.max(...kg) : null }];
+    const all = m.sets.map((_, i) => i);
+    const own = all.filter((i) => m.kinds[i] !== "assisted");
+    const top = (own.length ? own : all).reduce((a, b) => (m.sets[b] > m.sets[a] || (m.sets[b] === m.sets[a] && load(m, b) > load(m, a)) ? b : a));
+    return [{ day: d.day, best: m.sets[top], total: m.sets.reduce((a, b) => a + b, 0), kg: m.kg[top], kind: m.kinds[top] }];
   });
 }
 

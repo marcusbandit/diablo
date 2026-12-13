@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { exercisesIn, minutesOf, type Move, progress, readWorkoutHistory, repsOf, setsByGroup, total, trained, weekly, type WorkoutDay } from "../src/workoutdays";
 
-const move = (id: string, sets: number[], more: Partial<Move> = {}): Move => ({ id, name: id, group: "push", timed: false, sets, kg: sets.map(() => null), ...more });
+const move = (id: string, sets: number[], more: Partial<Move> = {}): Move => ({ id, name: id, group: "push", timed: false, sets, kg: sets.map(() => null), kinds: (more.kg ?? sets.map(() => null)).map((kg) => (kg ? "total" : null)), ...more });
 const day = (iso: string, moves: Move[] = [], minutes = 0): WorkoutDay => ({ day: iso, moves, trainings: minutes ? [{ what: "climbing", minutes, effort: null }] : [] });
 
 const days = [
@@ -26,9 +26,16 @@ describe("training over time", () => {
   });
 
   test("progress takes the best set of each day he did it", () => {
-    expect(progress(days, "dips")).toEqual([{ day: "2026-03-01", best: 5, total: 9, kg: null }, { day: "2026-03-04", best: 6, total: 17, kg: 5 }]);
+    expect(progress(days, "dips")).toEqual([{ day: "2026-03-01", best: 5, total: 9, kg: null, kind: null }, { day: "2026-03-04", best: 6, total: 17, kg: 5, kind: "total" }]);
     expect(progress(days, "squats")).toEqual([]);
     expect(exercisesIn(days).map((e) => [e.id, e.days])).toEqual([["dips", 2], ["stretch", 1], ["plank", 1]]);
+  });
+
+  test("a best set's weight is its own, and an assisted set is only the best when there is no other", () => {
+    const best = (sets: number[], kg: (number | null)[], kinds: Move["kinds"]) => progress([day("2026-03-01", [move("dips", sets, { kg, kinds })])], "dips")[0];
+    expect(best([12, 5], [null, 20], [null, "added"])).toMatchObject({ best: 12, kg: null, kind: null });
+    expect(best([10, 6], [25, null], ["assisted", null])).toMatchObject({ best: 6, kg: null });
+    expect(best([8, 8], [30, 15], ["assisted", "assisted"])).toMatchObject({ best: 8, kg: 15, kind: "assisted" });
   });
 
   test("weeks run Monday to Sunday, and one before the log began is unknown while an idle one is zero", () => {

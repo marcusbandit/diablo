@@ -274,7 +274,7 @@ export default function MealsRoom() {
   const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
   const tick = s.panelTick[SECTION] ?? 0;
 
-  const [known, setKnown] = useState<{ today: string; first: string | null }>({ today: localDay(DAY_ROLL), first: null });
+  const [known, setKnown] = useState<{ today: string; first: string | null | undefined }>({ today: localDay(DAY_ROLL), first: undefined });
   const period = usePeriod("day", known.today, known.first);
   const { span, day } = period;
   const held = useHeld({ span, day }, readHistory, `${tick}/${s.link}`);

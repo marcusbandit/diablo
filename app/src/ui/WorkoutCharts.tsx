@@ -142,7 +142,7 @@ function Day({ history, view }: Props) {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{m.name}</Text>
               <Text style={{ color: color.sub, fontFamily: font.regular, ...type.sub, ...tabular }}>
-                {m.sets.map((n, k) => [amount(n, m.timed), formatWeight(m.kg[k])].filter(Boolean).join(" at ")).join(", ")}
+                {m.sets.map((n, k) => [amount(n, m.timed), formatWeight(m.kg[k], m.kinds[k] ?? undefined)].filter(Boolean).join(" at ")).join(", ")}
               </Text>
             </View>
           </View>
@@ -221,11 +221,11 @@ function Progress({ history, view, onDay }: Props) {
       </Strip>
       <Figure
         value={String(last.best)}
-        unit={[unit, last.kg ? `at ${formatWeight(last.kg)}` : ""].filter(Boolean).join(" ")}
+        unit={[unit, last.kg ? `at ${formatWeight(last.kg, last.kind ?? undefined)}` : ""].filter(Boolean).join(" ")}
         side={[T.bestSet, points.length > 1 ? T.since(change > 0 ? `+${change}` : String(change), shortDate(from)) : T.once]}
       />
       <Trend
-        dots={points.map((p) => ({ key: p.day, at: at(p.day), value: p.best, says: P.says(dayTitle(p.day, history.today), `${p.best}${unit ? ` ${unit}` : ""}${p.kg ? ` at ${formatWeight(p.kg)}` : ""}`) }))}
+        dots={points.map((p) => ({ key: p.day, at: at(p.day), value: p.best, says: P.says(dayTitle(p.day, history.today), `${p.best}${unit ? ` ${unit}` : ""}${p.kg ? ` at ${formatWeight(p.kg, p.kind ?? undefined)}` : ""}`) }))}
         ink={groupInk(e.group)}
         labels={labels}
         format={(n) => String(n)}

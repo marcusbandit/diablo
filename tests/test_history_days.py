@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import db, devices, server, settings, standby
-from hub.modules import health, meals, workout
+from hub.modules import exercises, health, meals, workout
 from test_modules import ModuleCase
 
 TOKEN = "test-token"
@@ -72,6 +72,17 @@ class BurnTest(HistoryCase):
         db.put_health_records([burned("a", at(4, ago=1), at(4), 2000), burned("b", at(4, ago=1), at(4), 2000)], received=at(12))
         self.assertEqual(health.burn(at(4, ago=1), at(4), now=at(20))["kcal"], 2000)
 
+    def test_a_running_day_counts_one_apps_overlapping_records_once(self):
+        hourly = [burned(f"h{n}", at(4) + n * HOUR, at(5) + n * HOUR, 100) for n in range(8)]
+        db.put_health_records([*hourly, burned("sum", at(4), at(12), 800)], received=at(12))
+        found = health.burn(at(4), at(4, ago=-1), now=at(12))
+        self.assertEqual((round(found["kcal"]), found["state"], found["until"]), (800, "running", at(12)))
+
+    def test_one_fragment_twice_does_not_cover_a_day(self):
+        self.watch(1, 2300)
+        db.put_health_records([burned(f"x{n}", at(4, ago=1), at(17, ago=1), 2800, "com.example.other") for n in range(2)], received=at(12))
+        self.assertEqual(health.burn(at(4, ago=1), at(4), now=at(20))["kcal"], 2300)
+
     def test_a_day_half_covered_is_part_and_today_is_running(self):
         self.watch(1, 1000, hours=12)
         self.assertEqual(health.burn(at(4, ago=1), at(4), now=at(20))["state"], "part")
@@ -129,6 +140,13 @@ class MealDaysTest(HistoryCase):
         _, rows = self.rows(0, 0)
         today = rows[DAY.isoformat()]
         self.assertEqual((today["state"], today["burned"]["state"], today["balance"]), ("running", "running", -500))
+
+    def test_today_has_no_balance_while_the_burn_lags_behind(self):
+        eat(0, 12, 900)
+        self.watch(0, 500, hours=5)
+        _, rows = self.rows(0, 0)
+        today = rows[DAY.isoformat()]
+        self.assertEqual((today["burned"]["kcal"], today["burned"]["state"], today["balance"]), (500, "running", None))
 
     def test_calories_nobody_could_estimate_are_unknown_not_zero(self):
         eat(1, 18, None)
@@ -212,10 +230,18 @@ class WorkoutDaysTest(ModuleCase):
         moves = rows[day(1).isoformat()]["moves"]
         self.assertEqual([(m["id"], m["group"], m["timed"], m["sets"]) for m in moves],
                          [("push-ups", "push", False, [12, 10, 8]), ("hollow hold", "core", True, [30])])
-        self.assertEqual(moves[0]["kg"], [None, 5, None])
+        self.assertEqual((moves[0]["kg"], moves[0]["kinds"]), ([None, 5, None], [None, "total", None]))
         self.assertNotIn("kg", moves[1])
         self.assertEqual((rows[day(2).isoformat()]["moves"], rows[DAY.isoformat()]["moves"]), ([], []))
         self.assertEqual((out["first"], out["today"]), (day(1).isoformat(), DAY.isoformat()))
+
+    def test_a_weight_keeps_what_it_means(self):
+        dip = {"result": "manual", "exercise": "dips", "did": 5}
+        self.write({**dip, "ts": at(17), "weight_kg": 10, "weight_kind": "added"},
+                   {**dip, "ts": at(18), "weight_kg": 20, "weight_kind": "assisted"})
+        _, rows = self.days(0)
+        move = rows[DAY.isoformat()]["moves"][0]
+        self.assertEqual((move["kg"], move["kinds"]), ([10, 20], ["added", "assisted"]))
 
     def test_a_move_the_library_does_not_know_is_in_no_muscle_group(self):
         self.write({"ts": at(18), "result": "manual", "exercise": "example stretch", "did": 60})
@@ -230,6 +256,24 @@ class WorkoutDaysTest(ModuleCase):
             _, rows = self.days(1)
         self.assertEqual(rows[day(1).isoformat()]["trainings"], [{"what": "bouldering", "minutes": 90, "effort": "hard"}])
         self.assertEqual(rows[DAY.isoformat()]["trainings"], [{"what": "bouldering", "minutes": 45, "effort": None}])
+
+    def test_two_runs_on_one_day_are_two_and_one_line_read_twice_is_one(self):
+        self.write()
+        run = {"id": "a", "ts": at(8, ago=1), "result": "session", "activity": "running", "minutes": 20}
+        with mock.patch.object(workout, "inbox_lines", return_value=[run, run, dict(run, id="b", ts=at(18, ago=1), minutes=35)]):
+            _, rows = self.days(1)
+        self.assertEqual([t["minutes"] for t in rows[day(1).isoformat()]["trainings"]], [20, 35])
+
+    def test_custom_moves_are_swapped_in_whole(self):
+        before = exercises.CUSTOM_BY_ID
+        self.addCleanup(setattr, exercises, "CUSTOM_BY_ID", before)
+        path = self.state / "custom.json"
+        path.write_text(json.dumps({"example press": {"name": "Example press", "group": "push"}}))
+        exercises.swap_custom(path)
+        held = exercises.CUSTOM_BY_ID
+        self.assertIn("example press", held)
+        exercises.swap_custom(None)
+        self.assertEqual((exercises.CUSTOM_BY_ID, len(held)), ({}, 1))
 
     def test_the_whole_log_is_read_past_the_tail(self):
         filler = [{"ts": at(18), "result": "note", "text": "x" * 900} for _ in range(400)]

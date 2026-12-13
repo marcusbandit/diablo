@@ -41,7 +41,8 @@ function energyParts(kcal: number, d: MealDay) {
   return MACROS.map((k) => ({ ink: macro[k], value: (kcal * parts[k]) / whole }));
 }
 
-function Grams({ value }: { value: Partial<Record<Key, number>> }) {
+/** The macros in grams; a plus where some food had no number, so the true one is higher. */
+function Grams({ value, short }: { value: Partial<Record<Key, number>>; short: (k: Key) => boolean }) {
   return (
     <View style={{ flexDirection: "row", gap: space(3) }}>
       {MACROS.map((k) => (
@@ -51,7 +52,7 @@ function Grams({ value }: { value: Partial<Record<Key, number>> }) {
             <Text numberOfLines={1} style={{ flexShrink: 1, color: color.sub, fontFamily: font.regular, ...type.sub }}>{label(k)}</Text>
           </View>
           <Text style={{ color: color.text, fontFamily: font.display, ...type.title, ...tabular }}>
-            {value[k] !== undefined ? amount(value[k]) : P.none}
+            {value[k] !== undefined ? `${amount(value[k])}${short(k) ? "+" : ""}` : P.none}
             {value[k] !== undefined ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}> g</Text> : null}
           </Text>
         </View>
@@ -106,7 +107,7 @@ export function DayEnergy({ d, history }: { d: MealDay; history: MealHistory }) 
           </Text>
         </View>
       ) : null}
-      {d.kcal !== null ? <Grams value={d.nutrients} /> : null}
+      {d.kcal !== null ? <Grams value={d.nutrients} short={(k) => lacking(d, k) > 0} /> : null}
     </Card>
   );
 }
@@ -205,7 +206,7 @@ export function CalorieTrend(p: Plot) {
           ]} />
         </>
       ) : null}
-      {split_ ? <Grams value={grams} /> : null}
+      {split_ ? <Grams value={grams} short={(k) => nutrientMean(days, k)?.short ?? false} /> : null}
     </Card>
   );
 }

@@ -291,7 +291,7 @@ export default function Workout() {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const logger = useMemo(() => readLogger(blocks), [blocks]);
-  const [known, setKnown] = useState<{ today: string; first: string | null }>({ today: localDay(DAY_ROLL), first: null });
+  const [known, setKnown] = useState<{ today: string; first: string | null | undefined }>({ today: localDay(DAY_ROLL), first: undefined });
   const period = usePeriod("week", known.today, known.first);
   const held = useHeld({ span: period.span, day: period.day }, readHistory, `${tick}/${s.link}`);
   const past = held.data;

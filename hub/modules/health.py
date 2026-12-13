@@ -207,7 +207,7 @@ def burn(since, end, report=None, now=None):
     for row in db.health_totals("total_calories", "kcal", since, min(end, now)):
         kcal, seconds = row["total"] or 0, row["seconds"] or 0
         if kcal > 0 and seconds > 0:
-            found.append((min(seconds, length), kcal * min(1, length / seconds), row["until"]))
+            found.append((seconds, kcal, row["until"]))
     if report is not None and report.get("total_kcal"):
         covered = min(report["until"], end) - since
         if covered > max((f[0] for f in found), default=0) + BURN_GAP_S:

@@ -1616,14 +1616,17 @@ def health_records(kinds=None, since=None, until=None, limit=None):
 def health_totals(kind, field, since, until):
     """Per app, what its records of one kind add up to between since and until: {origin, total, seconds, until},
     where seconds is how much of that time they cover. A record that crosses an edge counts for the part
-    inside. Records longer than two days are left out."""
+    inside, and where one app's records overlap the total is scaled down to the time they cover once.
+    Records longer than two days are left out."""
     with _lock:
         rows = _conn.execute(
-            "SELECT COALESCE(origin, '') AS origin, "
-            """SUM(json_extract(data, :field) * (MIN("end", :until) - MAX(start, :since)) / ("end" - start)) AS total, """
-            """SUM(MIN("end", :until) - MAX(start, :since)) AS seconds, MAX(MIN("end", :until)) AS until """
-            "FROM health_records WHERE kind = :kind AND start < :until AND start >= :since - 172800 "
-            """AND "end" > :since AND "end" > start AND json_type(data, :field) IN ('integer', 'real') GROUP BY 1""",
+            "WITH part AS (SELECT COALESCE(origin, '') AS origin, MAX(start, :since) AS a, MIN(\"end\", :until) AS b, "
+            "json_extract(data, :field) AS value, \"end\" - start AS length FROM health_records WHERE kind = :kind AND start < :until AND start >= :since - 172800 "
+            """AND "end" > :since AND "end" > start AND json_type(data, :field) IN ('integer', 'real')), """
+            "reach AS (SELECT *, COALESCE(MAX(b) OVER (PARTITION BY origin ORDER BY a, b "
+            "ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), a) AS so_far FROM part) "
+            "SELECT origin, SUM(MAX(0, b - MAX(a, so_far))) AS seconds, MAX(b) AS until, "
+            "SUM(value * (b - a) / length) * SUM(MAX(0, b - MAX(a, so_far))) / SUM(b - a) AS total FROM reach GROUP BY origin",
             {"kind": kind, "field": f"$.{field}", "since": since, "until": until},
         ).fetchall()
     return [dict(row) for row in rows]

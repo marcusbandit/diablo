@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { addDays, daysBetween, daysIn, isDay, mean, periodTitle, rangeOf, scaleOf, step, weekdayOf } from "../src/periods";
+import { addDays, daysBetween, daysIn, isDay, mean, periodTitle, rangeOf, scaleOf, startsLog, step, weekdayOf } from "../src/periods";
 
 describe("periods", () => {
   test("a week runs Monday to Sunday, across months and years", () => {
@@ -51,6 +51,12 @@ describe("periods", () => {
     expect(mean([10, null, 20, undefined])).toEqual({ value: 15, over: 2 });
     expect(mean([0, 10])).toEqual({ value: 5, over: 2 });
     expect(mean([null, undefined])).toBeNull();
+  });
+
+  test("stepping back ends where the log begins, at once when it is empty, and not before it is known", () => {
+    const week = rangeOf("week", "2026-03-11");
+    expect([startsLog(week, "2026-03-10"), startsLog(week, "2026-03-09"), startsLog(week, "2026-03-08")]).toEqual([true, true, false]);
+    expect([startsLog(week, null), startsLog(week, undefined)]).toEqual([true, false]);
   });
 
   test("a scale ends on a round number at or over the top", () => {

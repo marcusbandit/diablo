@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { addDays, holds, periodTitle, type Range, rangeOf, type Span, step } from "./periods";
+import { addDays, holds, periodTitle, type Range, rangeOf, type Span, startsLog, step } from "./periods";
 
 export type View = { span: Span; day: string };
 type Place = { span: Span; day: string | null };
@@ -21,8 +21,11 @@ export type Period = {
   undo: () => boolean;
 };
 
-/** Which day, week or month is on screen. A day of null follows today, so the page rolls over with it. */
-export function usePeriod(start: Span, today: string, first: string | null): Period {
+/**
+ * Which day, week or month is on screen. A day of null follows today, so the page rolls over with it.
+ * `first` is the first day with anything logged, null with nothing at all and undefined until it is known.
+ */
+export function usePeriod(start: Span, today: string, first: string | null | undefined): Period {
   const [at, setAt] = useState<Place>({ span: start, day: null });
   const [trail, setTrail] = useState<Place[]>([]);
   const day = at.day !== null && at.day < today ? at.day : today;
@@ -42,7 +45,7 @@ export function usePeriod(start: Span, today: string, first: string | null): Per
       setTrail([]);
       go({ span, day: at.day });
     },
-    back: first !== null && range.since <= first ? null : () => go({ span: at.span, day: step(at.span, day, -1) }),
+    back: startsLog(range, first) ? null : () => go({ span: at.span, day: step(at.span, day, -1) }),
     next: current ? null : () => go({ span: at.span, day: step(at.span, day, 1) }),
     open: (d) => into({ span: "day", day: d }),
     openWeek: (d) => into({ span: "week", day: d }),
@@ -66,7 +69,8 @@ export function usePeriod(start: Span, today: string, first: string | null): Per
 
 /**
  * The history for a period, the last one held on screen until the next is in, so a step never blinks.
- * `view` is the period the held data belongs to. `reload` reads the same period again.
+ * `view` is the period the held data belongs to. `reload` reads the period on screen when it
+ * runs, also when it was asked for before he stepped to another one.
  */
 export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, again: unknown): { view: View; data: T | null; stale: boolean; failed: boolean; reload: () => Promise<void> } {
   const [held, setHeld] = useState<{ view: View; data: T } | null>(null);
@@ -75,15 +79,17 @@ export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, 
   const reader = useRef(read);
   reader.current = read;
   const { span, day } = view;
+  const wanted = useRef(view);
+  wanted.current = view;
   const reload = useCallback(async () => {
     const mine = ++turn.current;
-    const asked = { span, day };
+    const asked = wanted.current;
     const data = await reader.current(asked).catch(() => null);
     if (mine !== turn.current) return;
     setFailed(data === null);
     if (data !== null) setHeld({ view: asked, data });
-  }, [span, day]);
-  useEffect(() => void reload(), [reload, again]);
+  }, []);
+  useEffect(() => void reload(), [reload, span, day, again]);
   const same = held !== null && held.view.span === span && held.view.day === day;
   return { view: held?.view ?? view, data: held && (same || !failed) ? held.data : null, stale: held !== null && !same, failed, reload };
 }

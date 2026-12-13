@@ -114,7 +114,7 @@ export function workoutHistory(today: string, since: string, until: string) {
         moves: moves.map(([id, name, group, timed, base], k) => {
           const best = Math.round(base * (1 + (n / 61) * 0.6) + dice(seed + k) * 3);
           const sets = [best, best - 1, Math.max(1, best - 2 - k)];
-          return { id, name, group, timed, sets, ...(id === "dips" && n > 40 ? { kg: [5, 5, null] } : null) };
+          return { id, name, group, timed, sets, ...(id === "dips" && n > 40 ? { kg: [5, 5, null], kinds: ["added", "added", null] } : null) };
         }),
         trainings: climb ? [{ what: "bouldering", minutes: 75 + (n % 4) * 15, effort: n % 2 ? "hard" : "normal" }] : [],
       };

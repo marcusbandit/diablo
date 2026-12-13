@@ -220,12 +220,11 @@ def custom_file():
 
 
 def _sync_custom():
-    exercises.CUSTOM_BY_ID.clear()
     try:
         path = custom_file()
     except Exception:
-        return
-    exercises.load_custom(path)
+        path = None
+    exercises.swap_custom(path)
 
 
 def _number(key, default, low, high):
@@ -1023,30 +1022,34 @@ def day_moves(sets):
         key = ident or exercises.clean_id(entry["exercise"])
         move = moves.setdefault(key, {
             "id": key, "name": exercises.name_of(entry["exercise"]), "group": known["group"] if known else "other",
-            "timed": bool(known and known.get("timed")), "sets": [], "kg": []})
+            "timed": bool(known and known.get("timed")), "sets": [], "kg": [], "kinds": []})
         weight = entry.get("weight_kg")
         heavy = isinstance(weight, (int, float)) and not isinstance(weight, bool) and weight > 0
         move["sets"].append(entry["did"])
-        move["kg"].append(round(float(weight), 2) if heavy and entry.get("weight_kind") != "assisted" else None)
-    return [move if any(move["kg"]) else {k: v for k, v in move.items() if k != "kg"} for move in moves.values()]
+        move["kg"].append(round(float(weight), 2) if heavy else None)
+        move["kinds"].append((entry.get("weight_kind") or "total") if heavy else None)
+    return [move if any(move["kg"]) else {k: v for k, v in move.items() if k not in ("kg", "kinds")} for move in moves.values()]
 
 
 def trainings(lines, log, now):
-    """Every training logged as a whole (climbing, a run), pushup's own first. The same activity on the same
-    day in both counts once, as pushup counts it."""
-    out, had = [], set()
-    for entry in [*log, *lines]:
+    """Every training logged as a whole (climbing, a run), oldest first. A day's activity that pushup's own
+    log has is not read from the inbox too, as pushup counts it; two runs in the inbox are two runs."""
+    out, had, seen = [], set(), set()
+    for mine, entry in [*((True, e) for e in log), *((False, e) for e in lines)]:
         minutes = entry.get("minutes")
         if entry.get("result") != "session" or entry["ts"] > now or isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
             continue
         day = day_of(entry["ts"])
         what = entry.get("label") or entry.get("activity") or "training"
-        if entry in lines and (day, entry.get("activity")) in had:
+        key = (day, entry.get("activity"))
+        if entry.get("id") and entry["id"] in seen or not mine and key in had:
             continue
-        had.add((day, entry.get("activity")))
-        out.append({"day": day, "what": str(what)[:60], "minutes": int(minutes),
+        seen.add(entry.get("id"))
+        if mine:
+            had.add(key)
+        out.append({"day": day, "ts": entry["ts"], "what": str(what)[:60], "minutes": int(minutes),
                     "effort": entry.get("effort") if entry.get("effort") in EFFORTS else None})
-    return out
+    return sorted(out, key=lambda one: one.pop("ts"))
 
 
 def wanted_days(since, until, today):
