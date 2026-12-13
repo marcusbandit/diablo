@@ -335,6 +335,9 @@ class TestSilence(unittest.TestCase):
         self.assertEqual(intro.read("ORDER: Noting the fern's spot.\n\nThe label must come first."), "Noting the fern's spot.")
         self.assertEqual(intro.read("LOOKUP - Let me check that."), "Let me check that.")
         self.assertEqual(intro.read("LOOKUP \u2014 Let me check that."), "Let me check that.")
+        for written in ("ORDER: [curious] Checking the build.", "[curious] ORDER: Checking the build."):
+            self.assertEqual(intro.read(written), "Checking the build.")
+            self.assertEqual(intro.read(written).expressive, "[curious] Checking the build.")
         self.assertEqual(intro.read("ORDER: Sure, asking Alex what he wants for dinner."),
                          "Sure, asking Alex what he wants for dinner.")
 

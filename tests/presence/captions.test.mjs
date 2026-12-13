@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/captions.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const cap = new Function(`${source}; return { shownCount, wordAt, endsAt, pieces };`)();
+const cap = new Function(`${source}; return { shownCount, wordAt, endsAt, pieces, acted };`)();
 
 const lines = [
     { text: "Good evening, sir.", at: 100, words: [[0, 0.3], [0.3, 0.6], [0.6, 1.0]] },
@@ -63,4 +63,17 @@ test("a cut never lands inside a character made of two code units", () => {
     const wide = text => Array.from(text).length * 10;
     const parts = cap.pieces(["ab\u{1F600}cd\u{1F600}ef"], wide, 30);
     assert.deepEqual(parts.map(p => p.text), ["ab\u{1F600}", "cd\u{1F600}", "ef"]);
+});
+
+test("cues sit between the words and never hold the mark", () => {
+    const tokens = ["Good", "evening,", "sir."];
+    const cues = [[0, "[calm]"], [2, "[break]"], [3, "</soft>"]];
+    assert.deepEqual(cap.acted(tokens, cues, true).map(t => [t.text, t.word]),
+        [["[calm]", -1], ["Good", 0], ["evening,", 1], ["[break]", -1], ["sir.", 2], ["</soft>", -1]]);
+    assert.deepEqual(cap.acted(tokens, cues, false).map(t => t.text), tokens);
+    assert.deepEqual(cap.acted(tokens, undefined, true).map(t => t.word), [0, 1, 2]);
+    const pair = cap.acted(tokens, [[1, "<soft>"], [2, "</soft>"]], true);
+    assert.deepEqual(pair.map(t => !!t.tight), [false, true, true, false, false]);
+    const cut = cap.pieces(cap.acted(tokens, cues, true), t => t.length * 10, 200);
+    assert.deepEqual(cut.map(p => [p.word, !!p.cue]), [[-1, true], [0, false], [1, false], [-1, true], [2, false], [-1, true]]);
 });

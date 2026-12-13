@@ -32,7 +32,7 @@ import random
 import re
 import time
 
-from . import answerwindow, coach, context, db, japanese, personas, sentences, settings, threads
+from . import answerwindow, coach, context, cues, db, japanese, personas, sentences, settings, threads
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -47,8 +47,9 @@ SILENT = "SILENT"
 SAID_LABELS = ("ORDER", "LOOKUP", "FACT", "PICK")
 SILENT_LABELS = ("HIS_ANSWER", "CHAT")
 ANY_LABEL = "|".join(SAID_LABELS + SILENT_LABELS)
-LABEL = re.compile(rf"^\W*({ANY_LABEL})\b[\s:.*\-–—]*", re.S)
-NEXT_LABEL = re.compile(rf"[\s*]*\b(?:{ANY_LABEL})\b\**\s*(?:[:\-–—]|$)", re.S)
+DASHES = chr(8211) + chr(8212)
+LABEL = re.compile(rf"^\s*(?P<cue>\[[a-z ]+\])?\W*(?P<kind>{ANY_LABEL})\b[\s:.*\-{DASHES}]*", re.S)
+NEXT_LABEL = re.compile(rf"[\s*]*\b(?:{ANY_LABEL})\b\**\s*(?:[:\-{DASHES}]|$)", re.S)
 THINKING = re.compile(r"\bhmm\b|\bwait,? (?:no|i'?m|that)\b|\bnot what he\b"
                       r"|(?:^|[.!?]\s+)(?:so |then |but )?(?:(?:that's|that is|this is) an? (?:request|order|question|answer|pick)"
                       r"|his (?:new )?words|he (?:wants|asks|is asking|is answering))\b", re.I)
@@ -93,12 +94,12 @@ RULES = (
     "mishear names: one the conversation does not use is never repeated, say the kind of thing instead (\"the "
     "battery\", \"the app\", \"that voice\"). "
     "Outside a FACT, never state a fact, a number or a result, never say a task is done, and never ask him anything. No em "
-    "dashes or en dashes, no quotes, no markdown, no emoji, no lists. Answer in English, or in the language he used. "
+    "dashes or en dashes, no exclamation marks, no quotes, no markdown, no emoji, no lists. Answer in English, or in the language he used. "
     "He is learning Japanese from close to nothing: use a Japanese word only when the note under his words allows "
-    "it, one simple word, in kana or kanji, never romaji and never a Japanese sentence. When the note under his "
+    "it, one of the words it lists and no other, in kana or kanji, never romaji and never a Japanese sentence. When the note under his "
     "words says he is answering a question you just asked him, his words are that answer and never an order, unless "
     "they ask for something else too or say yes to something you offered to do: never speak of switching, setting or "
-    "changing anything. Write the label and its sentence at once, with no thinking, and nothing else."
+    "changing anything. {cues} Write the label and its sentence at once, with no thinking, and nothing else."
 )
 
 VOICES = {
@@ -115,11 +116,24 @@ VOICES = {
 AT_ONCE = (
     "Do not think. Write the label now: ORDER (he asks you to do something), FACT (he asks plain general knowledge), "
     "LOOKUP (he asks anything else that takes finding out), PICK (he says which of your choices he wants), "
-    "HIS_ANSWER (he answers your question) or CHAT (none of these)."
+    "HIS_ANSWER (he answers your question) or CHAT (none of these). The first four are always followed by their sentence."
 )
 ASKS = re.compile(r"\bplease \w|\b(?:can|could|will) you (?:please |just |also |maybe )*(?!hear|see|imagine|believe|even|not)\w"
                   r"|\bi(?: just| also)? (?:need|want|would like|'d like) (?:for )?you to\b|\bremind me (?:to|in|at|about)\b", re.I)
 REQUEST = "(He asks you to do something in these words, so the label is ORDER.)"
+CUES = {
+    personas.DIABLO: (
+        "The voice can act one cue, written in square brackets after the label, right before the sentence, and never reads it out. Most "
+        "lines need none. Only when the moment has that feeling: [curious], [satisfied], [confident], "
+        "[empathetic], [soft tone] or [sighing]."
+    ),
+    personas.MILIM: (
+        "The voice can act one cue, written in square brackets after the label, right before the sentence, and never reads it out. Most "
+        "lines need none. Only when the moment has that feeling: [happy], [curious], [empathetic], "
+        "[soft tone] or [chuckling]."
+    ),
+}
+
 SIR = "(You may address him as sir in this line.)"
 NO_SIR = "(Do not call him sir in this line.)"
 
@@ -146,10 +160,15 @@ def budget_s():
     return min(max(ms, 300.0), 10000.0) / 1000
 
 
+def system(persona):
+    persona = personas.valid(persona) or personas.DIABLO
+    return VOICES[persona] + RULES.replace("{cues}", CUES[persona])
+
+
 def quick(persona):
     persona = personas.valid(persona) or personas.DIABLO
     if persona not in _quick:
-        _quick[persona] = Warm(VOICES[persona] + RULES, spare=True, model=MODEL, effort=EFFORT)
+        _quick[persona] = Warm(system(persona), spare=True, model=MODEL, effort=EFFORT)
     return _quick[persona]
 
 
@@ -213,7 +232,7 @@ def conversation(persona, before=None, now=None, rows=None):
 
 def prompt(text, persona, sir=None, nihongo=None, asked=None, talk=""):
     """The user message: the conversation so far, his words, for Diablo whether this line may say sir,
-    so it stays rare, whether it may open with a simple Japanese word at his level (hub/japanese.py),
+    so it stays rare, whether it may open with one of his green Japanese words (hub/japanese.py),
     and with asked the question asked aloud that his words answer (hub/answerwindow.py)."""
     persona = personas.valid(persona) or personas.DIABLO
     if sir is None:
@@ -236,15 +255,16 @@ def read(reply, answering=False):
     found = LABEL.match(str(reply or ""))
     if not found:
         return ""
-    if found.group(1) in SILENT_LABELS or answering and found.group(1) == "FACT":
+    if found["kind"] in SILENT_LABELS or answering and found["kind"] == "FACT":
         return SILENT
     line = NEXT_LABEL.split(str(reply)[found.end():].strip().split("\n")[0], maxsplit=1)[0]
-    return "" if THINKING.search(line) else tidy(line)
+    return "" if THINKING.search(line) else tidy(f"{found['cue'] or ''} {line}")
 
 
 def tidy(text):
-    """One plain spoken sentence, or "" when the model gave nothing usable."""
-    text = re.sub(r"[*_#>`|]+", "", str(text or ""))
+    """One plain spoken sentence, with the cue it may open with beside it (hub/cues.py), or "" when the
+    model gave nothing usable."""
+    text = re.sub(r"[*_#>`|]+", "", cues.unpaired(str(text or "")))
     text = re.sub("\\s*[" + chr(8212) + chr(8211) + "]\\s*", ", ", text)
     text = " ".join(text.split()).strip().strip('"').strip()
     if not text or text.endswith("?"):
@@ -252,15 +272,24 @@ def tidy(text):
     if len(text) > MAX_CHARS:
         cut = re.match(r"^(.{10,}?[.!])\s", text[:MAX_CHARS] + " ")
         text = cut.group(1) if cut else ""
-    return text
+    return cues.Reader().line(text) if text else ""
 
 
 def nihongo_line(text):
     try:
-        return japanese.intro_line(text, missed=coach.missed())
+        return japanese.intro_line(text, green=coach.green_words())
     except Exception:
         logger.exception("could not read the Japanese level")
         return ""
+
+
+def learned(line, text):
+    """The line without Japanese he has not learned yet (hub/japanese.py kept)."""
+    try:
+        return japanese.kept(line, text, coach.green_words())
+    except Exception:
+        logger.exception("could not read his green words")
+        return japanese.kept(line, text)
 
 
 def conversation_line(persona, before=None):
@@ -275,7 +304,8 @@ async def write(text, persona, asked=None, before=None):
     try:
         nihongo, talk = await asyncio.to_thread(lambda: (nihongo_line(text), conversation_line(persona, before)))
         reply = await quick(persona).ask(prompt(text, persona, nihongo=nihongo, asked=asked, talk=talk))
-        return read(reply, answering=asked is not None and asked.quiet)
+        line = read(reply, answering=asked is not None and asked.quiet)
+        return await asyncio.to_thread(learned, line, text) if japanese.has_japanese(line) else line
     except Exception as error:
         logger.warning("the intro line failed: %s", str(error)[:200])
         return ""

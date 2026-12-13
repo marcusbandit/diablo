@@ -90,6 +90,26 @@ the score of every 80 ms lands in logcat under DiabloWake.
    last word, so a long read-out keeps its question. `quiet tell` lines never open it.
    `ears.follow_s` is only the switch now: 0 turns both off.
 
+### His words while he says them
+
+From his first words after the name, what he says shows up in the chat word by word, as his own
+message growing: in the launcher, the app, beside the orb and in History. The full transcription then takes
+its place in the same bubble. `record()` hands each block of the turn to a `LiveWords`
+(voice/livewords.py), which has it written down by diablo-livewords (docs/stt.md) and posts the words
+so far to the hub (`POST /v1/ears/words`, docs/api.md).
+
+- The words are for the eye only. They are never stored, never reach the brain, and nothing is decided
+  on them. The turn's end, its transcription and its request are the same with and without them.
+- Nothing is written down before there is speech in a turn the name, a follow-up window, practice or
+  speech control opened, and nothing is sent before 0.2 s of it is his. Someone else's talk goes in as silence.
+- Words only get added (`livewords.grown`). What is shown never changes before the final. Coach mode
+  is the one exception: the phrase he is still saying may change until he pauses (docs/stt.md).
+- They carry the client id of the chat request, so every screen knows which stored line is the same one.
+  `answer_or_background` hands them over; a turn that ends any other way (heard nothing, noise, a
+  misfire, a goodbye, a command done on the desktop) takes them down.
+- In speech control only a line said to him by name shows, the same test that decides what reaches Claude.
+  Dictation and "animate me" show nothing.
+
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's
 `POST /v1/ears/report` every 15 s and on each change, and `off` when it stops. The hub refuses to
@@ -123,9 +143,12 @@ it, or he goes quiet.
 
 - The audio for a right answer and the next question is made while he thinks.
 - A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
-  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, and 9 s after a
-  line that only repeats the question or hums, so the meaning can still follow. That first unsettled
-  reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, 3 s after a
+  line that only repeats the question, so the meaning can still follow, 0.9 s after a no to "do you know it", and 9 s after a hum. That first
+  unsettled reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+- Every line of his goes to the hub, which always has something to say to it. Only a window without words
+  is silence. When the hub needs the model, which takes 1 to 5 s, the `filler` of the question is said
+  after 0.8 s, so he hears that he was heard.
 - An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
   silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
   voice. Every question window uses it, not only practice.
@@ -303,17 +326,27 @@ waits its turn or runs at once beside the first:
 
 `voice.parallel` set to 0 makes every second request wait, as before.
 
-## Several things in a row, one reply
+A line to the other persona never waits, spoken or typed: while Diablo works, one to Milim runs at once in a
+fork of her own session, and the other way round (`brains.in_turn`). Her lines stay in order among
+themselves. Each side turn has a lock guard of its own (`lockguard.guard_key`).
+
+## Several things in a row
 
 He often says several things in a row. A turn that starts while an earlier one is still thinking,
 or its answer is still unsaid, joins that turn's burst (`voice/burst.py`). Each turn still goes to
 the hub on its own and its reply lands in the chat, but nothing of the burst is spoken while it
 grows: no first lines past the first turn's, no answers in order. Once the newest turn is in and he
-has been quiet for `ears.burst_quiet_s` (2 s), the ears send every answer, oldest first, to
-`POST /v1/voice/merge`, and Haiku (`hub/voicemerge.py`) folds them into one short spoken reply,
-the newest order first and the rest briefly. The merge runs while the ears listen; a turn that
-starts meanwhile puts the burst back and joins it. When the hub cannot merge, the ears say the
-newest answer whole and the first sentence of each earlier one.
+has been quiet for `ears.burst_quiet_s` (2 s), the ears say the answers one after the other, newest first
+(`say_burst`), each in its own words, voice and card, so what he hears is what the chat holds. The newest is
+said whole. The earlier ones share `EARLIER_CHARS` (700): one that does not fit stops at a sentence, one with
+no room left is only in the chat, and "The rest is in the chat." ends the burst. An answer word for word like
+another is said once. His name over one drops the ones behind it. While practice is on every answer is said
+whole, and one reply may run to `spoken.READ_CHARS` instead of being summed up, and only then comes the next
+question.
+
+Until 2026-12-12 Haiku folded a burst into one short reply. It retold the answers instead of saying them: asked
+to introduce herself in Japanese behind another request, Milim said that she had done so, and the chat
+held neither what was heard nor a sign that the answer was not (#609).
 
 A turn alone is as before: a quick answer is spoken at once, a slow one says its sentences while
 it works and the rest when it lands. A reply he cuts off with the name stops and is never said
@@ -550,6 +583,10 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   hub which lines he heard to the end and which one he stopped (`POST /v1/voice/cut`, by the
   client id the line went with), and every later bracket says beside that turn that he cut it
   off and never heard the rest (hub/cutoffs.py, docs/api.md).
+- A reply that stopped part way keeps its place: cut off, a read aloud he stopped, or a long one summed up.
+  The ears send the words really heard, up to the one he stopped on (`captions.words_heard`,
+  `POST /v1/voice/place`), and the hub finds them in the written reply (hub/heard.py) for the chat to mark.
+  Read to the end, also after "read it all", the mark goes.
 - While he listens, from before the listening chime to the done chime, every MPRIS player
   that was playing (Spotify, Firefox, AniBeam) is paused, then exactly those resume. A
   request to pause the music runs after that, so it sticks.
@@ -635,6 +672,21 @@ say` or `tell` sends over ssh; `DIABLO_SAY_AS` in their environment becomes `per
 said in (meals as Milim, the rest as Diablo). The ears queue it like a
 finished answer, so the main loop says it at once and the question window opens after it. They refuse
 with 409 and the reason while he talks to Diablo, dictates, or something else waits to be said.
+
+## Reading a message aloud
+
+Every line he says at the desk is kept as Opus with the time of every word, under
+`$XDG_DATA_HOME/diablo/spoken` (voice/spoken.py), one file per line and persona, up to 8 GB, the ones heard
+longest ago first to go. A line a local voice
+stood in for is kept apart and never read back. It never leaves the box. `DIABLO_SPOKEN` moves it or turns it off.
+
+`POST /v1/ears/read {"text", "persona", "message"}` on 127.0.0.1:8758 reads a chat message aloud in that
+persona's voice, which is how banditshell's chat window does it. The message is split into the sentences
+he would say; the ones he said before come from the kept audio at no cost, the rest go to the voices of
+`tts.order` and are kept in turn. His mouth, the hold on other sound and calling his name over it work as
+for any reply. The card in presence.json carries `message`, the id the caller gave, so the caller follows
+its `said` word times, and the orb leaves that card out. `POST /v1/ears/read/stop` ends it. A second
+message takes the first one's place; while he is talked to it is a 409 with `why`.
 
 ## Setup, in the desktop app
 
@@ -767,14 +819,17 @@ kept as wake features and resemblyzer pieces under `wake/dictation/`. The audio 
 stays with gvoice.
 
 A clip is left out when its text says Diablo, when it has under a second of speech or no
-text, or when its voice sits under 0.70 against the average of all his clips. The text
-gvoice writes down misses words, so every usable clip is also scored by a wake model that
-never trained on it, and the 3 s around its five highest moments go back through whisper
-(`double_check`). The first scan, 902 clips and 9.2 h, kept 798 clips and 8.3 h: 43 said
-the name (9 of them only found by listening again), 46 had too little speech, and 15 did
-not sound like him.
+text, or when its voice sits under 0.70 against the average of all his clips. One that says
+Milim is left out for her. The text gvoice writes down misses words, so every usable clip is
+also scored by the name's own model, and the 4 s around its five highest moments go back
+through whisper (`double_check`), once per name. The piece runs 0.8 s past the moment the
+model fired: cut where the name ends, whisper leaves the name out, and a clip that said both
+names counted as two false wakes against Milim's model (2026-12-12). A held out clip a newly
+trained model wakes on is listened to again the same way before it counts.
+The first scan, 902 clips and 9.2 h, kept 798 clips and 8.3 h: 43 said the name (9 of them
+only found by listening again), 46 had too little speech, and 15 did not sound like him.
 
-- Four in five clips train as negatives, a window every 0.32 s. The fifth is held out.
+- Four in five clips train as negatives, a window every 0.16 s. The fifth is held out.
   The threshold must give zero wakes on it too, and `talk_fires` in the metrics counts them.
 - A second voiceprint, `talk.npy`, is the average of up to 20,000 1.6 s pieces of his
   talk. It checks the request he speaks after the chime, before anything goes to speech
@@ -793,15 +848,21 @@ Everything lives in `~/.local/share/diablo/wake/`:
 | his recordings of the name | `samples/pos/*.wav` |
 | wakes from everyday use | `samples/live-pos`, `samples/live-neg` |
 | his near miss sentences, the room | `samples/speech`, `samples/room` |
-| near misses in the piper voice | `samples/confusable` |
-| 214 h of other audio as features, negatives | `acav_head.bin`, the first 600k rows of openWakeWord's ACAV100M set |
+| near misses in the piper voice, and in many Kokoro voices | `samples/confusable`, `samples/voices` |
+| 850 h of other audio as features, negatives | `acav_head.bin`, 7.4 GB, the first 2.4M rows of openWakeWord's ACAV100M set |
 | 11 h more, never trained on | `validation_set_features.npy` |
 | his dictations, as features | `dictation/*.wake.npy`, `*.voice.npy`, `index.json` |
 | the model and its numbers | `diablo.onnx`, `diablo.json`, `speaker.npy` |
 
 Each recording is placed 60 times into 2 s clips with speed, gain, reverb and room or pink
-noise. The model is a small MLP over 16 openWakeWord embedding frames, trained on the GPU.
-A fifth of the recordings are held out first to measure recall. The threshold is the lowest
-one that never fires on the 11 h validation set or on any hard negative, plus 0.05, so the
+noise. The model is a small network over 16 openWakeWord embedding frames, trained on the GPU.
+Training goes in rounds (`wake._fit_mined`): after the first, the negatives it liked most, out of
+all 850 h and his own talk, go into every batch of the next, twice over. Three of these from
+different seeds are averaged into the one model that is installed, which loses false wakes each
+made by chance.
+A fifth of the recordings are held out first to measure recall, and to pick how many 80 ms
+blocks in a row the score has to hold (`patience`). The threshold is then the lowest one, never
+under 0.97, that never fires on the 11 h validation set or on his held out dictations, with a
+little to spare on the raw score (`wake.quiet_threshold`), so the
 measured false wakes are zero by construction. `diablo-ears status` prints the numbers and
 `diablo-ears meter` shows the live score.

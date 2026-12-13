@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { Engine, type EngineState } from "./engine/engine";
 import { assist } from "../modules/diablo-assist";
@@ -13,6 +13,17 @@ export const engine = new Engine(platform());
 
 /** Starts the engine and follows the app in and out of the foreground. Mount once, at the root. */
 export function useEngineLifecycle() {
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const follow = () => engine.setAttended(document.hasFocus());
+    follow();
+    window.addEventListener("focus", follow);
+    window.addEventListener("blur", follow);
+    return () => {
+      window.removeEventListener("focus", follow);
+      window.removeEventListener("blur", follow);
+    };
+  }, []);
   useEffect(() => {
     void engine.start();
     engine.setForeground(AppState.currentState !== "background");

@@ -4,12 +4,14 @@ from pathlib import Path
 
 # Tests never read this box's own values: no local.env, a made-up tailnet and home subnet.
 os.environ["DIABLO_LOCAL_ENV"] = "/nonexistent/diablo-local.env"
+os.environ["DIABLO_HUB_CONFIG"] = "/nonexistent/hub.toml"
 os.environ["DIABLO_TAILNET"] = "tailnet.example.ts.net"
 os.environ["DIABLO_HOME_SUBNET"] = "192.168.1.0/24"
 os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@example.com"
 os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.
 os.environ["DIABLO_SPEECH_CACHE"] = "off"
+os.environ["DIABLO_SPOKEN"] = "off"
 # Tests never find this box's Fish Audio key in the keyring or the environment.
 os.environ["DIABLO_KEYRING"] = "off"
 os.environ.pop("FISH_API_KEY", None)
@@ -117,6 +119,12 @@ def ears_state_off_the_live_orb(tmp_path, monkeypatch):
     monkeypatch.setattr(ears, "STATE_DIR", tmp_path)
     monkeypatch.setitem(ears.STICKY, "persona", "diablo")
     yield
+
+
+@pytest.fixture(autouse=True)
+def live_words_off_the_real_service(tmp_path, monkeypatch):
+    """A turn in a test never has its audio written down by this box's diablo-livewords."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
 
 
 @pytest.fixture(autouse=True)

@@ -1,4 +1,5 @@
 import QtQuick
+import "cues.js" as Cues
 
 // History: everything Marcus said to him on every channel, spoken or typed, and every reply,
 // oldest at the top and newest at the bottom. Pages come from the hub (GET /v1/history, the
@@ -10,7 +11,13 @@ Item {
     property string hubUrl: ""
     property string hubToken: ""
     property var readings: null
+    property var words: null
+    property string liveId: ""
+    property string landed: ""
     property bool active: false
+    // Replies as they were written for the voice, with their expression cues and the voice that spoke.
+    property bool expressive: false
+    signal expressiveToggled(bool on)
 
     property string query: ""
     property string channel: ""
@@ -34,6 +41,8 @@ Item {
     readonly property var personaList: Object.keys(history.personas).length ? ["", "diablo", "milim"] : []
     readonly property var channelList: Object.keys(history.channels).filter(c => c !== "" && history.channels[c] > 0)
         .sort((a, b) => history.rank(a) - history.rank(b) || a.localeCompare(b))
+
+    readonly property var saidAs: ({ all: "Spoken", cut: "Cut off", part: "Partly spoken", short: "Summary spoken", none: "Not spoken" })
 
     function rank(channel: string): int {
         const at = history.order.indexOf(channel);
@@ -120,13 +129,58 @@ Item {
 
     function row(m: var): var {
         return { mid: m.id, ts: m.ts, role: m.role ?? "", body: m.text ?? "", channel: m.channel ?? "", spoken: !!m.spoken,
-            persona: m.persona ?? "", day: history.dayOf(m.ts) };
+            persona: m.persona ?? "", aloud: m.aloud ?? "", acted: m.expressive ?? "", voice: Cues.voiceName(m.voice),
+            dropped: Cues.dropped(m.text ?? "", m.expressive ?? "", m.voice), day: history.dayOf(m.ts) };
+    }
+
+    function showsWords(w: var): bool {
+        return !!w && !!w.text && w.section !== "practice" && w.id !== history.landed && history.loaded && !history.query
+            && (!history.channel || history.channel === "voice") && (!history.persona || history.persona === w.persona);
+    }
+
+    function takeWords() {
+        const w = history.words;
+        if (history.liveId && (!history.showsWords(w) || w.id !== history.liveId)) {
+            rows.remove(0);
+            history.liveId = "";
+        }
+        if (!history.showsWords(w))
+            return;
+        if (history.liveId) {
+            rows.setProperty(0, "body", w.text);
+        } else {
+            rows.insert(0, history.row({ id: 0, ts: w.since, role: "user", text: w.text, channel: "voice", spoken: true, persona: w.persona }));
+            history.liveId = w.id;
+        }
+        if (w.state === "final")
+            soon.restart();
+    }
+
+    function land(m: var): bool {
+        if (!history.liveId || m.client_id !== history.liveId || m.role !== "user")
+            return false;
+        const row = history.row(m);
+        for (const key in row)
+            rows.setProperty(0, key, row[key]);
+        history.landed = history.liveId;
+        history.liveId = "";
+        return true;
+    }
+
+    onWordsChanged: history.takeWords()
+
+    Timer {
+        id: soon
+
+        interval: 250
+        onTriggered: history.newer()
     }
 
     // From the newest again: the search or the channel changed, or the page was opened.
     function reload() {
         history.generation++;
         rows.clear();
+        history.liveId = "";
         history.oldest = 0;
         history.newest = 0;
         history.more = true;
@@ -144,8 +198,11 @@ Item {
         history.behind = false;
         history.fetch({ before: history.oldest, q: history.query, channel: history.channel, persona: history.persona }, reply => {
             const got = reply.messages ?? [];
-            for (let i = got.length - 1; i >= 0; i--)
+            for (let i = got.length - 1; i >= 0; i--) {
+                if (got[i].role === "user" && history.words?.id && got[i].client_id === history.words.id)
+                    history.landed = history.words.id;
                 rows.append(history.row(got[i]));
+            }
             if (got.length) {
                 history.oldest = got[0].id;
                 history.newest = Math.max(history.newest, got[got.length - 1].id);
@@ -154,7 +211,10 @@ Item {
             history.channels = reply.channels ?? {};
             history.personas = reply.personas ?? {};
             history.loading = false;
-            history.loaded = true;
+            if (!history.loaded) {
+                history.loaded = true;
+                history.takeWords();
+            }
         });
     }
 
@@ -172,7 +232,8 @@ Item {
             const counts = Object.assign({}, history.channels);
             const people = Object.assign({}, history.personas);
             for (const m of got) {
-                rows.insert(0, history.row(m));
+                if (!history.land(m))
+                    rows.insert(history.liveId ? 1 : 0, history.row(m));
                 counts[m.channel] = (counts[m.channel] ?? 0) + 1;
                 if (m.persona && Object.keys(people).length)
                     people[m.persona] = (people[m.persona] ?? 0) + 1;
@@ -187,6 +248,38 @@ Item {
             if (reply.more)
                 Qt.callLater(history.newer);
         });
+    }
+
+    // The ears say which voice spoke a reply, and how much of it was played, only once it is said, after the
+    // reply is shown here: the rows of the last minutes not known as spoken are asked for again.
+    function voices() {
+        const since = Date.now() / 1000 - 300;
+        let first = 0;
+        for (let i = 0; i < Math.min(rows.count, 20); i++) {
+            const one = rows.get(i);
+            if (one.ts >= since && one.role === "assistant" && (!one.voice || one.aloud !== "all"))
+                first = one.mid;
+        }
+        if (!first || !history.loaded)
+            return;
+        history.fetch({ after: first - 1, q: history.query, channel: history.channel, persona: history.persona }, reply => {
+            for (const m of reply.messages ?? []) {
+                const at = Cues.voiceName(m.voice) || m.aloud ? history.rowOf(m.id) : -1;
+                if (at < 0)
+                    continue;
+                const now = history.row(m);
+                rows.setProperty(at, "voice", now.voice);
+                rows.setProperty(at, "dropped", now.dropped);
+                rows.setProperty(at, "aloud", now.aloud);
+            }
+        });
+    }
+
+    function rowOf(mid: var): int {
+        for (let i = 0; i < Math.min(rows.count, 60); i++)
+            if (rows.get(i).mid === mid)
+                return i;
+        return -1;
     }
 
     function searchFor(text: string) {
@@ -245,6 +338,7 @@ Item {
             if (history.behind)
                 history.older();
             history.newer();
+            history.voices();
         }
     }
 
@@ -257,12 +351,13 @@ Item {
         id: bar
 
         width: parent.width
-        height: Math.max(44, chips.implicitHeight)
+        readonly property bool slim: bar.width < 760
+        height: bar.slim ? 54 + chips.implicitHeight : Math.max(44, chips.implicitHeight)
 
         Rectangle {
             id: field
 
-            width: Math.min(340, parent.width * 0.34)
+            width: bar.slim ? parent.width : Math.min(340, parent.width * 0.34)
             height: 44
             radius: 22
             color: search.activeFocus ? history.style.base : (fieldMouse.containsMouse ? history.style.raised : "transparent")
@@ -333,10 +428,50 @@ Item {
         Flow {
             id: chips
 
-            x: field.width + 12
-            y: 2
+            x: bar.slim ? 0 : field.width + 12
+            y: bar.slim ? 54 : 2
             width: parent.width - x
             spacing: 6
+
+            Rectangle {
+                width: cueText.implicitWidth + 28
+                height: 40
+                radius: 20
+                color: history.expressive ? history.style.line : (cueMouse.containsMouse ? history.style.raised : "transparent")
+                border.width: 1
+                border.color: history.expressive ? history.style.speaking : history.style.line
+
+                Text {
+                    id: cueText
+
+                    anchors.centerIn: parent
+                    text: "Voice cues"
+                    color: history.expressive ? history.style.speaking : history.style.text
+                    font.family: history.style.family
+                    font.pixelSize: history.style.body
+                }
+
+                MouseArea {
+                    id: cueMouse
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: history.expressiveToggled(!history.expressive)
+                }
+            }
+
+            Item {
+                width: 13
+                height: 40
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 1
+                    height: 24
+                    color: history.style.line
+                }
+            }
 
             Repeater {
                 model: history.personaList
@@ -464,12 +599,18 @@ Item {
             required property string body
             required property string channel
             required property bool spoken
+            required property string aloud
             required property string persona
             required property string day
+            required property string acted
+            required property string voice
+            required property bool dropped
+            readonly property bool cued: history.expressive && line.acted !== "" && line.acted !== line.body
+            readonly property string shown: Cues.shown(line.body, line.acted, history.expressive)
             readonly property bool mine: line.role === "user"
             readonly property bool firstOfDay: line.index === rows.count - 1 || rows.get(line.index + 1).day !== line.day
             property bool selecting: false
-            readonly property bool ruled: rubyBody.lit && !history.query && !line.selecting
+            readonly property bool ruled: rubyBody.lit && !history.query && !line.selecting && !line.cued
             readonly property real bodyHeight: line.ruled ? rubyBody.implicitHeight : message.implicitHeight
             readonly property bool long: line.bodyHeight > 330
             property bool open: false
@@ -595,6 +736,33 @@ Item {
                                     font.family: history.style.family
                                     font.pixelSize: history.style.caption + 1
                                 }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: !line.mine && text !== ""
+                                    text: history.saidAs[line.aloud] ?? ""
+                                    color: history.style.quiet
+                                    font.family: history.style.family
+                                    font.pixelSize: history.style.caption + 1
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: history.expressive && text !== ""
+                                    text: line.voice
+                                    color: history.style.speaking
+                                    font.family: history.style.family
+                                    font.pixelSize: history.style.caption + 1
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: history.expressive && line.dropped
+                                    text: "Cues not spoken"
+                                    color: history.style.trouble
+                                    font.family: history.style.family
+                                    font.pixelSize: history.style.caption + 1
+                                }
                             }
 
                             Text {
@@ -642,7 +810,7 @@ Item {
                                 selectByMouse: true
                                 wrapMode: TextEdit.Wrap
                                 textFormat: history.query ? TextEdit.RichText : line.mine ? TextEdit.PlainText : TextEdit.MarkdownText
-                                text: history.query ? history.marked(line.body) : line.body
+                                text: history.query ? history.marked(line.shown) : line.cued ? Cues.markdown(line.body, line.acted) : line.body
                                 color: line.mine ? history.style.strong : history.style.text
                                 selectionColor: history.style.line
                                 selectedTextColor: history.style.strong

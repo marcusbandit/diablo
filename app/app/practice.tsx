@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, FlatList, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,14 +12,17 @@ import { openTalk } from "../src/layout";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { useChosenPersona } from "../src/persona";
-import { bigSize, type Exchange, exchanges, type Practice, readPractice } from "../src/practice";
+import { bigSize, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Practice, readPractice, readWords, type Standing, type Was, withLive, type Word, type Words } from "../src/practice";
 import { S } from "../src/strings";
-import { color, font, radius, space, state, type } from "../src/tokens";
+import { color, font, learned, radius, space, state, type } from "../src/tokens";
 import { RubyText } from "../src/ui/Markdown";
+import { PitchSteps } from "../src/ui/PitchSteps";
 import { engine, useEngine } from "../src/useEngine";
 
 const T = S.practice;
 const MARK: Record<string, string> = { right: state.speaking, wrong: state.trouble, give_up: state.trouble, close: color.attention };
+const DOT: Record<Colour, string> = { ...learned, new: color.dim };
+const INK: Record<Colour, string> = { ...learned, new: color.sub };
 /** The two words a button sends are read by the hub like any answer he types. */
 const HINT = "Give me a hint";
 const UNKNOWN = "I don't know";
@@ -53,6 +56,39 @@ function Score({ n, label }: { n: number; label: string }) {
   );
 }
 
+/** The colour of a practice word by dot and name, with the word when the line holds more than it. */
+function ColourMark({ of: { colour, word } }: { of: Standing }) {
+  if (!colour) return null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
+      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: INK[colour] }} />
+      <Text style={{ color: INK[colour], fontFamily: font.heavy, ...type.sub }}>{T.colour[colour]}</Text>
+      {word ? <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{word}</Text> : null}
+    </View>
+  );
+}
+
+const ink = ({ colour }: Standing) => (colour ? INK[colour] : color.sub);
+
+/** The line he answered last, in its new colour. */
+function Before({ was }: { was: Was }) {
+  const [room, setRoom] = useState(0);
+  return (
+    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ gap: space(2) }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space(3), rowGap: space(1) }}>
+        <View style={{ flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space(2) }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: was.right ? MARK.right : MARK.wrong }} />
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <RubyText text={`${was.line}  ${was.meaning}`} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
+          </View>
+        </View>
+        <ColourMark of={was} />
+      </View>
+      {was.pitch ? <PitchSteps phrases={was.pitch} ink={ink(was)} label={T.pitch} room={room} size={14} /> : null}
+    </View>
+  );
+}
+
 function Row({ x }: { x: Exchange }) {
   return (
     <View style={{ gap: space(1), paddingVertical: space(3), borderBottomWidth: 1, borderBottomColor: color.line }}>
@@ -69,6 +105,50 @@ function Row({ x }: { x: Exchange }) {
   );
 }
 
+function Chip({ colour, n, on, onPress }: { colour: Colour; n: number; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      style={({ pressed }) => ({
+        minHeight: 44,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: space(1.5),
+        paddingHorizontal: space(2.25),
+        borderRadius: radius.control,
+        borderWidth: 1,
+        borderColor: on ? DOT[colour] : color.raised,
+        backgroundColor: pressed ? color.press : color.raised,
+      })}
+    >
+      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: DOT[colour] }} />
+      <Text style={{ color: on ? color.text : color.sub, fontFamily: font.medium, ...type.body }}>{T.colour[colour]}</Text>
+      <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{n}</Text>
+    </Pressable>
+  );
+}
+
+/** One word, and how many of the separate days to green it has been right on. */
+const WordRow = memo(function WordRow({ w, colour, need }: { w: Word; colour: Colour; need: number }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space(3), paddingVertical: space(2.5), borderBottomWidth: 1, borderBottomColor: color.line }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <RubyText text={w.word} known={w.ruby} style={{ color: color.text, fontFamily: font.medium, ...type.title }} />
+      </View>
+      <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.regular, ...type.body }}>{w.meaning}</Text>
+      {colour === "yellow" || colour === "red" ? (
+        <View style={{ flexDirection: "row", gap: space(1) }} accessibilityLabel={`${w.days}/${need}`}>
+          {Array.from({ length: need }, (_, i) => (
+            <View key={i} style={{ width: 6, height: 14, borderRadius: 3, backgroundColor: i < w.days ? DOT[colour] : color.line }} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
 export default function PracticeRoom() {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
@@ -77,17 +157,28 @@ export default function PracticeRoom() {
   const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
 
   const [p, setP] = useState<Practice | null>(null);
+  const [words, setWords] = useState<Words | null>(null);
+  const [picked, setPicked] = useState<Colour | null>(null);
   const [failed, setFailed] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [room, setRoom] = useState(0);
   const newest = useRef(0);
 
   const load = useCallback(async () => {
     const at = ++newest.current;
     const read = readPractice(await engine.practice());
     if (at !== newest.current) return;
-    if (read) setP(read);
+    if (read) {
+      setP(read);
+      engine.heardLive(read.session?.lines.map((l) => l.clientId ?? null) ?? null);
+    }
     setFailed(!read);
+    if (!read || read.session?.open) return;
+    void engine.practiceWords().then((listed) => {
+      const list = readWords(listed);
+      if (list && at === newest.current) setWords(list);
+    });
   }, []);
   useEffect(() => void load(), [load, s.practiceTick, s.link]);
 
@@ -138,8 +229,11 @@ export default function PracticeRoom() {
   const on = p?.session ?? null;
   const open = on?.open ?? null;
   const size = open ? bigSize(open.big) : 0;
-  const said = on ? exchanges(on.lines) : [];
+  const said = on ? exchanges(withLive(on.lines, s.practiceLive)) : [];
   const score = on ?? p?.last ?? null;
+  // An open question hides the words, whose meanings would answer it.
+  const shown = open ? null : words;
+  const colour = picked ?? (shown ? firstColour(shown) : "green");
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
@@ -152,47 +246,81 @@ export default function PracticeRoom() {
         onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
         backLabel={S.back}
       />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6), gap: space(5) }} keyboardShouldPersistTaps="handled">
-        {failed ? (
-          <Pressable onPress={() => void load()} accessibilityRole="button">
-            <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
-          </Pressable>
-        ) : null}
-        {open ? (
-          <View style={{ gap: space(1), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
-            <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{T.ask[open.ask]}</Text>
-            <RubyText text={open.big} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
-            {open.small ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{open.small}</Text> : null}
-          </View>
-        ) : null}
-        {p ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space(3) }}>
-            <View style={{ gap: space(1) }}>
-              {!on && p.last ? <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.last}</Text> : null}
-              {score ? (
-                <View style={{ flexDirection: "row", gap: space(4) }}>
-                  <Score n={score.right} label={T.right} />
-                  <Score n={score.missed} label={T.missed} />
+      <FlatList
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6) + (open ? 0 : inset) }}
+        keyboardShouldPersistTaps="handled"
+        data={shown ? shown.by[colour] : []}
+        keyExtractor={(w, i) => `${i} ${w.word}`}
+        renderItem={({ item }) => <WordRow w={item} colour={colour} need={words?.need ?? 0} />}
+        ListHeaderComponent={
+          <View style={{ gap: space(5) }}>
+              {failed ? (
+                <Pressable onPress={() => void load()} accessibilityRole="button">
+                  <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
+                </Pressable>
+              ) : null}
+              {open ? (
+                <View style={{ gap: space(1), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space(3), rowGap: space(1) }}>
+                    <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{T.ask[open.ask]}</Text>
+                    <ColourMark of={open} />
+                  </View>
+                  <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: space(5), rowGap: space(3) }}>
+                    <View style={{ flexShrink: 1, minWidth: 0 }}>
+                      <RubyText text={open.big} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
+                    </View>
+                    {open.pitch ? (
+                      <View style={{ flexShrink: 1, paddingBottom: space(2) }}>
+                        <PitchSteps phrases={open.pitch} ink={ink(open)} label={T.pitch} room={room} />
+                      </View>
+                    ) : null}
+                  </View>
+                  {open.small ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{open.small}</Text> : null}
                 </View>
-              ) : (
-                <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.empty}</Text>
-              )}
-            </View>
-            <View style={{ flexDirection: "row", gap: space(2) }}>
-              {on && !on.asking ? <Button label={T.resume} strong onPress={start} disabled={busy} /> : null}
-              {on ? <Button label={T.stop} onPress={stop} disabled={busy} /> : <Button label={T.start} strong onPress={start} disabled={busy} />}
-            </View>
+              ) : null}
+              {on?.was ? <Before was={on.was} /> : null}
+              {p ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space(3) }}>
+                  <View style={{ gap: space(1) }}>
+                    {!on && p.last ? <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.last}</Text> : null}
+                    {score ? (
+                      <View style={{ flexDirection: "row", gap: space(4) }}>
+                        <Score n={score.right} label={T.right} />
+                        <Score n={score.missed} label={T.missed} />
+                      </View>
+                    ) : (
+                      <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.empty}</Text>
+                    )}
+                  </View>
+                  <View style={{ flexDirection: "row", gap: space(2) }}>
+                    {on && !on.asking ? <Button label={T.resume} strong onPress={start} disabled={busy} /> : null}
+                    {on ? <Button label={T.stop} onPress={stop} disabled={busy} /> : <Button label={T.start} strong onPress={start} disabled={busy} />}
+                  </View>
+                </View>
+              ) : null}
+              {said.length ? (
+                <View>
+                  <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.said}</Text>
+                  {said.map((x) => (
+                    <Row key={x.key} x={x} />
+                  ))}
+                </View>
+              ) : null}
+            {shown ? (
+              <View style={{ gap: space(2), paddingBottom: space(1) }}>
+                <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.words}</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1.5) }}>
+                  {COLOURS.map((one) => (
+                    <Chip key={one} colour={one} n={shown.by[one].length} on={one === colour} onPress={() => setPicked(one)} />
+                  ))}
+                </View>
+              </View>
+            ) : null}
           </View>
-        ) : null}
-        {said.length ? (
-          <View>
-            <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.said}</Text>
-            {said.map((x) => (
-              <Row key={x.id} x={x} />
-            ))}
-          </View>
-        ) : null}
-      </ScrollView>
+        }
+        ListEmptyComponent={shown ? <Text style={{ paddingTop: space(3), color: color.sub, fontFamily: font.regular, ...type.body }}>{T.none[colour]}</Text> : undefined}
+      />
       {open ? (
         <Animated.View style={[{ gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>

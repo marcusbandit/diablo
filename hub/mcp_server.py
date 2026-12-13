@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, packs, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -30,14 +30,14 @@ SHARED = (
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
-    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
-    "room_camera", "desk_call", "choose_voice", "japanese_coach",
+    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
+    "choose_voice", "japanese_coach", "load_pack",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
     {
         "name": "show_on_screen",
-        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
+        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Show things in colour: every section, list and figure takes an accent on its own, and color picks one that means something, such as green for done or bought, orange for soon, pink for urgent; an HTML page gets strong colours of its own, never grey on black. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him. The central card floats or is a window on his grid, his choice with the button in its bar, and he can drag the floating one anywhere; your words stay beside it.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -45,13 +45,15 @@ EXTRA = [
                 "big": {"type": "string", "description": "one short figure or word, shown large (at most 24 characters)"},
                 "lines": {"type": "array", "items": {"type": "string"}, "description": "a few short lines"},
                 "html": {"type": "string", "description": "a whole HTML page to render instead of or below the lines, at most 512 KB"},
+                "color": {"type": "string", "enum": list(onscreen.COLORS), "description": "the accent of the title, the figure and the first line; left out, the title picks one"},
                 "sections": {
                     "type": "array",
-                    "description": "a list or checklist: its sections in order, each a heading and its items; done ticks an item off",
+                    "description": "a list or checklist: its sections in order, each a heading and its items; done ticks an item off, color is the section's accent, and without one each section takes the next colour",
                     "items": {
                         "type": "object",
                         "properties": {
                             "title": {"type": "string"},
+                            "color": {"type": "string", "enum": list(onscreen.COLORS)},
                             "items": {"type": "array", "items": {
                                 "type": "object",
                                 "properties": {"text": {"type": "string"}, "done": {"type": "boolean"}},
@@ -139,7 +141,7 @@ EXTRA = [
     },
     {
         "name": "review_wake_clips",
-        "description": "Go through the low-confidence recordings of Marcus's wake words with him, by voice at his desk: moments that sounded a little like Diablo or Milim but woke neither of you. Each call plays one clip on his desk speakers, the most promising first, and your spoken reply waits until it is over. next starts, or carries on where he left off. Then ask him in one short line whether that was him saying the name the answer gives, and end your turn. His answer decides and nothing else does: yes keeps the clip as training for that name, no keeps it as an example of what is not the name, skip leaves it for later; each needs the id of the clip he just heard, files it and plays the next one in the same call. again plays the same clip once more, stop ends for now, status says how many wait without playing anything. Only file yes or no when he said so about that clip; when his answer is unclear, ask again.",
+        "description": "Go through the low-confidence recordings of Marcus's wake words with him, by voice at his desk: moments that sounded a little like Diablo or Milim but woke neither of you. Each call plays one clip on his desk speakers, the most promising first, and your spoken reply waits until it is over. next starts, or carries on where he left off. Then ask him in one short line whether that was him saying the name the answer gives, and end your turn. His answer decides and nothing else does: yes keeps the clip as training for that name, no keeps it as an example of what is not the name, skip leaves it for later; each needs the id of the clip he just heard, files it and plays the next one in the same call. again plays the same clip once more, stop ends for now, status says how many wait without playing anything. Only file yes or no when he said so about that clip; when his answer is unclear, ask again. Never bring the recordings up unasked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -210,7 +212,7 @@ EXTRA = [
     },
     {
         "name": "restart_self",
-        "description": "Restart the hub, which is your own body, when a change needs it and it is safe. The hub checks first: no turn running anywhere, Marcus neither speaking nor being listened to, no reply or approval waiting for him, no watched T3 thread waiting on an answer. If it is safe the restart follows once this reply is finished and the warm session resumes. If not it lists the reasons and the watched T3 threads that are running, so you can ask them with t3_thread_send whether a quick restart is fine, and try again later. dry_run only checks. After a restart you get a turn to tell Marcus in one line.",
+        "description": "Restart the hub, which is your own body, when a change needs it and it is safe. The hub checks first: no turn running anywhere, Marcus neither speaking nor being listened to, no reply or approval waiting for him, no watched T3 thread waiting on an answer. If it is safe the restart follows once this reply is finished and the warm session resumes. If not it lists the reasons and the watched T3 threads that are running, so you can ask them with t3_thread_send whether a quick restart is fine, and try again later. dry_run only checks, so call it first. Wait for the threads' answers before you go on. When it refuses, say nothing to him about it and try again later; when it passes, call it with a reason and end your turn. Only the hub restarts: T3 Code keeps running, your watches and session carry on. After a restart you get a turn to tell Marcus in one line. Never restart twice within a few minutes, never to look busy, and never stop or restart the unit by hand with systemctl.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -298,7 +300,7 @@ def talk_to(name, arguments, post=None):
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
     body = {"persona": caller, "text": text[:4000], "conv": os.environ.get("DIABLO_CONVERSATION") or "main",
-            "turn": turn_stamp()}
+            "turn": turn_stamp(), "guard": guard_conv()}
     try:
         response = post(f"{devices.public_url()}/v1/personas/talk", headers={"X-Diablo-Token": token}, json=body,
                         timeout=talk.TIMEOUT_S + 30)
@@ -325,7 +327,7 @@ def tools():
                 "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
             })
     return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool
-            for tool in listed + EXTRA + [TALK[me()]] + skillbook.TOOLS]
+            for tool in listed + EXTRA + [packs.TOOL, TALK[me()]] + skillbook.TOOLS]
 
 
 def turn_origin():
@@ -335,6 +337,16 @@ def turn_origin():
     if path:
         return lockguard.turn_origin(path)
     return str(lockguard.armed(os.environ.get("DIABLO_CONVERSATION") or "main").get("origin") or "")
+
+
+def guard_conv():
+    """The conversation as the lock guard knows this session: a turn beside another has a guard of its own."""
+    return os.environ.get("DIABLO_GUARD") or os.environ.get("DIABLO_CONVERSATION") or "main"
+
+
+def asker():
+    """Whose question it is and the turn whose reply carries it."""
+    return {"turn": os.environ.get("DIABLO_TURN") or "", "persona": os.environ.get("DIABLO_PERSONA") or ""}
 
 
 def turn_message():
@@ -532,7 +544,7 @@ def ask_through_hub(name, arguments, conv, post=None):
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
     if name == "ask_user":
-        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin())
+        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin(), **asker())
     else:
         url, body = f"{devices.public_url()}/v1/questions/cancel", {"conv": conv, "id": arguments.get("id")}
     try:
@@ -563,7 +575,7 @@ def hub_question(card, conv, ttl_s=None, post=None):
     hear of it at once. The stored question, or None when it may not have been asked."""
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
-    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s)
+    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s, **asker())
     try:
         response = post(f"{devices.public_url()}/v1/questions", headers={"X-Diablo-Token": token}, json=body, timeout=10)
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
@@ -652,7 +664,7 @@ def numbered(text, got):
 
 
 def show_on_screen(arguments):
-    body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "code", "size", "ttl") if arguments.get(key) is not None}
+    body = {key: arguments[key] for key in ("title", "big", "lines", "html", "sections", "code", "color", "size", "ttl") if arguments.get(key) is not None}
     if isinstance(body.get("lines"), str):
         body["lines"] = [body["lines"]]
     failed, reply = screen_call("/v1/screen", {**body, "item": {"source": dict(body)}})
@@ -1373,11 +1385,13 @@ def wake(arguments):
 
 def call(name, arguments):
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
-    refused = lockguard.refusal(name, conv, "mcp", arguments) or character.refusal(name, conv, arguments, "mcp")
+    refused = lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
     if refused:
         return refused
     if name == "t3_where":
         return t3link.where()
+    if name == "load_pack":
+        return packs.tool(arguments)
     if name == "pair_device":
         return devices.pair_text(devices.mint())
     if name == "list_devices":
@@ -1398,7 +1412,7 @@ def call(name, arguments):
         return keep_sound_up(arguments)
     if name == "guests":
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
-                                     os.environ.get("DIABLO_CONVERSATION") or "main")
+                                     guard_conv())
     if name == "desk_call":
         return desk_call(arguments)
     if name == "play_at_desk":
@@ -1442,7 +1456,7 @@ def call(name, arguments):
     if name in memory.TOOLS:
         return memory.tool(name, arguments, source=turn_message(), write=write_fact, persona=os.environ.get("DIABLO_PERSONA"))
     if name == "choose_voice":
-        spoken = bool(lockguard.armed(conv).get("spoken"))
+        spoken = bool(lockguard.armed(guard_conv()).get("spoken"))
         return voicebook.choose(arguments, os.environ.get("DIABLO_PERSONA"), turn=turn_message() if spoken else None)
     if name == "catalogue_voice":
         return voicebook.add(arguments, os.environ.get("DIABLO_PERSONA"))

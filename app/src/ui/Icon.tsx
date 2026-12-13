@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { View } from "react-native";
+import Svg, { Circle, Path } from "react-native-svg";
 
 const bar = (w: number, h: number, ink: string, turn = 0, extra: object = {}) => (
   <View style={{ position: "absolute", width: w, height: h, borderRadius: Math.min(w, h) / 2, backgroundColor: ink, transform: [{ rotate: `${turn}deg` }], ...extra }} />
@@ -163,3 +165,108 @@ export function Folder({ ink }: { ink: string }) {
     </View>
   );
 }
+
+/** The frame the sidebar's icons share: one size, one line weight. */
+function Glyph({ ink, children }: { ink: string; children: ReactNode }) {
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {children}
+    </Svg>
+  );
+}
+
+/** A ring with an exclamation mark, for what needs you. */
+export const Alert = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M12 7.5v5" />
+      <Path d="M12 16.4v.1" />
+      <Circle cx={12} cy={12} r={9} />
+  </Glyph>
+);
+
+/** A bell, for reminders. */
+export const Bell = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M6 10a6 6 0 0 1 12 0c0 4.500 2 5.500 2 7H4c0-1.500 2-2.500 2-7Z" />
+      <Path d="M10 20.500a2.300 2.300 0 0 0 4 0" />
+  </Glyph>
+);
+
+/** A briefcase, for his work. */
+export const Briefcase = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M5 8h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" />
+      <Path d="M8.500 8V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v2" />
+      <Path d="M3 13h18" />
+  </Glyph>
+);
+
+/** A paper plane, for the next trip. */
+export const Plane = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M21 3 10.500 13.500" />
+      <Path d="M21 3l-6.500 18-4-7.500L3 9.500Z" />
+  </Glyph>
+);
+
+/** A shopping basket, for groceries. */
+export const Basket = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M3 9.500h18l-1.700 8.900a2 2 0 0 1-2 1.600H6.700a2 2 0 0 1-2-1.600Z" />
+      <Path d="M7.500 9.500 11 4" />
+      <Path d="M16.500 9.500 13 4" />
+      <Path d="M9.500 13.500v2.500" />
+      <Path d="M14.500 13.500v2.500" />
+  </Glyph>
+);
+
+/** A fork and a knife, for meals. */
+export const Cutlery = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M7 3v18" />
+      <Path d="M4 3v4.500a3 3 0 0 0 6 0V3" />
+      <Path d="M17 21v-7" />
+      <Path d="M17 14h-2.500V8c0-3 1-5 2.500-5Z" />
+  </Glyph>
+);
+
+/** A dumbbell, for workouts. */
+export const Dumbbell = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M7 12h10" />
+      <Path d="M7 6.500v11" />
+      <Path d="M17 6.500v11" />
+      <Path d="M3 9.500v5" />
+      <Path d="M21 9.500v5" />
+  </Glyph>
+);
+
+/** A torii gate, for Japanese. */
+export const Torii = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M3 4.500c6 1.500 12 1.500 18 0" />
+      <Path d="M5 10h14" />
+      <Path d="M7.500 5.500V20.500" />
+      <Path d="M16.500 5.500V20.500" />
+  </Glyph>
+);
+
+/** An open book, for what he knows. */
+export const Book = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M12 6.500c-2-1.500-5-2-8.500-2V18c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4.500c-3.500 0-6.500.5-8.500 2Z" />
+      <Path d="M12 6.500V20" />
+  </Glyph>
+);
+
+/** Two sliders, for settings. */
+export const Sliders = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M4 7.500h8" />
+      <Path d="M17 7.500h3" />
+      <Path d="M4 16.500h3" />
+      <Path d="M12 16.500h8" />
+      <Circle cx={14.5} cy={7.5} r={2.5} />
+      <Circle cx={9.5} cy={16.5} r={2.5} />
+  </Glyph>
+);

@@ -1,13 +1,16 @@
+import contextlib
 import json
 import os
 import sqlite3
 import threading
 import time
 
-from . import personas
+from . import cues, personas
 
 _lock = threading.Lock()
 _conn = None
+MESSAGE = "id, ts, source, role, text, meta, expressive, voiced"
+VOICED_KEPT = 120
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
@@ -163,6 +166,19 @@ CREATE TABLE IF NOT EXISTS meals (
     created REAL
 );
 CREATE INDEX IF NOT EXISTS meals_ts ON meals (ts);
+CREATE TABLE IF NOT EXISTS meal_out (
+    meal_id INTEGER PRIMARY KEY,
+    v INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    water INTEGER NOT NULL DEFAULT 0,
+    gone INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS meal_out_v ON meal_out (v);
+CREATE TABLE IF NOT EXISTS meal_in (
+    record TEXT PRIMARY KEY,
+    meal_id INTEGER,
+    hash TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS activity (
     day TEXT PRIMARY KEY,
     report TEXT NOT NULL,
@@ -291,8 +307,17 @@ def _open(db_path):
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(_SCHEMA)
+    _add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
     conn.commit()
     return conn
+
+
+def _add_columns(conn, table, columns):
+    """Columns a database from an older hub lacks, added empty: no row is rewritten."""
+    have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, kind in columns.items():
+        if name not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
 def init(db_path):
@@ -364,15 +389,13 @@ def count_since(first_message, first_fact):
 def written_since(first_message, first_fact):
     with _lock:
         messages = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages WHERE id >= ? ORDER BY id",
+            f"SELECT {MESSAGE} FROM messages WHERE id >= ? ORDER BY id",
             (first_message,),
         ).fetchall()
         facts = _conn.execute(
             "SELECT id, ts, text, tags FROM facts WHERE id >= ? ORDER BY id", (first_fact,)
         ).fetchall()
-    messages = [dict(row) for row in messages]
-    for message in messages:
-        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
+    messages = _message_rows(messages)
     facts = [dict(row) for row in facts]
     for fact in facts:
         fact["tags"] = json.loads(fact["tags"]) if fact["tags"] else []
@@ -409,8 +432,9 @@ def replay(messages, facts):
             if m["role"] == "user" and client_id is not None:
                 _drop_unanswered(str(client_id), (m.get("meta") or {}).get("section"), m["id"])
             cur = _conn.execute(
-                "INSERT INTO messages (id, ts, source, role, text, meta) VALUES (?, ?, ?, ?, ?, ?)",
-                (None if row is not None else m["id"], m["ts"], m["source"], m["role"], m["text"], meta),
+                "INSERT INTO messages (id, ts, source, role, text, meta, expressive, voiced) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (None if row is not None else m["id"], m["ts"], m["source"], m["role"], m["text"], meta,
+                 m.get("expressive"), json.dumps(m["voiced"]) if m.get("voiced") else None),
             )
             stored.append({**m, "id": cur.lastrowid})
         for f in facts:
@@ -432,10 +456,14 @@ listeners = []
 
 
 def add_message(source, role, text, meta):
+    """A reply the model wrote is a cues.Line and is stored twice: text without its expression cues, and
+    expressive exactly as written. Any other text has no expressive version."""
+    expressive = text.expressive if isinstance(text, cues.Line) else None
     with _lock:
         cur = _conn.execute(
-            "INSERT INTO messages (ts, source, role, text, meta) VALUES (?, ?, ?, ?, ?)",
-            (time.time(), source, role, text, json.dumps(meta) if meta is not None else None),
+            "INSERT INTO messages (ts, source, role, text, meta, expressive) VALUES (?, ?, ?, ?, ?, ?)",
+            (time.time(), source, role, str(text) if text is not None else None,
+             json.dumps(meta) if meta is not None else None, expressive),
         )
         _conn.commit()
         message_id = cur.lastrowid
@@ -475,6 +503,26 @@ def set_message_origin(message_id, origin):
         _conn.commit()
 
 
+def add_voiced(message_id, rows):
+    """Adds what a voice was sent for a reply (hub/voiced.py), in the order it was said. A line the same
+    voice already said, such as a message heard twice, is kept once."""
+    with _lock:
+        row = _conn.execute("SELECT voiced FROM messages WHERE id = ? AND role = 'assistant'", (message_id,)).fetchone()
+        if row is None:
+            return False
+        kept = json.loads(row["voiced"]) if row["voiced"] else []
+        seen = {(r["text"], r["engine"], r["model"]) for r in kept}
+        for new in rows:
+            key = (new["text"], new["engine"], new["model"])
+            if key not in seen:
+                seen.add(key)
+                kept.append(new)
+        kept = sorted(kept, key=lambda r: r["at"])[:VOICED_KEPT]
+        _conn.execute("UPDATE messages SET voiced = ? WHERE id = ?", (json.dumps(kept), message_id))
+        _conn.commit()
+    return True
+
+
 def set_message_cut(message_id, cut):
     """Writes meta.cut_off on one reply: Marcus stopped it while it was spoken (hub/cutoffs.py)."""
     with _lock:
@@ -482,6 +530,25 @@ def set_message_cut(message_id, cut):
             "UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.cut_off', json(?)) WHERE id = ?",
             (json.dumps(cut), message_id),
         )
+        _conn.commit()
+
+
+def set_voice_place(message_id, place):
+    """Writes meta.voice_place on one reply, how far the voice got (hub/heard.py), or takes it away with None."""
+    with _lock:
+        if place is None:
+            _conn.execute("UPDATE messages SET meta = json_remove(meta, '$.voice_place') WHERE id = ? AND meta IS NOT NULL", (message_id,))
+        else:
+            _conn.execute("UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.voice_place', json(?)) WHERE id = ?",
+                          (json.dumps(place), message_id))
+        _conn.commit()
+
+
+def set_aloud(message_id, aloud):
+    """Writes meta.aloud on one reply, how much of it was played: {"state", "at"} (hub/heard.py)."""
+    with _lock:
+        _conn.execute("UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.aloud', json(?)) WHERE id = ?",
+                      (json.dumps(aloud), message_id))
         _conn.commit()
 
 
@@ -518,15 +585,14 @@ def by_client_id(client_id, section):
     """The stored user message and reply for a phone message id, or None for each."""
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages"
+            f"SELECT {MESSAGE} FROM messages"
             " WHERE json_extract(meta, '$.client_id') = ? AND json_extract(meta, '$.section') = ?"
             " ORDER BY id ASC",
             (str(client_id), section),
         ).fetchall()
     found = {"user": None, "assistant": None}
     for row in rows:
-        message = dict(row)
-        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
+        message = _message_rows([row])[0]
         if found.get(message["role"], 1) is None:
             found[message["role"]] = message
     return found["user"], found["assistant"]
@@ -535,27 +601,21 @@ def by_client_id(client_id, section):
 def get_messages(limit, source=None):
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages"
+            f"SELECT {MESSAGE} FROM messages"
             " WHERE (? IS NULL OR source = ?) ORDER BY id DESC LIMIT ?",
             (source, source, limit),
         ).fetchall()
-    messages = [dict(row) for row in reversed(rows)]
-    for message in messages:
-        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
-    return messages
+    return _message_rows(reversed(rows))
 
 
 def messages_since(since, limit=500):
     """Every stored message from since on, oldest first, across every source and conversation."""
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages WHERE ts >= ? ORDER BY id DESC LIMIT ?",
+            f"SELECT {MESSAGE} FROM messages WHERE ts >= ? ORDER BY id DESC LIMIT ?",
             (since, limit),
         ).fetchall()
-    messages = [dict(row) for row in reversed(rows)]
-    for message in messages:
-        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
-    return messages
+    return _message_rows(reversed(rows))
 
 
 STAGES = ("mentioned", "learned", "confirmed", "let_go")
@@ -822,12 +882,9 @@ def messages_by_id(ids):
     marks = ",".join("?" for _ in ids)
     with _lock:
         rows = _conn.execute(
-            f"SELECT id, ts, source, role, text, meta FROM messages WHERE id IN ({marks}) ORDER BY id", ids
+            f"SELECT {MESSAGE} FROM messages WHERE id IN ({marks}) ORDER BY id", ids
         ).fetchall()
-    messages = [dict(row) for row in rows]
-    for message in messages:
-        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
-    return messages
+    return _message_rows(rows)
 
 
 def section_messages(section, after=0, limit=100, main_sources=(), before=0):
@@ -838,16 +895,14 @@ def section_messages(section, after=0, limit=100, main_sources=(), before=0):
     )
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages"
+            f"SELECT {MESSAGE} FROM messages"
             f" WHERE id > ? AND (? <= 0 OR id < ?) AND (json_extract(meta, '$.section') = ?{main})"
             f" ORDER BY id {'DESC' if after <= 0 else 'ASC'} LIMIT ?",
             (after, before, before, section, *(main_sources if main else ()), limit),
         ).fetchall()
-    messages = [dict(row) for row in rows]
+    messages = _message_rows(rows)
     if after <= 0:
         messages.reverse()
-    for message in messages:
-        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
     return messages
 
 
@@ -973,14 +1028,11 @@ def set_chat_settled(chat_id, settled):
 def chat_messages(chat_id, limit=100):
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages"
+            f"SELECT {MESSAGE} FROM messages"
             " WHERE json_extract(meta, '$.chat') = ? ORDER BY id ASC LIMIT ?",
             (chat_id, limit),
         ).fetchall()
-    messages = [dict(row) for row in rows]
-    for message in messages:
-        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
-    return messages
+    return _message_rows(rows)
 
 
 def add_todo(ws_id, text):
@@ -1235,7 +1287,8 @@ def meals_to_sort(limit):
     with _lock:
         rows = _conn.execute(
             f"SELECT {MEAL_COLUMNS} FROM meals WHERE detail IS NULL OR (detail NOT LIKE '%\"kind_by\": \"model\"%' "
-            "AND detail NOT LIKE '%\"kind_by\": \"him\"%') ORDER BY ts DESC LIMIT ?", (int(limit),)).fetchall()
+            "AND detail NOT LIKE '%\"kind_by\": \"him\"%' AND detail NOT LIKE '%\"kind_by\": \"health\"%') "
+            "ORDER BY ts DESC LIMIT ?", (int(limit),)).fetchall()
     return [_meal(row) for row in rows]
 
 
@@ -1244,6 +1297,109 @@ def remove_meal(meal_id):
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
         _conn.commit()
         return cur.rowcount > 0
+
+
+@contextlib.contextmanager
+def _writing():
+    """One write transaction from its first read on, so another process cannot change a meal in between."""
+    with _lock:
+        if _conn.in_transaction:
+            _conn.rollback()
+        _conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            _conn.commit()
+        except BaseException:
+            _conn.rollback()
+            raise
+
+
+def refresh_meal_out(describe, now):
+    """Brings meal_out in line with the meal log: describe(meal) is (hash, holds water), or None for a meal
+    that is not ours to send. A new, changed or removed meal gets the next version. Versions follow the
+    clock in milliseconds and only go up, also after the database was put back from a copy."""
+    with _writing():
+        known = {row["meal_id"]: row for row in _conn.execute("SELECT meal_id, v, hash, water, gone FROM meal_out")}
+        top = max([int(now * 1000)] + [row["v"] for row in known.values()])
+        seen = set()
+        for row in _conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals ORDER BY ts, id").fetchall():
+            said = describe(_meal(row))
+            if said is None:
+                continue
+            digest, water = said
+            seen.add(row["id"])
+            old = known.get(row["id"])
+            if old is not None and old["hash"] == digest and not old["gone"]:
+                continue
+            top += 1
+            _conn.execute(
+                "INSERT INTO meal_out (meal_id, v, hash, water, gone) VALUES (?, ?, ?, ?, 0) ON CONFLICT(meal_id) DO UPDATE "
+                "SET v = excluded.v, hash = excluded.hash, water = MAX(water, excluded.water), gone = 0",
+                (row["id"], top, digest, int(water)))
+        for meal_id, old in known.items():
+            if meal_id not in seen and not old["gone"]:
+                top += 1
+                _conn.execute("UPDATE meal_out SET v = ?, gone = 1 WHERE meal_id = ?", (top, meal_id))
+
+
+def meal_out(after, limit):
+    """What changed past a version, oldest change first, each with the meal as it is now."""
+    with _lock:
+        rows = _conn.execute("SELECT meal_id, v, hash, water, gone FROM meal_out WHERE v > ? ORDER BY v LIMIT ?",
+                             (int(after), int(limit))).fetchall()
+        return [dict(row, meal=_meal(_conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?",
+                                                   (row["meal_id"],)).fetchone())) for row in rows]
+
+
+def meal_out_counts(cursor):
+    with _lock:
+        row = _conn.execute(
+            "SELECT COALESCE(SUM(gone = 0), 0) AS live, COALESCE(SUM(gone = 0 AND v <= ?), 0) AS written, "
+            "COALESCE(SUM(v > ?), 0) AS waiting FROM meal_out", (int(cursor), int(cursor))).fetchone()
+    return dict(row)
+
+
+def import_meal(record, digest, build):
+    """One nutrition record of another app as a meal. build(meal or None) gives the row to keep, or None to
+    leave things as they are. A record whose meal he removed here stays away. True when the log changed."""
+    with _writing():
+        link = _conn.execute("SELECT meal_id, hash FROM meal_in WHERE record = ?", (record,)).fetchone()
+        if link is not None and link["hash"] == digest:
+            return False
+        meal_id = link["meal_id"] if link is not None else None
+        row = None
+        if meal_id is not None:
+            row = _meal(_conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?", (meal_id,)).fetchone())
+        made = None if link is not None and row is None else build(row)
+        if made is not None and row is not None:
+            _conn.execute("UPDATE meals SET ts = ?, text = ?, kcal = ?, detail = ? WHERE id = ?",
+                          (made["ts"], made["text"], made["kcal"], json.dumps(made["detail"]), meal_id))
+        elif made is not None:
+            meal_id = _conn.execute(
+                "INSERT INTO meals (ts, text, kcal, detail, source, created) VALUES (?, ?, ?, ?, ?, ?)",
+                (made["ts"], made["text"], made["kcal"], json.dumps(made["detail"]), made["source"], made["created"])).lastrowid
+        _conn.execute("INSERT INTO meal_in (record, meal_id, hash) VALUES (?, ?, ?) ON CONFLICT(record) DO UPDATE "
+                      "SET meal_id = excluded.meal_id, hash = excluded.hash", (record, meal_id, digest))
+        return made is not None
+
+
+def drop_imported(record, keep):
+    """A record deleted in the app it came from takes its meal along, unless keep(meal) gives the detail of
+    one he changed here, which stays. True when the log changed."""
+    with _writing():
+        link = _conn.execute("SELECT meal_id FROM meal_in WHERE record = ?", (record,)).fetchone()
+        if link is None:
+            return False
+        _conn.execute("DELETE FROM meal_in WHERE record = ?", (record,))
+        row = _meal(_conn.execute(f"SELECT {MEAL_COLUMNS} FROM meals WHERE id = ?", (link["meal_id"],)).fetchone())
+        if row is None:
+            return False
+        detail = keep(row)
+        if detail is not None:
+            _conn.execute("UPDATE meals SET detail = ? WHERE id = ?", (json.dumps(detail), row["id"]))
+        else:
+            _conn.execute("DELETE FROM meals WHERE id = ?", (row["id"],))
+        return True
 
 
 def put_activity(day, report, received=None, keep_days=60):
@@ -1580,7 +1736,7 @@ def usage_totals(since, until=None):
     query = (
         "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
         " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
-        " SUM(units * ok) AS units_ok FROM usage_calls WHERE ts >= ?"
+        " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced FROM usage_calls WHERE ts >= ?"
     )
     args = [since]
     if until is not None:
@@ -1602,20 +1758,50 @@ def usage_days(since):
     return [dict(row) for row in rows]
 
 
+def usage_hours(start):
+    """Each service's calls from a moment on, in whole hours counted from it: hour 0 is the first."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT service, CAST((ts - ?) / 3600 AS INTEGER) AS hour, COUNT(*) AS calls,"
+            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost"
+            " FROM usage_calls WHERE ts >= ? GROUP BY service, hour ORDER BY hour",
+            (start, start),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def usage_models(since):
     with _lock:
         rows = _conn.execute(
             "SELECT service, model, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) + SUM(tokens_out) AS tokens,"
-            " SUM(cost) AS cost FROM usage_calls WHERE ts >= ? GROUP BY service, model ORDER BY calls DESC",
+            " SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
+            " FROM usage_calls WHERE ts >= ? GROUP BY service, model ORDER BY calls DESC",
             (since,),
         ).fetchall()
     return [dict(row) for row in rows]
 
 
-def prune_usage(before):
+def prune_usage(before, carry=None):
+    """Drops the calls before a moment. carry maps a service to the setting its dropped cost is added to,
+    in the same transaction, so a sum over all time never counts a call twice or loses one."""
     with _lock:
-        _conn.execute("DELETE FROM usage_calls WHERE ts < ?", (before,))
-        _conn.commit()
+        try:
+            for service, key in (carry or {}).items():
+                gone = _conn.execute("SELECT SUM(cost) FROM usage_calls WHERE service = ? AND ts < ?",
+                                     (service, before)).fetchone()[0]
+                if not gone:
+                    continue
+                kept = _conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+                _conn.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?)"
+                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, str(round(float((kept and kept[0]) or 0) + float(gone), 6))),
+                )
+            _conn.execute("DELETE FROM usage_calls WHERE ts < ?", (before,))
+            _conn.commit()
+        except Exception:
+            _conn.rollback()
+            raise
 THREAD_COLS = "id, title, descriptor, created, last_active, state, merged_into, named, described_upto"
 MAIN_MESSAGES = "(json_extract(meta, '$.section') = 'diablo' OR (json_extract(meta, '$.section') IS NULL AND source IN ({marks})))"
 IN_THREAD = "EXISTS (SELECT 1 FROM json_each(messages.meta, '$.threads') WHERE json_each.value = ?)"
@@ -1624,7 +1810,8 @@ IN_THREAD = "EXISTS (SELECT 1 FROM json_each(messages.meta, '$.threads') WHERE j
 def _message_rows(rows):
     messages = [dict(row) for row in rows]
     for message in messages:
-        message["meta"] = json.loads(message["meta"]) if message["meta"] else None
+        for field in ("meta", "voiced"):
+            message[field] = json.loads(message[field]) if message[field] else None
     return messages
 
 
@@ -1680,7 +1867,7 @@ def thread_counts():
 
 def get_message(message_id):
     with _lock:
-        row = _conn.execute("SELECT id, ts, source, role, text, meta FROM messages WHERE id = ?", (message_id,)).fetchone()
+        row = _conn.execute(f"SELECT {MESSAGE} FROM messages WHERE id = ?", (message_id,)).fetchone()
     return _message_rows([row])[0] if row else None
 
 
@@ -1705,7 +1892,7 @@ def thread_messages(thread_id, before=0, limit=40):
     """One page of a thread, oldest first: the newest `limit` messages below `before` (0 means the newest)."""
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages"
+            f"SELECT {MESSAGE} FROM messages"
             f" WHERE json_valid(meta) AND {IN_THREAD} AND (? <= 0 OR id < ?) ORDER BY id DESC LIMIT ?",
             (thread_id, before, before, limit),
         ).fetchall()
@@ -1733,7 +1920,7 @@ def find_messages(words, limit=200, main_sources=(), thread=None):
     with _lock:
         _folded()
         rows = _conn.execute(
-            f"SELECT id, ts, source, role, text, meta FROM messages WHERE {where} ORDER BY id DESC LIMIT ?",
+            f"SELECT {MESSAGE} FROM messages WHERE {where} ORDER BY id DESC LIMIT ?",
             (*args, limit),
         ).fetchall()
     return _message_rows(rows)
@@ -1802,7 +1989,7 @@ def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(
     with _lock:
         _folded()
         rows = _conn.execute(
-            f"SELECT id, ts, source, role, text, meta FROM messages WHERE {where} ORDER BY id {order} LIMIT ?",
+            f"SELECT {MESSAGE} FROM messages WHERE {where} ORDER BY id {order} LIMIT ?",
             (*args, limit),
         ).fetchall()
     messages = _message_rows(rows)
@@ -1860,7 +2047,7 @@ def main_messages(after=0, limit=40, main_sources=(), untagged=False, before=0):
     order = "ASC" if after > 0 or untagged else "DESC"
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages"
+            f"SELECT {MESSAGE} FROM messages"
             f" WHERE {where} AND id > ? AND (? <= 0 OR id < ?) ORDER BY id {order} LIMIT ?",
             (*main_sources, after, before, before, limit),
         ).fetchall()
@@ -1873,7 +2060,7 @@ def main_messages(after=0, limit=40, main_sources=(), untagged=False, before=0):
 def messages_between(low, high):
     with _lock:
         rows = _conn.execute(
-            "SELECT id, ts, source, role, text, meta FROM messages WHERE id >= ? AND id <= ? ORDER BY id", (low, high)
+            f"SELECT {MESSAGE} FROM messages WHERE id >= ? AND id <= ? ORDER BY id", (low, high)
         ).fetchall()
     return _message_rows(rows)
 
@@ -1894,6 +2081,7 @@ def japanese_word(word):
     return dict(row) if row else None
 
 
+WORD_COLUMNS = ("word", "reading", "meaning", "box", "due", "right_count", "wrong_count", "last_right", "last_wrong", "added")
 CARD_COLUMNS = ("word", "how", "box", "due", "right_count", "wrong_count", "last_right", "last_wrong")
 
 
@@ -1907,26 +2095,52 @@ def japanese_cards():
     return [dict(row) for row in rows]
 
 
-def japanese_uncarded():
-    """[(word row, its tries oldest first)] for the words practised before there were cards."""
+def japanese_card(word, how):
     with _lock:
-        words = [dict(row) for row in _conn.execute(
-            "SELECT * FROM japanese_words WHERE word NOT IN (SELECT word FROM japanese_cards)")]
-        return [(word, [dict(row) for row in _conn.execute(
-            "SELECT * FROM japanese_tries WHERE word = ? ORDER BY at, id", (word["word"],))]) for word in words]
+        row = _conn.execute("SELECT * FROM japanese_cards WHERE word = ? AND how = ?", (word, how)).fetchone()
+    return dict(row) if row else None
 
 
-def japanese_put_cards(cards):
-    marks = ", ".join("?" for _ in CARD_COLUMNS)
+def japanese_words():
     with _lock:
-        _conn.executemany(f"INSERT OR IGNORE INTO japanese_cards ({', '.join(CARD_COLUMNS)}) VALUES ({marks})",
-                          [tuple(card[column] for column in CARD_COLUMNS) for card in cards])
-        _conn.commit()
+        return [dict(row) for row in _conn.execute("SELECT * FROM japanese_words ORDER BY added, word")]
 
 
-def japanese_try(word, reading, meaning, right, how, box, due, now):
+def japanese_mark():
+    """What changes when a word or a written practice line comes in, and at nothing else."""
+    with _lock:
+        return (_path, *(tuple(_conn.execute(f"SELECT COUNT(*), MAX(added) FROM {table}").fetchone()) for table in ("japanese_words", "coach_bank")))
+
+
+def japanese_history():
+    """{words, tries, cards}: everything kept about his words, oldest first."""
+    with _lock:
+        return {name: [dict(row) for row in _conn.execute(f"SELECT * FROM japanese_{name} ORDER BY {order}")]
+                for name, order in (("words", "added, word"), ("tries", "at, id"), ("cards", "word, how"))}
+
+
+def japanese_settle(words, cards, moved, key, value):
+    """Writes the words and cards as given, moves the tries of the spellings in moved to the spelling they
+    went to, and sets the setting key, all of it or none."""
+    with _lock:
+        try:
+            _conn.execute("DELETE FROM japanese_words")
+            _conn.executemany(f"INSERT INTO japanese_words ({', '.join(WORD_COLUMNS)}) VALUES ({', '.join('?' for _ in WORD_COLUMNS)})",
+                              [tuple(word[column] for column in WORD_COLUMNS) for word in words])
+            _conn.execute("DELETE FROM japanese_cards")
+            _conn.executemany(f"INSERT INTO japanese_cards ({', '.join(CARD_COLUMNS)}) VALUES ({', '.join('?' for _ in CARD_COLUMNS)})",
+                              [tuple(card[column] for column in CARD_COLUMNS) for card in cards])
+            _conn.executemany("UPDATE japanese_tries SET word = ? WHERE word = ?", [(kept, word) for word, kept in moved.items()])
+            _conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+            _conn.commit()
+        except Exception:
+            _conn.rollback()
+            raise
+
+
+def japanese_try(word, reading, meaning, right, how, side, box, due, now):
     """Records one try at a word, adding the word and its card the first time, and sets when the card
-    is due again."""
+    is due again. side is the card it goes to."""
     column = "right" if right else "wrong"
     with _lock:
         _conn.execute(
@@ -1944,14 +2158,14 @@ def japanese_try(word, reading, meaning, right, how, box, due, now):
             f"INSERT INTO japanese_cards (word, how, box, due, {column}_count, last_{column}) VALUES (?, ?, ?, ?, 1, ?)"
             f" ON CONFLICT(word, how) DO UPDATE SET box = excluded.box, due = excluded.due,"
             f" {column}_count = {column}_count + 1, last_{column} = excluded.last_{column}",
-            (word, how, box, due, now),
+            (word, side, box, due, now),
         )
         _conn.execute("INSERT INTO japanese_tries (word, at, right, how) VALUES (?, ?, ?, ?)",
                       (word, now, 1 if right else 0, how))
         _conn.commit()
         row = _conn.execute(
             "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word"
-            " WHERE c.word = ? AND c.how = ?", (word, how)).fetchone()
+            " WHERE c.word = ? AND c.how = ?", (word, side)).fetchone()
     return dict(row)
 
 

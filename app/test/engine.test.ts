@@ -434,6 +434,38 @@ describe("the event stream", () => {
     await until(() => !e.state.speaking);
   });
 
+  test("the voice that said a reply arrives after the reply", async () => {
+    const hub = fakeHub();
+    const m = hub.say("The lamp is off.");
+    m.expressive = "[calm] The lamp is off.";
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => hub.streaming === 1 && texts(e).length === 1);
+    expect(e.state.conversations[MAIN][0].expressive).toBe("[calm] The lamp is off.");
+    expect(e.state.conversations[MAIN][0].voice).toBeNull();
+    const voice = { engine: "fish", model: "s3-pro", cues: true, text: "[calm] The lamp is off." };
+    hub.push({ kind: "voiced", section: MAIN, id: 999, voice });
+    hub.push({ kind: "voiced", section: MAIN, id: m.id, voice });
+    await until(() => e.state.conversations[MAIN][0].voice != null);
+    expect(e.state.conversations[MAIN][0].voice).toEqual(voice);
+    expect(texts(e)).toEqual(["sent:The lamp is off."]);
+  });
+
+  test("a reply spoken while the app was away gets its voice on return", async () => {
+    const hub = fakeHub();
+    const m = hub.say("The lamp is off.");
+    m.expressive = "[calm] The lamp is off.";
+    hub.say("Anything else?");
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => hub.streaming === 1 && texts(e).length === 2);
+    e.setForeground(false);
+    m.voice = { engine: "fish", model: "s3-pro", cues: true, text: m.expressive };
+    e.setForeground(true);
+    await until(() => e.state.conversations[MAIN][0].voice != null);
+    expect(texts(e).length).toBe(2);
+  });
+
   test("a turn anywhere shows as thinking", async () => {
     const hub = fakeHub();
     const e = engine([hub.base]);
@@ -674,3 +706,79 @@ describe("the room camera", () => {
   });
 });
 
+describe("his words while he says them", () => {
+  const say = (hub: FakeHub, text: string, more: Record<string, unknown> = {}) =>
+    hub.push({ kind: "live_words", id: "ears-1", text, persona: "diablo", section: MAIN, state: "live", ttl_s: 6, since: 100, ...more });
+  const keys = (e: Engine) => (e.state.conversations[MAIN] ?? []).map((l) => l.key);
+
+  async function online() {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming > 0);
+    return { hub, e };
+  }
+
+  test("one bubble grows, takes the final text, and stays the same bubble once stored", async () => {
+    const { hub, e } = await online();
+    say(hub, "tern on");
+    await until(() => texts(e).length === 1);
+    expect(texts(e)).toEqual(["live:tern on"]);
+    const key = keys(e)[0];
+    say(hub, "tern on the lamb");
+    await until(() => texts(e)[0] === "live:tern on the lamb");
+    say(hub, "Turn on the lamp.", { state: "final", ttl_s: 20 });
+    await until(() => texts(e)[0] === "live:Turn on the lamp.");
+    const seen: number[] = [];
+    const stop = e.subscribe(() => seen.push(texts(e).length));
+    const m = hub.say("Turn on the lamp.", MAIN, "user", { client_id: "ears-1" });
+    hub.push({ kind: "message", section: MAIN, id: m.id });
+    await until(() => texts(e)[0] === "sent:Turn on the lamp.");
+    stop();
+    expect(keys(e)).toEqual([key]);
+    expect(new Set(seen)).toEqual(new Set([1]));
+  });
+
+  test("a cancelled one goes away", async () => {
+    const { hub, e } = await online();
+    say(hub, "never");
+    await until(() => texts(e).length === 1);
+    say(hub, "never", { state: "gone" });
+    await until(() => texts(e).length === 0);
+  });
+
+  test("words nobody follows up go away on their own", async () => {
+    const { hub, e } = await online();
+    say(hub, "turn on", { ttl_s: 0.05 });
+    await until(() => texts(e).length === 1);
+    await until(() => texts(e).length === 0);
+  });
+
+  test("a lost hub leaves no bubble behind", async () => {
+    const { hub, e } = await online();
+    say(hub, "turn on");
+    await until(() => texts(e).length === 1);
+    hub.down = true;
+    hub.closeStreams();
+    await until(() => texts(e).length === 0);
+  });
+
+  test("an answer to the practice question is not a line of the chat", async () => {
+    const { hub, e } = await online();
+    say(hub, "水を", { section: "practice" });
+    await until(() => e.state.practiceLive?.text === "水を");
+    expect(texts(e)).toEqual([]);
+    say(hub, "水を", { section: "practice", state: "gone" });
+    await until(() => e.state.practiceLive === null);
+  });
+
+  test("an answer the practice has kept is no longer a live one", async () => {
+    const { hub, e } = await online();
+    say(hub, "水を", { section: "practice", state: "final" });
+    await until(() => e.state.practiceLive?.text === "水を");
+    e.heardLive(["another"]);
+    expect(e.state.practiceLive?.text).toBe("水を");
+    e.heardLive([e.state.practiceLive?.id ?? null]);
+    expect(e.state.practiceLive).toBeNull();
+  });
+});

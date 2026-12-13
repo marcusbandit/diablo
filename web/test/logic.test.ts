@@ -6,7 +6,7 @@ import { diffLines, sandboxDoc } from "../src/blocks/pure";
 import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
 import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
 import { ago, countdown, resetsIn } from "../src/lib/format";
-import { blocksOf, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
+import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
 import { applyTurnEvent, turnWords } from "../src/views/turns";
@@ -219,5 +219,20 @@ describe("limit resets", () => {
     expect(resetsIn(1000 + 4 * 86400, 1000)).toBe("resets in 4 days");
     expect(resetsIn(900, 1000)).toBe("");
     expect(resetsIn(null, 1000)).toBe("");
+  });
+});
+
+describe("words he is still saying", () => {
+  const event = (more: object) => ({ kind: "live_words", id: "a", section: "diablo", state: "live", text: "turn on", since: 5, ttl_s: 6, ...more });
+  test("they grow in one line, which the final text takes", () => {
+    let all = hearWords([], event({}), "diablo", 1000);
+    all = hearWords(all, event({ text: "turn on the lamp" }), "diablo", 2000);
+    expect(all).toEqual([{ clientId: "a", text: "turn on the lamp", ts: 5, until: 8000 }]);
+    all = hearWords(all, event({ text: "Turn on the lamp.", state: "final", ttl_s: 20 }), "diablo", 3000);
+    expect(all).toEqual([{ clientId: "a", text: "Turn on the lamp.", ts: 5, until: 23000 }]);
+  });
+  test("a cancelled line goes, and another section's never shows", () => {
+    expect(hearWords(hearWords([], event({}), "diablo", 0), event({ state: "gone" }), "diablo", 1)).toEqual([]);
+    expect(hearWords([], event({ section: "practice" }), "diablo", 0)).toEqual([]);
   });
 });

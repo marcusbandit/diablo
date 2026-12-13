@@ -144,11 +144,27 @@ def clear_out(service):
 
 
 def record_chat(base_url, model, body, ok=True, origin="hub"):
-    """One chat completion against an OpenAI style provider; tokens from its usage block."""
+    """One chat completion against an OpenAI style provider; tokens, and the cost where the provider
+    sends one, from its usage block."""
     used = (body or {}).get("usage") or {} if isinstance(body, dict) else {}
     tokens_in = int(used.get("prompt_tokens") or 0)
     tokens_out = int(used.get("completion_tokens") or 0)
-    record(service_for(base_url), model, "tokens", tokens_in + tokens_out, tokens_in, tokens_out, None, origin, ok)
+    cost = used.get("cost")
+    record(service_for(base_url), model, "tokens", tokens_in + tokens_out, tokens_in, tokens_out,
+           float(cost) if isinstance(cost, (int, float)) else None, origin, ok)
+
+
+def record_decision(model, answer, origin="jev"):
+    """One Jev decision, with the tokens and the cost OpenRouter sends back with it."""
+    used = {}
+    if answer.is_success:
+        try:
+            used = answer.json().get("usage") or {}
+        except (ValueError, AttributeError):
+            used = {}
+    cost = used.get("cost")
+    record("openrouter", model, "calls", 1, used.get("input_tokens"), used.get("output_tokens"),
+           float(cost) if isinstance(cost, (int, float)) else None, origin, answer.is_success)
 
 
 def audio_seconds(data, filename=""):
@@ -462,23 +478,38 @@ def _span(row, unit):
         "tokens_out": int(row.get("tokens_out") or 0),
         "cost": round(float(row["cost"]), 6) if row.get("cost") is not None and row.get("priced") else None,
         "failed": int(row.get("failed") or 0),
+        "unpriced": int(row.get("unpriced") or 0),
     }
 
 
-def _history(days, service, field, start):
+def _history(days, service, field, start, count=DAYS):
     by_day = {row["day"]: row for row in days if row["service"] == service}
     out = []
-    for n in range(DAYS):
+    for n in range(count):
         day = (start + datetime.timedelta(days=n)).strftime("%Y-%m-%d")
         row = by_day.get(day) or {}
         value = row.get(field)
-        out.append({"day": day, "value": round(float(value or 0), 4), "calls": int(row.get("calls") or 0)})
+        out.append({"day": day, "value": round(float(value or 0), 4), "calls": int(row.get("calls") or 0),
+                    "cost": round(float(row["cost"]), 6) if row.get("cost") is not None else None,
+                    "tokens": int(row.get("tokens") or 0)})
+    return out
+
+
+def _hours(rows, service, midnight, now):
+    by_hour = {row["hour"]: row for row in rows if row["service"] == service}
+    out = []
+    for n in range(int((now - midnight) // 3600) + 1):
+        row = by_hour.get(n) or {}
+        out.append({"at": midnight + n * 3600, "calls": int(row.get("calls") or 0),
+                    "cost": round(float(row["cost"]), 6) if row.get("cost") is not None else None,
+                    "tokens": int(row.get("tokens") or 0)})
     return out
 
 
 def _status(limits, configured=True, out=False):
     if not configured:
         return "off"
+    limits = [limit for limit in limits if not limit.get("renews")]
     if out or any((limit.get("fraction") or 0) >= 1 for limit in limits):
         return "out"
     if any((limit.get("fraction") or 0) >= NEAR for limit in limits):
@@ -487,17 +518,40 @@ def _status(limits, configured=True, out=False):
 
 
 def _limit(label, used, maximum, unit, resets=None, note="", starts=None, period=None, steps=None, pace=True,
-           rate=None):
+           rate=None, renews=False):
     """One limit of a service. starts and resets bound its period, period names it for the spend
     watch (one notice per step per period), steps are the fractions it warns at, pace says whether
     a run-out projection is worth telling, and rate is its use per second when the period alone
-    cannot give one."""
+    cannot give one. renews marks credit that tops itself up, so running low is nothing to tell."""
     fraction = None
     if maximum:
         fraction = round(max(0.0, float(used or 0)) / float(maximum), 4)
     return {"label": label, "used": used, "max": maximum, "unit": unit, "fraction": fraction, "resets_at": resets,
             "note": note, "starts_at": starts, "period": period, "steps": list(steps) if steps else None,
-            "pace": pace, "rate": rate}
+            "pace": pace, "rate": rate, "renews": renews}
+
+
+def _number(key):
+    try:
+        return max(0.0, float(_flag(key) or 0))
+    except ValueError:
+        return 0.0
+
+
+def topped_up(start, spent, at, adds):
+    """(left, level) of credit that began at start, with adds put in each time it falls to at:
+    level is what the last top-up, or the start, brought it to."""
+    left, level = start - spent, start
+    if adds > 0 and left <= at:
+        left += (int((at - left) / adds) + 1) * adds
+        level = at + adds
+    return left, level
+
+
+def _credit_limit(left, level, bought):
+    level = max(left, level)
+    return _limit("Credit used", round(level - left, 4), round(level, 4), "usd", pace=False, renews=True,
+                  period=f"credits-{bought:.2f}")
 
 
 def _claude(now):
@@ -531,6 +585,7 @@ def _claude(now):
         "source": "both", "unit": "tokens",
         "source_note": "Plan windows from the Claude CLI, tokens and model mix counted by us. Cost is the API value; the subscription covers it.",
         "cost_kind": "api value", "limits": limits, "status": _status(limits, on, rejected),
+        "plan_month": _number("usage.claude.plan_month") or None,
         "checked": stored.get("at"), "provider": None, "error": "",
     }
 
@@ -555,7 +610,10 @@ def _openrouter(wait=False, now=None):
             left = float(data["credits"]) - float(data["credits_used"])
             balance = {"label": "Credit left", "value": round(left, 4), "unit": "usd"}
             out = left <= 0 and not data.get("free_tier")
-            if data["credits"]:
+            at, adds = _number("usage.openrouter.topup_at"), _number("usage.openrouter.topup_adds")
+            if adds and left > 0:
+                limits.append(_credit_limit(left, min(float(data["credits"]), at + adds), float(data["credits"])))
+            elif data["credits"]:
                 week = float(data.get("week") or 0)
                 limits.append(_limit("Credits used", round(float(data["credits_used"]), 4), float(data["credits"]), "usd",
                                      period=f"credits-{float(data['credits']):.2f}",
@@ -711,9 +769,20 @@ def _fish(now, wait=False):
     if wallet:
         credit, topped = float(wallet.get("credit") or 0), float(wallet.get("topped_up") or 0)
         balance = {"label": "Credit left", "value": round(credit, 4), "unit": "usd"}
-        if topped > 0:
+        at, adds = _number("usage.fish.topup_at"), _number("usage.fish.topup_adds")
+        if adds and credit > 0:
+            limits.append(_credit_limit(credit, min(topped or credit, at + adds), topped))
+        elif topped > 0:
             limits.append(_limit("API credit used", round(max(0.0, topped - credit), 4), round(topped, 4), "usd",
                                  period=f"credits-{topped:.2f}", rate=rate))
+    start = _number("usage.fish.credit_start")
+    if not wallet and start:
+        spent = float((db.usage_totals(0).get("fish") or {}).get("cost") or 0) + _number("usage.fish.spent_before")
+        left, level = topped_up(start, spent, _number("usage.fish.topup_at"), _number("usage.fish.topup_adds"))
+        left = max(0.0, left)
+        balance = {"label": "Credit left", "value": round(left, 4), "unit": "usd"}
+        limits.append(_credit_limit(left, level, left + spent) if _number("usage.fish.topup_adds") else
+                      _limit("Credit used", round(start - left, 4), start, "usd", period=f"credits-{start:.2f}", rate=rate))
     if own and own.get("limit"):
         reset = own.get("reset") or "never"
         limits.append(_limit(f"Key spend limit, {reset}" if reset != "never" else "Key spend limit",
@@ -728,6 +797,8 @@ def _fish(now, wait=False):
                 "so the limit is the key's own spend limit when it has one.")
     else:
         note = "Bytes counted by us at the S3 Pro list price of $15 per million."
+    if not wallet and start:
+        note += " Credit left is worked out from what was put in and what was spent."
     if out:
         note += " The last call was refused for want of credit."
     return {
@@ -752,32 +823,41 @@ HISTORY_UNIT = {"claude": "usd", "openrouter": "calls", "fireworks": "tokens", "
                 "fish": "bytes"}
 
 
-def report(since=None, now=None, wait=False):
+def report(since=None, now=None, wait=False, days=None):
+    """The report GET /v1/usage answers with. days, when named, sets how far history and models reach
+    back, today counted, and adds each service's `window` over the same days."""
     now = now or time.time()
+    reach = min(KEEP_DAYS, max(1, int(days))) if days else None
     midnight = _midnight(now)
     month = midnight.replace(day=1)
-    start = midnight - datetime.timedelta(days=DAYS - 1)
+    start = midnight - datetime.timedelta(days=(reach or DAYS) - 1)
     session = db.usage_totals(float(since)) if since else {}
     today = db.usage_totals(midnight.timestamp())
     this_month = db.usage_totals(month.timestamp())
-    days = db.usage_days(start.timestamp())
-    models = db.usage_models(month.timestamp())
+    by_day = db.usage_days(start.timestamp())
+    by_hour = db.usage_hours(midnight.timestamp())
+    models = db.usage_models(start.timestamp() if reach else month.timestamp())
+    window = db.usage_totals(start.timestamp()) if reach else {}
     services = [_claude(now), _openrouter(wait, now), _fireworks(wait, now), _groq(now), _cartesia(now, wait),
                 _fish(now, wait)]
     for service in services:
         sid, unit = service["id"], service["unit"]
         service.setdefault("balance", None)
         service.setdefault("out", None)
+        service.setdefault("plan_month", None)
         service["session"] = _span(session.get(sid), unit) if since else None
         service["today"] = _span(today.get(sid), unit)
         period = service.pop("period_start", None)
         span = db.usage_totals(period) if period and period != month.timestamp() else this_month
         service["month"] = _span(span.get(sid), unit)
-        service["history"] = _history(days, sid, HISTORY_FIELD[sid], start)
+        service["window"] = _span(window.get(sid), unit) if reach else None
+        service["history"] = _history(by_day, sid, HISTORY_FIELD[sid], start, reach or DAYS)
+        service["hours"] = _hours(by_hour, sid, midnight.timestamp(), now)
         service["history_unit"] = HISTORY_UNIT[sid]
         service["models"] = [
             {"model": row["model"] or "unknown", "calls": row["calls"], "units": round(float(row["units"] or 0), 1),
-             "tokens": int(row["tokens"] or 0), "cost": round(float(row["cost"]), 6) if row["cost"] is not None else None}
+             "tokens": int(row["tokens"] or 0), "cost": round(float(row["cost"]), 6) if row["cost"] is not None else None,
+             "unpriced": int(row["unpriced"] or 0)}
             for row in models if row["service"] == sid
         ][:6]
     return {"services": services, "free": FREE, "generated": now, "since": since, "ttl": PROVIDER_TTL}
@@ -785,7 +865,7 @@ def report(since=None, now=None, wait=False):
 
 def warm():
     try:
-        db.prune_usage(time.time() - KEEP_DAYS * 86400)
+        db.prune_usage(time.time() - KEEP_DAYS * 86400, {"fish": "usage.fish.spent_before"})
     except Exception as error:
         logger.warning("could not prune the usage log: %s", type(error).__name__)
     for name in FETCHERS:
@@ -815,7 +895,7 @@ def headline(service):
         figure = _money(month["cost"])
     else:
         figure = _amount(month["units"], service["unit"])
-    worst = max(service["limits"], key=lambda limit: limit.get("fraction") or 0, default=None)
+    worst = max((limit for limit in service["limits"] if not limit.get("renews")), key=lambda limit: limit.get("fraction") or 0, default=None)
     if service["status"] == "off":
         words = "not set up"
     elif service["status"] == "out":

@@ -95,7 +95,7 @@ TOOLS = [
             "kind session logs training like climbing, bouldering, gym, or running with minutes and effort. "
             "kind hurt / healed records a sore muscle or tendon (pass where like 'left finger pulley' or 'right medial elbow', "
             "or spots as [[name, side, kind]]) so pushup protects it automatically. "
-            "kind rest / resume_day marks today as a guilt-free rest day or clears it. "
+            "kind rest / resume_day marks today as a guilt-free rest day or clears it. pushup on his desktop keeps the log: never edit its files, log through this tool. "
             "Say what you logged in one short line."
         ),
         "inputSchema": {
@@ -393,6 +393,11 @@ def current(lines, now):
     if session["closed"] or now - max(session["end"], session.get("rest_until", 0)) > gap_s():
         return None
     return session
+
+
+def training(now=None):
+    """Whether a session is open right now, for hub/packs.py."""
+    return current(inbox_lines(), time.time() if now is None else now) is not None
 
 
 def last_exercise(lines, data, tail=None):

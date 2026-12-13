@@ -170,6 +170,8 @@ export type UsageSpan = {
   tokens_out?: number;
   cost: number | null;
   failed?: number;
+  /** Calls that went through without a price, so `cost` is short by them. */
+  unpriced?: number;
 };
 
 export type UsageLimit = {
@@ -181,6 +183,8 @@ export type UsageLimit = {
   /** Epoch seconds the window starts over, when the provider says. */
   resets_at?: number | null;
   note?: string;
+  /** Credit that tops itself up, so running low is no warning. */
+  renews?: boolean;
 };
 
 export type UsageModelRow = {
@@ -189,11 +193,23 @@ export type UsageModelRow = {
   units: number;
   tokens: number;
   cost: number | null;
+  unpriced?: number;
 };
 
 export type UsageDay = {
   day: string;
   value: number;
+  calls?: number;
+  cost?: number | null;
+  tokens?: number;
+};
+
+export type UsageHour = {
+  /** Epoch seconds the hour starts. */
+  at: number;
+  calls: number;
+  cost: number | null;
+  tokens: number;
 };
 
 export type UsageService = {
@@ -204,6 +220,8 @@ export type UsageService = {
   unit: string;
   source_note: string;
   cost_kind: string;
+  /** USD a month for a flat subscription, or null when there is none or it is not set. */
+  plan_month?: number | null;
   limits: UsageLimit[];
   status: string;
   checked: number | null;
@@ -214,7 +232,11 @@ export type UsageService = {
   month: UsageSpan;
   /** Since the report's `since`, or null when none was asked for. */
   session?: UsageSpan | null;
+  /** Over the days asked for, or null when none were. */
+  window?: UsageSpan | null;
   history: UsageDay[];
+  /** Today by the hour so far, oldest first. */
+  hours?: UsageHour[];
   history_unit: string;
   models: UsageModelRow[];
 };

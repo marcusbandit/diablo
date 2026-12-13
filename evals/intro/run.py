@@ -71,7 +71,7 @@ def problems(scenario, line):
 
 async def once(scenario, gate):
     async with gate:
-        call = intro.threads.Quick(intro.VOICES[personas.of(scenario["persona"])] + intro.RULES, model=intro.MODEL,
+        call = intro.threads.Quick(intro.system(scenario["persona"]), model=intro.MODEL,
                                    effort=intro.EFFORT)
         call.spare = asyncio.create_task(call._spawn())
         await asyncio.sleep(3)

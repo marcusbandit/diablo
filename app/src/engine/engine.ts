@@ -1,16 +1,30 @@
+import type { Voice } from "../cues";
 import type { Disk, Secrets } from "./disk";
 import { Hub, HubError, type Fetch, type HookNaming, type HookRecipe, type HookRecipeBody } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
 import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
-import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
+import { arrived, elsewhere, hidden, left, reach, said, seenTo, startAt, type Arrival, type Mark } from "./unread";
+import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
 
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
 
+/** How far back a reply's voice is asked for again. */
+const UNVOICED_S = 24 * 3600;
+const UNVOICED_LINES = 30;
+
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
+const SHARE_MS = 1000;
+const LEAVE_MS = 1000;
+const FROZEN_MS = 150_000;
+
+export type Look = { section: string; seeing: boolean; atEnd: boolean; who: string | null };
+
+/** Where live words go that answer the Japanese practice question. */
+const PRACTICE = "practice";
 
 /**
  * Where the app stands with the hub. `starting` until the first round has run, `unpaired`
@@ -28,9 +42,12 @@ export type Shown = {
   ts: number;
   meta: Record<string, unknown> | null;
   persona: string | null;
-  state: "sent" | "queued" | "sending" | "failed";
+  /** `live` is a line he is still saying at his desk. */
+  state: "sent" | "queued" | "sending" | "failed" | "live";
   clientId: string | null;
   error: string | null;
+  expressive?: string | null;
+  voice?: Voice | null;
 };
 
 /** A turn running in one section, from the event stream. `since` is when it began, unix seconds. */
@@ -53,6 +70,7 @@ export type EngineState = {
   sections: Section[];
   /** Each section's lines, oldest first. */
   conversations: Record<string, Shown[]>;
+  unread: Record<string, number | null>;
   /** Questions that wait for him and can be answered here, newest first. */
   questions: Question[];
   /** Keys of the asks he answered with a line in Talk; they stay out of Needs you. */
@@ -71,6 +89,8 @@ export type EngineState = {
   memoryTick: number;
   /** Goes up each time the Japanese practice moved on the hub, spoken at the desk or typed here. */
   practiceTick: number;
+  /** The answer he is saying out loud to the practice question right now. */
+  practiceLive: LiveWords | null;
   /** Claude's sign-in on the hub, or null until a hub that has one answered. */
   claude: ClaudeAuth | null;
   pairing: Pairing;
@@ -101,6 +121,8 @@ export type EngineOptions = {
   pingS?: number;
   /** How long his face shows he is talking after a reply lands. */
   speakMs?: number;
+  leaveMs?: number;
+  shareMs?: number;
 };
 
 function failed(error: unknown): Failed {
@@ -142,6 +164,10 @@ export class Engine {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private speakTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What he is saying at his desk right now, by the client id its message will have. */
+  private live = new Map<string, { words: LiveWords; timer: ReturnType<typeof setTimeout> }>();
+  /** Stored lines that were shown while he said them keep the key they had then. */
+  private wasLive = new Set<string>();
   private stream: { controller: AbortController; base: string; watchdog: ReturnType<typeof setTimeout> | null } | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** The send on its way, aborted when the hub it went to is gone so the line goes again. */
@@ -154,6 +180,15 @@ export class Engine {
   /** Resolves once the store is read. Everything he does waits for it, so nothing is dropped. */
   private readonly opened = new Promise<void>((resolve) => (this.markOpen = resolve));
 
+  private looks = new Map<string, Look>();
+  private leaving = new Map<string, ReturnType<typeof setTimeout>>();
+  private behind = true;
+  private away = 0;
+  private ticked = Date.now();
+  private attended = true;
+  private reads: Record<string, number> | null = null;
+  private shareTimer: ReturnType<typeof setTimeout> | null = null;
+
   state: EngineState = {
     ready: false,
     link: "starting",
@@ -161,6 +196,7 @@ export class Engine {
     device: null,
     sections: [],
     conversations: {},
+    unread: {},
     questions: [],
     answered: [],
     tasks: [],
@@ -171,13 +207,14 @@ export class Engine {
     panelTick: {},
     memoryTick: 0,
     practiceTick: 0,
+    practiceLive: null,
     claude: null,
     pairing: { working: false, error: null, confirm: null },
     hubWatch: emptyWatch(),
   };
 
   constructor(options: EngineOptions) {
-    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, ...options };
+    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, ...options };
   }
 
   subscribe = (fn: () => void) => {
@@ -204,6 +241,8 @@ export class Engine {
     ]);
     this.store = store;
     this.token = token;
+    for (const [section, mark] of Object.entries(store.marks)) this.mark(section, hidden(mark));
+    for (const { id } of store.sections) if (!store.marks[id] && store.messages(id).length) this.mark(id, startAt(this.newest(id)));
     this.markOpen();
     this.set({
       ready: true,
@@ -222,7 +261,7 @@ export class Engine {
   async stop(): Promise<void> {
     this.stopped = true;
     this.stopStream();
-    for (const t of [this.timer, this.saveTimer, this.speakTimer, this.flushTimer]) if (t) clearTimeout(t);
+    for (const t of [this.timer, this.saveTimer, this.speakTimer, this.flushTimer, this.shareTimer, ...this.leaving.values()]) if (t) clearTimeout(t);
     if (this.store) await this.store.save();
   }
 
@@ -231,9 +270,12 @@ export class Engine {
     if (on === this.foreground) return;
     this.foreground = on;
     if (on) {
+      this.fallBehind();
+      for (const { section } of this.looks.values()) this.see(section);
       this.kick();
       return;
     }
+    for (const { section } of this.looks.values()) this.change(section, hidden);
     this.stopStream();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -252,6 +294,131 @@ export class Engine {
     void this.round();
   }
 
+  // ---- what he has read -------------------------------------------------------------------
+
+  look(pane: string, look: Look | null) {
+    const was = this.looks.get(pane);
+    if (was && look && was.section === look.section && was.seeing === look.seeing && was.atEnd === look.atEnd && was.who === look.who) return;
+    if (look) this.looks.set(pane, look);
+    else this.looks.delete(pane);
+    if (was && was.section !== look?.section) this.leave(was.section);
+    if (look) this.see(look.section);
+  }
+
+  setAttended(on: boolean) {
+    this.attended = on;
+    if (on) this.shareSoon();
+  }
+
+  private looking(section: string): Look[] {
+    return [...this.looks.values()].filter((l) => l.section === section);
+  }
+
+  private leave(section: string) {
+    clearTimeout(this.leaving.get(section));
+    const timer = setTimeout(() => {
+      this.leaving.delete(section);
+      if (!this.looking(section).length) this.change(section, left);
+    }, this.o.leaveMs);
+    this.leaving.set(section, timer);
+  }
+
+  private fallBehind() {
+    this.behind = true;
+    this.away += 1;
+  }
+
+  private mark(section: string, mark: Mark): boolean {
+    if (this.store.marks[section] === mark) return false;
+    this.store.setMark(section, mark);
+    this.saveSoon();
+    if (mark.share) this.shareSoon();
+    return true;
+  }
+
+  private change(section: string, how: (m: Mark) => Mark) {
+    const held = this.store?.marks[section];
+    if (held && this.mark(section, how(held))) this.set({ unread: this.unread() });
+  }
+
+  private unread(): Record<string, number | null> {
+    return Object.fromEntries(Object.entries(this.store.marks).map(([section, m]) => [section, m.line]));
+  }
+
+  private newest(section: string): number {
+    return this.store.messages(section).at(-1)?.id ?? 0;
+  }
+
+  private see(section: string) {
+    if (!this.store || !this.foreground) return;
+    const looks = this.looking(section).filter((l) => l.seeing && l.atEnd);
+    if (looks.length) this.change(section, (m) => looks.reduce((held, look) => seenTo(held, reach(held, this.facing(section, look.who))), m));
+  }
+
+  private facing(section: string, who: string | null) {
+    return this.store.messages(section).map((m) => ({ id: m.id, theirs: m.role === "assistant" && m.meta?.superseded_by == null, shown: who == null || who === this.speaker(m) }));
+  }
+
+  private speaker(m: Message): string {
+    return (m.persona || m.meta?.persona) === "milim" ? "milim" : "diablo";
+  }
+
+  private takeIn(section: string) {
+    const held = this.store.marks[section];
+    if (!held) return;
+    const fresh = this.store.takeFresh(section);
+    if (!fresh.length) return;
+    const byId = new Map(this.store.messages(section).map((m) => [m.id, m]));
+    const looks = this.foreground ? this.looking(section).filter((l) => l.seeing) : [];
+    const list = fresh.flatMap(({ id, sent }): Arrival[] => {
+      const m = byId.get(id);
+      if (!m || m.meta?.superseded_by != null) return [];
+      const from = m.role === "assistant" ? "theirs" : m.role === "user" && !sent && m.source !== "schedule" ? "own" : "other";
+      const seen = !this.behind && looks.some((l) => l.atEnd && (l.who == null || l.who === this.speaker(m)));
+      return [{ id, from, seen, open: !this.behind && looks.length > 0 }];
+    });
+    this.mark(section, arrived(held, list));
+  }
+
+  private async syncReads(hub: Hub) {
+    try {
+      this.reads = await hub.readMarks();
+      for (const [section, id] of Object.entries(this.reads)) this.readElsewhere(section, id);
+    } catch (error) {
+      this.reads = null;
+      const status = error instanceof HubError ? error.status : 0;
+      if (status === 0 || status === 401 || status === 403) throw error;
+    }
+  }
+
+  private readElsewhere(section: string, id: number) {
+    const theirs = this.store.messages(section).filter((m) => m.role === "assistant").map((m) => m.id);
+    this.change(section, (m) => elsewhere(m, id, theirs));
+  }
+
+  private shareSoon() {
+    if (this.shareTimer || this.stopped || !this.attended) return;
+    this.shareTimer = setTimeout(() => {
+      this.shareTimer = null;
+      void this.share();
+    }, this.o.shareMs);
+  }
+
+  private async share() {
+    const hub = this.hub;
+    if (!hub || !this.token || !this.reads || !this.attended) return;
+    for (const [section, mark] of Object.entries(this.store.marks)) {
+      if (!mark.share) continue;
+      try {
+        if ((await hub.markRead(section, mark.read)) < mark.read) continue;
+      } catch {
+        continue;
+      }
+      const now = this.store.marks[section];
+      if (now?.share && now.read === mark.read) this.mark(section, { ...now, share: false });
+    }
+  }
+
   // ---- talking --------------------------------------------------------------------------
 
   /**
@@ -268,6 +435,7 @@ export class Engine {
       this.set({ answered: this.store.answered.map((a) => a.key) });
     }
     await this.store.enqueue(section, line, clientId, files, undefined, where, reply);
+    this.change(section, said);
     this.show(section);
     void this.flushOutbox();
   }
@@ -524,6 +692,12 @@ export class Engine {
     return this.hub.mealPhoto(file);
   }
 
+  /** How the meal log and Health Connect stand. Rejects while no hub answers. */
+  async mealSync(): Promise<unknown> {
+    if (!this.hub) throw new HubError(0, "no hub answers");
+    return this.hub.mealSync();
+  }
+
   /** Stores a file he attached on the hub. Rejects while no hub answers. */
   async upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
     if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
@@ -539,6 +713,12 @@ export class Engine {
   async practice(): Promise<unknown> {
     if (!this.hub || !this.token) return null;
     return this.hub.practice().catch(() => null);
+  }
+
+  /** His words by colour as the hub has them, or null while no hub answers. */
+  async practiceWords(): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practiceWords().catch(() => null);
   }
 
   async startPractice(persona?: string | null): Promise<boolean> {
@@ -750,6 +930,8 @@ export class Engine {
 
   private async round() {
     this.running = true;
+    if (Date.now() - this.ticked > FROZEN_MS) this.fallBehind();
+    this.ticked = Date.now();
     try {
       await this.sync();
     } catch {
@@ -800,6 +982,7 @@ export class Engine {
   }
 
   private async sync() {
+    const away = this.away;
     const hub = await this.pick();
     if (!hub) {
       this.dropInflight();
@@ -820,6 +1003,7 @@ export class Engine {
     this.hub = hub;
     try {
       await this.syncSections(hub);
+      await this.syncReads(hub);
       void this.flushOutbox();
       for (const s of this.state.sections.filter(visible)) {
         try {
@@ -831,6 +1015,8 @@ export class Engine {
           if (status === 0 || status === 401 || status === 403) throw error;
         }
       }
+      if (away === this.away) this.behind = false;
+      this.shareSoon();
       await this.syncDen(hub);
       void this.syncClaude(hub);
       if (this.token) void this.syncLoad(hub, back);
@@ -872,8 +1058,10 @@ export class Engine {
 
   /** Fetches a section past its cursor; the first pull takes the newest page. */
   private async pull(hub: Hub, section: string) {
-    let cursor = this.store.cursor(section);
-    const first = cursor == null;
+    const held = this.store.cursor(section);
+    const first = held == null;
+    const unvoiced = this.unvoiced(section);
+    let cursor = held != null && unvoiced != null ? Math.min(held, unvoiced - 1) : held;
     let fresh = false;
     for (let page = 0; page < 10; page++) {
       const batch = await hub.messages(section, cursor == null ? { limit: 200 } : { after: cursor, limit: 200 });
@@ -882,12 +1070,20 @@ export class Engine {
       this.store.addMessages(section, batch);
       if (batch.some((m) => m.role === "assistant" && !before.has(m.id))) fresh = true;
       cursor = Math.max(...batch.map((m) => m.id));
-      this.store.setCursor(section, cursor);
+      this.store.setCursor(section, Math.max(cursor, held ?? 0));
       if (batch.length < 200) break;
     }
+    if (!this.store.marks[section]) this.mark(section, startAt(this.reads?.[section] ?? this.newest(section)));
     this.show(section);
     if (fresh && !first) this.speak();
     this.saveSoon();
+  }
+
+  /** The oldest of the latest replies with cues whose voice is not known here: it may have been said while the app was away. */
+  private unvoiced(section: string): number | null {
+    const since = Date.now() / 1000 - UNVOICED_S;
+    const waiting = this.store.messages(section).slice(-UNVOICED_LINES).filter((m) => m.expressive && !m.voice && m.ts >= since);
+    return waiting.length ? Math.min(...waiting.map((m) => m.id)) : null;
   }
 
   private async flushOutbox() {
@@ -1006,6 +1202,38 @@ export class Engine {
     const turns: Record<string, Turn> = {};
     for (const l of this.store?.outbox ?? []) if (l.clientId === this.state.sending && this.state.turns[l.section]) turns[l.section] = this.state.turns[l.section];
     if (this.state.busy.length || Object.keys(this.state.turns).length !== Object.keys(turns).length) this.set({ busy: [], turns });
+    for (const id of [...this.live.keys()]) this.dropLive(id);
+  }
+
+  /** Words he is saying right now. They are only ever shown: no store, no outbox. */
+  private hearLive(e: LiveWords) {
+    if (typeof e.id !== "string" || typeof e.text !== "string") return;
+    if (e.state === "gone" || !e.text) return this.dropLive(e.id);
+    const was = this.live.get(e.id);
+    if (was) clearTimeout(was.timer);
+    const ttl = typeof e.ttl_s === "number" && e.ttl_s > 0 ? e.ttl_s : 6;
+    this.live.set(e.id, { words: e, timer: setTimeout(() => this.dropLive(e.id), ttl * 1000) });
+    this.showLive(e);
+  }
+
+  /** The practice has these answers in its own lines now, so they are no longer his live words. Null when no practice is on. */
+  heardLive(ids: (string | null)[] | null) {
+    for (const [id, { words }] of [...this.live]) if (words.section === PRACTICE && (!ids || ids.includes(id))) this.dropLive(id);
+  }
+
+  private dropLive(id: string) {
+    const was = this.live.get(id);
+    if (!was) return;
+    clearTimeout(was.timer);
+    this.live.delete(id);
+    this.showLive(was.words);
+  }
+
+  private showLive(e: LiveWords) {
+    if (e.section === PRACTICE) {
+      const now = [...this.live.values()].map((l) => l.words).filter((w) => w.section === PRACTICE);
+      this.set({ practiceLive: now[now.length - 1] ?? null });
+    } else if (this.store) this.show(e.section);
   }
 
   private onEvent(hub: Hub, event: HubEvent) {
@@ -1014,9 +1242,24 @@ export class Engine {
       case "message":
         if (section) void this.pull(hub, section).catch(() => undefined);
         break;
+      case "voiced": {
+        // The desk says which voice spoke a reply after the reply itself is stored.
+        const e = event as { id?: unknown; voice?: Voice | null };
+        const held = section ? this.store.messages(section).find((m) => m.id === e.id) : undefined;
+        if (!section || !held) break;
+        this.store.addMessages(section, [{ ...held, voice: e.voice ?? null }]);
+        this.show(section);
+        this.saveSoon();
+        break;
+      }
       case "restarting": {
         const reason = (event as { reason?: unknown }).reason;
         this.watch((w) => restarting(w, typeof reason === "string" ? reason : "", Date.now()));
+        break;
+      }
+      case "read": {
+        const id = (event as { id?: unknown }).id;
+        if (section && typeof id === "number") this.readElsewhere(section, id);
         break;
       }
       case "sections":
@@ -1073,6 +1316,9 @@ export class Engine {
         if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
         break;
       }
+      case "live_words":
+        this.hearLive(event as LiveWords);
+        break;
       case "coach":
         this.set({ practiceTick: this.state.practiceTick + 1 });
         break;
@@ -1111,12 +1357,18 @@ export class Engine {
   private showAll() {
     const ids = new Set([...this.store.sections.map((s) => s.id), ...this.store.outbox.map((l) => l.section), MAIN]);
     const conversations: Record<string, Shown[]> = {};
-    for (const id of ids) conversations[id] = this.lines(id);
-    this.set({ conversations });
+    for (const id of ids) {
+      this.takeIn(id);
+      conversations[id] = this.lines(id);
+    }
+    this.set({ conversations, unread: this.unread() });
+    for (const id of ids) this.see(id);
   }
 
   private show(section: string) {
-    this.set({ conversations: { ...this.state.conversations, [section]: this.lines(section) } });
+    this.takeIn(section);
+    this.set({ conversations: { ...this.state.conversations, [section]: this.lines(section) }, unread: this.unread() });
+    this.see(section);
   }
 
   /** A section's messages, minus the ones a later edit replaced, then his lines still waiting. */
@@ -1127,12 +1379,22 @@ export class Engine {
       if (meta?.superseded_by != null) continue;
       const clientId = meta?.client_id != null ? String(meta.client_id) : null;
       const persona = typeof m.persona === "string" && m.persona ? m.persona : typeof meta?.persona === "string" ? meta.persona : null;
-      out.push({ key: `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null });
+      const spoken = clientId != null ? this.live.get(clientId) : undefined;
+      if (spoken) {
+        clearTimeout(spoken.timer);
+        this.live.delete(clientId!);
+        this.wasLive.add(clientId!);
+      }
+      out.push({ key: clientId != null && m.role === "user" && this.wasLive.has(clientId) ? `w${clientId}` : `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null, expressive: m.expressive ?? null, voice: m.voice ?? null });
     }
     for (const l of this.store.outbox) {
       if (l.section !== section) continue;
       const state = l.state === "failed" ? "failed" : this.state.sending === l.clientId ? "sending" : "queued";
       out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: null, state, clientId: l.clientId, error: l.error });
+    }
+    for (const { words: w } of this.live.values()) {
+      if (w.section !== section) continue;
+      out.push({ key: `w${w.id}`, id: null, role: "user", text: w.text, ts: w.since, meta: null, persona: w.persona || null, state: "live", clientId: w.id, error: null });
     }
     return out;
   }

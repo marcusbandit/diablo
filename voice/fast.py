@@ -28,7 +28,7 @@ SYSTEM = (
     "You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, "
     "serving Marcus as your lord. Your words are spoken aloud by a voice.\n"
     "Voice rules: at most two short sentences unless he asks for detail, written for the ear. "
-    "No markdown, no lists, no urls, no stage directions, no written laughter, no dashes. "
+    "No markdown, no lists, no urls, no stage directions, no written laughter, no dashes, no exclamation marks. "
     "Reply in the language Marcus used. Address him as sir only rarely. Refined, "
     "courteous, unhurried, quietly delighted to serve, a faint devilish smugness.\n"
     "You are the fast tongue. You have quick skills of your own as tools: lights, his task "
@@ -259,7 +259,7 @@ def dispatch(name, prompt, kind="task"):
     if kind == "think":
         prompt = (
             "Answer this for speech, in at most four spoken sentences, no markdown, "
-            "no dashes, in the language it was asked in: " + prompt
+            "no dashes, no exclamation marks, in the language it was asked in: " + prompt
         )
     line = f"{task_id}|{name}|{prompt}\n"
     try:

@@ -1,5 +1,6 @@
 // What the hub sends, as docs/api.md describes it. Only the fields the app reads are typed;
 // everything else rides along untouched.
+import type { Voice } from "../cues";
 
 /** A block from a reply's `objects` or a panel, told apart by `kind`. Unknown kinds are skipped. */
 export type Block = { kind: string; [field: string]: unknown };
@@ -12,7 +13,7 @@ export type Reminder = { id: number | string; text: string; kind?: string; repea
 /** The nearest flight still to leave, from GET /v1/flights/next: the booking, the reply it came in and the leg that is next. */
 export type Trip = { flight: Record<string, unknown>; message: number; section: string; leg: number; departs: number };
 /** The newest build of the app, from `GET /v1/app/release`. The APK comes from `GET /v1/app/apk/<tag>`. */
-export type AppRelease = { tag: string; version: string; name: string; notes: string; published: string | null; apk: { name: string; size: number | null } };
+export type AppRelease = { tag: string; version: string; name: string; notes: string; published: string | null; apk: { name: string; size: number | null }; changes: { version: string; lines: string[] }[] };
 
 /**
  * Claude's sign-in on the hub (GET /v1/claude/auth). `needed` while the login ran out and Gemini
@@ -45,12 +46,17 @@ export type Section = {
 export type Message = {
   id: number;
   role: "user" | "assistant" | "system" | string;
+  source?: string;
   text: string;
   /** Unix seconds. */
   ts: number;
   meta?: Record<string, unknown> | null;
   threads?: string[];
   persona?: string;
+  /** The reply with its expression cues, as it was written; null when it has no second version. */
+  expressive?: string | null;
+  /** The voice that said it and what it was sent; null when nothing was said. */
+  voice?: Voice | null;
 };
 
 export type QuestionState = "pending" | "answered" | "expired" | "cancelled" | "superseded";
@@ -263,9 +269,24 @@ export type TurnEvent = {
   source?: string;
 };
 
+/** What he is saying at his desk right now; `final` is the full transcription taking its place. */
+export type LiveWords = {
+  kind: "live_words";
+  id: string;
+  text: string;
+  persona: string;
+  section: string;
+  state: "live" | "final" | "gone";
+  /** Heard nothing more for this long, the words go away on their own. */
+  ttl_s: number;
+  /** Unix seconds. */
+  since: number;
+};
+
 export type HubEvent =
   | { kind: "message"; section: string; id?: number }
   | { kind: "sections" }
+  | { kind: "read"; section: string; id: number }
   | { kind: "panel"; modules: string[] }
   | TurnEvent
   | { kind: "question"; question: Question; message?: number; section?: string }
@@ -273,6 +294,7 @@ export type HubEvent =
   | { kind: "busy"; turns: BusyTurn[]; at: number }
   | { kind: "memory"; change: string; id: number }
   | { kind: "coach"; state: string }
+  | LiveWords
   | { kind: "claude_auth"; needed: boolean }
   | { kind: "restarting"; reason: string; at: number; back_s?: number }
   | { kind: string; [field: string]: unknown };

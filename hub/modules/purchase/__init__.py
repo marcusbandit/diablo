@@ -78,7 +78,7 @@ TOOLS = [
         "description": (
             "Place the order for a quote, paid with the payment method saved on his account at that shop. Call it "
             "only after his answer to that quote's own card came back as yes. The hub checks that recorded yes, the "
-            "caps, and the total at checkout itself; when the total moved it asks him again instead of buying."
+            "caps, and the total at checkout itself; when the total moved it asks him again instead of buying, so say that in a line. A plain spoken yes that did not answer the card does not count: tell him to tap Yes, buy it or say it. Never retry a failed order; when it is unclear whether it went through, he checks the shop's app."
         ),
         "inputSchema": {
             "type": "object",

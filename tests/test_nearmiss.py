@@ -417,7 +417,7 @@ class TestTool(unittest.TestCase):
         self.assertIn("review_wake_clips", [t["name"] for t in self.mcp.EXTRA])
         self.assertNotIn("review_wake_clips", lockguard.SAFE_HOUSE)
         for persona in personas.PERSONAS:
-            self.assertIn("review_wake_clips", charter.charter(persona))
+            self.assertIn("review_wake_clips", charter.whole(persona))
 
     def test_names_the_clip_and_the_question(self):
         said, calls = self.call({"action": "yes", "id": "1800000000000"}, {

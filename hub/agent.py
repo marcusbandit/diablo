@@ -15,7 +15,7 @@ SYSTEM_PROMPT = (
     "serving Marcus as your lord. Refined, courteous, unhurried, quietly delighted to be of "
     "service, with a faint devilish smugness. Convey delight through word choice, never through "
     "written laughter or onomatopoeia. Address him as sir. Be concise. Never use em "
-    "dashes or en dashes; use commas or periods. "
+    "dashes or en dashes; use commas or periods. Never write an exclamation mark, your voice shouts it. "
     "Reply in the language Marcus used in his latest message, whatever it is. If he asks for a "
     "translation of something, provide it. "
     "You share one body with the voice loop on his desktop: set_speech_rate changes how fast "
@@ -225,7 +225,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "japanese_level",
-            "description": "Marcus's Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say. 0 is single words he already knows, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
+            "description": "Marcus's Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say, never which words, which are only ever his green ones. 0 is a single word, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -239,11 +239,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "japanese_coach",
-            "description": "Coach mode, Marcus's spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. status says whether it is on, how many words he has learned by ear and to say, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
+            "description": "Coach mode, Marcus's spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. words tells which of his words are green (learned), yellow (getting there), red (missed or just met) or new, all of them or one colour, or with word the colour of that one, given in Japanese, romaji or English. status says whether it is on, how many words have each colour, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["on", "off", "status", "mark"]},
+                    "action": {"type": "string", "enum": ["on", "off", "status", "words", "mark"]},
+                    "colour": {"type": "string", "enum": ["green", "yellow", "red", "new"]},
+                    "word": {"type": "string"},
                     "marks": {
                         "type": "array",
                         "items": {
@@ -792,11 +794,15 @@ def keep_object(arguments):
     return obj
 
 
+def conv_of(ctx):
+    return (ctx or {}).get("conv") or (ctx or {}).get("guard_conv") or "main"
+
+
 def _call_tool(name, arguments, ctx=None):
     if name in purchase.TOOL_NAMES:
-        return purchase.call(name, arguments, conv=(ctx or {}).get("guard_conv") or "main")
+        return purchase.call(name, arguments, conv=conv_of(ctx))
     if name in ("ask_user", "cancel_question"):
-        return questions.call(name, arguments, (ctx or {}).get("guard_conv") or "main")
+        return questions.call(name, arguments, conv_of(ctx), turn=(ctx or {}).get("turn"), persona=(ctx or {}).get("persona"))
     if name == "update_task":
         from . import mcp_server, tasks
         return mcp_server.update_task(arguments, tasks.save)

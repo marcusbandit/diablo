@@ -31,6 +31,11 @@ Window {
             { text: "Shall I open the pull request?", at: now + 6, words: spans(6) }
         ];
     }
+    // The same reply with its expression cues, for the expressive text.
+    function cuedLines(grabS) {
+        const cues = [[[0, "[calm]"]], [[0, "[satisfied]"], [3, "[break]"], [9, "<slow>"], [11, "</slow>"]], [[0, "[curious]"]]];
+        return win.captionLines(grabS).map((line, i) => Object.assign(line, { cues: cues[i] }));
+    }
     // A reply with a link wider than the card, so the caption has to break inside it, the link
     // being said at the moment of the grab.
     function linkLines(grabS) {
@@ -50,6 +55,9 @@ Window {
             { text: "今日はいい天気ですね。 大丈夫、すぐに行きます。", at: now - 1.2, words: [[0, 0.5], [0.5, 9]] },
             { text: "Shall I put the kettle on?", at: now + 6, words: [[0, 0.2], [0.2, 0.3], [0.3, 0.5], [0.5, 0.6], [0.6, 0.9], [0.9, 1.0]] }
         ];
+    }
+    function saying(persona: string): var {
+        return [{ id: "said", kind: "reply", title: persona === "milim" ? "Milim" : "Diablo", persona: persona, big: "", voiced: true, lines: win.replyText, said: win.captionLines(2.6) }];
     }
     readonly property var replyText: ["Good evening, sir. The build finished and every test passed on the first try. Shall I open the pull request?"]
 
@@ -128,6 +136,9 @@ Window {
         "live-working": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }], pill: "working", live: ["Reading your mail", 40] },
         "live-thinking": { mood: "thinking", at: [240, 180], cards: [], pill: "thinking", live: ["Searching the web", 125] },
         "live-long": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }], pill: "working", live: ["Checking T3 on a-much-longer-machine-name", 3900] },
+        "words-short": { mood: "listening", at: [240, 180], cards: [], pill: "listening", said: "Turn the desk lamp" },
+        "words-milim": { mood: "listening", persona: "milim", at: [240, 180], cards: [], pill: "listening", said: "Remind me to water the basil when I get home and then put" },
+        "words-long": { mood: "listening", at: [240, 180], cards: [], pill: "listening", said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four" },
         "live-receipt": { mood: "listening", at: [240, 180], cards: [], pill: "listening", live: ["Reading your mail", 40], heard: 1 },
         "needs-count": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], pill: "working", live: ["Reading your mail", 40], needs: 3 },
         "needs-awake": { mood: "speaking", at: [240, 180], cards: [], pill: "speaking", needs: 1 },
@@ -155,8 +166,34 @@ Window {
         "card-run": { mood: "asleep", at: [240, 20], screen: [760, 760], run: "running", cards: [{ id: "a", title: "Back up the pictures", code: win.commands }] },
         "panel-run": { mood: "asleep", run: "terminal", panel: { view: "now", card: { id: "a", title: "Back up the pictures", code: win.commands } } },
         "card-code-plain": { mood: "asleep", at: [240, 120], cards: [{ id: "a", title: "Greeting", code: [win.snippet] }] },
+        "panel-said": { mood: "speaking", screen: [1920, 1080], cards: win.saying("diablo"), panel: { view: "now", tasks: "all", card: { title: "Packing list", sections: win.packing } } },
+        "panel-said-milim": { mood: "speaking", persona: "milim", screen: [1920, 1080], cards: win.saying("milim"), panel: { view: "now", tasks: "all", card: { title: "Weather", big: "7°", lines: ["Cloudy, feels like 4°. Rain from 16:00.", "Tomorrow 4 to 8 degrees, light rain."] } } },
+        "panel-said-left": { mood: "speaking", screen: [1920, 1080], place: { x: 0, y: 0.5 }, cards: win.saying("diablo"), panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "panel-said-right": { mood: "speaking", screen: [1920, 1080], place: { x: 1, y: 0.5 }, cards: win.saying("diablo"), panel: { view: "tasks", tasks: "all" } },
+        "panel-said-top": { mood: "speaking", screen: [1920, 1080], place: { x: 0.5, y: 0 }, cards: win.saying("milim"), persona: "milim", panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "panel-said-bottom": { mood: "speaking", screen: [1920, 1080], place: { x: 0.5, y: 1 }, cards: win.saying("diablo"), panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "panel-said-small": { mood: "speaking", cards: win.saying("diablo"), panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "panel-tile-narrow": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "now", tasks: "all", card: { title: "Packing list", sections: win.packing } } },
+        "panel-tile-half": { mood: "asleep", tile: true, screen: [960, 1060], panel: { view: "now", tasks: "all", card: { title: "Packing list", sections: win.packing } } },
+        "panel-tile-wide": { mood: "asleep", tile: true, screen: [2540, 1400], panel: { view: "now", tasks: "all", card: { title: "Spring cleaning", sections: win.chores } } },
+        "panel-tile-short": { mood: "asleep", tile: true, screen: [900, 340], panel: { view: "now", tasks: "all", card: { title: "Packing list", sections: win.packing } } },
+        "panel-tile-figure": { mood: "asleep", tile: true, screen: [420, 700], panel: { view: "now", card: { title: "Weather", big: "7°", lines: ["Cloudy, feels like 4°. Rain from 16:00.", "Tomorrow 4 to 8 degrees, light rain."] } } },
+        "panel-tile-code": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "now", card: { title: "Back up the pictures", code: win.commands } } },
+        "panel-tile-tasks": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "tasks", tasks: "all" } },
+        "panel-tile-tasks-wide": { mood: "asleep", tile: true, screen: [1900, 900], panel: { view: "tasks", tasks: "all" } },
+        "panel-tile-history": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "history" } },
+        "panel-tile-history-wide": { mood: "asleep", tile: true, screen: [1900, 900], panel: { view: "history" } },
+        "panel-tile-voice": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "settings", page: "voice" } },
+        "panel-tile-own": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "settings", page: "own" } },
+        "panel-tile-screen": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "settings", page: "screen" } },
+        "panel-tile-hub": { mood: "asleep", tile: true, screen: [420, 1000], panel: { view: "settings", page: "hub", hub: "calm" } },
+        "panel-tile-settings-wide": { mood: "asleep", tile: true, screen: [1900, 900], panel: { view: "settings", page: "voice" } },
         "panel-code": { mood: "asleep", panel: { view: "now", card: { title: "Back up the pictures", code: win.commands.concat([win.snippet]) } } },
         "card-captions": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4) }] },
+        "card-cues": { mood: "speaking", at: [240, 100], expressive: true, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.replyText, said: win.cuedLines(1.4), voice: { engine: "fish", model: "s3-pro", dropped: false } }] },
+        "card-cues-off": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.replyText, said: win.cuedLines(1.4), voice: { engine: "fish", model: "s3-pro", dropped: false } }] },
+        "card-cues-dropped": { mood: "speaking", at: [240, 100], expressive: true, cards: [{ id: "a", kind: "reply", title: "Milim", persona: "milim", big: "", voiced: true, lines: win.replyText, said: win.captionLines(1.4), voice: { engine: "cartesia", model: "sonic-latest", dropped: true } }] },
+        "panel-history-cues": { mood: "asleep", expressive: true, panel: { view: "history" } },
         "card-captions-link": { mood: "speaking", at: [240, 100], cards: [{ id: "a", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: win.linkText, said: win.linkLines(1.4) }] },
         "panel-captions-link": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", persona: "diablo", voiced: true, lines: win.linkText, said: win.linkLines(2.6) } } },
         "panel-captions": { mood: "speaking", panel: { view: "now", card: { title: "Diablo", persona: "diablo", voiced: true, lines: win.replyText, said: win.captionLines(2.6) } } },
@@ -178,14 +215,19 @@ Window {
         "panel-training": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-learning": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-history": { mood: "asleep", panel: { view: "history" } },
+        "panel-history-words": { mood: "listening", panel: { view: "history" }, said: "And could you move my dentist appointment to" },
         "panel-history-ruby": { mood: "asleep", screen: [1280, 1300], panel: { view: "history" } },
         "panel-now-ruby": { mood: "asleep", panel: { view: "now", card: { title: "Diablo", persona: "diablo", lines: win.rubyText } } },
         "card-ruby": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: win.rubyText }] },
         "card-ruby-captions": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: [win.rubyText[0]], said: win.rubyLines(2) }] },
         "card-ruby-practice": { mood: "listening", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "practice", title: "Japanese", persona: "diablo", big: "", lines: [],
-            practice: { ask: "明日は雨です", say: "", right: 11, missed: 2, was: { line: "天気", meaning: "weather", right: true } } }] },
+            practice: { ask: "明日は雨です", say: "", colour: "yellow", word: "雨", pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }], right: 11, missed: 2,
+                was: { line: "天気", meaning: "weather", right: true, colour: "green", pitch: null } } }] },
+        "card-ruby-practice-new": { mood: "listening", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "practice", title: "Japanese", persona: "diablo", big: "", lines: [],
+            practice: { ask: "犬", say: "", colour: "new", word: "", pitch: [{ moras: [["い", 0], ["ぬ", 1]], drop: true }], right: 0, missed: 0, was: null } }] },
         "card-ruby-practice-say": { mood: "listening", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "practice", title: "Japanese", persona: "milim", big: "", lines: [],
-            practice: { ask: "", say: "see you tomorrow", right: 11, missed: 3, was: { line: "明日は雨です", meaning: "it will rain tomorrow", right: false } } }] },
+            practice: { ask: "", say: "see you tomorrow", colour: "red", word: "", pitch: null, right: 11, missed: 3,
+                was: { line: "明日は雨です", meaning: "it will rain tomorrow", right: false, colour: "red", pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }] } } }] },
         "panel-history-search": { mood: "asleep", panel: { view: "history", query: "basil" } },
         "panel-tasks": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "all" } },
         "panel-tasks-calm": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "calm" } },
@@ -283,15 +325,23 @@ Window {
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(s.mood)
 
     // The orb and its pill, as shell.qml groups them, beside the cursor.
-    readonly property var panelSpot: Place.panelRect({ w: win.width, h: win.height }, 12, previewPanel.want)
+    // A scene's `place` is where the card was dragged to; with cards, his words stand beside it.
+    // A `tile` scene is the card as a window, filling the whole picture.
+    readonly property bool tile: win.s.tile === true
+    readonly property var size: ({ w: win.width, h: win.height })
+    readonly property var panelHome: Place.panelRect(win.size, 12, previewPanel.want, win.s.place)
+    readonly property var panelSpot: win.tile ? ({ x: 0, y: 0, w: win.width, h: win.height })
+        : win.cardsUp ? Place.makeRoom(win.panelHome, win.size, 12, 12) : win.panelHome
     Item {
         id: group
 
         x: win.panelScene ? win.panelSpot.x + 18 : Math.max(12, Math.min(win.width - width - 12, win.orbSpot.x))
         y: win.panelScene ? win.panelSpot.y + 4 : Math.max(12, Math.min(win.height - height - 12, win.orbSpot.y))
         z: 2
-        readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
+        visible: !win.tile
+        readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0, wordsBox.visible ? wordsBox.width : 0)
         readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
+            + (wordsBox.visible ? (pill.visible || liveLine.visible ? 4 : 0) + wordsBox.height : 0)
         width: orbBox.width + (sideWidth > 0 ? 8 + sideWidth : 0)
         height: 100
 
@@ -357,7 +407,18 @@ Window {
             live: win.liveNow
             heard: win.s.heard ? Date.now() / 1000 - 0.5 : 0
             x: win.flipX ? group.sideWidth - width : orbBox.width + 8
-            y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
+            y: wordsBox.visible ? wordsBox.y + wordsBox.height + 4
+                : pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
+        }
+
+        WordsBox {
+            id: wordsBox
+
+            style: theme
+            words: win.s.said ? { id: "preview", text: win.s.said, state: "live" } : null
+            visible: wordsBox.text !== "" && !win.panelScene
+            x: win.flipX ? group.sideWidth - width : orbBox.width + 8
+            y: (orbBox.height - group.sideHeight) / 2 + (pill.visible ? pill.height + 4 : 0)
         }
 
         NeedsYou {
@@ -443,20 +504,22 @@ Window {
     Item {
         id: cards
 
-        readonly property var spot: Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
+        readonly property var side: Place.bubbleSide(win.panelSpot, win.size, 12, 12, theme.cardWidth)
+        readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, Math.max(1, column.implicitHeight), win.panelSpot.y + 54, win.size, 12, 12)
+            : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
                 r: win.disc / 2, side: group.sideHeight / 2 },
-            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, { w: win.width, h: win.height }, 12, 12, { x: win.flipX, y: win.flipY })
+            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, win.size, 12, 12, { x: win.flipX, y: win.flipY })
 
         visible: win.cardsUp
         x: spot.x
         y: spot.y
-        width: theme.cardWidth
+        width: win.panelScene ? cards.side.w : theme.cardWidth
         height: column.implicitHeight
 
         Column {
             id: column
 
-            width: theme.cardWidth
+            width: cards.width
             spacing: 10
 
             Repeater {
@@ -467,8 +530,10 @@ Window {
                     required property int index
 
                     style: theme
+                    width: cards.width
                     info: modelData
                     labelled: win.s.labelled === true
+                    expressive: win.s.expressive === true
                     commands: win.sampleRuns
                     readings: furigana
                     tail: index === (cards.spot.below ? 0 : (win.s.cards ?? []).length - 1) ? cards.spot.corner : ""
@@ -481,12 +546,14 @@ Window {
         id: previewPanel
 
         visible: win.panelScene
+        windowed: win.tile
         base: Place.panelRect({ w: win.width, h: win.height }, 12)
         room: Place.panelRoom({ w: win.width, h: win.height }, 12)
         x: win.panelSpot.x
         y: win.panelSpot.y
         width: win.panelSpot.w
         style: theme
+        expressive: win.s.expressive === true
         view: win.s.panel?.view ?? "settings"
         card: win.s.panel?.card ?? null
         page: win.s.panel?.page ?? ""
@@ -497,6 +564,7 @@ Window {
         hubUrl: win.hub
         hubToken: "preview-token"
         readings: furigana
+        spokenWords: win.s.said && win.panelScene ? { id: "preview", text: win.s.said, state: "live", section: "diablo", persona: "diablo", since: Date.now() / 1000, ttl_s: 60 } : null
         tasks: win.sampleTasks(win.s.panel?.tasks ?? "none")
         hubLoad: win.sampleLoad(win.s.panel?.hub ?? "")
         commands: win.sampleRuns

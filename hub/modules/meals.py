@@ -24,10 +24,15 @@ since he ate" skip the rest. The estimate gives the kind with the numbers. Where
 entry, a failed estimate, foods confirmed in the app) judge() reads it from the words at once, and the
 sorter has the model settle it within a minute. kind_by says who decided: rule, model or him, and
 nothing overrules him (meal_kind). usual() is when he eats, from the real meals of the last weeks.
+
+Food another app wrote to Health Connect, Google Health above all, comes in as entries of its own and the
+ones logged here go out to it: mealsync.py. Those that came in carry detail.health and the app's name. One
+that looks like an entry he logged himself is kept beside it and flagged (twins), never merged.
 """
 
 import asyncio
 import base64
+import bisect
 import concurrent.futures
 import datetime as dt
 import json
@@ -64,7 +69,7 @@ MAX_AMOUNT = 100000
 MAX_ITEMS = 20
 MAX_AGO_MIN = 48 * 60
 RECENT = 8
-ROOM_MEALS = 30
+ROOM_MEALS = 60
 MEAL, SNACK, DRINK = KINDS = ("meal", "snack", "drink")
 SMALL_KCAL = 200
 LOOK_BACK = 200
@@ -89,6 +94,9 @@ NUTRIENTS = (
 )
 KEYS = tuple(key for key, _, _ in NUTRIENTS)
 MACROS = KEYS[:7]
+TWIN_S = 2 * 3600
+TWIN_STOP = {"and", "with", "the", "for", "from", "med", "til", "some", "food", "meal", "snack", "drink", "breakfast",
+             "lunch", "dinner"}
 SPOKEN = ("protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "salt_g")
 CONFIDENCE = ("high", "medium", "low")
 
@@ -226,7 +234,8 @@ TOOLS = [
             "Marcus's meals: how long since his last real meal and what it was, any snack or drink since then, when "
             "he usually eats, whether today's creatine is taken, today's calories and estimated nutrients "
             "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), and the last entries "
-            "with their kind and their ids for meal_kind and meal_remove. How long since he ate is always the "
+            "with their kind and their ids for meal_kind and meal_remove. Entries he made in Google Health are in it too, "
+            "marked with the app's name. How long since he ate is always the "
             "last real meal, never a snack or a drink. Read it before you ask whether he ate or took his creatine."
         ),
         "inputSchema": {"type": "object", "properties": {}},
@@ -249,7 +258,10 @@ TOOLS = [
     },
     {
         "name": "meal_remove",
-        "description": "Take a meal off the log by its id from meal_status, when he says it was wrong or logged twice.",
+        "description": (
+            "Take a meal off the log by its id from meal_status, when he says it was wrong or logged twice. One logged here "
+            "leaves Google Health too; one that came from another app stays in that app."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {"id": {"type": "integer", "description": "the meal's id from meal_status"}},
@@ -323,7 +335,7 @@ def settle_kind(detail, text, kcal, said=None, model=None):
     then the model's, then the words'."""
     if said:
         detail.update(kind=said, kind_by="him")
-    elif detail.get("kind_by") == "him":
+    elif detail.get("kind_by") in ("him", "health"):
         return
     elif model in KINDS:
         detail.update(kind=model, kind_by="model")
@@ -479,8 +491,8 @@ def estimate_items(foods):
 
 def settle(raw_items):
     """The foods he confirmed, each with its numbers. One that still carries the name of the item it came
-    from (base) keeps that item's numbers per gram at its new weight; a new or renamed one is estimated
-    again, all of them in one call. One the estimate missed is kept with unknown calories."""
+    from (base) keeps that item's numbers, per gram at its new weight or as they are without one; a new or
+    renamed one is estimated again, all of them in one call. One the estimate missed is kept with unknown calories."""
     ready, ask = [], []
     for raw in (raw_items or [])[:MAX_ITEMS]:
         if not isinstance(raw, dict):
@@ -492,6 +504,8 @@ def settle(raw_items):
         base = item(raw.get("base"))
         if base and _key(base["name"]) == _key(name) and base.get("grams") and base.get("kcal") is not None:
             ready.append(scale(dict(base, name=name), grams or base["grams"]))
+        elif base and _key(base["name"]) == _key(name) and not grams and base.get("kcal") is not None:
+            ready.append(dict(base, name=name))
         else:
             ask.append((len(ready), name, grams))
             ready.append(None)
@@ -654,7 +668,7 @@ def set_kind(kind, meal_id=None):
     if kind is None:
         raise MealError("kind is meal, snack or drink")
     if meal_id in (None, ""):
-        rows = db.meals(limit=LOOK_BACK)
+        rows = [r for r in db.meals(limit=LOOK_BACK) if not imported(r)]
         if not rows:
             raise MealError("nothing is logged yet")
         row = max(rows, key=lambda r: (r["created"] or 0, r["id"]))
@@ -708,6 +722,11 @@ async def sorter():
         await asyncio.sleep(wait)
 
 
+def imported(row):
+    """Whether an entry came from another app through Health Connect."""
+    return isinstance((row.get("detail") or {}).get("health"), dict)
+
+
 def shape(row):
     if row is None:
         return None
@@ -725,7 +744,49 @@ def shape(row):
         "photo": detail.get("photo"),
         "text": row["text"],
         "source": row["source"],
+        "app": (detail["health"].get("app") or "Health Connect") if imported(row) else None,
+        "settled": bool(detail.get("settled")),
     }
+
+
+def twin_words(meal):
+    names = [meal["what"], *(i.get("name") for i in meal["items"])]
+    words = {w for name in names for w in re.findall(r"[^\W\d_]{3,}", str(name or "").lower())}
+    return words - TWIN_STOP
+
+
+def alike(one, other):
+    """Whether two entries may be the same food: a word in common, the same calories, or too little to tell."""
+    words, others = twin_words(one), twin_words(other)
+    if words & others:
+        return True
+    a, b = one["kcal"], other["kcal"]
+    if not words or not others:
+        return a is None or b is None or abs(a - b) <= 0.15 * max(a, b)
+    return a is not None and b is not None and max(a, b) >= 100 and abs(a - b) <= 0.03 * max(a, b)
+
+
+def twins(rows):
+    """{id of an entry from another app: id of the one logged here that may be the same food}, for shaped rows.
+    Both stay and both count until he says which to drop; settled means he said to keep both."""
+    ours = sorted((m for m in rows if not m["app"]), key=lambda m: m["ts"])
+    at = [m["ts"] for m in ours]
+    out = {}
+    for meal in rows:
+        if not meal["app"] or meal["settled"]:
+            continue
+        close = ours[bisect.bisect_left(at, meal["ts"] - TWIN_S):bisect.bisect_right(at, meal["ts"] + TWIN_S)]
+        near = [m for m in close if alike(meal, m)]
+        if near:
+            out[meal["id"]] = min(near, key=lambda m: abs(m["ts"] - meal["ts"]))["id"]
+    return out
+
+
+def keep_both(meal_id):
+    """He said two entries that look the same are two meals."""
+    row = _row(meal_id)
+    db.update_meal(row["id"], row["kcal"], dict(row["detail"], settled=True))
+    return shape(db.meal(row["id"]))
 
 
 def _ffmpeg():
@@ -970,10 +1031,21 @@ def since_meal_text(now=None):
 
 def recent_line(meal):
     line = f"[{meal['id']}] {time.strftime('%a %H:%M', time.localtime(meal['ts']))} {meal['what']} ({meal['kind']})"
+    line += f" from {meal['app']}" if meal["app"] else ""
     line += f" {meal['kcal']} kcal" if meal["kcal"] is not None else ""
     if meal["nutrients"] and "protein_g" in meal["nutrients"]:
         line += f", {number(meal['nutrients']['protein_g'])} g protein"
     return line
+
+
+def twins_text(rows):
+    """One line on the entries that may be the same food logged here and in another app, or None."""
+    by_id = {m["id"]: m for m in rows}
+    pairs = [f"[{a}] {by_id[a]['what']} from {by_id[a]['app']} and [{b}] {by_id[b]['what']}" for a, b in twins(rows).items()]
+    if not pairs:
+        return None
+    return ("Maybe the same food logged twice: " + "; ".join(pairs[:3]) + ". Both are kept and both count; "
+            "meal_remove takes one off, only when he says which.")
 
 
 def status_text(now=None):
@@ -1011,6 +1083,9 @@ def status_text(now=None):
     rows = recent()
     if rows:
         lines.append("Recent: " + "; ".join(recent_line(m) for m in rows))
+        same = twins_text(rows)
+        if same:
+            lines.append(same)
     return "\n".join(lines)
 
 
@@ -1064,6 +1139,8 @@ def act(action, args):
         if action == "kind":
             meal = set_kind(args.get("kind"), args.get("id"))
             return f"{meal['what']}, {meal['kind']}."
+        if action == "keep":
+            return f"Both kept: {keep_both(args.get('id'))['what']}."
         if action == "reestimate":
             meal = reestimate(args.get("id"))
             return f"{meal['what']}, {kcal_text(meal['kcal'])}."
@@ -1080,11 +1157,13 @@ def room(now=None, sums=None):
     """The app's Meals room: today's sums and the latest meals with their foods, each with the start of
     the meal day it counts for, so the app groups them by the hub's own 04:00 roll."""
     now = time.time() if now is None else now
+    rows = [shape(r) for r in db.meals(limit=ROOM_MEALS)]
+    same = twins(rows)
     return {
         "kind": "meals", "title": TITLE,
         "day_start": day_start(now),
         "today": sums or today_sums(now),
-        "meals": [dict(m, day=day_start(m["ts"])) for m in (shape(r) for r in db.meals(limit=ROOM_MEALS))],
+        "meals": [dict(m, day=day_start(m["ts"]), twin=same.get(m["id"])) for m in rows],
         "keys": [{"key": k, "label": w, "unit": u} for k, w, u in NUTRIENTS],
         "now": now,
     }

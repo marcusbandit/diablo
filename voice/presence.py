@@ -64,12 +64,15 @@ def kept(cards):
     return [c for c in cards if id(c) in keep]
 
 
-def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False, persona=None):
+def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False, persona=None,
+         message=None):
     """Puts a card beside the orb. Returns its id. With `video` (a file path) the card plays
     it once and offers copy, save and open. With card_id of a card still up, that card grows
     in place instead of a new one joining it, unless `persona` says someone else is speaking now:
     then the new words get a card of their own. A `voiced` card is about to be spoken: it shows
-    nothing until his first line is heard, then each line as he says it (voice/captions.py)."""
+    nothing until his first line is heard, then each line as he says it (voice/captions.py).
+    `message` is the id of the chat message being read aloud: the chat it is read from follows the
+    card, and the orb leaves it out."""
     card = {"id": card_id or uuid.uuid4().hex[:10], "kind": kind, "title": str(title or "")[:60], "big": str(big or "")[:24],
             "lines": [str(line) for line in lines if str(line).strip()][:6], "at": time.time(), "ttl": float(ttl)}
     if video:
@@ -78,6 +81,8 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
         card["voiced"] = True
     if persona:
         card["persona"] = persona
+    if message:
+        card["message"] = str(message)
     with _lock, _file_lock():
         cards = _read()
         at = next((i for i, c in enumerate(cards) if c.get("id") == card["id"]), None)
@@ -156,10 +161,12 @@ def _hold_until(card, until):
     card["ttl"] = round(max(float(card.get("ttl") or TTL_S), until - float(card.get("at") or until)), 3)
 
 
-def add_said(card_id, said, linger=8.0):
-    """Lines of the card heard aloud, each {text, at, words}: the card stays up until a little
-    after the last of them."""
+def add_said(card_id, said, linger=8.0, voice=None):
+    """Lines of the card heard aloud, each {text, at, words, cues?}: the card stays up until a little
+    after the last of them. voice is who said them, {engine, model, dropped}."""
     def change(card):
+        if voice:
+            card["voice"] = dict(voice, dropped=bool(voice.get("dropped") or (card.get("voice") or {}).get("dropped")))
         card["said"] = (card.get("said") or []) + said
         card["voiced"] = True
         card["spoken"] = "speaking"
@@ -196,7 +203,7 @@ PRACTICE_TTL_S = 90.0
 
 def show_practice(item, was=None, persona=None):
     """The one card of a Japanese practice session (voice/practice.py): the question that is open, and
-    the line he answered before it. It stays in place from question to question and goes when practice
+    the line he answered before it, each with the colour of its word and its pitch accent. It stays in place from question to question and goes when practice
     waits or ends, when item is None."""
     if not item:
         clear("practice")
@@ -208,12 +215,13 @@ def show_practice(item, was=None, persona=None):
         card = {"id": old["id"] if old else uuid.uuid4().hex[:10], "kind": "practice", "title": "Japanese", "big": "", "lines": [],
                 "at": time.time(), "ttl": PRACTICE_TTL_S, "persona": persona or item.get("persona"),
                 "practice": {"ask": "" if say else item.get("line", ""), "say": item.get("meaning", "") if say else "",
-                             "right": item.get("right", 0), "missed": item.get("missed", 0),
+                             "colour": item.get("colour", ""), "word": "" if say else item.get("word", ""),
+                             "pitch": None if say else item.get("pitch"), "right": item.get("right", 0), "missed": item.get("missed", 0),
                              "was": was or ((old or {}).get("practice") or {}).get("was")}}
         _write(kept([c for c in cards if c.get("kind") not in ("practice", "reply")] + [card]))
 
 
-def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None):
+def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None, message=None):
     """What he says, to read as well: a card that stays about as long as it takes to say, headed
     with the name of the persona saying it (Diablo when none is named). With card_id the reply
     already on screen grows instead of a second card appearing, as long as the same persona is
@@ -225,4 +233,4 @@ def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None):
     persona = personas.valid(persona) or personas.DIABLO
     seconds = ttl if ttl is not None else max(TTL_S, len(words) / 14 + 6)
     return show(personas.name(persona), "", [words], kind="reply", ttl=seconds, card_id=card_id, voiced=voiced,
-                persona=persona)
+                persona=persona, message=message)

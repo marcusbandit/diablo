@@ -18,14 +18,31 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = ["orb-listening", "orb-thinking", "orb-speaking", "orb-milim-listening", "orb-milim-thinking", "orb-milim-speaking", "orb-control", "orb-trouble", "act-speaking", "act-surprised", "act-sorry", "act-delighted", "moons-0", "moons-1", "moons-3", "moons-9",
-          "live-working", "live-thinking", "live-long", "live-receipt", "needs-count", "needs-awake", "needs-hover", "needs-hover-flip", "card-below", "card-mail", "call-incoming", "call-incoming-number", "call-dialing", "call-active", "call-muted", "card-above", "card-right-edge",
-          "two-cards", "card-diablo", "card-reminder", "card-milim", "cards-switch", "card-long-reply", "card-code", "card-code-plain", "card-run", "panel-run", "panel-code", "card-captions", "card-captions-link", "panel-captions", "panel-captions-link", "panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk", "panel-screen", "panel-screen-desk", "panel-voice-failed", "panel-hub-desk", "panel-training-desk", "panel-hub", "panel-hub-away", "panel-voice", "panel-voice-recordings", "panel-voice-training", "panel-voice-waiting", "panel-training", "panel-learning", "panel-now", "panel-tasks", "panel-tasks-calm", "panel-tasks-empty", "panel-list", "panel-list-desk", "panel-list-wide", "panel-list-long", "panel-history", "panel-history-search",
-          "card-ruby", "card-ruby-captions", "card-ruby-practice", "card-ruby-practice-say", "panel-now-ruby", "panel-history-ruby",
+          "live-working", "live-thinking", "live-long", "live-receipt", "words-short", "words-milim", "words-long", "panel-history-words", "needs-count", "needs-awake", "needs-hover", "needs-hover-flip", "card-below", "card-mail", "call-incoming", "call-incoming-number", "call-dialing", "call-active", "call-muted", "card-above", "card-right-edge",
+          "two-cards", "card-diablo", "card-reminder", "card-milim", "cards-switch", "card-long-reply", "card-code", "card-code-plain", "card-run", "panel-run", "panel-code", "card-captions", "card-cues", "card-cues-off", "card-cues-dropped", "card-captions-link", "panel-captions", "panel-captions-link", "panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk", "panel-screen", "panel-screen-desk", "panel-voice-failed", "panel-hub-desk", "panel-training-desk", "panel-hub", "panel-hub-away", "panel-voice", "panel-voice-recordings", "panel-voice-training", "panel-voice-waiting", "panel-training", "panel-learning", "panel-now", "panel-tasks", "panel-tasks-calm", "panel-tasks-empty", "panel-list", "panel-list-desk", "panel-list-wide", "panel-list-long", "panel-history", "panel-history-cues", "panel-history-search",
+          "panel-said", "panel-said-milim", "panel-said-left", "panel-said-right", "panel-said-top", "panel-said-bottom", "panel-said-small", "panel-tile-narrow", "panel-tile-half", "panel-tile-wide", "panel-tile-short", "panel-tile-figure", "panel-tile-code", "panel-tile-tasks", "panel-tile-tasks-wide", "panel-tile-history", "panel-tile-history-wide", "panel-tile-voice", "panel-tile-own", "panel-tile-screen", "panel-tile-hub", "panel-tile-settings-wide",
+          "card-ruby", "card-ruby-captions", "card-ruby-practice", "card-ruby-practice-new", "card-ruby-practice-say", "panel-now-ruby", "panel-history-ruby",
           "marks-all", "marks-spotlight", "marks-steps", "diagram-early", "diagram-last", "diagram-labelled", "choices-early", "choices-all", "choices-four", "choices-hover", "choices-clicked",
           "timeline-early", "timeline-mid", "timeline-all"]
-EARS = {"panel-settings": "trained", "panel-settings-desk": "trained", "panel-own": "trained", "panel-own-desk": "trained", "panel-training-desk": "names", "panel-voice-failed": "failed", "panel-screen": "trained", "panel-screen-desk": "trained", "panel-voice": "trained", "panel-voice-recordings": "trained", "panel-voice-training": "trained", "panel-voice-waiting": "waiting", "panel-training": "names", "panel-learning": "learning", "panel-now": "trained"}
-PORT = 18758
-HUB_PORT = 18755
+EARS = {"panel-tile-voice": "trained", "panel-tile-own": "trained", "panel-tile-screen": "trained", "panel-tile-hub": "trained", "panel-tile-settings-wide": "trained",
+        "panel-settings": "trained", "panel-settings-desk": "trained", "panel-own": "trained", "panel-own-desk": "trained", "panel-training-desk": "names", "panel-voice-failed": "failed", "panel-screen": "trained", "panel-screen-desk": "trained", "panel-voice": "trained", "panel-voice-recordings": "trained", "panel-voice-training": "trained", "panel-voice-waiting": "waiting", "panel-training": "names", "panel-learning": "learning", "panel-now": "trained"}
+
+
+def open_port(wanted):
+    """The usual port, or any free one when something else on this machine already holds it."""
+    import socket
+    for port in (wanted, 0):
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return probe.getsockname()[1]
+
+
+PORT = open_port(18758)
+HUB_PORT = open_port(18755)
 
 
 def wait_for_port(port, seconds=10):
@@ -120,7 +137,7 @@ def main():
             fakes.append(subprocess.Popen([sys.executable, str(ROOT / "presence/preview/rubyhub.py"), str(HUB_PORT)],
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             wait_for_port(HUB_PORT)
-        elif scene.startswith("panel-history") or scene in ("panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk"):
+        elif scene.startswith(("panel-history", "panel-tile-history")) or scene in ("panel-tile-own", "panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk"):
             fakes.append(subprocess.Popen([sys.executable, str(ROOT / "scripts/fakehub.py"), str(HUB_PORT)],
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             wait_for_port(HUB_PORT)

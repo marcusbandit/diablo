@@ -1,4 +1,4 @@
-import { Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { BackHandler, Image, type LayoutChangeEvent, Platform, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
@@ -7,22 +7,25 @@ import Animated, { FadeIn, FadeOut, runOnJS, type SharedValue, useAnimatedStyle,
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAsks } from "../answers";
-import { clock, dayLabel, dayStarts } from "../days";
+import { drawnWords, dropped, voiceName, written } from "../cues";
+import { clock } from "../days";
 import { doing } from "../engine/derive";
 import { MAIN, type Shown } from "../engine/engine";
 import { type Attached, type Block, NO_WORDS } from "../engine/wire";
 import { face } from "../faces";
 import { clearFocus, focusLine, useFocus } from "../focus";
+import { arrange, dayTitle, firstUnread, headTime, type Sender } from "../groups";
 import { liveLine, receiptFor, stepsLine, turnSince } from "../live";
 import { mood } from "../mood";
 import { MoodBlock } from "../MoodBlock";
-import { choosePersona, labels, only, type Persona, speakers, useChosenPersona } from "../persona";
+import { choosePersona, only, type Persona, speakers, useChosenPersona } from "../persona";
 import { linkOf, linkTo } from "../replies";
 import { S } from "../strings";
-import { color, font, radius, space, speaker, type } from "../tokens";
+import { color, font, radius, space, speaker, tone, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
 import { drafts, useDraft } from "../useDraft";
 import { useNow } from "../useNow";
+import { useVoiceCues } from "../useVoiceCues";
 import { Blocks, drawn } from "./Blocks";
 import { bubble, His, Working } from "./Bubble";
 import { Composer } from "./Composer";
@@ -64,15 +67,35 @@ type Held = { l: Shown; who: Persona | null; x: number; y: number };
 const small = { color: color.dim, fontFamily: font.body, ...type.small } as const;
 const tabular = { fontVariant: ["tabular-nums"] } as const;
 
-/** The line across the conversation above each day's first line. It holds still while the lines slide. */
-function DayLine({ label, reveal }: { label: string; reveal: SharedValue<number> }) {
+function Divider({ day, unread, reveal }: { day: string | null; unread: boolean; reveal: SharedValue<number> }) {
   const still = useAnimatedStyle(() => ({ transform: [{ translateX: reveal.value }] }));
+  const tint = unread ? tone.fail : color.line;
   return (
-    <Animated.View accessibilityRole="header" style={[{ flexDirection: "row", alignItems: "center", gap: space(3), marginTop: space(7), marginBottom: -space(2) }, still]}>
-      <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
-      <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{label}</Text>
-      <View style={{ flex: 1, height: 1, backgroundColor: color.line }} />
+    <Animated.View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={[day, unread ? S.days.unread : null].filter(Boolean).join(", ")}
+      style={[{ flexDirection: "row", alignItems: "center", marginTop: space(6), marginBottom: -space(2) }, still]}
+    >
+      <View style={{ flex: 1, height: 1, backgroundColor: tint }} />
+      {day ? <Text style={{ color: unread ? tone.fail : color.dim, fontFamily: font.medium, ...type.small, marginHorizontal: space(3) }}>{day}</Text> : null}
+      {day ? <View style={{ flex: 1, height: 1, backgroundColor: tint }} /> : null}
+      {unread ? (
+        <View style={{ backgroundColor: tone.fail, borderRadius: 4, paddingHorizontal: space(1.5) }}>
+          <Text style={{ color: tone.ink, fontFamily: font.medium, ...type.small }}>{S.days.unread}</Text>
+        </View>
+      ) : null}
     </Animated.View>
+  );
+}
+
+function Head({ sender, time }: { sender: Sender; time: string }) {
+  const him = sender === "diablo" || sender === "milim";
+  return (
+    <Text style={{ ...small, ...tabular, alignSelf: "stretch", textAlign: him ? "left" : "right" }}>
+      <Text style={{ color: him ? speaker[sender] : color.sub, fontFamily: font.medium, ...type.sub, letterSpacing: 0.2 }}>{him ? S.persona.name[sender] : S.reply.you}</Text>
+      {`  ${time}`}
+    </Text>
   );
 }
 
@@ -80,7 +103,7 @@ function DayLine({ label, reveal }: { label: string; reveal: SharedValue<number>
  * A line, with a bar beside it while it is the one brought into view, and its place reported.
  * Its time waits past the right margin, clipped whole, until a drag to the left slides it in.
  */
-function Placed({ l, who, name, receipt, marked, joined, tail, onPlace, onReply, onHold }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void; onReply: (l: Shown, who: Persona | null) => void; onHold: (held: Held) => void }) {
+function Placed({ l, who, sender, head, receipt, marked, joined, tail, onPlace, onReply, onHold }: { l: Shown; who: Persona | null; sender: Sender; head: string | null; receipt: boolean; marked: boolean; joined: boolean; tail: boolean; onPlace: (id: number, y: number) => void; onReply: (l: Shown, who: Persona | null) => void; onHold: (held: Held) => void }) {
   const id = l.id;
   // A drag to the right pulls the line over and lets go into a reply; a long press opens its menu.
   const pull = useSharedValue(0);
@@ -128,7 +151,7 @@ function Placed({ l, who, name, receipt, marked, joined, tail, onPlace, onReply,
       ) : null}
       <GestureDetector gesture={gesture}>
         <Animated.View style={slid} collapsable={false}>
-          <Line l={l} who={who} name={name} receipt={receipt} tail={tail} />
+          <Line l={l} who={who} sender={sender} head={head} receipt={receipt} tail={tail} />
         </Animated.View>
       </GestureDetector>
       {l.ts ? (
@@ -140,8 +163,9 @@ function Placed({ l, who, name, receipt, marked, joined, tail, onPlace, onReply,
   );
 }
 
-const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who: Persona | null; name: Persona | null; receipt: boolean; tail: boolean }) {
+const Line = memo(function Line({ l, who, sender, head, receipt, tail }: { l: Shown; who: Persona | null; sender: Sender; head: string | null; receipt: boolean; tail: boolean }) {
   const section = useContext(BlockSection);
+  const cues = useVoiceCues();
   if (l.role === "user") {
     const failed = l.state === "failed";
     const waiting = l.state === "queued";
@@ -152,6 +176,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
     const came = failed ? null : originOf(l.meta);
     return (
       <View style={{ alignItems: "flex-end", gap: space(1) }}>
+        {head != null ? <Head sender={sender} time={head} /> : null}
         <Pressable
           disabled={!failed}
           onPress={() => l.clientId && void engine.retry(l.clientId)}
@@ -164,7 +189,7 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
               <Text style={{ color: color.attentionInk, fontFamily: font.heavy, ...type.body }}>!</Text>
             </View>
           ) : null}
-          <View style={came ? { flexShrink: 1, paddingTop: BADGE_ROOM.top, paddingRight: BADGE_ROOM.right } : { flexShrink: 1 }}>
+          <View style={came || l.state === "live" ? { flexShrink: 1, paddingTop: BADGE_ROOM.top, paddingRight: BADGE_ROOM.right } : { flexShrink: 1 }}>
           <View
             style={[
               bubble(true, tail),
@@ -194,18 +219,20 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
   const said = l.text.trim().length > 0 && !rest.some((b) => b.kind === "mail" && drawsMail(b));
   const did = steps ? <Text style={{ ...small, color: color.sub }}>{steps}</Text> : null;
   const stripe = speaker[who ?? "diablo"];
+  const voice = cues && said ? [voiceName(l.voice), dropped(l) ? S.voiceCues.dropped : ""].filter(Boolean).join(" · ") : "";
   return (
     <View style={{ gap: space(1.5), borderLeftWidth: 3, borderLeftColor: stripe, paddingLeft: space(3) }}>
-      {name ? <Text style={{ color: stripe, fontFamily: font.medium, ...type.sub, letterSpacing: 0.2 }}>{S.persona.name[name]}</Text> : null}
+      {head != null ? <Head sender={sender} time={head} /> : null}
       {said || rest.length ? (
         <His tail={tail && !asked.length} wide={rest.length > 0}>
           {did}
-          {said ? <Markdown text={l.text} /> : null}
+          {said ? <Markdown text={drawnWords(l, cues)} /> : null}
           {rest.length ? <Blocks blocks={rest} /> : null}
         </His>
       ) : (
         did
       )}
+      {voice ? <Text style={small}>{voice}</Text> : null}
       {asked.length ? <Blocks blocks={asked} /> : null}
     </View>
   );
@@ -216,7 +243,8 @@ const Line = memo(function Line({ l, who, name, receipt, tail }: { l: Shown; who
  * never crosses the fold: above the finger when there is room, else below.
  */
 function LineMenu({ held, size, top, onReply, onClose }: { held: Held & { ox: number; oy: number }; size: { w: number; h: number }; top: number; onReply: (l: Shown, who: Persona | null) => void; onClose: () => void }) {
-  const words = held.l.text.trim() && held.l.text !== NO_WORDS ? held.l.text : "";
+  const cues = useVoiceCues();
+  const words = held.l.text.trim() && held.l.text !== NO_WORDS ? written(held.l, cues) : "";
   const items: { label: string; run: () => void }[] = [{ label: S.reply.reply, run: () => onReply(held.l, held.who) }];
   if (words) items.push({ label: S.reply.copy, run: () => void Clipboard.setStringAsync(words).catch(() => undefined) });
   const tall = items.length * MENU_ROW + space(2);
@@ -256,7 +284,7 @@ function LineMenu({ held, size, top, onReply, onClose }: { held: Held & { ox: nu
  * and the input at the bottom riding on the keyboard. On a phone it is the Talk page under a
  * band; unfolded it is the right half, beside whatever is open on the left.
  */
-export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, header, notices }: { band: boolean; onBack?: () => void; section?: string; placeholder?: string; header?: ReactNode; notices?: ReactNode }) {
+export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, header, notices, open = true, seeing = true }: { band: boolean; open?: boolean; seeing?: boolean; onBack?: () => void; section?: string; placeholder?: string; header?: ReactNode; notices?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
@@ -274,22 +302,33 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
   const [away, setAway] = useState(false);
+  const pane = useId();
+  const focus = useFocus();
+  const wanted = focus && focus.section === section ? focus : null;
+  const report = useRef(() => undefined as void);
+  report.current = () => engine.look(pane, open ? { section, seeing, atEnd: atEnd.current && !wanted, who } : null);
+  const setEnd = useCallback((end: boolean) => {
+    atEnd.current = end;
+    report.current();
+  }, []);
   const lastY = useRef(0);
   const lastSize = useRef(0);
   useLayoutEffect(() => {
     atEnd.current = true;
     lastY.current = 0;
   }, [section, who]);
+  useEffect(() => report.current(), [section, who, open, seeing, wanted]);
+  useEffect(() => () => engine.look(pane, null), [pane]);
   const places = useRef(new Map<number, number>());
 
   // A reply starts from a drag on a line or from its menu, and waits in the draft above the field.
   const onReply = useCallback((l: Shown, by: Persona | null) => drafts.replyTo(section, linkTo(l, by)), [section]);
-  const pane = useRef<ComponentRef<typeof View>>(null);
+  const frame = useRef<ComponentRef<typeof View>>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [held, setHeld] = useState<(Held & { ox: number; oy: number }) | null>(null);
   const onHold = useCallback((h: Held) => {
-    if (!pane.current) return setHeld({ ...h, ox: 0, oy: 0 });
-    pane.current.measureInWindow((ox: number, oy: number) => setHeld({ ...h, ox, oy }));
+    if (!frame.current) return setHeld({ ...h, ox: 0, oy: 0 });
+    frame.current.measureInWindow((ox: number, oy: number) => setHeld({ ...h, ox, oy }));
   }, []);
   useEffect(() => setHeld(null), [section, who]);
   useEffect(() => {
@@ -306,25 +345,36 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   const all = s.conversations[section] ?? EMPTY;
   const lines = useMemo(() => only(all, who), [all, who]);
   const shown = lines.length > limit ? lines.slice(-limit) : lines;
-  const names = labels(shown);
-  const starts = useMemo(() => dayStarts(shown), [shown]);
+  const line = s.unread[section] ?? null;
+  const filtered = useRef<{ view: string; line: number | null; key: string | null; seen: number }>({ view: "", line: null, key: null, seen: 0 });
+  const filteredKey = useMemo(() => {
+    const held = filtered.current.view === view && filtered.current.line === line ? filtered.current : { view, line, key: null, seen: 0 };
+    const key = held.key ?? (line == null ? null : (lines[firstUnread(lines, Math.max(line, held.seen + 1)) ?? -1]?.key ?? null));
+    const fresh = held !== filtered.current;
+    const watched = !fresh && held.key == null && atEnd.current;
+    filtered.current = { view, line, key: watched ? null : key, seen: watched ? (lines.findLast((l) => l.id != null)?.id ?? 0) : held.seen };
+    return filtered.current.key;
+  }, [view, line, lines]);
+  const rows = useMemo(() => {
+    const at = who == null ? firstUnread(lines, line) : lines.findIndex((l) => l.key === filteredKey);
+    return arrange(lines, at);
+  }, [lines, line, who, filteredKey]);
+  const before = lines.length - shown.length;
   const by = speakers(shown);
   const shownLimit = useRef(limit);
   shownLimit.current = limit;
 
   // A line asked for from elsewhere, such as where a memory came from: fetch back until it is
   // held, show enough lines to hold it, scroll to it and mark it for a moment.
-  const focus = useFocus();
-  const wanted = focus && focus.section === section ? focus : null;
   useEffect(() => {
     if (!wanted) return;
     choosePersona(null);
     let live = true;
     void engine.reach(section, wanted.id).then((found) => {
       if (!live) return;
+      if (found) setEnd(false);
       clearFocus();
       if (!found) return;
-      atEnd.current = false;
       const all = engine.getState().conversations[section] ?? EMPTY;
       const need = all.length - all.findIndex((l) => l.id === wanted.id) + 2;
       seek.current = wanted.id;
@@ -362,7 +412,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
 
   const scrollTo = (y: number) => {
     seek.current = null;
-    atEnd.current = false;
+    setEnd(false);
     scroll.current?.scrollTo({ y: Math.max(0, slideTop.current + y - space(16)), animated: true });
   };
 
@@ -414,7 +464,6 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   // The lines sit inside the slide, so their reported places are counted from its top.
   const slideTop = useRef(0);
 
-  // The day lines are worked out on each render; one at midnight keeps Today from going stale.
   const [day, setDay] = useState(0);
   useEffect(() => {
     const d = new Date();
@@ -442,8 +491,8 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       const end = y >= size - space(10);
       const up = still && y < lastY.current - 1;
       lastSize.current = size;
-      if (end) atEnd.current = true;
-      else if (up) atEnd.current = false;
+      if (end) setEnd(true);
+      else if (up) setEnd(false);
       setAway(!atEnd.current && size - y > space(60));
       if (end || up || !still || y > lastY.current) lastY.current = y;
       if (contentOffset.y > space(50) || loading.current || contentSize.height <= layoutMeasurement.height) return;
@@ -458,7 +507,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   );
 
   return (
-    <Animated.View ref={pane} onLayout={(e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
+    <Animated.View ref={frame} onLayout={(e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
       <OriginScope>
       {header ??
         (band ? (
@@ -484,23 +533,27 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
         <BlockSection.Provider value={section}>
         <Selectable.Provider value={WEB_SELECTS}>
         <Animated.View style={slide} onLayout={(e: LayoutChangeEvent) => (slideTop.current = e.nativeEvent.layout.y)}>
-        {shown.map((l, i) => (
-          <Fragment key={l.key}>
-            {starts[i] ? <DayLine label={dayLabel(l.ts, now)} reveal={reveal} /> : null}
-            <Placed
-              l={l}
-              who={by[i]}
-              name={names[i]}
-              receipt={l.key === receipt}
-              marked={l.id != null && l.id === marked}
-              joined={i > 0 && !starts[i] && shown[i - 1].role === l.role}
-              tail={shown[i + 1]?.role !== l.role || !!starts[i + 1]}
-              onPlace={onPlace}
-              onReply={onReply}
-              onHold={onHold}
-            />
-          </Fragment>
-        ))}
+        {shown.map((l, i) => {
+          const row = rows[before + i];
+          return (
+            <Fragment key={l.key}>
+              {row.day != null || row.unread ? <Divider day={row.day == null ? null : dayTitle(row.day)} unread={row.unread} reveal={reveal} /> : null}
+              <Placed
+                l={l}
+                who={by[i]}
+                sender={row.sender}
+                head={row.head ? headTime(l.ts, now) : null}
+                receipt={l.key === receipt}
+                marked={l.id != null && l.id === marked}
+                joined={!row.head && i > 0 && row.sender === rows[before + i - 1].sender}
+                tail={row.last}
+                onPlace={onPlace}
+                onReply={onReply}
+                onHold={onHold}
+              />
+            </Fragment>
+          );
+        })}
         </Animated.View>
         </Selectable.Provider>
         </BlockSection.Provider>
@@ -526,7 +579,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
         <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={{ alignItems: "center", marginTop: -space(14), height: space(14), justifyContent: "center" }} pointerEvents="box-none">
           <Pressable
             onPress={() => {
-              atEnd.current = true;
+              setEnd(true);
               setAway(false);
               scroll.current?.scrollToEnd({ animated: true });
             }}
@@ -540,7 +593,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       ) : null}
       {notices}
       <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
-        <Composer section={section} placeholder={placeholder} onSent={() => (atEnd.current = true)} />
+        <Composer section={section} placeholder={placeholder} onSent={() => setEnd(true)} />
       </Animated.View>
       </OriginScope>
       {held ? <LineMenu held={held} size={size} top={insets.top} onReply={onReply} onClose={() => setHeld(null)} /> : null}

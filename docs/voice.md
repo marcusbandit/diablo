@@ -60,6 +60,7 @@ free of another dependency.
 | `tts.order` | `fish,cartesia,openai,kokoro,piper` | the order voices are tried in |
 | `voice.vibes` | `on` | now and then a spoken turn invites a mood voice that fits the reply |
 | `voice.vibes_chance` | `0.15` | how often, 0 to 1 |
+| `voice.cues` | `on` | expression cues go to Fish; `off` sends it the plain words |
 
 When the paid model refuses a line for want of credit (a 402), the line goes to Fish's free tier,
 `s3-pro-free`, then `s2.1-pro-free` (fair use, no `low` latency), before any other voice. The paid
@@ -73,6 +74,74 @@ The key is looked up in that order: the hub setting, `fish_api_key` in
 ```bash
 secret-tool store --label "Diablo Fish Audio" service diablo account fish-audio
 ```
+
+### Expression cues
+
+Both personas may write Fish's directions into a spoken reply: `[satisfied]` at the start of a
+sentence, `[sighing]` or `[break]` where it falls, `<whisper>...</whisper>` around a few words.
+hub/cues.py holds the one catalogue of them, taken on 2026-12-12 from Fish's documentation (Emotion
+control, and the S3 Pro page for the pairs). Each entry has an `id` that never changes, its kind, the
+tag Fish reads, who may use it, and `face`, empty for now, where an expression in assets/faces can be
+named. `GET /v1/voice/cues` serves it. The charters' section on cues is built from it, so a cue is
+added or taken from a persona in one place. Diablo has no laughing cue; Milim may laugh or chuckle.
+
+- A reply is read once, when the brain hands it over, into a `cues.Line`: a `str` holding the normal
+  text, with `expressive` beside it, exactly as written. Everything that does not ask for cues gets
+  the normal text: captions, notifications, Telegram, pushes, threads, summaries, history, search and
+  every voice but Fish.
+- Only a tag in the catalogue is a cue. `[1]`, `[x](link)`, `items[break]`, checkboxes, other tags and
+  anything in code stay in the reply. So does a catalogue word used as a word: a button called
+  `[Break]`, or a mood that was `[happy]` at the end of a sentence.
+- Sentences keep their own cues when a reply streams. A pair open over a sentence end is closed there
+  and opened again on the next one, and a cue alone on a line goes to the line after it.
+- `pronunciation.acted` swaps readings and kana in between the cues. A cue the persona never uses, and
+  half a pair, are left out. The pairs are documented for S3 Pro only, so the `s2.1-pro-free` fallback
+  gets the brackets without them. Fish's word times leave cues out, so captions need no change.
+- The message keeps both: `text` and `expressive`. What a voice was really sent, after readings and
+  fallbacks, is kept in `voiced` with the engine and model (hub/voiced.py). Messages from before this
+  have neither.
+
+At the desk the ears keep the cues through the stream, the follow-on lines and the rest of the answer.
+The reply card, the mouth and the eyes work from the normal words. A reply cut to its first sentences
+and one summed up are said without cues. After each part of a reply the
+ears report what each clip was sent (`Speaker.sent`, `POST /v1/voice/sent`).
+
+On the desktop, Voice cues on a spoken card and in History switches both to the expressive text, kept in
+`presence-settings.json`. The card shows a cue only when the voice was sent it, between the words its
+mark follows, and names the voice. "Cues not spoken" means a backup voice said the line.
+
+The quick intro line may open with one cue. Lines the hub writes itself, such as reminders and the
+acknowledgement bank, carry none.
+
+`[excited]` belongs to nobody and is left out before Fish, because it strains the voice as much as an
+exclamation mark does. `[shouting]` and `<forceful>` still work but are not in the charters' lists: they
+are for when he asks for a shout.
+
+### Exclamation marks
+No voice is sent one. A voice takes the mark as an order to raise itself, so `saying.calm` (hub/saying.py)
+turns it into calm punctuation right before every engine, at the desk and on the hub: a full stop at the
+end of a sentence, a comma where the sentence goes on, a question mark for `?!`, and one mark for a run of
+them. Japanese gets `。` and `？`. A `!` that is code, such as `!=`, stays. No word comes or goes, so word
+times, captions and the mouth line up as before, the screens show the line as written, and `voiced` holds
+what the voice got. The charters and the other prompts ask for none in the first place.
+
+Audio in `voice/spoken.py` is named by the calmed words, so a clip made from a shouted line is never read
+back.
+
+Measured on Fish S3 Pro on 2026-12-13, 396 takes of three English and three Japanese lines in both voices.
+Each cell is the median pitch in Hz and the level in dB.
+
+| Line ends with | Diablo en | Diablo ja | Milim en | Milim ja |
+|---|---|---|---|---|
+| `!` | 261, -15.8 | 253, -15.3 | 339, -16.1 | 308, -14.9 |
+| `.` | 218, -16.8 | 139, -20.1 | 253, -17.5 | 218, -17.6 |
+| `[calm]` and `.` | 167, -20.2 | 149, -24.3 | 224, -19.9 | 204, -19.1 |
+| `[happy]` and `.` | 267, -16.8 | 192, -18.5 | 305, -17.2 | 305, -16.1 |
+| `[excited]` and `.` | 290, -15.4 | 173, -17.9 | 344, -16.0 | 300, -14.5 |
+| `[shouting]` and `.` | 302, -13.2 | 188, -17.7 | 420, -14.5 | 351, -13.6 |
+
+The full stop alone brings both voices down, so no line gets `[calm]` by itself, practice lines apart
+(Coach mode).
 
 ### Pace
 
@@ -197,9 +266,35 @@ a pick or a new default, is heard on the very next spoken reply.
 
 ## How much Japanese he speaks
 
-Marcus is learning Japanese from close to nothing, so Diablo and Milim use it at his level
-(hub/japanese.py). The level runs from 0, single words he already knows such as はい or 大丈夫,
-to 5, short replies in simple Japanese. It is one number for both personas, in the setting
+Two things decide it: his green words say which Japanese Diablo and Milim may use, and his level says how
+much of it and in what shape (hub/japanese.py).
+
+**Only green words.** Every word has one colour, worked out in hub/green.py from his tries and nothing else:
+
+| Colour | What it means |
+|---|---|
+| new | never asked |
+| red | missed the last time, or only just met |
+| yellow | right the last time and more than once since the last miss, still to be repeated |
+| green | right the last time, and on `japanese.green_days` (3) separate days since the last miss |
+
+Neither a level nor time passing makes a word green, any number of right answers on one day counts as one
+day, saying a word after the voice proves nothing either way, nor does a right guess after he said he did not know it, and a green word he misses, by ear or
+saying it himself, is red until it has earned green again. Outside
+practice the two use green words only, in replies and in the intro line, and the phrases of
+hub/practice_words.py made of nothing but green words and particles. Two things are free of it: when he
+asks for Japanese or what a word means, and practice itself. When he speaks Japanese first, the words he
+just used may be said back too. With no green word that fits, the reply is English.
+
+A word met in kana and in kanji, みず and 水, is one word with one history: two spellings with the same
+reading and a shared meaning, unless their kanji differ, so 橋 and 箸 stay two. `coach.settle()` merges
+them, and writes the words, tries and cards as they were to `japanese-<date>.json` beside the database
+first. A new try in either spelling goes to the one word.
+
+He sees the list by colour in the app's Japanese room, and either voice answers "which words are green" or
+"what colour is 水" with `japanese_coach` and the action `words`.
+
+**The level** runs from 0, a single word, to 5, short replies in simple Japanese. It is one number for both personas, in the setting
 `japanese.level` as `<level>@<epoch it was set>`. It rises one level every
 `japanese.days_per_level` days (21) up to level 2 on its own, and a little each time he writes or
 speaks Japanese himself, up to 5. He moves it by asking for more or less Japanese, which calls the
@@ -209,9 +304,10 @@ scene with a Japanese name inside an English line does not count, and neither do
 task turns. The standby reads the level and never raises it.
 
 Not every reply carries Japanese. A turn gets a `[japanese]` note in its bracket by chance, more
-often at a higher level, naming where in the reply the word could go, and always when he used
-Japanese himself, so the reply answers in kind. Without the note the reply stays English. The intro
-line gets the same treatment: now and then it may open with one simple word such as すぐに.
+often at a higher level, that lists the green words and names where in the reply one could go, and
+always when he used Japanese himself, so the reply answers in kind. Without the note the reply stays
+English. The intro line gets the same treatment: now and then it may open with a green word that can
+open a line, such as もちろん, and any other Japanese its writer adds is cut out before it is said.
 `japanese.mix` off stops both.
 
 ## Coach mode
@@ -229,34 +325,89 @@ and the practice question is asked again after the reply.
 There are four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese.
 
+**While a question is open, what he says is his answer.** A word or two is always a guess, whatever
+Haiku makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
+media or answered in the chat. Only these leave the question: asking for a hint, to skip or not knowing,
+asking for a moment, ending practice in words that say so ("stop", "end coach mode"), a name (Diablo or
+Milim), or a whole request of its own.
+
+**No line is shouted.** Every line practice says, in both voices, goes to Fish with `[calm]` in front
+(`practice_lines.calmly`), at the desk and through `POST /v1/speech`. The cue is in no text he reads and
+no other voice gets it. Measured on Fish on 2026-12-13, five practice lines, two takes each, median pitch
+and level:
+
+| Voice | Plain | `[calm]` | `[soft tone]` |
+| --- | --- | --- | --- |
+| Diablo | 160 Hz, -18.5 dB | 130 Hz, -21.3 dB | 132 Hz, -23.7 dB |
+| Milim | 215 Hz, -17.9 dB | 193 Hz, -19.9 dB | 192 Hz, -20.7 dB |
+
+`[soft tone]` calms no more than `[calm]` and is much quieter, so `[calm]` it is.
+
 **Judged here, with no model.** What counts as right is known before a question is asked: the lines in
 hub/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the
 fillers around them, near spellings and what speech to text makes of them. Japanese he says is
 matched by its sound. The reply to a right answer and the next question are made with the question
 itself (`ahead`), so the ears have their audio before he answers. Haiku 5.5 (effort medium) is asked
-only about what the matcher cannot settle: a new synonym, a wrong answer that needs a hint, a
+only about what the matcher cannot settle: a new synonym, whether a guess is near enough, a
 question about the word. It starts as soon as the ears have an unsettled line, while they still
 wait to hear whether he goes on. Opus takes no part.
 
-**Thinking aloud is not an answer.** While a question asks what a line means, a line that only repeats it
-or part of it, in Japanese, in romaji or as whatever English it sounds like, and fillers, are kept
-by the ears: nothing is sent, said or marked, and the mic stays open. Said together with a meaning,
-only the meaning is judged. Where he is asked to speak Japanese, his Japanese is the answer. "I
-don't know", "again" and "a hint" are taken at once. A hint is never offered up front, only after a
-first miss; a second miss gets the answer, and the word comes back a few questions later.
+**He guesses first.** Nothing tells him what a word means before he has had a try at it, not the question, the
+card, the app nor a hint. Any word that is not green yet is said and he is asked whether he knows it:
+
+| He says | What happens |
+|---|---|
+| the meaning, with or without a yes | right |
+| yes, and nothing more | he is asked what it means |
+| no, or that he does not know | he is asked for one guess, and nothing is marked |
+| then a right guess | right, and the word comes back later in the session and the next day |
+| then a wrong guess, or a wrong answer at once | "not quite, it actually means", and on to the next |
+| no again, or "just tell me" at any time | the meaning, and on to the next |
+
+A right guess after a no is kept as a try of its own (`guess` in `japanese_tries`): it leaves the word's colour
+and its box as they were, since it proves nothing yet. Something to say in Japanese goes the same way: "I
+don't know" gets the first sound and a try before the answer, and a right one after that is kept as said after the
+voice, which moves no colour either. Only a word he could not say the last time is said to
+him to repeat. A no at the desk waits 0.9 s, so a guess may follow in the same breath.
+
+**The colour of the word** (the table below) is named right before the question, "a red one", and stands beside it on
+the desk card and in the app by dot and name. An answer that changes it shows the new one. Where the name of
+the colour is the answer, 新しい while it is new or 赤 while it is red, it is left out. When the line holds more
+than the word the colour is of, that word stands next to it.
+
+**The pitch accent** of the line stands beside it as a staircase, one step for each kana, high or low, with a
+short step down at the end when the voice falls after the last one, as in 犬. Standard Japanese has those two
+heights and no middle one. hub/pitch.py gets them from Open JTalk and its NAIST and UniDic based dictionary
+(`pyopenjtalk-plus`, MIT, the dictionary BSD), which joins words into accent phrases by rule. No model guesses
+any of it: a line it does not know, or reads another way than the practice line, has no staircase. The dictionary takes
+170 MB of memory, so it runs in a process of its own for a second or two when new words came in, and the answers stay in
+`pitch.json` beside the database. A line he is to say in Japanese shows its staircase only after his answer.
+
+**Every question says what it wants.** The lines for each kind (hub/practice_lines.py) say in words whether
+the English meaning or the Japanese is asked for, the first time and every time after: a repeat, a hint, a long
+quiet, a return from another topic. A bare word with a question mark sounds the same for both, so there is none.
+
+**Every line he says gets something said back.** A repeat of the line to a meaning question, in Japanese, in
+romaji or as whatever English it sounds like, with "shall I say it again" or not, is told that the English is
+wanted. It is no wrong answer and marks nothing. Said together with a meaning, only the meaning is judged.
+Where he is asked to speak Japanese, his Japanese is the answer. A question he puts after an answer ("犬. Is
+that the kanji for it?") leaves the answer an answer and gets a short reply before the next question. Hints are
+made here, not by Haiku, and point at what is asked for: the first letter of the English, or the first sound
+of the Japanese. None is offered up front, only when he asks or after a first miss on a green word, which has a
+second try.
+
+**No word goes on for long.** A second try that did not get there, a wrong answer or a repeat, gets the answer
+and the next question, and so does a fourth round of anything else: a hum, a moment to think, a line nothing
+could be made of. The word comes back a few questions later; it is
+marked as missed only when he gave a wrong answer or said he does not know it.
 
 **Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for
-hearing it and one for saying it (`japanese_cards`): new, learning or learned, when it is due, and
-how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,
+hearing it and one for saying it (`japanese_cards`): when it is due, and how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,
 2, 4, 8, 16, 32 and then 64 days; a missed one drops to the first box and comes back after 20 hours.
-From box 3 it is learned. Due words come first, then a new one every second to fifth question, slower
-while he misses many, at half that pace while 15 or more are still on the way. Lines grow longer
-and harder as the number of learned words grows, whatever the level above says. Words practised
+Due words come first, then a new one every second to fifth question, slower
+while he misses many, at half that pace while 15 or more are not green yet. Lines grow longer
+and harder as the number of green words grows, whatever the level above says. Words practised
 before there were cards got theirs from their own tries (`japanese_tries`).
-
-**Completed words may be used anywhere.** The `[japanese]` note of an ordinary turn offers the words he has
-completed next to those below his level, for both personas, and never one he is still working on. A word
-he misses leaves the list until he has learned it again.
 
 The ears' side, quick turns, answers that start early, and the card on the desk, is in docs/ears.md.
 

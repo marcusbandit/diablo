@@ -70,7 +70,34 @@ preview can load them; what needs Quickshell lives in `shell.qml` or a file load
 
 Asked to, he opens up: the orb glides to the middle of the monitor and a big card grows out of
 him (`Panel.qml`, sized by `Place.panelRect`). It no longer follows the cursor. Escape, the
-close button or a click anywhere outside puts him back. Three pages:
+close button or a click anywhere outside puts him back.
+
+**His words stay up beside it.** The bubble stands on the card's left, level with his face in its
+corner, on the right when the left has no room (`Place.bubbleSide`, `bubbleRect`), and never over
+the card. With room on neither side the card steps aside while the bubble is up (`makeRoom`), and
+`panelRoom` keeps 260 px of the monitor free for it. The card shown big is left out of the stack
+(`Prefs.shownBig`), so nothing is drawn twice; a question stays there as well, for its answers.
+
+**Its top bar drags it**, 1:1 with the pointer, to any monitor; the others show a picture of it
+where it reaches over them while it moves, since its layer ends at its own monitor. Let go partly
+off a screen, it glides back on. Where he leaves it is kept as a share of the free room
+(`Place.panelPlace`), so it fits a card of another size and another monitor. A double click on the
+bar puts it back in the middle.
+
+**The button beside Close makes it a window**: app id `com.marcusrosado.diablo.card`, title "Diablo
+card", tiled, focused, moved and closed like any other, and the same button floats it again. It is
+the same `Panel` moved into a `FloatingWindow`, so the tab, scroll position and ticks go along. As
+a window its bar does not drag, Escape and a click outside leave it open, its columns fit its width
+(`Place.columnsIn`) and the bubble goes back beside the orb. Something new shown while its
+workspace is out of sight brings it to the one in use, without taking the focus. An HTML page is
+drawn over the window's spot as Hyprland reports it and hides when something covers it
+(`Place.covered`). Closing the window closes the card.
+
+The mode and the place are kept in `presence-settings.json` (`prefs.js`; `{follow, panel: {window,
+place: {screen, x, y}}}`). `node --test tests/presence/prefs.test.mjs tests/presence/place.test.mjs`
+checks them, the bubble's side and the drag's limits.
+
+Three pages:
 
 - **Now**: a card shown big ("Shown"). "Enlarge this" moves the newest card here. Beside it,
   **Tasks** lists every task card the hub holds (`Tasks.qml`, rows worked out in `tasks.js`):
@@ -104,7 +131,7 @@ close button or a click anywhere outside puts him back. Three pages:
     panel on `127.0.0.1:8758` (`voice/ears_api.py`).
   - **Unprompted**: the proactive offers and how long the desk stays quiet before one, mail and the
     check-ins, read and written on the hub at `/v1/proactive` (docs/proactive.md).
-  - **On screen**: whether he follows the cursor (kept in `presence-settings.json`), whether
+  - **On screen**: whether he follows the cursor (`presence-settings.json` too), whether
     drawings and cards are labelled, and the mouth's timing with Tune the mouth.
   - **Hub status**: the hub's own line, its last contact, its load and recent outages.
 
@@ -115,7 +142,8 @@ The spoken quick actions (`voice/panel.py`, no model turn): "open up", "expand" 
 "show my tasks", "open the task list" open it on Tasks;
 "enlarge this", "make it bigger" enlarge the newest card; "close", "shrink", "make it small
 again" close it. "Close it" and "make it bigger" also mean a window, so they only count while the
-central card is open or a card is on screen. The state is `panel.json` (`{open, view, card,
+central card is open or a card is on screen; while the card is a window itself, only a line that
+names it or him ("close yourself", "close the card") closes it. The state is `panel.json` (`{open, view, card,
 page, page_at, at}`) in the same state dir; the ears, `busy.py` and `shell.qml` all write it.
 `page` opens a Settings section: `settings` and `voice` open Your voice, `hub` Hub status, `own`
 and `screen` the other two, once for each `page_at` stamp, so asking again opens it again.
@@ -257,6 +285,11 @@ line shows "Got it, after this step" for five seconds, so he knows he was heard 
 marks the turn that came in behind another one from him, never a watcher's, a schedule's or a
 background run's). The line then goes back to the running step.
 
+What Marcus is saying shows under the pill word by word while he says it (`WordsBox.qml`), up to four
+lines with the newest in view. The full transcription takes its place there and stands for 3.5 s. With
+History open in the central card the words are its newest row, which becomes the stored line once it is
+in the history. `busy.py` passes the hub's `live_words` on as its `words` line.
+
 A small blue count on his disc says how much waits on Marcus: every pending question
 (`GET /v1/questions` and the `question` event) and every task card waiting on him, as `busy.py`'s
 `needs` line (`NeedsYou.qml`). It only shows while he is up and never raises him on its own.
@@ -309,8 +342,10 @@ came back) shows its whole text at once, and so does a voiced card with no line 
 ### The practice card
 
 Japanese practice keeps one card up (presence/PracticeCard.qml, kind `practice`) that changes with each
-question: the line large with its reading, the English instead when he is to say it in Japanese, how many
-were right and missed, and the last answer. It never shows what he is asked for. It goes when practice
+question: the line large with its reading, the English instead when he is to say it in Japanese, the colour of
+its word by dot and name (presence/WordColour.qml), its pitch accent as a staircase of kana beside it, or below
+when it does not fit (presence/PitchSteps.qml), how many were right and missed, and the last answer in its new
+colour, with the staircase when he had to say it himself. It never shows what he is asked for. It goes when practice
 ends or pauses.
 
 ### Furigana over kanji
@@ -561,21 +596,32 @@ round every piece the show has drawn so far (`Mk.bounds`), so it grows as the dr
 
 A list or checklist comes as `sections` (`[{title, items: [{text, done}]}]`, at most 160 items;
 the hub cleans it in `screen_sections`) and always opens in the central card, never as an HTML
-page. `ListGrid.qml` draws every section as a block and the blocks in columns of 280 px, read
-down each column in order. `Place.listFit` picks the layout: the card's usual size in as many
+page. `ListGrid.qml` draws every section as a block and the blocks in columns of 340 px (as wide as
+fits, up to 460, in a window), read down each column in order. `Place.listFit` picks the layout: the card's usual size in as many
 columns as its usual width holds, then wider, then taller, up to `Place.panelRoom` (86% of the
-monitor, at most 1720 by 1240). Whole sections stay together while that fits; past it a section
-breaks between items and its heading starts the rest in the next column. Only a list longer than
+monitor, at most 2100 by 1240). Whole sections stay together while that fits; past it a section
+breaks between items and its heading starts the rest in the next column, unless the list scrolls
+either way and breaking saves little. Only a list longer than
 that scrolls, through `WheelStep.qml` and the arrow, page, Home and End keys. Clicking an item
 ticks it, and `shell.qml` keeps the tick in `panel.json`. The blocks are measured out of sight at
 the column's width first, so long items that wrap still balance.
+
+### Colours
+
+Every section takes an accent from `Style.qml` (`accents`: blue, orange, green, purple, yellow,
+pink, in turn) for its heading, its boxes, the bar that fills as items are ticked and a tint of its
+surface. A card without sections takes one from its title for the title, the figure and its lines,
+always the same one for the same title. The speakers' own purple and pink are not in the list.
+`color` on `show_on_screen`, on the card and on each section, picks one by name
+(`hub/onscreen.py` `COLORS`); anything else is ignored. `node --test
+tests/presence/colour.test.mjs` checks the contrast of every accent on its own surface.
 
 ## HTML pages in a card
 
 A card or the central card can hold a whole HTML page (`page` on the card, a file under
 `pages/`). Quickshell cannot host Qt WebEngine (it crashes on start), so the page lives in its
 own small GTK process, `webcard.py`: a layer-shell window with WebKit in it, started with the
-first page and kept. `shell.qml` keeps a spot free for the page (`Card.pageSlot`, 190 px under
+first page and kept. A page in a small card beside one in the central card gets a second one. `shell.qml` keeps a spot free for the page (`Card.pageSlot`, 190 px under
 the title; `Panel.pageArea`, below the text in Now) and, once the card has finished growing,
 writes one JSON line to the web view's stdin with the page and that spot in the monitor's
 coordinates. It moves with the orb and hides when the card goes.
@@ -583,4 +629,5 @@ coordinates. It moves with the orb and hides when the card goes.
 Pages load as a string with no base URL, so they reach no local file; scripts, WebGL and https
 resources work, links open in the browser, and new windows are refused. Two things keep the
 layer surface from ever mapping on Hyprland, so the view avoids them: a GTK CSS provider and a
-fade in from opacity 0. `webcard.py --snapshot PAGE OUT.png` renders a page once, to check it.
+fade in from opacity 0. A page that styles nothing itself gets tables, lists and rules in the cards'
+accents (`LOOK`); any rule of its own wins. `webcard.py --snapshot PAGE OUT.png` renders a page once, to check it.

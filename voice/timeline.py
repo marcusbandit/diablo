@@ -50,6 +50,12 @@ class Timeline:
         self.t0 = clock() if start is None else start
         self.points = {}
         self.info = {"kind": kind, "at": time.time()}
+        self.live = None
+
+    def drop_live(self):
+        """Takes his live words down (voice/livewords.py), unless a chat request took them over."""
+        if self.live is not None:
+            self.live.drop()
 
     def mark(self, name, at=None):
         """A point, once: the first mark of a name wins."""

@@ -71,6 +71,11 @@ export async function assistLink(_current: string | null): Promise<{ hubs: strin
   return { hubs: [], token: null };
 }
 
+export const lastVersion = {
+  read: async (): Promise<string | null> => null,
+  write: async (_version: string) => undefined,
+};
+
 export const welcome = {
   seen: async () => true,
   mark: async () => undefined,
@@ -99,6 +104,17 @@ export const callsIntro = {
 export const bedtimeIntro = {
   seen: async () => true,
   mark: async () => undefined,
+};
+
+export const mealsIntro = {
+  seen: async () => true,
+  mark: async () => undefined,
+};
+
+/** Whether replies show their voice cues. */
+export const voiceCues = {
+  read: async () => window.localStorage.getItem("diablo-voice-cues") === "1",
+  write: async (on: boolean) => window.localStorage.setItem("diablo-voice-cues", on ? "1" : "0"),
 };
 
 /** The browser shares the file where it can, and otherwise saves it. */

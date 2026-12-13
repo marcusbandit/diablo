@@ -1,3 +1,4 @@
+import datetime
 import json
 import struct
 import sys
@@ -99,12 +100,41 @@ class TestCounting(UsageCase):
         self.assertEqual(fireworks["today"]["units"], 120)
         self.assertEqual(fireworks["source"], "both")
 
+    def test_today_comes_by_the_hour_from_the_log(self):
+        now = datetime.datetime(2026, 12, 11, 17, 30).timestamp()
+        midnight = datetime.datetime(2026, 12, 11).timestamp()
+        for hour, cost in ((-0.5, 9.0), (9.2, 0.1), (9.9, 0.2), (17.1, None)):
+            db.add_usage(midnight + hour * 3600, "fish", "s3-pro", "bytes", 10, 3, 4, cost, "desk", True)
+        hours = self.service("fish", now=now)["hours"]
+        self.assertEqual(len(hours), 18)
+        self.assertEqual((hours[0]["at"], hours[0]["calls"], hours[0]["cost"]), (midnight, 0, None))
+        self.assertEqual((hours[9]["calls"], hours[9]["cost"], hours[9]["tokens"]), (2, 0.3, 14))
+        self.assertEqual((hours[17]["calls"], hours[17]["cost"]), (1, None))
+
+    def test_a_span_says_how_many_calls_went_unpriced(self):
+        usage.record("openrouter", "jev", cost=0.2)
+        usage.record("openrouter", "jev")
+        usage.record("openrouter", "jev", ok=False)
+        router = self.service("openrouter", days=7)
+        self.assertEqual((router["window"]["calls"], router["window"]["unpriced"]), (3, 1))
+        self.assertEqual(router["models"][0]["unpriced"], 1)
+
+    def test_a_chat_keeps_the_cost_the_provider_sends(self):
+        usage.record_chat("https://openrouter.ai/api/v1", "m", {"usage": {"prompt_tokens": 5, "completion_tokens": 1, "cost": 0.04}})
+        self.assertEqual(self.service("openrouter")["today"]["cost"], 0.04)
+
     def test_record_never_raises(self):
         with mock.patch.object(db, "add_usage", side_effect=RuntimeError("db gone")):
             usage.record("groq")
 
 
 class TestStatus(UsageCase):
+    def test_claude_carries_the_price_of_its_plan(self):
+        self.assertIsNone(self.service("claude")["plan_month"])
+        db.set_setting("usage.claude.plan_month", "90")
+        self.assertEqual(self.service("claude")["plan_month"], 90)
+        self.assertIsNone(self.service("fish")["plan_month"])
+
     def test_claude_windows_set_the_state(self):
         later = time.time() + 3600
         db.set_setting("limits.claude", json.dumps({"windows": {
@@ -141,6 +171,68 @@ class TestStatus(UsageCase):
         cartesia = self.service("cartesia")
         self.assertEqual(cartesia["status"], "near")
         self.assertEqual(cartesia["source"], "ours")
+
+
+class TestTopUps(UsageCase):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(usage.FETCHERS, {"fish": lambda: None})
+        patch.start()
+        self.addCleanup(patch.stop)
+        for key, value in (("credit_start", "30"), ("topup_at", "4"), ("topup_adds", "10")):
+            db.set_setting(f"usage.fish.{key}", value)
+
+    def test_each_top_up_is_added(self):
+        for spent, left, level in ((0, 30, 30), (1.25, 28.75, 30), (25.9, 4.1, 30), (26, 14, 14), (36, 14, 14), (37, 13, 14)):
+            found = usage.topped_up(30, spent, 4, 10)
+            self.assertAlmostEqual(found[0], left)
+            self.assertEqual(found[1], level)
+        self.assertEqual(usage.topped_up(30, 28, 4, 0), (2, 30))
+
+    def test_fish_shows_the_credit_worked_out_from_what_was_spent(self):
+        with mock.patch.object(usage.db, "usage_totals", return_value={"fish": {"cost": 25.0, "calls": 9}}):
+            fish = usage._fish(time.time())
+        self.assertEqual(fish["balance"]["value"], 5)
+        self.assertEqual((fish["limits"][0]["fraction"], fish["status"]), (0.8333, "ok"))
+
+    def test_credit_that_renews_is_never_nearly_used_up(self):
+        db.set_setting("provider.openrouter.api_key", "k")
+        db.set_setting("usage.openrouter.topup_at", "4")
+        db.set_setting("usage.openrouter.topup_adds", "10")
+        usage._cache["openrouter"] = {"at": time.time(), "read": time.time(), "error": "", "data": {
+            "credits": 50, "credits_used": 45.5, "week": 9.0}}
+        router = self.service("openrouter")
+        self.assertEqual((router["balance"]["value"], router["status"]), (4.5, "ok"))
+        self.assertEqual((router["limits"][0]["max"], router["limits"][0]["renews"]), (14, True))
+        self.assertIn("4.50 credit left", usage.headline(router)[1])
+        from hub import spendwatch
+        self.assertEqual(spendwatch.check([router], time.time(), {}), [])
+
+    def test_spending_pruned_from_the_log_still_counts(self):
+        usage.record_fish("s3-pro", "x" * 100000)
+        spent = db.usage_totals(0)["fish"]["cost"]
+        with db._lock:
+            db._conn.execute("UPDATE usage_calls SET ts = ?", (time.time() - 500 * 86400,))
+            db._conn.commit()
+        usage.warm()
+        self.assertAlmostEqual(self.service("fish")["balance"]["value"], 30 - spent, places=3)
+
+
+class TestWindow(UsageCase):
+    def test_a_decision_keeps_its_cost_and_tokens(self):
+        answer = mock.Mock(is_success=True)
+        answer.json.return_value = {"usage": {"input_tokens": 300, "output_tokens": 30, "cost": 0.00002}}
+        usage.record_decision("jev", answer)
+        answer.json.return_value = ["odd"]
+        usage.record_decision("jev", answer)
+        found = next(s for s in usage.report(days=7)["services"] if s["id"] == "openrouter")
+        self.assertEqual((found["window"]["calls"], found["window"]["tokens_in"], found["window"]["cost"]), (2, 300, 0.00002))
+        self.assertEqual((len(found["history"]), found["history"][-1]["tokens"], found["history"][-1]["cost"]), (7, 330, 0.00002))
+        self.assertEqual((found["history"][0]["cost"], found["models"][0]["tokens"]), (None, 330))
+
+    def test_without_days_it_is_the_fortnight(self):
+        found = usage.report()["services"][0]
+        self.assertEqual((len(found["history"]), found["window"]), (usage.DAYS, None))
 
 
 class TestLimits(UsageCase):
@@ -266,6 +358,42 @@ class TestApi(UsageCase):
         self.assertEqual(cartesia["session"]["units"], 120)
         self.assertEqual([s["id"] for s in body["services"]], list(usage.SERVICES))
         self.assertTrue(body["free"])
+
+    def test_a_jev_call_made_at_the_desk_keeps_its_price(self):
+        from hub import settings
+        from voice import hubclient, jevfast
+
+        sent = []
+
+        def post(url, headers=None, json=None, timeout=None):
+            sent.append(self.client.post("/v1/usage", headers=HEADERS, json=json).status_code)
+
+        class Now:
+            def __init__(self, target, args=(), kwargs=None, **rest):
+                self.start = lambda: target(*args, **(kwargs or {}))
+
+        kept = (usage.record, settings.get)
+        real = mock.Mock(is_success=True, json=lambda: {"usage": {"input_tokens": 90, "output_tokens": 10, "cost": 0.0001}})
+        live = mock.Mock(get=lambda: {"hub_url": "http://hub", "hub_token": TOKEN})
+        try:
+            with mock.patch.dict(jevfast._bound), mock.patch.object(jevfast, "refresh_threads"), \
+                    mock.patch("hub.jev.warm"), mock.patch.object(jevfast.threading, "Thread", Now), \
+                    mock.patch.object(hubclient.httpx, "post", post):
+                jevfast.bind(live)
+                desk = usage.record
+                with mock.patch.object(usage, "record", kept[0]):
+                    desk("openrouter", "jev", "calls", 1, 90, 10, 0.0001, "jev eyes", True)
+                    desk("openrouter", "jev", cost=0.5, origin="jev", ok=False)
+                reported = []
+                usage.record = lambda *args: reported.append(args)
+                usage.record_decision("jev", real, origin="jev eyes")
+        finally:
+            usage.record, settings.get = kept
+        self.assertEqual(reported, [("openrouter", "jev", "calls", 1, 90, 10, 0.0001, "jev eyes", True)])
+        self.assertEqual(sent, [200, 200])
+        router = self.service("openrouter")["today"]
+        self.assertEqual((router["calls"], router["failed"], router["unpriced"]), (2, 1, 0))
+        self.assertEqual((router["tokens_in"], router["tokens_out"], router["cost"]), (90, 10, 0.0001))
 
     def test_bad_reports_are_refused(self):
         for bad in ({"service": "nope"}, {"service": "groq", "unit": "furlongs"}, {"service": "groq", "units": -1}):

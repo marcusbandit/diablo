@@ -59,10 +59,11 @@ def bind(settings):
         value = live.get(key)
         return hub_settings.DEFAULTS.get(key, "") if value in (None, "") else value
 
-    def record(service, model="", unit="calls", units=1, *args, origin="hub", ok=True, **kwargs):
+    def record(service, model="", unit="calls", units=1, tokens_in=0, tokens_out=0, cost=None, origin="hub", ok=True):
         cfg = settings.get() if settings is not None else {}
         threading.Thread(target=hubclient.report_usage,
-                         args=(cfg, service, model, unit, units, f"ears {origin}", ok), daemon=True).start()
+                         args=(cfg, service, model, unit, units, f"ears {origin}", ok),
+                         kwargs={"tokens_in": tokens_in, "tokens_out": tokens_out, "cost": cost}, daemon=True).start()
 
     hub_settings.get = get
     usage.record = record

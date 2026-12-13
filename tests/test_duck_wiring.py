@@ -36,7 +36,7 @@ class TestTool(unittest.TestCase):
     def test_listed_allowed_while_locked_and_in_the_charter(self):
         self.assertIn("keep_sound_up", [t["name"] for t in mcp_server.EXTRA])
         self.assertIn("keep_sound_up", lockguard.SAFE_HOUSE)
-        self.assertIn("keep_sound_up", charter.CHARTER)
+        self.assertIn("keep_sound_up", charter.whole())
 
     def test_it_posts_keep_up(self):
         reply = mock.Mock(status_code=200)
