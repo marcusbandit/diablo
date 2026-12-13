@@ -636,6 +636,8 @@ describe("asks answered through Talk", () => {
     await until(() => first.state.link === "offline");
     await first.send('About "Fix the example": Merge', MAIN, "t:task-1:r1");
     expect(first.state.answered).toEqual(["t:task-1:r1"]);
+    expect(first.answerLine("t:task-1:r1")).toMatchObject({ state: "queued", error: null });
+    expect(first.answerLine("t:task-1:r2")).toBeNull();
     await first.stop();
 
     const again = engine([hub.base], { disk });
@@ -644,6 +646,19 @@ describe("asks answered through Talk", () => {
     const line = again.state.conversations[MAIN].find((l) => l.state === "queued")!;
     await again.discard(line.clientId!);
     expect(again.state.answered).toEqual([]);
+  });
+
+  test("an answer the hub refused says so until it is sent again", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    hub.chatFails.push(400);
+    await e.send('About "Fix the example": Merge', MAIN, "t:task-1:r1");
+    await until(() => e.answerLine("t:task-1:r1")?.state === "failed");
+    await e.retry(e.answerLine("t:task-1:r1")!.clientId);
+    await until(() => e.answerLine("t:task-1:r1") === null);
+    expect(e.state.answered).toEqual(["t:task-1:r1"]);
   });
 });
 

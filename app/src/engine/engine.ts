@@ -466,6 +466,13 @@ export class Engine {
     void this.flushOutbox();
   }
 
+  /** The line that carries his answer to an ask while the hub has not taken it, or null once it has. */
+  answerLine(key: string): { clientId: string; state: "queued" | "failed"; error: string | null } | null {
+    const held = this.store?.answered.find((a) => a.key === key);
+    const line = held && this.store.outbox.find((l) => l.clientId === held.clientId);
+    return line ? { clientId: line.clientId, state: line.state, error: line.error } : null;
+  }
+
   async retry(clientId: string): Promise<void> {
     await this.opened;
     const line = this.store.outbox.find((l) => l.clientId === clientId);
