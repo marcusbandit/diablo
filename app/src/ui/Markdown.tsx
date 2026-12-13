@@ -3,7 +3,7 @@ import { Linking, PixelRatio, Platform, Text, View, type TextStyle } from "react
 // Gesture handler's scroll view takes a sideways drag before the drawer's swipe can.
 import { ScrollView } from "react-native-gesture-handler";
 
-import { hasKanji, segments, walk, type Piece } from "../furigana";
+import { hasKanji, segments, walk, type Pair, type Piece } from "../furigana";
 import { parse, type Md, type Span } from "../markdown";
 import { color, font, radius, space, type } from "../tokens";
 import { useReadings } from "../useReadings";
@@ -37,8 +37,11 @@ export function Pieces({ pieces, style }: { pieces: Piece[]; style: TextStyle })
   );
 }
 
-export function RubyText({ text, style, selectable }: { text: string; style: TextStyle; selectable?: boolean }) {
-  const { pairs, expect } = useReadings(text);
+/** A line with the readings over its kanji: the ones it came with, else the hub's. */
+export function RubyText({ text, known, style, selectable }: { text: string; known?: Pair[] | null; style: TextStyle; selectable?: boolean }) {
+  const asked = useReadings(known ? "" : text);
+  const pairs = known ?? asked.pairs;
+  const expect = known ? known.length > 0 : asked.expect;
   const pieces = useMemo(() => (pairs ? segments(text, pairs).pieces : null), [text, pairs]);
   return (
     <Text selectable={selectable} style={reserved(style, expect)}>

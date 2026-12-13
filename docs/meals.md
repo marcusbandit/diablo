@@ -8,7 +8,7 @@ text or photo. API: docs/api.md, Panels.
 
 A meal row keeps `kcal` and a JSON `detail`. The detail holds the foods (`items`, each
 `{name, grams, kcal, n}` where `n` holds the nutrients), their sum (`nutrients`), `estimated: true`,
-the model, `from` (text, items or photo) and the photo's file id when there was one. Nutrients are
+the model, `from` (text, items, photo or health) and the photo's file id when there was one. Nutrients are
 protein, carbohydrate, fat, saturated fat, fibre, sugar and salt in grams, and calcium, iron,
 potassium and vitamin C in milligrams. All of them are estimates from typical food composition data,
 and the data says so; the UI marks nothing.
@@ -34,6 +34,51 @@ check-in measure from the last one and name later snacks and drinks apart.
 
 `meals.usual()` reads when he eats from the real meals of the last 21 days; docs/proactive.md says how the
 check-in uses it.
+
+## Google Health
+
+The log goes both ways between the hub and Google Health. Google Health shows the nutrition and water other apps
+keep in Health Connect on the phone and shares its own there, so Health Connect is the meeting point and the
+app's health module carries the records. Code: `hub/modules/mealsync.py` decides, `Meals.kt` in
+app/modules/diablo-health writes.
+
+Out:
+
+- `meal_out` holds one row per meal logged here, with a version that rises when what the phone should write
+  changes, and stays as `gone` when the meal is removed. The phone posts the last version it wrote to
+  `POST /v1/health/meals` and gets the next 200 changes, until none are left. It keeps that version only once
+  its records are in, so a change made while it was away, or a write that failed, comes again.
+- A meal is a nutrition record with the client record id `diablo-meal-<id>` and the version as its client
+  record version. Writing it again replaces it. Starting over from zero is safe, and is what the first run does.
+- A value the log does not know is left out of the record, never written as zero. A plain drink whose text
+  names one volume ("500 ml water") is a hydration record too, `diablo-water-<id>`.
+- A meal type comes from the kind and the hour: snacks and drinks are `snack`; a meal is breakfast from 04:00,
+  lunch from 11:00 and dinner from 16:00.
+
+In:
+
+- Nutrition records of other apps come with the rest at `POST /v1/health/records`. Each becomes an entry of its own
+  with source `health` and the app's name in `detail.health`, linked by the record's id in `meal_in`. It counts in
+  the day's sums and as having eaten. No model sees it, nothing is said and nothing is sent; open panels refresh.
+- An edit or a deletion there follows. An entry he corrected here is his from then on and no longer follows. One he
+  removed here does not come back, though it stays in the other app: Health Connect lets an app delete only its
+  own records.
+- A record of one of ours that he deletes in Health Connect leaves the hub's meal alone.
+- Records at exactly midnight or over half a day long carry only a date, so they get the hour their meal type
+  suggests, or their middle.
+
+No loops: the phone never sends the records it wrote, entries that came in never go out, and a copy of one of
+ours under another app's name (same second, name and calories) is left alone.
+
+The same meal logged by hand in both places is kept twice, and both count. `meals.twins` flags an entry from another
+app within two hours of one logged here when they share a word or their calories match; the room marks it
+Possible duplicate with Keep both and Remove, and `meal_status` names the pair. Nothing is merged or removed for him.
+
+Before the first meal goes either way the whole log is copied to `meals-before-health.json` beside the database.
+`GET /v1/health/meals` gives the counts: logged, written, waiting, held by Health Connect, read in, maybe twice.
+
+On the phone he allows nutrition and water once (the Google Health page in the app), and connects Google Health to
+Health Connect in Google Health itself. The backfill starts by itself with the first yes.
 
 ## A meal from a photo
 

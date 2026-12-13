@@ -66,6 +66,14 @@ def schedule(box, right, now):
     return box, now + DAYS[box - 1] * 86400
 
 
+def moved(box, due, how, right, now):
+    """(box, due) of a card after a try. A right answer before it is due leaves it. A right guess at a word
+    he said he did not know keeps the box and brings the word back the next day or so."""
+    if how == green.GUESS and right:
+        return box, min(due, now + MISSED_S) if due > now else now + MISSED_S
+    return (box, due) if right and due > now else schedule(box, right, now)
+
+
 def truthy(value):
     return value is True or str(value).strip().lower() in ("true", "1", "yes")
 
@@ -78,8 +86,7 @@ def from_tries(word, tries, said_wrong=0):
         how, right = SAID if one["how"] in (SAID, green.ECHO) else HEARD, bool(one["right"])
         card = cards.setdefault(how, {"word": word["word"], "how": how, "box": 0, "due": 0.0, "right_count": 0,
                                       "wrong_count": 0, "last_right": None, "last_wrong": None})
-        if not right or card["due"] <= one["at"]:
-            card["box"], card["due"] = schedule(card["box"], right, one["at"])
+        card["box"], card["due"] = moved(card["box"], card["due"], one["how"], right, one["at"])
         side = "right" if right else "wrong"
         card[f"{side}_count"] += 1
         card[f"last_{side}"] = one["at"]
@@ -186,7 +193,7 @@ def cards(get=settings.get):
 def words(get=settings.get):
     """Every word he has been asked, oldest first: {word, reading, meaning, colour, days, right, missed,
     last}. days is on how many separate days he has been right since he last missed it. Words he only
-    said after the voice count as asked, not as right."""
+    said after the voice, or only guessed, count as asked, not as right."""
     settle()
     rows = db.japanese_history()
     tries, said_wrong = {}, {}
@@ -200,11 +207,18 @@ def words(get=settings.get):
         mine = green.counted(tries.get(row["word"], []), said_wrong.get(row["word"], 0))
         colour, days = green.standing(mine, need)
         last = mine[-1]["at"] if mine else None
-        mine = [one for one in mine if one["how"] != green.ECHO]
+        mine = [one for one in mine if one["how"] not in green.UNPROVEN]
         out.append({"word": row["word"], "reading": row["reading"], "meaning": row["meaning"], "colour": colour, "days": days,
                     "right": sum(bool(one["right"]) for one in mine), "missed": sum(not one["right"] for one in mine),
                     "last": last})
     return out
+
+
+def colour_of(word, held=None):
+    """The colour of a word as it stands now."""
+    held = held or cards()
+    card = held[HEARD].get(word) or held[SAID].get(word)
+    return card["colour"] if card else green.NEW
 
 
 def spelling(word, reading="", meaning=""):
@@ -216,16 +230,17 @@ def spelling(word, reading="", meaning=""):
 
 
 def mark(word, right, reading="", meaning="", how=HEARD, now=None):
-    """Records one try at a word. how is HEARD, SAID or green.ECHO, said after the voice, which moves the
-    card for saying it and never the word's colour."""
+    """Records one try at a word. how is HEARD, SAID, green.ECHO, said after the voice, which moves the
+    card for saying it, or green.GUESS, a right guess after he said he did not know it. Neither of the last
+    two moves the word's colour."""
     now = time.time() if now is None else now
     right = truthy(right)
     word = str(word or "").strip()
     if not word:
         raise ValueError("word is empty")
     reading, meaning = str(reading or "").strip(), str(meaning or "").strip()
-    how = how if how in (HEARD, SAID, green.ECHO) else HEARD
-    side = SAID if how == green.ECHO else how
+    how = how if how in (HEARD, SAID, *green.UNPROVEN) else HEARD
+    side = SAID if how in (SAID, green.ECHO) else HEARD
     settle()
     with _lock:
         kept = spelling(word, reading, meaning)
@@ -234,10 +249,7 @@ def mark(word, right, reading="", meaning="", how=HEARD, now=None):
             if kept not in {row["word"] for row in db.japanese_words()}:
                 reading, meaning = next((one["reading"], one["meaning"].split(", ")[0]) for one in BANK_WORDS if one["word"] == kept)
         current = db.japanese_card(kept, side)
-        if right and current and current["due"] > now:
-            box, due = current["box"], current["due"]
-        else:
-            box, due = schedule(current["box"] if current else 0, right, now)
+        box, due = moved(current["box"] if current else 0, current["due"] if current else 0.0, how, right, now)
         return db.japanese_try(kept, reading, meaning, right, how, side, box, due, now)
 
 
@@ -286,7 +298,7 @@ def pace(held=None):
     """How many lines go by for each new word: more when he is missing a lot or has many words still
     on the way, fewer when it goes well."""
     tries = db.japanese_recent(RECENT)
-    right = sum(one["right"] for one in tries) / len(tries) if tries else 1.0
+    right = sum(one["right"] and one["how"] != green.GUESS for one in tries) / len(tries) if tries else 1.0
     gap = 2 if right >= 0.8 else 3 if right >= 0.6 else 5
     learning = sum(card["colour"] != green.GREEN for card in (held or cards())[HEARD].values())
     return gap * 2 if learning >= MANY_LEARNING else gap
@@ -314,17 +326,19 @@ def green_words(get=settings.get):
 
 
 def colour_list(get=settings.get):
-    """Every word by colour for a screen, {colour: [word]}, the practice words he has not met under new."""
+    """Every word by colour for a screen, {colour: [word]}, the practice words he has not met under new.
+    ruby holds the [kanji, reading] pairs of the word, so a screen puts nothing over its kana."""
     found = words(get)
     out = {colour: [] for colour in green.COLOURS}
     for row in sorted(found, key=lambda row: -(row["last"] or 0)):
-        out[row["colour"]].append(row)
+        out[row["colour"]].append({**row, "ruby": furigana.align(row["word"], green.reading_of(row["word"], row["reading"]))})
     met = {row["word"] for row in found}
     for item in bank():
         for word in item["words"]:
             if word["word"] not in met:
                 met.add(word["word"])
                 out[green.NEW].append({**{key: word[key] for key in ("word", "reading", "meaning")}, "colour": green.NEW,
+                                       "ruby": furigana.align(word["word"], green.reading_of(word["word"], word["reading"])),
                                        "days": 0, "right": 0, "missed": 0, "last": None})
     return out
 
@@ -411,7 +425,8 @@ def note(text, get=settings.get, put=settings.set_setting, now=None):
     now = time.time() if now is None else now
     _, used = japanese.track(text, get, put, now)
     parts = ["[japanese coach on: practice runs by itself beside this chat and asks its next question after your "
-             "reply, so answer only what he asks here, in English, and ask no practice question yourself.", words_note(now)]
+             "reply, so answer only what he asks here, in English, and ask no practice question yourself. He guesses each of "
+             "these words before he is told it, so never give the meaning of one unless he asks for that word.", words_note(now)]
     if used:
         parts.append("He used some Japanese himself (" + ", ".join(used[:4]) + ").")
     return " ".join(parts) + "]"

@@ -50,6 +50,9 @@ export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
   };
 }
 
+/** An accent phrase from kana with their heights, such as "い0 ぬ1". */
+const phrase = (steps: string, drop = false) => ({ moras: steps.split(" ").map((s) => [s.slice(0, -1), Number(s.slice(-1))]), drop });
+
 /** Japanese practice with a handful of fixed questions, judged by a plain match. */
 export class FakeCoach {
   on = false;
@@ -58,29 +61,45 @@ export class FakeCoach {
   missed = 0;
   last: { right: number; missed: number } | null = null;
   lines: { id: number; ts: number; role: string; text: string; verdict: string }[] = [];
+  was: object | null = null;
   readonly items = [
-    { kind: "mean", line: "天気", reading: "てんき", meaning: "weather", ask: "天気?", accept: ["weather"] },
-    { kind: "say", line: "水をください", reading: "みずをください", meaning: "water, please", ask: "How do you say water, please?", accept: ["水をください", "みずをください"] },
-    { kind: "repeat", line: "駅はどこですか", reading: "えきはどこですか", meaning: "where is the station", ask: "A new one. 駅はどこですか", accept: ["駅はどこですか"] },
-    { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"] },
+    { kind: "mean", line: "天気", reading: "てんき", meaning: "weather", ask: "A red one. 天気. Do you know what that means?", accept: ["weather"], colour: "red", after: "yellow", word: "天気", pitch: [phrase("て1 ん0 き0")] },
+    { kind: "say", line: "水をください", reading: "みずをください", meaning: "water, please", ask: "A yellow one. How do you say water, please?", accept: ["水をください", "みずをください"], colour: "yellow", after: "yellow", word: "水", pitch: [phrase("み0 ず1 を1 く1 だ1 さ1 い0")] },
+    { kind: "mean", line: "昨日本を買いました", reading: "きのうほんをかいました", meaning: "I bought a book yesterday", ask: "This one's green. What does 昨日本を買いました mean?", accept: ["I bought a book yesterday"], colour: "green", after: "green", word: "買う", pitch: [phrase("き0 の1 う0"), phrase("ほ1 ん0 を0"), phrase("か0 い1 ま1 し0 た0")] },
+    { kind: "mean", line: "犬", reading: "いぬ", meaning: "dog", ask: "A new one. Do you know what 犬 means in English?", accept: ["dog"], colour: "new", after: "red", word: "犬", pitch: [phrase("い0 ぬ1", true)] },
+    { kind: "repeat", line: "駅はどこですか", reading: "えきはどこですか", meaning: "where is the station", ask: "A red one. Say 駅はどこですか.", accept: ["駅はどこですか"], colour: "red", after: "red", word: "駅", pitch: null },
+    { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"], colour: "", after: "", word: "", pitch: null },
   ];
 
   words() {
-    const word = (line: string, reading: string, meaning: string, days: number) => ({ word: line, reading, meaning, days });
+    const word = (line: string, reading: string, meaning: string, days: number, ruby: [string, string][] = []) => ({ word: line, reading, ruby, meaning, days });
     return {
       green_days: 3,
       words: {
-        green: [word("ありがとう", "ありがとう", "thank you", 4), word("水", "みず", "water", 3), word("もちろん", "もちろん", "of course", 3)],
-        yellow: [word("天気", "てんき", "weather", 2), word("お疲れ様", "おつかれさま", "good work", 1), word("友達", "ともだち", "friend", 2), word("行きましょう", "いきましょう", "let's go, shall we go", 1)],
-        red: [word("駅", "えき", "train station", 0), word("すぐに", "すぐに", "right away", 0), word("いらっしゃいませ", "いらっしゃいませ", "welcome, said by the staff when you walk into a shop", 1), ...this.more("red", 14)],
+        green: [word("ありがとう", "ありがとう", "thank you", 4), word("水", "みず", "water", 3, [["水", "みず"]]), word("もちろん", "もちろん", "of course", 3)],
+        yellow: [word("天気", "てんき", "weather", 2, [["天気", "てんき"]]),
+          word("お疲れ様", "おつかれさま", "good work", 1, [["疲", "つか"], ["様", "さま"]]),
+          word("友達", "ともだち", "friend", 2, [["友達", "ともだち"]]),
+          word("行きましょう", "いきましょう", "let's go, shall we go", 1, [["行", "い"]]),
+          word("ちょっと待って", "ちょっとまって", "wait a moment", 1, [["待", "ま"]]),
+          word("行きます", "いきます", "I go, I will go", 1, [["行", "い"]]),
+          word("安い", "やすい", "cheap", 2, [["安", "やす"]]),
+          word("ちょっと待ってください、今行きます", "ちょっとまってください、いまいきます", "please wait a moment, I am coming now", 1, [["待", "ま"], ["今", "いま"], ["行", "い"]]),
+        ],
+        red: [word("駅", "えき", "train station", 0, [["駅", "えき"]]), word("すぐに", "すぐに", "right away", 0), word("いらっしゃいませ", "いらっしゃいませ", "welcome, said by the staff when you walk into a shop", 1), ...this.more("red", 14)],
         new: this.more("new", 120),
       },
     };
   }
 
   private more(colour: string, n: number) {
-    const some = [["犬", "いぬ", "dog"], ["雨", "あめ", "rain"], ["大きい", "おおきい", "big"], ["こんばんは", "こんばんは", "good evening"]];
-    return Array.from({ length: n }, (_, i) => ({ word: some[i % 4][0], reading: some[i % 4][1], meaning: some[i % 4][2], days: colour === "red" ? i % 2 : 0 }));
+    const some: { word: string; reading: string; ruby: [string, string][]; meaning: string }[] = [
+      { word: "犬", reading: "いぬ", ruby: [["犬", "いぬ"]], meaning: "dog" },
+      { word: "雨", reading: "あめ", ruby: [["雨", "あめ"]], meaning: "rain" },
+      { word: "大きい", reading: "おおきい", ruby: [["大", "おお"]], meaning: "big" },
+      { word: "こんばんは", reading: "こんばんは", ruby: [], meaning: "good evening" },
+    ];
+    return Array.from({ length: n }, (_, i) => ({ ...some[i % 4], days: colour === "red" ? i % 2 : 0 }));
   }
 
   get item() {
@@ -94,15 +113,15 @@ export class FakeCoach {
   view() {
     const it = this.item;
     const hidden = it.kind === "say";
-    const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden || it.kind === "repeat" ? it.meaning : "" };
+    const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden ? it.meaning : "", colour: it.colour, word: hidden || it.word === it.line ? "" : it.word, pitch: hidden ? null : it.pitch };
     return this.on
-      ? { on: true, last: null, session: { id: 1, persona: "diablo", status: "asking", right: this.right, missed: this.missed, item, lines: this.lines } }
+      ? { on: true, last: null, session: { id: 1, persona: "diablo", status: "asking", right: this.right, missed: this.missed, item, was: this.was, lines: this.lines } }
       : { on: false, last: this.last, session: null };
   }
 
   take(what: string, text: string) {
     if (what === "start") {
-      Object.assign(this, { on: true, right: 0, missed: 0, lines: [] });
+      Object.assign(this, { on: true, right: 0, missed: 0, was: null, lines: [] });
       this.say("assistant", `With pleasure. ${this.item.ask}`);
     } else if (what === "stop") {
       if (this.on) this.last = { right: this.right, missed: this.missed };
@@ -116,6 +135,7 @@ export class FakeCoach {
       const good = this.item.accept.some((a) => a === text.toLowerCase().trim());
       this.say("user", text, good ? "right" : "give_up");
       const was = this.item;
+      this.was = { line: was.line, meaning: was.meaning, right: good, colour: good ? was.after : was.colour && "red", pitch: was.kind === "say" ? was.pitch : null };
       this.at += 1;
       if (good) this.right += 1;
       else this.missed += 1;
@@ -206,6 +226,8 @@ export class FakeHub {
   /** What he remembers: invented facts. */
   facts: MemoryFact[] = [];
   settings = new Map<string, string>();
+  reads: Record<string, number> = {};
+  readsMissing = false;
   coach = new FakeCoach();
   readings: Record<string, string> = { 今日: "きょう", 天気: "てんき", 大丈夫: "だいじょうぶ", 行: "い", 食: "た", 疲: "つか", 様: "さま", 日本語: "にほんご", 勉強: "べんきょう", 先生: "せんせい", 明日: "あした", 雨: "あめ" };
   readerMissing = false;
@@ -328,6 +350,14 @@ export class FakeHub {
     return m;
   }
 
+  read(sectionId: string, id: number): number {
+    if (id > (this.reads[sectionId] ?? 0)) {
+      this.reads[sectionId] = id;
+      this.push({ kind: "read", section: sectionId, id });
+    }
+    return this.reads[sectionId];
+  }
+
   push(event: Record<string, unknown>) {
     const data = new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
     for (const c of this.streams) c.enqueue(data);
@@ -380,6 +410,12 @@ export class FakeHub {
       return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
     }
     if (path === "/v1/sections") return this.json({ sections: this.sections });
+    if (path === "/v1/read") {
+      if (this.readsMissing) return this.json({ detail: "Not Found" }, 404);
+      if (req.method !== "POST") return this.json({ read: this.reads });
+      const body = (await req.json()) as { section: string; id: number };
+      return this.json({ section: body.section, id: this.read(body.section, body.id) });
+    }
     const msgs = path.match(/^\/v1\/sections\/([^/]+)\/messages$/);
     if (msgs) {
       const id = decodeURIComponent(msgs[1]);
@@ -1057,6 +1093,43 @@ export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
     fact(9, "Marcus drinks his coffee black", { heard: 2, ts: now - 40 * day, let_go: now - 9 * day, reason: "replaced", replaced_by: 5 }),
     fact(10, "Marcus works nights at the example bakery", { ts: now - 90 * day, let_go: now - 20 * day, reason: "stale" }),
   ];
+}
+
+export function seedGroups(hub: FakeHub, now = Date.now() / 1000) {
+  const at = (back: number, h: number, m: number) => {
+    const d = new Date(now * 1000);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, h, m).getTime() / 1000;
+  };
+  hub.messages = [];
+  for (let back = 9; back > 2; back--)
+    for (let i = 0; i < 6; i++) {
+      hub.say(`Note ${i + 1} for the example project`, "diablo", "user").ts = at(back, 9 + i, 10);
+      hub.say(`Noted, sir. That makes ${i + 1} today.`, "diablo", "assistant").ts = at(back, 9 + i, 11);
+    }
+  const lines: [number, number, number, string, string, Record<string, unknown>?][] = [
+    [2, 18, 40, "user", "What did the example shop say about the chair?"],
+    [2, 18, 41, "assistant", "It ships Friday, sir."],
+    [2, 18, 43, "assistant", "They apologise for the wait and take the delivery fee off."],
+    [1, 9, 12, "user", "Morning. Is the example parcel on its way?"],
+    [1, 9, 13, "user", "And did Alex Example write back?"],
+    [1, 9, 13, "assistant", "The parcel left the depot an hour ago, sir."],
+    [1, 9, 14, "assistant", "Alex wrote at eight. The plan stands."],
+    [1, 9, 16, "assistant", "I can read you the whole message if you want it."],
+    [1, 9, 17, "assistant", "I already put the kettle picture in your notes!", { persona: "milim" }],
+    [1, 9, 18, "assistant", "The blue one, like you asked.", { persona: "milim" }],
+    [1, 9, 24, "assistant", "And a red one, just in case.", { persona: "milim" }],
+    [1, 21, 5, "user", "Turn the corner lamp blue"],
+    [1, 21, 5, "assistant", "Done, sir. The corner lamp is blue, the others are off."],
+  ];
+  for (const [back, h, m, role, text, meta] of lines) hub.say(text, "diablo", role, meta).ts = at(back, h, m);
+}
+
+export async function fakeSay(hub: FakeHub, req: Request): Promise<Response> {
+  const { text, role, persona, section: id, ago } = (await req.json().catch(() => ({}))) as { text?: string; role?: string; persona?: string; section?: string; ago?: number };
+  const m = hub.say(text ?? "Hello, sir.", id ?? "diablo", role ?? "assistant", persona ? { persona } : {});
+  if (ago) m.ts -= ago;
+  hub.push({ kind: "message", section: id ?? "diablo", id: m.id });
+  return Response.json({ id: m.id, read: hub.reads });
 }
 
 /**

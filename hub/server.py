@@ -24,8 +24,9 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicemerge, voicetimes, wakepack, watch
+from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, wakepack, watch
 from . import cues
+from . import heard as heard_place
 from . import voiced as voiced_lines
 from . import green
 from . import livewords
@@ -310,6 +311,7 @@ class TalkIn(BaseModel):
     text: str
     conv: str = brains.MAIN
     turn: str = ""
+    guard: str = ""
 
 
 class ScreenIn(BaseModel):
@@ -408,6 +410,9 @@ class UsageIn(BaseModel):
     origin: str = ""
     ok: bool = True
     failure: str = ""
+    tokens_in: int = Field(0, ge=0, le=100_000_000)
+    tokens_out: int = Field(0, ge=0, le=100_000_000)
+    cost: Optional[float] = Field(None, ge=0, le=1000)
 
 
 class TaskIn(BaseModel):
@@ -553,7 +558,9 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     skip = tuple(part.strip() for part in (request.headers.get("x-stt-skip") or "").split(",") if part.strip())
     caller = re.sub(r"[^a-z]", "", (request.headers.get("x-stt-for") or "").lower())
     try:
-        text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller)
+        expect, meaning = await asyncio.to_thread(practice.expected)
+        asked = {"expect": expect, "meaning": meaning} if expect else {}
+        text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, **asked)
     except stt.TranscriptionError as error:
         raise HTTPException(status_code=503, detail=str(error))
     return {"text": text, "language": language, "backend": backend}
@@ -623,6 +630,8 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     acted = cues.read((body.expressive.strip() or (said or {}).get("expressive") or "")[:SPEECH_MAX_CHARS * 2])
     if acted and sentences.key(acted) == sentences.key(text):
         text = cues.over(text, acted)
+    else:
+        text = await asyncio.to_thread(practice.voiced, text)
     sent = []
     try:
         audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona, sent)
@@ -1012,7 +1021,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN
-    if plain_line:
+    if plain_line or body.practice and picking is None and question is None and edited is None and replied is None:
         practised = await practice_turn(text, body, source, aloud)
         if practised is not None:
             return practised
@@ -1054,9 +1063,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if question is not None:
         persona = personas.of_message(question)
     else:
+        words = files.unmarked(attached, text)
         addressed = body.persona or (aloud.persona if aloud is not None and answering is None else None)
-        persona = (None if answering is not None else replies.persona_for(replied, text, addressed)) or \
-            questions.answer_persona(answering, text, addressed, spoken=spoken_turn(source, addressed))
+        persona = (None if answering is not None else replies.persona_for(replied, words, addressed)) or \
+            questions.answer_persona(answering, words, addressed, spoken=spoken_turn(source, addressed))
     if question is not None:
         user_id = question["id"]
     else:
@@ -1104,7 +1114,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if replied is not None:
         notes = list(notes or []) + [replies.note(replied, persona)]
     if attached:
-        file_notes, file_images = files.for_turn(attached)
+        file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
         images = images + file_images
     where = {"kind": "turn", "section": section["id"], "source": source}
@@ -1171,6 +1181,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     reply_id = db.add_message(source, "assistant", reply, meta)
     cutoffs.stored(body.client_id, reply_id)
     voiced_lines.stored(body.client_id, reply_id)
+    heard_place.stored(body.client_id, reply_id)
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)
@@ -1235,12 +1246,14 @@ async def practice_turn(text, body, source, aloud=None):
     """His line as part of Japanese practice (hub/practice.py): the first question when he asks for
     practice, or what practice makes of his answer. None when the line is for the main brain."""
     aloud_now = said_aloud(body, source)
-    if standby.is_standby() or not body.practice and (aloud is not None or not aloud_now):
+    if standby.is_standby():
+        return practice_out(practice.gone()) if body.practice and answers.guesswork(text) else None
+    if not body.practice and (aloud is not None or not aloud_now):
         return None
     client_id = None if body.client_id is None else str(body.client_id)
     earlier = await asyncio.to_thread(practice.answered, client_id)
     if earlier:
-        return practice_out(earlier)
+        return None if earlier.get("passed") else practice_out(earlier)
     persona = body.persona or (aloud.persona if aloud is not None else None)
     found = None
     if await asyncio.to_thread(practice.waits, bool(body.practice), "voice" if aloud_now else source):
@@ -1282,6 +1295,7 @@ class PracticeIn(BaseModel):
     text: str = ""
     persona: Optional[str] = None
     item: str = ""
+    spoke: bool = False
     source: str = "app"
     client_id: Optional[str] = None
 
@@ -1330,8 +1344,8 @@ async def coach_peek(body: PracticeIn, _: dict = Depends(require_token)):
 
 @app.post("/v1/coach/silence")
 async def coach_silence(body: PracticeIn, _: dict = Depends(require_token)):
-    """The ears heard nothing in the question's window."""
-    found = await asyncio.to_thread(practice.silence, body.item)
+    """The ears heard nothing in the question's window, or with spoke, talk but no words in it."""
+    found = await asyncio.to_thread(practice.silence, body.item, spoke=body.spoke)
     return practice_out(found) if found else {"reply": "", "coach": None}
 
 
@@ -1612,6 +1626,7 @@ CARD_EARS_FRESH_S = 60
 class QuestionIn(BaseModel):
     model_config = {"extra": "allow"}
     conv: str = "main"
+    turn: str = ""
 
 
 class AnswerIn(BaseModel):
@@ -1639,13 +1654,15 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     arguments = body.model_dump()
     conv = arguments.pop("conv", None) or brains.MAIN
     origin = str(arguments.pop("origin", None) or "")[:160]
+    turn = str(arguments.pop("turn", None) or "")[:40] or None
+    persona = str(arguments.pop("persona", None) or "")
     try:
         ttl_s = arguments.pop("ttl_s", None)
         ttl_s = min(max(float(ttl_s), 60.0), questions.TTL_S) if ttl_s else None
     except (TypeError, ValueError):
         ttl_s = None
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s))}
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -1736,6 +1753,14 @@ async def upload_file(request: Request, name: str = "", caller: dict = Depends(r
     return files.public(record)
 
 
+@app.get("/v1/files/{file_id}/where")
+def file_where(file_id: str, _: dict = Depends(require_token)):
+    record = files.get(file_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="no such file")
+    return files.where(record)
+
+
 @app.get("/v1/files/{file_id}")
 def download_file(file_id: str, _: dict = Depends(require_token)):
     record = files.get(file_id)
@@ -1792,9 +1817,11 @@ def publish_voice(message_id):
 
 
 def spoken_versions(m):
-    """The two extra fields of a reply: expressive, as the model wrote it with its cues, and voice, what was
-    sent to which voice (hub/voiced.py). Both null for his own lines, and for replies from before they were kept."""
-    return {"expressive": m.get("expressive"), "voice": voiced_lines.summary(m.get("voiced"))}
+    """The extra fields of a reply: expressive, as the model wrote it with its cues, voice, what was sent to
+    which voice (hub/voiced.py), and aloud, how much of it was played (hub/heard.py). All null for his own
+    lines, and for replies from before they were kept."""
+    return {"expressive": m.get("expressive"), "voice": voiced_lines.summary(m.get("voiced")),
+            "aloud": heard_place.aloud(m["meta"]) if m["role"] == "assistant" else None}
 
 
 def message_out(m):
@@ -1824,6 +1851,23 @@ def section_messages(section_id: str, after: int = 0, limit: int = 100, before: 
     limit = max(1, min(limit, 500))
     rows = db.section_messages(section_id, after, limit, MAIN_SOURCES, before=before if after <= 0 else 0)
     return {"messages": [message_out(m) for m in rows]}
+
+
+class ReadIn(BaseModel):
+    section: str
+    id: int = Field(ge=0)
+
+
+@app.get("/v1/read")
+def read_marks(_: None = Depends(require_token)):
+    return {"read": readmarks.all_marks()}
+
+
+@app.post("/v1/read")
+def mark_read(body: ReadIn, _: None = Depends(require_token)):
+    if sections.find(body.section) is None:
+        raise HTTPException(status_code=404, detail="no such section")
+    return {"section": body.section, "id": readmarks.mark(body.section, body.id)}
 
 
 class ThreadIn(BaseModel):
@@ -1882,7 +1926,8 @@ HISTORY_PAGE = 60
 def history_out(m):
     meta = m["meta"] if isinstance(m["meta"], dict) else {}
     return {"id": m["id"], "ts": m["ts"], "role": m["role"], "text": m["text"], "channel": m["source"] or "",
-            "spoken": m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
+            "spoken": heard_place.aloud(meta) == "all" if m["role"] == "assistant"
+            else m["source"] == "voice" or bool(meta.get("voice")), "section": meta.get("section") or "",
             "persona": personas.of(meta.get("persona")), **spoken_versions(m),
             **({"client_id": str(meta["client_id"])} if meta.get("client_id") is not None else {}),
             **({"reply_to": meta["reply_to"]} if isinstance(meta.get("reply_to"), dict) else {}),
@@ -2065,6 +2110,22 @@ async def health_records(request: Request, _: dict = Depends(require_token)):
     except modules.healthdata.RecordsError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return result
+
+
+@app.get("/v1/health/meals")
+def health_meals_state(_: None = Depends(require_token)):
+    """How the meal log and Health Connect stand: written, waiting, read in and maybe logged twice."""
+    return modules.mealsync.status()
+
+
+@app.post("/v1/health/meals")
+async def health_meals(request: Request, _: dict = Depends(require_token)):
+    """The phone asks what changed in the meal log since its last write to Health Connect."""
+    body = await _small_json(request, PHONE_REPORT_BYTES, "the body")
+    try:
+        return await asyncio.to_thread(modules.mealsync.changes, body)
+    except modules.mealsync.SyncError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 PHONE_REPORT_BYTES = 20 * 1024
@@ -2255,7 +2316,9 @@ def usage_add(body: UsageIn, _: None = Depends(require_token)):
     if not 0 <= body.units <= 1_000_000:
         raise HTTPException(status_code=400, detail="units out of range")
     cost = usage.call_cost(body.service, body.model, body.unit, body.units) if body.ok else None
-    usage.record(body.service, body.model, body.unit, body.units, cost=cost, origin=body.origin or "client", ok=body.ok)
+    if cost is None and body.ok:
+        cost = body.cost
+    usage.record(body.service, body.model, body.unit, body.units, body.tokens_in, body.tokens_out, cost, origin=body.origin or "client", ok=body.ok)
     if body.failure == "credits" and body.service in usage.OUT_TRACKED:
         usage.mark_out(body.service, body.origin or "client")
     return {"ok": True}
@@ -2766,6 +2829,7 @@ async def write_brain(body: BrainIn, _: None = Depends(require_token)):
 
 class StopIn(BaseModel):
     section: str = ""
+    persona: str = ""
 
 
 @app.post("/v1/turns/stop")
@@ -2773,7 +2837,7 @@ async def stop_turn(body: StopIn, _: None = Depends(require_token)):
     section = sections.live(body.section.strip() or sections.MAIN_ID)
     if section is None:
         raise HTTPException(status_code=404, detail="no such section")
-    return {"stopped": await brains.stop(sections.conv_for(section["id"]))}
+    return {"stopped": await brains.stop(sections.conv_for(section["id"]), body.persona or None)}
 
 
 @app.post("/v1/brain/reset")
@@ -3117,7 +3181,7 @@ async def persona_talk(body: TalkIn, caller: dict = Depends(require_token)):
     the hub token may ask: it is the MCP server inside a persona's turn."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may talk between the personas")
-    return await talk.exchange(body.conv, body.persona, body.text, body.turn)
+    return await talk.exchange(body.conv, body.persona, body.text, body.turn, under=body.guard or None)
 
 
 async def with_threads(text, desktop):
@@ -3158,17 +3222,6 @@ async def voice_control(body: ControlIn, caller: dict = Depends(require_token)):
         act = None
     return {"act": act, "jev_ms": (answer or {}).get("ms"), "hub_ms": round((time.time() - started) * 1000),
             "choice": (answer or {}).get("desktop"), "confidence": (answer or {}).get("desktop_confidence")}
-
-
-class MergeIn(BaseModel):
-    turns: list[dict] = []
-
-
-@app.post("/v1/voice/merge")
-async def voice_merge(body: MergeIn, caller: dict = Depends(require_token)):
-    """One spoken reply for a burst of spoken turns: {"turns": [{"heard", "reply"}], oldest first}
-    gives {"say", "via", "ms"}. An empty say means the merge failed; the ears then make their own."""
-    return await voicemerge.merge(body.turns)
 
 
 class SumUpIn(BaseModel):
@@ -3220,6 +3273,31 @@ def voice_cut(body: VoiceCutIn, caller: dict = Depends(require_token)):
     if not body.client_id.strip():
         raise HTTPException(status_code=400, detail="client_id is needed")
     stored = cutoffs.note(body.client_id.strip(), body.heard, body.cut_in)
+    return {"ok": True, "stored": stored}
+
+
+class VoicePlaceIn(BaseModel):
+    client_id: str = ""
+    message: str = ""
+    said: list[str] = []
+    over: bool = False
+    state: str = ""
+
+
+@app.post("/v1/voice/place")
+def voice_place(body: VoicePlaceIn, caller: dict = Depends(require_token)):
+    """How far the desk's voice got in a reply: every line heard, the last one up to the word it stopped on,
+    and whether the whole reply was said. The reply gets meta.voice_place, or loses it. state is how much of
+    the reply was played, kept as meta.aloud (hub/heard.py)."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may report what was said")
+    if not body.client_id.strip() and not body.message.strip():
+        raise HTTPException(status_code=400, detail="client_id or message is needed")
+    stored, changed = heard_place.note(body.said, body.over, body.client_id.strip(), body.message.strip(), body.state)
+    if changed is not None:
+        m = db.get_message(changed)
+        publish({"kind": "voice_place", "section": (m["meta"] or {}).get("section") or sections.MAIN_ID, "id": changed,
+                 "place": (m["meta"] or {}).get("voice_place"), "aloud": heard_place.aloud(m["meta"])})
     return {"ok": True, "stored": stored}
 
 
@@ -3386,6 +3464,7 @@ async def on_startup():
     db.init(DB_PATH)
     if not standby.is_standby():
         await asyncio.to_thread(split_personas)
+        await asyncio.to_thread(brains.light_sessions)
     await asyncio.to_thread(brains.ensure_skills)
     events.bind(asyncio.get_running_loop())
     closing.install()
@@ -3424,6 +3503,7 @@ async def on_startup():
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
     asyncio.create_task(modules.meals.sorter())
+    asyncio.create_task(modules.mealsync.run())
     asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())

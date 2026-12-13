@@ -1,0 +1,31 @@
+{
+  "0.54.0": [
+    "A Calendar room with your study plan, term by term",
+    "See what you have passed and what is still missing",
+    "Try an extra year without changing the real plan",
+    "Exams and deadlines listed with their dates"
+  ],
+  "0.53.0": [
+    "Messages sent close together share one name and time",
+    "Every group shows when its first message came",
+    "A line with the full date marks each new day",
+    "A New line marks where you left off",
+    "Reading on one device clears the New line on the others"
+  ],
+  "0.52.0": [
+    "Meals you log with Diablo show up in Google Health",
+    "Food you log in Google Health counts in Meals",
+    "Meals in both places are marked as possible duplicates"
+  ],
+  "0.51.0": [
+    "The coach lets you guess a word before telling its meaning",
+    "The practice word shows its colour",
+    "The practice word shows its pitch, step by step"
+  ],
+  "0.50.0": [
+    "Kana readings sit only above kanji, not the whole word",
+    "Tidier, grouped sidebar with an icon on every entry",
+    "Taste moved to Meals and Voice cues to Settings",
+    "Every app update now tells you what changed"
+  ]
+}

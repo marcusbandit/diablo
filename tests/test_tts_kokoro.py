@@ -89,7 +89,7 @@ class TestOrder(unittest.TestCase):
         s.persona = personas.MILIM
         s._cloud_wav = mock.Mock(return_value=None)
         s._fetch("Lights on!", personas.voiced(CFG, personas.MILIM))
-        self.assertEqual(engine.said, [("Lights on!", "af_heart")])
+        self.assertEqual(engine.said, [("Lights on.", "af_heart")])
 
     def test_the_local_voices_are_settings(self):
         engine = FakeEngine()

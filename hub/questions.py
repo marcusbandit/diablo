@@ -335,8 +335,9 @@ def public(question):
 turns = {}
 
 
-def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED):
-    """Store a new pending question in conv; any pending one there is superseded. Raises ValueError.
+def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None):
+    """Store a new pending question in conv; the pending ones there are superseded, except those the other
+    persona asked. Raises ValueError.
 
     turn names the brain turn that asked, so only that turn's reply carries it; in the hub process it
     comes from turns, which the brain fills while a turn holds the conversation. ttl_s overrides
@@ -356,10 +357,14 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         rule = standing.match(approval["kind"], approval["target"], approval.get("detail") or "")
         if rule is not None:
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
+    persona = personas.valid(persona)
     for old in pending(conv, now):
-        _change(old, "superseded", now, expect="pending")
+        if not (persona and old.get("persona") and old["persona"] != persona):
+            _change(old, "superseded", now, expect="pending")
     question = dict(body, id=new_id(), conv=conv, state="pending", created=now, updated=now, turn=turn,
                     expires=now + (ttl_s or ttl()), claimed=False, message=None, section=None, threads=[])
+    if persona:
+        question["persona"] = persona
     if action:
         question["action"] = action
     if origin:
@@ -856,11 +861,11 @@ def tool_text(question):
             f"[answer to question {question['id']}: ...]. It expires in {int(ttl() // 60)} minutes.")
 
 
-def call(name, arguments, conv):
+def call(name, arguments, conv, turn=None, persona=None):
     """ask_user and cancel_question, for the api brain and for the MCP server when the hub is away."""
     if name == "ask_user":
         try:
-            return tool_text(ask(conv, arguments))
+            return tool_text(ask(conv, arguments, turn=turn, persona=persona))
         except ValueError as error:
             return f"not asked: {error}"
     if name == "cancel_question":
@@ -873,16 +878,15 @@ ASK_TOOL = {
     "name": "ask_user",
     "description": (
         "Ask Marcus one question with two to four choices and wait for his pick, the way a form does, instead of "
-        "asking in prose. Use it when a choice is genuinely his. The hub shows it as buttons in his apps and a "
-        "keyboard on Telegram and reads it aloud on a spoken turn, and on a turn from his desk also draws the options "
-        "on his screen as cards, one per option, the recommended one marked; his answer comes back as a new turn "
+        "asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on "
+        "a spoken turn; his answer comes back as a new turn "
         "[answer to question <id>: <label>]. One question at a time: a new one replaces any still open. After "
         "calling it, end your turn with at most one short line."
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "question": {"type": "string", "description": "the question, one sentence ending in a question mark"},
+            "question": {"type": "string", "description": "one sentence ending in a question mark"},
             "header": {"type": "string", "description": "a label of one to three words, like Ship it or Model"},
             "options": {
                 "type": "array",

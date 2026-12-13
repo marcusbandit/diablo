@@ -347,6 +347,8 @@ class FakeSession:
         self.conv, self.lane, self.used, self.tokens, self.busy = conv, None, False, 0, False
         self.closed = False
         self.seen = {}
+        self.compacted = False
+        self.tasks = []
 
     def alive(self):
         return not self.closed

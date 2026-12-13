@@ -150,7 +150,7 @@ class TestStop(EditCase):
         response, stop = self.stop(True, section="diablo")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"stopped": True})
-        stop.assert_awaited_once_with(server.sections.conv_for("diablo"))
+        stop.assert_awaited_once_with(server.sections.conv_for("diablo"), None)
 
     def test_nothing_running_says_so_and_a_missing_section_is_a_404(self):
         response, _ = self.stop(False)

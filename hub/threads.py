@@ -507,14 +507,16 @@ def publish(changes=None):
     events.publish(event)
 
 
-def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=None, recent_ids=None, persona=None):
+def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=None, recent_ids=None, persona=None,
+             seen=(), given=None):
     """The retrieved context for one turn, or None when there is nothing to say.
 
     held is the thread whose recent turns the warm claude session already carries;
     its turns are not repeated, only its descriptor. recent_ids are the message ids of the
     rolling window (hub/rolling.py), which the bracket carries already: a thread's turns
     among them are left out, so what comes here is older than the window. With a persona, only
-    her own turns and the facts she reads.
+    her own turns and the facts she reads. seen is the warm session's record of what it holds
+    (hub/rolling.py); what it names is left out, and given collects the keys of what goes in.
     """
     now = time.time() if now is None else now
     max_chars = int(max_chars or _num("threads.context_chars", CONTEXT_CHARS))
@@ -525,10 +527,13 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
         watches = db.watches_in("open", "asking", "held")
     except Exception:
         watches = []
-    if watches:
-        state.append("T3 threads you watch: " + "; ".join(
-            f"{clip(w['title'], 50)} on {w['env']}{' (waiting on him)' if w['state'] != 'open' else ''}" for w in watches[:5]) + ".")
-    blocks = []
+    watching = "T3 threads you watch: " + ("; ".join(
+        f"{clip(w['title'], 50)} on {w['env']}{' (waiting on him)' if w['state'] != 'open' else ''}" for w in watches[:5]) or "none") + "."
+    told = any(key[0] == "now" for key in seen)
+    news = ("now", watching) not in seen and bool(watches or told)
+    if news:
+        state.append(watching)
+    blocks, block_keys = [], []
     shown_turns = set()
     if not result.minimal:
         for thread_id in result.relevant[:RELEVANT_MAX]:
@@ -536,7 +541,7 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
             if thread is None:
                 continue
             head = f"Thread \"{thread['title']}\" ({thread['id']}), active {age_words(thread['last_active'], now)}: {thread['descriptor'] or 'no descriptor yet'}"
-            lines = []
+            lines, keys = [], []
             rows = db.thread_messages(thread_id, limit=THREAD_TURNS * 3 + 2 + len(recent_ids or ()))
             if recent_ids is not None:
                 rows = [m for m in rows if m["id"] not in recent_ids]
@@ -545,11 +550,18 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
                 found = [t for t in found if t.get("persona") == personas.of(persona)][:THREAD_TURNS]
             if thread_id == held:
                 lines.append("  (its latest turns are already in this session, except any listed here)")
+                keys.append(None)
                 found = [t for t in found if not seen_by_claude(t)]
+            if seen:
+                found = [t for t in found if ("id", t["ids"][0]) not in seen and ("older", t["ids"][0]) not in seen]
             for i, turn in enumerate(found):
                 shown_turns.add(tuple(turn["ids"]))
                 lines.append("  " + context._turn_line(turn, i < 2))
-            blocks.append([head] + lines)
+                keys.append(("older", turn["ids"][0]))
+            about = ("thread", thread_id, thread["descriptor"])
+            if lines or about not in seen:
+                blocks.append([head] + lines)
+                block_keys.append([about] + keys)
     recent = last_turns(1 if persona is None else 6, skip=said, now=now) if recent_ids is None else []
     if persona is not None:
         recent = [t for t in recent if t.get("persona") == personas.of(persona)][:1]
@@ -577,6 +589,9 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
         out = "\n".join(parts) + ")"
     if len(parts) == 1:
         return None
+    if given is not None:
+        given += [("now", watching)] if news else []
+        given += [key for block, keys in zip(blocks, block_keys) for key in keys[:len(block)] if key]
     return out[:max_chars - 1] + ")" if len(out) > max_chars else out
 
 
@@ -858,9 +873,17 @@ async def migrate(pause=2.0):
         await asyncio.sleep(pause)
 
 
+def answer_to(message):
+    """The stored reply to one of his lines, or None when it has none."""
+    client_id = (message["meta"] or {}).get("client_id") if isinstance(message["meta"], dict) else None
+    reply = db.reply_by_client_id(client_id) if client_id else None
+    return db.get_message(reply["id"]) if reply is not None else None
+
+
 def history(query, limit=8, persona=None):
     """thread_history for the brain: matching turns from the whole main history, newest first. It
-    searches both personas' turns; with persona, the other one's lines name her instead of "you"."""
+    searches both personas' turns; with persona, the other one's lines name her instead of "you". A line of
+    his that matches comes with its answer, so an answer in other words is never taken for a missing one."""
     query = str(query or "").strip()
     if not query:
         return "Give a few words to search for."
@@ -877,6 +900,11 @@ def history(query, limit=8, persona=None):
             theirs = persona is not None and personas.of_message(message) != personas.of(persona)
             who = "he said" if message["role"] == "user" else (f"{personas.name(personas.of_message(message))} said" if theirs else "you said")
             lines.append(f"- {age_words(message['ts'])}: {who} \"{clip(message['text'], 220)}\"")
+            answer = answer_to(message) if message["role"] == "user" else None
+            if answer is not None and all(answer["id"] != hit["id"] for hit in hits):
+                mine = persona is None or personas.of_message(answer) == personas.of(persona)
+                lines.append(f"  {'you' if mine else personas.name(personas.of_message(answer))} answered "
+                             f"\"{clip(answer['text'], 220)}\"")
     if persona is not None:
         from . import talk
 

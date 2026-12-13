@@ -153,6 +153,24 @@ def report_sent(cfg, client_id, lines):
     threading.Thread(target=send, name="sent-report", daemon=True).start()
 
 
+def report_place(cfg, said, over, client_id="", message="", state=""):
+    """Tells the hub how far into a reply the voice got (POST /v1/voice/place), so the chat can mark the
+    place, or take the mark away once the whole reply was said, and with state how much of it was played
+    (all, part, short, cut or none), so the chat says spoken only of what was. On a thread."""
+    if not (said or state) or not (client_id or message):
+        return
+    body = {"client_id": client_id or "", "message": message or "", "said": list(said or []), "over": bool(over),
+            "state": state or ""}
+
+    def send():
+        try:
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/place", headers=_headers(cfg), json=body, timeout=5)
+        except (httpx.HTTPError, KeyError, ValueError) as error:
+            log.warning("could not tell the hub how far the voice got: %s", error)
+
+    threading.Thread(target=send, name="place-report", daemon=True).start()
+
+
 def practice_peek(cfg, item_id, text):
     """Hands the hub an answer it needs a model for while the ears still listen (POST /v1/coach/peek), on
     a thread, so the judging is under way when he has finished."""
@@ -177,21 +195,27 @@ def practice_stop(cfg):
     threading.Thread(target=send, name="practice-stop", daemon=True).start()
 
 
-def practice_silence(cfg, item_id):
-    """Tells the hub a practice question got no answer (POST /v1/coach/silence); gives what practice says
-    to that, the question once more or nothing."""
-    response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/silence", headers=_headers(cfg), json={"item": item_id},
+def practice_silence(cfg, item_id, spoke=False):
+    """Tells the hub a practice question got no answer (POST /v1/coach/silence), or with spoke that he
+    said something no words came out of; gives what practice says to that."""
+    response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/silence", headers=_headers(cfg), json={"item": item_id, "spoke": spoke},
                           timeout=8)
     response.raise_for_status()
     return response.json()
 
 
-def report_usage(cfg, service, model, unit, units, origin, ok=True, failure=""):
+def report_usage(cfg, service, model, unit, units, origin, ok=True, failure="", tokens_in=0, tokens_out=0,
+                 cost=None):
     """Tells the hub about one paid call made here, on a thread so speech never waits on it. failure
-    "credits" says the provider refused it for want of credits, so the hub can tell Marcus."""
+    "credits" says the provider refused it for want of credits, so the hub can tell Marcus. cost is what
+    the provider said the call cost, in USD."""
     body = {"service": service, "model": model, "unit": unit, "units": units, "origin": origin, "ok": ok}
     if failure:
         body["failure"] = failure
+    if tokens_in or tokens_out:
+        body["tokens_in"], body["tokens_out"] = int(tokens_in or 0), int(tokens_out or 0)
+    if cost is not None:
+        body["cost"] = cost
 
     def send():
         try:

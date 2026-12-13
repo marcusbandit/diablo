@@ -89,6 +89,14 @@ export class Hub {
     return (await this.call<{ messages?: Message[] }>("GET", `/v1/sections/${enc(section)}/messages?${q}`)).messages ?? [];
   }
 
+  async readMarks(): Promise<Record<string, number>> {
+    return (await this.call<{ read?: Record<string, number> }>("GET", "/v1/read")).read ?? {};
+  }
+
+  async markRead(section: string, id: number): Promise<number> {
+    return (await this.call<{ id: number }>("POST", "/v1/read", { section, id })).id;
+  }
+
   /** One turn. The hub never runs the same client id twice, so a retry is safe. */
   async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal, replyTo?: number): Promise<ChatReply> {
     const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}), ...(replyTo != null ? { reply_to: replyTo } : {}) };
@@ -303,6 +311,11 @@ export class Hub {
     return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
   }
 
+  /** How many meals have gone to and come from Health Connect. */
+  mealSync(): Promise<unknown> {
+    return this.call("GET", "/v1/health/meals");
+  }
+
   /** Stores one file on the hub; a message then names it by its id. */
   upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
     return this.call("POST", `/v1/files?name=${enc(name)}`, undefined, { timeoutMs: UPLOAD, raw: { type: type || "application/octet-stream", bytes } });
@@ -315,7 +328,8 @@ export class Hub {
 
   /** The newest build of this app the hub knows of, or null when there is none. */
   async appRelease(): Promise<AppRelease | null> {
-    return (await this.call<{ release?: AppRelease | null }>("GET", "/v1/app/release", undefined, { timeoutMs: RELEASE })).release ?? null;
+    const out = await this.call<{ release?: AppRelease | null; changes?: AppRelease["changes"] }>("GET", "/v1/app/release", undefined, { timeoutMs: RELEASE });
+    return out.release ? { ...out.release, changes: out.changes ?? [] } : null;
   }
 
   /** The APK of the release with `tag`, served by the hub, with the token header it wants. */

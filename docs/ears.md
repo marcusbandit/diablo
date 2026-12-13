@@ -102,7 +102,8 @@ so far to the hub (`POST /v1/ears/words`, docs/api.md).
   on them. The turn's end, its transcription and its request are the same with and without them.
 - Nothing is written down before there is speech in a turn the name, a follow-up window, practice or
   speech control opened, and nothing is sent before 0.2 s of it is his. Someone else's talk goes in as silence.
-- Words only get added (`livewords.grown`). What is shown never changes before the final.
+- Words only get added (`livewords.grown`). What is shown never changes before the final. Coach mode
+  is the one exception: the phrase he is still saying may change until he pauses (docs/stt.md).
 - They carry the client id of the chat request, so every screen knows which stored line is the same one.
   `answer_or_background` hands them over; a turn that ends any other way (heard nothing, noise, a
   misfire, a goodbye, a command done on the desktop) takes them down.
@@ -142,9 +143,12 @@ it, or he goes quiet.
 
 - The audio for a right answer and the next question is made while he thinks.
 - A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
-  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, and 9 s after a
-  line that only repeats the question or hums, so the meaning can still follow. That first unsettled
-  reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, 3 s after a
+  line that only repeats the question, so the meaning can still follow, 0.9 s after a no to "do you know it", and 9 s after a hum. That first
+  unsettled reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+- Every line of his goes to the hub, which always has something to say to it. Only a window without words
+  is silence. When the hub needs the model, which takes 1 to 5 s, the `filler` of the question is said
+  after 0.8 s, so he hears that he was heard.
 - An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
   silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
   voice. Every question window uses it, not only practice.
@@ -322,17 +326,27 @@ waits its turn or runs at once beside the first:
 
 `voice.parallel` set to 0 makes every second request wait, as before.
 
-## Several things in a row, one reply
+A line to the other persona never waits, spoken or typed: while Diablo works, one to Milim runs at once in a
+fork of her own session, and the other way round (`brains.in_turn`). Her lines stay in order among
+themselves. Each side turn has a lock guard of its own (`lockguard.guard_key`).
+
+## Several things in a row
 
 He often says several things in a row. A turn that starts while an earlier one is still thinking,
 or its answer is still unsaid, joins that turn's burst (`voice/burst.py`). Each turn still goes to
 the hub on its own and its reply lands in the chat, but nothing of the burst is spoken while it
 grows: no first lines past the first turn's, no answers in order. Once the newest turn is in and he
-has been quiet for `ears.burst_quiet_s` (2 s), the ears send every answer, oldest first, to
-`POST /v1/voice/merge`, and Haiku (`hub/voicemerge.py`) folds them into one short spoken reply,
-the newest order first and the rest briefly. The merge runs while the ears listen; a turn that
-starts meanwhile puts the burst back and joins it. When the hub cannot merge, the ears say the
-newest answer whole and the first sentence of each earlier one.
+has been quiet for `ears.burst_quiet_s` (2 s), the ears say the answers one after the other, newest first
+(`say_burst`), each in its own words, voice and card, so what he hears is what the chat holds. The newest is
+said whole. The earlier ones share `EARLIER_CHARS` (700): one that does not fit stops at a sentence, one with
+no room left is only in the chat, and "The rest is in the chat." ends the burst. An answer word for word like
+another is said once. His name over one drops the ones behind it. While practice is on every answer is said
+whole, and one reply may run to `spoken.READ_CHARS` instead of being summed up, and only then comes the next
+question.
+
+Until 2026-12-12 Haiku folded a burst into one short reply. It retold the answers instead of saying them: asked
+to introduce herself in Japanese behind another request, Milim said that she had done so, and the chat
+held neither what was heard nor a sign that the answer was not (#609).
 
 A turn alone is as before: a quick answer is spoken at once, a slow one says its sentences while
 it works and the rest when it lands. A reply he cuts off with the name stops and is never said
@@ -556,6 +570,10 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   hub which lines he heard to the end and which one he stopped (`POST /v1/voice/cut`, by the
   client id the line went with), and every later bracket says beside that turn that he cut it
   off and never heard the rest (hub/cutoffs.py, docs/api.md).
+- A reply that stopped part way keeps its place: cut off, a read aloud he stopped, or a long one summed up.
+  The ears send the words really heard, up to the one he stopped on (`captions.words_heard`,
+  `POST /v1/voice/place`), and the hub finds them in the written reply (hub/heard.py) for the chat to mark.
+  Read to the end, also after "read it all", the mark goes.
 - While he listens, from before the listening chime to the done chime, every MPRIS player
   that was playing (Spotify, Firefox, AniBeam) is paused, then exactly those resume. A
   request to pause the music runs after that, so it sticks.

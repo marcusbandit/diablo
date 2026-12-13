@@ -108,6 +108,28 @@ STRETCH_LINES = {
 REST_LINES = ["You trained hard. Just stretch.", "Rest day. Loosen up what you used.",
               "Nothing heavy today. Breathe and hold."]
 
+GENTLE_FOR = {"hurt": "hurt", "rest": "rest", "training": "recovery"}
+GENTLE_DAY = {"recovery": "recovery day", "hurt": "a gentle day", "rest": "a rest day"}
+GENTLE_PASS = {
+    "recovery": "Recovering from heavy training. A pass doesn't count against you.",
+    "hurt": "Something hurts today. A pass doesn't count against you.",
+    "rest": "It's a rest day. A pass doesn't count against you.",
+}
+
+LOG_TRAINING = "Log any training from the card or the receipts"
+TRAINING_COUNTS = {
+    "reported": {
+        "title": "You say when you're sore",
+        "rows": (LOG_TRAINING, "Press \"It hurts\" and that spot gets a break", "Trained today? Stretches only"),
+        "example": "Climbing 2h hard. Stretches only the rest of the day",
+    },
+    "estimated": {
+        "title": "It knows when you're tired",
+        "rows": (LOG_TRAINING, "Tired muscles sit out or ask for less", "After a heavy day, stretches only"),
+        "example": "Climbing 2h hard. Stretches only until tomorrow 14:20",
+    },
+}
+
 # Past the day's target every card is a bonus: it still asks, it doesn't press.
 BONUS_LINES = {
     "mild": ["Target's in. Another {set} if you feel like it.", "Bonus set. {set}, or pass. Both are fine.",
@@ -1565,6 +1587,7 @@ class Card:
             if isinstance(o, dict) and isinstance(o.get("exercise"), str):
                 o["exercise"] = catalog.current(o["exercise"])
         self.at = 0
+        self.passed = []
         self.calm = bool(args.calm)
         # The day's push-ups are in: the card is a bonus, passing it is free and quick.
         self.bonus = bool(self.reminder_mode and self.challenge and self.challenge.get("left", 1) <= 0)
@@ -2287,7 +2310,7 @@ class Card:
             return ""
         if o.get("easy"):
             return o["easy"]
-        return "recovery" if o.get("gentle") else ""
+        return GENTLE_FOR.get(o.get("gentle_for"), "recovery") if o.get("gentle") else ""
 
     def where_page(self):
         self.pain_zoom_region = None
@@ -2511,6 +2534,7 @@ class Card:
     def swap(self, step=1):
         if self.closing or len(self.offer) < 2:
             return
+        self.passed = [name for name in self.passed if name != self.exercise] + [self.exercise]
         self.at = (self.at + step) % len(self.offer)
         self.show_offer()
 
@@ -2615,10 +2639,12 @@ class Card:
     def answer(self, result):
         """What the card prints for the daemon: JSON with the exercise it was about."""
         gentle = self.calm or self.bonus or self.easy_now()
+        passed = [name for name in self.passed if name != self.exercise]
+        about = {"exercise": self.exercise, **({"swapped": passed} if passed else {})}
         if result == "skip" or (result == "done 0" and gentle):
-            return json.dumps({"result": "pass" if gentle else "skip", "exercise": self.exercise})
+            return json.dumps({"result": "pass" if gentle else "skip", **about})
         if result.startswith("done "):
-            return json.dumps({"result": "done", "did": int(result.split()[1]), "exercise": self.exercise})
+            return json.dumps({"result": "done", "did": int(result.split()[1]), **about})
         return result
 
     # The hold timer, for stretches: counts the hold down, each side in turn, then logs it.
@@ -2961,7 +2987,7 @@ class Card:
             # Past the target nothing is short: it's all extra.
             pool = [f"{did} extra. Every one counts.", "Bonus reps are still reps. Logged."]
         elif self.easy_now() and did < n:
-            part_txt = "recovery day" if self.easy_now() == "recovery" else f"sore {catalog.PART_NAMES.get(self.easy_now(), 'muscles')}"
+            part_txt = GENTLE_DAY.get(self.easy_now()) or f"sore {catalog.PART_NAMES.get(self.easy_now(), 'muscles')}"
             pool = [f"{did} on {part_txt}. That counts.", f"{did}. Gentle is fine today. Logged."]
         elif did > n:
             pool = [f"{did}? Hell yes. Above the ask.", f"{did} when I asked for {n}. That's how it's done."] if spicy \
@@ -3060,9 +3086,8 @@ class Card:
             self.eyebrow.set_color(SLATE["fg8"])
             if self.easy_now() and not (self.calm or self.bonus):
                 set_headline(self.line, random.choice(HURT_PASSES))
-                why_msg = ("Recovering from heavy training. A pass doesn't count against you."
-                           if self.easy_now() == "recovery"
-                           else f"Your {catalog.PART_NAMES.get(self.easy_now(), 'muscles')} hurt. A pass doesn't count against you.")
+                why_msg = (GENTLE_PASS.get(self.easy_now())
+                           or f"Your {catalog.PART_NAMES.get(self.easy_now(), 'muscles')} hurt. A pass doesn't count against you.")
                 self.after.append(label(why_msg, "meta big"))
             elif self.calm:
                 set_headline(self.line, "Fine. Rest up, then.")
@@ -3621,20 +3646,15 @@ class Card:
 
         # Training counts: what you did elsewhere buys you rest.
         rest_rows = vbox(10)
-        for title, body in (
-            ("Log it in a few clicks", "\"I trained today\" on the card, or Log training on the receipts. Climbing, weights, a run, "
-                                       "anything, with how long and how hard."),
-            ("Sore parts get a break", "Climbed yesterday? Back and core exercises sit out, and push-ups ask for less."),
-            ("A heavy day means stretches only", "After two hard hours the cards turn into calm stretches, "
-                                                 "and passing one costs nothing."),
-        ):
-            text = vbox(3, label(title, "row-title", xalign=0), label(body, "row-body", wrap=True, xalign=0, width=40))
+        counts = TRAINING_COUNTS[self.args.recovery]
+        for title in counts["rows"]:
+            text = vbox(0, label(title, "row-title", wrap=True, xalign=0, width=40))
             text.set_hexpand(True)
             row = vbox(0, text, cls="row")
             rest_rows.append(row)
         climb = vbox(0, FigureView(figure.TRAINING["climbing"], WORKED, scale=3, crop=(96, 0, 156, 192)), cls="stage")
         climb.set_valign(Gtk.Align.START)
-        pill = label("Climbing 2h hard. Stretches only until tomorrow 14:20", "rest-pill", wrap=True, width=30)
+        pill = label(counts["example"], "rest-pill", wrap=True, width=30)
         pill.set_margin_top(12)
         side = vbox(0, climb, pill)
         side.set_size_request(220, -1)
@@ -3643,7 +3663,7 @@ class Card:
         self.stack.add_named(vbox(
             12,
             PixelText("TRAINING COUNTS", 18, EYEBROW_COLOR[0], spacing=4),
-            PixelText("It knows when you're tired", 36, SLATE["fg10"]),
+            PixelText(counts["title"], 36, SLATE["fg10"]),
             body,
         ), "7")
 

@@ -18,7 +18,7 @@ import logging
 import time
 
 from .. import events
-from . import calendar, food, groceries, health, jorbis, lights, machines, mail, meals, network, parcels, phone, reminders, purchase, selftest, taste, today, usage, workout
+from . import calendar, food, groceries, health, jorbis, lights, machines, mail, meals, mealsync, network, parcels, phone, reminders, purchase, selftest, taste, today, usage, workout
 from .common import ActFailed, notice, unavailable
 
 log = logging.getLogger(__name__)

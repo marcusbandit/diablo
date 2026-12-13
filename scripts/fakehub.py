@@ -63,7 +63,8 @@ def build():
                      "spoken": channel == "voice" or (channel == "telegram" and n % 3 == 0), "section": ""})
         mid += 1
         rows.append({"id": mid, "ts": at + 4, "role": "assistant", "text": reply, "channel": channel,
-                     "spoken": channel == "voice", "section": "", **spoken_as(reply)})
+                     "spoken": channel == "voice" and n % 5 == 0, "section": "",
+                     "aloud": ("all", "cut", "none", "part", "short")[n % 5] if channel == "voice" else None, **spoken_as(reply)})
     return rows
 
 

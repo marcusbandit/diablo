@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import charter, db, devices, events, lockguard, mcp_server, modules, sections, server, standby, studyplan
+from hub import charter, db, devices, events, lockguard, mcp_server, modules, packs, sections, server, standby, studyplan
 from hub.modules import calendar
 
 TOKEN = "test-token"
@@ -390,7 +390,8 @@ class PanelTest(CalendarCase):
         self.assertFalse((names | {"calendar_show"}) & lockguard.SAFE_HOUSE)
         for name in names | {"calendar_show"}:
             self.assertIn(name, events.PLAIN)
-        self.assertIn("study_plan", charter.charter("diablo"))
+        self.assertIn("study_plan", charter.PACKED["study"])
+        self.assertEqual(set(packs.house_tools("study")), {f"mcp__diablo__{name}" for name in names | {"calendar_show"}})
         self.assertEqual(sections.default_panels("calendar"), ["calendar"])
 
 

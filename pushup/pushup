@@ -65,6 +65,7 @@ DEFAULTS = {
     "sound": True,
     "spice": "spicy",
     "mode": "schedule",
+    "recovery": catalog.RECOVERY_MODES[0],
     "challenge_start": "",
     "challenge_days": 30,
     "target_start": 50,
@@ -143,6 +144,7 @@ def load_config():
     cfg["gear"] = [t for t in catalog.TOOLS if t in cfg["gear"]]
     cfg["split"] = schedule.normalize_split(cfg.get("split"))
     cfg["goals"] = schedule.normalize_goals(cfg.get("goals"))
+    cfg["recovery"] = catalog.recovery_mode(cfg)
     cfg.pop("snooze_minutes", None)
     return cfg
 
@@ -435,6 +437,7 @@ def overview(entries=None, now=None):
         "reason": dp["reason"],
         "rest": dp["rest"],
         "gentle": dp["gentle"],
+        "recovery": cfg["recovery"],
         "sore_parts": dp["sore_parts"],
         "sore_tendons": dp["sore_tendons"],
         "hurting_muscles": [{"name": h["name"], "label": h["label"], "side": h["side"]} for h in dp["hurting_muscles"]],
@@ -914,7 +917,8 @@ def run_intro(env=None, page=1):
         picked = list(catalog.DEFAULT_EXERCISES)
     goals = sorted({STRETCHES[s]["goal"] for s in cfg["stretches"]})
     choice = overlay(["--intro", "--spice", cfg["spice"], "--level", current, "--page", str(page),
-                      "--picked", ",".join(picked), "--goals", ",".join(goals), "--gear", ",".join(cfg["gear"])], env)
+                      "--picked", ",".join(picked), "--goals", ",".join(goals), "--gear", ",".join(cfg["gear"]),
+                      "--recovery", cfg["recovery"]], env)
     try:
         answer = json.loads(choice)
     except ValueError:
@@ -1174,7 +1178,7 @@ def goal_range(cfg, entries, exercise, load, now=None):
 
 def option(cfg, entries, exercise, load, now=None, day_plan=None):
     lo, hi, why = plan(cfg, entries, exercise, now)
-    t_load = catalog.tendon_loads(entries, time.time() if now is None else now)
+    _, t_load = catalog.guessed_loads(cfg, entries, time.time() if now is None else now)
     factor = catalog.recovery_factor(exercise, load, t_load)
     goal = usual = random.randint(lo, hi)
     if factor < 0.9:
@@ -1200,6 +1204,7 @@ def option(cfg, entries, exercise, load, now=None, day_plan=None):
         out["easy"] = h["part"]
     elif day_plan and day_plan.get("gentle"):
         out["gentle"] = True
+        out["gentle_for"] = day_plan["gentle_for"]
     if day_plan:
         out["day_label"] = day_plan["label"]
     return out
@@ -1211,8 +1216,7 @@ def available(cfg):
 
 def options(cfg, entries, now=None, week=None):
     now = time.time() if now is None else now
-    load = catalog.loads(entries, now)
-    t_load = catalog.tendon_loads(entries, now)
+    load, t_load = catalog.guessed_loads(cfg, entries, now)
     dp = schedule.day_plan(cfg, entries, now, day_of)
     if cfg.get("mode", "schedule") == "schedule" and dp["exercises"]:
         return [option(cfg, entries, e, load, now, day_plan=dp) for e in dp["exercises"]]
@@ -1224,19 +1228,24 @@ def options(cfg, entries, now=None, week=None):
             and not any(hurt_weight(e, h) >= 0.7 for h in hurts.values())]
     if not pool:
         pool = [max(usable, key=lambda e: catalog.recovery_factor(e, load, t_load))]
-    return [option(cfg, entries, e, load, now, day_plan=dp) for e in shuffle(pool, entries, now, week=week)]
+    return [option(cfg, entries, e, load, now, day_plan=dp) for e in mixed_order(pool, entries, now, week)]
 
 
-def shuffle(pool, entries, now, stretch=False, week=None):
-    """A pool in the order to offer it: what you did lately goes back, the one you just did
-    furthest, and moves for muscles that got little this week come forward. Stretches and
-    exercises each only look at their own kind."""
-    recent = [exercise_of(e) for e in entries if did(e) > 0 and now - e["ts"] < (24 if stretch else 6) * 3600
-              and catalog.is_stretch(exercise_of(e)) == stretch]
+def mixed_order(pool, entries, now, week=None):
+    """The moves in the order to offer them: the one that waited longest first, give or take a roll
+    of the dice, leaning to muscles that got little this week."""
+    work = (week or catalog.muscle_week(entries, now))[0]
+    return schedule.rotation(pool, entries, lambda e: catalog.balance_weight(e, work) ** 0.25 * random.uniform(0.75, 1.25))
+
+
+def shuffle_stretches(pool, entries, now, week=None):
+    """The stretches in the order to offer them: what you did lately goes back, the one you just did
+    furthest, and stretches for muscles that got little this week come forward."""
+    recent = [exercise_of(e) for e in entries if did(e) > 0 and now - e["ts"] < 24 * 3600
+              and catalog.is_stretch(exercise_of(e))]
     last = recent[-1] if recent else None
-    work, stretched = (week or catalog.muscle_week(entries, now))[:2]
-    week = stretched if stretch else work
-    weights = {e: catalog.balance_weight(e, week) / (1 + recent.count(e)) * (0.15 if e == last and len(pool) > 1 else 1)
+    stretched = (week or catalog.muscle_week(entries, now))[1]
+    weights = {e: catalog.balance_weight(e, stretched) / (1 + recent.count(e)) * (0.15 if e == last and len(pool) > 1 else 1)
                for e in pool}
     order = []
     while weights:
@@ -1251,7 +1260,7 @@ def stretch_options(cfg, entries, now=None, rest=None, week=None):
     up to twice where it started."""
     now = time.time() if now is None else now
     out = []
-    for name in shuffle(cfg["stretches"], entries, now, stretch=True, week=week):
+    for name in shuffle_stretches(cfg["stretches"], entries, now, week=week):
         s = STRETCHES[name]
         if s.get("hard"):
             # David's sets don't grow longer: 30 s is the sweet spot, and the progress is depth.
@@ -1283,7 +1292,7 @@ def rest_card(cfg, entries, now, forced=False):
         if stretching_on(cfg):
             return dp["reason"] or dp["label"].lower(), False
         return None, not forced
-    rest = catalog.resting(entries, now)
+    rest = catalog.resting(cfg, entries, now)
     if not rest:
         return None, False
     if stretching_on(cfg):
@@ -1355,7 +1364,7 @@ def rows_plan(cfg, entries, n, day, now):
     what the next card can ask, recovery trim included, for logging one from the launcher."""
     today_sets = [e for e in entries if exercise_of(e) == ROWS and did(e) > 0 and day_of(e["ts"]) == day]
     cap = (3 if n <= 14 else 4) if cfg.get("rows", True) else 0
-    return {"goal": goal_range(cfg, entries, ROWS, catalog.loads(entries, now), now)[1], "sets": len(today_sets),
+    return {"goal": goal_range(cfg, entries, ROWS, catalog.guessed_loads(cfg, entries, now)[0], now)[1], "sets": len(today_sets),
             "cap": cap, "reps": sum(did(e) for e in today_sets)}
 
 
@@ -1411,7 +1420,7 @@ def challenge_offer(cfg, entries, now=None):
     turn a set of Bulgarians, each leg, or of rows at the table edge. Tab swaps between them."""
     now = time.time() if now is None else now
     c = challenge(cfg, entries, now)
-    load = catalog.loads(entries, now)
+    load = catalog.guessed_loads(cfg, entries, now)[0]
     pushes = [option(cfg, entries, e, load, now) for e in (("decline push-ups", "push-ups") if c["feet_up"] else ("push-ups",))]
     sides = []
     b = c["bss"]
@@ -1483,7 +1492,7 @@ def challenge_interval(cfg, entries=None, now=None):
     lo, hi, _ = plan(cfg, entries, first, now)
     keep, _ = hurt_trim(first, hurting(entries, now))
     per_set = eased(lo, keep) if keep < 1 else max(3, lo)
-    load = catalog.loads(entries, now)
+    load = catalog.guessed_loads(cfg, entries, now)[0]
     # Only what a card will offer takes a slot: a move left out while its muscles recover doesn't.
     # A card is a session of `sets` sets, so the day needs that many fewer cards, further apart.
     slots = math.ceil(c["left"] / (per_set * sets)) + sum(math.ceil(max(0, c[k]["cap"] - c[k]["sets"]) / sets)
@@ -1678,7 +1687,11 @@ def remind(cfg, env=None, rest=None, held=None):
     session = (int(cfg.get("sets") or 1) > 1 and not rest and not offered.get("stretch")
                and answer.get("result") == "done" and answer.get("did", 0) > 0 and answer.get("exercise") == offered["exercise"])
     sid = f"desk-{uuid.uuid4().hex[:10]}" if session else None
-    logged = log_answer(answer, offered, {"session_id": sid, "set_no": 1} if sid else None)
+    extra = {"session_id": sid, "set_no": 1} if sid else {}
+    swapped = [name for name in answer.get("swapped") or [] if name in EXERCISES]
+    if swapped:
+        extra["swapped"] = swapped
+    logged = log_answer(answer, offered, extra)
     if sid:
         SESSION_RAN[0] = True
         rest_of, wants_receipts = run_session(cfg, env, offered["exercise"], sid, week, paused)
@@ -1720,7 +1733,7 @@ def next_offer(cfg, entries, exercise, now):
         found = next((o for o in offer if o["exercise"] == exercise), None)
         if found:
             return found
-    return option(cfg, entries, exercise, catalog.loads(entries, now), now)
+    return option(cfg, entries, exercise, catalog.guessed_loads(cfg, entries, now)[0], now)
 
 
 def run_session(cfg, env, exercise, sid, week, paused=None):
@@ -2039,7 +2052,7 @@ def status_json():
         first = offer[0]
         # The card picks within a range; the launcher says the range rather than one roll of it.
         fixed = first["exercise"] == BSS or first.get("stretch")
-        lo, hi = (first["goal"],) * 2 if fixed else goal_range(cfg, entries, first["exercise"], catalog.loads(entries, now), now)
+        lo, hi = (first["goal"],) * 2 if fixed else goal_range(cfg, entries, first["exercise"], catalog.guessed_loads(cfg, entries, now)[0], now)
         out["challenge"] = {**c, "next": [{"exercise": first["exercise"], "goal": first["goal"],
                                            "stretch": bool(first.get("stretch")),
                                            "range": str(lo) if lo == hi else f"{lo} to {hi}"}],
@@ -2088,12 +2101,11 @@ def cmd_status(args):
     print(f"gear       {', '.join(cfg['gear']) or 'floor and wall only'}")
     if dp["hurting_tendons"]:
         print("tendons    protecting " + ", ".join(f"{h['side']} {h['label'].lower()}" for h in dp["hurting_tendons"]))
-    rest = catalog.resting(entries, now)
+    rest = catalog.resting(cfg, entries, now)
     if rest:
         print(f"rest day   after {rest[1]}, {'stretches only' if stretching_on(cfg) else 'no cards'} "
               f"until {dt.datetime.fromtimestamp(rest[0]):%a %H:%M}")
-    load = catalog.loads(entries, now)
-    t_load = catalog.tendon_loads(entries, now)
+    load, t_load = catalog.guessed_loads(cfg, entries, now)
     tired = [f"{catalog.PART_NAMES[p]} {load[p]:.1f}" for p in catalog.PARTS if load[p] >= 0.1]
     if tired:
         print(f"recovering {', '.join(tired)} (rest from {catalog.REST_LOAD}, left alone from {catalog.SORE_LOAD})")
@@ -2125,7 +2137,7 @@ def cmd_status(args):
     print(f"least hit  {', '.join(week['neglected'])} this week")
     if stretching_on(cfg):
         print(f"stretch    every {cfg['stretch_every']} cards, {len(cfg['stretches'])} stretches in, next card is "
-              f"{'a stretch' if rest or stretch_due(cfg, entries) else 'an exercise'}")
+              f"{'a stretch' if rest or dp['rest'] or stretch_due(cfg, entries) else 'an exercise'}")
     else:
         print("stretch    off (pushup stretches on)")
     print(f"spice      {cfg['spice']}")
@@ -2449,10 +2461,12 @@ def cmd_train(args):
         if not args.yesterday and trained_on(today(), read_log()):
             print("That's today's training. No more cards until tomorrow.")
         return
-    rest = catalog.resting(read_log(), time.time())
+    rest = catalog.resting(load_config(), read_log(), time.time())
     if rest:
         what = "Stretches only" if stretching_on(load_config()) else "No cards"
         print(f"{what} until {dt.datetime.fromtimestamp(rest[0]):%a %H:%M}. Rest up.")
+    elif not args.yesterday and schedule.day_plan(load_config(), read_log(), time.time(), day_of)["rest"]:
+        print(f"{'Stretches only' if stretching_on(load_config()) else 'No cards'} for the rest of today. Rest up.")
 
 
 def cmd_add(_, env=None, stop=None):
@@ -2487,7 +2501,7 @@ def cmd_exercises(args):
             else:
                 cfg[key] = [e for e in cfg[key] if e not in mine] or [next(iter(catalog_names))]
         save_config(cfg)
-    load = catalog.loads(read_log(), time.time())
+    load = catalog.guessed_loads(cfg, read_log(), time.time())[0]
     for name, e in EXERCISES.items():
         mark = "on " if name in cfg["exercises"] else "off"
         part = catalog.sore(name, load)
@@ -2725,6 +2739,7 @@ def main():
     p.add_argument("--calm", action="store_true")
     p.add_argument("--goals", default="")
     p.add_argument("--gear", default="")
+    p.add_argument("--recovery", choices=catalog.RECOVERY_MODES, default=catalog.RECOVERY_MODES[0])
     p.add_argument("--quiet", action="store_true")
     p.add_argument("--start-timer", action="store_true")  # for tests and screenshots
     p.add_argument("--hurt", action="store_true")  # for screenshots: open "It hurts" straight away

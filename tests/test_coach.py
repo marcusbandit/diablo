@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, answers, brains, charter, coach, db, green, intro, japanese, lockguard, mcp_server, practice
+from hub import agent, answers, brains, charter, coach, db, furigana, green, intro, japanese, lockguard, mcp_server, practice
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -233,9 +233,44 @@ class ColourCase(CoachCase):
         self.assertEqual(list(listed), ["green", "yellow", "red", "new"])
         self.assertEqual([row["word"] for row in listed["green"]], ["猫"])
         self.assertEqual([(row["word"], row["reading"], row["meaning"]) for row in listed["red"]], [("水", "みず", "water")])
+        self.assertEqual(listed["red"][0]["ruby"], [["水", "みず"]])
+        for row in (row for rows in listed.values() for row in rows):
+            self.assertFalse([base for base, _ in row["ruby"] if any("ぁ" <= char <= "ゖ" for char in base)], row["word"])
         names = [row["word"] for rows in listed.values() for row in rows]
         self.assertEqual(len(names), len(set(names)))
         self.assertIn("犬", [row["word"] for row in listed["new"]])
+
+    def test_a_word_stored_without_a_kana_reading_never_gets_another_one_over_it(self):
+        coach.mark("鳥", False, "tori", "bird", now=NOW)
+        with mock.patch.object(furigana, "in_kana", return_value="とり"):
+            row = next(row for row in coach.colour_list()["red"] if row["word"] == "鳥")
+        self.assertEqual(row["ruby"], [["鳥", "とり"]])
+
+
+class GuessCase(CoachCase):
+    def test_a_right_guess_brings_the_word_back_and_moves_no_colour(self):
+        coach.mark("水", False, now=NOW)
+        coach.mark("水", True, how=green.GUESS, now=NOW + 2 * DAY)
+        held = coach.cards()[coach.HEARD]["水"]
+        self.assertEqual((colour("水"), held["box"]), (green.RED, 0))
+        self.assertTrue(NOW + 2 * DAY < held["due"] < NOW + 3 * DAY)
+        for days in (3, 4):
+            self.assertEqual(colour("水"), green.RED)
+            coach.mark("水", True, now=NOW + days * DAY)
+        self.assertEqual(colour("水"), green.YELLOW)
+
+    def test_a_guess_keeps_a_learned_word_in_its_box(self):
+        due = learn("水")
+        box = coach.cards()[coach.HEARD]["水"]["box"]
+        coach.mark("水", True, how=green.GUESS, now=due)
+        held = coach.cards()[coach.HEARD]["水"]
+        self.assertEqual(held["box"], box)
+        self.assertLess(held["due"], due + DAY)
+
+    def test_a_guess_is_not_counted_as_right(self):
+        coach.mark("水", True, how=green.GUESS, now=NOW)
+        word = next(one for one in coach.words() if one["word"] == "水")
+        self.assertEqual((word["right"], word["missed"], word["days"]), (0, 0, 0))
 
 
 class SpellingCase(CoachCase):
@@ -444,7 +479,7 @@ class WiringCase(unittest.TestCase):
 
     def test_the_charter_tells_both_personas(self):
         for persona in ("diablo", "milim"):
-            self.assertIn("[japanese coach] note", charter.charter(persona))
+            self.assertIn("[japanese coach] note", charter.whole(persona))
 
     def test_the_turn_gets_the_coach_note_while_it_is_on(self):
         with mock.patch.object(brains.coach, "coaching", return_value=True), \

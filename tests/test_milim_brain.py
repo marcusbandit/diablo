@@ -204,6 +204,19 @@ class TestMigration(Base):
         self.assertEqual(db.get_setting(brains.session_key("claude", "main")), "his-new-session")
         self.assertFalse(brains.split_brains())
 
+    def test_the_heavy_sessions_are_let_go_once_for_both(self):
+        keys = [brains.session_key("claude", key) for key in ("main", "main.milim")]
+        for key in keys:
+            db.set_setting(key, "began-with-every-rule-file")
+        side = brains.session_key("claude", "web-12")
+        db.set_setting(side, "a-web-chat")
+        self.assertTrue(brains.light_sessions())
+        self.assertEqual([db.get_setting(key) for key in keys], ["", ""])
+        self.assertEqual(db.get_setting(side), "a-web-chat")
+        db.set_setting(keys[0], "his-new-session")
+        self.assertFalse(brains.light_sessions())
+        self.assertEqual(db.get_setting(keys[0]), "his-new-session")
+
 
 class TestFacts(Base):
     def test_what_she_saves_lands_in_her_own_store(self):
@@ -281,7 +294,7 @@ class TestOwnSessions(Base):
             def __init__(self, conv, lane=False, fork_from=None, turn_key="main", persona=None):
                 self.conv, self.lane, self.used, self.tokens, self.busy = conv, None, False, 0, False
                 self.persona = personas.of(persona)
-                self.seen, self.session_id = {}, f"session-{self.persona}"
+                self.seen, self.compacted, self.tasks, self.session_id = {}, False, [], f"session-{self.persona}"
 
             def alive(self):
                 return True

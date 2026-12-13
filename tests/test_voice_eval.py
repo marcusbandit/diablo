@@ -45,6 +45,7 @@ def test_a_bad_scenario_is_reported():
     ("Off \u2014 as you wish.", "noDashes"),
     ("Off \u2013 as you wish.", "noDashes"),
     ("Off - as you wish.", "noDashes"),
+    ("The lamps are off!", "noExclamations"),
     ("See https://example.com for more.", "noUrls"),
     ("Haha, very good.", "noLaughter"),
     ("*bows* At once.", "noLaughter"),

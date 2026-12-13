@@ -8,9 +8,9 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from hub import localenv, personas
+from hub import japanesefirst, localenv, personas
 
-from . import bilingual
+from . import bilingual, livewords
 
 HALLUCINATION = re.compile(
     r"^(?:thank you(?: for watching)?|thanks for watching|bye bye?)\s*[.!?]*$",
@@ -24,6 +24,7 @@ log = logging.getLogger("diablo.stt")
 LOCAL_TIMEOUT_S = 5.0
 LOCAL_CONNECT_S = 1.0
 SECOND_LOOK_S = 2.5
+STRETCH_PAD_S = 0.4
 BACKOFF_START_S = 30.0
 BACKOFF_MAX_S = 300.0
 BUSY = (409, 503)
@@ -57,12 +58,13 @@ def transcribe_file(path, cfg, fallback=True):
     return transcribe(path, cfg, fallback)[0]
 
 
-def transcribe(path, cfg, fallback=True, japanese=False):
+def transcribe(path, cfg, fallback=True, japanese=False, expect=(), meaning=""):
     """(words, path) for a wav. stt_via gvoice asks the dictation daemon on this box, and when it
     fails, with fallback, sends the clip to the hub with local skipped, so Groq takes it. stt_via
     hub always sends it to the hub, which tries diablo-stt and then Groq. path names who
     transcribed it: local, or hub plus the hub's backend. japanese says a Japanese answer was asked
-    for, so what is not clearly English is heard as Japanese."""
+    for, so what is not clearly English is heard as Japanese, expect is that answer, which the
+    Japanese readings are held against (hub/japanesefirst.py), and meaning its English."""
     if str(cfg.get("stt_via") or "gvoice").strip().lower() == "hub":
         text, backend = transcribe_via_hub(path, cfg)
         return text, f"hub {backend}"
@@ -73,7 +75,7 @@ def transcribe(path, cfg, fallback=True, japanese=False):
         reason = "local backed off"
     else:
         try:
-            text = _gvoice(path, cfg, japanese)
+            text = _gvoice(path, cfg, japanese, expect, meaning)
         except (httpx.HTTPError, OSError, ValueError) as error:
             if not isinstance(error, Busy):
                 _local_failed(not isinstance(error, (httpx.HTTPStatusError, ValueError)))
@@ -207,11 +209,53 @@ class Gvoice:
         return str(self._again({"text": text}, "rewrite").get("text") or text).strip()
 
 
-def _gvoice(path, cfg, japanese=False):
+def _samples(path):
+    with wave.open(str(path), "rb") as handle:
+        return np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+
+
+def _japanese_first(decoder, path, expect, meaning):
+    """The clip while expect, the Japanese asked for, is open: the livewords box's SenseVoice told it
+    is Japanese, then gvoice told the same, on the whole clip and on the speech alone."""
+    first = decoder.words("en")
+
+    def sense():
+        text = livewords.read_japanese(_samples(path))
+        return None if text is None else (text, None)
+
+    def whole():
+        heard = decoder.words("ja")
+        return heard.text, heard.logprob
+
+    def speech():
+        pieces = decoder.pieces()
+        if not pieces:
+            return None
+        heard = decoder.words("ja", max(0.0, pieces[0][0] - STRETCH_PAD_S), pieces[-1][1] + STRETCH_PAD_S)
+        return heard.text, heard.logprob
+
+    def careful(read):
+        def reading():
+            try:
+                return read()
+            except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError, wave.Error) as error:
+                log.warning("no Japanese reading (%s: %s)", type(error).__name__, error)
+                return None
+
+        return reading
+
+    return japanesefirst.pick(first.text, [careful(read) for read in (sense, whole, speech)], expect,
+                              first.logprob, clip_seconds(path), meaning=meaning, faithful=1)
+
+
+def _gvoice(path, cfg, japanese=False, expect=(), meaning=""):
     params = language_params(cfg)
-    if params["lang"] != "en" or not second_look(cfg):
+    asked = japanese and bool(expect)
+    if not second_look(cfg) or params["lang"] != "en" and not asked:
         return str(_ask(path, cfg, params).get("text", "")).strip()
     decoder = Gvoice(path, cfg)
+    if asked:
+        return _japanese_first(decoder, path, expect, meaning)
     try:
         text, how = bilingual.transcribe(decoder, japanese, names())
         return decoder.rewritten(text) if how != "en" else text

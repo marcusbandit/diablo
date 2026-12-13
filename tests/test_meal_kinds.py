@@ -346,7 +346,7 @@ class CreatineTickCase(StoreBase):
         db.add_meal(at(8, 10), "creatine", 0, {}, "diablo")
         self.assertIn("Creatine: taken today.", meals.status_text(at(8, 12)))
         for persona in (personas.DIABLO, personas.MILIM):
-            said = charter.charter(persona)
+            said = charter.whole(persona)
             self.assertIn("never once it says taken", said)
             self.assertIn("meal_kind", said)
 

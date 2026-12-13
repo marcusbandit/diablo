@@ -1,6 +1,7 @@
 import io
 import logging
 import queue
+import re
 import random
 import subprocess
 import tempfile
@@ -138,6 +139,8 @@ class Speaker:
         # what Marcus heard.
         self.line = ""
         self.lines = []
+        self.short = False
+        self.missed = []
         # What each clip of the last reply was sent to its voice as, with when it started.
         self.sent = []
         self._turn = threading.Lock()
@@ -423,6 +426,7 @@ class Speaker:
         if not binary.exists() or not model.exists():
             return None
         out = piper_dir / "out.wav"
+        text = saying.calm(text)
         try:
             subprocess.run(
                 [str(binary), "--model", str(model), "--output_file", str(out)],
@@ -592,7 +596,7 @@ class Speaker:
         with Piper always last. A voice out of credits is skipped for OUT_SKIP_S. None when nothing can
         speak."""
         text = scrubbed(text)
-        if not text:
+        if not saying.calm(text).strip():
             return None
         try:
             wav = self._cloud_wav(text, cfg)
@@ -647,6 +651,7 @@ class Speaker:
             self._wait_for_turn()
             self._killed.clear()
             self.lines, self.sent = [], []
+            self.short = False
             if handed:
                 self._clipping = True
             began = False
@@ -662,6 +667,7 @@ class Speaker:
                         first_line = track["caption"].get("text")
                     self._wait_for_clips()
                     if self._killed.is_set() or vstate.is_muted() or (handed and self._clips_cut.is_set()):
+                        self.short = True
                         break
                     if began:
                         self._sleep(self.pause if pause is None else pause)
@@ -682,10 +688,12 @@ class Speaker:
                     elapsed += took
                     duration += clip
                     if state == "interrupted":
+                        self.short = True
                         break
             finally:
                 self.line = ""
                 try:
+                    captions.over()
                     if captions.bound():
                         captions.finish()
                     elif first_line is not None or not began:
@@ -835,8 +843,15 @@ class Speaker:
                         break
                     text, cue = part if isinstance(part, tuple) else (part, None)
                     # Measured here, ahead of playback, while the previous line plays.
-                    fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
+                    try:
+                        fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
+                    except Exception:
+                        log.exception("a line of a reply could not be made")
+                        fetched = None
                     if fetched is None:
+                        if re.search(r"\w", scrubbed(text)):
+                            log.warning("no voice could say a line of a reply, %d characters", len(str(text)))
+                            self.missed.append(str(text))
                         continue
                     if first and on_ready is not None:
                         on_ready()

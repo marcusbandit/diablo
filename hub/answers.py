@@ -2,14 +2,18 @@
 
 A spoken answer comes through speech to text, so it is read loosely where that is safe. In English
 that is case and punctuation, the words around an answer ("I think it means ..."), articles, plurals,
-contractions and words that sound the same (weather, whether). In Japanese it is the sound: kanji,
+contractions and words that sound the same (weather, whether). A short line is a guess
+(guesswork()), never an order, and only a line that says practice should end does end it, so "stop
+it" or "that is it" is an answer. In Japanese it is the sound: kanji,
 kana and romaji are compared by their reading, so 駅, えき and eki are one answer, and a reading that is
 only a little off counts as close, never as a miss, since the ears mishear more than he misspeaks.
 
 judge() reads an answer by the kind of question that is open. Asked what a line means, he may say the
-line to himself first: a repeat of it, a piece of it, a filler or a fragment is practice and gives
-ECHO, and a meaning after it is judged alone. Asked to say something in Japanese, his Japanese is the
-answer and nothing is taken for practice. What it cannot settle it calls UNSURE and Haiku decides
+line to himself first: a repeat of it, a piece of it or a fragment of Japanese gives ECHO, a filler
+alone gives HUM, and a meaning after it is judged alone. Asked to say something in Japanese, his
+Japanese is the answer. A question he puts after an answer (asked()) does not spoil the answer. Where he was
+asked whether he knows the word (if_known), a yes alone gives KNOWS, and a yes or no in front of a meaning is
+taken off it. What it cannot settle it calls UNSURE and Haiku decides
 (hub/practice.py). The ears use the same functions to end his turn the moment a clear answer is in
 (voice/practice.py), so both sides always agree.
 """
@@ -22,7 +26,8 @@ from functools import lru_cache
 from . import furigana, romaji
 
 RIGHT, CLOSE, UNSURE, ECHO = "right", "close", "unsure", "echo"
-GIVE_UP, REPEAT, STOP, WAIT, HINT = "give up", "repeat", "stop", "wait", "hint"
+GIVE_UP, REPEAT, STOP, WAIT, HINT, HUM = "give up", "repeat", "stop", "wait", "hint", "hum"
+KNOWS, TELL = "knows", "tell"
 MEAN, SAY_AFTER, SAY, REPLY = "mean", "repeat", "say", "answer"
 SPEAKING = (SAY_AFTER, SAY, REPLY)
 
@@ -60,30 +65,49 @@ _LEAD = re.compile(
     r"(?:it|that) is like|means|you (?:just )?said|you are saying|something like|is (?:it|that)|is (?:it|that) like|"
     r"does (?:it|that) mean|it)\b\s*)+"
 )
+_UM = re.compile(r"^(?:u+[hm]+|e+r+m?|h+m+|m+h*m*|o+h+|a+h+)$")
 _TAIL = re.compile(
     r"(?:\s+(?:i think|i guess|i believe|i suppose|maybe|perhaps|probably|right|correct|or something|something like that|"
     r"is that (?:right|it|correct)|in english|of course|please|diablo|milim|sir|is it not|for sure|obviously|is it))+$"
 )
 _ARTICLES = re.compile(r"\b(?:a|an|the|some|very)\b\s*")
 _STOP = re.compile(
-    r"^(?:(?:ok(?:ay)?|all right|right|no|please|well|let us|can we|we can|i want to|i would like to|you can) )*"
-    r"(?:(?:stop|end|quit|finish|pause|turn off|switch off)(?: (?:it|this|that|now|here|there|please|for now|for today|"
-    r"the|our|my|japanese|language|coach|coaching|practice|practise|practicing|practising|session|lesson|training|mode|"
-    r"lessons|off))*"
+    r"^(?:(?:ok(?:ay)?|all right|right|no|please|well|let us|can we|could we|can i|could i|may i|we can|i want to|i would like to|you can) )*"
+    r"(?:(?:stop|quit)(?: (?:now|here|there|please|for now|for today))*"
+    r"|(?:stop|end|quit|finish|pause|turn off|switch off)(?: (?:it|this|that|the|our|my))*"
+    r"(?: (?:japanese|language|coach|coaching|practice|practise|practicing|practising|session|lesson|training|mode|lessons))+"
+    r"(?: (?:off|now|here|please|for now|for today))*"
     r"|(?:leave|close|exit) (?:(?:the|this|our|my|japanese|language) )*(?:coach|coaching|practice|practise|session|lesson|training|mode)(?: mode)?"
     r"|(?:coach|coaching|language|practice|japanese)(?: (?:coach|mode|session|practice))* off"
-    r"|(?:that is|that will be|that was) (?:enough|all|it)(?: (?:for now|for today|thanks|thank you|now|japanese|practice))*"
-    r"|enough(?: (?:for now|for today|japanese|practice|now))*|i am done(?: (?:for now|for today|now|practicing|practising))*"
-    r"|we are done(?: (?:for now|for today|now))*|no more(?: (?:japanese|practice|words|for now|for today))*"
-    r"|never ?mind|go away|dismiss(?:ed)?|shut up|be quiet|stop talking)"
+    r"|(?:that is|that will be|that was) (?:enough|all)(?: (?:for now|for today|thanks|thank you|now|japanese|practice))*"
+    r"|enough(?: (?:for now|for today|japanese|practice|now))+|i am done(?: (?:for now|for today|now|practicing|practising))*"
+    r"|we are done(?: (?:for now|for today|now))*|no more(?: (?:japanese|practice|words|for now|for today))+"
+    r"|shut up|stop talking)"
     r"(?: (?:please|thanks|thank you|now|diablo|milim|sir))*$"
 )
 _GIVE_UP = re.compile(
-    r"^(?:(?:um+|uh+|hm+|well|no|oh|sorry|okay) )*(?:(?:i )?(?:really |still )?(?:do not|dunno|did not) ?(?:know|remember|get it|get that|"
-    r"have a clue|recall)?(?: (?:that|this)(?: one)?| it| what that (?:is|means))?|no idea|no clue|not sure|i am not sure|i have no (?:idea|clue)|"
+    r"^(?:(?:um+|uh+|hm+|well|no|nope|nah|oh|sorry|okay) )*(?:(?:i )?(?:really |still )?(?:do not|dunno|did not) ?(?:know|remember|get it|get that|"
+    r"have a clue|recall)?(?: (?:that|this)(?: one)?| it| what (?:that |it |this )?(?:is|means?))?(?: yet| either| sorry)?|no idea|no clue|not sure|i am not sure|"
+    r"i have no (?:idea|clue)|i do not think so|not really|not yet|never heard (?:it|that|of it|of that)|nope|nah|"
     r"pass|skip(?: (?:it|this|that)(?: one)?)?|next(?: (?:one|word|please))?|i give up|give up|tell me(?: the answer)?|"
     r"what (?:is|was) (?:it|the answer)|what does (?:it|that) mean|i forgot(?: (?:it|that)(?: one)?)?|you tell me|no)$"
 )
+_TELL = re.compile(
+    r"^(?:(?:um+|uh+|hm+|well|no|nope|nah|oh|sorry|okay|yes|please|just|can you|could you|will you|i do not know|no idea|not sure|i want you to) )*"
+    r"(?:(?:please |just )?tell me(?: (?:the answer|it|what (?:it|that|this) (?:is|means)))?|you tell me|pass|"
+    r"skip(?: (?:it|this|that)(?: one)?)?|next(?: (?:one|word))?|i give up|give up|"
+    r"what (?:is|was) (?:it|the answer)|what does (?:it|that|this) mean|"
+    r"(?:i )?(?:do not|would not|can not) (?:want to |like to )?(?:guess|try)|no guess(?:es)?)(?: please)?$"
+)
+_KNOWS = re.compile(
+    r"^(?:(?:um+|uh+|oh|well|hm+|ah+) )*(?:(?:yes|yeah|yep|yup|sure|of course|okay|all right|definitely|i (?:think )?(?:i )?(?:do|know)"
+    r"(?: (?:it|that|this|that one|this one|what (?:it|that|this) (?:is|means)))?|i think so|i believe so|maybe|"
+    r"(?:i will|i can|let me) (?:try|guess)) ?)+$"
+)
+_MANNERS = re.compile(r"^(?:sorry|sir|diablo|milim|please|really|actually)(?: (?:sorry|sir|diablo|milim))*$")
+_OPENING = re.compile(
+    r"^\W*(?:(?:um+|uh+|oh|well|hm+)\W+)*(?:(yes|yeah|yep|yup|sure|i do|i know (?:it|that|this)(?: one)?|i think so|maybe)|"
+    r"no idea|no|nope|nah|not really|not sure|i'?m not sure|i (?:don'?t|do not)(?: know)?(?: (?:it|that|this)(?: one)?)?)\b[\s,.;:!?、。]+(?:(?:but|and)\s+)?", re.I)
 _REPEAT = re.compile(
     r"^(?:(?:sorry|um+|uh+|wait|oh|please|can you|could you|will you|would you|hm+|okay) )*"
     r"(?:(?:say|play|repeat|read|do|hear)(?: (?:it|that|this|the word|the line|that one|me))?(?: (?:again|once more|one more time|slower|slowly|more slowly))*"
@@ -92,16 +116,39 @@ _REPEAT = re.compile(
 )
 _WAIT = re.compile(
     r"^(?:(?:um+|uh+|hm+|well|okay|oh) )*(?:let me think(?: about (?:it|that))?|wait(?: (?:a )?(?:second|moment|minute|sec))?|hold on|hang on|"
-    r"(?:one|just a|give me a|give me one) (?:second|moment|minute|sec)|i know this(?: one)?|i know that one)$"
+    r"(?:a|one|just a|give me a|give me one) (?:second|moment|minute|sec)|(?:i am )?(?:still )?thinking|i know this(?: one)?|i know that one)$"
 )
 
 
+_ASKS = re.compile(r"^(?:(?:and|also|but|so|oh|wait|um+|uh+|okay|then|by the way|actually|just) )*"
+                   r"(?:is|are|was|were|does|do|did|can|could|would|should|shall|what|which|why|how|who|where|when)\b")
+_GUESS = re.compile(r"^(?:(?:and|also|but|so|oh|wait|or|okay|then) )*(?:is|was|could|would|does) (?:it|that|this)(?: be| mean| like)*(?: \w+){0,2}$")
+_TAG = re.compile(r"^(?:(?:is|was) (?:it|that|this) (?:right|correct|it|okay|good|not)|(?:is|was|does|do|are|did) (?:not )?(?:it|that|he|she|you|they)(?: not)?|"
+                  r"did i (?:say|get) (?:it|that)(?: right)?)$")
+_FILLERS = re.compile(r"^(?:\W*\b(?:um+|uh+|er+m?|hm+|oh|ah+|okay|ok|so)\b\W*)+", re.I)
+_QUESTION = re.compile(r"^(?:(?:and|also|but|so|oh|wait|okay) )*(?:is|does|did|can|could|would|should|what|which|why|how|who|where|when)\b")
+_ORDER = re.compile(r"^(?:(?:and|also|oh|okay|now|then|please) )*(?:turn|switch|set|open|close|play|pause|start|remind|tell|call|send|add|"
+                    r"show|put|check|read|stop|end)\b")
+_NOT_THAT = re.compile(r"\W*(?:or|no|not|means?)\b", re.I)
+_TOLD = re.compile(r"^(?:(?:but|and|well|oh|no|yes|yeah) )*i (?:just |already |did )*(?:say|said)\b")
+_ASIDE_WORDS = 3
+_GUESS_WORDS = 2
+_GUESS_CHARS = 6
+_ABOUT_WORD = re.compile(r"\b(?:what|which|why|how|kanji|mean|means|meaning|word|japanese|english|say|spell|pronounce|read|explain|"
+                         r"polite|formal|casual|informal|rude|slang|example|grammar|particle|verb|noun|adjective)\b|意味|いみ|どういう|英語|えいご")
+_SAYS_IT = re.compile(
+    r"^(?:(?:um+|uh+|oh|well|so|okay|and|but|no|wait) )*"
+    r"(?:(?:shall|should|must|do|did|can|could|may|am) (?:i|you want me to)(?: (?:have|need) to)?|(?:you )?want me to|"
+    r"what (?:do you|should i|am i)(?: (?:want|supposed|meant))?(?: me)?(?: to)?|"
+    r"i (?:just |already )?(?:did )?)\s*(?:say|said|saying|repeat|repeated|pronounce|read)(?: (?:it|that|this|the word))?"
+    r"(?: (?:again|once more|right|correctly|out loud|after you|now|just now|already|in japanese|many times|ten times))*$"
+)
 _HINT = re.compile(r"^(?:(?:can|could|may) (?:i|you) (?:have|get|give me) |give me |i (?:need|want) )?(?:a |another |the )?"
-                   r"(?:hint|clue)(?: please)?$")
+                   r"(?:hint|clue)(?: (?:please|peace))?$")
 _IN_JAPANESE = (
     (GIVE_UP, ("わかりません", "わからない", "しりません", "しらない", "わすれました", "わすれた")),
     (REPEAT, ("もういちど", "もういちどおねがいします", "もういちどおねがい", "もういっかい")),
-    (STOP, ("ストップ", "やめて", "おわり", "おわります", "やめましょう", "やめます")),
+    (STOP, ("ストップ", "おわり", "おわります", "やめましょう", "やめます")),
     (WAIT, ("ちょっとまって", "ちょっとまってください", "まって", "まってください", "えっと")),
 )
 _DIGITS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight",
@@ -151,7 +198,8 @@ def _single(word):
 
 def same(said, wanted):
     """Whether two plain phrases are one answer: the same words, a plural either way, or one longer word
-    that speech to text spelled a little off."""
+    that speech to text spelled a little off. A word that begins another way is another word, so
+    expensive is never inexpensive."""
     if said == wanted:
         return True
     mine, theirs = said.split(), wanted.split()
@@ -163,7 +211,7 @@ def same(said, wanted):
     if len(off) > 1:
         return False
     a, b = off[0]
-    return min(len(a), len(b)) >= FUZZY_CHARS and difflib.SequenceMatcher(None, a, b).ratio() >= FUZZY_RATIO
+    return min(len(a), len(b)) >= FUZZY_CHARS and a[:2] == b[:2] and difflib.SequenceMatcher(None, a, b).ratio() >= FUZZY_RATIO
 
 
 def matches(text, accepted):
@@ -225,10 +273,15 @@ def likeness(heard, line):
     return best
 
 
+def _tokens(text):
+    return _TOKEN.findall(unicodedata.normalize("NFKC", str(text or "")).replace("’", "'").lower())
+
+
 def without_line(text, line, keep=()):
     """The words left once every repeat of the practice line, or of a part of it, is taken out of his
-    words, however it was written down. keep holds English words that are never taken for Japanese."""
-    tokens = _TOKEN.findall(unicodedata.normalize("NFKC", str(text or "")).replace("’", "'").lower())
+    words, however it was written down. keep holds English words that are never taken for Japanese, and
+    nor are everyday ones: a guess at the meaning must not be called a repeat."""
+    tokens = _tokens(text)
     wanted = sound(line)
     kept, at = [], 0
     while at < len(tokens):
@@ -236,7 +289,7 @@ def without_line(text, line, keep=()):
         for end in range(min(len(tokens), at + ECHO_WORDS), at, -1):
             part = tokens[at:end]
             script = bool(SCRIPT.search(part[0]))
-            if any(word in keep or word in _ENGLISH or bool(SCRIPT.search(word)) != script for word in part):
+            if any(word in keep or word in _ENGLISH or word in _common() or bool(SCRIPT.search(word)) != script for word in part):
                 continue
             heard = sound(" ".join(part))
             if len(heard) < 2:
@@ -267,6 +320,19 @@ def _nothing_said(words):
     return not left or len(sound(" ".join(left))) <= TINY_SOUND and not any(map(_a_word, left))
 
 
+def guesswork(text):
+    """Whether a line is short enough that it can only be his answer: a word or two once the words
+    around an answer are taken off, and no more Japanese than a word or a short phrase."""
+    words = plain(text, fold=False)
+    written = SCRIPT.findall(str(text or ""))
+    return len(written) <= _GUESS_CHARS and len((_LEAD.sub("", words).strip() or words).split()) <= _GUESS_WORDS
+
+
+def about(text):
+    """Whether a line asks something about the word, the line or what he is to do."""
+    return bool(_ABOUT_WORD.search(plain(text, fold=False)) or _ABOUT_WORD.search(str(text or "")))
+
+
 def control(text):
     """STOP, GIVE_UP, REPEAT, HINT or WAIT when the whole line steers the practice, else "". In
     English, or in the few Japanese words a beginner knows for it."""
@@ -280,6 +346,54 @@ def control(text):
         if pattern.match(words):
             return found
     return ""
+
+
+def tells(text):
+    """Whether he asks to be told the answer, or will not guess, rather than only not knowing it."""
+    return bool(_TELL.match(plain(text, fold=False)))
+
+
+def steers(text):
+    """Whether these words alone would steer the practice or answer "do you know it?", so a line that has
+    them for its meaning is not asked that way."""
+    return bool(_KNOWS.match(plain(text, fold=False)) or control(text))
+
+
+def _opened(text):
+    """(the rest, whether he doubts it) of a line that opens with a yes or a no, or (text, False)."""
+    rest, doubts = str(text or "").replace("’", "'"), False
+    while found := _OPENING.match(rest):
+        if not _TOKEN.search(rest[found.end():].lower()):
+            break
+        rest, doubts = rest[found.end():], doubts or not found.group(1)
+    return rest, doubts
+
+
+def doubted(text, accepted=()):
+    """Whether he said he does not know it before he gave a meaning in the same line. A meaning that opens
+    with a no itself, such as "I don't eat meat", is no doubt."""
+    whole = plain(text)
+    return _opened(text)[1] and not any(whole == plain(answer) for answer in accepted)
+
+
+def _known(text, item):
+    """judge() for a line to "do you know what it means?" that matches no meaning as it stands."""
+    if _KNOWS.match(plain(text, fold=False)):
+        return KNOWS, ""
+    if tells(text):
+        return GIVE_UP, text
+    steered = control(text)
+    if steered:
+        return steered, text
+    rest, doubts = _opened(text)
+    if rest == text:
+        return None
+    if doubts and _MANNERS.match(plain(rest, fold=False)):
+        return GIVE_UP, ""
+    found, left = judge(rest, dict(item, if_known=False))
+    if found == UNSURE:
+        return UNSURE, text
+    return (GIVE_UP if doubts else KNOWS, "") if found in (ECHO, HUM) else (found, left)
 
 
 def _consonants(heard):
@@ -307,19 +421,97 @@ def said_right(text, accepted):
     return CLOSE if best >= CLOSE_SOUND else ""
 
 
+def asked(text):
+    """(what he said before it, the question or order he put besides his answer), or (text, "") when
+    there is none. It begins a sentence, or follows the Japanese: "犬. Is that the kanji for it?"."""
+    text = str(text or "")
+    starts = [found.end() for found in re.finditer(r"[.?!,;。？！、]+\s*", text)]
+    starts += [found.end() for found in re.finditer(rf"{SCRIPT.pattern}\s*(?=[A-Za-z])", text)]
+    for at in sorted(set(starts)):
+        words = plain(text[at:], fold=False)
+        asks = len(words.split()) >= _ASIDE_WORDS and (_ASKS.match(words) or _ORDER.match(words)) or _STOP.match(words)
+        if asks and _TOKEN.search(text[:at].lower()) and not SCRIPT.match(text[at:]):
+            return text[:at], text[at:].strip()
+    return text, ""
+
+
+def _first_said(text):
+    """The Japanese script a line opens with, past a filler, or "" when it opens in other words."""
+    words = _FILLERS.sub("", text)
+    found = re.match("[^A-Za-z0-9]+", words)
+    rest = words[found.end():] if found else ""
+    if not found or not SCRIPT.search(found[0]) or _NOT_THAT.match(rest) or control(rest):
+        return ""
+    return found[0]
+
+
+def _spoken_answer(text, accepted):
+    """said_right() for a line that may go on after the answer: the Japanese it opens with, or what comes
+    before a question, counts as well. Japanese in the middle of an English line does not, since "what
+    does 犬 mean" is no answer."""
+    found = said_right(text, accepted)
+    words = plain(text, fold=False)
+    if len(_tokens(text)) > 1 and (not SCRIPT.match(text.lstrip()) and _QUESTION.match(words) or re.search(r"\bmeans? what\b", words)):
+        return ""
+    if found == RIGHT or not re.search("[A-Za-z]", text):
+        return found
+    if any(said_right(part, accepted) == RIGHT for part in (_first_said(text), asked(text)[0]) if part and part != text):
+        return RIGHT
+    return "" if SCRIPT.search(text) else found
+
+
+def aside(verdict, text, item):
+    """The question of his own he put after an answer that is settled, or "". Asking whether it was
+    right is none, nor is an answer that is a question itself."""
+    if verdict not in (RIGHT, CLOSE):
+        return ""
+    before, question = asked(text)
+    if not question or _TAG.match(plain(question, fold=False)):
+        return ""
+    accepted = item.get("accept") or ()
+    if item.get("kind") in SPEAKING:
+        return question if said_right(text, accepted) != RIGHT else ""
+    return question if not matches(text, accepted) and not matches(question, accepted) and judge(before, item)[0] == RIGHT else ""
+
+
+@lru_cache(maxsize=1)
+def _common():
+    """English words he is likely to mean as English, also when they sound like a piece of Japanese."""
+    from . import practice_words
+    return frozenset(word for item in practice_words.BANK for answer in item["accept"] for word in plain(answer, fold=False).split())
+
+
+def _one_word_off(text, left, line):
+    """Whether all that was taken for the line is one word in English letters that does not sound just
+    like it: a guess such as "phone" for 本 as likely as a repeat, so the model decides."""
+    left = left.split()
+    taken = {word for word in _tokens(text) if word not in left}
+    return len(taken) == 1 and sound(next(iter(taken))) != sound(line)
+
+
 def judge(text, item):
     """(verdict, words) for his line while item is the open question. words is what is left of his line
-    to judge, without the practice line he said to himself. item has kind, line, reading and accept."""
+    to judge, without the practice line he said to himself. item has kind, line, reading, accept and if_known."""
     text = str(text or "")
     accepted = item.get("accept") or ()
     if item.get("kind") in SPEAKING:
         if item.get("kind") == REPLY:
-            return (RIGHT if said_right(text, accepted) == RIGHT else control(text) or UNSURE), text
-        found = said_right(text, accepted)
+            return (RIGHT if _spoken_answer(text, accepted) == RIGHT else control(text) or UNSURE), text
+        found = _spoken_answer(text, accepted)
         if found == RIGHT:
             return RIGHT, text
         return control(text) or found or UNSURE, text
     if matches(text, accepted):
+        return RIGHT, text
+    bare = " ".join(word for word in _tokens(text) if not _UM.match(word))
+    if any(plain(bare) == plain(answer) for answer in accepted):
+        return RIGHT, text
+    if item.get("if_known"):
+        found = _known(text, item)
+        if found:
+            return found
+    before, question = asked(text)
+    if question and not _GUESS.match(plain(question, fold=False)) and judge(before, item)[0] == RIGHT:
         return RIGHT, text
     steered = control(text)
     if steered and sound(text) not in sound(item.get("reading") or item.get("line")):
@@ -327,13 +519,21 @@ def judge(text, item):
     keep = {word for answer in accepted for word in f"{answer.lower()} {plain(answer, fold=False)}".split()}
     line = item.get("reading") or item.get("line") or ""
     left = without_line(text, line, keep)
-    if _nothing_said(left):
+    if not SCRIPT.search(text) and _one_word_off(text, left, line):
+        return UNSURE, text
+    if len(left.split()) < len(_tokens(text)) and _TOLD.match(plain(text, fold=False)):
         return ECHO, ""
+    if _SAYS_IT.match(plain(text, fold=False)):
+        return ECHO, ""
+    if _nothing_said(left):
+        if len(left.split()) < len(_tokens(text)):
+            return ECHO, ""
+        return (UNSURE, left) if re.search(r"\bok(?:ay)?\b", left) else (HUM, "")
     if matches(left, accepted):
         return RIGHT, left
     steered = control(left)
     if steered:
         return steered, left
-    if all(SCRIPT.search(word) or _HUMMED.match(word) for word in left.split()):
+    if all(SCRIPT.search(word) or _HUMMED.match(word) for word in left.split()) or _SAYS_IT.match(plain(left, fold=False)):
         return ECHO, ""
     return UNSURE, left

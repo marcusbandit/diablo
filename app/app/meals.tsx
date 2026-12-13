@@ -6,6 +6,7 @@ import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller
 import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { health } from "../modules/diablo-health";
 import { doing, needsYou } from "../src/engine/derive";
 import { HubError } from "../src/engine/hub";
 import { cause } from "../src/engine/hubload";
@@ -17,6 +18,7 @@ import {
   canSave,
   type Draft,
   editAct,
+  keepAct,
   type Key,
   type Line,
   lineFood,
@@ -41,6 +43,7 @@ import { pickPhotos } from "../src/pick";
 import { S } from "../src/strings";
 import { color, font, macro, radius, space, tone, type } from "../src/tokens";
 import { Cross, Picture, Plus } from "../src/ui/Icon";
+import { Group, Line as SettingLine } from "../src/ui/SettingsRows";
 import { useStored } from "../src/ui/Stored";
 import { engine, useEngine } from "../src/useEngine";
 
@@ -172,13 +175,19 @@ function MealRow({ m, onPress, onReestimate, busy }: { m: Meal; onPress: () => v
         <View style={{ flex: 1, minWidth: 0, gap: space(0.5) }}>
           <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{m.what}</Text>
           {line ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{line}</Text> : null}
+          {m.app ? (
+            <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>
+              {m.app}
+              {m.twin !== null ? <Text style={{ color: color.attention }}>{` · ${T.twin}`}</Text> : null}
+            </Text>
+          ) : null}
         </View>
         <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>
           {m.kcal !== null ? m.kcal : ""}
           {m.kcal !== null ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}> kcal</Text> : null}
         </Text>
       </Pressable>
-      {!m.nutrients || m.partial ? (
+      {(!m.nutrients && !m.app) || m.partial ? (
         <View style={{ paddingLeft: 44 + space(3) }}>
           {busy ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.estimating}</Text> : <Chip label={T.reestimate} onPress={onReestimate} />}
         </View>
@@ -236,7 +245,7 @@ function FoodLine({ line, set, onRemove }: { line: Line; set: (l: Line) => void;
   );
 }
 
-function SheetView({ sheet, set, onSave, onRemove, onCancel, inset }: { sheet: Sheet; set: (s: Sheet) => void; onSave: () => void; onRemove: () => void; onCancel: () => void; inset: number }) {
+function SheetView({ sheet, set, onSave, onKeep, onRemove, onCancel, inset }: { sheet: Sheet; set: (s: Sheet) => void; onSave: () => void; onKeep: () => void; onRemove: () => void; onCancel: () => void; inset: number }) {
   const foods = sheet.lines.map(lineFood);
   const sum = totals(foods);
   const setLine = (key: string, l: Line) => set({ ...sheet, lines: sheet.lines.map((x) => (x.key === key ? l : x)) });
@@ -291,6 +300,7 @@ function SheetView({ sheet, set, onSave, onRemove, onCancel, inset }: { sheet: S
           )}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
             {sheet.mode === "edit" ? <Button text={T.remove} kind="danger" onPress={onRemove} /> : null}
+            {sheet.meal && sheet.meal.twin !== null ? <Button text={T.keepBoth} onPress={onKeep} /> : null}
             <Button text={T.cancel} onPress={onCancel} />
             <Button text={sheet.mode === "edit" ? T.save : T.logIt} kind="primary" onPress={onSave} disabled={sheet.looking || !canSave(sheet.lines)} />
           </View>
@@ -321,6 +331,13 @@ export default function MealsRoom() {
   const taps = useRef(0);
   const looking = useRef(0);
   const retry = useRef<{ text: string; key: string } | null>(null);
+
+  const [synced, setSynced] = useState<boolean | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (health.available) void health.status().then((x) => setSynced(x.mealsWrite && x.mealsRead), () => undefined);
+    }, []),
+  );
 
   const load = useCallback(() => {
     const at = taps.current;
@@ -431,6 +448,14 @@ export default function MealsRoom() {
     void send(removeAct(meal.id));
   };
 
+  const keep = () => {
+    const meal = sheet?.meal;
+    if (!meal) return;
+    close();
+    setData((cur) => (cur ? { ...cur, meals: cur.meals.map((x) => (x.id === meal.id ? { ...x, twin: null } : x)) } : cur));
+    void send(keepAct(meal.id));
+  };
+
   const reestimate = (id: number) => {
     setBusyIds((cur) => [...cur, id]);
     void send(reestimateAct(id)).then(() => setBusyIds((cur) => cur.filter((x) => x !== id)));
@@ -474,6 +499,10 @@ export default function MealsRoom() {
       {error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{error}</Text> : null}
       {today ? <MacroBar n={today.nutrients} /> : null}
       {today ? <Rest n={today.nutrients} columns={2} /> : null}
+      <Group>
+        <SettingLine label={S.rooms.taste} onPress={() => router.push("/taste")} />
+        {synced === null ? null : <SettingLine label={T.sync} value={synced ? T.syncOn : T.syncOff} onPress={() => router.push("/mealsync")} />}
+      </Group>
     </View>
   );
 
@@ -539,7 +568,7 @@ export default function MealsRoom() {
           <Text style={{ color: color.bg, fontFamily: font.heavy, ...type.body }}>{T.log}</Text>
         </Pressable>
       </Animated.View>
-      {sheet ? <SheetView sheet={sheet} set={setSheet} onSave={save} onRemove={remove} onCancel={close} inset={inset} /> : null}
+      {sheet ? <SheetView sheet={sheet} set={setSheet} onSave={save} onKeep={keep} onRemove={remove} onCancel={close} inset={inset} /> : null}
     </Animated.View>
   );
 }

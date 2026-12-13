@@ -20,7 +20,7 @@ import time
 
 import httpx
 
-from . import hearing, settings, usage
+from . import answers, hearing, japanesefirst, settings, usage
 
 log = logging.getLogger("diablo.stt")
 
@@ -197,17 +197,23 @@ def _keyterms():
     return terms[:KEYTERMS_MAX]
 
 
-def _request(b, filename):
-    """URL, headers and form fields for one clip, in the backend's own dialect."""
+def _request(b, filename, language="", words=()):
+    """URL, headers and form fields for one clip, in the backend's own dialect. language tells it what
+    is spoken and words what it may hear."""
     if b["kind"] == "elevenlabs":
         fields = [("model_id", b["model"]), ("tag_audio_events", "false")]
-        fields += [("keyterms", term) for term in _keyterms()]
+        fields += [("language_code", language)] if language else []
+        terms = [word for word in words if 0 < len(word) <= 50]
+        fields += [("keyterms", term) for term in [*terms, *_keyterms()][:KEYTERMS_MAX]]
         return f"{b['base_url']}/speech-to-text", {"xi-api-key": b["api_key"]}, fields
-    return f"{b['base_url']}/audio/transcriptions", _auth(b), [("model", b["model"])]
+    fields = [("model", b["model"])]
+    fields += [("language", language)] if language else []
+    fields += [("prompt", "\u3001".join(words))] if words else []
+    return f"{b['base_url']}/audio/transcriptions", _auth(b), fields
 
 
-def _post(b, data, filename):
-    url, headers, fields = _request(b, filename)
+def _post(b, data, filename, language="", words=()):
+    url, headers, fields = _request(b, filename, language, words)
     response = httpx.post(
         url,
         headers=headers,
@@ -228,16 +234,36 @@ def _post(b, data, filename):
     return str(body.get("text", "")).strip(), _language(body.get("language") or body.get("language_code")), model
 
 
+def _heard(b, data, filename, expect, meaning):
+    """(text, language, model) from one backend. While expect, the Japanese asked for, is open, the
+    clip is heard as Japanese, and as English too, so what was plainly English stays so."""
+    if not expect:
+        return _post(b, data, filename)
+
+    def told():
+        try:
+            return _post(b, data, filename, "ja", expect)[0], None
+        except ERRORS as error:
+            log.warning("no reading told the word from %s: %s", b["name"], type(error).__name__)
+            return None
+
+    japanese, _, model = _post(b, data, filename, "ja")
+    english = _post(b, data, filename, "en")[0]
+    text = japanesefirst.pick(english, [lambda: (japanese, None)], expect, biased=told, meaning=meaning)
+    return text, "ja" if answers.SCRIPT.search(text) else "en", model
+
+
 def transcribe(data, filename):
     text, language, _ = transcribe_from(data, filename)
     return text, language
 
 
-def transcribe_from(data, filename, skip=(), caller=""):
+def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning=""):
     """(text, language, backend). skip names backends the caller already knows are likely out,
     the desk's own Whisper after gvoice failed; they are tried last instead of first. caller, such
     as phone, picks transcription.<caller>.backends when that is set, so a paid service can serve
-    the phone while the desk stays on the free ones."""
+    the phone while the desk stays on the free ones. expect is the Japanese an open practice question
+    asks for, and meaning its English."""
     skipped = []
     empty = None
     backends = configured(caller=caller)
@@ -248,7 +274,7 @@ def transcribe_from(data, filename, skip=(), caller=""):
             continue
         start = time.monotonic()
         try:
-            text, language, model = _post(b, data, filename)
+            text, language, model = _heard(b, data, filename, expect, meaning)
         except ERRORS as error:
             _failed(b, error)
             if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):

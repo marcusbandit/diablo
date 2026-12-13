@@ -45,6 +45,8 @@ class Case(unittest.TestCase):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
+        brains._sessions.clear()
+        self.addCleanup(brains._sessions.clear)
         context._events.clear()
         context._answered.clear()
         standby._state = {"state": "mirror"}

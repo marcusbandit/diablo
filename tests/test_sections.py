@@ -456,7 +456,7 @@ class TestSectionMessages(SectionCase):
         rows = self.fetch("workout")
         self.assertEqual(len(rows), 1)
         self.assertEqual(set(rows[0]), {"id", "ts", "role", "text", "meta", "source", "threads", "persona", "expressive",
-                                        "voice"})
+                                        "voice", "aloud"})
         self.assertEqual(rows[0]["text"], "squats")
         self.assertEqual(rows[0]["source"], "phone")
         self.assertEqual(rows[0]["meta"]["client_id"], "a")
