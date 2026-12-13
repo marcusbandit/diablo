@@ -71,7 +71,13 @@ export function useTasks(): Task[] {
   const s = useEngine(whole);
   return useMemo(() => {
     const held = new Set(s.answered);
-    return withAnswers(s.tasks, (key) => (held.has(key) ? (engine.answerLine(key)?.state ?? "sent") : null));
+    const online = s.link === "online";
+    return withAnswers(s.tasks, (key) => {
+      if (!held.has(key)) return null;
+      const line = engine.answerLine(key);
+      // Online, a queued line is on its way: the hub only takes it after the step it is in.
+      return line?.state === "failed" ? "failed" : line && !online ? "queued" : "sent";
+    });
     // A line that goes or fails changes the conversations, not the tasks.
-  }, [s.tasks, s.answered, s.conversations]);
+  }, [s.tasks, s.answered, s.conversations, s.link]);
 }
