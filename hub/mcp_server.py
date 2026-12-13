@@ -91,6 +91,11 @@ EXTRA = [
         },
     },
     {
+        "name": "calendar_show",
+        "description": "Open Marcus's Diablo calendar in the big central card on his desktop: his study plan term by term with the ECTS, and the dated items in it. Use it when he asks to see his study plan, his terms or his calendar on screen, from any channel; study_plan answers questions about it.",
+        "inputSchema": {"type": "object", "properties": {"variant": {"type": "string", "description": "a what-if of the study plan to show, by name; left out, the real plan"}}},
+    },
+    {
         "name": "keep_sound_up",
         "description": "While Marcus talks with you by voice at his desk, other sound (a video, music) is turned down so you can hear him. Call this when he says not to turn it down, or that he wants to hear the video or music while you talk: it keeps the sound up for the rest of this spoken conversation. on false turns it down again.",
         "inputSchema": {
@@ -675,6 +680,17 @@ def show_on_screen(arguments):
         return numbered("shown on his desktop.", got)
     size = "large" if body.get("sections") else body.get("size") or "small"
     return numbered("shown in the central card." if size == "large" else "shown beside the orb; he can say enlarge this.", got)
+
+
+def calendar_show(arguments):
+    try:
+        card = modules.calendar.screen(arguments.get("variant"))
+    except modules.calendar.PlanError as error:
+        return f"not shown: {error}"
+    failed, reply = screen_call("/v1/screen", {**card, "item": {"source": dict(card)}})
+    if failed:
+        return failed if failed.startswith("could not") else f"not shown: {failed}"
+    return numbered("the calendar is open in the central card.", {"id": reply.get("item")})
 
 
 def open_settings(arguments):
@@ -1406,6 +1422,8 @@ def call(name, arguments):
         return notify(arguments.get("text"))
     if name == "show_on_screen":
         return show_on_screen(arguments)
+    if name == "calendar_show":
+        return calendar_show(arguments)
     if name == "open_settings":
         return open_settings(arguments)
     if name == "keep_sound_up":

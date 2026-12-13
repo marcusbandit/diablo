@@ -81,6 +81,15 @@ SEEDS = [
         ),
         "position": 9, "panels": ["taste"],
     },
+    {
+        "id": "calendar", "name": "Calendar", "icon": "calendar", "accent": "#7fb3d4",
+        "brief": (
+            "His own plans over time, first of all his study plan: read it with study_plan, change it with study_course,"
+            " study_term and study_degree, keep every what if in a what-if of its own with study_variant, and put exams"
+            " and deadlines in with calendar_add. Never his Google Calendar."
+        ),
+        "position": 10, "panels": ["calendar"],
+    },
 ]
 PANEL_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 MAX_PANELS = 8
