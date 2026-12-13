@@ -751,6 +751,11 @@ def reply_choice(question, text):
     """A short spoken or typed answer to one of these cards, as an option index, or None."""
     action = question.get("action") or {}
     kind = action.get("checkin")
+    if str(kind or "").startswith("t3_") and proactive.reply_choice(text) is not None:
+        from . import waiting
+
+        if waiting.moved_on(question):
+            return None
     if kind == "meal":
         return meal_choice(text)
     if kind == "creatine":
@@ -1083,11 +1088,12 @@ class Loop:
     def speak_waiting(self, kind, item, now):
         from . import waiting
 
-        if not waiting.speak(item, now):
+        asked = waiting.speak(item, now)
+        if asked is False:
             self.failed[kind] = now
-            return False
-        self.done(lambda state: None, now, kind)
-        return True
+        if asked:
+            self.done(lambda state: None, now, kind)
+        return bool(asked)
 
     def done(self, change_state, now, kind=None):
         def wrapped(state):

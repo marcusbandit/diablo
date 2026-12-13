@@ -101,7 +101,7 @@ all on).
   pending question and its numbered options, the recommended one marked, with the same options as cards.
   "Option one", "the second", "the recommended one" or a label answers it in T3 with `t3_pending_request`
   respond, question by question when a request holds several, with each option's full label. An
-  approval, a question that takes several picks or one with more than six options cannot be answered by
+  approval, a question that takes several picks or one with more than four options cannot be answered by
   voice, so he is asked whether he will look in T3 or be asked later. A thread answered elsewhere is
   dropped before it is said. A spoken pick counts only from an unlocked desk, like any card that is not
   harmless. While this switch is on, the [t3 event] turn tells the brain to say what the thread asks
@@ -170,13 +170,18 @@ in the list nor in the count.
 Each item keeps what became of its last ask:
 
 - No line of his within two and a half minutes means he was not there. Nothing more is asked until he is
-  back: he speaks or types to Diablo or Milim at the desk, the pointer or window moves after ten minutes
-  without, or the screen is unlocked. A return is an event and never a timer. The second ask also needs an
-  hour since the first, and later ones three.
+  back: he speaks or types to Diablo or Milim at the desk, the pointer or window moves after ten minutes in
+  which the looks at the desk saw nothing move, or the screen is unlocked. A return is an event and never a
+  timer. The second ask comes at the first return, the third at one at least an hour after the second, and
+  later ones three hours apart.
 - "Later" or "not now" keeps it quiet for 3 hours, then 12, then a day, "ask me in an hour" for as long as he
   said, and after that it waits for his next return. No brain turn is spent on it.
 - Talking about something else lets it rest for an hour, then until his next return.
-- A pick or an answer in his own words ends it. "Let it go" ends a card or a thread.
+- A pick or an answer in his own words ends it. "Let it go" ends a card or a thread. A bare yes or no to a
+  thread's question counts only as the next thing said after it, so a yes to something else never merges
+  anything.
+- One that cannot be read, because its box is off, is tried again after five minutes, and the next one goes
+  ahead of it.
 
 The next thing follows once he has dealt with the one before. A reason that holds a line back (the gate
 above) only defers it. An open question lives for 36 hours; after its first hour only a tap or a fresh ask

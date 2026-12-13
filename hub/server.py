@@ -1498,17 +1498,18 @@ async def put_off_turn(text, body, source, section):
     """ "Later" or "ask me in an hour" to something the hub just asked at his desk (hub/waiting.py): noted
     here with no brain turn, and asked again when he is back after that. None when nothing was, or the
     line is no such thing."""
-    line = await asyncio.to_thread(waiting.put_off, text)
-    if line is None:
+    noted = await asyncio.to_thread(waiting.put_off, text)
+    if noted is None:
         return None
+    line, persona = noted
     where = {"kind": "turn", "section": section["id"], "source": source}
     user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
-                                                                "persona": personas.DIABLO}))
+                                                                "persona": persona}))
     reply_id = db.add_message(source, "assistant", line, {"section": section["id"], "client_id": body.client_id, "objects": [],
-                                                          "backend": waiting.BACKEND, "persona": personas.DIABLO})
+                                                          "backend": waiting.BACKEND, "persona": persona})
     publish(dict(where, state="done", id=reply_id))
     return {"reply": line, "backend": waiting.BACKEND, "id": reply_id, "section": section["id"], "user_id": user_id,
-            "objects": [], "threads": [], "persona": personas.DIABLO}
+            "objects": [], "threads": [], "persona": persona}
 
 
 class ProactiveIn(BaseModel):

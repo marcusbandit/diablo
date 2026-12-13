@@ -57,6 +57,7 @@ FIELD_VALUE_CHARS = 200
 BODY_CHARS = 600
 BODY_LINES = 12
 MAIN = "main"
+ALIKE = 0.7
 PARKED_LIMIT = 50
 ALWAYS_SOURCE = "always"
 
@@ -361,10 +362,41 @@ def _said(text):
     return set(_words(text)) - FILLER
 
 
-def alike(one, other, least=0.7):
-    """Whether two questions say the same thing, by the words they share."""
+def _marks(text):
+    """The numbers and names in a question, which make it another question however alike the rest is."""
+    out = set()
+    for sentence in re.split(r"[.!?:]\s+", str(text or "")):
+        for index, word in enumerate(re.findall(r"[\w'-]+", sentence)):
+            if any(c.isdigit() for c in word) or (index and word[0].isupper() and word.lower() != "i"):
+                out.add(word.lower())
+    return out
+
+
+def alike(one, other):
+    """Whether two questions say the same thing, by the words they share and every number and name in them."""
     a, b = _said(one), _said(other)
-    return bool(a and b) and len(a & b) / len(a | b) >= least
+    return bool(a and b) and len(a & b) / len(a | b) >= ALIKE and _marks(one) == _marks(other)
+
+
+def _labels(question):
+    return {str(o.get("label") if isinstance(o, dict) else o).lower() for o in question.get("options") or []}
+
+
+def repeats(one, other):
+    """Whether one question asks what the other does: the same words, choices and thing to approve."""
+    if not alike(one.get("question"), other.get("question")):
+        return False
+    labels = [_labels(q) for q in (one, other)]
+    if all(labels) and labels[0] != labels[1]:
+        return False
+    approvals = [q.get("approval") or {} for q in (one, other)]
+    return all(approvals[0].get(key) == approvals[1].get(key) for key in ("kind", "target", "fields", "body"))
+
+
+def fits(labels):
+    """Whether these options can be put on one question: two to four, still distinct once cut to length."""
+    short = {_flat(label, LABEL_CHARS).lower() for label in labels} - {""}
+    return len(short) == len(labels) and OPTIONS_MIN <= len(labels) <= OPTIONS_MAX
 
 
 def public(question):
@@ -431,8 +463,7 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     persona = personas.valid(persona)
     for old in pending(conv, now):
         if not (persona and old.get("persona") and old["persona"] != persona):
-            least = 0.5 if old.get("header") == body["header"] else 0.7
-            parked = waits(old) and not alike(old.get("question"), body["question"], least)
+            parked = waits(old) and not repeats(old, body)
             _change(old, "superseded", now, expect="pending", **({"parked": True} if parked else {}))
     question = dict(body, id=new_id(), conv=conv, state="pending", created=now, updated=now, turn=turn,
                     expires=now + (ttl_s or ttl()), claimed=False, message=None, section=None, threads=[])

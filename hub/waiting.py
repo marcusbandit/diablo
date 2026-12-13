@@ -20,9 +20,9 @@ these asks have, speak() asks one. A record per item in STATE keeps what became 
     passed      he talked about something else: quiet for PASSED_S, then at his next return
     later       he said so: quiet for as long as he named, or LATER_S, then at his next return
 
-He is back when he says or types a line at the desk, when the pointer or window moves after IDLE_S without,
-or when the screen is unlocked. A return is an event, never a timer, so nothing is asked again only
-because time went by.
+He is back when he says or types a line at the desk, when the pointer or window moves after the looks at it
+saw nothing move for IDLE_S, or when the screen is unlocked. A return is an event, never a timer, so nothing
+is asked again only because time went by, and time nobody looked at the desk never counts as him being away.
 """
 
 import hashlib
@@ -42,6 +42,9 @@ T3, OWN = "t3", "asks"
 SWITCHES = (T3, OWN)
 ANSWER_S = 150
 IDLE_S = 600
+SLACK_S = 90
+RETRY_S = 300
+TURN_S = 30
 DESK_S = 900
 TOPIC_S = 300
 LOOK_BACK_S = 3600
@@ -79,6 +82,8 @@ LATER_RE = re.compile(
     LEAD + r"(?:not (?:right )?now|not at the moment|(?:maybe )?later(?: on| today| tonight)?|(?:some )?(?:an)?other time"
     r"|(?:ask|remind|tell) me(?: again)?(?: about (?:it|this|that))? (?:later|tomorrow|another time)"
     r"|i(?:'ll| will) (?:answer|decide|do|look at) (?:it |that |this )?later|leave (?:it|that) for later)" + TAIL)
+DELAY_RE = re.compile(r"\b(?:ask|remind|tell|snooze|postpone|wait|again|now|yet|moment)\b")
+WHEN_RE = re.compile(r"\b(?:today|tonight|tomorrow)\b")
 LET_GO_RE = re.compile(
     LEAD + r"(?:let (?:it|that|this) go|forget (?:about )?(?:it|that|this)|drop (?:it|that)|never ?mind(?: (?:it|that))?"
     r"|skip (?:it|that|this)|leave it(?: be)?)" + TAIL)
@@ -113,7 +118,7 @@ def load(path=None):
     found = found if isinstance(found, dict) else {}
     if not isinstance(found.get("items"), dict):
         found["items"] = {}
-    for key in ("back_at", "gone_at", "moved_at", "locked_at"):
+    for key in ("back_at", "gone_at", "moved_at", "still_at", "locked_at"):
         found[key] = float(found.get(key) or 0)
     return found
 
@@ -145,6 +150,11 @@ def is_later(text):
     return bool(LATER_RE.fullmatch(words(text))), None
 
 
+def names_a_time(text):
+    """Whether a line that could put a question off may as well answer it: "in an hour", "later tonight"."""
+    return (is_later(text)[1] is not None or bool(WHEN_RE.search(words(text)))) and not DELAY_RE.search(words(text))
+
+
 def is_let_go(text):
     return bool(LET_GO_RE.fullmatch(words(text)))
 
@@ -167,7 +177,7 @@ def items(now=None):
     now = time.time() if now is None else now
     out = [{"key": f"question:{q['id']}", "id": q["id"], "kind": "question", "switch": OWN, "title": q.get("header") or "",
             "text": q.get("question") or "", "since": q["created"], "question": q} for q in questions.unanswered(now)]
-    asked = [q["text"] for q in out]
+    asked = [q["question"] for q in out]
     for card in db.list_tasks(("waiting",), limit=200):
         ask = card.get("ask") or {}
         kind = "card"
@@ -175,7 +185,7 @@ def items(now=None):
             kind = {"asking": "request", "held": "held"}.get((db.get_watch(card["id"]) or {}).get("state"))
             if kind is None or (kind == "held" and not ask):
                 continue
-        elif ask and any(questions.alike(ask["question"], text) for text in asked):
+        elif ask and any(questions.repeats(ask, question) for question in asked):
             continue
         out.append({"key": card_key(card), "id": card["id"], "kind": kind, "switch": OWN if kind == "card" else T3,
                     "title": card.get("title") or "", "text": ask.get("question") or card.get("step") or "",
@@ -184,11 +194,17 @@ def items(now=None):
 
 
 def needs(now=None, path=None):
-    """The list behind the count on the orb: {id, kind, title, text, since} per item."""
+    """The list behind the count on the orb: {id, kind, title, text, since} per item. One he just answered is
+    off it while the turn that carries his answer runs, and back when that turn fails."""
+    from . import questions
+
     records = load(path)["items"]
     out = []
     for item in items(now):
-        since = min(item["since"], float((records.get(item["key"]) or {}).get("first_at") or item["since"]))
+        record = records.get(item["key"]) or {}
+        if not record.get("settled") and (questions.get(record.get("question") or "", now) or {}).get("state") == "answered":
+            continue
+        since = min(item["since"], float(record.get("first_at") or item["since"]))
         out.append({"id": item["id"], "kind": "question" if item["kind"] == "question" else "task",
                     "title": item["title"], "text": item["text"], "since": since})
     return sorted(out, key=lambda need: (need["since"], need["id"]))
@@ -210,18 +226,28 @@ def on_question(question):
 
 
 def desk_lines(now):
-    """When he said or typed something at the desk in the last hour, oldest first."""
-    from . import db
+    """When he said or typed something at the desk in the last hour, oldest first. A line from a client on
+    another computer names that computer and does not count."""
+    from . import db, devices
 
-    out = []
+    out, desk = [], devices.desk_host()
     for message in db.messages_since(now - LOOK_BACK_S):
         if message.get("role") != "user" or message.get("ts") is None or message["ts"] > now:
             continue
         came = (message.get("meta") or {}).get("origin") or {}
         client = came.get("client") or ("ears" if message.get("source") == "voice" else "")
-        if client in DESK_CLIENTS:
+        device = str(came.get("device") or "").lower()
+        if client in DESK_CLIENTS and (not device or desk in device):
             out.append(float(message["ts"]))
     return sorted(out)
+
+
+def moved_on(question):
+    """Whether anything else was said since he was asked this, so a bare yes may be meant for that."""
+    from . import db, proactive, questions
+
+    at = questions.stamp(question)
+    return any(float(message.get("ts") or 0) > at and proactive.is_turn(message) for message in db.messages_since(at))
 
 
 def rest(record, until):
@@ -245,7 +271,7 @@ def answer_window(asked_at, lines):
 
 def settle(record, item, lines, state, now):
     """What became of the last ask of an item that still waits."""
-    from . import questions
+    from . import brains, questions
 
     if not record.get("asked_at") or record.get("settled"):
         return
@@ -253,6 +279,8 @@ def settle(record, item, lines, state, now):
     question = questions.get(record.get("question") or "", now) or {}
     if question.get("state") == "answered":
         if item["kind"] == "card":
+            if now - float((question.get("answer") or {}).get("at") or 0) < TURN_S or brains.any_busy():
+                return
             card_answered(item, question, record, now)
         else:
             rest(record, now + PASSED_S)
@@ -272,7 +300,8 @@ def settle(record, item, lines, state, now):
 
 
 def card_answered(item, question, record, now):
-    """The card moves on with his answer, unless the turn that got it already moved it."""
+    """The card moves on with his answer, unless the turn that got it already moved it. Only once that turn is
+    over, since a failed one puts the question back."""
     from . import tasks
 
     answer = question.get("answer") or {}
@@ -309,7 +338,9 @@ def first(item, now):
     return record
 
 
-def may_ask(record, state):
+def may_ask(record, state, now):
+    if now < float(record.get("retry_at") or 0):
+        return False
     if not record.get("asks"):
         return not state["gone_at"] or state["back_at"] > state["gone_at"]
     return bool(record.get("settled")) and state["back_at"] > max(float(record.get("quiet_until") or 0), state["gone_at"])
@@ -337,7 +368,7 @@ def look(now=None, path=None):
         if lines:
             state["back_at"] = max(state["back_at"], lines[-1])
         save(state, path)
-        ready = [item for item in found if may_ask(records[item["key"]], state)]
+        ready = [item for item in found if may_ask(records[item["key"]], state, now)]
         ready.sort(key=lambda item: (int(records[item["key"]].get("asks") or 0), item["since"]))
     announce(now, path)
     return ready
@@ -352,9 +383,11 @@ def saw(ctx, now, path=None):
             state["locked_at"] = now
         elif screen == "unlocked" and state["locked_at"]:
             state.update(locked_at=0.0, back_at=now)
-        if idle is not None and now - idle > state["moved_at"]:
-            moved = now - idle
-            if state["moved_at"] and moved - state["moved_at"] >= IDLE_S:
+        if idle is not None and now - idle <= state["moved_at"] + SLACK_S:
+            state["still_at"] = now
+        elif idle is not None:
+            moved, last = now - idle, state["moved_at"]
+            if last and moved - last >= IDLE_S and state["still_at"] - last >= IDLE_S - SLACK_S:
                 state["back_at"] = max(state["back_at"], moved)
             state["moved_at"] = moved
         save(state, path)
@@ -439,7 +472,7 @@ def prepare(item, now):
     if item["kind"] == "card":
         about = {"task": item["id"], "title": item["title"]}
         labels = ask.get("options") or []
-        if ask and len(labels) >= 2:
+        if ask and questions.fits([o["label"] for o in labels]):
             body = {"question": ask["question"], "header": ask.get("header") or "Waiting", "options": labels,
                     "recommended": next((i + 1 for i, o in enumerate(labels) if o.get("recommended")), None), "multi": ask.get("multi")}
         else:
@@ -461,6 +494,8 @@ def prepare(item, now):
     request_id, found = checkins.read_request(base["env"], item["id"])
     if request_id is None and found == "gone":
         return None
+    if request_id is not None and not all(questions.fits(q["labels"]) for q in found):
+        request_id, found = None, "many" if any(len(q["labels"]) > questions.OPTIONS_MAX for q in found) else "unread"
     if request_id is not None:
         line, block = checkins.pick_block(dict(base, request_id=request_id, questions=found, answers={}, desk=True), 0, now=now)
         intro = LINES["t3_asks"].format(title=title, question=found[0]["question"])
@@ -473,16 +508,21 @@ def prepare(item, now):
 
 
 def speak(item, now, path=None):
-    """Asks one item: the ears say it, then its cards come up on the desktop. Whether he was asked."""
+    """Asks one item: the ears say it, then its cards come up on the desktop. True when he was asked, False
+    when the ears would not say it, None when this one cannot be put to him now and the next one may go."""
     from . import checkins, choices, deliver, personas, proactive, questions
 
     try:
         made = prepare(item, now)
     except Exception as error:
         logger.info("what waits: %s could not be read: %s", item["key"], error)
-        return False
+        made = None
     if made is None:
-        return False
+        with _lock:
+            state = load(path)
+            state["items"].setdefault(item["key"], first(item, now))["retry_at"] = now + RETRY_S
+            save(state, path)
+        return None
     line, question = made
     own = item["kind"] == "question"
     record = load(path)["items"].get(item["key"]) or first(item, now)
@@ -558,16 +598,17 @@ def answer(question, now, path=None):
 
 
 def put_off(text, now=None, path=None):
-    """The line to say when he answers an open ask with later, else None. A question of Diablo's stays open in
-    the apps; the card of anything else comes down."""
-    from . import duereminders, questions
+    """(the line to say, the persona who asked) when he answers an open ask with later, else None. A question of
+    Diablo's stays open in the apps; the card of anything else comes down."""
+    from . import duereminders, personas, questions
 
     now = time.time() if now is None else now
     asked = open_ask(now, path)
     if asked is None:
         return None
     question = questions.get(asked["question"], now)
-    if questions.parse_reply(question, text) is not None:
+    if questions.parse_reply(question, text) is not None or moved_on(question) \
+            or (question.get("allow_text") and names_a_time(text)):
         return None
     later, minutes = is_later(text)
     if not later and not (is_let_go(text) and (question.get("action") or {}).get("checkin") == "t3_pick"):
@@ -583,7 +624,8 @@ def put_off(text, now=None, path=None):
         questions.cancel(question_id=question["id"], now=now)
     if not later:
         return None
-    return LINES["later_at"].format(when=duereminders.minutes_words(minutes)) if minutes else LINES["later"]
+    line = LINES["later_at"].format(when=duereminders.minutes_words(minutes)) if minutes else LINES["later"]
+    return line, questions.asked_by(question) or personas.DIABLO
 
 
 def keeps(card, now, path=None):

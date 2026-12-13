@@ -130,7 +130,7 @@ class AskingCase(Base):
         self.card(ask=None, step="needs the licence text")
         self.assertIn("Parser rewrite is waiting on you: needs the licence text.", self.run_for(90)[0])
         self.answer(waiting.LABELS["let_go"])
-        self.run_for(30)
+        self.run_for(60)
         self.assertEqual(db.get_task("task-1")["state"], "done")
 
     def test_a_thread_question_is_read_with_its_options_and_answered_in_t3(self):
@@ -168,6 +168,25 @@ class AskingCase(Base):
         self.assertEqual(questions.pending("card-task-1"), [])
         self.accepts = True
         self.assertEqual(len(self.run_for(checkins.RETRY_S + 30)), 1)
+
+    def test_a_question_that_cannot_be_read_never_holds_up_the_next(self):
+        self.thread("mcp:a", "Timer app", "asking", {"id": "req-1", "question": "Ship it?", "options": ["Now", "Later"]})
+        self.now += 5
+        self.thread("mcp:b", "Garden lights")
+        with mock.patch("hub.t3link.call_tool", side_effect=OSError("off")):
+            said = self.run_for(90)
+        self.assertEqual(len(said), 1)
+        self.assertIn("Garden lights", said[0])
+
+    def test_more_options_than_a_card_holds_are_left_for_t3(self):
+        self.thread(state="asking", ask={"id": "req-1", "question": "Which one?", "options": ["A1", "B2", "C3", "D4"]})
+        options = [{"label": f"Plan {n}"} for n in range(5)]
+
+        def call_tool(env, name, args, timeout=0):
+            return {"requestIds": ["req-1"]} if args["action"] == "list" else {"questions": [{"question": "Which one?", "options": options}]}
+
+        with mock.patch("hub.t3link.call_tool", side_effect=call_tool):
+            self.assertEqual(self.run_for(90), [waiting.LINES["t3_many"].format(title="Timer app")])
 
     def test_switched_off_nothing_is_said_and_it_still_counts(self):
         waiting.change(False)
@@ -264,6 +283,22 @@ class AwayCase(Base):
         self.run_for(90)
         self.assertEqual(self.run_for(3600), [], "he never left the desk and did not answer, so it waits")
 
+    def test_a_long_turn_nobody_looked_through_is_no_return(self):
+        self.card()
+        self.run_for(300)
+        self.busy = True
+        self.assertEqual(self.run_for(waiting.IDLE_S + 300), [])
+        self.busy = False
+        self.assertEqual(self.run_for(900), [], "he sat there the whole time")
+
+    def test_a_line_spoken_on_another_computer_is_no_return_to_the_desk(self):
+        self.unanswered()
+        self.run_for(600)
+        self.line("What is the weather?", {"client": "ears", "device": "box-b"})
+        self.assertEqual(self.run_for(900), [])
+        self.line("What is the weather?", {"client": "ears", "device": devices.desk_host()})
+        self.assertEqual(len(self.run_for(60)), 1)
+
     def test_unlocking_the_screen_brings_it_back(self):
         self.unanswered()
         self.run_for(300)
@@ -288,8 +323,9 @@ class AwayCase(Base):
 
 class NoNaggingCase(Base):
     def put_off(self, text):
+        noted = waiting.put_off(text, self.now)
         self.line(text)
-        return waiting.put_off(text, self.now)
+        return noted and noted[0]
 
     def test_later_is_respected(self):
         self.card()
@@ -331,8 +367,37 @@ class NoNaggingCase(Base):
         self.run_for(90)
         for text in ("Hall A", "What does Online mean?", "Tomorrow we fly", "No"):
             self.assertIsNone(waiting.put_off(text, self.now), text)
-        self.assertEqual(waiting.put_off("Not now.", self.now), waiting.LINES["later"])
+        self.assertEqual(waiting.put_off("Not now.", self.now), (waiting.LINES["later"], personas.DIABLO))
         self.assertIsNone(waiting.put_off("Not now.", self.now), "nothing is being asked any more")
+
+
+    def test_a_time_may_be_the_answer_itself(self):
+        self.ask({"question": "When should I restart the server?", "options": ["Now", "Tonight"]}, persona=personas.MILIM)
+        self.run_for(90)
+        for text in ("In an hour.", "Later tonight", "Later today"):
+            self.assertIsNone(waiting.put_off(text, self.now), text)
+        self.assertEqual(waiting.put_off("Ask me in an hour.", self.now)[1], personas.MILIM)
+
+    def test_not_now_to_something_else_puts_nothing_off(self):
+        self.card()
+        self.run_for(90)
+        self.now += 10
+        self.line("What is the weather?")
+        self.assertIsNone(waiting.put_off("Not now.", self.now))
+
+    def test_an_answer_whose_turn_failed_leaves_the_card_waiting(self):
+        self.card()
+        self.run_for(90)
+        answered = self.answer("Drop it")
+        self.assertEqual(waiting.needs(self.now), [], "off the count at once")
+        self.busy = True
+        self.run_for(60)
+        self.assertEqual(db.get_task("task-1")["state"], "waiting")
+        questions.reopen(answered)
+        self.busy = False
+        self.assertEqual(len(waiting.needs(self.now)), 1)
+        self.run_for(60)
+        self.assertEqual(db.get_task("task-1")["state"], "waiting")
 
 
 class QueueCase(Base):
@@ -373,6 +438,21 @@ class QueueCase(Base):
         self.ask()
         second = self.ask(dict(VENUE, question="So, where should the team demo happen then?"))
         self.assertEqual([q["id"] for q in questions.unanswered()], [second["id"]])
+
+    def test_another_number_name_or_choice_is_another_question(self):
+        yes = {"header": "Merge", "options": ["Merge", "Wait"]}
+        cases = ((dict(yes, question="Merge pull request 12 into main?"), dict(yes, question="Merge pull request 14 into main?")),
+                 (dict(yes, question="Send the monthly invoice mail to Alex today?"),
+                  dict(yes, question="Send the monthly invoice mail to Robin today?")),
+                 (VENUE, dict(VENUE, options=["Hall B", "Online"])),
+                 (dict(yes, question="Merge it?", approval={"fields": [{"label": "Pull request", "value": "12"}]}),
+                  dict(yes, question="Merge it?", approval={"fields": [{"label": "Pull request", "value": "14"}]})))
+        for one, other in cases:
+            with self.subTest(one=one["question"]):
+                first, second = self.ask(one), self.ask(other)
+                self.assertEqual({q["id"] for q in questions.unanswered()}, {first["id"], second["id"]})
+                for question in (first, second):
+                    questions.cancel(question_id=question["id"])
 
     def test_a_withdrawn_one_is_gone_even_while_it_waits_its_turn(self):
         first = self.ask()
@@ -483,6 +563,21 @@ class ServerCase(Base):
             self.assertEqual(self.say("just let it go")["reply"], t3settle.WORDS["reply_let_go"])
         self.brain.assert_not_called()
         self.assertEqual((db.get_watch("mcp:a")["state"], db.get_task("mcp:a")["state"]), ("settled", "done"))
+
+    def test_a_yes_to_something_else_never_answers_the_thread(self):
+        ask = {"id": "finish-1", "question": "Timer app is finished, but pull request 7 is still open. Should this be merged?",
+               "options": ["Merge it", "Leave it open"]}
+        self.thread(ask=ask)
+        self.run_for(90)
+        question = questions.get(self.drawn[-1])
+        self.assertEqual(checkins.reply_choice(question, "yes"), 0)
+        self.now += 5
+        with mock.patch.object(t3settle, "answer") as told:
+            self.say("what is the weather like")
+            self.now += 5
+            self.say("yes")
+            told.assert_not_called()
+        self.assertEqual(checkins.reply_choice(question, "merge it"), 0)
 
     def test_another_line_leaves_the_thread_question_open(self):
         self.thread()
