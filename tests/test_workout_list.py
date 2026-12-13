@@ -1,4 +1,4 @@
-"""His daily list by voice (#653): Diablo's workout_config, and the spoken remove and undo."""
+"""His list by voice (#653): Diablo's workout_config, and the spoken remove and undo."""
 
 import json
 import sys
@@ -9,8 +9,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "pushup"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import catalog
+import rounds
 from hub import cardwords, modules
 from hub.modules import workout
 from test_modules import ModuleCase
@@ -36,7 +39,8 @@ class TestHubList(ModuleCase):
 
     def put(self, listed, **plan):
         (self.state / "overview.json").write_text(json.dumps({"schema": 1, "generated": 1, "plan": {
-            "list": [{"id": name, "group": "push", "needs": ""} for name in listed], "stretches": ["pigeon", "butterfly"],
+            "list": [{"id": name, "group": "push", "family": rounds.family(name), "daily": True, "needs": ""} for name in listed],
+            "families": {name: rounds.family(name) for name in catalog.EXERCISES}, "daily_families": list(rounds.DAILY), "stretches": ["pigeon", "butterfly"],
             "needs": {"pull-ups": "a pull-up bar"}, "goals": ["core"], "gear": ["table"], **plan}}))
 
     def config(self, **args):
@@ -47,7 +51,7 @@ class TestHubList(ModuleCase):
 
     def test_it_reads_the_list(self):
         said = self.config()
-        self.assertIn("daily list (4): Push-ups, Dips, Squats, L-sit", said)
+        self.assertIn("4 exercises on the list, one from each family on its day:\npush-ups, every day: Push-ups", said)
         self.assertIn("Pigeon", said)
         self.assertEqual(self.written(), [])
 
@@ -56,6 +60,11 @@ class TestHubList(ModuleCase):
         self.assertIn("added Wall sit", said)
         self.assertIn("removed Dips", said)
         self.assertEqual(self.written(), [{"add": ["wall sit"], "remove": ["dips"]}])
+
+    def test_an_added_move_is_said_to_join_its_family(self):
+        self.assertIn("Wall sit takes turns with Squats, one of them every day", self.config(add=["wall sit"]))
+        self.assertIn("Calf raises comes up about every other day", self.config(add=["calf raises"]))
+        self.assertIn("Wall sit comes up every day", self.config(add=["wall sit"], remove=["squats"]))
 
     def test_the_move_on_the_card_is_taken_off_there_and_only_there(self):
         self.card = {"phase": "ready", "exercise": "dips"}
@@ -109,7 +118,7 @@ class TestHubList(ModuleCase):
         self.put(LIST, round={"done": ["dips"], "left": ["squats", "L-sit"], "next": ["squats"]}, moves=LIST)
         data = workout.overview()
         data["day"] = workout.day_of(workout.time.time())
-        self.assertIn("1 of 3, still to come: Squats, L-sit", workout.stats_text(data, []))
+        self.assertIn("Today's exercises done: 1 of 3, still to come: Squats, L-sit", workout.stats_text(data, []))
 
 
 class TestSpoken(unittest.TestCase):

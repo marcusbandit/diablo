@@ -326,7 +326,7 @@ def day_plan(cfg, entries, now=None, day_of=None):
         lead = 1.2 if name in FOCUS_MOVES.get(focus, ())[:4] else 1.0
         return (goal_score(name, goals) * catalog.balance_weight(name, week_work) * lead) ** 0.25
 
-    today = rounds.Round(cfg, pool, entries, now, day_of, liking)
+    today = rounds.Round(cfg, pool, entries, now, day_of, liking, 1 if focus == "full" else rounds.FOCUS_MOVES)
     label = DAY_LABELS.get(focus, focus.capitalize())
     if focus == "push" and "planche" in goals:
         label = "Push day · Planche focus"

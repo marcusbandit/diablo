@@ -115,7 +115,7 @@ GENTLE_PASS = {
     "recovery": "Recovering from heavy training. A pass doesn't count against you.",
     "hurt": "Something hurts today. A pass doesn't count against you.",
     "rest": "It's a rest day. A pass doesn't count against you.",
-    "extra": "Your list is done today. A pass here costs nothing.",
+    "extra": "Today's exercises are done. A pass here costs nothing.",
     "after": "A pass here costs nothing.",
 }
 
@@ -210,7 +210,6 @@ WORDS = {
     "last_one": "Keep at least one exercise on your list",
     "list_title": "Your exercises",
     "list_done": "Done",
-    "then": "Then {moves}",
     "start_stretch": "Start stretch",
 }
 HOLD_W = 420  # the Log it button's width: 360 plus its padding
@@ -2884,9 +2883,6 @@ class Card:
         e = catalog.info(self.exercise)
         if e.get("hard"):
             return "Sink in, squeeze, then go deeper" if e.get("pnf") else " "
-        others = [name for name in self.offer[self.at].get("with") or [] if self.on_list(name) and name not in self.passed]
-        if others:
-            return WORDS["then"].format(moves=" and ".join(filter(None, (", ".join(others[:-1]), others[-1]))))
         c = self.challenge
         if not c:
             return " "

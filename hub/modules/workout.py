@@ -132,7 +132,7 @@ TOOLS = [
             "Run the workout card on his desktop while it is up, for when he is on the floor away from the keyboard: "
             "start (the hold timer now), countdown (10 seconds to get into position, then the hold), pause, resume, "
             "stop (ends the hold and logs it), snooze (puts the card away for minutes, default 5, and brings it back), "
-            "remove (takes the exercise on the card off his daily list), undo (puts the last removed one back). "
+            "remove (takes the exercise on the card off his list), undo (puts the last removed one back). "
             "Short spoken commands like 'start the timer' or 'snooze this' usually run before a turn; use this for the rest. "
             "Say the result in a few words."
         ),
@@ -165,9 +165,12 @@ TOOLS = [
     {
         "name": "workout_config",
         "description": (
-            "View or change the exercises on his daily list, and his other training settings. Every exercise on the list comes up once "
-            "each day, so removing one is how it stops being daily. add and remove take exercise names; remove ['this'] takes off the one on the "
-            "card that is up now. Call it with nothing to read the list and the settings. "
+            "View or change the exercises on his list, and his other training settings. The list rotates: each day takes one exercise "
+            "from each family on it. Push-ups, dips, rows, legs and core come every day and which exercise of the family it is changes from day "
+            "to day, the one done least recently next and the plain one more often than the odd ones. Calves, planche, lever, arms and cardio "
+            "come about every other day. An exercise he adds joins its family's turns; removing one takes it out of them. add and "
+            "remove take exercise names; remove ['this'] takes off the one on the card that is up now. Call it with nothing to read the "
+            "list by family and the settings. "
             "Also his weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
             "his training goals (planche, front_lever, core, climbing, physique, legs, flexibility), "
             "and his home gear (chair, table, bar, chairs, parallettes, gym). Synced to pushup through the inbox."
@@ -175,7 +178,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "add": {"type": "array", "items": {"type": "string"}, "description": "exercises or stretches to put on his daily list"},
+                "add": {"type": "array", "items": {"type": "string"}, "description": "exercises or stretches to put on his list"},
                 "remove": {"type": "array", "items": {"type": "string"}, "description": "exercises or stretches to take off it; 'this' is the one on the card"},
                 "split": {"type": "object", "description": "partial or full map of weekday (mon..sun) to focus (push, pull, legs, core, planche, lever, full, climbing, gym, rest)"},
                 "goals": {"type": "array", "items": {"type": "string"}, "description": "list of active goals"},
@@ -188,8 +191,7 @@ TOOLS = [
         "description": (
             "Show or schedule his workout plan ('show me the workout plan'): short sessions spread through the day "
             "inside his training window, taking the moves pushup planned from his weekly split, gear and what he said hurts, "
-            "the ones not done yet today first "
-            "(a full body split means every day draws from the whole list), sized from his recent sets. Rest days "
+            "one from each family that day and the ones not done yet today first, sized from his recent sets. Rest days "
             "come from the split. Without schedule it only proposes the plan; tell him in a line or two. With schedule true, "
             "after he agrees, each slot is set as a reminder through add_reminder, plus one task at the end that "
             "plans the next stretch, so they survive restarts. Never use session cron jobs for this."
@@ -949,6 +951,29 @@ def listed_names(names):
     return ", ".join(exercises.name_of(name) for name in names)
 
 
+def by_family(plan_data):
+    """His list by the family each exercise takes turns in, as pushup sorted it: {family: [names]}."""
+    out = {}
+    for row in plan_data.get("list") or []:
+        out.setdefault(row.get("family") or row.get("group") or "other", []).append(row.get("id"))
+    return out
+
+
+def how_often(family, plan_data):
+    return "every day" if family in (plan_data.get("daily_families") or []) else "about every other day"
+
+
+def family_turns(name, plan_data, gone=()):
+    """Where an added exercise lands, in words. None for a stretch, or before pushup synced its families."""
+    family = (plan_data.get("families") or {}).get(name)
+    if not family:
+        return None
+    others = [n for n in by_family(plan_data).get(family, []) if n != name and n not in gone]
+    often = how_often(family, plan_data)
+    return (f"{exercises.name_of(name)} takes turns with {listed_names(others)}, one of them {often}" if others
+            else f"{exercises.name_of(name)} comes up {often}")
+
+
 def wanted_moves(args, key, stretches=()):
     """The moves and stretches named under add or remove, as pushup calls them."""
     out, known = [], {exercises.squash(name): name for name in stretches}
@@ -995,6 +1020,7 @@ def list_change(args, plan_data, run=None):
         said += [f"already on the list at the last sync: {listed_names(there)}"] if there else []
         if payload["remove"] and not payload["add"] and not set(mine) - set(payload["remove"]):
             raise ValueError("at least one exercise has to stay on the list")
+    said += [joins for name in payload["add"] if name not in both and (joins := family_turns(name, plan_data, payload["remove"]))]
     needs = plan_data.get("needs") or {}
     said += [f"{exercises.name_of(name)} needs {needs[name]} before it comes up" for name in payload["add"] if name in needs]
     return {key: names for key, names in payload.items() if names}, said
@@ -1038,7 +1064,8 @@ def config_update(arguments, now=None, run=None):
         lines = []
         if plan_data.get("list"):
             blocked = [f"{exercises.name_of(e.get('id'))} ({e['needs']})" for e in plan_data["list"] if e.get("needs")]
-            lines.append(f"daily list ({len(plan_data['list'])}): " + listed_names(e.get("id") for e in plan_data["list"]))
+            lines.append(f"{len(plan_data['list'])} exercises on the list, one from each family on its day:")
+            lines += [f"{family}, {how_often(family, plan_data)}: {listed_names(names)}" for family, names in by_family(plan_data).items()]
             lines += ["missing gear: " + ", ".join(blocked)] if blocked else []
         if plan_data.get("stretches"):
             lines.append("stretches: " + listed_names(plan_data["stretches"]))
@@ -1200,7 +1227,7 @@ def stats_text(data, waiting, lines=(), now=None):
                 today_round = day_plan.get("round") or {}
                 if today_round:
                     whole = len(today_round.get("done") or []) + len(today_round.get("left") or [])
-                    out.append(f"Done of today's list: {len(today_round.get('done') or [])} of {whole}"
+                    out.append(f"Today's exercises done: {len(today_round.get('done') or [])} of {whole}"
                                + (f", still to come: {listed_names(today_round['left'])}" if today_round.get("left") else "") + ".")
                 else:
                     out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves[:6] if isinstance(m, str)) + ".")
