@@ -288,7 +288,7 @@ def said_yes(record):
     if not at:
         return None
     told = [meals.shape(row) for row in db.meals(since=at - meals.MAX_AGO_MIN * 60, until=at + YES_LOGGED_S)
-            if at <= float(row["created"] or 0) <= at + YES_LOGGED_S]
+            if at <= float(row["created"] or 0) <= at + YES_LOGGED_S and not meals.imported(row)]
     return None if told and all(m["kind"] != meals.MEAL for m in told) else at
 
 

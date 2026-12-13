@@ -541,6 +541,12 @@ export class Engine {
     return this.hub.mealPhoto(file);
   }
 
+  /** How the meal log and Health Connect stand. Rejects while no hub answers. */
+  async mealSync(): Promise<unknown> {
+    if (!this.hub) throw new HubError(0, "no hub answers");
+    return this.hub.mealSync();
+  }
+
   /** Stores a file he attached on the hub. Rejects while no hub answers. */
   async upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
     if (!this.hub || !this.token) throw new HubError(0, "no hub answers");

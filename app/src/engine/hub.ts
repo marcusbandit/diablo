@@ -303,6 +303,11 @@ export class Hub {
     return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
   }
 
+  /** How many meals have gone to and come from Health Connect. */
+  mealSync(): Promise<unknown> {
+    return this.call("GET", "/v1/health/meals");
+  }
+
   /** Stores one file on the hub; a message then names it by its id. */
   upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
     return this.call("POST", `/v1/files?name=${enc(name)}`, undefined, { timeoutMs: UPLOAD, raw: { type: type || "application/octet-stream", bytes } });

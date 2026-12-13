@@ -104,6 +104,12 @@ export const bedtimeIntro = {
   mark: () => SecureStore.setItemAsync("bedtime-intro-seen", "1"),
 };
 
+/** Whether the Google Health introduction opened once by itself. */
+export const mealsIntro = {
+  seen: async () => (await SecureStore.getItemAsync("meals-intro-seen")) === "1",
+  mark: () => SecureStore.setItemAsync("meals-intro-seen", "1"),
+};
+
 /** The version of the app that was opened last, for the What changed card. */
 export const lastVersion = {
   read: () => SecureStore.getItemAsync("last-version"),

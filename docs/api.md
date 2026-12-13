@@ -953,6 +953,14 @@ no id, `end` before `start`) is skipped and counted. The answer is `{"ok": true,
 ends. `kinds`, when sent, replaces the newest shared kinds, so a kind he takes away in Health
 Connect reads as not shared. The standby refuses the write like `/v1/activity`.
 
+`POST /v1/health/meals` (device token) is how the phone writes the meal log to Health Connect: `{"after", "held"?}`,
+the last version it wrote and, once nothing is left, how many of our records Health Connect holds. It answers
+`{"changes": [{"id", "v", "gone"?, "no_water"?, "ts", "name", "meal", "kcal"?, "nutrients"?, "water_l"?}], "cursor", "more"}`,
+at most 200, oldest change first. `meal` is `breakfast`, `lunch`, `dinner` or `snack`; `nutrients` are in grams by
+Health Connect's names; what is not known is left out. `gone` drops the meal's record and `no_water` its water.
+`GET /v1/health/meals` answers `{"logged", "written", "waiting", "held", "read", "maybe_twice", "asked_at", "now"}`.
+A bad body is a 400. The standby refuses the write. docs/meals.md says how the two sides stay in step.
+
 The brain reads the records through `health_query` (`type`, `days`, `since`, `until`, `detail`):
 sessions with stages, per-day totals, latest readings with min, max, average and change, sample
 series summed up and never dumped, nutrition per day and cycle events, each with how fresh it is.

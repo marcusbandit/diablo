@@ -25,7 +25,10 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.units.Mass
@@ -35,6 +38,7 @@ import androidx.health.connect.client.units.Volume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.ZonedDateTime
 
 /**
@@ -45,6 +49,11 @@ import java.time.ZonedDateTime
  *     --ei total 1850 --ei active 520 --ei steps 8400 --ei run 35 --ei sleep 7
  * Add --es hub http://localhost:8083 --ez sync true to point the app at a test hub and send at once,
  * and --ez skip true to send without writing anything.
+ *
+ * Food as if another app wrote it, for the meal log: --ez skip true --es food "Example soup" --ei kcal 320
+ * --ei ago 60 (minutes) with --es key soup, the same key again to change it, and --es drop soup to delete it.
+ * --es forget 12 deletes the record of the hub's meal 12, the way he could in Health Connect.
+ * --ez foods true logs every nutrition and hydration record there is.
  */
 class SeedReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -130,7 +139,12 @@ class SeedReceiver : BroadcastReceiver() {
             ),
           ),
         )
+        food(context, intent, now)
         if (write) Log.i("DiabloHealth", "seeded a day and a $sleep hour night")
+        if (intent.getBooleanExtra("meals", false)) {
+          Log.i("DiabloHealth", "meals written ${Health.syncMeals(context)} error=${Hub.prefs(context).getString("meals_error", null)}")
+        }
+        if (intent.getBooleanExtra("foods", false)) foods(context)
         if (intent.getBooleanExtra("sync", false)) {
           val sent = Health.sync(context, 60_000)
           Log.i("DiabloHealth", "sync sent=${sent?.get("sent")} backfill=${sent?.get("backfill_left")} error=${Hub.prefs(context).getString("last_error", null)}")
@@ -142,6 +156,38 @@ class SeedReceiver : BroadcastReceiver() {
       } finally {
         pending.finish()
       }
+    }
+  }
+
+  private suspend fun food(context: Context, intent: Intent, now: ZonedDateTime) {
+    val hc = HealthConnectClient.getOrCreate(context)
+    intent.getStringExtra("drop")?.let { hc.deleteRecords(NutritionRecord::class, emptyList(), listOf("test-$it")) }
+    intent.getStringExtra("forget")?.let { hc.deleteRecords(NutritionRecord::class, emptyList(), listOf("diablo-meal-$it")) }
+    val name = intent.getStringExtra("food") ?: return
+    val start = now.minusMinutes(intent.getIntExtra("ago", 60).toLong())
+    hc.insertRecords(
+      listOf(
+        NutritionRecord(
+          startTime = start.toInstant(),
+          startZoneOffset = start.offset,
+          endTime = start.plusMinutes(1).toInstant(),
+          endZoneOffset = start.offset,
+          metadata = Metadata.manualEntry(clientRecordId = "test-" + (intent.getStringExtra("key") ?: name), clientRecordVersion = System.currentTimeMillis()),
+          name = name,
+          energy = if (intent.hasExtra("kcal")) Energy.kilocalories(intent.getIntExtra("kcal", 0).toDouble()) else null,
+        ),
+      ),
+    )
+  }
+
+  private suspend fun foods(context: Context) {
+    val hc = HealthConnectClient.getOrCreate(context)
+    val all = TimeRangeFilter.after(Instant.EPOCH)
+    for (r in hc.readRecords(ReadRecordsRequest(NutritionRecord::class, all)).records) {
+      Log.i("DiabloHealth", "food ${r.metadata.clientRecordId} v${r.metadata.clientRecordVersion} ${r.startTime} ${r.name} meal=${r.mealType} kcal=${r.energy?.inKilocalories} protein=${r.protein?.inGrams}")
+    }
+    for (r in hc.readRecords(ReadRecordsRequest(HydrationRecord::class, all, setOf(DataOrigin(context.packageName)))).records) {
+      Log.i("DiabloHealth", "water ${r.metadata.clientRecordId} ${r.startTime} ${r.volume.inLiters} l")
     }
   }
 }

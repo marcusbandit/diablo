@@ -2089,6 +2089,22 @@ async def health_records(request: Request, _: dict = Depends(require_token)):
     return result
 
 
+@app.get("/v1/health/meals")
+def health_meals_state(_: None = Depends(require_token)):
+    """How the meal log and Health Connect stand: written, waiting, read in and maybe logged twice."""
+    return modules.mealsync.status()
+
+
+@app.post("/v1/health/meals")
+async def health_meals(request: Request, _: dict = Depends(require_token)):
+    """The phone asks what changed in the meal log since its last write to Health Connect."""
+    body = await _small_json(request, PHONE_REPORT_BYTES, "the body")
+    try:
+        return await asyncio.to_thread(modules.mealsync.changes, body)
+    except modules.mealsync.SyncError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 PHONE_REPORT_BYTES = 20 * 1024
 
 
@@ -3464,6 +3480,7 @@ async def on_startup():
     asyncio.create_task(proactive.run())
     asyncio.create_task(checkins.run())
     asyncio.create_task(modules.meals.sorter())
+    asyncio.create_task(modules.mealsync.run())
     asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
     asyncio.create_task(interview.run())

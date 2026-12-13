@@ -1,4 +1,9 @@
 {
+  "0.52.0": [
+    "Meals you log with Diablo show up in Google Health",
+    "Food you log in Google Health counts in Meals",
+    "Meals in both places are marked as possible duplicates"
+  ],
   "0.51.0": [
     "The coach lets you guess a word before telling its meaning",
     "The practice word shows its colour",

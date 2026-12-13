@@ -1,6 +1,7 @@
 # Health
 
-The Diablo app on his phone reads Health Connect and sends what it reads to the hub in two shapes.
+The Diablo app on his phone reads Health Connect and sends what it reads to the hub in two shapes. The meal log is the one thing it also writes there
+(docs/meals.md, Google Health).
 Code: `hub/modules/health.py` (the daily activity report, `health_status`, the panel),
 `hub/modules/healthdata.py` (the records, `health_query`), `hub/db.py` (`activity` and
 `health_records`). The endpoints are in docs/api.md.
@@ -21,6 +22,7 @@ last activity report, else the `time.tz` of its last phone report, else the hub'
 - `records`: at most 1000 a request. Each is upserted by `id`.
 - `deleted`: at most 1000 Health Connect ids. Ids are unique across kinds, so a deletion removes the
   record whatever its kind.
+  An id in both lists was deleted and written again, and the record wins.
 - `kinds`: optional, every kind the phone may read right now. It is stored with the time it came
   (setting `health.kinds`), and the activity report's own `kinds` updates the same setting. A kind
   missing from the newest list is answered as not shared.
@@ -43,7 +45,8 @@ last activity report, else the `time.tz` of its last phone report, else the hub'
   at most 300 characters, finite numbers, booleans, null, lists (at most 6000 items) and objects,
   nested at most four deep. Anything else is dropped. A `route` keeps its first 600 points.
 
-The hub keeps a record for `health.keep_days` (400) days after its `end`, pruned on every write.
+The hub keeps a record for `health.keep_days` (400) days after its `end`, pruned on every write. Every nutrition
+record also becomes an entry in the meal log, which is kept. The phone leaves out the records it wrote itself.
 
 ## Kinds
 

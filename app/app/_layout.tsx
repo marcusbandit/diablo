@@ -11,11 +11,12 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { MAIN } from "../src/engine/engine";
+import { syncMeals } from "../src/healthSync";
 import { SplitContext, WIDE } from "../src/layout";
 import { S } from "../src/strings";
 import { color, font, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
-import { useEngineLifecycle } from "../src/useEngine";
+import { useEngine, useEngineLifecycle } from "../src/useEngine";
 import { ViewerHost } from "../src/ui/Viewer";
 import { useUpdateChecks } from "../src/useUpdate";
 import { where } from "../src/where";
@@ -46,6 +47,10 @@ function Shell() {
   const path = usePathname();
   const room = ROOMS[path];
   useEffect(() => where.follow(path), [path]);
+  const mealTick = useEngine((s) => s.panelTick.meals ?? 0);
+  useEffect(() => {
+    if (mealTick) syncMeals();
+  }, [mealTick]);
   // Voice and the welcome take the whole screen, split or not.
   const whole = path === "/voice" || path === "/welcome";
   return (
