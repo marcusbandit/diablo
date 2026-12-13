@@ -124,7 +124,7 @@ Japanese reading comes first (hub/japanesefirst.py):
   ElevenLabs) only when an unbiased reading already came close to it.
 
 The first reading that is the word asked for is taken. English stays English when it steers practice
-("I don't know", "hint", "skip", "end coach mode"), holds a name, is a whole confident sentence, or
+("I don't know", "hint", "skip", "in a sentence", "end coach mode", also heard as code mode), holds a name, is a whole confident sentence, or
 when SenseVoice told Japanese still heard English. Silence, noise and another word are never made into
 the right answer. Whisper told Japanese can translate an English word, so when the English heard is the
 meaning asked about, only SenseVoice, which writes down sounds, can still find Japanese in the clip. A

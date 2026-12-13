@@ -279,7 +279,7 @@ much of it and in what shape (hub/japanese.py).
 | green | right the last time, and on `japanese.green_days` (3) separate days since the last miss |
 
 Neither a level nor time passing makes a word green, any number of right answers on one day counts as one
-day, saying a word after the voice proves nothing either way, nor does a right guess after he said he did not know it, and a green word he misses, by ear or
+day, saying a word after the voice proves nothing either way, nor does a right guess after he said he did not know it or a right answer moments after he was told, and a green word he misses, by ear or
 saying it himself, is red until it has earned green again. Outside
 practice the two use green words only, in replies and in the intro line, and the phrases of
 hub/practice_words.py made of nothing but green words and particles. Two things are free of it: when he
@@ -328,8 +328,14 @@ Japanese, and a small question in Japanese to answer in Japanese.
 **While a question is open, what he says is his answer.** A word or two is always a guess, whatever
 Haiku makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
 media or answered in the chat. Only these leave the question: asking for a hint, to skip or not knowing,
-asking for a moment, ending practice in words that say so ("stop", "end coach mode"), a name (Diablo or
-Milim), or a whole request of its own.
+asking for a moment or for the word in a sentence, ending practice in words that say so ("stop", "end coach
+mode"), a name (Diablo or Milim), or a whole request of its own.
+
+**Ending it is understood when misheard.** Speech to text writes coach mode as code mode, couch mode, coat mode
+and more, so `answers.ends()` takes any of those beside a word for ending, in either order and with other
+words around it: "code mode end", "okay so please end the couch mode now", also when it comes with an answer.
+"Don't end coach mode" and "when does practice end" do not. A line that names coach mode and nothing else that can be
+made out is asked again. None of them is ever graded.
 
 **No line is shouted.** Every line practice says, in both voices, goes to Fish with `[calm]` in front
 (`practice_lines.calmly`), at the desk and through `POST /v1/speech`. The cue is in no text he reads and
@@ -352,6 +358,25 @@ only about what the matcher cannot settle: a new synonym, whether a guess is nea
 question about the word. It starts as soon as the ears have an unsettled line, while they still
 wait to hear whether he goes on. Opus takes no part.
 
+**A likely mishearing is asked again.** English that has the sound of an accepted answer without being it, "ready"
+for "right" or "care well soon" for "get well soon", is neither right nor wrong (`answers.sounds_like()`): he is
+asked to say it again, with the verdict `unclear` and nothing marked. What another practice word means
+is a guess in earnest, so "water" for "weather" is wrong. When it comes out that way a second time, Haiku says
+whether it is right; if not, he gets the answer as a near miss, still with nothing marked.
+
+**A missed word is taught.** After "not quite, it actually means" he hears something to remember the word by and
+a short sentence with it. Asked for a sentence, he always gets one: while the
+question is open it is the Japanese alone, or the English alone when the Japanese is asked for, so it never holds the
+answer, and after that both. A word he is asked to repeat always comes with its meaning. The aids are made
+ahead, so none of this waits for a model (hub/teaching.py): those of the everyday words are in
+hub/practice_aids.py, Haiku writes those of any other word he has met in the background and the hub keeps
+them in `coach_aids`, and until it has, a practice line with the word in it or a plain frame stands in.
+
+**A missed word comes back** after about a minute, and when he has it then, once more three minutes later
+(`RETURN_S`). A right answer within 150 s of being told the word proves nothing and is kept as `told` (`told say` when he
+says it): it moves neither the colour nor the box. A right one after that is the recall that counts, and the word
+is done for the session.
+
 **He guesses first.** Nothing tells him what a word means before he has had a try at it, not the question, the
 card, the app nor a hint. Any word that is not green yet is said and he is asked whether he knows it:
 
@@ -362,7 +387,7 @@ card, the app nor a hint. Any word that is not green yet is said and he is asked
 | no, or that he does not know | he is asked for one guess, and nothing is marked |
 | then a right guess | right, and the word comes back later in the session and the next day |
 | then a wrong guess, or a wrong answer at once | "not quite, it actually means", and on to the next |
-| no again, or "just tell me" at any time | the meaning, and on to the next |
+| no again, or "just tell me" at any time | the meaning, taught like a miss, and on to the next |
 
 A right guess after a no is kept as a try of its own (`guess` in `japanese_tries`): it leaves the word's colour
 and its box as they were, since it proves nothing yet. Something to say in Japanese goes the same way: "I
@@ -398,16 +423,22 @@ second try.
 
 **No word goes on for long.** A second try that did not get there, a wrong answer or a repeat, gets the answer
 and the next question, and so does a fourth round of anything else: a hum, a moment to think, a line nothing
-could be made of. The word comes back a few questions later; it is
+could be made of. The word comes back later; it is
 marked as missed only when he gave a wrong answer or said he does not know it.
 
 **Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for
 hearing it and one for saying it (`japanese_cards`): when it is due, and how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,
 2, 4, 8, 16, 32 and then 64 days; a missed one drops to the first box and comes back after 20 hours.
-Due words come first, then a new one every second to fifth question, slower
+He works on five new or red words at a time (`coach.working()`), red ones that are due first, and the next one joins when
+one of them is right on a spaced recall. The set is kept from one session to the next. Every third question
+or so is another word that is due. New words join every second to fifth question, slower
 while he misses many, at half that pace while 15 or more are not green yet. Lines grow longer
 and harder as the number of green words grows, whatever the level above says. Words practised
 before there were cards got theirs from their own tries (`japanese_tries`).
+
+**A session ends with the words, not a score**: up to three that stuck and up to three that did not yet,
+each with its meaning. A word stuck when he got it on a spaced recall, or at once without being told. The main
+conversation gets one line with both lists.
 
 The ears' side, quick turns, answers that start early, and the card on the desk, is in docs/ears.md.
 

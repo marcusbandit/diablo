@@ -509,7 +509,8 @@ answered) and `quiet`, true when nothing is to be said: practice waits for him a
 main brain while practice is on carries `coach` and `say_parts` too, for the question to ask after it, with
 `later` true when the reply asks something itself and his answer to that comes first. A phone gets the
 question at the end of `reply`. An answer to a question that is no longer open is never judged against the
-new one: its `verdict` is `stale`, with the open question to ask, or `ended`.
+new one: its `verdict` is `stale`, with the open question to ask, or `ended`. `unclear` is a likely mishearing
+that he is asked to say again, and `sentence` a sentence he asked for; neither is an answer, and the question stays open.
 
 ## Questions
 

@@ -4,7 +4,10 @@ A spoken answer comes through speech to text, so it is read loosely where that i
 that is case and punctuation, the words around an answer ("I think it means ..."), articles, plurals,
 contractions and words that sound the same (weather, whether). A short line is a guess
 (guesswork()), never an order, and only a line that says practice should end does end it, so "stop
-it" or "that is it" is an answer. In Japanese it is the sound: kanji,
+it" or "that is it" is an answer. Speech to text writes coach mode as code mode, couch mode and the like, so
+such a line ends practice too, with other words around it or not (ends()). English that has the sound of an
+accepted answer without being it, "ready" for "right", is CLOSE: more likely misheard than wrong, so it is asked
+again. In Japanese it is the sound: kanji,
 kana and romaji are compared by their reading, so 駅, えき and eki are one answer, and a reading that is
 only a little off counts as close, never as a miss, since the ears mishear more than he misspeaks.
 
@@ -27,7 +30,7 @@ from . import furigana, romaji
 
 RIGHT, CLOSE, UNSURE, ECHO = "right", "close", "unsure", "echo"
 GIVE_UP, REPEAT, STOP, WAIT, HINT, HUM = "give up", "repeat", "stop", "wait", "hint", "hum"
-KNOWS, TELL = "knows", "tell"
+KNOWS, TELL, SENTENCE = "knows", "tell", "sentence"
 MEAN, SAY_AFTER, SAY, REPLY = "mean", "repeat", "say", "answer"
 SPEAKING = (SAY_AFTER, SAY, REPLY)
 
@@ -41,6 +44,7 @@ TINY_SOUND = 2
 CLOSE_SOUND = 0.6
 LONG_SOUND = 8
 LONG_RIGHT = 0.9
+PHRASE_WORDS = 3
 
 _SOUNDS = {
     "whether": "weather", "wether": "weather", "mourning": "morning", "knight": "night", "nite": "night",
@@ -82,8 +86,23 @@ _STOP = re.compile(
     r"|(?:that is|that will be|that was) (?:enough|all)(?: (?:for now|for today|thanks|thank you|now|japanese|practice))*"
     r"|enough(?: (?:for now|for today|japanese|practice|now))+|i am done(?: (?:for now|for today|now|practicing|practising))*"
     r"|we are done(?: (?:for now|for today|now))*|no more(?: (?:japanese|practice|words|for now|for today))+"
+    r"|(?:that is|that will be) it (?:for now|for today)|let us call it a day|let us wrap (?:it )?up"
     r"|shut up|stop talking)"
     r"(?: (?:please|thanks|thank you|now|diablo|milim|sir))*$"
+)
+_COACH_MODE = (r"(?:(?:coach(?:ed|es|ing)?|couch|code[ds]?|coats?|coast|cold|coal|core|cord|cope|court|coke|crouch|roach|poach|goat|ghost) ?"
+               r"(?:modes?|mood|mold|mould|mowed|moat|mod|moe?|more))")
+_NAMES_IT = re.compile(rf"\b{_COACH_MODE}\b")
+_ENDS = re.compile(
+    rf"\b(?:end|stop|quit|finish|exit|leave|close|pause|disable|(?:turn|switch|shut) off|shut down)(?: (?:it|this|that|the|our|my|with|japanese|language))* "
+    rf"(?:{_COACH_MODE}|coach(?:ing)?|practi[cs](?:e|ing)|session|lesson|training)\b"
+    rf"|\b(?:{_COACH_MODE}|coach(?:ing)?)(?: (?:please|now|just|is|to|should|can))* (?:end(?:ed|ing|s)?|stop(?:ped|s)?|off|over|quit|finish(?:ed)?|done|exit|closed?)\b"
+    rf"|\b{_COACH_MODE} (?:and|ant|an|hand|send|in|n)$|^(?:and|ant|an|hand|send|in)(?: the)? {_COACH_MODE}$"
+)
+_NOT_ENDING = re.compile(r"\b(?:do not|never|not|why|when|before|until|if|whether|did)(?: (?:you|we|i|to|want|does|did|should|will|would|the|my))* $")
+_SENTENCE = re.compile(
+    r"^(?:(?:an? |one )?(?:example|sample) ?)?(?:sentences?|examples?)(?: please)?$"
+    r"|\b(?:use|put|give|say|tell|hear|have|need|want|make|show|get|with|in|another|an|one|for)\b.*\b(?:sentences?|examples?|context)\b"
 )
 _GIVE_UP = re.compile(
     r"^(?:(?:um+|uh+|hm+|well|no|nope|nah|oh|sorry|okay) )*(?:(?:i )?(?:really |still )?(?:do not|dunno|did not) ?(?:know|remember|get it|get that|"
@@ -148,7 +167,9 @@ _HINT = re.compile(r"^(?:(?:can|could|may) (?:i|you) (?:have|get|give me) |give 
 _IN_JAPANESE = (
     (GIVE_UP, ("わかりません", "わからない", "しりません", "しらない", "わすれました", "わすれた")),
     (REPEAT, ("もういちど", "もういちどおねがいします", "もういちどおねがい", "もういっかい")),
-    (STOP, ("ストップ", "おわり", "おわります", "やめましょう", "やめます")),
+    (STOP, ("ストップ", "おわり", "おわります", "やめましょう", "やめます", "コーチモードおわり", "コーチモードエンド",
+            "コードモードエンド", "コーチモードオフ", "コードモードオフ", "れんしゅうおわり")),
+    (SENTENCE, ("れいぶん", "れいぶんをください", "れいぶんをおねがいします")),
     (WAIT, ("ちょっとまって", "ちょっとまってください", "まって", "まってください", "えっと")),
 )
 _DIGITS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight",
@@ -212,6 +233,42 @@ def same(said, wanted):
         return False
     a, b = off[0]
     return min(len(a), len(b)) >= FUZZY_CHARS and a[:2] == b[:2] and difflib.SequenceMatcher(None, a, b).ratio() >= FUZZY_RATIO
+
+
+_SPELLINGS = (("^kn", "n"), ("^wr", "r"), ("^wh", "w"), ("^j", "J"), ("tch|sh|ch|dge|j", "C"), ("g(?=e$)", "C"), ("gh", ""), ("ph", "f"), ("th", "t"),
+              ("ck|q", "k"), ("c(?=[eiy])", "s"), ("c", "k"), ("x", "ks"), ("z", "s"))
+_VOICED = str.maketrans("dbgv", "tpkf")
+
+
+def _bones(text):
+    """The sound English words keep when they are misheard: how they begin, and their consonants after that."""
+    out = ""
+    for word in re.findall("[a-z]+", text):
+        for spelled, plainly in _SPELLINGS:
+            word = re.sub(spelled, plainly, word)
+        rest = word if out else word[1:]
+        out += ("" if out else word[:1]) + re.sub("[aeiouhwy]", "", rest).translate(_VOICED)
+    return re.sub(r"(.)\1+", r"\1", out)
+
+
+def _one_off(said, wanted):
+    """Whether one word of a phrase came out as another that begins alike: "care well soon" for get well soon."""
+    mine, theirs = said.split(), wanted.split()
+    off = [(a, b) for a, b in zip(mine, theirs) if a != b]
+    if len(mine) != len(theirs) or len(mine) < PHRASE_WORDS or len(off) != 1 or off[0][0] in _meanings():
+        return False
+    first, second = (_bones(word)[:1].translate(_VOICED) for word in off[0])
+    return bool(first) and first == second
+
+
+def sounds_like(text, accepted):
+    """Whether his English has the sound of an accepted answer, so speech to text may have misheard it. A
+    word with one consonant has too little sound to tell, and what another practice word means is a guess
+    in earnest: water is not weather."""
+    said = stripped(text)
+    heard = _bones(said)
+    return len(heard) > 1 and said not in _meanings() and any(heard == _bones(form) or _one_off(said, form)
+                                                              for answer in accepted or () for form in _forms(answer))
 
 
 def matches(text, accepted):
@@ -333,17 +390,32 @@ def about(text):
     return bool(_ABOUT_WORD.search(plain(text, fold=False)) or _ABOUT_WORD.search(str(text or "")))
 
 
+def names_practice(text):
+    """Whether a line has coach mode in it, as he says it or as speech to text mishears it. That is never a
+    guess at a word."""
+    return bool(_NAMES_IT.search(plain(text, fold=False)))
+
+
+def ends(text):
+    """Whether a line, or a part of one, asks for practice to end, also when coach mode was heard as code
+    mode. Asking why or when it ends, or not to end it, does not."""
+    words = plain(text, fold=False)
+    return any(not _NOT_ENDING.search(words[:found.start()]) for found in _ENDS.finditer(words))
+
+
 def control(text):
-    """STOP, GIVE_UP, REPEAT, HINT or WAIT when the whole line steers the practice, else "". In
+    """STOP, SENTENCE, GIVE_UP, REPEAT, HINT or WAIT when the line steers the practice, else "". In
     English, or in the few Japanese words a beginner knows for it."""
     words = plain(text, fold=False)
     if SCRIPT.search(str(text or "")):
         said = sound(text)
         return next((found for found, phrases in _IN_JAPANESE if said in map(sound, phrases)), "")
+    if ends(text):
+        return STOP
     if not words or len(words.split()) > MAX_WORDS:
         return ""
-    for found, pattern in ((STOP, _STOP), (GIVE_UP, _GIVE_UP), (HINT, _HINT), (REPEAT, _REPEAT), (WAIT, _WAIT)):
-        if pattern.match(words):
+    for found, pattern in ((STOP, _STOP), (SENTENCE, _SENTENCE), (GIVE_UP, _GIVE_UP), (HINT, _HINT), (REPEAT, _REPEAT), (WAIT, _WAIT)):
+        if (pattern.search if found == SENTENCE else pattern.match)(words):
             return found
     return ""
 
@@ -481,6 +553,13 @@ def _common():
     return frozenset(word for item in practice_words.BANK for answer in item["accept"] for word in plain(answer, fold=False).split())
 
 
+@lru_cache(maxsize=1)
+def _meanings():
+    """Every answer to a practice word, as stripped() leaves it."""
+    from . import practice_words
+    return frozenset(stripped(answer) for item in practice_words.BANK for answer in item["accept"])
+
+
 def _one_word_off(text, left, line):
     """Whether all that was taken for the line is one word in English letters that does not sound just
     like it: a guess such as "phone" for 本 as likely as a repeat, so the model decides."""
@@ -520,7 +599,7 @@ def judge(text, item):
     line = item.get("reading") or item.get("line") or ""
     left = without_line(text, line, keep)
     if not SCRIPT.search(text) and _one_word_off(text, left, line):
-        return UNSURE, text
+        return (CLOSE if sounds_like(text, accepted) else UNSURE), text
     if len(left.split()) < len(_tokens(text)) and _TOLD.match(plain(text, fold=False)):
         return ECHO, ""
     if _SAYS_IT.match(plain(text, fold=False)):
@@ -536,4 +615,4 @@ def judge(text, item):
         return steered, left
     if all(SCRIPT.search(word) or _HUMMED.match(word) for word in left.split()) or _SAYS_IT.match(plain(left, fold=False)):
         return ECHO, ""
-    return UNSURE, left
+    return (CLOSE if sounds_like(left, accepted) else UNSURE), left

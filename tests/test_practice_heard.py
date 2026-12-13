@@ -66,11 +66,11 @@ class GuessCase(Case):
         item = self.asked(practice_words_item("水"), answers.MEAN)
         self.assertNotEqual(self.chat("Explain that.", practice=item["id"]).get("verdict"), "wrong")
 
-    def test_ready_is_a_guess_at_what_a_word_means(self):
+    def test_ready_is_asked_again_where_right_is_the_answer(self):
         self.judged("thinking")
         item = self.asked(RIGHT_SIDE, answers.MEAN)
         out = self.chat("Ready.", practice=item["id"])
-        self.assertEqual(out["verdict"], "wrong")
+        self.assertEqual((out["verdict"], out["coach"]["id"]), ("unclear", item["id"]))
         self.assertNotIn(practice_lines.WAIT[0], out["reply"])
         self.brain.assert_not_awaited()
 

@@ -8,9 +8,9 @@ comes from his tries alone (hub/green.py).
 
 The schedule is a Leitner box: a card he gets right moves up a box and comes back after DAYS[box - 1]
 days, a card he misses drops to box 0 and comes back after MISSED_S, the next day or so; a right answer
-before a card is due leaves it where it is. Practice
-(hub/practice.py) asks the due cards first and then new words, as fast as pace() allows for how he is
-doing. How long and how hard a line may be follows from his green words (reach()). Every
+before a card is due leaves it where it is. Practice (hub/practice.py) works on WORKING new or red words at
+a time (working()), reviews the other words that are due in between, and brings new words in as fast as pace()
+allows for how he is doing. How long and how hard a line may be follows from his green words (reach()). Every
 try is a row in japanese_tries, every card a row in japanese_cards and every word's reading and
 meaning a row in japanese_words. settle() makes one word, with all its tries, of a word met in kana
 and in kanji, and once per database plays every try again, so that words practised before there were
@@ -49,6 +49,7 @@ WORDS_TOLD = 60
 RECENT = 20
 REACH = (8, 25, 50)
 MANY_LEARNING = 15
+WORKING = 5
 GLUE = re.compile("です|[はがをにのともかでね。、？！]")
 _ON = ("on", "1", "true", "yes")
 _lock = threading.RLock()
@@ -68,8 +69,9 @@ def schedule(box, right, now):
 
 def moved(box, due, how, right, now):
     """(box, due) of a card after a try. A right answer before it is due leaves it. A right guess at a word
-    he said he did not know keeps the box and brings the word back the next day or so."""
-    if how == green.GUESS and right:
+    he said he did not know, or a right answer moments after he was told it, keeps the box and brings the word
+    back the next day or so."""
+    if how in (green.GUESS, green.TOLD, green.TOLD_SAY) and right:
         return box, min(due, now + MISSED_S) if due > now else now + MISSED_S
     return (box, due) if right and due > now else schedule(box, right, now)
 
@@ -78,12 +80,17 @@ def truthy(value):
     return value is True or str(value).strip().lower() in ("true", "1", "yes")
 
 
+def _side(how):
+    """Which of a word's two cards a try goes to."""
+    return SAID if how in (SAID, green.ECHO, green.TOLD_SAY) else HEARD
+
+
 def from_tries(word, tries, said_wrong=0):
     """The cards a word has earned, by playing its tries again. said_wrong is how many spoken misses its
     card for saying it knows of; the ones before those do not count (hub/green.py)."""
     cards = {}
     for one in green.counted(tries, said_wrong):
-        how, right = SAID if one["how"] in (SAID, green.ECHO) else HEARD, bool(one["right"])
+        how, right = _side(one["how"]), bool(one["right"])
         card = cards.setdefault(how, {"word": word["word"], "how": how, "box": 0, "due": 0.0, "right_count": 0,
                                       "wrong_count": 0, "last_right": None, "last_wrong": None})
         card["box"], card["due"] = moved(card["box"], card["due"], one["how"], right, one["at"])
@@ -231,8 +238,8 @@ def spelling(word, reading="", meaning=""):
 
 def mark(word, right, reading="", meaning="", how=HEARD, now=None):
     """Records one try at a word. how is HEARD, SAID, green.ECHO, said after the voice, which moves the
-    card for saying it, or green.GUESS, a right guess after he said he did not know it. Neither of the last
-    two moves the word's colour."""
+    card for saying it, green.GUESS, a right guess after he said he did not know it, or green.TOLD and
+    green.TOLD_SAY, right moments after he was told. None but the first two move the word's colour."""
     now = time.time() if now is None else now
     right = truthy(right)
     word = str(word or "").strip()
@@ -240,7 +247,7 @@ def mark(word, right, reading="", meaning="", how=HEARD, now=None):
         raise ValueError("word is empty")
     reading, meaning = str(reading or "").strip(), str(meaning or "").strip()
     how = how if how in (HEARD, SAID, *green.UNPROVEN) else HEARD
-    side = SAID if how in (SAID, green.ECHO) else HEARD
+    side = _side(how)
     settle()
     with _lock:
         kept = spelling(word, reading, meaning)
@@ -294,11 +301,35 @@ def new_items(held=None, limit=NEW_SHOWN, skip=()):
     return sorted(fresh, key=lambda item: item["level"])[:limit]
 
 
+def new_target(item, held):
+    """The word a practice line brings in."""
+    return next(word["word"] for word in item["words"] if word["word"] not in held[HEARD])
+
+
+def working(held, pool=(), done=(), now=0.0, size=WORKING):
+    """The few words that are not yellow or green he works on at a time: those of pool that still are not
+    and are not done for this session, then red ones that are due, the last asked first, then red ones that are
+    not due yet and new ones, the new ones first while he has few red."""
+    reds = {}
+    for side in held.values():
+        for word, card in side.items():
+            if card["colour"] == green.RED:
+                due, last = reds.get(word, (False, 0.0))
+                reds[word] = (due or card["due"] <= now, max(last, card["last_right"] or 0.0, card["last_wrong"] or 0.0))
+    order = sorted(reds, key=lambda word: (not reds[word][0], -reds[word][1]))
+    fresh = [new_target(item, held) for item in new_items(held, limit=size * 3)]
+    met = {word for side in held.values() for word in side}
+    fresh = [*(word for word in pool if word not in met), *fresh]
+    order = [*(word for word in pool if word in reds), *(word for word in order if reds[word][0]),
+             *(fresh if len(reds) < MANY_LEARNING else []), *order, *fresh]
+    return [word for word in dict.fromkeys(order) if word not in done][:size]
+
+
 def pace(held=None):
     """How many lines go by for each new word: more when he is missing a lot or has many words still
     on the way, fewer when it goes well."""
     tries = db.japanese_recent(RECENT)
-    right = sum(one["right"] and one["how"] != green.GUESS for one in tries) / len(tries) if tries else 1.0
+    right = sum(one["right"] and one["how"] not in (green.GUESS, green.TOLD, green.TOLD_SAY) for one in tries) / len(tries) if tries else 1.0
     gap = 2 if right >= 0.8 else 3 if right >= 0.6 else 5
     learning = sum(card["colour"] != green.GREEN for card in (held or cards())[HEARD].values())
     return gap * 2 if learning >= MANY_LEARNING else gap
