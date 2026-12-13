@@ -72,7 +72,10 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           set -euo pipefail
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/app-v$VERSION" >/dev/null 2>&1; then
+          released=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName')
+          if grep -qxF "app-v$VERSION" <<<"$released"; then exit 0; fi
+          gh release delete "app-v$VERSION" -R "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true
+          if [ -n "$(git ls-remote --tags origin "refs/tags/app-v$VERSION")" ]; then
             echo "::notice::app-v$VERSION was tagged by a run that never published it; tagging again"
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/app-v$VERSION"
           fi
@@ -164,7 +167,8 @@ jobs:
           LAST: ${{ steps.v.outputs.last }}
         run: |
           set -euo pipefail
-          if gh release view "app-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          released=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName')
+          if grep -qxF "app-v$VERSION" <<<"$released"; then
             echo "::notice::app-v$VERSION was published while this ran (release.sh from a box); leaving it"
             exit 0
           fi
@@ -179,5 +183,6 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           set -euo pipefail
-          if gh release view "app-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          released=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName')
+          if grep -qxF "app-v$VERSION" <<<"$released"; then exit 0; fi
           gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/app-v$VERSION"

@@ -20,18 +20,34 @@ cd "$STATE"
 refused() { echo "HTTP 403: Resource not accessible by integration" >&2; exit 1; }
 case "$1 $2" in
   "api -X") rm "tags/${4##*/}" ;;
-  "api repos/o/r/git/ref/"*) [ -e "tags/${2##*/}" ] ;;
   "api repos/o/r/git/refs")
     [ ! -e moved ] || refused
     tag=${4##*/}; [ ! -e "tags/$tag" ] || exit 1
     echo "${6#sha=}" > "tags/$tag" ;;
-  "release view") [ -e "releases/$3" ] ;;
+  "release list")
+    [ ! -e down ] || { echo "HTTP 502" >&2; exit 1; }
+    ls releases; [[ " $* " == *" --exclude-drafts "* ]] || ls drafts ;;
+  "release delete") rm "drafts/$3" ;;
   "release create")
     if [ ! -e "tags/$3" ] || [[ " $* " == *" --target "* ]]; then [ ! -e moved ] || refused; fi
-    [ -e "tags/$3" ] || exit 1
+    [ -e "tags/$3" ] && [ ! -e "drafts/$3" ] || exit 1
     touch "releases/$3" ;;
   *) echo "unexpected gh $*" >&2; exit 2 ;;
 esac
+"""
+
+FAKE_GIT = r"""#!/usr/bin/env bash
+case "$1" in
+  rev-parse) echo tip ;;
+  ls-remote) tag=${!#}; tag=${tag##*/}; [ ! -e "$STATE/tags/$tag" ] || echo "$(cat "$STATE/tags/$tag") refs/tags/$tag" ;;
+  fetch) ;;
+  show) echo '    versionCode: 11,' ;;
+  *) echo "unexpected git $*" >&2; exit 2 ;;
+esac
+"""
+
+CONFIG = """  version: "1.2.3",
+    versionCode: 12,
 """
 
 
@@ -48,15 +64,19 @@ def steps():
 @pytest.fixture
 def github(tmp_path):
     state = tmp_path / "state"
-    for name in ("tags", "releases"):
+    for name in ("tags", "releases", "drafts"):
         (state / name).mkdir(parents=True)
     tools = tmp_path / "bin"
     tools.mkdir()
-    for name, body in {"gh": FAKE_GH, "git": "#!/bin/sh\necho tip\n", "node": "#!/bin/sh\necho '- A line'\n"}.items():
+    for name, body in {"gh": FAKE_GH, "git": FAKE_GIT, "node": "#!/bin/sh\necho '- A line'\n"}.items():
         (tools / name).write_text(body)
         (tools / name).chmod(0o755)
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app/app.config.ts").write_text(CONFIG)
+    (state / "releases/app-v1.2.2").touch()
     env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "STATE": str(state), "RUNNER_TEMP": str(tmp_path),
-           "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "old", "VERSION": "1.2.3", "LAST": "1.2.2"}
+           "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "old", "GITHUB_REF": "refs/heads/main",
+           "GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": str(state / "output"), "VERSION": "1.2.3", "LAST": "1.2.2"}
 
     def run(step):
         return subprocess.run(["bash", "-e", "-c", steps()[step][1]], env=env, cwd=tmp_path,
@@ -97,6 +117,34 @@ def test_a_failed_build_takes_its_tag_back_but_never_a_released_one(github):
     assert (github.state / "tags" / TAG).exists()
 
 
-def test_a_bare_tag_does_not_count_as_released():
-    script = steps()["version check"][1]
-    assert "gh release list" in script and "ls-remote" not in script
+def test_cleanup_keeps_the_tag_when_github_does_not_answer(github):
+    assert github("tag the commit").returncode == 0
+    (github.state / "down").touch()
+    assert github("take the tag back").returncode != 0
+    assert (github.state / "tags" / TAG).exists()
+
+
+def test_a_release_published_meanwhile_keeps_its_tag(github):
+    (github.state / "tags" / TAG).write_text("old\n")
+    (github.state / "releases" / TAG).touch()
+    assert github("tag the commit").returncode == 0
+    assert (github.state / "tags" / TAG).read_text() == "old\n"
+
+
+def test_a_bare_tag_and_a_draft_do_not_count_as_released(github):
+    (github.state / "tags" / TAG).write_text("old\n")
+    (github.state / "drafts" / TAG).touch()
+    checked = github("version check")
+    assert checked.returncode == 0, checked.stderr + checked.stdout
+    output = (github.state / "output").read_text().splitlines()
+    assert "last=1.2.2" in output and "build=true" in output and "publish=true" in output
+    assert github("tag the commit").returncode == 0
+    assert github("publish").returncode == 0
+    assert (github.state / "releases" / TAG).exists()
+
+
+def test_a_released_version_is_not_built_again(github):
+    (github.state / "releases" / TAG).touch()
+    assert github("version check").returncode == 0
+    output = (github.state / "output").read_text().splitlines()
+    assert "build=false" in output and "publish=false" in output
