@@ -384,7 +384,20 @@ line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on
 alone then waits that long for it before it goes to the background, so the thinking chime never cuts in
 ahead of it. After the intro he hears nothing until the main brain's final message: its words before
 and between tool calls are never said, so the next thing he hears is the outcome, a question for him or
-what went wrong. The main brain gets the intro's exact words in its bracket and never acknowledges again.
+what went wrong. The main brain gets the intro's exact words in its bracket, goes on from them, never
+acknowledges again, and puts it right in a few words when the line misread him.
+
+The fast model reads his words as the next line of the conversation (`intro.conversation`): the last
+eight lines of both personas within half an hour, cut short, with the newest line and the persona's own
+last line nearly whole, and each earlier quick line counted as said. It may also choose to say nothing.
+It speaks for orders, questions that take looking something up, plain general knowledge and his pick
+between things offered; when he answers or guesses at a question, chats, says how he feels or thinks
+aloud, it stays silent, no beat plays in its place, and the main brain's reply is the first thing he
+hears (`intro_state` `silent`). It never says whether he was right, which only the main brain can judge.
+A plain request in his words ("please ...", "can you ...", `intro.ASKS`) and a yes to something offered
+(`answerwindow.OFFER`) are pointed out to it, so an order inside a longer line still gets its word.
+It is told to answer without thinking first: at effort medium a thought took one to two seconds and was
+what made most lines miss the budget (#553).
 
 An intro not written within `voice.intro_budget_ms` (2000 ms from the line's arrival) is dropped, and
 the hub asks for the beat instead: a short line from the phrase bank, "Very well.", "At once.", "Allow

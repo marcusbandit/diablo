@@ -384,15 +384,16 @@ class TestIntroLine(BrainLineCase):
         super().setUp()
         db.set_setting("voice.intro", "on")
         db.set_setting("voice.intro_budget_ms", "1500")
-        self.written = []
+        self.written, self.before = [], []
         unlocked = brains.lockguard.Guard(kind="voice", screen="unlocked", restricted=False, origin="voice")
         patch = mock.patch.object(brains.lockguard, "for_turn", return_value=unlocked)
         patch.start()
         self.addCleanup(patch.stop)
 
     def writing(self, line, delay=0.0):
-        async def write(text, persona):
+        async def write(text, persona, asked=None, before=None):
             self.written.append((text, persona))
+            self.before.append(before)
             await asyncio.sleep(delay)
             return line
 
@@ -432,6 +433,24 @@ class TestIntroLine(BrainLineCase):
         self.assertNotIn("intro", done)
         self.assertEqual(done["timing"]["intro_state"], "dropped: too slow")
         self.assertLess(done["timing"]["intro_wait_ms"], 1000)
+
+    def test_an_intro_that_chose_silence_plays_no_beat_even_for_an_order(self):
+        with self.writing(intro.SILENT):
+            lines = self.lines("Check my mail and tell me what is urgent.")
+        self.assertEqual([line["beat"] for line in lines if "brain" in line], [False, False])
+        self.assertEqual([line["intro_s"] for line in lines if "brain" in line][1], 0)
+        self.assertFalse(any(line.get("intro") for line in lines))
+        self.assertNotIn("Already said aloud", self.sent[0])
+        self.assertIn("Nothing has been said aloud", self.sent[0])
+        done = lines[-1]["done"]
+        self.assertNotIn("intro", done)
+        self.assertEqual(done["timing"]["intro_state"], "silent")
+        self.assertNotIn("intro", db.get_message(done["id"])["meta"])
+
+    def test_the_intro_reads_the_conversation_up_to_his_line(self):
+        with self.writing("Of course, a poem about the lamp coming up."):
+            lines = self.lines("Write me a poem about the lamp.")
+        self.assertEqual(self.before, [lines[-1]["done"]["user_id"]])
 
     def test_a_failed_intro_on_a_question_plays_nothing(self):
         with self.writing(""):

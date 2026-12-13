@@ -575,6 +575,15 @@ class TestBeat(unittest.TestCase):
         ears.read_lines(iter(lines), seen.append, None, None, None, None, lambda line: seen.append(("intro", line)))
         self.assertEqual(seen, [("intro", "Of course, checking the build.")], "the intro is timed apart from the answer")
 
+    def test_an_intro_that_will_not_come_ends_the_wait_for_it(self):
+        import json
+
+        seen = []
+        ears.read_lines(iter([json.dumps({"brain": "claude", "beat": False, "intro_s": 1.8}),
+                              json.dumps({"brain": "claude", "beat": False, "intro_s": 0}),
+                              json.dumps({"done": {"reply": "Hi."}})]), seen.append, None, None, None, seen.append)
+        self.assertEqual(seen, [1.8, 0])
+
     def test_after_beat(self):
         self.assertEqual(phrases.after_beat("On it."), "")
         self.assertEqual(phrases.after_beat("Right away, sir."), "")

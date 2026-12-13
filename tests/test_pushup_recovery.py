@@ -4,6 +4,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import random
 import sys
 import tempfile
 import unittest
@@ -46,6 +47,8 @@ def config(m, **over):
 
 class RecoveryCase(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(random.setstate, random.getstate())
+        random.seed(1)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.m = load_pushup(Path(self.tmp.name))

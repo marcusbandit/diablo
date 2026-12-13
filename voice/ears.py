@@ -875,7 +875,7 @@ def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_e
                 else:
                     on_say(said)
         elif "brain" in item:
-            if on_expect is not None and item.get("intro_s"):
+            if on_expect is not None and item.get("intro_s") is not None:
                 on_expect(item["intro_s"])
             if on_brain is not None and item.get("beat", True):
                 on_brain()

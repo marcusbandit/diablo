@@ -236,7 +236,7 @@ class TestIntro(unittest.TestCase):
 
     def test_the_writer_is_held_to_it(self):
         async def ask(_):
-            return "もちろん, adding it now."
+            return "ORDER: もちろん, adding it now."
 
         with mock.patch.object(intro, "quick", return_value=mock.Mock(ask=ask)), \
                 mock.patch.object(intro.coach, "green_words", return_value=GREEN):
@@ -255,7 +255,7 @@ class TestIntro(unittest.TestCase):
 
     def test_a_broken_level_never_breaks_the_intro(self):
         with mock.patch.object(japanese, "intro_line", side_effect=RuntimeError("x")):
-            self.assertIn("His words: add it", intro.prompt("add it", personas.MILIM, sir=False))
+            self.assertIn("His new words: add it", intro.prompt("add it", personas.MILIM, sir=False))
 
 
 class TestTool(unittest.TestCase):

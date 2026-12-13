@@ -95,7 +95,26 @@ class TestIntro(unittest.TestCase):
         self.assertIn(QUESTION, text)
         self.assertIn('"auto" is most likely "Ado"', text)
         self.assertIn("He is answering", text)
-        self.assertNotIn("answering", intro.prompt("I like the auto better.", personas.DIABLO, sir=False, nihongo=""))
+        self.assertIn("the label is PICK", text)
+        self.assertNotIn("He is answering", intro.prompt("I like the auto better.", personas.DIABLO, sir=False, nihongo=""))
+
+    def test_a_question_without_a_choice_is_not_called_one(self):
+        for question, choice in (("Which animal is さかな?", False), ("Is さかな a fish or a bird?", False),
+                                 ("Which phrase would you use to thank a baker, ありがとう or すみません?", False),
+                                 ("Which would you pick to greet Alex, はい or やあ?", False),
+                                 ("Which one do you like better, Amber or Mira?", True),
+                                 ("Which one shall it be, Amber or Mira?", True), ("Should I take Amber or Mira?", True)):
+            asked_now = answerwindow.Asked(question=question, options=answerwindow.options(question))
+            with self.subTest(question):
+                text = intro.prompt("A fish.", personas.MILIM, nihongo="", asked=asked_now)
+                self.assertEqual("the label is PICK" in text, choice)
+
+    def test_a_yes_to_an_offer_is_an_order(self):
+        for question, offer in (("Shall I sort the garden log?", True), ("Do you want me to water it?", True),
+                                ("Which animal is さかな?", False), ("How was the hike?", False)):
+            with self.subTest(question):
+                text = intro.prompt("Yes, please.", personas.DIABLO, nihongo="", asked=answerwindow.Asked(question=question))
+                self.assertEqual("You offered to do something" in text, offer)
 
     def test_a_named_request_in_the_window_is_not_called_an_answer(self):
         text = intro.prompt("Diablo, next song.", personas.DIABLO, sir=False, nihongo="", asked=asked("Diablo, next song."))
