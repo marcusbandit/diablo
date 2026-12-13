@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cardctl
 import catalog
+import games
 import schedule
 import stats
 from catalog import ACTIVITIES, EFFORT, EXERCISES, STRETCHES
@@ -81,6 +82,12 @@ DEFAULTS = {
     "session_every_min": 120,
     "session_every_max": 180,
     "get_ready": 10,
+    "pause_games": True,
+    "never_pause_games": [],
+    "game_pause_seconds": 20,
+    "game_pauses": 2,
+    "game_match_minutes": 5,
+    "game_matches": 2,
 }
 
 EARS_STATE = Path.home() / ".local/state/diablo/ears.json"
@@ -765,8 +772,8 @@ def is_music(name, url):
 
 
 def pretty_player(p):
-    base = p["name"].split(".")[0]
-    if "youtube.com" in p["url"] or "youtu.be" in p["url"]:
+    base, url = p["name"].split(".")[0], p.get("url", "")
+    if "youtube.com" in url or "youtu.be" in url:
         return "YouTube"
     return {"firefox": "Firefox", "zen": "Zen", "chromium": "Chromium", "mpv": "mpv", "anibeam": "anibeam"}.get(base, base)
 
@@ -783,9 +790,81 @@ def pause_videos():
     return paused
 
 
+class FrontGame:
+    """The game he was in when the card came: its name, whether it is frozen, online or unsure, and the hold on it."""
+
+    def __init__(self, name, state, hold=None):
+        self.name, self.state, self.hold = name, state, hold
+
+
+def pause_game(cfg, env=None):
+    """The game in front, frozen when it is safe to. Any doubt, or any error, leaves it running."""
+    try:
+        window = json.loads(run(["hyprctl", "activewindow", "-j"], env=env or hypr_env()) or "{}")
+        game = games.find(window)
+        if game is None:
+            return []
+        state, why = games.judge(game, cfg.get("never_pause_games") or ())
+        if state == "solo" and not cfg.get("pause_games", True):
+            state, why = "unsure", "pause_games is off"
+        hold = games.freeze(game) if state == "solo" else None
+        if state == "solo":
+            state, why = ("frozen", f"{len(game.pids)} processes") if hold else ("unsure", "it did not stop")
+    except Exception as e:
+        games.thaw()
+        print(f"pushup: could not look at the game in front: {e!r}", file=sys.stderr, flush=True)
+        return []
+    print(f"pushup: {game.name} is in front, {'paused' if hold else 'left running'}: {why}", flush=True)
+    return [FrontGame(game.name, state, hold)]
+
+
+def pause_all(cfg, env=None):
+    """Everything a card pauses, for resume() later: the videos, and the game in front."""
+    return [*pause_game(cfg, env), *pause_videos()]
+
+
+def wake_game(paused):
+    """Let the game go on and take it off the list. The videos on it stay paused."""
+    for g in [p for p in paused if isinstance(p, FrontGame)]:
+        if g.hold:
+            g.hold.release()
+        paused.remove(g)
+
+
 def resume(paused):
+    paused = list(paused)
+    wake_game(paused)
     for p in paused:
         run(["playerctl", "-p", p["name"], "play"])
+
+
+def hold_until_unlock(paused):
+    """The lock closed the card: the videos wait for the unlock, a game never stays frozen without a card."""
+    wake_game(paused)
+    HELD_PLAYERS.extend(paused)
+
+
+def count(cfg, key, least=0):
+    """A whole number from the config, its default when it isn't one."""
+    try:
+        return max(least, int(cfg.get(key, DEFAULTS[key])))
+    except (TypeError, ValueError):
+        return DEFAULTS[key]
+
+
+def paused_args(cfg, paused, waits):
+    """What the card is told about everything behind it, and the waits this set has left."""
+    args = []
+    videos = [pretty_player(p) for p in paused if not isinstance(p, FrontGame)]
+    if videos:
+        args += ["--paused", ", ".join(dict.fromkeys(videos))]
+    game = next((p for p in paused if isinstance(p, FrontGame)), None)
+    if game:
+        args += ["--game", json.dumps({
+            "name": game.name, "state": game.state,
+            "pauses": count(cfg, "game_pauses") - waits["pause"], "matches": count(cfg, "game_matches") - waits["match"],
+            "match_minutes": count(cfg, "game_match_minutes", 1)})]
+    return args
 
 
 def play_sound(cfg):
@@ -852,13 +931,51 @@ def rest_through_snoozes(seconds, rest_args, env, stop):
     return text
 
 
-def through_snoozes(args, env, stop, cfg, exercise, paused):
-    """The card, through any snoozes. A snooze (said to Diablo, never a button) puts it away as the
+def step_aside(answer, env, stop, cfg, exercise, paused, waits):
+    """He asked for a moment to pause the game himself, or to play a match out. The game gets the screen
+    back at once, a corner countdown runs, and the same card returns. Nothing is logged: the set is
+    still owed. Returns the arguments that put the card back as he left it, None when the lock ended it."""
+    way = "match" if answer.get("way") == "match" else "pause"
+    waits[way] += 1
+    wake_game(paused)
+    seconds = count(cfg, "game_match_minutes", 1) * 60 if way == "match" else count(cfg, "game_pause_seconds", 5)
+    ends = time.time() + seconds
+    write_text(NEXT_DUE, str(ends))  # a restart in the middle still owes him this set
+    print(f"pushup: stepped aside for {fmt_left(seconds)}, {exercise} is still owed", flush=True)
+    name = answer.get("exercise") if isinstance(answer.get("exercise"), str) else exercise
+    said = overlay(["--rest-for", str(seconds), "--aside", "--next", f"Next: {name[:1].upper() + name[1:]}",
+                    "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
+    if said == "stopped":
+        return None
+    while not parse_answer(said).get("result") and time.time() < ends:
+        time.sleep(1)  # the countdown itself failed: he still gets the time he was promised
+        if stop and stop():
+            return None
+    back = []
+    if isinstance(answer.get("at"), int):
+        back += ["--swap", str(answer["at"])]
+    if isinstance(answer.get("value"), int):
+        back += ["--value", str(answer["value"])]
+    return back
+
+
+def through_snoozes(args, env, stop, cfg, exercise, paused, waits=None):
+    """The card, through any snoozes and waits for the game. A snooze (said to Diablo, never a button) puts it away as the
     corner bubble for that many minutes, the videos it paused play on meanwhile, then the same card
     comes back. Letting the bubble go passes the card: never a skip. paused holds what the caller
     resumes, the same as before."""
+    waits = {"pause": 0, "match": 0} if waits is None else waits
+    back = []
     while True:
-        text = overlay(args, env, stop=stop)
+        text = overlay([*args, *paused_args(cfg, paused, waits), *back], env, stop=stop)
+        answer = parse_answer(text) if text and text != "stopped" else {}
+        if answer.get("result") == "aside":
+            back = step_aside(answer, env, stop, cfg, exercise, paused, waits)
+            if back is None:
+                return "stopped"
+            paused.extend(pause_game(cfg, env))
+            play_sound(cfg)
+            continue
         minutes = snooze_of(text)
         if not minutes:
             return text
@@ -874,7 +991,7 @@ def through_snoozes(args, env, stop, cfg, exercise, paused):
             return "stopped"
         if parse_answer(bubble).get("result") != "rested":
             return json.dumps({"result": "pass", "exercise": exercise})
-        paused.extend(pause_videos())
+        paused.extend(pause_all(cfg, env))
         play_sound(cfg)
 
 
@@ -1605,7 +1722,7 @@ def log_session(activity, minutes, effort="normal", days_ago=0, source="manual")
     log_event(ts=ts, result="session", activity=activity, minutes=int(minutes), effort=effort, source=source)
 
 
-def remind(cfg, env=None, rest=None, held=None):
+def remind(cfg, env=None, rest=None, held=None, waits=None):
     """One card. rest is why it's a rest day, which makes it a calm stretch card. held is what an
     earlier card for this same set already paused: "it hurts" brings the card straight back, eased."""
     entries = read_log()
@@ -1624,13 +1741,14 @@ def remind(cfg, env=None, rest=None, held=None):
         stretch = bool(rest) or stretch_due(cfg, entries)
         offer = stretch_options(cfg, entries, now, rest, week) if stretch else options(cfg, entries, now, week)
     first = offer[0]
-    paused = [*(held or []), *pause_videos()]
+    waits = {"pause": 0, "match": 0} if waits is None else waits
+    paused = [*held, *pause_videos()] if held else pause_all(cfg, env)
     if held is None:
         play_sound(cfg)
     if extra and not SEEN_CHALLENGE.exists():
         # The first card of the challenge comes after a page on what the challenge is.
         if overlay(["--challenge-intro", "--spice", cfg["spice"], *extra], env, stop=session_locked) == "stopped":
-            HELD_PLAYERS.extend(paused)
+            hold_until_unlock(paused)
             return "locked"
         if not CARD_FAILED:
             write_text(SEEN_CHALLENGE, dt.datetime.now().isoformat(timespec="seconds") + "\n")
@@ -1646,13 +1764,11 @@ def remind(cfg, env=None, rest=None, held=None):
         args += ["--set-no", "1", "--set-of", str(first.get("set_of") or 1)]
     if not cfg.get("sound"):
         args += ["--quiet"]
-    if paused:
-        args += ["--paused", ", ".join(dict.fromkeys(pretty_player(p) for p in paused))]
     args += ["--get-ready", str(cfg.get("get_ready", 10))]
-    text = through_snoozes(args, env, session_locked, cfg, first["exercise"], paused)
+    text = through_snoozes(args, env, session_locked, cfg, first["exercise"], paused, waits)
     if text == "stopped":
         # Locked while the card was up: nobody is there to do it or skip it, and nobody to watch the video.
-        HELD_PLAYERS.extend(paused)
+        hold_until_unlock(paused)
         return "locked"
     answer = parse_answer(text)
     if answer.get("result") == "trained":
@@ -1660,7 +1776,7 @@ def remind(cfg, env=None, rest=None, held=None):
         text = overlay(["--add", "--from-card", "--recent", json.dumps(recent_sets(entries)),
                         *record_args(entries, week=week, with_stats=False)], env, stop=session_locked)
         if text == "stopped":
-            HELD_PLAYERS.extend(paused)
+            hold_until_unlock(paused)
             return "locked"
         logged = log_answer(parse_answer(text))
         resume(paused)
@@ -1676,7 +1792,7 @@ def remind(cfg, env=None, rest=None, held=None):
         part = answer.get("part") if answer.get("part") in HURT_PARTS else hurt_part(answer["exercise"])
         if not spots and part:
             log_hurt(part)
-        return remind(cfg, env, rest, held=paused)
+        return remind(cfg, env, rest, held=paused, waits=waits)
     offered = next((o for o in offer if o["exercise"] == answer.get("exercise")), first)
     if (offered.get("easy") or offered.get("gentle")) and (answer.get("result") == "skip" or (answer.get("result") == "done" and answer.get("did") == 0)):
         answer["result"] = "pass"
@@ -1697,13 +1813,13 @@ def remind(cfg, env=None, rest=None, held=None):
         rest_of, wants_receipts = run_session(cfg, env, offered["exercise"], sid, week, paused)
         logged = f"{logged}, {rest_of}"
         if rest_of == "locked":
-            HELD_PLAYERS.extend(paused)
+            hold_until_unlock(paused)
             return logged
         answer["receipts"] = wants_receipts
     if logged and answer.get("receipts"):
         # Asked for the full stats from the ending: they open once the set is in them.
         if after_receipts(receipts(env, stop=session_locked), env, stop=session_locked) == "stopped":
-            HELD_PLAYERS.extend(paused)
+            hold_until_unlock(paused)
             return logged
     resume(paused)
     if logged:
@@ -1756,20 +1872,18 @@ def run_session(cfg, env, exercise, sid, week, paused=None):
         text = rest_through_snoozes(cfg["rest_seconds"], ["--next", line, "--spice", cfg["spice"], "--arm-delay", "0.5"],
                                     env, session_locked)
         if text == "stopped":
-            paused.extend(pause_videos())
+            paused.extend(pause_all(cfg, env))
             return "locked", False
         if parse_answer(text).get("result") != "rested":
             if wants:
-                paused.extend(pause_videos())
+                paused.extend(pause_all(cfg, env))
             return f"ended after set {k - 1} of {total}", wants
-        paused.extend(pause_videos())
+        paused.extend(pause_all(cfg, env))
         play_sound(cfg)
         entries = read_log()
         now = time.time()
         args = ["--options", json.dumps([nxt]), "--spice", cfg["spice"], *record_args(entries, week=week),
                 "--set-no", str(k), "--set-of", str(total)]
-        if paused:
-            args += ["--paused", ", ".join(dict.fromkeys(pretty_player(p) for p in paused))]
         if challenge_on(cfg):
             args += challenge_args(challenge(cfg, entries, now))
         if not cfg.get("sound"):
@@ -1827,13 +1941,11 @@ def voice_session(cfg, env, timer):
             return f"ended the session after set {k - 1}", False
         if night(time.time()):
             return "rest ran into the night, no next set", False
-        paused = pause_videos()
+        paused = pause_all(cfg, env)
         play_sound(cfg)
         entries = read_log()
         args = ["--options", json.dumps([nxt]), "--spice", cfg["spice"], *record_args(entries, week=week),
                 "--set-no", str(k), "--set-of", str(total)]
-        if paused:
-            args += ["--paused", ", ".join(dict.fromkeys(pretty_player(p) for p in paused))]
         if challenge_on(cfg):
             args += challenge_args(challenge(cfg, entries, time.time()))
         if not cfg.get("sound"):
@@ -1898,6 +2010,8 @@ def next_interval(cfg, session=False, rest=False):
 
 def cmd_daemon(_):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if games.thaw():
+        print("pushup: woke a game the last run left paused", flush=True)
     cfg = load_config()
     if not ONBOARDED.exists():
         run_intro()
@@ -2603,9 +2717,19 @@ def cmd_check(_):
     call = discord_call()
     print(f"discord call   {'yes (' + call + ')' if call else 'no'}")
     print(f"screen locked  {'yes' if session_locked() else 'no'}")
+    game = games.find(json.loads(run(["hyprctl", "activewindow", "-j"], env=hypr_env()) or "{}"))
+    if game:
+        state, why = games.judge(game, load_config()["never_pause_games"])
+        print(f"game in front  {game.name}: {'paused during a set' if state == 'solo' else f'left running, {why}'}")
+    else:
+        print("game in front  no")
     for p in players():
         action = "left alone" if p["music"] or p["status"] != "Playing" else "paused during a set"
         print(f"player         {p['name']}: {p['status'] or '?'}, {'music' if p['music'] else 'video'}, {action}")
+
+
+def cmd_thaw(_):
+    print("Woke the game." if games.thaw() else "No game is paused.")
 
 
 def cmd_overlay(args):
@@ -2697,7 +2821,8 @@ def main():
     p.add_argument("spice", nargs="?", choices=SPICES)
     p.set_defaults(fn=cmd_spice)
     sub.add_parser("intro", help="show the first-run walkthrough again").set_defaults(fn=cmd_intro)
-    sub.add_parser("check", help="what it sees right now: calls, lock, players").set_defaults(fn=cmd_check)
+    sub.add_parser("check", help="what it sees right now: calls, lock, the game in front, players").set_defaults(fn=cmd_check)
+    sub.add_parser("thaw", help="wake a game a card left paused; the service does this by itself").set_defaults(fn=cmd_thaw)
     p = sub.add_parser("names")  # for the shell completions, so they never drift from the catalog
     p.add_argument("kind", choices=("exercises", "activities", "muscles"))
     p.set_defaults(fn=lambda a: print("\n".join([*EXERCISES, *STRETCHES] if a.kind == "exercises" else catalog.MUSCLES
@@ -2746,6 +2871,8 @@ def main():
     p.add_argument("--timer-at", type=float, default=-1)  # start the timer this many seconds in
     p.add_argument("--get-ready", type=float, default=10)  # the countdown before a hold, 0 for none
     p.add_argument("--get-ready-at", type=float, default=-1)  # for screenshots: the countdown this many seconds in
+    p.add_argument("--game", default="", help="the game behind the card, as json: name, state, pauses, matches, match_minutes")
+    p.add_argument("--aside", action="store_true")  # the rest bubble counts down to the card he sent away for his game
     p.add_argument("--snoozed", action="store_true")  # the rest bubble is a snoozed card
     p.add_argument("--switch", type=int, default=5)  # seconds to change sides
     p.add_argument("--challenge", default="")

@@ -1,7 +1,7 @@
 _pushup() {
     local cur=${COMP_WORDS[COMP_CWORD]}
     if (( COMP_CWORD == 1 )); then
-        COMPREPLY=($(compgen -W "now card status challenge stretches sync stats graph log train hurt add exercises gear pause resume level spice intro check daemon" -- "$cur"))
+        COMPREPLY=($(compgen -W "now card status challenge stretches sync stats graph log train hurt add exercises gear pause resume level spice intro check thaw daemon" -- "$cur"))
         return
     fi
     local IFS=$'\n'

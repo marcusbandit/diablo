@@ -76,18 +76,20 @@ overlay layer, so it lands on top of fullscreen video and games.
   The card says when it lowered the goal, and why.
 - Video players get paused while the card is up and resumed after: YouTube in the browser, mpv,
   anibeam. Music players (Spotify and friends, YouTube Music, local audio files) keep playing.
+- A single-player game in front is paused too, and goes on the moment the card closes. See
+  [The game behind the card](#the-game-behind-the-card).
 - While a Discord client (Vesktop, Discord, Legcord and so on) holds a microphone stream, you're
   in a voice call, and the set waits until you hang up.
 - The countdown stops behind the lock screen, and locking gives five minutes back, since the idle
   lock means you were already gone a while. A card that is up when the screen locks closes without
   counting as a skip and comes back five minutes after you unlock.
-- The card is the number, a slider and a Log button. The big number follows the slider. The
+- The card leads with the move's name and one line on how to do it. The coach's line sits small
+  under it.
+- Below that it is the number, a slider and a Log button. The big number follows the slider. The
   slider's scale is fixed per level (easy 0 to 20, normal 0 to 25, hard 0 to 35), and the goal is
   a notch in the track with a marker under it; the thumb turns green once you reach it. Arrow keys, drag or the wheel move it; Enter logs.
   Keys and buttons ignore the first 1.5 s so a keypress meant for a game can't dismiss it.
-- The card talks like a coach, and sends you to the right spot: the floor for push-ups, your feet
-  for squats, the wall for a wall sit, under the table for rows, and a hold reads as seconds
-  ("Wall. 40 seconds of wall sit."). While you show up it's short and straight, and a run of three or
+- The card talks like a coach. While you show up it's short and straight, and a run of three or
   more done cards gets said out loud in green ("4 IN A ROW"). There is no snooze button. Skipping means
   holding Esc (or the skip link), longer with every skip in a row, and each skip makes the card
   rougher and redder: blue, then yellow at two, orange at three, red with scanlines and a shake
@@ -182,6 +184,37 @@ The receipts' Week tab (`pushup graph --tab week`) shows Monday to Sunday, each 
 A rest day sends calm stretch cards while stretches are on, and nothing while they are off.
 `pushup status --json` is what it reads.
 
+## The game behind the card
+
+`games.py` finds the game in the focused window by how it was started: under Steam's reaper and
+running from its own install folder, or with the mark Prism, Heroic or Lutris leaves on what they
+start. Steam itself, launchers, browsers and everything else never count as a game.
+
+A card freezes that game, its local server included, with SIGSTOP and wakes it with SIGCONT when
+the card closes, however it closes. A pause key is not used: it differs per game, and pressing it
+blind can just as well unpause. A small guard process holds the freeze, so a crashed or killed
+daemon lets the game go too, and the service runs `pushup thaw` whenever it stops.
+
+A game is left running when any of its processes has a connection past this machine, when Steam is
+relaying traffic, when it ships with anti-cheat, or when any of that can't be read. Connections
+within the machine don't count: many single-player worlds run on a local server. The card says
+which it was.
+
+With a game in front the card has a button above it, and the card steps aside at once:
+
+- Hold up, I'll pause it (P): 20 seconds to reach the game's own pause menu.
+- I'm in a match (M), when the game was left running: five minutes to play it out.
+
+A corner bubble counts down, then the same card comes back. The set is still owed, and nothing is
+logged or skipped. Each can be used twice a set.
+
+    pause_games = true           false leaves every game running
+    never_pause_games = []       names or Steam app ids that are never paused
+    game_pause_seconds = 20
+    game_pauses = 2              per set, 0 takes the button away
+    game_match_minutes = 5
+    game_matches = 2
+
 ## Hands free
 
 On the floor, away from the keyboard, say it to Diablo at the desk while a card or a rest is up:
@@ -222,7 +255,8 @@ Links `pushup` into `~/.local/bin`, installs zsh and bash completion, and enable
     pushup add           the logging card: pick an activity or exercise, how long, how hard
     pushup exercises     which exercises and stretches are in; pushup exercises off burpees
     pushup stretches off stretch cards out of both modes; on brings them back
-    pushup check         what it sees: Discord call, lock, players and what it would pause
+    pushup check         what it sees: Discord call, lock, the game in front, players and what it would pause
+    pushup thaw          wake a game a card left paused; the service does this by itself
     pushup intro         the first-run walkthrough again
     pushup sync          write the overview for nemurenai now, and show what came in
 

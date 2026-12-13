@@ -982,6 +982,77 @@ def info(name, raw_meta=None):
     return infer_exercise(cur)
 
 
+HOW = {
+    "push-ups": "Hands and toes on the floor, body straight. Lower your chest almost to it, push up.",
+    "wide push-ups": "Hands wider than your shoulders, body straight. Lower your chest and push back up.",
+    "diamond push-ups": "Hands together under your chest, thumbs and fingers touching. Lower and push up.",
+    "incline push-ups": "Hands on a chair, body straight. Lower your chest to it and push back up.",
+    "decline push-ups": "Feet on a chair, hands on the floor, body straight. Lower your chest and push up.",
+    "pike push-ups": "Hands and toes on the floor, hips high like an upside-down V. Lower your head, push up.",
+    "planche lean": "Push-up position, arms straight. Lean your shoulders out past your hands and hold.",
+    "pseudo planche push-ups": "Hands by your waist, fingers turned out, lean forward. Lower your chest and push up.",
+    "frog stand": "Squat, hands on the floor, knees on the backs of your arms. Tip forward and hold.",
+    "tuck planche": "Hands on the floor, arms straight, knees to your chest. Lift your feet off and hold.",
+    "chair dips": "Hands on the chair edge behind you, legs out in front. Lower your hips and push up.",
+    "assisted dips": "Hold two bars or chairs, feet on the floor to help. Bend your elbows, then push up.",
+    "dips": "Hold the bars, feet off the floor. Bend your elbows to go down, then push back up.",
+    "inverted rows": "Lie under a sturdy table, hold its edge, heels on the floor. Pull your chest to it.",
+    "wide inverted rows": "Lie under a sturdy table, hold its edge with hands wide. Pull your chest to it.",
+    "scapular rows": "Hang under a table, arms straight. Squeeze your shoulder blades together, then let go.",
+    "tuck front lever": "Hang under a bar or table, arms straight, knees to your chest. Keep your back flat.",
+    "assisted pull-ups": "Hold the bar, one foot on a chair to help. Pull your chin over the bar, then lower.",
+    "lying leg raises": "Lie on your back with straight legs. Lift both straight up, then lower them slowly.",
+    "hollow hold": "Lie on your back, lower back pressed flat. Lift your shoulders and straight legs, hold.",
+    "hollow rocks": "Lie on your back, shoulders and straight legs lifted. Rock back and forth.",
+    "dragon flag negatives": "Lie back, hold a table leg behind your head, legs and hips up. Lower slowly, straight.",
+    "dead bugs": "Lie on your back, arms and knees up. Lower one arm and the opposite leg, then switch.",
+    "flutter kicks": "Lie on your back, straight legs just off the floor. Kick them up and down in turn.",
+    "v-ups": "Lie flat, arms overhead. Lift your hands and straight legs to meet in the middle.",
+    "sit-ups": "Lie on your back, knees bent, feet flat. Sit all the way up, then lower down.",
+    "plank": "Forearms and toes on the floor. Keep your body in one straight line and hold.",
+    "side plank": "Lie on one side, up on one forearm. Lift your hips into a straight line and hold.",
+    "seated pike ups": "Sit with straight legs, hands on the floor by your knees. Lift both legs up and down.",
+    "compression hold": "Sit with straight legs, hands on the floor by your knees. Lift both legs and hold.",
+    "L-sit": "Hands on the bars, arms straight. Lift off and hold your legs straight out in front.",
+    "supermen": "Lie face down, arms out ahead. Lift your arms, chest and legs, then lower them.",
+    "squats": "Feet shoulder-width apart. Sit down low, then stand back up.",
+    "lunges": "Step forward and bend both knees low. Push back up to standing, then switch legs.",
+    "bulgarian split squats": "One foot back on a chair. Bend your front knee until you are low, then stand up.",
+    "cossack squats": "Stand wide. Sit down over one leg, keep the other straight. Stand up and switch.",
+    "step-ups": "Put one foot on a sturdy chair and stand up on it. Step down and switch legs.",
+    "glute bridges": "Lie on your back, knees bent, feet flat. Push your hips up high, then lower.",
+    "calf raises": "Stand tall. Rise up onto your toes, then lower your heels slowly.",
+    "wall sit": "Back flat against a wall. Slide down as if sitting on a chair, and hold.",
+    "squat jumps": "Feet shoulder-width apart. Squat low, jump straight up and land softly.",
+    "burpees": "Hands down, jump your feet back, do a push-up. Jump your feet in, then jump up.",
+    "jumping jacks": "Jump your feet wide with your arms overhead, then jump back together.",
+    "mountain climbers": "Push-up position. Pull one knee to your chest, then switch legs quickly.",
+    "lying hamstring": "Lie on your back. Lift one straight leg and pull it gently toward you.",
+    "seated pike": "Sit with straight legs. Lean forward from your hips toward your toes.",
+    "standing fold": "Stand with straight legs. Bend forward at the hips and let your arms hang.",
+    "hip flexor lunge": "Back knee on the floor, front foot flat. Push your hips forward.",
+    "couch stretch": "Back shin up against a couch or wall, front foot flat. Stand tall.",
+    "half split": "Kneel on one knee, front leg straight out ahead. Fold forward over it.",
+    "pigeon": "Front shin across the floor in front of you, back leg straight out behind.",
+    "front split": "Slide one leg straight ahead and the other straight back, as low as you can.",
+    "butterfly": "Sit with the soles of your feet together. Let your knees drop out wide.",
+    "side lunge": "Stand wide. Bend one knee low and keep the other leg straight.",
+    "deep squat": "Squat all the way down, heels flat. Push your knees out with your elbows.",
+    "pancake": "Sit with straight legs wide apart. Lean your chest forward toward the floor.",
+    "middle split": "Stand wide. Slide both straight legs out to the sides, as low as you can.",
+    "front split practice": "Chairs or pillows under you, back knee lifted. Lean over your front leg.",
+    "middle split practice": "Slide your straight legs out wide. Turn your knees and toes up as you go.",
+    "PNF pancake": "Sit, legs wide. Tilt forward from your hips, elbows to the floor if you can.",
+    "deep pigeon": "Front shin across the floor, back leg straight. Chest down over your shin.",
+    "lunge with foot grab": "Kneel in a lunge, hips pushed down. Reach back and pull your back foot up.",
+}
+
+
+def how(name):
+    """One plain line on what to do with your body, empty for a move you made yourself."""
+    return HOW.get(current(name), "")
+
+
 def muscle_summary(name, limit=4):
     e = info(name)
     muscles = sorted(e.get("muscles", {}).items(), key=lambda kv: -kv[1])
@@ -1070,6 +1141,13 @@ def unit(exercise, n, per=True):
     if e.get("stretch"):
         return ("second" if n == 1 else "seconds") + (" each side" if e.get("sided") and per else "")
     word = ("second of " if n == 1 else "seconds of ") + exercise if e.get("timed") else e["one"] if n == 1 else exercise
+    return f"{word} {e['per']}" if e.get("per") and per else word
+
+
+def count_word(exercise, n, per=True):
+    """The bare unit, for a card whose headline is the exercise already: reps, seconds each side."""
+    e = info(exercise)
+    word = ("second" if e.get("timed") or e.get("stretch") else "rep") + ("" if n == 1 else "s")
     return f"{word} {e['per']}" if e.get("per") and per else word
 
 
