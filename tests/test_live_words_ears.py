@@ -178,7 +178,7 @@ class TestLiveWords(LiveCase):
 
     def test_coach_mode_is_asked_of_the_service(self):
         for more, asks in (({"coach": True}, {"language": "coach"}), ({}, {"language": "auto"}),
-                           ({"coach": True, "japanese": True}, {"language": "coach", "without_coach": "ja"})):
+                           ({"coach": True, "japanese": True}, {"language": "japanese", "without_coach": "ja"})):
             live = self.live(Hub(), **more)
             live.feed(BLOCK)
             self.far.settimeout(5)

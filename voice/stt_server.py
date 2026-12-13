@@ -113,12 +113,13 @@ class Engine:
             log.info("loaded %s %s on %s in %.1fs", MODEL, COMPUTE, DEVICE, time.monotonic() - start)
         return self.model
 
-    def transcribe(self, data, language=None):
+    def transcribe(self, data, language=None, prompt=None):
         with self.lock:
             model = self._ensure()
             self.used = time.monotonic()
             segments, info = model.transcribe(io.BytesIO(data), language=language or None, beam_size=5,
-                                              vad_filter=True, condition_on_previous_text=False)
+                                              vad_filter=True, condition_on_previous_text=False,
+                                              initial_prompt=prompt or None)
             text = " ".join(s.text.strip() for s in segments).strip()
             self.used = time.monotonic()
             return {"text": text, "language": info.language, "duration": round(info.duration, 2), "model": MODEL}
@@ -210,7 +211,8 @@ def create_app(engine=None, token=None):
             raise HTTPException(400, "missing file")
         start = time.monotonic()
         try:
-            result = await anyio.to_thread.run_sync(engine.transcribe, audio, fields.get("language"))
+            result = await anyio.to_thread.run_sync(engine.transcribe, audio, fields.get("language"),
+                                                    fields.get("prompt"))
         except Busy as error:
             raise HTTPException(503, str(error))
         except Exception as error:

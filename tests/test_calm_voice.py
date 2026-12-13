@@ -226,7 +226,7 @@ class TestDesk(DeskCase):
                 self.assertTrue(made["done"].wait(10))
             desk.say(["Almost! It's 天気！", "What does 駅 mean?!"], item)
         self.assertEqual(sorted(call["json"]["text"] for call in client.calls),
-                         sorted(["Yes, weather.", "すごい。", "Almost. It's 天気。", "What does 駅 mean?"]))
+                         sorted(["[calm] Yes, weather.", "[calm] すごい。", "[calm] Almost. It's 天気。", "[calm] What does 駅 mean?"]))
 
 
 class TestHub(HubCase):

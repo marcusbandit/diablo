@@ -8,11 +8,15 @@ what he is to give back, the English meaning or the Japanese, since a bare word 
 sounds the same for both. KNOW asks for the meaning of a word he has not learned yet, and COLOUR names
 how well he has a word, right before the question. Only lines said after his guess hold {meaning}, but
 for the questions that ask for its Japanese.
+
+No line of practice is shouted: each goes to the voice through calmly().
 """
 
 import random
 
-from . import answers, green, personas
+from . import answers, cues, green, personas
+
+CALM = "[calm]"
 
 RIGHT = {
     personas.DIABLO: ("Exactly, {meaning}.", "Correct.", "{meaning}, yes.", "Very good.", "Precisely.", "Just so.", "That's it.",
@@ -116,3 +120,10 @@ def vary(choices, recent, rng=random, **words):
     del recent[:-KEPT * 3]
     said = picked.format(**words)
     return said[:1].upper() + said[1:]
+
+
+def calmly(line):
+    """A line of practice as a voice is sent it, told to stay calm (docs/voice.md). Its words stay the
+    line's, so the cue is never shown and only a voice that performs cues gets it."""
+    text = str(line or "")
+    return cues.Line(text, f"{CALM} {text}") if text.strip() else text
