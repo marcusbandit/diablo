@@ -22,7 +22,7 @@ from test_tts_kokoro import FakeEngine
 
 from hub import charter, cues, fishaudio, personas, practice, pronunciation, saying, sentences, settings, speechjoin
 from hub import tts as hub_tts
-from voice import burst, spoken, tts
+from voice import burst, ears, spoken, tts
 
 LOUD = re.compile("[!！‼⁉⁈❗❕﹗¡]")
 
@@ -210,6 +210,23 @@ class TestDesk(DeskCase):
             made = self.speaker._make_ready("Say it again! もう一回！", cfg)
             self.assertTrue(made["done"].wait(10))
         self.assertEqual(client.calls[0]["json"]["text"], "Say it again. もう一回。")
+
+
+    def test_what_coach_mode_says_at_the_desk(self):
+        client = FakeClient(FakeStream(lines=fish_events("Hi there.")))
+        cfg = {"tts.order": "fish", "fish.api_key": KEY, "fish.voice_id": "f", "milim.fish_voice_id": "m"}
+        item = {"persona": personas.MILIM, "ahead": ["Yes, weather!"], "filler": "すごい！"}
+        desk = ears.PracticeDesk(None, SimpleNamespace(get=lambda: cfg), self.speaker, None)
+        with mock.patch.object(fishaudio, "_client", return_value=client), \
+                mock.patch.object(spoken, "root", return_value=None), \
+                mock.patch("voice.state.is_deaf", return_value=False), \
+                mock.patch.object(self.speaker, "_speak", side_effect=lambda wavs, *rest, **more: list(wavs)):
+            desk.prepare(item)
+            for made in list(self.speaker._ready.values()):
+                self.assertTrue(made["done"].wait(10))
+            desk.say(["Almost! It's 天気！", "What does 駅 mean?!"], item)
+        self.assertEqual(sorted(call["json"]["text"] for call in client.calls),
+                         sorted(["Yes, weather.", "すごい。", "Almost. It's 天気。", "What does 駅 mean?"]))
 
 
 class TestHub(HubCase):
