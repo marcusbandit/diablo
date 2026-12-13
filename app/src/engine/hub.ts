@@ -311,6 +311,16 @@ export class Hub {
     return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
   }
 
+  /** The food log by day, from since to until, with the entries of one day. Dates are YYYY-MM-DD. */
+  mealDays(since: string, until: string, detail?: string): Promise<unknown> {
+    return this.call("GET", `/v1/meals/days?since=${enc(since)}&until=${enc(until)}${detail ? `&detail=${enc(detail)}` : ""}`);
+  }
+
+  /** The training log by day, from since to until. */
+  workoutDays(since: string, until: string): Promise<unknown> {
+    return this.call("GET", `/v1/workout/days?since=${enc(since)}&until=${enc(until)}`);
+  }
+
   /** How many meals have gone to and come from Health Connect. */
   mealSync(): Promise<unknown> {
     return this.call("GET", "/v1/health/meals");

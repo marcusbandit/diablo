@@ -1,5 +1,5 @@
 // Serves the exported browser build with a fake hub on the same origin, as the real hub serves
-// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--groups | --long | --flight | --mail | --milim | --cues | --empty] [--claude-out]
+// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--groups | --long | --flight | --mail | --milim | --cues | --empty] [--no-food | --targets] [--claude-out]
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 // POST /fake/camera {"on": false} turns the room camera off, as if Diablo had.
@@ -23,6 +23,8 @@ if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];
 }
+if (process.argv.includes("--no-food")) hub.meals = [];
+if (process.argv.includes("--targets")) hub.mealTargets = { kcal: 2000, protein_g: 110, fibre_g: 30 };
 const dist = process.env.DIST ?? join(import.meta.dir, "..", "dist");
 
 const server = Bun.serve({

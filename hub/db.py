@@ -1520,6 +1520,12 @@ def drop_imported(record, keep):
         return True
 
 
+def first_meal():
+    """When the oldest entry on the log was eaten, or None with none."""
+    with _lock:
+        return _conn.execute("SELECT MIN(ts) FROM meals").fetchone()[0]
+
+
 def put_activity(day, report, received=None, keep_days=60):
     received = time.time() if received is None else received
     with _lock:
@@ -1605,6 +1611,22 @@ def health_records(kinds=None, since=None, until=None, limit=None):
     with _lock:
         rows = _conn.execute(sql, args).fetchall()
     return [_health(row) for row in rows]
+
+
+def health_totals(kind, field, since, until):
+    """Per app, what its records of one kind add up to between since and until: {origin, total, seconds, until},
+    where seconds is how much of that time they cover. A record that crosses an edge counts for the part
+    inside. Records longer than two days are left out."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT COALESCE(origin, '') AS origin, "
+            """SUM(json_extract(data, :field) * (MIN("end", :until) - MAX(start, :since)) / ("end" - start)) AS total, """
+            """SUM(MIN("end", :until) - MAX(start, :since)) AS seconds, MAX(MIN("end", :until)) AS until """
+            "FROM health_records WHERE kind = :kind AND start < :until AND start >= :since - 172800 "
+            """AND "end" > :since AND "end" > start AND json_type(data, :field) IN ('integer', 'real') GROUP BY 1""",
+            {"kind": kind, "field": f"$.{field}", "since": since, "until": until},
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def health_kinds():

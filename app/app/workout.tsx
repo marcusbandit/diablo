@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BackHandler, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { BackHandler, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { FadeIn, LinearTransition, useAnimatedStyle, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,23 +11,24 @@ import type { Block, Resolved, ResolvedItem } from "../src/engine/wire";
 import { useSplit } from "../src/layout";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
-import { color, font, group as groupColor, motion, radius, space, state, type, type State } from "../src/tokens";
+import { color, font, motion, radius, space, state, type, type State } from "../src/tokens";
 import { poseOf } from "../src/poses";
 import { Working } from "../src/ui/Bubble";
 import { Composer } from "../src/ui/Composer";
+import { SpanSwitch, Stepper, Strip } from "../src/ui/Charts";
 import { ExerciseIcon } from "../src/ui/ExerciseIcon";
 import { RoomTalk } from "../src/ui/RoomTalk";
+import { groupInk, TrainingHistory, windowOf } from "../src/ui/WorkoutCharts";
 import { engine, useEngine } from "../src/useEngine";
+import { localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
 import { useWhere } from "../src/where";
 import {
   amount,
-  type Bars,
   clamp,
   type Effort,
   type Exercise,
   formatWeight,
   logAct,
-  readBars,
   readLogger,
   searchExercises,
   type Session,
@@ -36,10 +37,15 @@ import {
   suggestNext,
 } from "../src/workout";
 import { cause } from "../src/engine/hubload";
+import { readWorkoutHistory } from "../src/workoutdays";
 
 const SECTION = "workout";
-/** A group's colour in dots and the chart; cardio and anything else stays neutral. */
-const tint = (g: string | undefined): string => (g ? groupColor[g as keyof typeof groupColor] : undefined) ?? color.dim;
+const tint = groupInk;
+/** The training day rolls over at this hour, as on the hub. */
+const DAY_ROLL = 7;
+/** Two columns from here: the logger beside the history. */
+const WIDE = 760;
+const MAX = 1080;
 /** Words that read as a description rather than a name go to Diablo after this pause in typing. */
 const ASK_AFTER_MS = 450;
 
@@ -78,9 +84,6 @@ const T = {
   setsToday: (n: number) => (n === 1 ? "1 set" : `${n} sets`),
   nothingToday: "No sets yet",
   now: "Now",
-  history: "Two weeks",
-  setsOn: (day: string, n: number) => `${day}: ${n === 1 ? "1 set" : `${n} sets`}`,
-  groups: { push: "Push", pull: "Pull", legs: "Legs", core: "Core" } as Record<string, string>,
   offline: "I can't reach the hub, sir.",
   talk: "Talk to Diablo",
   where: {
@@ -107,21 +110,25 @@ const dayName = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : `${WEEKDAYS[d.getDay()]} ${d.getDate()}`;
 };
 
+async function readHistory(view: PeriodView) {
+  const { since, until } = windowOf(view, localDay(DAY_ROLL));
+  return readWorkoutHistory(await engine.workoutDays(since, until));
+}
+
 function Heading({ children }: { children: string }) {
   return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{children}</Text>;
 }
 
-function Chip({ label, onPress, strong, dot, selected, ghost }: { label: string; onPress: () => void; strong?: boolean; dot?: string; selected?: boolean; ghost?: boolean }) {
+function Chip({ label, onPress, ghost }: { label: string; onPress: () => void; ghost?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityState={selected != null ? { selected } : undefined}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
         gap: space(2),
-        backgroundColor: strong || selected ? color.text : pressed ? color.press : ghost ? "transparent" : color.raised,
+        backgroundColor: pressed ? color.press : ghost ? "transparent" : color.raised,
         borderWidth: ghost ? 1 : 0,
         borderColor: color.line,
         borderRadius: radius.control,
@@ -129,16 +136,15 @@ function Chip({ label, onPress, strong, dot, selected, ghost }: { label: string;
         paddingVertical: space(2.25),
       })}
     >
-      {dot ? <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: dot }} /> : null}
-      <Text style={{ color: strong || selected ? color.bg : color.text, fontFamily: font.medium, ...type.sub }}>{label}</Text>
+      <Text style={{ color: color.text, fontFamily: font.medium, ...type.sub }}>{label}</Text>
     </Pressable>
   );
 }
 
 const TILE = 92;
 
-/** One exercise in the picker: its figure on a badge in its group's colour, the name under it. */
-function Tile({ e, onPress }: { e: Exercise; onPress: () => void }) {
+/** One exercise to pick: its figure on a badge in its group's colour, the name under it and what is planned. */
+function Tile({ e, under, onPress }: { e: Exercise; under?: string; onPress: () => void }) {
   return (
     <Pressable
       onPress={onPress}
@@ -147,8 +153,9 @@ function Tile({ e, onPress }: { e: Exercise; onPress: () => void }) {
       style={({ pressed }) => ({ width: TILE, alignItems: "center", gap: space(2), opacity: pressed ? 0.6 : 1 })}
     >
       <ExerciseIcon pose={poseOf(e)} fill={tint(e.group)} />
-      <Text numberOfLines={2} style={{ color: color.text, fontFamily: font.medium, ...type.small, textAlign: "center" }}>
+      <Text numberOfLines={under ? 3 : 2} style={{ color: color.text, fontFamily: font.medium, ...type.small, textAlign: "center" }}>
         {e.name}
+        {under ? <Text style={{ color: color.sub, fontFamily: font.regular }}>{`\n${under}`}</Text> : null}
       </Text>
     </Pressable>
   );
@@ -159,17 +166,11 @@ function TileRow({ label, list, onPick }: { label: string; list: Exercise[]; onP
   return (
     <View style={{ gap: space(3) }}>
       <Heading>{label}</Heading>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        style={{ marginHorizontal: -space(4) }}
-        contentContainerStyle={{ paddingHorizontal: space(4), gap: space(1) }}
-      >
+      <Strip>
         {list.map((e) => (
           <Tile key={e.id} e={e} onPress={() => onPick(e)} />
         ))}
-      </ScrollView>
+      </Strip>
     </View>
   );
 }
@@ -248,61 +249,6 @@ function SetPills({ s, dim }: { s: Session; dim?: boolean }) {
   );
 }
 
-/** Sets a day for two weeks, stacked by group in the fixed group order. A tap on a day reads it out. */
-function SetsChart({ bars }: { bars: Bars }) {
-  const totals = bars.labels.map((_, i) => bars.series.reduce((n, s) => n + (s.values[i] ?? 0), 0));
-  const top = Math.max(1, ...totals);
-  const [picked, setPicked] = useState(bars.labels.length - 1);
-  const height = 112;
-  const used = bars.series.filter((s) => s.values.some((v) => v > 0));
-  const at = Math.min(picked, bars.labels.length - 1);
-  return (
-    <View style={{ gap: space(3) }}>
-      <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: space(3) }}>
-        <Heading>{T.history}</Heading>
-        <Text style={{ color: color.text, fontFamily: font.medium, ...type.sub, fontVariant: ["tabular-nums"] }}>{T.setsOn(dayName(bars.dates[at] ?? ""), totals[at] ?? 0)}</Text>
-      </View>
-      <View style={{ height, flexDirection: "row", alignItems: "flex-end", gap: 3 }}>
-        {bars.labels.map((label, i) => {
-          const parts = used.map((s) => ({ name: s.name, v: s.values[i] ?? 0 })).filter((p) => p.v > 0);
-          return (
-            <Pressable
-              key={i}
-              onPress={() => setPicked(i)}
-              accessibilityRole="button"
-              accessibilityLabel={T.setsOn(dayName(bars.dates[i] ?? label), totals[i])}
-              style={{ flex: 1, height: "100%", justifyContent: "flex-end", opacity: i === at ? 1 : 0.55 }}
-            >
-              {totals[i] ? (
-                <View style={{ gap: 2, borderTopLeftRadius: 4, borderTopRightRadius: 4, overflow: "hidden" }}>
-                  {[...parts].reverse().map((p) => (
-                    <View key={p.name} style={{ height: Math.max(3, (p.v / top) * (height - 8) - 2), backgroundColor: tint(p.name) }} />
-                  ))}
-                </View>
-              ) : (
-                <View style={{ height: 2, borderRadius: 1, backgroundColor: color.line }} />
-              )}
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        {[0, Math.floor((bars.labels.length - 1) / 2), bars.labels.length - 1].map((i, k) => (
-          <Text key={k} style={{ color: color.dim, fontFamily: font.body, ...type.small }}>{dayName(bars.dates[i] ?? bars.labels[i])}</Text>
-        ))}
-      </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(4) }}>
-        {used.map((s) => (
-          <View key={s.name} style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
-            <View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: tint(s.name) }} />
-            <Text style={{ color: color.sub, fontFamily: font.body, ...type.small }}>{T.groups[s.name] ?? s.name}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
-
 function TodayRow({ s }: { s: Session }) {
   return (
     <View style={{ gap: space(1.5), paddingVertical: space(3), borderBottomWidth: 1, borderBottomColor: color.line }}>
@@ -345,7 +291,17 @@ export default function Workout() {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const logger = useMemo(() => readLogger(blocks), [blocks]);
-  const bars = useMemo(() => readBars(blocks), [blocks]);
+  const [known, setKnown] = useState<{ today: string; first: string | null }>({ today: localDay(DAY_ROLL), first: null });
+  const period = usePeriod("week", known.today, known.first);
+  const held = useHeld({ span: period.span, day: period.day }, readHistory, `${tick}/${s.link}`);
+  const past = held.data;
+  useEffect(() => {
+    if (past) setKnown((cur) => (cur.today === past.today && cur.first === past.first ? cur : { today: past.today, first: past.first }));
+  }, [past]);
+  const [width, setWidth] = useState(0);
+  const wide = width >= WIDE;
+  /** Where the history starts on the page, so opening a day from a chart further down shows it. */
+  const historyAt = useRef(0);
   const open = logger?.current ?? null;
   const openMeta = open && logger ? logger.library.find((e) => e.id === open.exercise) : undefined;
   const target: Picked | null = picked ?? (open && !changing ? { id: open.exercise, name: open.name, timed: open.timed, point: openMeta?.point, group: openMeta?.group ?? "" } : null);
@@ -369,6 +325,10 @@ export default function Workout() {
     });
   }, []);
   useEffect(load, [load, tick, s.link]);
+
+  const toHistory = () => scroller.current?.scrollTo({ y: historyAt.current, animated: !reduce });
+  const openDay = (day: string) => (period.open(day), toHistory());
+  const openWeek = (day: string) => (period.openWeek(day), toHistory());
 
   // The open session sets the counts: one more set, about the size of the last ones.
   useEffect(() => {
@@ -454,19 +414,28 @@ export default function Workout() {
     setQuery(words);
   };
 
-  // Back steps out of what is open first: his answers, the search, then a pick, then the page.
+  const { undo } = period;
+  const leave = () => {
+    if (undo()) return;
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
+  // Back steps out of what is open first: his answers, the search, a pick, a day opened from a chart, then the page.
   useFocusEffect(
     useCallback(() => {
+      if (Platform.OS === "web") return;
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
         if (talkOpen) return setTalkOpen(false), true;
         if (query) return setQuery(""), true;
         if (picked || changing) return setPicked(null), setFromWords(null), setChanging(false), true;
+        if (undo()) return true;
         if (router.canGoBack()) return false;
         router.replace("/");
         return true;
       });
       return () => sub.remove();
-    }, [talkOpen, query, picked, changing]),
+    }, [talkOpen, query, picked, changing, undo]),
   );
 
   const weightShown = formatWeight(parsedWeight.kg, parsedWeight.kind);
@@ -500,6 +469,7 @@ export default function Workout() {
     if ("error" in out) return setError(out.error);
     if (out.panel) setBlocks(out.panel);
     else load();
+    void held.reload();
     setPicked(null);
     setFromWords(null);
     setChanging(false);
@@ -535,12 +505,14 @@ export default function Workout() {
           <Chip label={T.change} onPress={() => (setPicked(null), setFromWords(null), setChanging(true))} />
         </View>
         {fromWords ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) }}>
+          <Strip>
             {fromWords.also.slice(0, 3).map((a) => (
-              <Chip key={a.id} label={a.name} dot={tint(a.group)} onPress={() => swapTo(a)} />
+              <Tile key={a.id} e={a} onPress={() => swapTo(a)} />
             ))}
-            <Chip ghost label={T.somethingElse} onPress={reopenSearch} />
-          </View>
+            <View style={{ justifyContent: "center", paddingLeft: space(1) }}>
+              <Chip ghost label={T.somethingElse} onPress={reopenSearch} />
+            </View>
+          </Strip>
         ) : null}
       </View>
 
@@ -661,12 +633,20 @@ export default function Workout() {
           </Text>
         ) : null}
         {(logger.next.length > 1 || logger.plan) && !logger.plan?.rest ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
-            {logger.next.slice(1).map((slot) => (
-              <Chip key={`${slot.at}-${slot.exercise}`} label={`${slot.name}  ${slot.sets} × ${amount(slot.reps, slot.timed)}`} dot={tint(slot.group)} onPress={() => startSlot(slot)} />
-            ))}
-            {logger.plan && !logger.plan.rest ? <Chip ghost label={T.takeRest} onPress={() => void act("rest")} /> : null}
-          </View>
+          <>
+            {logger.next.length > 1 ? (
+              <Strip>
+                {logger.next.slice(1).map((slot) => (
+                  <Tile key={`${slot.at}-${slot.exercise}`} e={{ id: slot.exercise, name: slot.name, group: slot.group, timed: slot.timed }} under={`${slot.sets} × ${amount(slot.reps, slot.timed)}`} onPress={() => startSlot(slot)} />
+                ))}
+              </Strip>
+            ) : null}
+            {logger.plan && !logger.plan.rest ? (
+              <View style={{ flexDirection: "row" }}>
+                <Chip ghost label={T.takeRest} onPress={() => void act("rest")} />
+              </View>
+            ) : null}
+          </>
         ) : null}
       </View>
     ) : null;
@@ -710,11 +690,11 @@ export default function Workout() {
                       </View>
                     </Pressable>
                     {asked.out.also.length ? (
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
+                      <Strip>
                         {asked.out.also.map((a) => (
-                          <Chip key={a.id} label={a.name} dot={tint(a.group)} onPress={() => pickResolved(a, asked.out)} />
+                          <Tile key={a.id} e={a} onPress={() => pickResolved(a, asked.out)} />
                         ))}
-                      </View>
+                      </Strip>
                     ) : null}
                   </Animated.View>
                 ) : null}
@@ -776,22 +756,33 @@ export default function Workout() {
         label={T.state[now]}
         height={118}
         inset={insets.top}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+        onBack={leave}
         backLabel={T.back}
       />
-      <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: space(4), paddingBottom: space(8) }} keyboardShouldPersistTaps="handled">
-        <Animated.View layout={layout} style={{ gap: space(8) }}>
-          {failed && !logger ? <Text style={{ color: color.attention, fontFamily: font.body, ...type.body }}>{T.offline}</Text> : null}
-          {logger_ ?? (
-            <>
-              {nextUp}
-              {finder}
-            </>
-          )}
-          {error ? <Text style={{ color: color.attention, fontFamily: font.body, ...type.body }}>{error}</Text> : null}
-          {today}
-          {bars ? <SetsChart bars={bars} /> : null}
-        </Animated.View>
+      <ScrollView ref={scroller} style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} contentContainerStyle={{ padding: space(4), paddingBottom: space(8), width: "100%", maxWidth: MAX, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
+        <View style={{ flexDirection: wide ? "row" : "column", gap: space(8) }}>
+          <Animated.View layout={layout} style={{ ...(wide ? { flex: 1 } : null), minWidth: 0, gap: space(8) }}>
+            {failed && !logger ? <Text style={{ color: color.attention, fontFamily: font.body, ...type.body }}>{T.offline}</Text> : null}
+            {logger_ ?? (
+              <>
+                {nextUp}
+                {finder}
+              </>
+            )}
+            {error ? <Text style={{ color: color.attention, fontFamily: font.body, ...type.body }}>{error}</Text> : null}
+            {today}
+          </Animated.View>
+          <View onLayout={(e) => (historyAt.current = e.nativeEvent.layout.y)} style={{ ...(wide ? { flex: 1 } : null), minWidth: 0 }}>
+            <SpanSwitch span={period.span} onChange={period.choose} />
+            <Stepper title={period.title} span={period.span} onBack={period.back} onNext={period.next} />
+            {held.failed && logger ? (
+              <Pressable onPress={() => void held.reload()} accessibilityRole="button" style={{ minHeight: 48, justifyContent: "center" }}>
+                <Text style={{ color: color.attention, fontFamily: font.body, ...type.body }}>{T.offline}</Text>
+              </Pressable>
+            ) : null}
+            <View style={{ opacity: held.stale ? 0.5 : 1 }}>{past ? <TrainingHistory history={past} view={held.view} onDay={openDay} onWeek={openWeek} /> : null}</View>
+          </View>
+        </View>
       </ScrollView>
       {split ? (
         <View style={{ height: insets.bottom }} />

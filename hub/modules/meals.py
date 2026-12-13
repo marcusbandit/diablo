@@ -70,6 +70,7 @@ MAX_ITEMS = 20
 MAX_AGO_MIN = 48 * 60
 RECENT = 8
 ROOM_MEALS = 60
+MAX_DAYS = 120
 MEAL, SNACK, DRINK = KINDS = ("meal", "snack", "drink")
 SMALL_KCAL = 200
 LOOK_BACK = 200
@@ -926,8 +927,15 @@ def usual_clock(minutes):
 
 
 def day_start(now=None):
-    now = time.time() if now is None else now
-    day = (dt.datetime.fromtimestamp(now) - dt.timedelta(hours=DAY_ROLL_H)).date()
+    return start_of(day_of(time.time() if now is None else now))
+
+
+def day_of(ts):
+    """The meal day a moment counts for, as a date."""
+    return (dt.datetime.fromtimestamp(ts) - dt.timedelta(hours=DAY_ROLL_H)).date()
+
+
+def start_of(day):
     return dt.datetime.combine(day, dt.time(DAY_ROLL_H)).timestamp()
 
 
@@ -1167,6 +1175,78 @@ def room(now=None, sums=None):
         "keys": [{"key": k, "label": w, "unit": u} for k, w, u in NUTRIENTS],
         "now": now,
     }
+
+
+def targets():
+    """The daily targets he has set, by key; none is ever made up: food.target_kcal and meals.target.<nutrient>."""
+    asked = [("kcal", settings.get("food.target_kcal"))] + [(key, settings.get(f"meals.target.{key}")) for key in KEYS]
+    return {key: value for key, value in ((key, _amount(raw)) for key, raw in asked) if value}
+
+
+def day_row(day, rows, now):
+    """One day of the history. state is none with nothing logged, running for today, part when the log plainly
+    misses something (an entry without calories, or only snacks and drinks), else whole. have counts the
+    entries that carry each nutrient. balance is eaten minus burned, only where both sides are whole or both
+    are still running."""
+    from . import health
+
+    sums = day_sums(rows)
+    if day == day_of(now):
+        state = "running"
+    elif not rows:
+        state = "none"
+    else:
+        state = "part" if sums["without_kcal"] or not sums["kinds"][MEAL] else "whole"
+    burned = health.burn_on(day, now)
+    kcal = sums["kcal"] if any(m["kcal"] is not None for m in rows) else None
+    even = burned and kcal is not None and state in ("whole", "running") and burned["state"] == state
+    return {
+        "day": day.isoformat(), "state": state, "kcal": kcal, "entries": len(rows), "kinds": sums["kinds"],
+        "without_kcal": sums["without_kcal"], "nutrients": sums["nutrients"],
+        "have": {key: count for key in KEYS if (count := sum(1 for m in rows if key in (m["nutrients"] or {})))},
+        "burned": burned, "balance": kcal - burned["kcal"] if even else None,
+    }
+
+
+def wanted_days(since, until, today):
+    """since and until as dates, until at most today; raises MealError on anything else."""
+    try:
+        first, last_day = dt.date.fromisoformat(str(since)), min(dt.date.fromisoformat(str(until)), today)
+    except ValueError:
+        raise MealError("since and until are dates like 2026-03-10")
+    if (last_day - first).days >= MAX_DAYS:
+        raise MealError(f"at most {MAX_DAYS} days at a time")
+    return [first + dt.timedelta(days=i) for i in range((last_day - first).days + 1)]
+
+
+def days(since, until, detail=None, now=None):
+    """The history the app draws: a row per day from since to until, days without food included, and with
+    detail the entries of that one day."""
+    now = time.time() if now is None else now
+    today = day_of(now)
+    asked = wanted_days(since, until, today)
+    by_day = {}
+    if asked:
+        for row in db.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)))):
+            by_day.setdefault(day_of(row["ts"]), []).append(shape(row))
+    oldest = db.first_meal()
+    out = {
+        "today": today.isoformat(), "first": day_of(oldest).isoformat() if oldest is not None else None,
+        "targets": targets(), "estimated": True, "now": now,
+        "days": [day_row(day, by_day.get(day, []), now) for day in asked],
+    }
+    if detail:
+        [day] = wanted_days(detail, detail, today) or [None]
+        out["detail"] = {"day": detail, "meals": day_meals(day, now) if day else []}
+    return out
+
+
+def day_meals(day, now):
+    """One day's entries newest first, each with the entry near it that may be the same food."""
+    start, end = start_of(day), min(now, start_of(day + dt.timedelta(days=1)))
+    near = [shape(r) for r in db.meals(since=start - TWIN_S, until=end + TWIN_S)]
+    same = twins(near)
+    return [dict(m, day=start, twin=same.get(m["id"])) for m in near if day_of(m["ts"]) == day and m["ts"] <= now]
 
 
 def panel(section):

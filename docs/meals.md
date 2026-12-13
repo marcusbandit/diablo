@@ -1,8 +1,8 @@
 # Meals: calories, nutrients and photos
 
 hub/modules/meals.py keeps what Marcus ate. Every meal carries an estimate of its calories and
-nutrients, per food and summed; the app's Meals room (app/app/meals.tsx) shows the day and logs by
-text or photo. API: docs/api.md, Panels.
+nutrients, per food and summed; the app's Meals room (app/app/meals.tsx) shows a day, a week
+or a month and logs by text or photo. API: docs/api.md, Panels.
 
 ## What is stored
 
@@ -16,6 +16,23 @@ and the data says so; the UI marks nothing.
 Meals logged before nutrients keep `nutrients` empty. Nothing rewrites them: the day's sums count
 them as meals without nutrients, and Estimate nutrients in the room (act `reestimate`) reads the
 meal's text again when he asks. No table changed; the new keys live in the existing JSON column.
+
+## The history
+
+`GET /v1/meals/days` (`meals.days`) gives the room a row per day, worked out from the log and the phone's health
+records each time, with nothing stored. The rules that keep the numbers honest:
+
+- A day with nothing logged has state `none` and no calories. It is never zero eaten, has no balance and is in no
+  average.
+- A finished day is `part` when an entry has no calories, or when it holds only snacks and drinks. It is drawn, hollow,
+  and stays out of the averages. Today is `running` and stays out too.
+- Burned is total energy, resting and active. `health.burn` clips the phone's `total_calories` records to the day
+  and believes the app that covers the most of it, the larger when two cover it alike, so one app's long records and
+  another's short ones are never added together. Active calories alone are never used.
+- A balance needs both sides whole, or both still running.
+- A nutrient's average counts the days that have it, and carries a `+` when some entry on them lacked it.
+- Targets are only what he set: `food.target_kcal` and `meals.target.<nutrient>`. Without one, the day's nutrients
+  stand against his own average of the 30 days before, once three of those days have it.
 
 ## Meal, snack or drink
 

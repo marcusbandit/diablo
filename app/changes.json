@@ -1,4 +1,10 @@
 {
+  "0.57.0": [
+    "Meals and Workout by day, week or month",
+    "Calories, nutrients and eaten against burned in Meals",
+    "Sets, muscle groups and training time in Workout",
+    "Follow each exercise's best set over twelve weeks"
+  ],
   "0.55.0": [
     "A Calendar room with your study plan, term by term",
     "See what you have passed and what is still missing",
