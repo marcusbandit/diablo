@@ -1869,7 +1869,7 @@ def usage_days(since):
     with _lock:
         rows = _conn.execute(
             "SELECT service, date(ts, 'unixepoch', 'localtime') AS day, COUNT(*) AS calls, SUM(units) AS units,"
-            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost"
+            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
             " FROM usage_calls WHERE ts >= ? GROUP BY service, day ORDER BY day",
             (since,),
         ).fetchall()
@@ -1881,7 +1881,7 @@ def usage_hours(start):
     with _lock:
         rows = _conn.execute(
             "SELECT service, CAST((ts - ?) / 3600 AS INTEGER) AS hour, COUNT(*) AS calls,"
-            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost"
+            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
             " FROM usage_calls WHERE ts >= ? GROUP BY service, hour ORDER BY hour",
             (start, start),
         ).fetchall()
