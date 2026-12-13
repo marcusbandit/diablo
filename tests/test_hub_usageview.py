@@ -140,6 +140,14 @@ class TestLimits(ViewCase):
         credit = shown["openrouter"]["limits"]
         self.assertEqual([(l["label"], l["left"], l["amount"], l["even"]) for l in credit], [("Credits", 0.75, 15.0, None)])
         self.assertIsNone(shown["openrouter"]["balance"])
+        self.assertEqual((week["state"], credit[0]["state"]), ("ok", "ok"))
+
+    def test_a_limit_nearly_gone_says_so_unless_it_tops_itself_up(self):
+        self.told("openrouter", **openrouter(credits=20, credits_used=17))
+        self.assertEqual(self.read(7)[1]["openrouter"]["limits"][0]["state"], "near")
+        db.set_setting("usage.openrouter.topup_at", "2")
+        db.set_setting("usage.openrouter.topup_adds", "20")
+        self.assertEqual(self.read(7)[1]["openrouter"]["limits"][0]["state"], "ok")
 
     def test_credit_without_a_limit_is_a_balance(self):
         self.told("openrouter", **openrouter(credits=0, credits_used=-3))
@@ -151,7 +159,7 @@ class TestLimits(ViewCase):
         db.set_setting("usage.out.cartesia", json.dumps({"at": NOW - 600, "origin": "desk"}))
         _, shown = self.read(7)
         self.assertTrue(shown["cartesia"]["active"])
-        self.assertEqual([(l["left"], l["amount"]) for l in shown["cartesia"]["limits"]], [(0, 0)])
+        self.assertEqual([(l["left"], l["amount"], l["state"]) for l in shown["cartesia"]["limits"]], [(0, 0, "out")])
 
 
 class TestChart(ViewCase):

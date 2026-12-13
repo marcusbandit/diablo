@@ -258,6 +258,7 @@ export type UsageLeft = {
   /** The share that would be left at an even pace since the period began. */
   even: number | null;
   renews: boolean;
+  state: "ok" | "near" | "out";
 };
 
 export type UsageShown = {

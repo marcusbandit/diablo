@@ -1197,7 +1197,7 @@ and only draws. The fields above are counts and raw figures; a client that shows
 | `counts` | whether its cost is part of `total.cost`. A flat plan's and plan credits' never are |
 | `plan_month` | what a flat plan costs a month, null when `usage.claude.plan_month` is not set or it is no plan |
 | `tokens`, `calls`, `call_word` | tokens in and out, calls, and what one call of it is (`turn`, `line`, `clip`, `call`) |
-| `limits` | `[{label, left, amount, unit, resets_at, starts_at, even, renews}]`. `left` is the share left, 0 to 1. `amount` is what is left in `unit`, null for a plan window (`percent`). `even` is the share that would be left at an even pace since the period began. A service that refuses calls for want of credit has 0 left, whatever was counted. A rate limit nothing has touched is left out |
+| `limits` | `[{label, left, amount, unit, resets_at, starts_at, even, renews, state}]`. `left` is the share left, 0 to 1, and `state` is `ok`, `near` (a fifth or less left, never for credit that tops itself up) or `out`. `amount` is what is left in `unit`, null for a plan window (`percent`). `even` is the share that would be left at an even pace since the period began. A service that refuses calls for want of credit has 0 left, whatever was counted. A rate limit nothing has touched is left out |
 | `balance` | `{amount, unit}` when there is credit left that no limit already says, else null |
 | `models` | `[{model, calls, tokens, cost, cost_state}]`, most first. `model` is null for cost no model explains |
 | `unplaced` | the part of `cost` that no hour or day of the chart explains |

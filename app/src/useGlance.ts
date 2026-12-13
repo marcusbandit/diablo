@@ -3,16 +3,17 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { Glance } from "./glance";
 import { readGroceries } from "./groceries";
+import { readUsage } from "./usage";
 import { engine, useEngine } from "./useEngine";
 
 /** How often the den reads its panels again while it is in front, beside the hub's panel events. */
 const EVERY_MS = 5 * 60_000;
 
 /** The last answers, so the den comes back with its panels drawn instead of empty. */
-let kept: Glance = { reminders: null, groceries: null, trip: null };
+let kept: Glance = { reminders: null, groceries: null, trip: null, usage: null };
 
 /**
- * The den's panels: reminders, the grocery list and the next trip, read from the hub whenever
+ * The den's panels: reminders, the grocery list, the next trip and today's usage, read from the hub whenever
  * the den comes to the front, the link comes back, the hub says a panel changed, and every few
  * minutes. A panel the hub did not answer keeps what it showed.
  */
@@ -41,6 +42,13 @@ export function useGlance(): Glance {
     void engine.nextTrip().then((t) => t !== undefined && put({ trip: t }));
   }, [put]);
 
+  const usage = useCallback(() => {
+    void engine.usage(1).then((body) => {
+      const read = readUsage(body);
+      if (read) put({ usage: read });
+    });
+  }, [put]);
+
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
@@ -51,13 +59,15 @@ export function useGlance(): Glance {
   useEffect(() => {
     if (!online || !focused) return;
     trip();
+    usage();
     const timer = setInterval(() => {
       reminders();
       groceries();
       trip();
+      usage();
     }, EVERY_MS);
     return () => clearInterval(timer);
-  }, [online, focused, reminders, groceries, trip]);
+  }, [online, focused, reminders, groceries, trip, usage]);
   useEffect(() => {
     if (online && focused) reminders();
   }, [online, focused, reminderTick, reminders]);

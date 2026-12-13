@@ -15,6 +15,7 @@ MONEY = ("exact", "at least", "unknown")
 CALL_WORDS = {"claude": "turn", "groq": "clip", "cartesia": "line", "fish": "line"}
 PAID_UNITS = ("usd", "percent", "characters")
 CENT = 0.005
+NEARLY = 0.2
 SLACK_S = 90
 
 
@@ -81,7 +82,8 @@ def limits_of(service, now):
         label = limit["label"]
         out.append({"label": label[:-5] if label.lower().endswith(" used") else label, "left": round(left, 4),
                     "amount": amount, "unit": limit["unit"], "resets_at": resets, "starts_at": starts, "even": even,
-                    "renews": limit["renews"]})
+                    "renews": limit["renews"],
+                    "state": "out" if left <= 0 else "near" if left <= NEARLY and not limit["renews"] else "ok"})
     return out
 
 
