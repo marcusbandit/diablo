@@ -9,13 +9,19 @@ overlay layer, so it lands on top of fullscreen video and games.
   `pushup gear on table`: a pull-up bar, a sturdy table, two chairs, parallettes. A move whose gear
   you lack never comes up. Holds count seconds. Each plays
   as a looping pixel figure next to a front and back body map of the muscles it hits.
-  "Another exercise" (or Tab) swaps to the next one with its own goal. Every move that is on and whose
-  gear you have takes its turn: the one that waited longest leads, leaning a little to your goals and
-  the muscles you've worked least, never the same move twice in a row and seldom the same body part.
-  Doing it, skipping it or tabbing past it is its turn. Sets you log yourself count for half, so a
-  move you also do on your own still gets a card. `pushup exercises off burpees` takes one out of
-  the rotation.
-- Every third card is a stretch, for the front split, the side split, pike and open hips: thirteen
+  "Another exercise" (or Tab) swaps to the next one with its own goal.
+- The list is the day. Every move on it comes up once a day, and each day starts fresh. A move has had its
+  turn once a set of it has reps in it, from a card or logged by hand; one you skip, swap away or lose
+  comes back later the same day. Each session stays off the body area of the one before it (push, pull,
+  core, legs) while another is still owed. When more moves are owed than there are sessions left before
+  `day_ends`, two or three moves from different areas share a session and take turns: two sets each in a pair, one
+  each in a three. Push-ups and dips come early (`first` in the config, an order only). Once the list is
+  done the next cards are extra, and passing one costs nothing. `pushup status` shows what is done and what
+  is still to come, so a short day says what it left out.
+- Remove (X) on the card takes its move off the list, with Undo (Z) under the card. Add exercises (A)
+  opens the whole list, the moves on it lit up, one tab a body area and one for stretches. `pushup exercises
+  off burpees` does the same from a terminal, and Diablo from anywhere ("take dips off my list").
+- Every third session ends with a stretch, after a short rest, so it never takes a session's place: for the front split, the side split, pike and open hips: thirteen
   holds in the split order David Thurin (Movement by David, Stay Flexy) teaches, hamstrings, then
   hip flexors, then both, then the split. His own routines are in his paid programs, so these are
   the standard stretches for each step. S starts a 10 second get-ready countdown (`get_ready` in the
@@ -60,12 +66,12 @@ overlay layer, so it lands on top of fullscreen video and games.
   day only a little less, and from the fourth the card stops easing further and says to rest it or
   have it looked at. `pushup hurt off arms` when it's better.
 
-- A card is a session: three sets of the same move. The card says which set it is ("SET 1 OF 3")
+- A card is a session: three sets of a move, or a pair or three of them taking turns. The card says which set it is ("SET 1 OF 3")
   and how many. Log the set and a small bubble in the top right corner counts down a 90 second rest,
   then the next set comes with its goal worked out again, since a tired arm does fewer. The bubble
   takes no keyboard and covers nothing else, and the videos the set paused play again until the
   next set. Its buttons start the next set early or end the session there, and a short or skipped
-  set later in a session is a pass, never a skip. Sessions come every two to three hours. `sets`, `rest_seconds`, `session_every_min` and
+  set later in a session is a pass, never a skip. Sessions come every two to three hours unless you change it. `sets`, `rest_seconds`, `session_every_min` and
   `session_every_max` in the config change it; `sets = 1` brings back one set a card.
 - Every 45 to 70 minutes a card asks for a number of reps (one set a card). The first sets are random within your
   level (10 to 20 on normal). After that the goal follows what you log. Fresh, it's what you can
@@ -80,9 +86,9 @@ overlay layer, so it lands on top of fullscreen video and games.
   [The game behind the card](#the-game-behind-the-card).
 - While a Discord client (Vesktop, Discord, Legcord and so on) holds a microphone stream, you're
   in a voice call, and the set waits until you hang up.
-- The countdown stops behind the lock screen, and locking gives five minutes back, since the idle
-  lock means you were already gone a while. A card that is up when the screen locks closes without
-  counting as a skip and comes back five minutes after you unlock.
+- The clock runs on behind the lock screen. A card that came due there waits until five minutes after you
+  unlock, and one that is up when the screen locks closes without counting as a skip and comes back then too.
+  A restart keeps the time the next card was due, and a new spacing in the config moves it at once.
 - The card leads with the move's name and one line on how to do it. The coach's line sits small
   under it.
 - Below that it is the number, a slider and a Log button. The big number follows the slider. The
@@ -147,7 +153,7 @@ someone doing 100 a day for a month, at a slightly kinder pace.
   minutes further out, up to 40. Coming up short on a bonus set gets a kind word, not a lecture.
 - A day counts until 07:00, so a set at 01:00 or 04:00 belongs to the evening before. The next
   day starts the first time you're back after a night away: the screen locked or the computer
-  off for two hours, or 10:00 if you never left. The idle lock already pauses the countdown.
+  off for two hours, or 10:00 if you never left. A locked screen holds the card.
 - Bulgarians are taken slowly: two sets a day the first week, three the second, four after.
   A set starts at 5 each leg and grows by one each leg for every day you hit it, up to 15. A leg
   number on a card is always per leg, and the card says the total under it.
@@ -219,7 +225,7 @@ logged or skipped. Each can be used twice a set.
 
 On the floor, away from the keyboard, say it to Diablo at the desk while a card or a rest is up:
 "start the timer" (the hold now), "start the countdown", "pause", "resume", "stop" (ends the hold
-and logs it) and "snooze this for five minutes". A snooze puts the card away as the corner bubble,
+and logs it), "snooze this for five minutes", "remove this exercise" and "undo". A snooze puts the card away as the corner bubble,
 the paused videos play on, and the same card comes back when it runs out; letting the bubble go is
 a pass, never a skip. On a rest, start brings the next set, stop ends the session and a snooze
 rests longer. The ears answer these at once, with no model turn; the phone and typed lines reach
@@ -227,7 +233,7 @@ the card through the hub. `pushup card` is the same remote from a terminal, and 
 the files behind it: `card.json` (what the card is doing) and `control` (one command).
 
     pushup card                  what the card on screen is doing
-    pushup card start            countdown, pause, resume, stop, snooze 10; --json for the answer
+    pushup card start            countdown, pause, resume, stop, snooze 10, remove, undo; --json for the answer
 
 ## Install
 

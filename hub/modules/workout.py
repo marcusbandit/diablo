@@ -130,7 +130,8 @@ TOOLS = [
         "description": (
             "Run the workout card on his desktop while it is up, for when he is on the floor away from the keyboard: "
             "start (the hold timer now), countdown (10 seconds to get into position, then the hold), pause, resume, "
-            "stop (ends the hold and logs it), snooze (puts the card away for minutes, default 5, and brings it back). "
+            "stop (ends the hold and logs it), snooze (puts the card away for minutes, default 5, and brings it back), "
+            "remove (takes the exercise on the card off his daily list), undo (puts the last removed one back). "
             "Short spoken commands like 'start the timer' or 'snooze this' usually run before a turn; use this for the rest. "
             "Say the result in a few words."
         ),
@@ -163,13 +164,18 @@ TOOLS = [
     {
         "name": "workout_config",
         "description": (
-            "View or update Marcus's weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
+            "View or change the exercises on his daily list, and his other training settings. Every exercise on the list comes up once "
+            "each day, so removing one is how it stops being daily. add and remove take exercise names; remove ['this'] takes off the one on the "
+            "card that is up now. Call it with nothing to read the list and the settings. "
+            "Also his weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
             "his training goals (planche, front_lever, core, climbing, physique, legs, flexibility), "
             "and his home gear (chair, table, bar, chairs, parallettes, gym). Synced to pushup through the inbox."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "add": {"type": "array", "items": {"type": "string"}, "description": "exercises or stretches to put on his daily list"},
+                "remove": {"type": "array", "items": {"type": "string"}, "description": "exercises or stretches to take off it; 'this' is the one on the card"},
                 "split": {"type": "object", "description": "partial or full map of weekday (mon..sun) to focus (push, pull, legs, core, planche, lever, full, climbing, gym, rest)"},
                 "goals": {"type": "array", "items": {"type": "string"}, "description": "list of active goals"},
                 "gear": {"type": "array", "items": {"type": "string"}, "description": "list of gear available at home"},
@@ -181,7 +187,7 @@ TOOLS = [
         "description": (
             "Show or schedule his workout plan ('show me the workout plan'): short sessions spread through the day "
             "inside his training window, taking the moves pushup planned from his weekly split, gear and what he said hurts, "
-            "the ones that waited longest first "
+            "the ones not done yet today first "
             "(a full body split means every day draws from the whole list), sized from his recent sets. Rest days "
             "come from the split. Without schedule it only proposes the plan; tell him in a line or two. With schedule true, "
             "after he agrees, each slot is set as a reminder through add_reminder, plus one task at the end that "
@@ -938,10 +944,61 @@ def exercises_text(query):
     return "recent: " + (", ".join(e["name"] for e in have) or "none yet") + "\ndefaults: " + ", ".join(e["name"] for e in defaults)
 
 
-def config_update(arguments, now=None):
+def listed_names(names):
+    return ", ".join(exercises.name_of(name) for name in names)
+
+
+def wanted_moves(args, key):
+    """The moves named under add or remove, as pushup calls them."""
+    out = []
+    for raw in args.get(key) or []:
+        ident = exercises.resolve(raw)
+        if not ident:
+            near = exercises.closest(raw)
+            raise ValueError(f"no exercise called {raw!r}" + (f"; closest: {', '.join(near)}" if near else ""))
+        out.append(exercises.stored(ident))
+    return list(dict.fromkeys(out))
+
+
+def list_change(args, plan_data, run=None):
+    """What add and remove come to: (the moves to write down for pushup, the lines to say). A move on the card that is
+    up is taken off there, so the card moves on and can undo it."""
+    if any(not isinstance(args.get(key) or [], list) for key in ("add", "remove")):
+        raise ValueError("add and remove take lists of exercise names")
+    said, remove = [], [name for name in args.get("remove") or [] if not exercises.is_deictic(name)]
+    this = len(remove) < len(args.get("remove") or [])
+    payload = {"add": wanted_moves(args, "add"), "remove": wanted_moves({"remove": remove}, "remove")}
+    up = desk_card(run) if this or payload["remove"] else None
+    showing = (up or {}).get("exercise")
+    if this and not showing:
+        raise ValueError("no card is up, so name the exercise to remove")
+    if showing and (this or showing in payload["remove"]):
+        answer = card_command("remove", run=run)
+        if answer.get("said") in ("removed", "last_one", "no_move"):
+            said.append(answer["say"])
+            payload["remove"] = [name for name in payload["remove"] if name != showing]
+        elif showing not in payload["remove"]:
+            payload["remove"].append(showing)
+    mine = [e.get("id") for e in plan_data.get("list") or []]
+    both = [*mine, *(plan_data.get("stretches") or [])]
+    if mine:
+        absent = [name for name in payload["remove"] if name not in both]
+        there = [name for name in payload["add"] if name in both]
+        said += [f"not on the list: {listed_names(absent)}"] if absent else []
+        said += [f"already on the list: {listed_names(there)}"] if there else []
+        payload = {"add": [n for n in payload["add"] if n not in there], "remove": [n for n in payload["remove"] if n not in absent]}
+        if payload["remove"] and not payload["add"] and not set(mine) - set(payload["remove"]):
+            raise ValueError("at least one exercise has to stay on the list")
+    needs = plan_data.get("needs") or {}
+    said += [f"{exercises.name_of(name)} needs {needs[name]} before it comes up" for name in payload["add"] if name in needs]
+    return {key: names for key, names in payload.items() if names}, said
+
+
+def config_update(arguments, now=None, run=None):
     now = time.time() if now is None else now
     args = arguments or {}
-    payload = {}
+    payload, said = {}, []
+    changing = bool(args.get("add") or args.get("remove"))
     if isinstance(args.get("split"), dict) and args["split"]:
         clean = {}
         for k, v in args["split"].items():
@@ -963,11 +1020,22 @@ def config_update(arguments, now=None):
         if bad:
             raise ValueError(f"unknown gear {bad}; pick from {', '.join(VALID_GEAR)}")
         payload["gear"] = [str(g).strip().lower() for g in args["gear"]]
+    if changing:
+        moves, said = list_change(args, (overview() or {}).get("plan") or {}, run)
+        payload.update(moves)
+        if not payload:
+            return "; ".join(said)
     if not payload:
         plan_data = (overview() or {}).get("plan") or {}
         if not plan_data:
-            return "no workout config synced yet; pass split, goals, or gear to set them"
+            return "no workout config synced yet; pass add, remove, split, goals, or gear to set them"
         lines = []
+        if plan_data.get("list"):
+            blocked = [f"{exercises.name_of(e.get('id'))} ({e['needs']})" for e in plan_data["list"] if e.get("needs")]
+            lines.append(f"daily list ({len(plan_data['list'])}): " + listed_names(e.get("id") for e in plan_data["list"]))
+            lines += ["missing gear: " + ", ".join(blocked)] if blocked else []
+        if plan_data.get("stretches"):
+            lines.append("stretches: " + listed_names(plan_data["stretches"]))
         if plan_data.get("split"):
             lines.append("split: " + ", ".join(f"{d}={plan_data['split'].get(d, '?')}" for d in WEEKDAYS))
         if plan_data.get("goals"):
@@ -982,13 +1050,17 @@ def config_update(arguments, now=None):
     with open(path, "a") as handle:
         handle.write(json.dumps(entry) + "\n")
     summary_parts = []
+    if "add" in payload:
+        summary_parts.append("added " + listed_names(payload["add"]))
+    if "remove" in payload:
+        summary_parts.append("removed " + listed_names(payload["remove"]))
     if "split" in payload:
         summary_parts.append("split " + ", ".join(f"{k}={v}" for k, v in payload["split"].items()))
     if "goals" in payload:
         summary_parts.append("goals " + ", ".join(payload["goals"]))
     if "gear" in payload:
         summary_parts.append("gear " + (", ".join(payload["gear"]) or "none"))
-    return "updated workout config (" + "; ".join(summary_parts) + "); pushup applies it on next sync"
+    return "; ".join(["updated workout config (" + "; ".join(summary_parts) + "); pushup applies it on next sync", *said])
 
 
 def day_of(ts):
@@ -1119,7 +1191,13 @@ def stats_text(data, waiting, lines=(), now=None):
             out.append(line + ".")
             moves = day_plan.get("moves") or [e.get("id") for e in day_plan.get("next_exercises") or []]
             if moves and not day_plan.get("rest") and data.get("day") == day_of(now):
-                out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves[:6] if isinstance(m, str)) + ".")
+                today_round = day_plan.get("round") or {}
+                if today_round:
+                    whole = len(today_round.get("done") or []) + len(today_round.get("left") or [])
+                    out.append(f"Done of today's list: {len(today_round.get('done') or [])} of {whole}"
+                               + (f", still to come: {listed_names(today_round['left'])}" if today_round.get("left") else "") + ".")
+                else:
+                    out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves[:6] if isinstance(m, str)) + ".")
             if day_plan.get("goals"):
                 out.append("Goals: " + ", ".join(day_plan["goals"]) + ".")
             guessed = day_plan.get("recovery") != "reported"
@@ -1182,7 +1260,7 @@ def desk_card(run=None):
 
 
 def card_command(cmd, minutes=None, run=None):
-    """Send start, countdown, pause, resume, stop or snooze to the desk's card; the answer, with the line to say."""
+    """Send one of cardwords.COMMANDS to the desk's card; the answer, with the line to say."""
     if cmd not in cardwords.COMMANDS:
         raise ValueError(f"no card command {cmd}")
     argv = [cmd]
@@ -1199,7 +1277,7 @@ def card_turn(text, run=None):
     if found is None:
         return None
     answer = card_command(*found, run=run)
-    return None if answer.get("said") in ("no_card", "unreachable") else answer["say"]
+    return None if answer.get("said") in ("no_card", "unreachable", "nothing_undo") else answer["say"]
 
 
 def call(name, arguments):

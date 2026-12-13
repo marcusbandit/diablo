@@ -4,7 +4,7 @@ _pushup() {
     local -a cmds exercises activities
     cmds=(
         'now:show a set right now'
-        'card:the card on screen: start, countdown, pause, resume, stop, snooze'
+        'card:the card on screen: start, countdown, pause, resume, stop, snooze, remove, undo'
         'status:next set, goals, and today'\''s count'
         'challenge:the push-up challenge: start, off, feet-up on|off, rows on|off'
         'stretches:stretch cards on or off, in both modes'
@@ -46,7 +46,7 @@ _pushup() {
             case $CURRENT in
                 3) _values 'action' 'start[the hold now]' 'countdown[the get-ready countdown, then the hold]' \
                        'pause[pause the hold or the countdown]' 'resume[go on]' 'stop[end the hold and log it]' \
-                       'snooze[put the card away for a few minutes]' '--json[the answer as JSON]' ;;
+                       'snooze[put the card away for a few minutes]' 'remove[take its exercise off the list]' 'undo[put the last removed one back]' '--json[the answer as JSON]' ;;
                 4) [[ $words[3] == snooze ]] && _values 'minutes' 5 10 15 30 ;;
             esac ;;
         challenge)

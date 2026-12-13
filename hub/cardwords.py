@@ -1,14 +1,14 @@
 """Spoken commands for the workout card on the desk, read with no model.
 
 "Diablo, start the timer", "pause", "resume", "stop", "start the countdown" and "snooze this
-for five minutes" while pushup's card is up. The desk ears (voice/ears.py) and the hub's direct
+for five minutes", "remove this exercise" and "undo" while pushup's card is up. The desk ears (voice/ears.py) and the hub's direct
 route (hub/server.py) both read a line with command() and say what the card did with spoken().
 The card side, its control file and its answers, is pushup/cardctl.py.
 """
 
 import re
 
-COMMANDS = ("start", "countdown", "pause", "resume", "stop", "snooze")
+COMMANDS = ("start", "countdown", "pause", "resume", "stop", "snooze", "remove", "undo")
 SNOOZE_DEFAULT = 5
 SNOOZE_MAX = 120
 MAX_WORDS = 12
@@ -36,6 +36,14 @@ STOP = re.compile(rf"^(?:stop|stop {THING}|end {THING}|end it|finish|finish {THI
 AMOUNT = r"(?:\d+|half an hour|an hour|one hour|" + "|".join(sorted((k for k in NUMBERS), key=len, reverse=True)) + r")"
 SNOOZE = re.compile(rf"^(?:snooze|snooze {THING}|put {THING} off|(?:remind me|come back|bring {THING} back|ask me) (?:later|again)|"
                     rf"not now)(?:\W+(?:for|in|by)?\W*(?P<n>{AMOUNT})(?:\s*(?:min|mins|minute|minutes|m))?)?$", re.I)
+MOVE = r"(?:(?:the|this|that) (?:exercise|move|stretch|one)|this|that|it)"
+LIST = r"(?:the |my )?(?:daily |exercise |workout )?(?:list|rotation|workouts?|exercises)"
+REMOVE = re.compile(rf"^(?:(?:remove|delete|drop|cut|get rid of) (?:this|(?:the|this|that) (?:exercise|move|stretch|one))|"
+                    rf"(?:remove|delete|drop|cut) {MOVE} (?:off|from|out of) {LIST}|"
+                    rf"(?:take|get|kick|throw) {MOVE} (?:off|out of|from) {LIST}|"
+                    rf"(?:stop giving me|never give me|never show me|don'?t give me|don'?t show me|stop showing me) {MOVE}(?: again| any ?more)?|"
+                    rf"i (?:don'?t|never) want (?:to do |to see )?{MOVE} (?:again|any ?more))$", re.I)
+UNDO = re.compile(rf"^(?:undo|undo (?:that|it|this)|(?:put|add) {MOVE} back(?: (?:on|in|to|into) {LIST})?)$", re.I)
 HOUR = re.compile(r"^(?:an|one) hour$|^half an hour$", re.I)
 
 
@@ -81,6 +89,10 @@ def command(text):
         return "pause", None
     if STOP.match(words):
         return "stop", None
+    if REMOVE.match(words):
+        return "remove", None
+    if UNDO.match(words):
+        return "undo", None
     found = SNOOZE.match(words)
     if found:
         minutes = minutes_of(found.group("n"))
@@ -107,11 +119,18 @@ SAY = {
     "ending": "That set is already done.",
     "back": "Bringing it back.",
     "let_go": "Let go. No skip.",
+    "removed": "I have removed {name} from your list.",
+    "undone": "I have restored {name} to your list.",
+    "last_one": "That is your only exercise left. It stays.",
+    "nothing_undo": "There is nothing to undo.",
+    "no_move": "This card has no exercise to remove.",
 }
 
 
 def spoken(answer):
-    """What Diablo says for the card's answer: {"said": code, "n": seconds, "m": minutes}."""
+    """What Diablo says for the card's answer: {"said": code, "n": seconds, "m": minutes,
+    "name": the move}."""
     answer = answer or {}
     line = SAY.get(str(answer.get("said") or ""), SAY["no_card"])
-    return line.format(n=int(answer.get("n") or 0), m=int(answer.get("m") or SNOOZE_DEFAULT))
+    return line.format(n=int(answer.get("n") or 0), m=int(answer.get("m") or SNOOZE_DEFAULT),
+                       name=str(answer.get("name") or "it"))

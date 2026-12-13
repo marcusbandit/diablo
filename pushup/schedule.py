@@ -2,6 +2,7 @@ import datetime as dt
 import time
 
 import catalog
+import rounds
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEKDAY_NAMES = {
@@ -200,49 +201,6 @@ def goal_score(name, goals):
     return 1.0 + 0.55 * overlap
 
 
-TURNS = ("done", "manual", "skip", "pass")
-LONGEST_WAIT = 3
-SAME_PART = 1 / 3
-
-
-def turns(entries):
-    out = []
-    for e in entries:
-        if e.get("result") not in TURNS or (e["result"] == "manual" and catalog.did(e) <= 0):
-            continue
-        for name in (*(e.get("swapped") or ()), catalog.exercise_of(e)):
-            if catalog.is_stretch(name):
-                continue
-            by_hand = e["result"] == "manual"
-            if out and out[-1][0] == name:
-                by_hand = out.pop()[1] and by_hand
-            out.append((name, by_hand))
-    return out
-
-
-def waits(pool, had):
-    longest = LONGEST_WAIT * len(pool)
-    card, own = dict.fromkeys(pool, longest), dict.fromkeys(pool, longest)
-    for ago, (name, by_hand) in enumerate(reversed([turn for turn in had if turn[0] in card])):
-        since = own if by_hand else card
-        since[name] = min(since[name], ago)
-    return {name: min(card[name], max(card[name] / 2, 2 * own[name])) if own[name] else 0 for name in pool}
-
-
-def rotation(pool, entries, liking):
-    had = turns(entries)
-    left = {name: liking(name) * wait for name, wait in waits(pool, had).items()}
-    part = catalog.hurt_part(had[-1][0]) if had else None
-    back = SAME_PART * len(pool)
-    order = []
-    while left:
-        name = max(left, key=lambda n: left[n] - (back if catalog.hurt_part(n) == part else 0))
-        order.append(name)
-        del left[name]
-        part = catalog.hurt_part(name)
-    return order
-
-
 def recovery_summary(cfg, entries, now):
     p_load, t_load = catalog.guessed_loads(cfg, entries, now)
     sore_parts = [p for p in catalog.HURT_PARTS if p_load.get(p, 0) >= catalog.SORE_LOAD]
@@ -283,6 +241,7 @@ def day_plan(cfg, entries, now=None, day_of=None):
         "hurting_tendons": hurts["tendons"],
         "goals": goals,
         "exercises": [],
+        "round": None,
     }
 
     if is_rest_logged(entries, day, day_of):
@@ -367,7 +326,7 @@ def day_plan(cfg, entries, now=None, day_of=None):
         lead = 1.2 if name in FOCUS_MOVES.get(focus, ())[:4] else 1.0
         return (goal_score(name, goals) * catalog.balance_weight(name, week_work) * lead) ** 0.25
 
-    ranked = rotation(pool, entries, liking)
+    today = rounds.Round(cfg, pool, entries, now, day_of, liking)
     label = DAY_LABELS.get(focus, focus.capitalize())
     if focus == "push" and "planche" in goals:
         label = "Push day · Planche focus"
@@ -384,5 +343,6 @@ def day_plan(cfg, entries, now=None, day_of=None):
         "rest": False,
         "gentle": gentle,
         "gentle_for": ("training" if heavy_recent or not hurting else "hurt") if gentle else "",
-        "exercises": ranked,
+        "exercises": today.order(),
+        "round": today,
     }

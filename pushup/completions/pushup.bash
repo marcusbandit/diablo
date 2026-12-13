@@ -7,7 +7,7 @@ _pushup() {
     local IFS=$'\n'
     case ${COMP_WORDS[1]}:$COMP_CWORD in
         status:2) COMPREPLY=($(compgen -W "--json" -- "$cur")) ;;
-        card:2) COMPREPLY=($(compgen -W $'start\ncountdown\npause\nresume\nstop\nsnooze\n--json' -- "$cur")) ;;
+        card:2) COMPREPLY=($(compgen -W $'start\ncountdown\npause\nresume\nstop\nsnooze\nremove\nundo\n--json' -- "$cur")) ;;
         card:3) [[ ${COMP_WORDS[2]} == snooze ]] && COMPREPLY=($(compgen -W $'5\n10\n15\n30' -- "$cur")) ;;
         challenge:2) COMPREPLY=($(compgen -W $'start\noff\nfeet-up\nrows' -- "$cur")) ;;
         challenge:3) [[ ${COMP_WORDS[2]} == feet-up || ${COMP_WORDS[2]} == rows ]] && COMPREPLY=($(compgen -W $'on\noff' -- "$cur"))
