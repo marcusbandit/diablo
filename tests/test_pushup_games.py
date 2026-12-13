@@ -16,8 +16,10 @@ from unittest import mock
 
 from test_pushup_rename import PUSHUP, load_pushup
 
-import catalog
-import games
+sys.path.insert(0, str(PUSHUP))
+
+import catalog  # noqa: E402
+import games  # noqa: E402
 
 PYTHON = os.path.realpath(sys.executable)
 SERVER = "import socket, time; s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(); print(s.getsockname()[1], flush=True); c = s.accept(); time.sleep(600)"
@@ -152,15 +154,45 @@ class TestJudging(GameCase):
     def test_connections_that_cannot_be_read_are_unsure(self):
         client, _ = self.game()
         game = games.find(self.window(client))
-        with mock.patch.object(games, "sockets", side_effect=PermissionError):
-            self.assertEqual(games.judge(game)[0], "unsure")
+        for part in ("sockets", "net"):
+            with self.subTest(part=part), mock.patch.object(games, part, side_effect=PermissionError):
+                self.assertEqual(games.judge(game)[0], "unsure")
 
-    def test_anti_cheat_means_online(self):
+    def test_a_missing_table_is_only_fine_for_ipv6(self):
+        for gone, fine in (("tcp6", True), ("udp6", True), ("tcp", False), ("udp", False)):
+            folder = self.proc / "7" / "net"
+            folder.mkdir(parents=True, exist_ok=True)
+            for table in ("tcp", "tcp6", "udp", "udp6"):
+                (folder / table).write_text("header\n")
+            (folder / gone).unlink()
+            with self.subTest(gone=gone):
+                if fine:
+                    self.assertEqual(games.net(7), {})
+                else:
+                    self.assertRaises(OSError, games.net, 7)
+
+    def test_anti_cheat_means_online_wherever_the_game_keeps_it(self):
         client, _ = self.game()
         game = games.find(self.window(client))
-        (self.tmp / "install" / "EasyAntiCheat").mkdir(parents=True)
-        game.folder = str(self.tmp / "install")
-        self.assertEqual(games.judge(game)[0], "online")
+        for i, inside in enumerate(("EasyAntiCheat", "Game/BattlEye", "Game/Binaries/Win64/start_protected_game.exe")):
+            with self.subTest(inside=inside):
+                game.folder = str(self.tmp / f"install{i}")
+                Path(game.folder, inside).mkdir(parents=True)
+                self.assertEqual(games.judge(game)[0], "online")
+
+    def test_a_folder_that_cannot_be_read_is_unsure(self):
+        client, _ = self.game()
+        game = games.find(self.window(client))
+        game.folder = str(self.tmp / "nowhere")
+        self.assertEqual(games.judge(game)[0], "unsure")
+
+    def test_a_zombie_in_the_tree_changes_nothing(self):
+        client, _ = self.game()
+        game = games.find(self.window(client))
+        dead = self.start([PYTHON, "-c", "pass"])
+        self.assertTrue(until(lambda: state(dead.pid) == "Z"))
+        game.around.add(dead.pid)
+        self.assertEqual(games.judge(game), ("solo", ""))
 
     def test_a_local_peer_outside_the_game_is_unsure(self):
         client, server = self.game()
@@ -360,7 +392,23 @@ class TestCards(GameCase):
 
         with mock.patch.object(self.m, "overlay", side_effect=peek):
             self.m.remind(self.cfg)
-        self.assertAlmostEqual(due[1], 300, delta=5)
+        # Later than the wait itself: a daemon that is down as it ends must not find the set already past.
+        self.assertTrue(310 < due[1] < 340, due[1])
+
+    def test_a_wait_can_be_snoozed_by_voice(self):
+        self.remind({"result": "aside", "way": "match"}, {"result": "snooze", "minutes": 10}, {"result": "rested"}, {"result": "skip"})
+        self.assertEqual(self.seen, [True, False, False, True])
+        self.assertEqual([c[c.index("--rest-for") + 1] for c in self.calls[1:3]], ["300", "600"])
+
+    def test_what_he_tabbed_past_comes_back_as_it_was(self):
+        self.remind({"result": "aside", "way": "pause", "at": 4, "swapped": ["push-ups"]}, {"result": "rested"}, {"result": "skip"})
+        self.assertEqual(json.loads(self.calls[2][self.calls[2].index("--swapped") + 1]), ["push-ups"])
+
+    def test_a_video_started_meanwhile_is_paused_too(self):
+        videos = iter([[], [{"name": "mpv", "url": ""}]])
+        with mock.patch.object(self.m, "pause_videos", lambda: next(videos)):
+            self.remind({"result": "aside", "way": "match"}, {"result": "rested"}, {"result": "skip"})
+        self.assertIn("--paused", self.calls[2])
 
     def test_each_wait_is_used_up_for_this_set(self):
         pause, match, back = {"result": "aside", "way": "pause"}, {"result": "aside", "way": "match"}, {"result": "rested"}

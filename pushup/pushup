@@ -931,6 +931,9 @@ def rest_through_snoozes(seconds, rest_args, env, stop):
     return text
 
 
+RESTART_GRACE = 30  # systemd takes ten seconds to bring a crashed daemon back
+
+
 def step_aside(answer, env, stop, cfg, exercise, paused, waits):
     """He asked for a moment to pause the game himself, or to play a match out. The game gets the screen
     back at once, a corner countdown runs, and the same card returns. Nothing is logged: the set is
@@ -939,21 +942,25 @@ def step_aside(answer, env, stop, cfg, exercise, paused, waits):
     waits[way] += 1
     wake_game(paused)
     seconds = count(cfg, "game_match_minutes", 1) * 60 if way == "match" else count(cfg, "game_pause_seconds", 5)
-    ends = time.time() + seconds
-    write_text(NEXT_DUE, str(ends))  # a restart in the middle still owes him this set
     print(f"pushup: stepped aside for {fmt_left(seconds)}, {exercise} is still owed", flush=True)
     name = answer.get("exercise") if isinstance(answer.get("exercise"), str) else exercise
-    said = overlay(["--rest-for", str(seconds), "--aside", "--next", f"Next: {name[:1].upper() + name[1:]}",
-                    "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
-    if said == "stopped":
-        return None
-    while not parse_answer(said).get("result") and time.time() < ends:
-        time.sleep(1)  # the countdown itself failed: he still gets the time he was promised
-        if stop and stop():
+    while seconds:
+        ends = time.time() + seconds
+        write_text(NEXT_DUE, str(ends + RESTART_GRACE))  # a restart in the middle still owes him this set
+        said = overlay(["--rest-for", str(seconds), "--aside", "--next", f"Next: {name[:1].upper() + name[1:]}",
+                        "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
+        if said == "stopped":
             return None
+        while not parse_answer(said).get("result") and time.time() < ends:
+            time.sleep(1)  # the countdown itself failed: he still gets the time he was promised
+            if stop and stop():
+                return None
+        seconds = snooze_of(said) * 60  # snoozed by voice: that many minutes instead
     back = []
     if isinstance(answer.get("at"), int):
         back += ["--swap", str(answer["at"])]
+    if isinstance(answer.get("swapped"), list):
+        back += ["--swapped", json.dumps(answer["swapped"])]
     if isinstance(answer.get("value"), int):
         back += ["--value", str(answer["value"])]
     return back
@@ -973,7 +980,7 @@ def through_snoozes(args, env, stop, cfg, exercise, paused, waits=None):
             back = step_aside(answer, env, stop, cfg, exercise, paused, waits)
             if back is None:
                 return "stopped"
-            paused.extend(pause_game(cfg, env))
+            paused.extend(pause_all(cfg, env))
             play_sound(cfg)
             continue
         minutes = snooze_of(text)
@@ -2717,9 +2724,15 @@ def cmd_check(_):
     call = discord_call()
     print(f"discord call   {'yes (' + call + ')' if call else 'no'}")
     print(f"screen locked  {'yes' if session_locked() else 'no'}")
-    game = games.find(json.loads(run(["hyprctl", "activewindow", "-j"], env=hypr_env()) or "{}"))
+    cfg = load_config()
+    try:
+        game = games.find(json.loads(run(["hyprctl", "activewindow", "-j"], env=hypr_env()) or "{}"))
+    except ValueError:
+        game = None  # Hyprland can't be reached, and says so in words
     if game:
-        state, why = games.judge(game, load_config()["never_pause_games"])
+        state, why = games.judge(game, cfg["never_pause_games"])
+        if state == "solo" and not cfg["pause_games"]:
+            state, why = "unsure", "pause_games is off"
         print(f"game in front  {game.name}: {'paused during a set' if state == 'solo' else f'left running, {why}'}")
     else:
         print("game in front  no")
@@ -2858,6 +2871,7 @@ def main():
     p.add_argument("--recent", default="{}")
     p.add_argument("--sets", type=int, default=0)  # for screenshots: the logging card's sets
     p.add_argument("--last-exercise", default="push-ups")
+    p.add_argument("--swapped", default="")  # with --swap: the moves he really passed on the way there, as json
     p.add_argument("--swap", type=int, default=0)
     p.add_argument("--pick", default="")
     p.add_argument("--muscles", default="")

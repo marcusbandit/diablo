@@ -196,7 +196,7 @@ blind can just as well unpause. A small guard process holds the freeze, so a cra
 daemon lets the game go too, and the service runs `pushup thaw` whenever it stops.
 
 A game is left running when any of its processes has a connection past this machine, when Steam is
-relaying traffic, when it ships with anti-cheat, or when any of that can't be read. Connections
+relaying traffic, when its folder holds anti-cheat, or when any of that can't be read. Connections
 within the machine don't count: many single-player worlds run on a local server. The card says
 which it was.
 

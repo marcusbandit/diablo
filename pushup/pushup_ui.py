@@ -198,7 +198,6 @@ WORDS = {
     "frozen": "{what} {are} paused until you're done",
     "running": "{game} looks online, so it is still running",
     "unsure": "{game} could not be paused safely, so it is still running",
-    "no_more": "No more waits left for this set",
     "aside_brow": "SET WAITING",
     "aside_go": "Bring it back",
 }
@@ -1601,7 +1600,7 @@ class Card:
         self.result = ""
         self.armed = []
         self.ready = False
-        self.came = time.monotonic()
+        self.came, self.seen = time.monotonic(), False
         self.closing = False
         self.level = None
         self.spice = args.spice if args.spice in INSULTS else "spicy"
@@ -1768,10 +1767,15 @@ class Card:
         if self.reminder_mode and self.args.swap:
             for _ in range(self.args.swap):
                 self.swap()
+        if self.reminder_mode and self.args.swapped:
+            self.passed = json.loads(self.args.swapped)
         if self.args.value is not None and self.reminder_mode:
             self.adj.set_value(self.args.value)
         if self.reminder_mode and self.args.hurt:
             self.say_hurt()
+        # The half second in which a key is still the game's counts from when the card takes the keyboard.
+        for signal in ("map", "notify::is-active"):
+            win.connect(signal, self.arrived)
         win.present()
         if self.resting and self.spot is not None:
             GLib.timeout_add(50, lambda: self.settle_spot(win))
@@ -1822,6 +1826,11 @@ class Card:
             else:
                 win.set_default_size(1600, 1000)
                 win.maximize()
+
+    def arrived(self, win, *_):
+        if not self.seen:
+            self.came = time.monotonic()
+            self.seen = win.is_active()
 
     def arm(self):
         for b in self.armed:
@@ -2362,8 +2371,6 @@ class Card:
             notes.append(WORDS["frozen"].format(what=what, are="are" if len(stopped) > 1 else "is"))
         if g and g.get("state") != "frozen":
             notes.append(WORDS["running" if g.get("state") == "online" else "unsure"].format(game=g["name"]))
-        if g and not self.aside_ways():
-            notes.append(WORDS["no_more"])
         return notes
 
     def aside_ways(self):
@@ -2381,7 +2388,7 @@ class Card:
         """Nothing is logged and nothing is skipped: the daemon wakes the game, waits, and shows this card again."""
         if self.closing or self.result or way not in self.aside_ways():
             return
-        self.finish(json.dumps({"result": "aside", "way": way, "exercise": self.exercise, "at": self.at,
+        self.finish(json.dumps({"result": "aside", "way": way, "exercise": self.exercise, "at": self.at, "swapped": self.passed,
                                 "value": round(self.adj.get_value())}))
 
     def words(self, n):
@@ -2631,7 +2638,7 @@ class Card:
     def unit_text(self, v):
         e = catalog.info(self.exercise)
         if e.get("hard") and e.get("sets", 1) > 1:
-            return f"{catalog.count_word(self.exercise, v)}, {e['sets']} sets"
+            return f"{catalog.count_word(self.exercise, v, not e.get('sided'))}, {e['sets']} sets"
         per = not catalog.each_side(self.exercise)
         return (catalog.count_word(self.exercise, v, per) if v == self.goal
                 else f"of {self.goal} {catalog.count_word(self.exercise, self.goal, per)}")

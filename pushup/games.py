@@ -37,7 +37,8 @@ GAP_S = 0.3
 WEB_WAIT_S = 0.5
 MARKS = ("INST_ID", "HEROIC_APP_NAME", "LUTRIS_GAME_UUID")
 STEAM_PORTS = (27036,)
-ANTI_CHEAT = ("easyanticheat", "battleye")
+ANTI_CHEAT = ("easyanticheat", "battleye", "beservice", "beclient", "start_protected_game", "equ8", "punkbuster")
+ANTI_CHEAT_DEPTH = 3
 ESTABLISHED, CLOSE_WAIT, LISTEN = 0x01, 0x08, 0x0A
 
 
@@ -157,8 +158,13 @@ def find(window):
     if not (is_wine(pid) or (mark == "INST_ID" and Path(exe(pid)).name.startswith("java"))):
         return None
     around = {p for p in ups if environ(p).get(mark) == env[mark]}
-    name = "Minecraft" if mark == "INST_ID" else title or "The game"
-    return Game(name, pid, {pid}, around)
+    if mark == "INST_ID":
+        return Game("Minecraft", pid, {pid}, around)
+    try:
+        folder = os.readlink(PROC / str(pid) / "cwd")  # neither launcher says where the game is installed
+    except OSError:
+        folder = "unknown"
+    return Game(title or "The game", pid, {pid}, around, folder)
 
 
 def address(text):
@@ -170,13 +176,29 @@ def address(text):
 
 
 def net(pid):
-    """Every TCP and UDP socket in a process's network, by inode: (kind, local, remote, state)."""
+    """Every TCP and UDP socket in a process's network, by inode: (kind, local, remote, state).
+    Raises OSError when they can't be read; only IPv6 may be missing, on a machine without it."""
     rows = {}
     for table in ("tcp", "tcp6", "udp", "udp6"):
-        for line in read(pid, f"net/{table}").decode().splitlines()[1:]:
+        try:
+            text = (PROC / str(pid) / "net" / table).read_text()
+        except FileNotFoundError:
+            if table.endswith("6"):
+                continue
+            raise
+        for line in text.splitlines()[1:]:
             f = line.split()
             rows[int(f[9])] = (table[:3], address(f[1]), address(f[2]), int(f[3], 16))
     rows.pop(0, None)
+    return rows
+
+
+def nets(pids):
+    """net() for every network these processes are in. Most share one; a sandboxed helper has its own."""
+    seen = {os.readlink(PROC / str(pid) / "ns/net"): pid for pid in pids}
+    rows = {}
+    for pid in seen.values():
+        rows.update(net(pid))
     return rows
 
 
@@ -219,11 +241,20 @@ def steam_relays():
 
 
 def guarded(folder):
-    """Anti-cheat in the game's folder: a game made to be played online."""
-    try:
-        return any(f.name.lower().startswith(ANTI_CHEAT) for f in os.scandir(folder))
-    except OSError:
+    """Anti-cheat in the game's folder or a few levels down: a game made to be played online.
+    Raises OSError when the folder can't be read."""
+    if not folder:
         return False
+    todo = [(folder, 0)]
+    while todo:
+        here, depth = todo.pop()
+        with os.scandir(here) as files:
+            for f in files:
+                if f.name.lower().startswith(ANTI_CHEAT):
+                    return True
+                if depth < ANTI_CHEAT_DEPTH and f.is_dir(follow_symlinks=False):
+                    todo.append((f.path, depth + 1))
+    return False
 
 
 def judge(game, never=()):
@@ -235,8 +266,9 @@ def judge(game, never=()):
         return "unsure", "its processes could not be told apart from its launcher's"
     for again in (True, True, True, False):
         try:
-            rows = net(game.pid)
-            held = {pid: sockets(pid) & rows.keys() for pid in game.around if stat(pid)}
+            alive = [pid for pid in game.around if (stat(pid) or "X")[0] not in "ZX"]
+            rows = nets(alive)
+            held = {pid: sockets(pid) & rows.keys() for pid in alive}
         except (OSError, ValueError, IndexError):
             return "unsure", "its connections could not be read"
         out = [rows[i] for inodes in held.values() for i in inodes if reaches_out(rows[i])]
@@ -248,8 +280,11 @@ def judge(game, never=()):
         time.sleep(WEB_WAIT_S)
     if game.steam and steam_relays():
         return "online", "Steam is relaying traffic"
-    if guarded(game.folder):
-        return "online", "it ships with anti-cheat"
+    try:
+        if guarded(game.folder) or any(Path(program(pid)).name.lower().startswith(ANTI_CHEAT) for pid in alive):
+            return "online", "it ships with anti-cheat"
+    except OSError:
+        return "unsure", "its folder could not be read"
     mine = set().union(*(held.get(pid, set()) for pid in game.pids))
     ends = {(rows[i][2], rows[i][1]) for i in mine if rows[i][0] == "tcp" and rows[i][3] == ESTABLISHED}
     for pid, inodes in held.items():
