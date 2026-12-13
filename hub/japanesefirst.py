@@ -1,0 +1,96 @@
+"""Which reading of a clip to take while a practice question asks him to speak Japanese.
+
+A speech to text model told English writes a short Japanese word as the English that sounds like it,
+so for those turns the Japanese reading comes first (voice/stt.py at the desk, hub/stt.py for clips
+sent to the hub). What he plainly said in English stays English: that he does not know, that he wants
+a hint or to skip, that practice is to end, a name, or a whole sentence. The word asked for never turns
+silence, noise or another word into a right answer: a reading counts only as what it sounds like, and a
+model is told the word only when an unbiased reading already came close to it. Whisper told Japanese may
+translate an English word, so when the English reading is the meaning asked about, only a reader that
+writes down sounds can still find the Japanese in it.
+"""
+
+import re
+
+from . import answers, personas, romaji
+
+INVENTED = re.compile("ご視聴|ご清聴|チャンネル登録|次の動画|字幕|お会いしましょう")
+WORST_LOGPROB = -1.25
+SURE_LOGPROB = -0.55
+CHARS_PER_S = 14.0
+SENTENCE_WORDS = 4
+MIXED_WORDS = 3
+NOISE = frozenset(("こ",))
+KATAKANA = re.compile("[\u30a1-\u30fa\u30fc]")
+CLAUSE = re.compile("[.,;:!?。、！？]+")
+SENSES = re.compile(r"[,;/]|\bor\b|\([^)]*\)")
+
+
+def believable(text, logprob=None, seconds=0.0):
+    """Whether a Japanese reading is what was said: Japanese script, not one of the lines a model makes
+    up over noise, and not more than anyone says in that time."""
+    said = "".join(answers.SCRIPT.findall(str(text or "")))
+    return (bool(said) and said not in NOISE and not INVENTED.search(text) and (logprob is None or logprob > WORST_LOGPROB)
+            and (not seconds or len(text.strip()) <= 4 + CHARS_PER_S * seconds))
+
+
+def _steers(text):
+    """Whether an English line, or a clause of it, of more than one word steers practice or calls an
+    assistant, as in "wakaranai, I don't know"."""
+    return any(len(answers.plain(part, fold=False).split()) > 1 and bool(answers.control(part) or personas.ANY_NAME.search(part))
+               for part in (text, *CLAUSE.split(text)))
+
+
+def _sentence(text, logprob):
+    words = answers.plain(text, fold=False).split()
+    if len(words) < SENTENCE_WORDS or logprob is not None and logprob <= SURE_LOGPROB:
+        return False
+    return not any(word not in romaji.english() and romaji.is_japanese(word) for word in words)
+
+
+def _spelled_out(text):
+    """Whether a reading is mostly katakana, the way a model told Japanese writes down the sound of
+    English."""
+    return 2 * len(KATAKANA.findall(text)) > len(answers.SCRIPT.findall(text))
+
+
+def _mixed(text):
+    return bool(answers.SCRIPT.search(text)) and len(answers.plain(text).split()) >= MIXED_WORDS
+
+
+def pick(english, readers, expect, logprob=None, seconds=0.0, biased=None, meaning="", faithful=0):
+    """The words of a clip while expect, the Japanese asked for, is open. english is the English
+    reading, readers give (text, logprob) Japanese readings in the order they are trusted, or None, and
+    biased is one told the expected words, asked only when another came close. meaning is the English of
+    what is asked, and the first faithful readers are those that never translate."""
+    english = str(english or "").strip()
+    if english and (answers.said_right(english, expect) == answers.RIGHT or _mixed(english) or _steers(english)):
+        return english
+    if english and answers.matches(english, [sense.strip() for sense in SENSES.split(meaning) if sense.strip()]):
+        readers, biased = readers[:faithful], None
+    readings = []
+    for at, read in enumerate(readers):
+        text, sure = read() or ("", None)
+        text = str(text or "").strip()
+        if not text or sure is not None and sure <= WORST_LOGPROB:
+            continue
+        if not answers.SCRIPT.search(text):
+            if answers.said_right(text, expect) == answers.RIGHT:
+                return text
+            if not at and answers.plain(text):
+                break
+            continue
+        if not believable(text, sure, seconds):
+            continue
+        if answers.said_right(text, expect) == answers.RIGHT:
+            return text
+        readings.append(text)
+    if _sentence(english, logprob):
+        return english
+    if biased and any(answers.said_right(text, expect) == answers.CLOSE for text in readings):
+        text, sure = biased() or ("", None)
+        if believable(text, sure, seconds) and answers.said_right(text, expect) == answers.RIGHT:
+            return text.strip()
+    if answers.control(english) or not readings or english and _spelled_out(readings[0]):
+        return english
+    return readings[0]

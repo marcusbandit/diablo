@@ -2,7 +2,9 @@
 
 A spoken answer comes through speech to text, so it is read loosely where that is safe. In English
 that is case and punctuation, the words around an answer ("I think it means ..."), articles, plurals,
-contractions and words that sound the same (weather, whether). In Japanese it is the sound: kanji,
+contractions and words that sound the same (weather, whether). A short line is a guess
+(guesswork()), never an order, and only a line that says practice should end does end it, so "stop
+it" or "that is it" is an answer. In Japanese it is the sound: kanji,
 kana and romaji are compared by their reading, so 駅, えき and eki are one answer, and a reading that is
 only a little off counts as close, never as a miss, since the ears mishear more than he misspeaks.
 
@@ -71,15 +73,16 @@ _TAIL = re.compile(
 _ARTICLES = re.compile(r"\b(?:a|an|the|some|very)\b\s*")
 _STOP = re.compile(
     r"^(?:(?:ok(?:ay)?|all right|right|no|please|well|let us|can we|could we|can i|could i|may i|we can|i want to|i would like to|you can) )*"
-    r"(?:(?:stop|end|quit|finish|pause|turn off|switch off)(?: (?:it|this|that|now|here|there|please|for now|for today|"
-    r"the|our|my|japanese|language|coach|coaching|practice|practise|practicing|practising|session|lesson|training|mode|"
-    r"lessons|off))*"
+    r"(?:(?:stop|quit)(?: (?:now|here|there|please|for now|for today))*"
+    r"|(?:stop|end|quit|finish|pause|turn off|switch off)(?: (?:it|this|that|the|our|my))*"
+    r"(?: (?:japanese|language|coach|coaching|practice|practise|practicing|practising|session|lesson|training|mode|lessons))+"
+    r"(?: (?:off|now|here|please|for now|for today))*"
     r"|(?:leave|close|exit) (?:(?:the|this|our|my|japanese|language) )*(?:coach|coaching|practice|practise|session|lesson|training|mode)(?: mode)?"
     r"|(?:coach|coaching|language|practice|japanese)(?: (?:coach|mode|session|practice))* off"
-    r"|(?:that is|that will be|that was) (?:enough|all|it)(?: (?:for now|for today|thanks|thank you|now|japanese|practice))*"
-    r"|enough(?: (?:for now|for today|japanese|practice|now))*|i am done(?: (?:for now|for today|now|practicing|practising))*"
-    r"|we are done(?: (?:for now|for today|now))*|no more(?: (?:japanese|practice|words|for now|for today))*"
-    r"|never ?mind|go away|dismiss(?:ed)?|shut up|be quiet|stop talking)"
+    r"|(?:that is|that will be|that was) (?:enough|all)(?: (?:for now|for today|thanks|thank you|now|japanese|practice))*"
+    r"|enough(?: (?:for now|for today|japanese|practice|now))+|i am done(?: (?:for now|for today|now|practicing|practising))*"
+    r"|we are done(?: (?:for now|for today|now))*|no more(?: (?:japanese|practice|words|for now|for today))+"
+    r"|shut up|stop talking)"
     r"(?: (?:please|thanks|thank you|now|diablo|milim|sir))*$"
 )
 _GIVE_UP = re.compile(
@@ -113,7 +116,7 @@ _REPEAT = re.compile(
 )
 _WAIT = re.compile(
     r"^(?:(?:um+|uh+|hm+|well|okay|oh) )*(?:let me think(?: about (?:it|that))?|wait(?: (?:a )?(?:second|moment|minute|sec))?|hold on|hang on|"
-    r"(?:one|just a|give me a|give me one) (?:second|moment|minute|sec)|i know this(?: one)?|i know that one)$"
+    r"(?:a|one|just a|give me a|give me one) (?:second|moment|minute|sec)|(?:i am )?(?:still )?thinking|i know this(?: one)?|i know that one)$"
 )
 
 
@@ -129,6 +132,8 @@ _ORDER = re.compile(r"^(?:(?:and|also|oh|okay|now|then|please) )*(?:turn|switch|
 _NOT_THAT = re.compile(r"\W*(?:or|no|not|means?)\b", re.I)
 _TOLD = re.compile(r"^(?:(?:but|and|well|oh|no|yes|yeah) )*i (?:just |already |did )*(?:say|said)\b")
 _ASIDE_WORDS = 3
+_GUESS_WORDS = 2
+_ABOUT_WORD = re.compile(r"\b(?:what|which|why|how|kanji|mean|means|meaning|word|japanese|english|say|spell|pronounce|read)\b")
 _SAYS_IT = re.compile(
     r"^(?:(?:um+|uh+|oh|well|so|okay|and|but|no|wait) )*"
     r"(?:(?:shall|should|must|do|did|can|could|may|am) (?:i|you want me to)(?: (?:have|need) to)?|(?:you )?want me to|"
@@ -137,11 +142,11 @@ _SAYS_IT = re.compile(
     r"(?: (?:again|once more|right|correctly|out loud|after you|now|just now|already|in japanese|many times|ten times))*$"
 )
 _HINT = re.compile(r"^(?:(?:can|could|may) (?:i|you) (?:have|get|give me) |give me |i (?:need|want) )?(?:a |another |the )?"
-                   r"(?:hint|clue)(?: please)?$")
+                   r"(?:hint|clue)(?: (?:please|peace))?$")
 _IN_JAPANESE = (
     (GIVE_UP, ("わかりません", "わからない", "しりません", "しらない", "わすれました", "わすれた")),
     (REPEAT, ("もういちど", "もういちどおねがいします", "もういちどおねがい", "もういっかい")),
-    (STOP, ("ストップ", "やめて", "おわり", "おわります", "やめましょう", "やめます")),
+    (STOP, ("ストップ", "おわり", "おわります", "やめましょう", "やめます")),
     (WAIT, ("ちょっとまって", "ちょっとまってください", "まって", "まってください", "えっと")),
 )
 _DIGITS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight",
@@ -191,7 +196,8 @@ def _single(word):
 
 def same(said, wanted):
     """Whether two plain phrases are one answer: the same words, a plural either way, or one longer word
-    that speech to text spelled a little off."""
+    that speech to text spelled a little off. A word that begins another way is another word, so
+    expensive is never inexpensive."""
     if said == wanted:
         return True
     mine, theirs = said.split(), wanted.split()
@@ -203,7 +209,7 @@ def same(said, wanted):
     if len(off) > 1:
         return False
     a, b = off[0]
-    return min(len(a), len(b)) >= FUZZY_CHARS and difflib.SequenceMatcher(None, a, b).ratio() >= FUZZY_RATIO
+    return min(len(a), len(b)) >= FUZZY_CHARS and a[:2] == b[:2] and difflib.SequenceMatcher(None, a, b).ratio() >= FUZZY_RATIO
 
 
 def matches(text, accepted):
@@ -310,6 +316,18 @@ def _nothing_said(words):
     """Whether what is left is only fillers and bits too small to be an answer."""
     left = [word for word in words.split() if not _HUMMED.match(word)]
     return not left or len(sound(" ".join(left))) <= TINY_SOUND and not any(map(_a_word, left))
+
+
+def guesswork(text):
+    """Whether a line is short enough that it can only be his answer: a word or two once the words
+    around an answer are taken off."""
+    words = plain(text, fold=False)
+    return len((_LEAD.sub("", words).strip() or words).split()) <= _GUESS_WORDS
+
+
+def about(text):
+    """Whether a line asks something about the word, the line or what he is to do."""
+    return bool(_ABOUT_WORD.search(plain(text, fold=False)))
 
 
 def control(text):

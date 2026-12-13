@@ -140,7 +140,8 @@ Each cell is the median pitch in Hz and the level in dB.
 | `[excited]` and `.` | 290, -15.4 | 173, -17.9 | 344, -16.0 | 300, -14.5 |
 | `[shouting]` and `.` | 302, -13.2 | 188, -17.7 | 420, -14.5 | 351, -13.6 |
 
-The full stop alone brings both voices down, so no line gets `[calm]` by itself.
+The full stop alone brings both voices down, so no line gets `[calm]` by itself, practice lines apart
+(Coach mode).
 
 ### Pace
 
@@ -323,6 +324,24 @@ and the practice question is asked again after the reply.
 
 There are four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese.
+
+**While a question is open, what he says is his answer.** A word or two is always a guess, whatever
+Haiku makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
+media or answered in the chat. Only these leave the question: asking for a hint, to skip or not knowing,
+asking for a moment, ending practice in words that say so ("stop", "end coach mode"), a name (Diablo or
+Milim), or a whole request of its own.
+
+**No line is shouted.** Every line practice says, in both voices, goes to Fish with `[calm]` in front
+(`practice_lines.calmly`), at the desk and through `POST /v1/speech`. The cue is in no text he reads and
+no other voice gets it. Measured on Fish on 2026-12-13, five practice lines, two takes each, median pitch
+and level:
+
+| Voice | Plain | `[calm]` | `[soft tone]` |
+| --- | --- | --- | --- |
+| Diablo | 160 Hz, -18.5 dB | 130 Hz, -21.3 dB | 132 Hz, -23.7 dB |
+| Milim | 215 Hz, -17.9 dB | 193 Hz, -19.9 dB | 192 Hz, -20.7 dB |
+
+`[soft tone]` calms no more than `[calm]` and is much quieter, so `[calm]` it is.
 
 **Judged here, with no model.** What counts as right is known before a question is asked: the lines in
 hub/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the
