@@ -208,6 +208,12 @@ The section only adds a note with its brief to the turn.
   what was really sent to the voice: `{"engine", "model", "cues", "text"}`, `cues` false when a
   fallback voice took the line without them. Both are null when there is nothing to show. `GET
   /v1/history` and search carry the same two.
+- `GET /v1/read`: `{"read": {"<section>": <message id>}}`, the newest message he has read in each section,
+  on any device. A section nobody has read yet is left out.
+- `POST /v1/read {"section", "id"}`: he read that section up to that message; answers `{"section", "id"}`
+  with the position as it now stands. It only moves forward and never past the newest message
+  (hub/readmarks.py). Post it when he really saw the messages. A standby refuses the write, so keep
+  it and post it again later.
 
 ## Threads
 
@@ -1074,6 +1080,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 
 - `message`: a message was added to `section`. Fetch it.
 - `sections`: the section list changed. Fetch it.
+- `read`: he read `section` up to the message `id`, on some device. An id at or below what this client
+  already holds as read is its own echo.
 - `panel`: the panels of `modules` changed. Refetch the panel of any section that shows one of them.
   It comes after the change is made: at the end of a turn whose tools wrote something, or right
   after a tap.

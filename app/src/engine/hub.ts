@@ -89,6 +89,14 @@ export class Hub {
     return (await this.call<{ messages?: Message[] }>("GET", `/v1/sections/${enc(section)}/messages?${q}`)).messages ?? [];
   }
 
+  async readMarks(): Promise<Record<string, number>> {
+    return (await this.call<{ read?: Record<string, number> }>("GET", "/v1/read")).read ?? {};
+  }
+
+  async markRead(section: string, id: number): Promise<number> {
+    return (await this.call<{ id: number }>("POST", "/v1/read", { section, id })).id;
+  }
+
   /** One turn. The hub never runs the same client id twice, so a retry is safe. */
   async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal, replyTo?: number): Promise<ChatReply> {
     const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}), ...(replyTo != null ? { reply_to: replyTo } : {}) };

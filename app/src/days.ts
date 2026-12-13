@@ -35,15 +35,3 @@ export function clock(ts: number): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${two(d.getHours())}:${two(d.getMinutes())}`;
 }
-
-/** Which lines open a new day and so get a divider above them; a line with no time joins the one before. */
-export function dayStarts(lines: { ts: number }[]): boolean[] {
-  let last: number | null = null;
-  return lines.map((l) => {
-    if (!l.ts) return false;
-    const day = dayOf(l.ts);
-    const fresh = day !== last;
-    last = day;
-    return fresh;
-  });
-}

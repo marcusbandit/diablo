@@ -285,6 +285,7 @@ export type LiveWords = {
 export type HubEvent =
   | { kind: "message"; section: string; id?: number }
   | { kind: "sections" }
+  | { kind: "read"; section: string; id: number }
   | { kind: "panel"; modules: string[] }
   | TurnEvent
   | { kind: "question"; question: Question; message?: number; section?: string }

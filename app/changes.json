@@ -1,4 +1,11 @@
 {
+  "0.53.0": [
+    "Messages sent close together share one name and time",
+    "Every group shows when its first message came",
+    "A line with the full date marks each new day",
+    "A New line marks where you left off",
+    "Reading on one device clears the New line on the others"
+  ],
   "0.52.0": [
     "Meals you log with Diablo show up in Google Health",
     "Food you log in Google Health counts in Meals",
