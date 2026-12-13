@@ -150,7 +150,7 @@ function Breakdown({ u, list, metric }: { u: Usage; list: Service[]; metric: Cou
               row(`${m.service.id}${m.name ?? ""}${i}`, m.service.id, m.name ?? T.rest, [m.service.name, m.calls ? calls(m.calls, m.service.word) : ""].filter(Boolean).join(S.live.sep), metric === "tokens" ? compact(m.tokens) : costText(m.cost, m.state), metric === "tokens" || m.cost !== null),
             )
           : times.map((t) =>
-              row(String(t.at), null, t.name, t.parts.map((p) => (t.parts.length > 1 ? `${p.service.name} ${slotText(p.value, p.unpriced, metric)}` : p.service.name)).join(S.live.sep), slotText(t.total, t.state !== "exact", metric), t.state !== "unknown"),
+              row(String(t.at), null, t.name, list.length === 1 ? "" : t.parts.map((p) => (t.parts.length > 1 ? `${p.service.name} ${slotText(p.value, p.unpriced, metric)}` : p.service.name)).join(S.live.sep), slotText(t.total, t.state !== "exact", metric), t.state !== "unknown"),
             )}
         {(by === "model" ? models : times).length ? null : <Text style={{ color: color.dim, fontFamily: font.regular, ...type.body }}>{by === "model" ? T.noModels : T.nothing}</Text>}
       </View>
@@ -168,7 +168,7 @@ function Spending({ u, metric, wide }: { u: Usage; metric: Counted; wide: boolea
   const chart = (
     <View style={{ flex: wide ? 1.7 : undefined, minWidth: 0, gap: space(2) }}>
       <Heading>{T.chart[metric][u.chart.step]}</Heading>
-      <UsageChart chart={u.chart} services={list} metric={metric} />
+      <UsageChart chart={u.chart} services={list} metric={metric} height={wide ? 340 : 200} />
       {loose >= 0.005 ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.unplaced[u.chart.step](money(loose))}</Text> : null}
     </View>
   );

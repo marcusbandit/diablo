@@ -70,6 +70,8 @@ test("the axis is logarithmic and shows a cent", () => {
   const step = heightOn(0.1, scale) - heightOn(0.01, scale);
   expect(heightOn(1, scale) - heightOn(0.1, scale)).toBeCloseTo(step, 9);
   expect(Math.max(...scale.marks.map((m) => m.at))).toBeCloseTo(1, 9);
+  expect(scale.marks.map((m) => m.text)).not.toContain("$0.0001");
+  expect(heightOn(0.000001, scale)).toBeGreaterThan(0);
   expect(logScale([], "cost")).toBeNull();
 });
 
@@ -89,8 +91,8 @@ test("the last day always has its name and the names fit the room", () => {
   }
 });
 
-test("a line is drawn only where something was used", () => {
-  expect(runs([0, 0, 3, 0, 0, 1, 2])).toEqual([[1, 3], [4, 6]]);
+test("a line joins only neighbours that both used something", () => {
+  expect(runs([0, 0, 3, 0, 0, 1, 2])).toEqual([[2, 2], [5, 6]]);
   expect(runs([0, 0])).toEqual([]);
 });
 

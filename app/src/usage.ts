@@ -177,9 +177,9 @@ export function slots(c: Chart, shown: Service[], metric: Counted): Slot[] {
 export const slotText = (value: number, unpriced: boolean, metric: Counted) => (metric === "tokens" ? compact(value) : costText(unpriced && !value ? null : value, unpriced ? "at least" : "exact"));
 
 export type Scale = { low: number; high: number; marks: { text: string; at: number }[] };
-const ZERO_GAP = 0.6;
+const FLOOR_GAP = 0.4;
 
-export const heightOn = (value: number, s: Pick<Scale, "low" | "high">) => (value > 0 ? Math.max(0, Math.log10(value) - s.low + ZERO_GAP) / (s.high - s.low + ZERO_GAP) : 0);
+export const heightOn = (value: number, s: Pick<Scale, "low" | "high">) => (value > 0 ? Math.max(0.15, Math.log10(value) - s.low + FLOOR_GAP) / (s.high - s.low + FLOOR_GAP) : 0);
 
 function markText(power: number, metric: Counted): string {
   const value = 10 ** power;
@@ -190,10 +190,10 @@ export function logScale(list: Slot[], metric: Counted, room = 7): Scale | null 
   const values = list.flatMap((x) => x.parts.map((p) => p.value)).filter((v) => v > 0);
   if (!values.length) return null;
   const least = Math.floor(Math.log10(Math.min(...values)) + 1e-9);
-  const low = metric === "cost" ? Math.min(-2, least) : least;
+  const low = metric === "cost" ? Math.max(-3, Math.min(-2, least)) : least;
   const high = Math.max(low + 1, Math.ceil(Math.log10(Math.max(...values)) - 1e-9));
   const every = Math.ceil((high - low + 1) / room);
-  const marks = [{ text: metric === "cost" ? "$0" : "0", at: 0 }];
+  const marks: Scale["marks"] = [];
   for (let p = high; p >= low; p -= every) marks.push({ text: markText(p, metric), at: heightOn(10 ** p, { low, high }) });
   return { low, high, marks };
 }
@@ -219,12 +219,12 @@ export function ticks(c: Chart, room: number): { text: string; at: number }[] {
 
 export function runs(values: number[]): [number, number][] {
   const out: [number, number][] = [];
-  for (let i = 0; i + 1 < values.length; i++) {
-    if (!(values[i] > 0 || values[i + 1] > 0)) continue;
+  values.forEach((value, i) => {
+    if (!(value > 0)) return;
     const last = out[out.length - 1];
-    if (last && last[1] === i) last[1] = i + 1;
-    else out.push([i, i + 1]);
-  }
+    if (last && last[1] === i - 1) last[1] = i;
+    else out.push([i, i]);
+  });
   return out;
 }
 

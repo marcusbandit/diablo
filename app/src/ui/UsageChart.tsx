@@ -8,13 +8,14 @@ import { S } from "../strings";
 import { color, font, radius, service as tint, space, type } from "../tokens";
 import { across, type Chart, type Counted, heightOn, logScale, runs, type Service, type Slot, slots, slotText, ticks } from "../usage";
 
-const PLOT = 200;
 const FOOT = 24;
 const TOP = 10;
 const GUTTER = 50;
 const EDGE = 6;
-const CARD = 196;
+const CARD = 172;
 const TICK = 64;
+const DAY_TICK = 40;
+const BLANK = 72;
 const tabular = { fontVariant: ["tabular-nums"] } as const;
 
 export const tintOf = (id: string) => tint[id] ?? color.sub;
@@ -39,7 +40,7 @@ function Reading({ slot, metric, left, right }: { slot: Slot; metric: Counted; l
   );
 }
 
-export const UsageChart = memo(function UsageChart({ chart, services, metric }: { chart: Chart; services: Service[]; metric: Counted }) {
+export const UsageChart = memo(function UsageChart({ chart, services, metric, height: tall = 200 }: { chart: Chart; services: Service[]; metric: Counted; height?: number }) {
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const list = useMemo(() => slots(chart, services, metric), [chart, services, metric]);
@@ -47,6 +48,7 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric }: 
   const plot = Math.max(0, width - GUTTER - EDGE);
   const at = picked !== null && picked < list.length ? picked : null;
   const n = list.length;
+  const tick = chart.step === "day" && n <= 7 ? DAY_TICK : TICK;
 
   const gesture = useMemo(() => {
     const nearest = (x: number) => {
@@ -73,7 +75,7 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric }: 
   }, [chart, plot, n]);
 
   const x = (i: number) => GUTTER + across(chart, i) * plot;
-  const y = (height: number) => TOP + PLOT * (1 - height);
+  const y = (height: number) => TOP + tall * (1 - height);
   const order = [...services].reverse();
 
   const said = list.filter((s) => s.parts.length).map((s) => `${s.name} ${slotText(s.total, s.state !== "exact", metric)}`);
@@ -84,19 +86,21 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric }: 
         accessibilityRole="image"
         accessibilityLabel={[S.usage.chart[metric][chart.step], ...(said.length ? said.slice(-8) : [S.usage.nothing])].join(". ")}
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-        style={{ height: TOP + PLOT + FOOT }}
+        style={{ height: width && !scale ? BLANK : TOP + tall + FOOT }}
       >
         {width && scale ? (
           <>
-            <Svg width={width} height={TOP + PLOT + FOOT} style={{ position: "absolute" }}>
+            <Svg width={width} height={TOP + tall + FOOT} style={{ position: "absolute" }}>
               {scale.marks.map((m) => (
                 <Line key={m.text} x1={GUTTER} x2={width - EDGE} y1={y(m.at)} y2={y(m.at)} stroke={color.line} strokeWidth={1} />
               ))}
-              {at !== null ? <Line x1={x(at)} x2={x(at)} y1={TOP} y2={TOP + PLOT} stroke={color.dim} strokeWidth={1} /> : null}
+              <Line x1={GUTTER} x2={width - EDGE} y1={y(0)} y2={y(0)} stroke={color.hisLine} strokeWidth={1} />
+              {at !== null ? <Line x1={x(at)} x2={x(at)} y1={TOP} y2={TOP + tall} stroke={color.dim} strokeWidth={1} /> : null}
               {order.map((s) => {
                 const values = chart.points.map((p) => p[metric][s.id] ?? 0);
                 const spot = (i: number) => `${x(i).toFixed(1)} ${y(heightOn(values[i], scale)).toFixed(1)}`;
                 const d = runs(values)
+                  .filter(([from, to]) => to > from)
                   .map(([from, to]) => `M${Array.from({ length: to - from + 1 }, (_, k) => spot(from + k)).join("L")}`)
                   .join("");
                 return d ? <Path key={s.id} d={d} fill="none" stroke={tintOf(s.id)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" /> : null;
@@ -105,7 +109,8 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric }: 
                 chart.points.map((p, i) => {
                   const value = p[metric][s.id] ?? 0;
                   const on = i === at;
-                  if (!(value > 0) || (n > 31 && !on)) return null;
+                  const alone = !chart.points[i - 1]?.[metric][s.id] && !chart.points[i + 1]?.[metric][s.id];
+                  if (!(value > 0) || (n > 31 && !on && !alone)) return null;
                   return <Circle key={`${s.id}${i}`} cx={x(i)} cy={y(heightOn(value, scale))} r={on ? 5 : 3} fill={tintOf(s.id)} stroke={color.bg} strokeWidth={on ? 2 : 0} />;
                 }),
               )}
@@ -116,10 +121,10 @@ export const UsageChart = memo(function UsageChart({ chart, services, metric }: 
                 {m.text}
               </Text>
             ))}
-            {ticks(chart, Math.floor(plot / TICK)).map((t) => (
+            {ticks(chart, Math.floor(plot / tick)).map((t) => (
               <Text
                 key={t.text}
-                style={{ position: "absolute", top: TOP + PLOT + 8, left: Math.max(GUTTER - 4, Math.min(width - TICK, GUTTER + t.at * plot - TICK / 2)), width: TICK, textAlign: t.at * plot > plot - TICK / 2 ? "right" : t.at * plot < TICK / 2 ? "left" : "center", color: color.dim, fontFamily: font.regular, ...type.small, ...tabular }}
+                style={{ position: "absolute", top: TOP + tall + 8, left: Math.max(GUTTER - 4, Math.min(width - tick, GUTTER + t.at * plot - tick / 2)), width: tick, textAlign: t.at * plot > plot - tick / 2 ? "right" : t.at * plot < tick / 2 ? "left" : "center", color: color.dim, fontFamily: font.regular, ...type.small, ...tabular }}
               >
                 {t.text}
               </Text>
