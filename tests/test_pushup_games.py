@@ -404,7 +404,7 @@ class TestNames(unittest.TestCase):
                 line = catalog.how(name)
                 self.assertTrue(line)
                 self.assertLessEqual(len(line), 90)
-                self.assertNotRegex(line, "[–—\n]")
+                self.assertFalse({"\n", chr(0x2013), chr(0x2014)} & set(line))
 
 
 if __name__ == "__main__":
