@@ -14,6 +14,52 @@ from functools import lru_cache
 from . import localenv
 
 
+_SHOUTS = "!！‼⁉⁈❗❕﹗"
+_ASKS = "?？⁉⁈⁇﹖"
+_RUN = re.compile(f"[{_ASKS}]*[{_SHOUTS}][{_SHOUTS}{_ASKS}︎️]*|¡")
+_STOPS = ".．。…,，、;；:："
+_CLOSERS = "\"'”’»)]}）］」』】〉》*_"
+_JAPANESE = re.compile("[々぀-ヿㇰ-ㇿ㐀-䶿一-鿿ｦ-ﾟ]")
+_OPENED = re.compile(r"(?:\A|[\s(\[{=&|,;])[\"'“‘`(]*\Z")
+_GOES_ON = re.compile(r"[\"'”’)\]]*[ \t]+[a-z]")
+
+
+def _operator(before, run, after):
+    """Whether the mark is code and not the end of something said: !=, !important, !ready, #!/bin/sh."""
+    if run != "!":
+        return False
+    return after.startswith("=") or before.endswith("#") and after.startswith("/") or (
+        bool(re.match(r"[a-z_$(]", after)) and bool(_OPENED.search(before)))
+
+
+def _calmed(found):
+    before, run, after = found.string[:found.start()], found.group(0), found.string[found.end():]
+    if run == "¡":
+        return ""
+    if _operator(before, run, after):
+        return run
+    word = before.rstrip(_CLOSERS + _STOPS)[-1:]
+    japanese = bool(_JAPANESE.match(word)) or bool(set(run) & set("！？﹗﹖")) and bool(_JAPANESE.search(found.string))
+    if set(run) & set(_ASKS):
+        return "？" if japanese else "?"
+    if not re.search(r"\w", before) or before[-1] in _STOPS or after[:1] and after[0] in _STOPS:
+        return ""
+    if re.match(r"['’][a-z]", after):
+        return ""
+    if japanese:
+        return "。"
+    glued = before[-1].isalnum() and after[:1].isascii() and after[:1].isalnum()
+    return "," if glued or _GOES_ON.match(after) else "."
+
+
+def calm(text):
+    """The text with no exclamation mark a voice would shout: a full stop at the end of a sentence, a comma
+    where it goes on, a question mark for ?! and one mark for a run of them. A voice reads the mark as an
+    order to raise itself, so every line passes here right before the engine, while the screens keep it as
+    written. A word never comes or goes, so word times still line up. A ! that is code stays."""
+    return _RUN.sub(_calmed, str(text or ""))
+
+
 @lru_cache(maxsize=4)
 def _table(raw):
     pairs = {}
@@ -38,7 +84,8 @@ def for_speech(text):
     """The text as the TTS should get it."""
     if not text:
         return text
+    text = calm(text)
     pairs, pattern = table()
     if pattern is None:
         return text
-    return pattern.sub(lambda match: pairs[match.group(1).lower()], str(text))
+    return pattern.sub(lambda match: pairs[match.group(1).lower()], text)

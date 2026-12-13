@@ -15,24 +15,24 @@ from . import answers, personas
 RIGHT = {
     personas.DIABLO: ("Exactly, {meaning}.", "Correct.", "{meaning}, yes.", "Very good.", "Precisely.", "Just so.", "That's it.",
                       "Right, {meaning}.", "Splendid.", "Quite right.", "Yes, {meaning}."),
-    personas.MILIM: ("Yes, {meaning}!", "You got it!", "Yep!", "{meaning}, right!", "Nice one!", "That's it!", "Right!",
-                     "Exactly, {meaning}!", "Perfect!", "Easy for you!", "Yay, correct!"),
+    personas.MILIM: ("Yes, {meaning}.", "You got it.", "Yep.", "{meaning}, right.", "Nice one.", "That's it.", "Right.",
+                     "Exactly, {meaning}.", "Perfect.", "Easy for you.", "Yay, correct."),
 }
 SAID = {
     personas.DIABLO: ("Beautifully said.", "That was clear.", "Well said.", "Very good.", "Nicely done.", "I heard that perfectly."),
-    personas.MILIM: ("That sounded great!", "Nice, I heard that!", "Lovely!", "Well said!", "So good!", "Clear as day!"),
+    personas.MILIM: ("That sounded great.", "Nice, I heard that.", "Lovely.", "Well said.", "So good.", "Clear as day."),
 }
 CLOSE = {
     personas.DIABLO: ("Nearly, it's {line}.", "Close. {line}.", "Almost. Listen, {line}."),
-    personas.MILIM: ("So close! {line}.", "Almost! It's {line}.", "Nearly! {line}."),
+    personas.MILIM: ("So close. {line}.", "Almost. It's {line}.", "Nearly. {line}."),
 }
 REVEAL = {
     personas.DIABLO: ("It means {meaning}.", "That one is {meaning}.", "{line} is {meaning}.", "The answer is {meaning}."),
-    personas.MILIM: ("It means {meaning}!", "That one's {meaning}.", "{line} is {meaning}!", "It's {meaning}, we'll get it next time."),
+    personas.MILIM: ("It means {meaning}.", "That one's {meaning}.", "{line} is {meaning}.", "It's {meaning}, we'll get it next time."),
 }
 REVEAL_SAID = {
     personas.DIABLO: ("It's {line}.", "That would be {line}.", "You'd say {line}."),
-    personas.MILIM: ("It's {line}!", "You say {line}!", "That's {line}."),
+    personas.MILIM: ("It's {line}.", "You say {line}.", "That's {line}."),
 }
 NEW = ("Here's a new one. {line} means {meaning}. Can you say {line}?", "New word. {line} is {meaning}. Try saying {line}.",
        "Here's a new word. {line} means {meaning}. Say it after me, {line}.")
@@ -78,13 +78,13 @@ TRY_AGAIN = ("Not quite.", "Not that one.", "That's not it.")
 FILLER = {personas.DIABLO: ("One moment.", "Let me see."), personas.MILIM: ("Hmm, let me see.", "One second.")}
 START = {
     personas.DIABLO: ("Let's begin.", "Very well, Japanese it is.", "With pleasure."),
-    personas.MILIM: ("Let's go!", "Japanese time!", "Yay, let's practise!"),
+    personas.MILIM: ("Let's go.", "Japanese time.", "Yay, let's practise."),
 }
 END = {
     personas.DIABLO: ("Good work. {score}.", "We'll leave it there. {score}.", "That will do for now. {score}."),
-    personas.MILIM: ("Good job! {score}.", "That was fun! {score}.", "Okay, done! {score}."),
+    personas.MILIM: ("Good job. {score}.", "That was fun. {score}.", "Okay, done. {score}."),
 }
-STOPPED = {personas.DIABLO: ("As you wish.", "Very well."), personas.MILIM: ("Okay!", "Sure, later then!")}
+STOPPED = {personas.DIABLO: ("As you wish.", "Very well."), personas.MILIM: ("Okay.", "Sure, later then.")}
 KEPT = 8
 
 

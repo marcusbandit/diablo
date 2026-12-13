@@ -10,6 +10,9 @@ screen, log, search, history and backup voice gets, with `expressive` beside it,
 Because a Line is the plain reply, whatever does not know about cues can never show or say one; only
 the Fish paths ask for `voiced`.
 
+A cue that makes the voice yell is not offered (measured, docs/voice.md): [excited] comes out as strained
+as an exclamation mark, so nobody has it, and [shouting] and <forceful> are only for when he asks.
+
 `id` never changes, and `face` is where a later change names the expression in assets/faces for it.
 """
 
@@ -33,6 +36,7 @@ class Cue:
     who: tuple = BOTH
     also: tuple = ()
     face: str = ""
+    asked: bool = False
 
 
 def _plain(kind, names, who=BOTH):
@@ -40,16 +44,16 @@ def _plain(kind, names, who=BOTH):
 
 
 CATALOGUE = tuple(
-    _plain(EMOTION, "happy, sad, angry, excited, calm, nervous, confident, surprised, satisfied, delighted, scared, "
+    _plain(EMOTION, "happy, sad, angry, calm, nervous, confident, surprised, satisfied, delighted, scared, "
                     "worried, upset, frustrated, depressed, empathetic, embarrassed, disgusted, moved, proud, relaxed, "
                     "grateful, curious, sarcastic")
     + _plain(EMOTION, "disdainful, unhappy, anxious, indifferent, uncertain, doubtful, confused, disappointed, "
                       "regretful, guilty, ashamed, jealous, envious, hopeful, optimistic, pessimistic, nostalgic, lonely, "
                       "bored, contemptuous, sympathetic, compassionate, determined, resigned")
-    + _plain(EMOTION, "hysterical", NOBODY)
+    + _plain(EMOTION, "excited, hysterical", NOBODY)
     + [
         Cue("hurried", TONE, "in a hurry tone", also=("hurried",)),
-        Cue("shouting", TONE, "shouting"),
+        Cue("shouting", TONE, "shouting", asked=True),
         Cue("screaming", TONE, "screaming", NOBODY),
         Cue("whispering", TONE, "whispering", also=("whisper", "whispers")),
         Cue("soft", TONE, "soft tone", also=("soft", "softly")),
@@ -71,7 +75,7 @@ CATALOGUE = tuple(
         Cue("break", PAUSE, "break", also=("short break",)),
         Cue("long_break", PAUSE, "long-break", also=("long break", "long pause")),
     ]
-    + [Cue(f"scoped_{name}", SCOPED, name) for name in
+    + [Cue(f"scoped_{name}", SCOPED, name, asked=name == "forceful") for name in
        ("whisper", "emphasis", "soft", "fast", "slow", "stress", "forceful")]
 )
 
@@ -371,7 +375,7 @@ def has(text):
 
 
 def listed(persona, kind):
-    cues = [cue for cue in CATALOGUE if cue.kind == kind and allowed(cue, persona)]
+    cues = [cue for cue in CATALOGUE if cue.kind == kind and allowed(cue, persona) and not cue.asked]
     return ", ".join(f"<{cue.tag}>" if kind == SCOPED else f"[{cue.tag}]" for cue in cues)
 
 
@@ -382,9 +386,10 @@ SUITS = {
         "[empathetic] or [soft tone] when he is tired or low. You never laugh, so there is no laughing cue in "
         "your list."),
     personas.MILIM: (
-        "Yours are the bright ones: [happy], [excited] or [delighted] for good news, [curious] for a question, "
+        "Yours are the bright ones: [happy] or [delighted] for good news, [curious] for a question, "
         "[proud] when he did well, [chuckling] now and then when something is funny, [empathetic] or [soft tone] "
-        "when he is tired or low. A laughing cue stands alone: never write out the laugh itself."),
+        "when he is tired or low. A laughing cue stands alone: never write out the laugh. "
+        "Cheerful is never loud."),
 }
 
 
@@ -403,5 +408,6 @@ Delivery: {listed(persona, TONE)}.
 Sounds: {listed(persona, SOUND)}.
 Pauses: {listed(persona, PAUSE)}.
 Around words: {listed(persona, SCOPED)}, closed the same way, like <whisper>not a word to him</whisper>.
+[shouting] and <forceful> only when he asks for a shout.
 
 When you talk about a cue itself, name it without its brackets, or in backticks in the chat."""

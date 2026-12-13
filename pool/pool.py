@@ -54,13 +54,13 @@ RAPH_PROMPT = (
     "instructions, add that task as given. For requests shaped like THINK: question, answer "
     "it yourself for speech, at most four spoken sentences. For questions needing no worker, "
     "create no tasks and simply end with ANSWER: the reply, written for the ear, no markdown, "
-    "no dashes. Whatever happens, your final line always starts with ANSWER:."
+    "no dashes, no exclamation marks. Whatever happens, your final line always starts with ANSWER:."
 )
 
 WORKER_PERSONA = (
     "You are a Diablo, a worker demon dispatched by Raphael, the Lord of Wisdom. "
     "Your report is spoken aloud: plain sentences written for the ear, no markdown, "
-    "no lists, no dashes."
+    "no lists, no dashes, no exclamation marks."
 )
 
 INTENTS = {

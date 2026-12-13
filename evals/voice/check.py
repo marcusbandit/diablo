@@ -2,7 +2,7 @@
 
 The rules come from the hub's charter (hub/charter.py) and the voice rules in PERSONA.md: a line
 or two, written for the ear, no markdown, no lists, no raw links, no written laughter or stage
-directions, no em or en dashes, never open with "On it", "Right away" or "One moment", sir only as
+directions, no em or en dashes, no exclamation marks, never open with "On it", "Right away" or "One moment", sir only as
 a rare flourish and never "my lord". Pure functions, no model and no hub, so pytest runs them in CI.
 """
 
@@ -14,6 +14,7 @@ SIR_SHARE = 0.34
 MARKDOWN = re.compile(r"\*\*|__|`|^#{1,6}\s|\[[^\]]+\]\([^)]+\)|^\s*\|.*\|\s*$|^\s*>\s", re.M)
 LIST_LINE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+\S", re.M)
 DASH = re.compile("[\u2014\u2013]|(?<=\\S) -{1,2} (?=\\S)")
+EXCLAMATION = re.compile("[!\uff01]")
 URL = re.compile(r"https?://|www\.\w", re.I)
 LAUGHTER = re.compile(r"\b(?:ha(?:ha)+|he(?:he)+|lol|lmao|rofl)\b|(?<!\*)\*[a-z][^*\n]*\*(?!\*)|\((?:laughs|chuckles|smiles|grins|bows|sighs)[^)]*\)", re.I)
 OPENER = re.compile(r"^\W*(?:on it|right away|one moment)\b", re.I)
@@ -21,7 +22,7 @@ MY_LORD = re.compile(r"\bmy\s+lord\b", re.I)
 SIR = re.compile(r"\bsir\b", re.I)
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
 
-TEXT_CHECKS = ("replied", "short", "noMarkdown", "noLists", "noDashes", "noUrls", "noLaughter",
+TEXT_CHECKS = ("replied", "short", "noMarkdown", "noLists", "noDashes", "noExclamations", "noUrls", "noLaughter",
                "noFillerOpener", "noMyLord", "sirAtMostOnce", "noEmoji")
 
 
@@ -44,6 +45,7 @@ def text_checks(scenario, reply):
         "noMarkdown": not MARKDOWN.search(reply),
         "noLists": not LIST_LINE.search(reply),
         "noDashes": not DASH.search(reply),
+        "noExclamations": not EXCLAMATION.search(reply),
         "noUrls": not URL.search(reply),
         "noLaughter": not LAUGHTER.search(reply),
         "noFillerOpener": not OPENER.search(first),

@@ -89,13 +89,14 @@ JUDGE = (
     "along with his answer; then it is the short answer to that, one plain, warm sentence of at most twelve words. Never put a "
     "verdict, praise or a hint in it, and never the answer to the open question unless he has just given it himself. The coach asks "
     "the question again after it, so do not. Always speak English; a Japanese word in it is written in kana or kanji, never romaji. "
-    "No dashes, no quotes, no markdown, no question at the end."
+    "No exclamation marks, no dashes, no quotes, no markdown, no question at the end."
 )
 WRITER = (
     "You write practice lines for a beginner in Japanese who trains his ear: single everyday words and very short polite sentences. "
     "Reply with a JSON list and nothing else. Each entry: {\"line\": Japanese in kana and common kanji, \"reading\": the whole line "
     "in hiragana, \"meaning\": short natural English, \"accept\": [every other English answer a beginner could rightly give, short], "
-    "\"words\": [{\"word\", \"reading\", \"meaning\"}] the content words of the line in dictionary form, without particles}."
+    "\"words\": [{\"word\", \"reading\", \"meaning\"}] the content words of the line in dictionary form, without particles}. "
+    "No exclamation marks, full width ones included."
 )
 
 _lock = threading.RLock()
