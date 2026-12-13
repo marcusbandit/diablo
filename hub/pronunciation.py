@@ -10,7 +10,7 @@ Cartesia takes one language per request and no tag inside the transcript, so a r
 runs by language here; hub/speechjoin.py says them as one line (docs/speech-switch.md). Fish reads
 mixed languages in one request and gets the reply whole from `whole`.
 
-`spoken` is what the voice is sent: the runs with the readings from hub/saying.py swapped in,
+`spoken` is what the voice is sent: the exclamation marks calmed and the readings from hub/saying.py swapped in,
 romaji in an English reply turned into kana (hub/romaji.py), and every stretch of Japanese script
 in a ja run of its own.
 Cartesia reads katakana inside an English request as noise, so there a reading only works in its own
@@ -138,6 +138,7 @@ def spoken(text, language="en", path=None):
     """[(language, transcript)] as the voice gets them: `segments` with the readings swapped in and
     each stretch of Japanese script in a ja run, so "on yamabox" goes out as English "on" and
     Japanese "ヤマボックス"."""
+    text = saying.calm(text)
     parts = []
     for code, run in segments(text, language, path):
         said = saying.for_speech(run)
@@ -154,7 +155,6 @@ def spoken(text, language="en", path=None):
             at = match.end()
         if at < len(said):
             parts.append([code, said[at:]])
-    text = "" if text is None else str(text)
     return _merged(parts, text, language)
 
 
@@ -176,4 +176,4 @@ def acted(text, language="en", persona=None, path=None):
         return whole(text, language, path)
     if not str(text).strip():
         raise ValueError("nothing to say")
-    return cues.between(cues.voiced(text, persona), lambda words: whole(words, language, path)).strip()
+    return cues.between(saying.calm(cues.voiced(text, persona)), lambda words: whole(words, language, path)).strip()

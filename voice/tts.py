@@ -426,6 +426,7 @@ class Speaker:
         if not binary.exists() or not model.exists():
             return None
         out = piper_dir / "out.wav"
+        text = saying.calm(text)
         try:
             subprocess.run(
                 [str(binary), "--model", str(model), "--output_file", str(out)],
@@ -595,7 +596,7 @@ class Speaker:
         with Piper always last. A voice out of credits is skipped for OUT_SKIP_S. None when nothing can
         speak."""
         text = scrubbed(text)
-        if not text:
+        if not saying.calm(text).strip():
             return None
         try:
             wav = self._cloud_wav(text, cfg)

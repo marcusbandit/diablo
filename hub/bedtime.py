@@ -70,10 +70,10 @@ BROWSER_RE = re.compile(r"\bbrowser\b", re.I)
 
 LINES = {
     "first": ("Good chapter? Finish this one, then get some sleep.",
-              "Past lights out! Wrap up the chapter you're on and go to sleep.",
-              "Finish this chapter and sleep. You'll wake up fresh at eleven!"),
-    "again": ("That was more than one chapter! Phone down now and get some sleep.",
-              "The next chapter can wait! Put the phone down now and go to sleep."),
+              "Past lights out. Wrap up the chapter you're on and go to sleep.",
+              "Finish this chapter and sleep. You'll wake up fresh at eleven."),
+    "again": ("That was more than one chapter. Phone down now and get some sleep.",
+              "The next chapter can wait. Put the phone down now and go to sleep."),
 }
 TITLE = "Milim"
 

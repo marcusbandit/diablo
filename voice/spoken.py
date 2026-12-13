@@ -4,7 +4,8 @@ One Opus file per line under $XDG_DATA_HOME/diablo/spoken, named by the persona 
 with a json beside it holding the text, when it was said and the time of every word. A line the local
 voice stood in for is kept as `-local` and never read back, so an outage is not replayed. Nothing here
 leaves the box. Past CAP_BYTES the lines heard longest ago go first. DIABLO_SPOKEN moves it (a path)
-or turns it off (`off`).
+or turns it off (`off`). A line is named by the words the voice was sent, its exclamation marks calmed
+(hub/saying.py), so audio made while a ! still reached the voice is never read back.
 """
 
 import hashlib
@@ -18,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from hub import personas, sentences
+from hub import personas, saying, sentences
 
 from . import mouth
 
@@ -52,7 +53,7 @@ def root():
 def name(text, persona):
     if not sentences.key(text):
         return None
-    words = " ".join(_MARKS.sub("", str(text).translate(_QUOTES).lower()).split())
+    words = " ".join(_MARKS.sub("", saying.calm(text).translate(_QUOTES).lower()).split())
     who = personas.valid(persona) or personas.DIABLO
     return f"{who}-{hashlib.sha256(words.encode()).hexdigest()[:32]}"
 
