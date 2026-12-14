@@ -11,13 +11,13 @@ import milim
 CELL, K = 512, 4
 ASSETS = Path(__file__).resolve().parents[3] / "assets/faces"
 SKIN, INK, SHINE = (250, 233, 224), (43, 27, 46), (255, 255, 255)
+SKIN_LINE = (214, 170, 158)
 BONE, COAL = (246, 238, 222), (58, 52, 74)
-# hair, the hair behind, its lines, the horns and the brows
+# hair and beard, its lines, the horns
 LOOKS = {
-    "violet": ((128, 100, 216), (98, 73, 180), (72, 48, 148), BONE, INK),
-    "ember": ((50, 47, 62), (236, 92, 58), (104, 99, 128), BONE, (104, 99, 128)),
-    "silver": ((216, 218, 232), (172, 175, 200), (132, 135, 168), COAL, INK),
-    "wine": ((164, 40, 62), (124, 26, 48), (92, 14, 36), BONE, INK),
+    "charcoal": ((50, 47, 62), (108, 103, 132), BONE),
+    "midnight": ((66, 52, 112), (126, 108, 186), BONE),
+    "oxblood": ((112, 26, 42), (186, 70, 84), BONE),
 }
 
 
@@ -80,22 +80,31 @@ def flip(points):
 
 
 # ---- the head -------------------------------------------------------------------------------
-FACE = [(107, 250), (112, 300), (134, 350), (172, 388), (216, 405), (256, 408), (296, 405), (340, 388), (378, 350), (400, 300), (405, 250),
+FACE = [(110, 240), (112, 300), (122, 352), (148, 388), (196, 406), (256, 410), (316, 406), (364, 388), (390, 352), (400, 300), (402, 240),
         (380, 170), (320, 120), (256, 106), (192, 120), (132, 170)]
-BACK = [(98, 190), (98, 262), (94, 316), (74, 346, 1), (104, 344), (112, 356), (110, 384, 1), (146, 372), (180, 340), (256, 320),
-        (332, 340), (366, 372), (402, 384, 1), (400, 356), (410, 344), (438, 344, 1), (418, 314), (414, 262), (414, 190), (340, 110), (256, 90), (172, 110)]
-# A messy cap with a cowlick, parted over his left eye so the eyebrow that does the work has room.
-HAIR = [(124, 340, 1), (102, 308), (94, 290), (64, 294, 1), (80, 264), (80, 242), (50, 232, 1), (78, 202), (90, 160), (126, 112), (178, 82), (230, 75),
-        (238, 52), (270, 34, 1), (264, 56), (278, 75, 1), (332, 81), (386, 111), (420, 158), (434, 202), (462, 230, 1), (434, 243), (432, 266),
-        (450, 294, 1), (420, 294), (412, 312), (388, 342, 1), (391, 296), (380, 256), (366, 244, 1), (354, 198), (336, 168, 1), (346, 198), (338, 224, 1), (324, 182), (306, 148, 1),
-        (306, 200), (280, 256, 1), (274, 220), (262, 190, 1), (258, 232), (226, 282, 1), (226, 234), (214, 196, 1), (204, 236), (166, 268, 1), (168, 230), (160, 206, 1),
-        (152, 244), (134, 268, 1), (136, 290)]
-LINES = [([(306, 148), (294, 122), (270, 102)], 5), ([(262, 190), (262, 152), (282, 120)], 5), ([(214, 196), (218, 154), (246, 116)], 5),
-         ([(160, 206), (166, 158), (200, 118)], 5), ([(336, 168), (332, 138), (314, 110)], 5), ([(366, 244), (376, 196), (360, 142)], 5), ([(240, 226), (244, 196), (242, 172)], 4),
-         ([(188, 232), (190, 200), (186, 176)], 4), ([(94, 290), (104, 262), (106, 230)], 5), ([(124, 216), (120, 184), (130, 154)], 4),
-         ([(420, 294), (410, 266), (408, 238)], 5), ([(398, 222), (400, 190), (390, 160)], 4)]
+EAR = [(116, 252), (96, 246), (82, 262), (84, 290), (98, 310), (118, 310)]
+EAR_LINE = [(106, 266), (96, 272), (98, 290)]
+# The two cuts are short at the sides: a fringe of blunt points, or everything brushed up.
+CUTS = {
+    "fringe": ([(116, 292, 1), (104, 262), (96, 226), (72, 206, 1), (96, 186), (104, 150), (98, 116, 1), (132, 122), (160, 94), (166, 64, 1), (196, 82),
+                (236, 74), (262, 46, 1), (276, 74), (318, 80), (352, 66, 1), (356, 96), (384, 122), (418, 120, 1), (408, 152), (416, 188), (440, 208, 1), (416, 228), (408, 262), (396, 292, 1),
+                (388, 252), (376, 210, 1), (350, 220), (326, 212, 1), (322, 190), (308, 176, 1), (298, 206), (268, 228, 1), (262, 204), (246, 182, 1), (238, 208), (206, 226, 1),
+                (202, 204), (190, 188, 1), (176, 208), (144, 218, 1), (130, 246)],
+               [([(308, 176), (300, 146), (280, 120)], 6), ([(246, 182), (246, 148), (264, 116)], 6), ([(190, 188), (192, 152), (214, 122)], 6), ([(374, 208), (370, 170), (350, 134)], 6),
+                ([(120, 238), (124, 204), (138, 178)], 6)]),
+    "up": ([(116, 292, 1), (104, 262), (98, 222), (76, 196, 1), (98, 180), (102, 144), (90, 104, 1), (128, 114), (146, 84), (146, 46, 1), (186, 70), (214, 54), (224, 20, 1), (254, 52),
+            (290, 46), (318, 22, 1), (324, 62), (350, 74), (388, 56, 1), (382, 100), (404, 124), (432, 124, 1), (412, 154), (416, 188), (438, 206, 1), (414, 228), (406, 262), (396, 292, 1),
+            (390, 250), (380, 208), (352, 178), (310, 166), (268, 184, 1), (226, 166), (170, 172), (136, 204), (124, 250)],
+           [([(268, 182), (272, 140), (258, 100)], 6), ([(222, 168), (210, 130), (186, 106)], 6), ([(314, 168), (328, 132), (326, 100)], 6), ([(166, 174), (148, 154), (130, 144)], 6), ([(356, 180), (376, 158), (388, 140)], 6)]),
+}
+BEARDS = {
+    "none": [],
+    "goatee": [[(222, 384, 1), (238, 376), (256, 374), (274, 376), (290, 384, 1), (286, 412), (272, 432), (254, 452, 1), (240, 432), (226, 412)]],
+    "full": [[(104, 270, 1), (106, 320), (116, 362), (140, 396), (192, 418), (232, 426), (258, 446, 1), (282, 426), (322, 418), (372, 396), (396, 362), (406, 320), (408, 270, 1),
+              (386, 306), (372, 344), (340, 370), (296, 378), (256, 372), (216, 378), (172, 370), (140, 344), (126, 306)]],
+}
 
-def horns(colour, grow=1.12, rise=40):
+def horns(colour, grow=1.3, rise=46):
     drawn = Image.open(ASSETS / "horns/1.png").convert("RGBA")
     size = round(CELL * grow)
     big = milim.coloured(colour, drawn.getchannel("A")).resize((size, size), Image.LANCZOS)
@@ -104,49 +113,55 @@ def horns(colour, grow=1.12, rise=40):
     return out
 
 
-def back(look):
+def skin(look="charcoal", beard="none"):
+    """His head without hair: ears, face, beard."""
     image = blank()
-    fill(image, BACK, LOOKS[look][1])
-    return down(image)
-
-
-def skin():
-    image = blank()
+    for points, line in ((EAR, EAR_LINE), (flip(EAR), flip(EAR_LINE))):
+        fill(image, points, SKIN)
+        stroke(image, line, 6, SKIN_LINE, 0.6, 0.5)
     fill(image, FACE, SKIN)
+    out = down(image)
+    out.alpha_composite(chin(look, beard))
+    return out
+
+
+def chin(look, beard):
+    image = blank()
+    for points in BEARDS[beard]:
+        fill(image, points, LOOKS[look][0])
     return down(image)
 
 
-def hair(look):
+def hair(look, kind):
     """(colour, lines)"""
     colour, drawn = blank(), blank()
-    fill(colour, HAIR, LOOKS[look][0])
-    for points, width in LINES:
-        stroke(drawn, points, width, LOOKS[look][2], 0.9, 0.2, 0.2)
+    fill(colour, CUTS[kind][0], LOOKS[look][0])
+    for points, width in CUTS[kind][1]:
+        stroke(drawn, points, width, LOOKS[look][1], 0.9, 0.2, 0.2)
     return down(colour), down(drawn)
 
 
-# ---- eyes: plain dark ovals with one shine, as simple as Milim's ----------------------------
-LEFT, RIGHT, LEVEL = 190, 322, 272
+# ---- eyes: plain dark ovals, as simple as Milim's but smaller, under heavy brows --------------
+LEFT, RIGHT, LEVEL = 192, 320, 280
 
 
 def eye(image, side, lid=0.0, size=1.0, look=(0, 0), slant=0.0, shine=SHINE):
     """`lid` is how far the flat upper lid is down, `slant` how much it falls to the nose, `look` where he looks."""
     x0, sign = (LEFT, -1) if side == "left" else (RIGHT, 1)
-    x, y, wide, tall = x0 + look[0], LEVEL + look[1], 21 * size, 31 * size
+    x, y, wide, tall = x0 + look[0], LEVEL + look[1], 17 * size, 24 * size
     drawn = blank()
     fill(drawn, [(x, y - tall), (x + wide * .76, y - tall * .66), (x + wide, y + 1), (x + wide * .7, y + tall * .7),
                  (x - 1, y + tall), (x - wide * .74, y + tall * .68), (x - wide, y - 2), (x - wide * .72, y - tall * .7)], INK)
     top = y - tall + 2 * tall * lid
     if shine:
-        at = max(y - tall * .42, top + 15) if lid else y - tall * .42
-        ImageDraw.Draw(drawn).ellipse([K * (x - 13 + look[0] * .4), K * (at - 10), K * (x + look[0] * .4), K * (at + 8)], fill=(*shine, 255))
+        at = max(y - tall * .4, top + 10) if lid else y - tall * .4
+        ImageDraw.Draw(drawn).ellipse([K * (x - 9), K * (at - 6), K * (x - 1), K * (at + 5)], fill=(*shine, 255))
     if lid:
-        edge = [(x + sign * (wide + 7), top - 2 - 8 * slant), (x, top), (x - sign * (wide + 3), top + 1 + 8 * slant)]
+        edge = [(x + sign * (wide + 3), top - 1 - 6 * slant), (x - sign * (wide + 3), top + 1 + 6 * slant)]
         pixels = np.asarray(drawn).copy()
         rows, columns = np.indices(pixels.shape[:2]) / K
         pixels[..., 3] = np.where(rows < np.interp(columns, *zip(*sorted(edge))), 0, pixels[..., 3])
         drawn = Image.fromarray(pixels)
-        stroke(drawn, edge, 9, INK, 0.5, 0.6)
     image.alpha_composite(drawn)
 
 
@@ -156,30 +171,29 @@ def shut(image, side, smile=False):
     stroke(image, [(x0 + sign * 26, LEVEL + (8 if smile else -2)), (x0, LEVEL + bow), (x0 - sign * 25, LEVEL + (8 if smile else -1))], 10, INK, 0.6, 0.6)
 
 
-def brow(image, side, rise=0, slant=0.0, colour=INK):
-    """A short stroke; `rise` lifts it, `slant` drops the end by the nose."""
+def brow(image, side, rise=0, slant=0.15):
+    """A heavy, nearly straight stroke; `rise` lifts it, `slant` drops the end by the nose."""
     x0, sign = (LEFT, -1) if side == "left" else (RIGHT, 1)
-    y = 222 - rise
-    stroke(image, [(x0 - sign * 20, y + 2 + 9 * slant), (x0 + sign * 3, y - 4), (x0 + sign * 24, y + 2 - 8 * slant)], 10, colour, 0.75, 0.5)
+    y = 244 - rise
+    stroke(image, [(x0 - sign * 27, y + 1 + 11 * slant), (x0 + sign * 4, y - 3), (x0 + sign * 32, y + 3 - 8 * slant)], 17, INK, 0.75, 0.3, 0.25)
 
 
-def eyes(colours="violet", shine=SHINE, **how):
-    """One picture of both eyes, one of the brows; a side without `rise` has no brow."""
+def eyes(shine=SHINE, **how):
+    """One picture of both eyes, one of the brows."""
     drawn, lines = blank(), blank()
     for side in ("left", "right"):
         this = {**{k: v for k, v in how.items() if k not in ("left", "right")}, **how.get(side, {})}
-        kind, rise, lean = this.pop("kind", "eye"), this.pop("rise", None), this.pop("brow", 0)
+        kind, rise, lean = this.pop("kind", "eye"), this.pop("rise", 0), this.pop("brow", 0.15)
         if kind == "eye":
             eye(drawn, side, shine=shine, **this)
         else:
             shut(drawn, side, kind == "smile")
-        if rise is not None:
-            brow(lines, side, rise, lean, LOOKS[colours][4])
+        brow(lines, side, rise, lean)
     return down(drawn), down(lines)
 
 
 # ---- mouths: his own where he drew one ------------------------------------------------------
-def his(path, top=300, bold=0.8, size=1.0, at=(256, 346), turn=0):
+def his(path, top=300, bold=0.8, size=1.0, at=(256, 342), turn=0):
     """The mouth of one of his drawings, a hair bolder so a thin line survives on pale skin."""
     image = Image.open(ASSETS / path).convert("RGBA")
     ink = np.asarray(image.getchannel("A")).copy()
@@ -214,48 +228,45 @@ MOUTHS = {
     "small": lambda: filled([(244, 349), (256, 336), (268, 350), (256, 363)]),
 }
 FACES = {
-    "calm": (dict(lid=.3), "smile"),
-    "raised brow": (dict(left=dict(lid=.42), right=dict(lid=.12, rise=20)), "smile"),
-    "listening": (dict(), "smile"),
-    "thinking": (dict(look=(6, -8), right=dict(rise=14)), "flat"),
-    "knowing": (dict(lid=.46, right=dict(rise=6, brow=.2)), "knowing"),
-    "pleased": (dict(kind="smile"), "smile"),
-    "wink": (dict(left=dict(kind="smile"), right=dict(lid=.2, rise=14)), "knowing"),
-    "asleep": (dict(kind="shut"), "smile"),
-    "doubting": (dict(lid=.42, look=(-7, 0), right=dict(rise=0, brow=.7, lid=.5)), "doubt"),
-    "displeased": (dict(lid=.4, slant=.9, rise=-2, brow=1), "flat"),
-    "regret": (dict(look=(0, 4), size=.92, rise=8, brow=-.9), "down"),
-    "surprised": (dict(size=1.1, rise=22), "small"),
+    "calm": (dict(lid=.22, right=dict(rise=5)), "smile"),
+    "raised brow": (dict(left=dict(lid=.3, rise=-3), right=dict(lid=.05, rise=22, brow=-.1)), "smile"),
+    "listening": (dict(rise=7, brow=0), "smile"),
+    "thinking": (dict(look=(5, -6), left=dict(rise=2), right=dict(rise=18, brow=0)), "flat"),
+    "knowing": (dict(lid=.4, left=dict(rise=-5, brow=.3), right=dict(rise=8)), "knowing"),
+    "pleased": (dict(kind="smile", rise=5, brow=0), "smile"),
+    "wink": (dict(left=dict(kind="smile", rise=-2), right=dict(lid=.1, rise=16, brow=0)), "knowing"),
+    "asleep": (dict(kind="shut", rise=-2, brow=0), "smile"),
+    "doubting": (dict(lid=.35, look=(-6, 0), left=dict(rise=16, brow=0), right=dict(rise=-7, brow=.5)), "doubt"),
+    "displeased": (dict(lid=.3, slant=.9, rise=-7, brow=1), "flat"),
+    "regret": (dict(look=(0, 3), rise=4, brow=-.9), "down"),
+    "surprised": (dict(size=1.15, rise=20, brow=-.1), "small"),
 }
 
 
-def head(look="violet", horn=True):
+def head(look="charcoal", kind="fringe", beard="goatee", horn=True):
     """(everything behind the features, everything in front of them)"""
-    behind = back(look)
-    behind.alpha_composite(skin())
     front = Image.new("RGBA", (CELL, CELL))
-    for image in hair(look):
+    for image in hair(look, kind):
         front.alpha_composite(image)
     if horn:
-        front.alpha_composite(horns(LOOKS[look][3] if horn is True else horn))
-    return behind, front
+        front.alpha_composite(horns(LOOKS[look][2] if horn is True else horn))
+    return skin(look, beard), front
 
 
-def whole(face, look="violet", horn=True, state=(127, 179, 212), mouth=None, shine=SHINE, shared={}):
-    """The face as the orb lays it: haze, rim, back, eyes, mouth, hair, the eyes faintly through it, brows."""
-    if (look, horn) not in shared:
-        behind, front = head(look, horn)
-        shared[look, horn] = behind, front, milim.glow(behind, front)
-    behind, front, (rim, haze, _) = shared[look, horn]
+def whole(face, look="charcoal", kind="fringe", beard="goatee", horn=True, state=(127, 179, 212), mouth=None, shine=SHINE, shared={}):
+    """The face as the orb lays it: haze, rim, head, eyes, mouth, hair, brows."""
+    key = look, kind, beard, horn
+    if key not in shared:
+        behind, front = head(*key)
+        shared[key] = behind, front, milim.glow(behind, front)
+    behind, front, (rim, haze, _) = shared[key]
     how, said = FACES[face]
-    drawn, brows = eyes(look, shine, **how)
-    through = np.asarray(drawn).copy()
-    through[..., 3] = through[..., 3] * (np.asarray(front)[..., 3] / 255) * .5
+    drawn, brows = eyes(shine, **how)
     pad = (milim.GLOW - CELL) // 2
     out = Image.new("RGBA", (milim.GLOW, milim.GLOW))
     for mask in (haze, rim):
         out.alpha_composite(milim.coloured(state, mask.getchannel("A")))
-    for image in (behind, drawn, mouth or MOUTHS[said](), front, Image.fromarray(through), brows):
+    for image in (behind, drawn, mouth or MOUTHS[said](), front, brows):
         out.alpha_composite(image, (pad, pad))
     return out
 
@@ -275,7 +286,7 @@ def at_double(draw_it):
         down = once
 
 
-def sheet(path, look="violet"):
+def sheet(path, look="charcoal", kind="fringe", beard="goatee"):
     """A new OpenRaster sheet: the head large, then every face once. What another face already shows is locked."""
     import io
     import zipfile
@@ -285,15 +296,15 @@ def sheet(path, look="violet"):
     if path.exists():
         sys.exit(f"{path} exists: never written over")
     empty = lambda: Image.new("RGBA", (SHEET, SHEET))
-    names = ["add-ons", "eyebrows", "eyes", "mouths", "horns", "hair lines", "hair colour", "same mouth again", "hair and horns", "face", "hair behind",
-             "hair behind, small", "labels", "lines", "paper"]
-    open_ones = {"add-ons", "eyebrows", "eyes", "mouths", "hair lines", "hair colour", "hair behind"}
+    names = ["add-ons", "eyebrows", "eyes", "mouths", "horns", "hair lines", "hair colour", "same mouth again", "hair and horns", "beard", "face",
+             "labels", "lines", "paper"]
+    open_ones = {"add-ons", "eyebrows", "eyes", "mouths", "hair lines", "hair colour", "beard"}
     made = {name: empty() for name in names}
-    colour, lines = at_double(lambda: hair(look))
-    for name, image in {"hair colour": colour, "hair lines": lines, "hair behind": at_double(lambda: back(look)), "face": at_double(skin),
-                        "horns": horns(LOOKS[look][3]).resize((BIG, BIG), Image.LANCZOS)}.items():
+    colour, lines = at_double(lambda: hair(look, kind))
+    for name, image in {"hair colour": colour, "hair lines": lines, "face": at_double(skin), "beard": at_double(lambda: chin(look, beard)),
+                        "horns": horns(LOOKS[look][2]).resize((BIG, BIG), Image.LANCZOS)}.items():
         made[name].paste(image, (0, 0))
-    _, front = head(look)
+    _, front = head(look, kind, beard)
     spots = [(x, y) for y in range(4) for x in range(4) if x > 1 or y > 1]
     font = ImageFont.load_default(30)
     write, rule = ImageDraw.Draw(made["labels"]), ImageDraw.Draw(made["lines"])
@@ -303,13 +314,12 @@ def sheet(path, look="violet"):
     used = set()
     for (x, y), (face, (how, said)) in zip(spots, FACES.items()):
         spot = (x * CELL, y * CELL)
-        drawn, brows = eyes(look, **how)
+        drawn, brows = eyes(**how)
         made["eyes"].paste(drawn, spot)
         made["eyebrows"].paste(brows, spot)
         made["same mouth again" if said in used else "mouths"].paste(MOUTHS[said](), spot)
         used.add(said)
-        made["face"].paste(skin(), spot)
-        made["hair behind, small"].paste(back(look), spot)
+        made["face"].paste(skin(look, beard), spot)
         made["hair and horns"].paste(front, spot)
         write.text((spot[0] + 20, spot[1] + 14), face, fill=(90, 90, 100, 255), font=font)
         rule.rectangle([*spot, spot[0] + CELL, spot[1] + CELL], outline=(190, 190, 196, 255), width=2)
