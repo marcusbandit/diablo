@@ -578,7 +578,9 @@ object Bubble {
     val (his, said) = cardText(now)
     val c = card ?: Card(ctx).also { card = it }
     c.set(his, said, now.queued)
-    val fresh = !c.isAttachedToWindow
+    // Its parent is there the moment it is added, while it only counts as attached after its first frame:
+    // two updates in between would add it twice, which ends the app.
+    val fresh = c.parent == null
     if (fresh) {
       cardParams = params(cardWidth(), WindowManager.LayoutParams.WRAP_CONTENT)
     }
@@ -632,7 +634,7 @@ object Bubble {
     c.animate().cancel()
     c.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(if (quick) 90L else 220L).setListener(object : AnimatorListenerAdapter() {
       override fun onAnimationEnd(animation: Animator) {
-        if (c.isAttachedToWindow) wm?.removeViewImmediate(c)
+        if (c.parent != null) wm?.removeViewImmediate(c)
       }
     }).start()
   }
