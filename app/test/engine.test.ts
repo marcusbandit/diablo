@@ -98,7 +98,7 @@ describe("the outbox", () => {
     await e.start();
     await until(() => e.state.link === "online");
     const out = await e.resolve("exercise", "that one where I bounce on my toes");
-    expect(out?.match).toMatchObject({ name: "Pogo hops", known: false, group: "legs" });
+    expect(out?.match).toMatchObject({ name: "Toe bounces", known: false, group: "legs" });
     expect(out?.also.map((a) => a.id)).toEqual(["calf raises", "jump rope"]);
   });
 

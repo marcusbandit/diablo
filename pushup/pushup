@@ -298,7 +298,7 @@ def inbox_entry(e, now):
         if isinstance(e.get("tendons"), dict):
             out["tendons"] = e["tendons"]
         if ex_name not in EXERCISES and ex_name not in STRETCHES and ex_name not in catalog.LOGGED:
-            catalog.register_custom(ex_name, CUSTOM_EXERCISES, muscles=e.get("muscles"), tendons=e.get("tendons"), timed=e.get("timed"), point=e.get("point"))
+            catalog.register_custom(ex_name, CUSTOM_EXERCISES, group=e.get("group"), muscles=e.get("muscles"), tendons=e.get("tendons"), timed=e.get("timed"), point=e.get("point"))
         return out
     if res in ("hurt", "healed"):
         part = e.get("part")
@@ -1324,9 +1324,7 @@ def hurt_weight(exercise, h):
             if kind == "tendon":
                 best = max(best, e.get("tendons", {}).get(name, 0) * 1.4)
             else:
-                inf = catalog.spot_info(name)
-                base = inf.get("base", name) if inf else name
-                best = max(best, e.get("muscles", {}).get(base, 0))
+                best = max(best, catalog.leans_on(exercise, name))
         return best
     return e["parts"].get(h["part"], 0)
 
@@ -1394,7 +1392,6 @@ def option(cfg, entries, exercise, load, now=None, day_plan=None):
     top = max(slider_top(round(cfg["reps_max"] * catalog.info(exercise)["scale"])), slider_top(goal))
     out = {
         "exercise": exercise, "goal": goal, "top": top, "why": why,
-        "muscles_text": catalog.muscle_summary(exercise),
         "point": catalog.point_of(exercise),
     }
     if h:
@@ -3091,6 +3088,7 @@ def main():
     p.add_argument("--recovery", choices=catalog.RECOVERY_MODES, default=catalog.RECOVERY_MODES[0])
     p.add_argument("--quiet", action="store_true")
     p.add_argument("--start-timer", action="store_true")  # for tests and screenshots
+    p.add_argument("--hover", default="")  # for screenshots: the pointer on this muscle, or "map" for beside one
     p.add_argument("--hurt", action="store_true")  # for screenshots: open "It hurts" straight away
     p.add_argument("--timer-at", type=float, default=-1)  # start the timer this many seconds in
     p.add_argument("--get-ready", type=float, default=10)  # the countdown before a hold, 0 for none

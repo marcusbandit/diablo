@@ -106,7 +106,7 @@ class TestDayScheduleAndRecovery(unittest.TestCase):
         tue = dt.datetime(2026, 3, 3, 14, 0).timestamp()
         dp_core = schedule.day_plan(self.cfg(), [], now=tue, day_of=day_of)
         self.assertEqual(dp_core["focus"], "core")
-        self.assertIn("lying leg raises", dp_core["exercises"])
+        self.assertIn("hollow hold", dp_core["exercises"])
 
         wed = dt.datetime(2026, 3, 4, 14, 0).timestamp()
         dp_pull = schedule.day_plan(self.cfg(), [], now=wed, day_of=day_of)

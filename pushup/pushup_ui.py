@@ -211,6 +211,8 @@ WORDS = {
     "list_title": "Your exercises",
     "list_done": "Done",
     "start_stretch": "Start stretch",
+    "work_chart": "Estimated muscle work",
+    "stretch_chart": "Estimated stretch",
 }
 HOLD_W = 420  # the Log it button's width: 360 plus its padding
 PAIN_SCALE = 6  # the body map you click when it hurts: big enough to hit a forearm
@@ -651,9 +653,10 @@ def muscles_of(name):
     """(work, stretch) for one move or activity, as body map input."""
     if name in catalog.ACTIVITIES:
         a = catalog.ACTIVITIES[name]
-        return a["muscles"], a.get("stretch", {})
+        return catalog.on_map(a["muscles"]), a.get("stretch", {})
     x = catalog.info(name)
-    return ({}, x.get("muscles", {})) if x.get("stretch") else (x.get("muscles", {}), {})
+    worked = catalog.on_map(x.get("muscles", {}))
+    return ({}, worked) if x.get("stretch") else (worked, {})
 
 
 def tint_for(name):
@@ -661,19 +664,130 @@ def tint_for(name):
 
 
 class MuscleView(Gtk.DrawingArea):
-    """The body map, front and back."""
+    """The body map, front and back. With on_hover it lights the muscle under the pointer, on both sides of
+    the body, and says which: on_hover(whether the pointer is on the map, the muscle or None)."""
 
-    def __init__(self, work=None, stretch=None, scale=2):
+    def __init__(self, work=None, stretch=None, scale=2, on_hover=None):
         super().__init__()
         self.work, self.stretch, self.scale = work or {}, stretch or {}, scale
+        self.hot, self.on_hover, self.came_in = None, on_hover, None
         w, h = musclemap.size(scale)
         self.set_content_width(w)
         self.set_content_height(h)
-        self.set_draw_func(lambda _a, cr, _w, _h: musclemap.draw(cr, self.work, self.stretch, self.scale))
+        self.set_draw_func(self.draw)
+        if on_hover:
+            motion = Gtk.EventControllerMotion()
+            motion.connect("enter", lambda _c, x, y: setattr(self, "came_in", (x, y)))
+            motion.connect("motion", self.moved)
+            motion.connect("leave", lambda *_: self.left())
+            self.add_controller(motion)
+
+    def draw(self, _area, cr, _w, _h):
+        lit = musclemap.hovered(self.work.get(self.hot, 0), self.stretch.get(self.hot, 0))
+        marks = {(self.hot, side): lit for side in ("left", "right")} if self.hot else None
+        musclemap.draw(cr, self.work, self.stretch, self.scale, marks=marks)
+
+    def moved(self, _c, x, y):
+        # A card that opens under a pointer lying still keeps its number: only a real move counts.
+        if self.came_in and math.hypot(x - self.came_in[0], y - self.came_in[1]) < 3:
+            return
+        self.came_in = None
+        spot = musclemap.hit(x / self.scale, y / self.scale)
+        self.hover(spot[0] if spot else None)
+
+    def hover(self, muscle):
+        self.hot = muscle
+        self.queue_draw()
+        self.on_hover(True, muscle)
+
+    def left(self):
+        self.hot, self.came_in = None, None
+        self.queue_draw()
+        self.on_hover(False, None)
 
     def show(self, work, stretch):
         self.work, self.stretch = work or {}, stretch or {}
         self.queue_draw()
+
+
+class HitsChart(Gtk.DrawingArea):
+    """How hard a move works each muscle, hardest first. The muscle under the pointer is the bright row, and
+    one the move leaves alone gets a row of its own at the bottom, so every region says its name."""
+
+    WIDTH, ROW, BAR, TOP, SHARE = 320, 22, 10, 32, 46
+
+    def __init__(self):
+        super().__init__()
+        self.rows, self.hot, self.title, self.color, self.left = [], None, "", WORKED, 96
+        self.set_content_width(self.WIDTH)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_halign(Gtk.Align.CENTER)
+        self.set_can_target(False)
+        self.set_draw_func(self.draw)
+
+    def set_move(self, name):
+        self.rows = catalog.hits(name)
+        # The bars start clear of the longest name in bold, so they hold still as the pointer moves between muscles.
+        self.left = min(170, 12 + max([84, *(self.name_width(row[1]) for row in self.rows)]))
+        self.color = tint_for(name)
+        self.title = WORDS["stretch_chart" if catalog.is_stretch(name) else "work_chart"]
+        self.set_content_height(self.TOP + self.ROW * (len(self.rows) + 1))
+        self.queue_draw()
+
+    def name_width(self, name):
+        layout = self.create_pango_layout(name)
+        desc = Pango.FontDescription.from_string(f"{SANS} Bold")
+        desc.set_absolute_size(14 * Pango.SCALE)
+        layout.set_font_description(desc)
+        return layout.get_pixel_size()[0]
+
+    def mark(self, muscle):
+        self.hot = muscle
+        self.queue_draw()
+
+    def draw(self, _area, cr, _w, _h):
+        rows = list(self.rows)
+        if self.hot and self.hot not in [m for m, _, _ in rows]:
+            rows.append((self.hot, catalog.spot_label(self.hot), 0))
+        text_at(cr, self.title, 0, 0, SLATE["fg8"], 15, align=0)
+        for i, (muscle, name, share) in enumerate(rows):
+            y, on = self.TOP + i * self.ROW, muscle == self.hot
+            color = SLATE["fg10" if on else "fg7" if self.hot else "fg9"]
+            text_at(cr, name, 0, y, color, 14, align=0, bold=on)
+            text_at(cr, f"{round(share * 100)}%", self.WIDTH, y, color, 14, align=1, bold=on)
+        left, full = self.left, self.WIDTH - self.left - self.SHARE
+        for i, (muscle, _, share) in enumerate(rows):
+            top, faint = self.TOP + i * self.ROW + 4, self.hot and muscle != self.hot
+            cr.set_source_rgb(*rgb(SLATE["bg4"]))
+            cr.rectangle(left, top, full, self.BAR)
+            cr.fill()
+            if share:
+                cr.set_source_rgba(*rgb(self.color), 0.5 if faint else 1)
+                cr.rectangle(left, top, max(2, round(full * share)), self.BAR)
+                cr.fill()
+
+
+def with_chart(column, scale=3, busy=lambda: False):
+    """The body map and the column beside it, joined: pointing at the map lays the chart over the column,
+    which keeps its size and place, so nothing on the card moves. A column that is counting a hold or
+    showing the result stays in sight. Returns (map, chart, column)."""
+    chart = HitsChart()
+    chart.set_opacity(0)
+    over = Gtk.Overlay()
+    over.set_child(column)
+    over.add_overlay(chart)
+    over.set_hexpand(True)
+
+    def point(on, muscle):
+        on = on and bool(chart.rows) and not busy()
+        chart.mark(muscle)
+        chart.set_opacity(1 if on else 0)
+        column.set_opacity(0 if on else 1)
+
+    view = MuscleView(scale=scale, on_hover=point)
+    view.set_valign(Gtk.Align.CENTER)
+    view.set_margin_end(10)
+    return view, chart, over
 
 
 class PainMap(Gtk.DrawingArea):
@@ -748,7 +862,7 @@ class PainMap(Gtk.DrawingArea):
             else:
                 inf = catalog.spot_info(name)
                 base = inf.get("base", name) if inf else name
-                marks[(base, side)] = musclemap.PAIN
+                marks.update({(m, side): musclemap.PAIN for m in catalog.SPLIT.get(base, (base,))})
         if self.hot:
             name, side, kind = self.hot[0], self.hot[1], self.hot[2] if len(self.hot) > 2 else "muscle"
             if kind == "tendon":
@@ -1797,6 +1911,9 @@ class Card:
             self.passed = json.loads(self.args.swapped)
         if self.args.value is not None and self.reminder_mode:
             self.adj.set_value(self.args.value)
+        if self.reminder_mode and self.args.hover:
+            self.muscles.left = lambda: None
+            self.muscles.hover(self.args.hover if self.args.hover != "map" else None)
         if self.reminder_mode and self.args.hurt:
             self.say_hurt()
         if self.reminder_mode and self.args.remove:
@@ -2230,13 +2347,7 @@ class Card:
 
         # The move and the muscles it hits on the left, how many on the right.
         self.figure = FigureView(move_for(self.exercise), tint_for(self.exercise), crop=STAGE_CROP)
-        self.muscles = MuscleView(*muscles_of(self.exercise), scale=3)
-        self.muscles.set_valign(Gtk.Align.CENTER)
-        self.muscles.set_margin_end(10)
         self.figure.set_valign(Gtk.Align.END)
-        stage = hbox(0, self.figure, self.muscles)
-        stage.add_css_class("stage")
-        stage.set_valign(Gtk.Align.CENTER)
         self.hero = PixelText(str(n), 144, SLATE["fg10"])
         self.unit = PixelText("", 27, SLATE["fg9"])
         self.unit.set_margin_top(10)
@@ -2253,7 +2364,11 @@ class Card:
         count.set_valign(Gtk.Align.CENTER)
         count.set_hexpand(True)
         count.set_size_request(320, -1)
-        self.stage_row = stage_row = hbox(24, stage, count)
+        self.muscles, self.chart, beside = with_chart(count, busy=lambda: self.timer or self.lead or self.closing)
+        stage = hbox(0, self.figure, self.muscles)
+        stage.add_css_class("stage")
+        stage.set_valign(Gtk.Align.CENTER)
+        self.stage_row = stage_row = hbox(24, stage, beside)
         stage_row.set_margin_top(18)
 
         self.swap_btn = keyed("Another stretch" if self.stretching else "Another exercise", "Tab", "pill",
@@ -2367,7 +2482,8 @@ class Card:
             self.eyebrow.set_text(self.session_brow(o))
         self.figure.set_move(move_for(self.exercise))
         self.muscles.show(*muscles_of(self.exercise))
-        hits = o.get("muscles_text") or catalog.muscle_summary(self.exercise)
+        self.chart.set_move(self.exercise)
+        hits = catalog.muscle_summary(self.exercise)
         self.hits_label.set_label(f"Hits: {hits}" if hits else " ")
         self.hits_label.set_visible(bool(hits))
         if self.stretching:
@@ -3072,6 +3188,7 @@ class Card:
             enter(state["phase"] + 1)
         tick()
         self.timer = GLib.timeout_add(100, tick)
+        self.muscles.left()
         self.publish()
 
     def chime(self, sound="/usr/share/sounds/freedesktop/stereo/complete.oga"):
@@ -3119,6 +3236,7 @@ class Card:
             return
         lead = {"end": time.monotonic() + n - skip, "shown": None, "total": n, "brow": self.eyebrow.text}
         self.lead = lead
+        self.muscles.left()  # the count takes the chart's place, pointer or not
         self.eyebrow.set_text(WORDS["countdown_brow"])
         self.unit.set_text(WORDS["countdown_unit"], 18)
         self.hero.set_color(SLATE["fg10"])
@@ -3368,6 +3486,8 @@ class Card:
         if self.closing:
             return
         self.closing = close
+        if close and self.reminder_mode:
+            self.muscles.left()  # the result shows, not the chart
         if close and self.card_off is not None:
             self.card.set_cursor_from_name("default")  # the ending screen holds still
         self.key_released = False
@@ -4272,9 +4392,6 @@ class Card:
 
         # The detail: the move big on the left, how much on the right.
         self.add_figure = FigureView(figure.TRAINING["other"], WORKED, crop=STAGE_CROP)
-        self.add_muscles = MuscleView(scale=3)
-        self.add_muscles.set_valign(Gtk.Align.CENTER)
-        self.add_muscles.set_margin_end(10)
         self.add_figure.set_valign(Gtk.Align.END)
         self.add_amount = PixelText("60", 108, SLATE["fg10"])
         self.add_amount.set_halign(Gtk.Align.START)
@@ -4307,9 +4424,10 @@ class Card:
         self.add_unit.set_margin_bottom(14)
         info_col.set_valign(Gtk.Align.CENTER)
         info_col.set_hexpand(True)
+        self.add_muscles, self.add_chart, beside = with_chart(info_col)
         stage = hbox(0, self.add_figure, self.add_muscles)
         stage.add_css_class("stage")
-        top = hbox(28, stage, info_col, center=False)
+        top = hbox(28, stage, beside, center=False)
         self.log_button = button("Log it", "primary huge", self.add_log)
         log = self.log_button
         log.set_halign(Gtk.Align.CENTER)
@@ -4349,6 +4467,7 @@ class Card:
         self.add_figure.set_move(move_for(name))
         self.add_figure.accent = tint_for(name)
         self.add_muscles.show(*muscles_of(name))
+        self.add_chart.set_move(name)
         training = kind == "training"
         self.add_head.set_text(catalog.ACTIVITIES[name]["name"] if training else title_case(name))
         if training:

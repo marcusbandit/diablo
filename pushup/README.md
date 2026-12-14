@@ -3,12 +3,14 @@
 A random set of home exercises about once an hour, shown as a full-screen card on Hyprland's
 overlay layer, so it lands on top of fullscreen video and games.
 
-- Twenty-six exercises, from push-ups and Bulgarian split squats to pike push-ups, cossack squats,
+- Over forty exercises, from push-ups and Bulgarian split squats to pike push-ups, cossack squats,
   hollow holds and compression holds, the L-sit's floor version. Most need nothing but a floor, a
   wall or a chair. The rest need gear, and you say what you have on the intro's moves page or with
   `pushup gear on table`: a pull-up bar, a sturdy table, two chairs, parallettes. A move whose gear
   you lack never comes up. Holds count seconds. Each plays
-  as a looping pixel figure next to a front and back body map of the muscles it hits.
+  as a looping pixel figure next to a front and back body map of the muscles it hits. Point at the map
+  and a bar chart of them takes the place of the number; the muscle under the pointer lights up, with
+  its name and share. The shares are estimates, and `docs/muscles.md` says what they rest on.
   "Another exercise" (or Tab) swaps to the next one with its own goal.
 - The list rotates. Each day takes one exercise from each family on it (`rounds.py`). Push-ups, dips, rows, legs and core
   come every day, and which push-up, row, leg or core move it is changes from day to day. Calves, planche, lever,
@@ -299,6 +301,8 @@ in three dimensions between them, and `rise` scrolls the wall so the climb never
 Moves a side view cannot show (deep squat, pancake, pigeon, side plank) are `Posed`: the frames are
 points in space, and `yaw` near 60 to 75 degrees looks at them from the front. A pixel of
 space around the forearms keeps them apart from the body behind.
+Push-ups are seen from ahead and a little above (`ARM_VIEW`), where hand width and elbow angle show;
+they match what the instruction says, and `tests/test_pushup_muscles.py` measures them.
 `musclemap.py` draws the body map; muscles per move live in `catalog.py`.
 
 `scripts/live.sh` shows a real card for five

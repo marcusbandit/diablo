@@ -76,7 +76,10 @@ LIBRARY = (
     ("leg extensions", "Leg extensions", "legs", False, ()),
     ("leg curls", "Leg curls", "legs", False, ("hamstring curls",)),
     ("calf raises", "Calf raises", "legs", False, ("calves", "heel raises")),
+    ("pogo hops", "Pogo hops", "legs", True, ("barefoot pogo hops", "pogos", "pogo jumps")),
     ("lying leg raises", "Lying leg raises", "core", False, ("leg raises", "straight leg raises", "floor leg raises", "leg lifts", "lying straight leg raises")),
+    ("dip bar knee raises", "Dip bar knee raises", "core", False, ("knee raises", "captain's chair knee raises", "captain's chair", "support knee raises")),
+    ("reverse crunches", "Reverse crunches", "core", False, ("lying hip curl",)),
     ("hollow hold", "Hollow hold", "core", True, ("hollow body hold",)),
     ("hollow rocks", "Hollow rocks", "core", False, ("hollow body rocks",)),
     ("dragon flag negatives", "Dragon flag negatives", "core", False, ("dragon flags", "dragon flag")),
@@ -84,7 +87,7 @@ LIBRARY = (
     ("crunches", "Crunches", "core", False, ()),
     ("bicycle crunches", "Bicycle crunches", "core", False, ("bicycles",)),
     ("hanging leg raises", "Hanging leg raises", "core", False, ()),
-    ("hanging knee raises", "Hanging knee raises", "core", False, ("knee raises",)),
+    ("hanging knee raises", "Hanging knee raises", "core", False, ()),
     ("russian twists", "Russian twists", "core", False, ()),
     ("v-ups", "V-ups", "core", False, ("v ups", "jackknives")),
     ("flutter kicks", "Flutter kicks", "core", False, ()),
@@ -119,20 +122,25 @@ POINTS = {
     "wide inverted rows": "Upper back, rhomboids, and rear delts under your table.",
     "scapular rows": "Straight-arm shoulder blade retraction. Builds the lat lock for front lever.",
     "tuck front lever": "Lats and abs holding horizontal under the table. Direct front lever hold.",
-    "lying leg raises": "Lower abs and hip flexors. Straight-leg lifts for core and front lever.",
-    "hollow hold": "Deep abs and lower back brace. The bodyline for planche and front lever.",
-    "hollow rocks": "Dynamic abs and hollow bodyline control.",
-    "dragon flag negatives": "Full straight-body core strength holding a table leg.",
-    "dead bugs": "Deep core stability with zero tendon load.",
-    "flutter kicks": "Lower abs and hip flexor endurance.",
-    "v-ups": "Full upper and lower abs compression.",
+    "lying leg raises": "Hip flexors first. Lower abs only hold the pelvis still behind them.",
+    "hollow hold": "Lower abs, upper abs, and hip flexors. Planche and front lever body line.",
+    "hollow rocks": "Lower abs, upper abs and hip flexors, rocking in the hollow body line.",
+    "dragon flag negatives": "Lower and upper abs, plus lats, keeping your whole body straight.",
+    "dead bugs": "Lower abs and upper abs, easy on the tendons.",
+    "flutter kicks": "Hip flexors first, with lower abs holding steady behind them.",
+    "v-ups": "Upper abs, hip flexors, and lower abs working close together.",
     "bulgarian split squats": "Single-leg quads, glutes, and balance using a chair.",
     "cossack squats": "Inner thighs, quads, and hip opening for climbing.",
+    "seated pike ups": "Hip flexors, then quads and lower abs. Helps L-sit and planche.",
+    "compression hold": "Hip flexors, then quads and lower abs. Floor L-sit strength.",
+    "dip bar knee raises": "Lower abs, upper abs close behind. The hip curl at the top makes it count.",
+    "reverse crunches": "Lower abs first, upper abs close behind. Hip flexors do little.",
+    "pogo hops": "Calves, foot muscles, and Achilles tendon. Springy ankles.",
 }
 
 PUSHUP_KEY = {"l-sit": "L-sit"}
 
-DEFAULTS = ("push-ups", "wide push-ups", "lying leg raises", "inverted rows", "planche lean", "hollow hold", "bulgarian split squats", "squats")
+DEFAULTS = ("push-ups", "wide push-ups", "dip bar knee raises", "inverted rows", "planche lean", "hollow hold", "bulgarian split squats", "squats")
 
 BY_ID = {
     row[0]: {"id": row[0], "name": row[1], "group": row[2], "timed": row[3], **({"point": POINTS[row[0]]} if row[0] in POINTS else {})}
@@ -177,6 +185,10 @@ PHRASE_HINTS = (
     (("hand", "lever"), "tuck planche"),
     (("hanging", "lever"), "tuck front lever"),
     (("lever", "table"), "tuck front lever"),
+    (("pogo",), "pogo hops"),
+    (("captain", "chair"), "dip bar knee raises"),
+    (("dip", "bar", "knee"), "dip bar knee raises"),
+    (("reverse", "crunch"), "reverse crunches"),
     (("close", "push"), "diamond push-ups"),
     (("wide", "push"), "wide push-ups"),
     (("incline", "push"), "incline push-ups"),
@@ -185,18 +197,20 @@ PHRASE_HINTS = (
 
 
 def infer_group(name):
+    """The body area a name points at, empty when it says nothing: a guess would be shown as if it were known."""
     low = " ".join(str(name or "").lower().split())
     if any(w in low for w in ("push", "bench", "press", "dip", "fly", "tricep", "chest", "pec", "shoulder", "delt", "planche", "handstand")):
         return "push"
     if any(w in low for w in ("pull", "chin", "row", "lat", "curl", "bicep", "lever", "hang", "shrug", "forearm", "grip", "climb")):
         return "pull"
-    if any(w in low for w in ("squat", "lunge", "leg press", "leg ext", "leg curl", "deadlift", "rdl", "glute", "calf", "calves", "hip thrust", "nordic", "step-up", "wall sit")):
+    if any(w in low for w in ("squat", "lunge", "leg press", "leg ext", "leg curl", "deadlift", "rdl", "glute", "calf", "calves", "hip thrust", "nordic", "step-up", "wall sit", "pogo")) \
+            or re.search(r"\bhop(s|ping)?\b", low):
         return "legs"
-    if any(w in low for w in ("ab", "core", "plank", "hollow", "crunch", "leg raise", "sit-up", "twist", "oblique", "dragon", "dead bug", "flutter", "v-up", "compression", "pike up", "rollout")):
+    if re.search(r"\babs?\b", low) or any(w in low for w in ("core", "plank", "hollow", "crunch", "leg raise", "knee raise", "sit-up", "twist", "oblique", "dragon", "dead bug", "flutter", "v-up", "compression", "pike up", "rollout")):
         return "core"
     if any(w in low for w in ("run", "jump", "burpee", "cardio", "hiit", "swing", "rope", "climber", "sprint")):
         return "cardio"
-    return "push"
+    return ""
 
 
 def infer_timed(name):
@@ -240,6 +254,8 @@ def read_custom(path):
     for ident, meta in raw.items():
         if isinstance(ident, str) and isinstance(meta, dict):
             cid = clean_id(ident)
+            if squash(cid) in INDEX:
+                continue
             out[cid] = {
                 "id": cid,
                 "name": display_name(meta.get("name") or cid),
