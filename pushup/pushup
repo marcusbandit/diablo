@@ -1559,7 +1559,7 @@ def bss_plan(cfg, entries, n, day):
 
 
 def rows_plan(cfg, entries, n, day, now):
-    """Inverted rows at the table edge, the pull the push-ups were missing: three sets a day, four from
+    """Inverted rows between the dip bars, the pull the push-ups were missing: three sets a day, four from
     the third week. The goal is learned from your sets like any other move's; `goal` is the top of
     what the next card can ask, recovery trim included, for logging one from the launcher."""
     today_sets = [e for e in entries if exercise_of(e) == ROWS and did(e) > 0 and day_of(e["ts"]) == day]
@@ -1617,7 +1617,7 @@ def side_due(cfg, entries, now, moves):
 
 def challenge_offer(cfg, entries, now=None):
     """The card in the challenge: push-ups, feet up first once you've switched them on, and on their
-    turn a set of Bulgarians, each leg, or of rows at the table edge. Tab swaps between them."""
+    turn a set of Bulgarians, each leg, or of rows between the dip bars. Tab swaps between them."""
     now = time.time() if now is None else now
     c = challenge(cfg, entries, now)
     load = catalog.guessed_loads(cfg, entries, now)[0]
@@ -2497,7 +2497,7 @@ def describe_challenge(c):
                                       f"{c['done']} of {c['target']} if you want them anyway (pushup now)",
              f"feet up    {'on: decline push-ups first, plain ones on Tab' if c['feet_up'] else 'off until you say so (pushup challenge feet-up on)'}",
              f"bulgarians {c['bss']['sets']} of {c['bss']['cap']} sets today, {c['bss']['goal']} each leg a set",
-             (f"rows       {c['rows']['sets']} of {c['rows']['cap']} sets today at the table edge, up to {c['rows']['goal']} a set"
+             (f"rows       {c['rows']['sets']} of {c['rows']['cap']} sets today between the dip bars, up to {c['rows']['goal']} a set"
               if c["rows"]["cap"] else "rows       off (pushup challenge rows on)"),
              (f"stretches  every {load_config()['challenge_stretch_every']} cards once the target is in, David's: "
               f"{', '.join(challenge_stretches(None))}" if c["stretching"] else "stretches  off (pushup stretches on)")]
@@ -2536,7 +2536,7 @@ def cmd_challenge(args):
         if args.value:
             cfg["rows"] = args.value == "on"
             save_config(cfg)
-        print("Rows: " + ("on. Inverted rows at the table edge get their own turn, a few sets a day." if cfg["rows"]
+        print("Rows: " + ("on. Inverted rows between the dip bars get their own turn, a few sets a day." if cfg["rows"]
                           else "off. Push-ups and Bulgarians only. pushup challenge rows on brings them back."))
         return
     if not challenge_on(cfg):

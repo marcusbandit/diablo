@@ -42,11 +42,22 @@ class TestAnatomyAndCatalog(unittest.TestCase):
         home_gear = ["chair", "table"]
         self.assertFalse(catalog.can_do("assisted pull-ups", home_gear))
         self.assertFalse(catalog.can_do("pull-ups", home_gear))
-        self.assertTrue(catalog.can_do("inverted rows", home_gear))
+        self.assertTrue(catalog.can_do("wide inverted rows", home_gear))
         self.assertTrue(catalog.can_do("tuck front lever", home_gear))
         self.assertTrue(catalog.can_do("planche lean", home_gear))
         self.assertTrue(catalog.can_do("lying leg raises", home_gear))
         self.assertTrue(catalog.can_do("incline push-ups", home_gear))
+
+    def test_inverted_rows_need_the_dip_bars_and_say_so(self):
+        self.assertFalse(catalog.can_do("inverted rows", ["chair", "table"]))
+        self.assertTrue(catalog.can_do("inverted rows", ["parallettes"]))
+        self.assertEqual(catalog.GEAR["inverted rows"], catalog.GEAR["dips"])
+        for text in (catalog.how("inverted rows"), catalog.point_of("inverted rows"), " ".join(catalog.place("inverted rows")),
+                     exercises.POINTS["inverted rows"]):
+            self.assertNotIn("table", text.lower())
+        how = catalog.how("inverted rows").lower()
+        for said in ("between your dip bars", "palms in", "hips up", "elbows close", "hands beside your chest"):
+            self.assertIn(said, how)
 
     def test_natural_language_phrase_resolution(self):
         self.assertEqual(exercises.resolve("laying on my back raising straight legs up and down"), "lying leg raises")
@@ -87,10 +98,10 @@ class TestAnatomyAndCatalog(unittest.TestCase):
 class TestDayScheduleAndRecovery(unittest.TestCase):
     def cfg(self, **over):
         base = {
-            "gear": ["chair", "table"],
+            "gear": ["chair", "table", "parallettes"],
             "goals": ["planche", "front_lever", "core", "climbing", "physique"],
             "split": dict(schedule.DEFAULT_SPLIT),
-            "exercises": list(catalog.DEFAULT_EXERCISES),
+            "exercises": [*catalog.DEFAULT_EXERCISES, "inverted rows"],
         }
         base.update(over)
         return base
@@ -181,6 +192,41 @@ class TestIsometricFigures(unittest.TestCase):
                         self.assertLess(abs(joint[2]), z - 1, (name, i))
                         if name == "dips":
                             self.assertGreater(joint[1], 1.5, i)
+
+    def test_inverted_rows_hang_between_the_dip_bars(self):
+        move = figure.MOVES["inverted rows"]
+        (x0, x1, top, z), = [a for kind, *a in move.props if kind == "rails"]
+        self.assertEqual((top, z), next((a[2], a[3]) for kind, *a in figure.MOVES["dips"].props if kind == "rails"))
+        low, up = move.phases[:2]
+        bottom, pulled = (figure.skeleton_3d(move.at(t)) for t in (0, low + up))
+        feet = [bottom["limbs"][side]["leg"][2:] for side in (0, 1)]
+        hands = [bottom["limbs"][side]["arm"][2] for side in (0, 1)]
+        for i in range(48):
+            sk = figure.skeleton_3d(move.at(move.period * i / 48))
+            for side, bar in ((0, z), (1, -z)):
+                (shoulder, _, hand), (_, knee, ankle, toe) = (sk["limbs"][side][limb] for limb in ("arm", "leg"))
+                self.assertTrue(x0 < hand[0] < x1 and abs(hand[1] - top) <= 1 and abs(hand[2] - bar) <= 1, i)
+                self.assertLess(figure.vlen(figure.vsub(hand, hands[side])), 0.1, i)
+                for joint, planted in zip((ankle, toe), feet[side]):
+                    self.assertLess(figure.vlen(figure.vsub(joint, planted)), 0.1, i)
+                    self.assertLess(joint[1], 2, i)
+                for joint in (shoulder, knee, ankle, toe):
+                    self.assertLess(abs(joint[2]), z - 1, i)
+                thigh, back = (math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in ((knee, sk["hip"]), (sk["hip"], sk["shoulder"])))
+                self.assertAlmostEqual(math.degrees(thigh - back), 0, delta=3, msg=i)
+                shin = math.atan2(ankle[1] - knee[1], ankle[0] - knee[0])
+                self.assertTrue(80 <= math.degrees((thigh - shin) % (2 * math.pi)) <= 120, i)
+        shoulder, _, hand = bottom["limbs"][0]["arm"]
+        self.assertGreater(figure.vlen(figure.vsub(hand, shoulder)), figure.ARM - 0.5)
+        self.assertLess(shoulder[1], top - 12)
+        shoulder, elbow, hand = pulled["limbs"][0]["arm"]
+        self.assertAlmostEqual(shoulder[1], top, delta=3)
+        along = figure.vnorm(figure.vsub(pulled["shoulder"], pulled["hip"]))
+        reach = figure.vdot(figure.vsub(hand, pulled["hip"]), along) / figure.TORSO
+        self.assertTrue(0.5 < reach < 0.85, reach)
+        behind = figure.vsub(elbow, pulled["hip"])
+        self.assertLess(along[0] * behind[1] - along[1] * behind[0], -3)
+        self.assertLess(abs(elbow[2]), z)
 
     def test_a_body_through_a_table_is_caught(self):
         dips = figure.MOVES["dips"]
