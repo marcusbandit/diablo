@@ -504,16 +504,20 @@ def gather(query, lat, lon, stores):
 
 def budget(now=None):
     """(line, kcal left): what he ate, what he burns by the end of the day, and what is left."""
-    from . import health
+    from . import goals, health, meals
 
     now = time.time() if now is None else now
     report = health.current(now)
     eaten, _count = health.eaten(report, now)
     deficit = _int(settings.get("food.deficit_kcal"), DEFAULT_DEFICIT)
     target = _int(settings.get("food.target_kcal"), None)
+    aim = goals.every(meals.recent_days(now), now)[goals.KCAL]
     parts = [f"eaten {eaten} kcal today"]
     if target:
         parts.append(f"his set target is {target} kcal")
+    elif aim["by"] in (goals.HIM, goals.MEASURED):
+        target = aim["high"]
+        parts.append(f"his target is {goals.bounds(aim)}")
     elif report and report.get("total_kcal"):
         burned = report["total_kcal"]
         projected = project(report)

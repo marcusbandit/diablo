@@ -2166,10 +2166,19 @@ def meals_state(_: None = Depends(require_token)):
 
 
 @app.get("/v1/meals/days")
-def meals_days(since: str, until: str, detail: str | None = None, _: None = Depends(require_token)):
-    """The meal log by day, with calories, nutrients and what he burned, for the app's charts."""
+def meals_days(since: str, until: str, detail: str | None = None, average: str | None = None, _: None = Depends(require_token)):
+    """The meal log by day, with calories, nutrients, what he burned and how it stands against his targets."""
     try:
-        return modules.meals.days(since, until, detail)
+        return modules.meals.days(since, until, detail, average)
+    except modules.meals.MealError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/v1/meals/goal")
+def meals_goal(key: str, since: str, until: str, _: None = Depends(require_token)):
+    """One daily target, why it is what it is, and the foods that gave the most of it."""
+    try:
+        return modules.meals.goal_detail(key, since, until)
     except modules.meals.MealError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
