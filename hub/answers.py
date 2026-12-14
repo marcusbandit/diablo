@@ -194,6 +194,7 @@ _DIGITS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": 
            "9": "nine", "10": "ten", "100": "one hundred", "1000": "one thousand"}
 _GLUE = frozenset("です だ ます ね よ か な は が を に の も と で さ わ とても あの えっと うん はい".split())
 SCRIPT = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]")
+INVENTED = re.compile("ご視聴|ご清聴|チャンネル登録|次の動画|字幕|お会いしましょう")
 SCRIPT_RUN = re.compile(f"{SCRIPT.pattern}+")
 _OBJECTS = re.compile(
     r"^(?:(?:no|nope|wait|hey|hold on|but|well|okay|ok|um|uh|sorry) )*"

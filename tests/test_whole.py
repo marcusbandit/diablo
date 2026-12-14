@@ -91,6 +91,10 @@ class SpacesCase(unittest.TestCase):
     def test_a_japanese_word_gets_its_space_when_english_comes_before_it(self):
         self.assertEqual(livewords.settled("鳥を and", "the を and it", "the を and it sings"), "the を and it sings")
 
+    def test_a_word_that_stays_keeps_its_space_before_the_next(self):
+        shown = "the を and it sings a song"
+        self.assertEqual(livewords.settled(shown, shown, "鳥を and it sings a song"), shown)
+
 
 class RereaderCase(unittest.TestCase):
     def setUp(self):

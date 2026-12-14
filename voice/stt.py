@@ -1,3 +1,4 @@
+import copy
 import logging
 import re
 import threading
@@ -176,6 +177,7 @@ class Gvoice:
         self.path, self.cfg = path, cfg
         self.english = None
         self.until = None
+        self.first = None
 
     def _again(self, params, what="file"):
         left = self.until - time.monotonic()
@@ -189,15 +191,20 @@ class Gvoice:
     def words(self, language, start=0.0, end=None):
         params = {"lang": language, "words": "1", **self._part(start, end)}
         whole = end is None
+        if whole and language == "en" and not start and self.first is not None:
+            return copy.deepcopy(self.first)
         if whole and language == "en":
             data = _ask(self.path, self.cfg, params)
             self.english = str(data.get("text", "")).strip()
             self.until = time.monotonic() + SECOND_LOOK_S + clip_seconds(self.path) / 10.0
         else:
             data = self._again(params)
-        return bilingual.Pass(str(data.get("text" if whole else "heard") or "").strip(),
-                              [bilingual.Word(*word) for word in data.get("words") or ()],
-                              float(data.get("logprob") or 0.0))
+        heard = bilingual.Pass(str(data.get("text" if whole else "heard") or "").strip(),
+                               [bilingual.Word(*word) for word in data.get("words") or ()],
+                               float(data.get("logprob") or 0.0))
+        if whole and language == "en":
+            self.first = copy.deepcopy(heard)
+        return heard
 
     def pieces(self):
         return [tuple(piece) for piece in self._again({"pieces": "1"})["pieces"]]

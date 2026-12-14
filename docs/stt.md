@@ -52,7 +52,7 @@ same way (`stt._mixed`), with the plain English reading kept beside it for the t
 
 Whisper now and then leaves a phrase out, most often a Japanese one before or inside a long English sentence. The words it
 does write carry their times, so diablo-stt sees which speech no word covers, also under a short word that lasts far too
-long, reads that stretch on its own as Japanese and puts it in its place (`Engine._filled`). A stretch that is unsure, goes
+long, reads that stretch on its own, as Japanese unless it is clearly English, and puts it in its place (`Engine._filled`). A stretch that is unsure, goes
 in circles or is there already adds nothing. A word or two in which Whisper hears no Japanese is what the quick reader wrote
 when that one hears nothing but Japanese (`Rereader.put`), and is left to the second look in the finished line.
 

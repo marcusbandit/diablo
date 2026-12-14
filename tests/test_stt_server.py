@@ -59,13 +59,18 @@ class Said:
 class TestSkipped(unittest.TestCase):
     LONG = Said(" And that means the bird.", [(" And", 2.6, 3.0), (" that", 3.0, 3.3), (" means", 3.3, 3.6), (" the", 3.6, 3.7), (" bird.", 3.7, 4.2)])
 
-    def read(self, first, again, pieces=((1.0, 4.2),)):
+    def read(self, first, again, pieces=((1.0, 4.2),), english=0.1):
         calls = []
 
         class Model:
             def transcribe(self, audio, **kwargs):
                 calls.append((len(audio) / stt_server.RATE, kwargs["language"]))
+                if len(calls) > 1 and again is None:
+                    raise RuntimeError("out of memory")
                 return iter([first] if len(calls) == 1 else [again]), None
+
+            def detect_language(self, audio):
+                return "", 0.0, [("en", english), ("ja", 1 - english)]
 
         made = stt_server.Engine(loader=Model, free=lambda: 20000, idle=600, min_free=2500)
         vad = SimpleNamespace(VadOptions=lambda **_: None, get_speech_timestamps=lambda *_: [
@@ -95,6 +100,22 @@ class TestSkipped(unittest.TestCase):
     def test_a_short_word_that_lasts_far_too_long_hides_a_gap(self):
         first = Said(" I see a and it sings.", [(" I", 1.0, 1.2), (" see", 1.2, 1.5), (" a", 1.5, 1.7), (" and", 1.7, 2.9), (" it", 2.9, 3.0), (" sings.", 3.0, 3.5)])
         self.assertEqual(self.read(first, Said("大きい鳥"), ((1.0, 3.5),))[0], "I see a 大きい鳥 and it sings.")
+
+    def test_english_the_model_left_out_comes_back_as_english(self):
+        text, calls = self.read(self.LONG, Said("Let me see."), english=0.9)
+        self.assertEqual((text, calls[1][1]), ("Let me see. And that means the bird.", "en"))
+
+    def test_the_line_stands_when_the_gap_cannot_be_read(self):
+        self.assertEqual(self.read(self.LONG, None)[0], "And that means the bird.")
+
+    def test_what_the_model_says_over_noise_adds_nothing(self):
+        self.assertEqual(self.read(self.LONG, Said("ご視聴ありがとうございました"))[0], "And that means the bird.")
+
+    def test_a_word_of_one_letter_is_not_written_twice(self):
+        self.assertTrue(stt_server.has("The word 木 is", "木"))
+
+    def test_the_longest_gaps_are_the_ones_read(self):
+        self.assertEqual(stt_server.skipped([(0.0, 0.7), (1.0, 1.7), (5.0, 8.0)], []), [(0.0, 0.7), (5.0, 8.0)])
 
     def test_a_covered_line_is_read_once(self):
         self.assertEqual(len(self.read(self.LONG, Said("鳥"), ((2.5, 4.2),))[1]), 1)
