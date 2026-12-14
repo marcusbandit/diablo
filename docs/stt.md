@@ -54,7 +54,12 @@ Measured on 2026-12-14 on 31 invented lines said by voices, English with 62 Japa
 
 | | Before | After |
 | --- | --- | --- |
-MEASURED
+| Japanese phrases right at the end of the line | 3 of 62 | 38 of 62 |
+| right 1.5 s after he said them | 2 | 35 |
+| English words wrong | 88 of 452 | 14 |
+| a phrase stands as it stays, median after it was said | 1.64 s | 0.62 s |
+| the first words show | 0.55 s | 1.29 s |
+| words rewritten on the way | 1247 in 431 updates | 311 in 187 |
 
 In coach mode (`japanese.coach` on, and every practice turn) he mixes Japanese into English, which
 that model cannot write: it picks one language per utterance, so Japanese inside English came out as
