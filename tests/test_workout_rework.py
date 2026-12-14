@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import math
 import sys
 import tempfile
 import unittest
@@ -205,6 +206,53 @@ class TestIsometricFigures(unittest.TestCase):
             self.assertGreater(len(spots), 8, name)
         self.assertTrue(figure.TRAINING["climbing"].rope)
         self.assertFalse(figure.TRAINING["bouldering"].rope)
+
+    def test_the_deep_squat_pushes_the_knees_out_with_the_elbows(self):
+        move = figure.STRETCHES["deep squat"]
+        start, pushed = move.body(0), move.body(move.frames[0][1] + move.frames[0][2] + 0.1)
+
+        def spread(sk, limb, joint):
+            return abs(sk["limbs"][0][limb][joint][2] - sk["limbs"][1][limb][joint][2])
+
+        self.assertGreater(spread(pushed, "leg", 1), spread(start, "leg", 1) + 4)
+        self.assertGreater(spread(pushed, "leg", 1), spread(pushed, "leg", 2))
+        for sk in (start, pushed):
+            self.assertLess(spread(sk, "arm", 2), 2)
+            for limbs in sk["limbs"].values():
+                self.assertLess(abs(limbs["arm"][1][2]), abs(limbs["leg"][1][2]))
+                self.assertLess(figure.vlen(figure.vsub(limbs["arm"][1], limbs["leg"][1])), 2 * figure.LIMB + 1)
+                self.assertLess(limbs["leg"][2][1], 1.5)
+
+    def test_sideways_moves_are_seen_from_the_front(self):
+        for name in ("deep squat", "butterfly", "pancake", "pigeon", "side plank"):
+            move = figure.every()[name]
+            self.assertIsInstance(move, figure.Posed, name)
+            self.assertGreater(math.sin(move.yaw), 0.8, name)
+
+    def test_a_posed_hand_out_of_reach_is_caught(self):
+        move = figure.STRETCHES["deep squat"]
+        frames = [({**p, "hands": figure.both(80, 18, 1)}, hold, turn) for p, hold, turn in move.frames]
+        self.assertTrue(any("short of its place" in what for what in figure.off_pose(figure.Posed(frames))))
+
+    def test_the_frog_stand_rests_its_knees_on_the_arms(self):
+        move = figure.MOVES["frog stand"]
+        for limbs in move.body(move.frames[0][1] + move.frames[0][2] + 0.1)["limbs"].values():
+            shoulder, elbow, _ = limbs["arm"]
+            gap = min(figure.vlen(figure.vsub(limbs["leg"][1], figure.lerp(shoulder, elbow, i / 20))) for i in range(21))
+            self.assertLess(gap, 2 * figure.LIMB)
+
+    def test_a_posed_figure_floating_or_bent_backwards_is_caught(self):
+        def spoiled(move, change):
+            frames = [({**p, **change(p)}, hold, turn) for p, hold, turn in move.frames]
+            return figure.off_pose(figure.Posed(frames, props=move.props), ("hand",))
+
+        floating = spoiled(figure.STRETCHES["pigeon"], lambda p: {
+            "hip": figure.vadd(p["hip"], (0, 6, 0)), "ankles": tuple(figure.vadd(q, (0, 6, 0)) for q in p["ankles"])})
+        self.assertIn("right foot holds on to nothing", floating)
+        elbows = spoiled(figure.MOVES["frog stand"], lambda p: {"elbows": tuple(figure.vscale(q, -1) for q in p["elbows"])})
+        self.assertIn("right elbow bends backwards", elbows)
+        knees = spoiled(figure.STRETCHES["pancake"], lambda p: {"knees": tuple(figure.vscale(q, -1) for q in p["knees"])})
+        self.assertIn("right knee bends backwards", knees)
 
     def test_a_boulderer_missing_the_top_is_caught(self):
         route = figure.TRAINING["bouldering"]
