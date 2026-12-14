@@ -7,6 +7,9 @@ the newest turn is in and he has been quiet for QUIET_S, the answers are said ne
 in its own words and as its own reply (plan), so what he hears is what the chat holds. A burst of
 one is spoken the moment it is in, as before, and only a lone turn says its first line while it works.
 
+Diablo and Milim each have a burst of their own: a turn to one never joins, holds back or quiets a turn to
+the other. Which of the two speaks next is the floor's to say (voice/floor.py).
+
 When a newer turn answers the same thing, the hub names the older turns its answer takes the place of
 (hub/followup.py). Those are held, not said, until the newer answer is in, and then never said (cover);
 when the newer one fails they are said after all.
@@ -18,7 +21,9 @@ import re
 import threading
 import time
 
-from hub import cues, sentences
+from hub import cues, personas, sentences
+
+from . import floor
 
 log = logging.getLogger("diablo.ears.burst")
 
@@ -55,14 +60,27 @@ class Burst:
         self.jobs = []
         self.lock = threading.Lock()
         self.clock = clock
-        self.last = 0.0
+        self.last = {}
+        self.floor = floor.Floor(clock)
         self.quiet_s = QUIET_S
         self.straggle_s = STRAGGLE_S
         self.work_grace_s = WORK_GRACE_S
         self._serial = itertools.count(1)
 
-    def _live(self):
-        return [job for job in self.jobs if not job["dropped"] and job.get("held") is None]
+    def _live(self, who=None):
+        return [job for job in self.jobs if not job["dropped"] and job.get("held") is None and not self._stale(job)
+                and (who is None or whose(job) == who)]
+
+    def _stale(self, job):
+        return job.get("cut") is not None and job["done"].is_set() and self.clock() - max(job["cut"], job["finished"] or job["cut"]) > floor.RESUME_S
+
+    def _stir(self, job, now):
+        who = whose(job)
+        self.last[who] = max(self.last.get(who, 0.0), now)
+
+    def grouped(self, job):
+        """Whether the job was ever beside another one to the same persona: its first lines go with its answer."""
+        return any(whose(each) == whose(job) for each in job["beside"])
 
     def start(self, work, tl, said, run=True):
         """work(say) runs the hub call; each line it hands to say is a first line, spoken
@@ -72,7 +90,8 @@ class Burst:
         is on its way, so settle waits that long for it before the job goes to the background."""
         now = self.clock()
         job = {"done": threading.Event(), "words": "", "tl": tl, "said": said, "dropped": False, "early": [],
-               "working": None, "held": None, "covered": False, "started": now, "finished": None, "n": next(self._serial), "stirred": threading.Event()}
+               "working": None, "held": None, "covered": False, "started": now, "finished": None, "beside": [],
+               "cut": None, "rest": 0, "n": next(self._serial), "stirred": threading.Event()}
 
         def say(words):
             with self.lock:
@@ -107,12 +126,11 @@ class Burst:
                 self.finish(job)
 
         with self.lock:
+            for each in self._live():
+                each["beside"].append(job)
+                job["beside"].append(each)
             self.jobs.append(job)
-            self.last = max(self.last, now)
-            live = self._live()
-            if len(live) > 1:
-                for each in live:
-                    each["grouped"] = True
+            self._stir(job, now)
         if run:
             threading.Thread(target=go, daemon=True, name="answer").start()
         return job
@@ -126,8 +144,8 @@ class Burst:
                     each["held"] = None
                 elif each is not job and not each["dropped"] and each.get("held") is None and client_id(each) in (client_ids or ()):
                     each["held"] = job
-            if client_ids and self._live() == [job]:
-                job["grouped"] = False
+            if client_ids and self._live(whose(job)) == [job]:
+                job["beside"] = []
 
     def fold(self, job):
         """This job's line is answered by the one before it: it has nothing to say, and the one left alone
@@ -135,9 +153,9 @@ class Burst:
         with self.lock:
             job["dropped"] = True
             job["early"] = []
-            live = self._live()
+            live = self._live(whose(job))
             if len(live) == 1:
-                live[0]["grouped"] = False
+                live[0]["beside"] = []
 
     def unsaid(self):
         """The client ids of the answers that are in and not said yet."""
@@ -145,16 +163,18 @@ class Burst:
             return [client_id(job) for job in self._live() if job["done"].is_set() and client_id(job) and answer_of(job)]
 
     def take_covered(self):
-        """The jobs whose answer a newer one took the place of, taken off the list."""
+        """The jobs never to be said, taken off the list: a newer answer took their place, or they were cut
+        off too long ago to pick up."""
         with self.lock:
-            covered = [job for job in self.jobs if job.get("covered") and job["done"].is_set()]
+            covered = [job for job in self.jobs if job.get("covered") and job["done"].is_set()
+                       or self._stale(job) and not job["dropped"]]
             self.jobs = [job for job in self.jobs if job not in covered]
         return covered
 
     def finish(self, job):
         with self.lock:
             job["finished"] = self.clock()
-            self.last = max(self.last, job["finished"])
+            self._stir(job, job["finished"])
             for each in self.jobs:
                 if each.get("held") is job and not each["dropped"]:
                     each["dropped"] = each["covered"] = True
@@ -181,16 +201,34 @@ class Burst:
             self._wait_stir(job, left)
         return True
 
-    def pull_early(self, job, wait):
+    def say_from(self, job, early):
+        """The lines in hand, back on the job to be pulled one by one. Returns what marks this saying of it: once
+        he cuts it off, a pull for this one gets nothing more."""
+        with self.lock:
+            job["early"][:0] = early
+            job["saying"] = object()
+            return job["saying"]
+
+    def rest_in_hand(self, job, saying):
+        """Puts the rest of a finished answer in hand, sentence by sentence. False when nothing is left to say."""
+        with self.lock:
+            if not job["done"].is_set() or job["dropped"] or job.get("saying") is not saying or self.grouped(job):
+                return False
+            rest, job["words"] = job["words"], ""
+            job["early"].extend(sentences.split(rest) if rest and rest.strip() else [])
+            return bool(job["early"])
+
+    def pull_early(self, job, wait, saying=None):
         """The next first line of a lone job, waiting up to wait seconds for one to come. None
         when none came, a tool started after the last one and none followed within work_grace_s,
         the job finished with none left, or it was dropped or joined a burst."""
         deadline = time.monotonic() + wait
         while True:
             with self.lock:
-                if job["dropped"] or job.get("grouped"):
+                if job["dropped"] or self.grouped(job) or saying is not None and job.get("saying") is not saying:
                     return None
                 if job["early"]:
+                    job["rest"] = max(job["rest"] - 1, 0)
                     return job["early"].pop(0)
                 until = deadline if job["working"] is None else min(deadline, job["working"] + self.work_grace_s)
             left = until - time.monotonic()
@@ -200,7 +238,7 @@ class Burst:
 
     def alone(self, job):
         with self.lock:
-            return self._live() == [job]
+            return self._live(whose(job)) == [job]
 
     def forget(self, job):
         with self.lock:
@@ -208,13 +246,13 @@ class Burst:
                 self.jobs.remove(job)
 
     def take_early(self):
-        """[(job, lines)]: the first lines of a lone job still thinking. A job in a burst of
-        more than one says none; its lines go with its answer instead."""
+        """[(job, lines)]: the first lines of a lone job still thinking, when its persona has the floor. A job
+        in a burst of more than one says none, nor does a late one; its lines go with its answer instead."""
         with self.lock:
-            live = self._live()
-            if len(live) != 1 or live[0]["done"].is_set() or not live[0]["early"] or live[0].get("grouped"):
+            who = self._up()
+            job = self._opening(who) if who else None
+            if job is None:
                 return []
-            job = live[0]
             early, job["early"] = job["early"], []
             return [(job, early)]
 
@@ -231,63 +269,114 @@ class Burst:
         with self.lock:
             job["early"] = []
 
-    def keep(self, jobs):
-        """Puts back a lone job whose first line he cut off with the name, so its answer is not
-        lost: what he says next joins it, and one reply covers both."""
+    def put_back(self, job, lines=None):
+        """Back on the list, since he called the other one over it. lines are what he did not hear of it, said
+        ahead of what it still writes; None when none of it was said."""
         with self.lock:
-            back = [job for job in jobs if not job["dropped"] and job not in self.jobs]
-            self.jobs = back + self.jobs
+            if job["dropped"]:
+                return
+            job["saying"] = None
+            if lines is not None:
+                job["early"], job["cut"] = list(lines) + job["early"], self.clock()
+                job["rest"] = len(job["early"])
+            if job not in self.jobs:
+                self.jobs.insert(0, job)
 
-    def _in(self, now):
+    def let_go(self, who):
+        """He speaks to who again: their cut off answer is not picked up, since his new line takes over from
+        it. What a job still working wrote after the cut is kept, as the hub may answer his new line in it.
+        The jobs that leaves with nothing to say."""
+        with self.lock:
+            cut = [job for job in self._live(who) if job["cut"] is not None]
+            for job in cut:
+                if job["rest"] and job["tl"] is not None:
+                    job["tl"].info["unread"] = True
+                job["early"], job["cut"], job["rest"] = job["early"][job["rest"]:], None, 0
+            over = [job for job in cut if job["done"].is_set()]
+            for job in over:
+                job["dropped"], job["early"] = True, []
+            return over
+
+    def late(self, job):
+        return self.floor.late(whose(job), job["started"])
+
+    def _in(self, live, who, now):
         """The jobs whose answers are in and make up the burst, or []: all of them once every
         job is in, else those that are in once nothing started or landed for straggle_s."""
-        live = self._live()
         out = [job for job in live if job["done"].is_set()]
-        if not out or (len(out) < len(live) and now - self.last < self.straggle_s):
+        if not out or (len(out) < len(live) and now - self.last.get(who, 0.0) < self.straggle_s):
             return []
         return out
 
-    def _ready(self):
-        """Call with the lock held: the jobs to say now. A lone one the moment it is in, a burst once he
+    def _ready(self, who):
+        """Call with the lock held: the jobs of who to say now. A lone one the moment it is in, a burst once he
         has been quiet for quiet_s after its newest turn."""
         self.jobs = [job for job in self.jobs if job.get("covered") or not (job["dropped"] and job["done"].is_set())]
-        live, now = self._live(), self.clock()
+        live, now = self._live(who), self.clock()
         if len(live) == 1:
             return live if live[0]["done"].is_set() else []
-        return self._in(now) if now - self.last >= self.quiet_s else []
+        return self._in(live, who, now) if now - self.last.get(who, 0.0) >= self.quiet_s else []
+
+    def _opening(self, who):
+        """The lone job of who with first lines to say while it works, or None."""
+        live = self._live(who)
+        if len(live) != 1 or live[0]["done"].is_set() or not live[0]["early"] or self.grouped(live[0]) \
+                or self.late(live[0]):
+            return None
+        return live[0]
+
+    def _speech(self, who):
+        return bool(self._ready(who)) or self._opening(who) is not None
+
+    def _up(self):
+        """Call with the lock held: the persona to speak now, or None. The one he spoke to last goes first, and
+        the other waits for that answer as long as the floor holds it."""
+        able = [who for who in dict.fromkeys(whose(job) for job in self._live()) if self._speech(who)]
+        if not able:
+            return None
+        who = self.floor.who if self.floor.who in able else able[0]
+        if who != self.floor.who and self.floor.who and self._live(self.floor.who) and self.floor.held():
+            return None
+        return who if self.floor.free(who) else None
 
     def take(self, whole=False):
         """(jobs, parts) to speak now, taken off the list; ([], None) when none is ready. A lone job comes
         with parts None and says its own lines; a burst comes with its plan(), newest first. whole says
         every answer in full, however long they are together."""
         with self.lock:
-            jobs = self._ready()
+            who = self._up()
+            jobs = self._ready(who) if who else []
             for job in jobs:
                 self.jobs.remove(job)
         return jobs, plan(jobs, whole) if len(jobs) > 1 else None
 
-    def has_speech(self):
-        """Whether the main loop has something to say now."""
+    def has_speech(self, who=None):
+        """Whether the main loop has something to say now, or whether who has, floor or not."""
         with self.lock:
-            live = self._live()
-            return bool(self._ready()) or (len(live) == 1 and bool(live[0]["early"]) and not live[0].get("grouped"))
+            return self._up() is not None if who is None else self._speech(who)
 
-    def thinking(self):
+    def thinking(self, who=None):
         with self.lock:
-            return sum(1 for job in self._live() if not job["done"].is_set())
+            return sum(1 for job in self._live(who) if not job["done"].is_set())
 
-    def size(self):
+    def size(self, who=None):
         with self.lock:
-            return len(self._live())
+            return len(self._live(who))
 
-    def drop_all(self):
-        """Every job, dropped: nothing more of them is said."""
+    def drop_all(self, who=None, cut=False):
+        """Every job, or every one of who, dropped: nothing more of them is said. With cut only those he cut off."""
         with self.lock:
-            dropped = [job for job in self.jobs if not job["dropped"]]
+            dropped = [job for job in self.jobs if not job["dropped"] and who in (None, whose(job))
+                       and (not cut or job["cut"] is not None)]
             for job in dropped:
                 job["dropped"] = True
                 job["early"] = []
             return dropped
+
+
+def whose(job):
+    """Who answers the job: the persona its turn went to."""
+    return personas.valid((getattr(job["tl"], "info", None) or {}).get("persona")) or personas.DIABLO
 
 
 def client_id(job):
@@ -317,22 +406,25 @@ def lines_of(reply):
 
 def opening(reply, room):
     """(lines, whether that is all of it): the sentences of a reply that fit in room characters, at least
-    one, and the question it ends on when the cut would have left that out. A Japanese paragraph without
+    one, and the last question it asks when the cut would have left that out. A Japanese paragraph without
     spaces is one line, so a first line longer than the room is cut at the last stop inside it."""
     lines = lines_of(reply)
     end = stop_in(lines[0], room) if len(lines[0]) > room else 0
     if end and lines[0][end:].strip():
-        return [str(lines[0][:end]).strip()], False
+        return [str(lines[0][:end]).strip(), *last_question(lines[1:])], False
     size, fits = 0, 0
     for line in lines:
         size += len(line) + 1
         if fits and size > room:
             break
         fits += 1
-    kept = lines[:fits]
-    if fits < len(lines) and lines[-1].rstrip("\"')]\u201d\u2019\u300d\u300f").endswith(("?", "\uff1f")):
-        kept.append(lines[-1])
+    kept = lines[:fits] + last_question(lines[fits:])
     return kept, len(kept) == len(lines)
+
+
+def last_question(lines):
+    """The last of these lines that asks something, in a list, or []."""
+    return [line for line in lines if floor.is_question(line)][-1:]
 
 
 def plan(jobs, whole=False):

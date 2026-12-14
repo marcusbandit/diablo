@@ -273,6 +273,7 @@ class TestVoiceAfterBackground(unittest.TestCase):
 
         tl = timeline.Timeline("follow-up")
         tl.note(persona="diablo")
+        ears.PENDING.floor.turn(tl)
         with mock.patch.object(ears, "ask", side_effect=ValueError("down")):
             ears.answer_words({}, "Milim, what should I cook tonight", None, None, None, tl)
         self.assertEqual(tl.info["persona"], "milim")

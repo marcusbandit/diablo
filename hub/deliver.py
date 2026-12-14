@@ -11,6 +11,7 @@ a question card, and an answer runs the question's action (answer_action()) inst
 """
 
 import asyncio
+import functools
 import html
 import logging
 import re
@@ -148,7 +149,8 @@ async def run_action(question):
         from . import newthread
 
         rows = await asyncio.to_thread(newthread.projects)
-        return await asyncio.to_thread(newthread.answer, question, rows, question.get("conv") or "main")
+        return await asyncio.to_thread(newthread.answer, question, rows, question.get("conv") or "main",
+                                       ask_fn=functools.partial(questions.ask, persona=questions.asked_by(question)))
     if action.get("kind") == "proactive":
         from . import proactive
 

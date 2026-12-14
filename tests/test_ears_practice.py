@@ -79,9 +79,13 @@ class Desk:
     def __init__(self, hears, cut_at=None, answers_back=()):
         self.hears, self.back, self.cut_at = list(hears), list(answers_back), cut_at
         self.said, self.sent, self.silences, self.shown, self.ready, self.on = [], [], [], [], [], True
+        self.others = []
 
     def may(self):
         return self.on
+
+    def other(self, item):
+        return bool(self.others and self.others.pop(0))
 
     def prepare(self, item):
         self.ready.append(item["ahead"])
@@ -128,6 +132,15 @@ class RunCase(unittest.TestCase):
         self.assertEqual(desk.sent, ["weather", "stop"])
         self.assertIsNone(desk.shown[-1])
         self.assertFalse(practice.WAITING.running)
+
+    def test_the_other_ones_answer_goes_between_two_questions(self):
+        desk = Desk(["weather", "station"], answers_back=[reply(question("駅"), "Yes!", "駅?"), reply(None, "All right.")])
+        desk.others = [True, False]
+        self.assertFalse(self.run_desk(desk, reply(question(), "天気?")))
+        self.assertEqual(desk.said, ["天気?"])
+        self.assertTrue(practice.waiting())
+        self.assertFalse(practice.run(desk))
+        self.assertEqual(desk.said, ["天気?", "Yes! 駅?", "All right."])
 
     def test_every_line_is_sent_and_only_no_words_are_silence(self):
         for heard in ("tenki", "let me think", "um"):
@@ -314,6 +327,25 @@ class CarryOnCase(unittest.TestCase):
         practice.keep(dict(reply(question(), "天気?"), backend="claude", later=True))
         self.assertEqual(self.carry([0.0, 0.0]), ["practice"])
 
+    def test_a_question_the_other_one_asked_is_answered_before_practice_goes_on(self):
+        other = next(each for each in ears.personas.PERSONAS if each != question()["persona"])
+        for who, done in ((other, ["his answer", "practice"]), (question()["persona"], ["practice"])):
+            with self.subTest(who):
+                self.done = []
+                practice.keep(reply(question(), "天気?"))
+                line = ears.Said("Shall I pay it?")
+                line.who = who
+                ears.REPLY_LINES[:] = [(0.0, line)]
+                self.addCleanup(ears.new_reply)
+                self.addCleanup(ears.REPLIED.clear)
+                ears.REPLIED.set()
+
+                def windows(cfg, left=iter([8.0, 0.0] if who == other else [0.0])):
+                    ears.REPLIED.clear()
+                    return next(left)
+
+                self.assertEqual(self.carry(windows), done)
+
     def test_an_answer_still_on_its_way_is_said_before_practice_goes_on(self):
         practice.keep(reply(question(), "天気?"))
         with mock.patch.object(ears.PENDING, "size", return_value=1):
@@ -324,8 +356,10 @@ class CarryOnCase(unittest.TestCase):
         practice.keep(reply(question(), "天気?"))
         with mock.patch.object(ears.hubclient, "practice_stop") as stop, mock.patch.object(ears.presence, "clear"), \
                 mock.patch.object(ears.tour, "Screen"), mock.patch.object(ears.chime, "play"), mock.patch.object(ears, "set_state"):
-            ears.dismiss({}, None, timeline.Timeline())
-            ears.dismiss({}, None, timeline.Timeline())
+            for _ in range(2):
+                tl = timeline.Timeline()
+                tl.note(persona=question()["persona"])
+                ears.dismiss({}, None, tl)
         stop.assert_called_once()
         self.assertFalse(practice.waiting())
 

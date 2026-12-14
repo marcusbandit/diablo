@@ -111,9 +111,9 @@ def working_on(line):
 
 
 def others(line):
-    """Whether another line said to the same device is being worked on: its ears then say no quick line
-    for this one."""
-    return any(each is not line and each.place == line.place for each in lines.get(line.conv, ()))
+    """Whether another line to the same persona, said to the same device, is being worked on: its ears then say
+    no quick line for this one. A line to the other one is a conversation of its own (voice/burst.py)."""
+    return any(each is not line and each.place == line.place and each.persona == line.persona for each in lines.get(line.conv, ()))
 
 
 def same_limits(one, other):

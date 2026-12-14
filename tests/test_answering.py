@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answering, db, questions
+from hub import answering, db, personas, questions
 
 WAKE = {
     "question": "What time should you get up every day?",
@@ -120,6 +120,37 @@ class Judge(unittest.TestCase):
         self.assertEqual(found["id"], self.question["id"])
         self.assertFalse(verdict.answers)
         self.assertIsNone(answering.still_open_note(found, verdict))
+
+
+class TestTwoWhoAsk(unittest.TestCase):
+    """Both have a question open: his line goes to the one it was for."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+        yes_no = {"question": "Delete the old backup?", "options": ["Yes", "No"], "allow_text": True}
+        self.hers = questions.ask("main", dict(yes_no, question="Add soup to the list?"), persona=personas.MILIM)
+        self.his = questions.ask("main", yes_no, persona=personas.DIABLO, now=self.hers["created"] + 5)
+
+    def match(self, text, **more):
+        found, verdict = asyncio.run(answering.match("main", text, **more))
+        return found and found["id"], verdict and verdict.kind
+
+    def test_a_yes_in_her_window_never_answers_him(self):
+        self.assertEqual(self.match("Yes."), (self.his["id"], "pick"))
+        self.assertEqual(self.match("Yes.", window=personas.MILIM), (self.hers["id"], "pick"))
+        questions.choose(self.hers, [0], "", "voice")
+        self.assertEqual(self.match("Yes.", window=personas.MILIM), (None, None))
+
+    def test_the_one_he_calls_is_answered_first(self):
+        self.assertEqual(self.match("Yes.", called=personas.MILIM)[0], self.hers["id"])
+        self.assertEqual(self.match("Yes.", called=personas.DIABLO)[0], self.his["id"])
+
+    def test_dropping_hers_never_drops_his(self):
+        self.assertEqual(self.match("Let it go.", called=personas.MILIM), (self.hers["id"], "own"))
+        questions.choose(self.hers, [0], "", "voice")
+        self.assertEqual(self.match("Let it go.", called=personas.MILIM), (None, None))
 
 
 if __name__ == "__main__":

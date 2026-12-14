@@ -375,7 +375,7 @@ class TestBackground(unittest.TestCase):
         gate = __import__("threading").Event()
         with mock.patch.object(ears, "INLINE_WAIT_S", 0.05):
             ears.answer_or_background(lambda say: gate.wait(2) and "late", timeline.Timeline(), "slow one")
-        with mock.patch.object(ears, "cancel_thinking", wraps=lambda cfg: ears.PENDING.drop_all()) as cancel:
+        with mock.patch.object(ears, "cancel_thinking", wraps=lambda cfg, who=None: len(ears.PENDING.drop_all(who))) as cancel:
             words = ears.local_line(None, mock.Mock(get=mock.Mock(return_value={})), None, "Never mind.", timeline.Timeline())
         self.assertEqual(words, "")
         cancel.assert_called_once()

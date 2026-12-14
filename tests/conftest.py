@@ -114,7 +114,7 @@ def mouth_off_the_live_orb(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def ears_state_off_the_live_orb(tmp_path, monkeypatch):
     """The ears' state file in tests is a temp one, never the ears.json the orb reads, and who
-    is on (STICKY persona) starts as Diablo in every test."""
+    is on (STICKY persona) and who he speaks to (ADDRESSED, CALLED, the floor) start the same in every test."""
     try:
         from voice import ears
     except ImportError:
@@ -123,6 +123,9 @@ def ears_state_off_the_live_orb(tmp_path, monkeypatch):
     monkeypatch.setattr(ears, "STATE_FILE", tmp_path / "ears.json")
     monkeypatch.setattr(ears, "STATE_DIR", tmp_path)
     monkeypatch.setitem(ears.STICKY, "persona", "diablo")
+    monkeypatch.setitem(ears.ADDRESSED, "persona", "diablo")
+    monkeypatch.setitem(ears.CALLED, "persona", None)
+    monkeypatch.setattr(ears.PENDING, "floor", type(ears.PENDING.floor)(ears.PENDING.clock))
     yield
 
 

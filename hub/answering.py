@@ -208,22 +208,36 @@ async def judge(question, text, spoken=False):
     return verdict
 
 
-async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None, unheard=()):
+async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None, unheard=(), window=None, called=None):
     """The question in conv he was asked last and the verdict on this line, or (None, None). In the main
     conversation the questions the hub asks about task cards count too. judged false keeps to the rules,
     for lines that are not his, like another agent's. about, to, skip and unheard tell whether his line can be meant
-    for a question in plain words (questions.astray)."""
+    for a question in plain words (questions.astray). window is the persona whose spoken question the line
+    answers, and then it answers nobody else's. called is the persona he said it to: their own question
+    goes before the other one's, and a line that drops one ("let it go") never drops the other one's.
+
+    A question in plain words is held against every line, whoever of the two it was for, since only his very
+    next one may answer it. One that was for the other persona then still answers their own question."""
     if judged:
         questions.take_back(conv, text)
     found = open_in(conv)
-    if not found:
-        return None, None
     if judged:
         for question in found[1:]:
             if question.get("plain"):
                 questions.close(question, "he was asked something else before he answered it")
-    if found[0].get("plain"):
-        return found[0], settle(found[0], text, about, to or personas.named(text), skip, unheard, spoken) if judged else Verdict("other", by="unjudged")
+    plain = verdict = None
+    if found and found[0].get("plain"):
+        plain = found[0]
+        verdict = settle(plain, text, about, to or personas.named(text), skip, unheard, spoken) if judged else Verdict("other", by="unjudged")
+        if verdict.answers or questions.whose(plain) == (window or called or questions.whose(plain)):
+            return plain, verdict
+    found = [q for q in found if not q.get("plain") and questions.theirs(q, window)]
+    if called and found:
+        found.sort(key=lambda q: questions.whose(q) != called)
+        if waiting.is_let_go(text) and questions.whose(found[0]) != called:
+            found = []
+    if not found:
+        return plain, verdict
     if not judged:
         verdict = by_rule(found[0], text)
         return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")

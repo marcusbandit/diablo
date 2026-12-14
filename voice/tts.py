@@ -1,3 +1,4 @@
+import contextlib
 import io
 import logging
 import queue
@@ -130,7 +131,7 @@ class Speaker:
     """
 
     def __init__(self, cfg, capture, clock=time.monotonic, sleep=time.sleep, gap=None, spawn=None, hold=None,
-                 output=None, local=None, clips_wait=None):
+                 output=None, local=None, clips_wait=None, turn=None):
         self.capture = capture
         self.cfg = cfg
         self._holder = hold
@@ -143,7 +144,7 @@ class Speaker:
         self.missed = []
         # What each clip of the last reply was sent to its voice as, with when it started.
         self.sent = []
-        self._turn = threading.Lock()
+        self._turn = turn or threading.Lock()
         self._clear_at = 0.0
         self._clock = clock
         self._sleep = sleep
@@ -163,13 +164,33 @@ class Speaker:
         self._clips_cut = threading.Event()
         # Who is speaking, Diablo or Milim: every line is fetched in that persona's voice, the
         # one the hub's settings name for them (hub/personas.py).
-        self.persona = personas.DIABLO
+        self._bound = threading.local()
+        self._persona = personas.DIABLO
         # The Fish voice and pace the hub last named for each persona (hub/voicebook.py), which beat
         # the settings copy: a voice picked for a reply is said in on that very reply.
         self.voices = {}
         self._once = set()
         self.reading = False
         self._ready = {}
+
+    @property
+    def persona(self):
+        """Whose voice speaks: the one the line at hand is bound to, on the thread making it, else the one set last."""
+        return getattr(self._bound, "who", None) or self._persona
+
+    @persona.setter
+    def persona(self, who):
+        self._persona = who
+
+    @contextlib.contextmanager
+    def speaking_for(self, who):
+        """Everything this thread makes meanwhile is in who's voice, whatever is set elsewhere."""
+        before = getattr(self._bound, "who", None)
+        self._bound.who = who
+        try:
+            yield
+        finally:
+            self._bound.who = before
 
     def use_voice(self, spec):
         persona = personas.valid(spec.get("persona"))
@@ -183,12 +204,13 @@ class Speaker:
                 self._once.discard(persona)
             log.info("%s speaks in %s from here on", persona, spec.get("name") or voice[:8])
 
-    def settle(self):
-        """The voices the hub named hold for its turn only: once a new turn or an offer starts, each
-        persona goes back to the settings copy until the hub names a voice again, so a voice picked for
-        one reply ends and a default changed in the app is not held back."""
-        self.voices.clear()
-        self._once.clear()
+    def settle(self, persona=None):
+        """The voices the hub named hold for its turn only: once a new turn or an offer starts, its persona,
+        or every persona when none is given, goes back to the settings copy until the hub names a voice
+        again, so a voice picked for one reply ends and a default changed in the app is not held back."""
+        for who in [persona] if persona else list(personas.PERSONAS):
+            self.voices.pop(who, None)
+            self._once.discard(who)
 
     def follow_on(self):
         """He has spoken since the last line, so the next one needs no pause before it."""
@@ -204,11 +226,12 @@ class Speaker:
         self._ready = ready
 
     def _make_ready(self, line, cfg):
-        made = {"done": threading.Event(), "face": None}
+        made, who = {"done": threading.Event(), "face": None}, self.persona
 
         def make():
             try:
-                made["face"] = self.fetch_face(line, cfg, made_ready=False)
+                with self.speaking_for(who):
+                    made["face"] = self.fetch_face(line, cfg, made_ready=False)
             except Exception:
                 log.exception("could not make a line ahead of time")
             finally:
@@ -763,7 +786,8 @@ class Speaker:
         persona = self.persona
         wav = self._kept(line, persona) if self.reading else None
         if wav is None:
-            wav = self._fetch(text, self.voiced(cfg))
+            with self.speaking_for(persona):
+                wav = self._fetch(text, self.voiced(cfg))
             if not wav:
                 return None
             spoken.keep_soon(line, persona, wav)
@@ -819,7 +843,7 @@ class Speaker:
         while the current one plays, so its audio is in hand when the current one ends. A part may
         be (text, cue): cue() runs the moment that line starts playing, to show what it talks about. The first line does not wait for its eyes. on_ready
         runs once the first line's audio is in; cancel, an Event, stops the fetching and drops
-        every line that has not started playing.
+        every line that has not started playing. Every line is in the voice set when it began.
         """
         from . import state as vstate
         if vstate.is_deaf():
@@ -831,20 +855,22 @@ class Speaker:
         self.prime()
         ready = queue.Queue(maxsize=1)
         stop, finished = threading.Event(), threading.Event()
+        who = self.persona
 
         def halted():
             return stop.is_set() or (cancel is not None and cancel.is_set())
 
         def fetch_ahead():
-            first = True
+            first, lines, over = True, iter(parts), object()
             try:
-                for part in parts:
+                while not halted() and (part := next(lines, over)) is not over:
                     if halted():
                         break
                     text, cue = part if isinstance(part, tuple) else (part, None)
                     # Measured here, ahead of playback, while the previous line plays.
                     try:
-                        fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
+                        with self.speaking_for(who):
+                            fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
                     except Exception:
                         log.exception("a line of a reply could not be made")
                         fetched = None

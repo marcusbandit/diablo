@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from hub import answering, approval, bot, brains, db, devices, lockguard, mcp_server, plainyes, questions, rules, server
+from hub import answering, approval, bot, brains, db, devices, heard, lockguard, mcp_server, personas, plainyes, questions, rules, server
 from tests.test_rules import Case
 
 TOKEN = "t" * 24
@@ -309,6 +309,36 @@ class TestPlainYes(PlainCase):
         self.line("yes")
         lockguard.arm("main", lockguard.Guard(kind="voice", screen="locked", restricted=True))
         self.refused(UNITS, "unlock")
+
+    def test_a_question_the_voice_left_out_or_he_only_half_heard_takes_no_yes(self):
+        reply = f"They are unused. Nothing needs them. {ASK['question']} It frees two gigabytes."
+        half = ASK["question"].rsplit(" ", 3)[0]
+        start, end = ["They are unused.", "Nothing needs them."], "It frees two gigabytes."
+        for name, cut, said, state, counts in (("left out", False, start, "part", False), ("half", True, [*start, half, end], "all", False),
+                                               ("asked again", True, [*start, half, ASK["question"], end], "all", True),
+                                               ("kept", False, [start[0], ASK["question"]], "part", True)):
+            with self.subTest(name):
+                self.ask(reply=reply)
+                message = db.get_messages(1)[-1]["id"]
+                if cut:
+                    db.set_message_cut(message, {"heard": start, "cut_in": ASK["question"], "at": time.time()})
+                heard.note(said, False, message=str(message), state=state)
+                done, _ = self.line("Yes.", spoken=True)
+                self.assertEqual(bool(done and done["answer"]["yes"]), counts)
+
+    def test_a_line_to_the_other_one_closes_it_and_still_answers_theirs(self):
+        for said in ({"window": personas.MILIM, "about": "Add soup to the list?"}, {"called": personas.MILIM, "to": personas.MILIM}):
+            with self.subTest(said):
+                hers = questions.ask("main", {"question": "Add soup to the list?", "options": ["Yes", "No"]}, persona=personas.MILIM)
+                card = questions.ask("main", ASK, persona=personas.DIABLO)
+                blocks = [block for block in questions.claim("main", 0) if block.get("question") == card["id"]]
+                db.add_message("voice", "assistant", questions.put("", blocks), {"objects": blocks, "persona": personas.DIABLO})
+                done, _ = self.line("Yes.", **said)
+                self.assertEqual(done and done["id"], hers["id"])
+                self.assertEqual(questions.get(card["id"])["state"], "cancelled")
+                self.refused(UNITS)
+                self.line("yes", called=personas.DIABLO, to=personas.DIABLO)
+                self.refused(UNITS)
 
     def test_a_newer_question_takes_its_place(self):
         self.ask()

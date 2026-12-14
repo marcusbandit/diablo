@@ -192,10 +192,11 @@ def end_said(card_id, spoke=True, linger=8.0, now=None):
     return _change(card_id, change)
 
 
-def clear(kind="reply"):
-    """Takes his cards of one kind off the screen at once: he was sent away."""
+def clear(kind="reply", persona=None):
+    """Takes his cards of one kind off the screen at once, or only that persona's: they were sent away."""
     with _lock, _file_lock():
-        _write([c for c in _read() if c.get("kind") != kind])
+        _write([c for c in _read() if c.get("kind") != kind
+                or persona is not None and (personas.valid(c.get("persona")) or personas.DIABLO) != persona])
 
 
 PRACTICE_TTL_S = 90.0
