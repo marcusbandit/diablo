@@ -65,6 +65,30 @@ def account_named(value):
     raise LookupError(f"there is no mail account {value}; there are {', '.join(known) or 'none'}")
 
 
+def account_shown(value):
+    """The account a From field names: by its address when it holds one, else by exactly its name. His own name
+    is no account, however much one looks like the other."""
+    text = str(value or "").strip()
+    try:
+        return account_named(address_in(text) if "@" in text else re.sub(r"^the\s+|\s+account$", "", text, flags=re.I))
+    except LookupError:
+        raise ValueError(f"From is the account the mail goes from: {', '.join(mailbox.accounts())}")
+
+
+def card_fields(fields, address, name):
+    """(the fields, the account) of a card that asks his yes to a mail. From and To are written here, from the
+    account and the one address the yes will count for, so the card never shows another than the mail uses."""
+    shown = {field["label"].lower(): field["value"] for field in fields}
+    known = mailbox.accounts()
+    account = account_shown(shown.get("from") or mailbox.setting("mail.reply_from")) if known else ""
+    name = re.sub(r"[<>]", "", name).strip()
+    front = [{"label": "From", "value": f"{account} <{known[account]}>"}] if account else []
+    front.append({"label": "To", "value": f"{name} <{address}>" if name and "@" not in name else address})
+    rest = sorted((field for field in fields if field["label"].lower() not in ("from", "to")),
+                  key=lambda field: field["label"].lower() != "subject")
+    return (front + rest)[:questions.FIELDS_MAX], account
+
+
 def mail_id(account, box, uid):
     return f"{account}/{box}/{uid}"
 
@@ -136,6 +160,15 @@ def person(value):
     return f"{name} <{address}>" if name and address else name or address or "unknown"
 
 
+def address_in(value):
+    """The first address in a header, also when a comma in the name in front of it stands unquoted."""
+    return standing.address(value) or next(filter(None, map(standing.address, re.findall(r"<([^<>]+)>", str(value or "")))), "")
+
+
+def own_addresses():
+    return {address.lower() for address in mailbox.accounts().values()}
+
+
 def holds(row, field, word):
     parts = {"from": person(row.get("from")), "to": person(row.get("to")), "subject": str(row.get("subject") or "")}
     said = " ".join(parts.values()) if field == "text" else parts[field]
@@ -176,8 +209,8 @@ def result_line(row):
     when = dt.datetime.fromtimestamp(at, mailbox.COPENHAGEN).strftime("%a %d %b %Y %H:%M") if at else "no date"
     flags = {str(flag).lower() for flag in row.get("flags") or []}
     marks = ("" if "seen" in flags else ", unread") + (", attachment" if row.get("has_attachment") else "")
-    who = f"to {mailbox.plain(person(row.get('to')).replace('<', '(').replace('>', ')'), 120)}" if row["box"] == "sent" else \
-        f"from {mailbox.plain(person(row.get('from')).replace('<', '(').replace('>', ')'), 120)}"
+    side = "to" if row["box"] == "sent" or address_in(person(row.get("from"))) in own_addresses() else "from"
+    who = f"{side} {mailbox.plain(person(row.get(side)).replace('<', '(').replace('>', ')'), 120)}"
     return (f"{mail_id(row['account'], row['box'], row['id'])} | account {row['account']} | {when} | {who} | "
             f"{mailbox.plain(row.get('subject'), 160) or 'no subject'}{marks}")
 
@@ -224,11 +257,13 @@ def search(arguments):
 
 def opened(value):
     """One mail by its id, still unread after: (account, box, uid, headers, body)."""
-    account, box, uid, folder = located(value)
     try:
+        account, box, uid, folder = located(value)
         headers, body = mailbox.read(account, uid, folder)
+    except LookupError:
+        raise
     except Exception as error:
-        raise RuntimeError(f"the {account} account did not give that mail: {why(error)}")
+        raise RuntimeError(f"the mail {value} could not be opened: {why(error)}")
     if not headers:
         raise LookupError(f"there is no mail {value} any more; search for it again")
     return account, box, uid, headers, body
@@ -236,8 +271,8 @@ def opened(value):
 
 def answer_address(headers):
     """Where an answer goes: the mail's Reply-To, else its sender; for a mail he sent himself, who he sent it to."""
-    own = {address.lower() for address in mailbox.accounts().values()}
-    found = [standing.address(headers.get(name)) for name in ("reply-to", "from", "to")]
+    own = own_addresses()
+    found = [address_in(headers.get(name)) for name in ("reply-to", "from", "to")]
     return next((address for address in found if address and address not in own), next(filter(None, found), ""))
 
 
@@ -264,12 +299,8 @@ def mismatch(approval, account, subject, text):
         return "the text"
     if bare(shown.get("subject")) != bare(subject):
         return "the subject"
-    sender = shown.get("from", "").lower()
-    if sender:
-        named = [name for name, address in mailbox.accounts().items()
-                 if address.lower() in sender or re.search(rf"\b{re.escape(name.lower())}\b", re.sub(r"\S+@\S+", " ", sender))]
-        if named and account not in named:
-            return "the account it goes from"
+    if approval.get("account") != account:
+        return "the account it goes from"
     return ""
 
 
@@ -332,6 +363,9 @@ def send(arguments):
     claim(question, account, address, subject)
     try:
         mailbox.send(account, raw)
+    except FileNotFoundError as error:
+        mailbox.write("DELETE FROM outbox WHERE question = ?", (question["id"],))
+        raise RuntimeError(f"nothing went out and his yes still counts: {why(error)}")
     except Exception as error:
         settle(question, "failed")
         raise RuntimeError(f"the {account} account reported a problem: {why(error)}. The mail may still have gone out: look in "

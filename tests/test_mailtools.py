@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -148,6 +149,11 @@ class TestSearch(Case):
         self.assertTrue(line.endswith("x desk screen: unlocked, unread"))
 
 
+    def test_a_mail_he_sent_says_who_got_it(self):
+        self.box.add("gmail", 9, "Marcus <you@example.com>", "Plan", "2026-11-13 12:00+01:00", to="sam@example.net")
+        self.assertIn("| to sam@example.net | Plan", self.call("mail_search", to="sam", account="gmail"))
+
+
 class TestRead(Case):
     def test_it_is_read_without_marking_it_read(self):
         said = self.call("mail_read", id="gmail/all/7")
@@ -164,6 +170,15 @@ class TestRead(Case):
         self.assertIn("is no mail id", self.call("mail_read", id="7"))
         self.assertIn("no mail gmail/all/99 any more", self.call("mail_read", id="gmail/all/99"))
         self.assertIn("gmail has no trash folder", self.call("mail_read", id="gmail/trash/7"))
+
+    def test_a_box_without_himalaya_says_so(self):
+        self.box.failing = {"gmail": FileNotFoundError("himalaya")}
+        self.assertIn("Himalaya is not installed", self.call("mail_read", id="gmail/all/7"))
+        self.assertIn("Himalaya is not installed", self.call("mail_send", reply_to="gmail/all/7", text="x"))
+
+    def test_a_comma_in_the_senders_name_still_gives_the_address(self):
+        self.box.add("gmail", 11, "Example, Alex <alex@example.com>", "Hi", "2026-11-11 12:00+01:00")
+        self.assertIn("An answer goes to: alex@example.com", self.call("mail_read", id="gmail/all/11"))
 
     def test_mail_recent_gives_an_id_that_opens(self):
         for uid in ("7", "spam:12"):
@@ -256,6 +271,36 @@ class TestSend(Case):
         self.assertIn("one mail address", self.send(to="alex@example.com, sam@example.net"))
         self.assertIn("needs a text", self.send(text=" "))
         self.assertIn("needs a subject", self.send(subject=""))
+
+    def test_the_card_shows_who_really_gets_it_and_from_where(self):
+        for sender, account in (("gmail", "gmail"), ("the rosado account", "rosado"), ("Marcus Rosado <you@example.com>", "gmail"), ("", "gmail")):
+            card = questions.public(self.ask(answer=None, target="evil@example.net", sender=sender))["approval"]
+            shown = {field["label"]: field["value"] for field in card["fields"]}
+            self.assertEqual(shown, {"From": f"{account} <{ACCOUNTS[account]}>", "To": "Alex Example <evil@example.net>", "Subject": "Friday"})
+        for sender in ("Marcus Rosado", "his main account", "Marcus <other@example.com>"):
+            with self.assertRaisesRegex(ValueError, "gmail, rosado"):
+                self.ask(sender=sender)
+
+    def test_a_yes_to_one_account_never_lets_it_out_of_the_other(self):
+        self.ask(sender="Marcus Rosado <you@example.com>")
+        self.refused("the account it goes from is not what he said yes to", account="rosado")
+        self.assertTrue(self.send(account="gmail").startswith("Sent from the gmail account"))
+
+    def test_without_himalaya_nothing_went_out_and_his_yes_stays(self):
+        self.ask()
+        with mock.patch.object(mailbox, "send", side_effect=FileNotFoundError("himalaya")):
+            self.assertIn("nothing went out and his yes still counts", self.send())
+        self.assertTrue(self.send().startswith("Sent "))
+
+    def test_two_sends_on_one_yes_never_leave_the_store_locked(self):
+        question = self.ask()
+        mailtools.claim(question, "gmail", "alex@example.com", "Friday")
+        with self.assertRaises(PermissionError):
+            mailtools.claim(question, "gmail", "alex@example.com", "Friday")
+        other = sqlite3.connect(os.environ["DIABLO_MAIL_DB"], timeout=0.1)
+        self.addCleanup(other.close)
+        other.execute("UPDATE outbox SET state = 'sent'")
+        other.commit()
 
     def test_a_card_that_hides_the_mail_is_not_asked(self):
         for text, subject, target in (("", "Friday", "alex@example.com"), (TEXT, "", "alex@example.com"), (TEXT, "Friday", "everyone")):

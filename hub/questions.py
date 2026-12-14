@@ -207,7 +207,10 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED):
         out.update(kind=found[0], target=found[1], detail=found[2],
                    name=_flat(raw.get("name"), standing.NAME_CHARS) or found[1])
     if kind == "send_mail":
+        from . import mailtools
+
         out["digest"] = digest(raw.get("body"))
+        out["fields"], out["account"] = mailtools.card_fields(fields, out["target"], out["name"])
     return out
 
 

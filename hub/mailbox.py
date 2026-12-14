@@ -339,10 +339,8 @@ def query(sql, args=()):
 
 
 def write(sql, args=()):
-    with _lock:
-        cur = conn().execute(sql, args)
-        conn().commit()
-        return cur.lastrowid
+    with _lock, conn():
+        return conn().execute(sql, args).lastrowid
 
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")

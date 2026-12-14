@@ -139,7 +139,8 @@ same turn. His claude.ai account keeps the connector; Calendar, Drive and Docs a
 - `mail_send` sends a new mail, or an answer with `reply_to`, from the account he chose, to one address. It checks
   his yes itself: an answered `ask_user` approval of kind `send_mail` for that address, less than an hour old,
   with the same subject, account and whole text (the question keeps a digest, since the card shows only the
-  first lines). A standing Always comes the same way, because `ask_user` then answers itself. One yes sends one
+  first lines). The hub writes the card's From and To itself, from the account and the one address the yes counts
+  for, so a card never shows another recipient than the mail gets. A standing Always comes the same way, because `ask_user` then answers itself. One yes sends one
   mail (table `outbox`). A send that failed needs a new yes, since the mail may have gone out before the failure.
 
 While his desktop is locked, or unknown on a spoken turn, all of them are refused: the lock guard lets through
