@@ -1,0 +1,48 @@
+{
+  "timing": {
+    "hold": 1400,
+    "again": 5000,
+    "react": 6000,
+    "after": 4000,
+    "pause": 260,
+    "rotate": [3800, 6400],
+    "wind": [["sleepy-1", 5000], ["sleepy-2", 3400], ["sleepy-3", 5000]]
+  },
+  "feelings": {
+    "plain": ["my-look-1", "my-look-4", "my-look-2"],
+    "friendly": ["my-look-2", "big-grin-1", "my-look-4", "wink-4"],
+    "happy": ["big-grin-2", "big-grin-1", "big-grin-3"],
+    "joke": ["big-grin-4", "wink-1", "wink-2", "big-grin-2"],
+    "teasing": ["wink-2", "proud-1", "wink-4", "proud-2"],
+    "bashful": ["big-grin-3", "pout-1", "proud-3"],
+    "content": ["proud-3", "my-look-1", "wink-4"],
+    "proud": ["proud-1", "proud-4", "wink-3"],
+    "finished": ["proud-4", "wink-3", "wink-1", "proud-1"],
+    "excited": ["excited-1", "excited-4", "excited-2", "excited-3"],
+    "amazed": ["excited-3", "excited-2", "excited-1"],
+    "curious": ["curious-tilt-2", "curious-tilt-1", "my-look-2"],
+    "confused": ["curious-tilt-1", "curious-tilt-4"],
+    "doubting": ["curious-tilt-3", "curious-tilt-4", "pout-2"],
+    "hopeful": ["my-look-3", "big-grin-1"],
+    "sulky": ["pout-1", "pout-2", "pout-4"],
+    "annoyed": ["pout-4", "pout-2", "proud-2"],
+    "sorry": ["pout-3", "worried-1", "worried-3"],
+    "sad": ["worried-3", "pout-3"],
+    "worried": ["worried-1", "worried-4"],
+    "nervous": ["worried-4", "worried-1"],
+    "sleepy": ["sleepy-2", "sleepy-3", "sleepy-1"],
+    "bored": ["sleepy-1", "proud-2", "sleepy-3"]
+  },
+  "moments": {
+    "delighted": ["proud-4", "wink-1", "wink-3", "big-grin-1"],
+    "sorry": ["pout-3", "worried-3"],
+    "relieved": ["proud-3", "my-look-3"]
+  },
+  "states": {
+    "listening": ["my-look-2", "curious-tilt-2", "my-look-1", "curious-tilt-3", "my-look-4"],
+    "thinking": ["curious-tilt-3", "pout-2", "curious-tilt-4", "my-look-1", "curious-tilt-2"],
+    "presenting": ["proud-1", "wink-4", "proud-3"],
+    "trouble": ["worried-1", "worried-4", "pout-3"],
+    "asleep": ["sleepy-4"]
+  }
+}

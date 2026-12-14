@@ -1,9 +1,15 @@
 {
-  "0.61.0": [
+  "0.62.0": [
     "A daily target for every nutrient in Meals",
     "See what you hit, missed or have left",
     "Tap a nutrient to see why or change its target",
     "Eaten against burned and an estimated fat loss pace"
+  ],
+  "0.61.0": [
+    "Milim now has 35 hand-drawn faces, from a pout to a yawn",
+    "Her face matches each sentence while only her mouth moves",
+    "She reacts to what you say as she thinks of an answer",
+    "She has her pink hair now, with a glow all the way around it"
   ],
   "0.60.0": [
     "Needs you only shows what still needs you",

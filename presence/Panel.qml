@@ -47,6 +47,8 @@ Rectangle {
     readonly property alias pageArea: pageArea
     // Its usual size and the most of the screen it may take (Place.panelRect, Place.panelRoom).
     // A list asks for what it needs between the two in `want`, which shell.qml sizes it by.
+    // Where the words of the bar start, clear of the orb in its left end.
+    property real orbEnd: 136
     property var base: ({ w: 1240, h: 900 })
     property var room: ({ w: 1240, h: 900 })
     readonly property bool listing: (panel.card?.sections ?? []).length > 0
@@ -164,7 +166,7 @@ Rectangle {
     Item {
         id: header
 
-        readonly property real start: panel.windowed ? panel.nowSide : 136
+        readonly property real start: panel.windowed ? panel.nowSide : panel.orbEnd
         readonly property real room: panel.width - header.start - (panel.windowed ? panel.nowSide - 10 : 22)
         // Floating, the card is sized by its content below this bar, so the bar goes by the least
         // width the card has, never by the width that comes out.

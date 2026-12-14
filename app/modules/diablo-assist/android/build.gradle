@@ -35,6 +35,25 @@ project.copy {
       rename { name -> "diablo_face_${look}_${name}" }
     }
   }
+  // Milim's own face: the parts of Marcus's 35 drawings, and the two files that say which parts make
+  // a face and when each is worn, shared with the desktop orb.
+  file("${repo}/assets/faces/milim").eachDir { part ->
+    from(part) {
+      include "*.png"
+      into "drawable-nodpi"
+      rename { name -> "diablo_milim_${part.name}_${name.replace('-', '_')}" }
+    }
+  }
+  from("${repo}/assets/faces/milim") {
+    include "*.png"
+    into "drawable-nodpi"
+    rename { name -> "diablo_milim_${name}" }
+  }
+  from("${repo}/assets/faces/milim") {
+    include "faces.json", "moments.json"
+    into "raw"
+    rename { name -> "diablo_milim_${name}" }
+  }
   from("${repo}/app/assets/fonts") {
     include "BricolageGrotesque-Regular.ttf", "BricolageGrotesque-Medium.ttf"
     into "font"
@@ -62,4 +81,5 @@ dependencies {
   // Runs the desk's wake word models (openWakeWord features and his trained names) on the phone.
   implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
   testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20240303'
 }
