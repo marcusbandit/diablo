@@ -1,0 +1,144 @@
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+const source = readFileSync(new URL("../../presence/roll.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
+const roll = new Function(`${source}; return { merge, roundStart, keeps, faded, closing, stack, corners, sentAway };`)();
+
+const words = (id, at) => ({ id, at, kind: "words" });
+const reply = (id, at, more = {}) => ({ id, at, kind: "reply", persona: "diablo", ...more });
+const ids = entries => entries.map(e => e.id);
+const state = entries => entries.map(e => e.id + (e.live ? "*" : ""));
+
+test("Diablo and Milim: sharp towards the orb, rounder across from it", () => {
+    assert.deepEqual(roll.corners(false, true), { sharp: "tl", round: "br" });
+    assert.deepEqual(roll.corners(false, false), { sharp: "tr", round: "bl" });
+});
+
+test("his own words mirror that, on either side of the orb", () => {
+    assert.deepEqual(roll.corners(true, true), { sharp: "tr", round: "bl" });
+    assert.deepEqual(roll.corners(true, false), { sharp: "tl", round: "br" });
+});
+
+test("four rounds roll on: new at the bottom, the ones before it stay in order", () => {
+    let entries = [];
+    let desk = [];
+    for (let n = 0; n < 4; n++) {
+        desk = [words(`w${n}`, 10 * n), reply(`r${n}`, 10 * n + 1)];
+        entries = roll.merge(entries, desk);
+        assert.equal(ids(entries).at(-1), `r${n}`);
+    }
+    assert.deepEqual(state(entries), ["w0", "r0", "w1", "r1", "w2", "r2", "w3*", "r3*"]);
+});
+
+test("a card that only ran out of time stays as history, a taken one does not", () => {
+    const first = roll.merge([], [reply("a", 1), reply("b", 2)]);
+    assert.deepEqual(state(roll.merge(first, [])), ["a", "b"]);
+    assert.deepEqual(state(roll.merge(first, [], card => card.id === "a")), ["b"]);
+});
+
+test("a call or a reminder leaves when it is over", () => {
+    const first = roll.merge([], [{ id: "call", at: 1, kind: "call" }, { id: "q", at: 2, kind: "reminder" }, reply("a", 3)]);
+    assert.deepEqual(state(roll.merge(first, [])), ["a"]);
+});
+
+test("history keeps no buttons and nothing still growing", () => {
+    const first = roll.merge([], [reply("a", 1, { question: "q1", choices: ["Yes"], growing: true })]);
+    const card = roll.merge(first, [])[0].card;
+    assert.equal(card.question, undefined);
+    assert.equal(card.choices, undefined);
+    assert.equal(card.growing, false);
+});
+
+test("a card that grows or comes back keeps its place", () => {
+    let entries = roll.merge([], [reply("a", 1), words("w", 2), reply("b", 3)]);
+    entries = roll.merge(entries, [reply("b", 3)]);
+    entries = roll.merge(entries, [reply("a", 1, { big: "more" }), reply("b", 3)]);
+    assert.deepEqual(state(entries), ["a*", "w", "b*"]);
+    assert.equal(entries[0].card.big, "more");
+});
+
+test("his words that arrive after the reply still stand before it", () => {
+    let entries = roll.merge([], [reply("r", 5)]);
+    entries = roll.merge(entries, [words("w", 4), reply("r", 5)]);
+    assert.deepEqual(ids(entries), ["w", "r"]);
+});
+
+test("a bubble that made room does not come back while it is still on the desk", () => {
+    assert.deepEqual(roll.merge([], [reply("a", 1), reply("b", 2)], null, { a: 1 }).map(e => e.id), ["b"]);
+    assert.deepEqual(roll.merge([], [reply("a", 9)], null, { a: 1 }).map(e => e.id), ["a"], "shown anew it does");
+});
+
+test("what he said stays with the reply to it: that round is kept and not dimmed", () => {
+    let entries = roll.merge([], [words("w0", 1), reply("r0", 2), words("w1", 3), reply("r1", 4)]);
+    entries = roll.merge(entries, [reply("r1", 4)]);
+    assert.equal(roll.roundStart(entries), 2);
+    assert.deepEqual(entries.map((e, i) => roll.keeps(entries, i)), [false, false, true, true]);
+    assert.deepEqual(entries.map((e, i) => roll.faded(entries, i)), [true, true, false, false]);
+});
+
+test("a reply still being said is kept when he talks over it", () => {
+    const entries = roll.merge([], [reply("r", 1, { spoken: "speaking" }), words("w", 2)]);
+    assert.equal(roll.keeps(entries, 0), true);
+});
+
+test("when the talk is over the history closes and only what asks for something stays", () => {
+    let entries = roll.merge([], [{ id: "q", at: 0, kind: "reminder" }, words("w", 1), reply("r", 2)]);
+    assert.equal(roll.closing(entries), entries, "a reply is still up");
+    entries = roll.merge(entries, [{ id: "q", at: 0, kind: "reminder" }]);
+    assert.deepEqual(state(roll.closing(entries)), ["q*"]);
+});
+
+const at = (heights, more = {}) => roll.stack(heights.map(h => ({ h })), { faceY: 700, screenH: 1440, edge: 12, gap: 10, most: 900, count: 10, ...more });
+
+test("the newest hangs level with his face and the older ones rise from there", () => {
+    const got = at([100, 80, 120]);
+    assert.deepEqual(got.y, [700 - 10 - 80 - 10 - 100, 700 - 10 - 80, 700]);
+    assert.equal(got.bottom, 820);
+});
+
+test("a new bubble comes in at the bottom and the others move up by its height", () => {
+    const before = at([100, 80]), after = at([100, 80, 120]);
+    assert.equal(before.y[1], 700);
+    assert.equal(after.y[1], 700 - 10 - 80);
+    assert.equal(before.y[0] - after.y[0], 90);
+});
+
+test("with the pointer below him, or no room under his face, the stack stands above it", () => {
+    assert.equal(at([100, 120], { over: true }).bottom, 700);
+    assert.equal(at([100, 120], { faceY: 1400 }).bottom, 1400);
+});
+
+test("the oldest make room first, and the newest never does", () => {
+    const got = at([300, 300, 300, 300], { most: 650 });
+    assert.deepEqual(got.y.map(y => y !== null), [false, false, true, true]);
+    assert.deepEqual(at([2000], { most: 100 }).y.map(y => y !== null), [true]);
+    assert.deepEqual(at([10, 10, 10], { count: 2 }).y.map(y => y !== null), [false, true, true]);
+});
+
+test("the round being talked about is kept past the usual height, while it fits the screen", () => {
+    const items = [{ h: 200 }, { h: 500, keep: true }, { h: 500, keep: true }];
+    const o = { faceY: 700, screenH: 1440, edge: 12, gap: 10, most: 900, count: 10 };
+    assert.deepEqual(roll.stack(items, o).y.map(y => y !== null), [false, true, true]);
+    assert.deepEqual(roll.stack(items, { ...o, screenH: 960 }).y.map(y => y !== null), [false, false, true]);
+});
+
+test("the stack is on the screen wherever he is, on a monitor wide and low", () => {
+    for (const faceY of [20, 62, 480, 900, 950]) {
+        for (const over of [false, true]) {
+            const got = at([120, 90, 150, 90, 150], { faceY, over, screenH: 960, most: 624 });
+            const shown = got.y.filter(y => y !== null);
+            assert.ok(shown[0] >= 12 && got.bottom <= 948, JSON.stringify({ faceY, over, got }));
+            assert.equal(got.top, shown[0]);
+        }
+    }
+});
+
+test("sent away, that one's replies leave the conversation and the old words with them", () => {
+    const away = { milim: 50 };
+    assert.equal(roll.sentAway(reply("m", 40, { persona: "milim" }), away, true), true);
+    assert.equal(roll.sentAway(reply("d", 40), away, true), false);
+    assert.equal(roll.sentAway(reply("m", 60, { persona: "milim" }), away, true), false, "said after");
+    assert.equal(roll.sentAway(words("w", 40), away, false), true);
+    assert.equal(roll.sentAway(words("w", 40), away, true), false);
+});

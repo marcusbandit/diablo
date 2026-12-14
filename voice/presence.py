@@ -23,11 +23,16 @@ TTL_S = 10.0
 _lock = threading.Lock()
 
 
-def _read():
+def _body():
     try:
-        cards = json.loads(FILE.read_text()).get("cards") or []
-    except (OSError, ValueError, AttributeError):
-        return []
+        body = json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _read():
+    cards = _body().get("cards") or []
     now = time.time()
     return [c for c in cards if isinstance(c, dict) and now < float(c.get("at") or 0) + float(c.get("ttl") or TTL_S)]
 
@@ -42,11 +47,11 @@ def _file_lock():
     return handle
 
 
-def _write(cards):
+def _write(cards, **more):
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         tmp = FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"cards": cards}))
+        tmp.write_text(json.dumps({**_body(), **more, "cards": cards}))
         tmp.replace(FILE)
     except OSError:
         pass
@@ -195,8 +200,13 @@ def end_said(card_id, spoke=True, linger=8.0, now=None):
 def clear(kind="reply", persona=None):
     """Takes his cards of one kind off the screen at once, or only that persona's: they were sent away."""
     with _lock, _file_lock():
+        more = {}
+        if kind == "reply":
+            away = dict(_body().get("away") or {})
+            away.update({who: time.time() for who in ([persona] if persona else personas.PERSONAS)})
+            more["away"] = away
         _write([c for c in _read() if c.get("kind") != kind
-                or persona is not None and (personas.valid(c.get("persona")) or personas.DIABLO) != persona])
+                or persona is not None and (personas.valid(c.get("persona")) or personas.DIABLO) != persona], **more)
 
 
 PRACTICE_TTL_S = 600.0

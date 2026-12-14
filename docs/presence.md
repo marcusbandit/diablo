@@ -33,12 +33,34 @@ growing the one on screen.
 A due reminder's card is pinned: it has no time limit, newer cards never push it out, and its answers
 (Done, In 10 minutes, Dismiss) are buttons on it. Its close button answers Dismiss.
 
-A card is never placed at the cursor. It opens next to the orb, below it or above it when the
-screen runs out, lined up with his side, and scales up from the point nearest him
-(`presence/place.js`, `cardRect`). A stack too tall to fit below or above him steps past the pill
-and the line under it, never over them, and several cards too tall for the screen together keep the
-newest one in view. While a card is up the orb is up too, holding it out with his
-proud face.
+A card is never placed at the cursor. It stands beside the orb's face, on his right or on his left
+when the screen runs out there, one small gap from the disc (`presence/place.js`, `cardRect`). While
+a card is up the orb is up too, holding it out with his proud face.
+
+### The rolling conversation
+
+The cards and Marcus's words are one conversation that rolls (`Roll.qml`, rules in `roll.js`). The
+newest bubble hangs from the middle of his face, or stands above it when the pointer is below him
+or there is no room under. A new one rises into place from the bottom and fades in while the ones
+before it glide up. A card that only ran out of time stays as history, drawn a little back.
+
+History takes at most 65% of the screen's height and ten bubbles; the oldest fade out at the top to
+make room. The round being talked about (what he said and everything after it) is the last to make
+room, so his words stay readable through the reply to them. Near the top edge the whole stack sits
+lower, so it is always on screen. Once nobody has listened, thought or spoken for 15 s and the
+pointer is not on it, the history closes back towards him. A card closed by hand leaves at once,
+and so do replies that were sent away (`away` in `presence.json`). Call and reminder cards never
+become history. With the system's animations off (`org.gnome.desktop.interface enable-animations`)
+bubbles only fade.
+
+Every bubble has its own corners: the one facing whoever is speaking is sharp and the opposite one
+is a little rounder than the rest. With the orb on the left, Diablo's and Milim's are sharp top
+left and round bottom right, and Marcus's own words are the mirror image. On the other side both
+flip.
+
+`presence/preview/shellcheck.py` runs the real `shell.qml` offscreen and checks the order, the
+corners, the history and that the pill never moves a bubble; CI runs it, as it runs
+`node --test tests/presence/roll.test.mjs`.
 
 ## Locked to the cursor, held with Control
 
@@ -165,7 +187,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | File | Written by | Holds |
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
-| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three and every due reminder; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
+| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}], "away": {persona: time}}`, the newest three cards and every due reminder, and when each persona's replies were last sent away; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock; a rest before a pause has a third value, when the voice is gone |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |
@@ -182,7 +204,7 @@ mutes the hands-free sink that carries the microphone to the phone, so the micro
 everything else.
 
 While a call rings or runs, its card (`CallControls.qml` inside `Card.qml`) sits first in the
-stack and never times out or goes away on a click: who is calling, how long the call has run, and
+conversation and never times out or goes away on a click: who is calling, how long the call has run, and
 Answer and Decline, or Mute and Hang up. It goes when the call ends. The buttons take the pointer the
 way every card does, with Control held. The brain's `desk_call` tool and the fast tongue's skill of the
 same name run the same verbs, so "answer", "hang up", "mute" and "call this number" work by voice.
@@ -193,8 +215,11 @@ Preview scenes: `call-incoming`, `call-incoming-number`, `call-dialing`, `call-a
 The orb is the drawn head of whoever is on, in a glow around its outline (The two heads, below). Two
 things show at once, and each colour means one thing.
 
-The head says who is on: Diablo with his wild black hair and bone horns, or Milim with her pink pigtails. The pill starts with the name in that colour
-("Milim · listening"). The ears write `persona` into `ears.json` the moment a name is said or the
+The head says who is on: Diablo with his wild black hair and bone horns, or Milim with her pink pigtails. Listening and speaking show on the face and its glow alone. While there is something to
+spell out (thinking, a tool step, dictating, speech control, trouble, a moment) a small pill stands
+centred under the face, headed with the name in that colour (`Status.qml`, `Busy.pillText`). It goes
+above the face when the pointer is below him or the screen ends there, and it is never part of the
+bubbles' layout. The ears write `persona` into `ears.json` the moment a name is said or the
 hub routes the turn, before the first spoken line (`ears.show_persona`).
 
 The glow says what he is doing.
@@ -371,8 +396,8 @@ While a turn of his runs, a small quiet line under the pill says what he is doin
 how long: "Reading your mail · 40 s" (`LiveLine.qml`). `busy.py` turns the hub's step words into
 the line (`live_text`) and keeps, per turn, when its words last changed, which is when the step
 began, so the time counts the step and not the whole turn. It follows the newest turn that is
-not queued and is gone as soon as no turn runs. The pill itself keeps to his state: thinking,
-listening, working.
+not queued and is gone as soon as no turn runs. The pill itself keeps to his state, such as
+thinking or working. Both stay within the width of his face's column, so a long step wraps.
 
 When Marcus speaks or types to him while a turn of the same conversation is already running, the
 line shows "Got it, after this step" for five seconds, so he knows he was heard (`turns_line`
@@ -380,8 +405,8 @@ marks the turn that came in behind another one from him, never a watcher's, a sc
 background run's). The line then goes back to the running step.
 
 What Marcus is saying shows word by word while he says it, in the same bubble a reply is shown in
-(`Card.qml` and `Captions.qml`), headed "You" in the listening colour. It takes its place among the
-cards in the order things were said (`captions.js`, `mine` and `among`), wraps, stops growing at the
+(`Card.qml` and `Captions.qml`), headed "You" in the listening colour. It takes its place in the
+conversation in the order things were said (`captions.js`, `mine` and `among`), wraps, stops growing at the
 reply's height and then scrolls with the newest words in view. The full transcription takes its
 place in the same bubble, with readings over any kanji, and stands for 3.5 s. Words alone never raise
 him. With History floating open in the central card the words are its newest row instead, which
