@@ -346,7 +346,8 @@ answer said most of it again. Now it depends on how far the first answer got:
   result, or as a turn of its own right after, and the hub holds every word until it has, so one answer covers both
   lines and the work is done once. That answer is stored as the reply to the first line; the second carries
   `meta.answered_by`, its own request ends with an empty reply, and the ears say the answer the moment it is in. A line
-  under other screen lock limits never joins, and one whose turn fails gets a turn of its own.
+  from another device or under other screen lock limits never joins, and one whose turn fails or runs out of time
+  gets a turn of its own.
 - Written, but not said yet: the ears name the answers they still hold in `unsaid` with every line. The new turn gets
   them in its bracket, and `{"covers": [client id]}` on the stream tells the ears to hold them. They are dropped when the
   new answer is in, told to the hub as never heard, and said after all when the new turn fails. An answer that
