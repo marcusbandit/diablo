@@ -68,6 +68,7 @@ STILL_S = 15 * 60
 REPLY_S = 180
 LATE_S = 30 * 60
 AWAKE_S = 10 * 60
+UP_HOURS = range(3, 14)
 NOTE_MOST = 8
 NOTE_TEXT = 200
 QUESTION_TTL_S = 12 * 3600
@@ -337,9 +338,33 @@ def card_question(show, now=None):
 
 def only_up(text):
     """Whether a reminder asks nothing of him but to get up."""
-    low = " ".join(str(text or "").lower().split())
+    low = " ".join(str(text or "").replace("’", "'").lower().split())
     rest = UP_RE.sub(" ", low)
     return rest != low and all(word in UP_FILL for word in WORD_RE.findall(rest))
+
+
+def gets_up(found):
+    """A wake-up: only_up, and due in the hours he wakes, so a "get up" break later in the day stays."""
+    return only_up(found.get("text")) and dt.datetime.fromtimestamp(float(found.get("at") or 0), COPENHAGEN).hour in UP_HOURS
+
+
+def still_in_bed(text):
+    """A line that says he is not up yet."""
+    words = plain(text)
+    return reply_choice(text)[0] == SNOOZE or NOT_YET in set(zip(words, words[1:]))
+
+
+def close(found, answer, why, now, path=None):
+    """Settles a reminder the hub can tell is over, with no line about it."""
+    from . import questions
+
+    fields = {"answer": answer, "answered_at": now}
+    if found.get("state") == "waiting":
+        fields.update(state="settled", why=why)
+    note(found["client_id"], path, **fields)
+    questions.cancel(question_id=found["question"], now=now)
+    if found.get("shown_at"):
+        drop_card(found)
 
 
 def bring_back(now=None, path=None):
@@ -352,6 +377,8 @@ def bring_back(now=None, path=None):
     for found in open_ones(now, path):
         if found.get("again_at") or checkins.creatine_reminder(found.get("text")):
             continue
+        if gets_up(found) and now - float(found.get("at") or 0) < AWAKE_S:
+            continue
         late = found.get("state") == "spoken" and now - float(found.get("spoken_at") or now) >= LATE_S
         if late or found.get("state") == "away":
             out.append(found)
@@ -360,12 +387,16 @@ def bring_back(now=None, path=None):
 
 def say_again(client_id, now=None, path=None):
     """Says one of bring_back's, with its card. True when said, False when the ears would not, None when it
-    is no longer one to say. The reply window opens again, so "done" answers it."""
+    is no longer one to say. The reply window opens again, so "done" answers it. A wake-up is closed instead:
+    he is at the desk."""
     from . import personas
 
     now = time.time() if now is None else now
     found = next((f for f in bring_back(now, path) if f["client_id"] == client_id), None)
     if found is None:
+        return None
+    if gets_up(found):
+        close(found, "up", "he was already up", now, path)
         return None
     said = say(LINES["again"].format(text=found.get("text") or found.get("said") or ""), f"{client_id}-again")
     if not said.get("ok"):
@@ -657,7 +688,7 @@ class Loop:
         rows = own_rows()
         for found in found_open:
             if rows.get(found.get("reminder"), {}).get("status") == "cancelled":
-                self.close(found, "cancelled", "the reminder was cancelled", now)
+                close(found, "cancelled", "the reminder was cancelled", now, self.path)
 
     def drop_creatine(self, now):
         """Creatine he took after its reminder came due: the reminder is done, whichever voice he told."""
@@ -672,36 +703,24 @@ class Loop:
         if not checkins.creatine_done(now):
             return
         for found in found_open:
-            self.close(found, "done", checkins.TAKEN_WHY, now)
+            close(found, "done", checkins.TAKEN_WHY, now, self.path)
             logger.info("reminder %s settled: %s", found.get("reminder"), checkins.TAKEN_WHY)
 
     def drop_woken(self, now):
-        """One that only told him to get up is over once he has said or typed something AWAKE_S or more after
-        it came due."""
+        """A wake-up is over once he has said or typed something AWAKE_S or more after it came due."""
         from . import db
 
-        found_open = [f for f in open_ones(now, self.path)
-                      if now - float(f.get("at") or 0) >= AWAKE_S and only_up(f.get("text"))]
+        found_open = [f for f in open_ones(now, self.path) if now - float(f.get("at") or 0) >= AWAKE_S and gets_up(f)]
         if not found_open:
             return
         since = min(float(f["at"]) for f in found_open) + AWAKE_S
         lines = [float(m["ts"]) for m in db.messages_since(since)
-                 if m.get("ts") and m["ts"] <= now and m.get("role") == "user" and proactive.is_turn(m)]
+                 if m.get("ts") and m["ts"] <= now and m.get("role") == "user" and proactive.is_turn(m)
+                 and not still_in_bed(m.get("text"))]
         for found in found_open:
             if any(at >= float(found["at"]) + AWAKE_S for at in lines):
-                self.close(found, "up", "he was already up", now)
+                close(found, "up", "he was already up", now, self.path)
                 logger.info("reminder %s settled: he is up", found.get("reminder"))
-
-    def close(self, found, answer, why, now):
-        from . import questions
-
-        fields = {"answer": answer, "answered_at": now}
-        if found.get("state") == "waiting":
-            fields.update(state="settled", why=why)
-        note(found["client_id"], self.path, **fields)
-        questions.cancel(question_id=found["question"], now=now)
-        if found.get("shown_at"):
-            drop_card(found)
 
     def speak(self, found, now):
         from . import personas

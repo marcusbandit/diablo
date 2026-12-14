@@ -224,12 +224,14 @@ said. A task that came due (`task: true`) is none of this and runs as before.
 
 It leaves the list once he has plainly dealt with it, however late and on whichever channel:
 
-- Every turn of his carries a note of the due reminders still open, each with its question id. Diablo
+- Every turn he wrote or said himself, guests aside, carries a note of the due reminders still open, each with its question id. Diablo
   withdraws one with `cancel_question` when the line plainly says it is done or unwanted, and leaves them all
   open on a bare yes or ok that could be about something else.
 - Hiding or clearing its card with `on_screen` answers that the question is still open, with the id.
-- One that asks nothing but that he gets up clears itself once he says or types something ten minutes or more
-  after it came due. One that also asks for something else stays, and Diablo tells him that part once.
+- A wake-up, one that asks nothing but that he gets up and came due between 03:00 and 14:00, clears itself once
+  he says or types something ten minutes or more after it, other than that he is not up yet, or once he is at
+  the desk when it would be brought up. One that also asks for something else stays, and Diablo tells him that
+  part once.
 
 What is still open is brought up once more at his desk, by the same loop and gate as What waits on him above:
 one that came while he was away when he is back, one that was said and not answered half an hour later. It is

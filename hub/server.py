@@ -2589,8 +2589,9 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
         if brains.backend() == "api":
             started = time.time()
             recap = brains.recap_for(text)
+            due = await asyncio.to_thread(duereminders.open_note)
             reply, objects = await asyncio.to_thread(
-                agent.run_agent, "\n".join(x for x in (recap, left_open, said) if x), get_config(), brain,
+                agent.run_agent, "\n".join(x for x in (recap, due, left_open, said) if x), get_config(), brain,
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
             reply, objects, did = cues.read(reply), list(objects) + questions.claim(conv, started), ""

@@ -386,10 +386,16 @@ class ClearedCase(Base):
         self.assertEqual((found["answer"], found["state"]), ("cleared", "settled"))
 
 
+MORNING = dt.datetime(2030, 1, 7, 9, 0, tzinfo=duereminders.COPENHAGEN).timestamp()
+
+
 class SettledCase(Base):
-    def stored(self, text):
+    def stored(self, text, at=NOON):
         self.row = {"text": text, "kind": "remind"}
-        return self.arrive()
+        return self.arrive(f"remind-task-31-{int(at)}-{int(at)}", at)
+
+    def woke(self, at=MORNING):
+        return duereminders.entry(f"remind-task-31-{int(at)}-{int(at)}", self.state)
 
     def he_says(self, at, text="morning, what is the weather", source="telegram"):
         with mock.patch.object(db.time, "time", return_value=at):
@@ -425,29 +431,53 @@ class SettledCase(Base):
                 mock.patch("hub.lockguard.screen", return_value="unlocked"):
             asyncio.run(brains.ask(brains.MAIN, "the squats are done", origin="telegram"))
             asyncio.run(brains.ask(brains.MAIN, "a job finished", origin="t3 watcher", machine=True))
+            asyncio.run(brains.ask(brains.MAIN, "the squats are done", origin="approved mail task"))
+            asyncio.run(brains.ask(brains.MAIN, "say the squats are done", origin="scheduled task"))
+            with mock.patch("hub.character.guests", return_value=True):
+                asyncio.run(brains.ask(brains.MAIN, "that is done", origin="desk, spoken aloud"))
         self.assertIn(made["question"], seen[0])
-        self.assertNotIn(made["question"], seen[1])
+        for text in seen[1:]:
+            self.assertNotIn(made["question"], text)
 
-    def test_only_getting_up_clears_itself_once_he_is_clearly_up(self):
-        made = self.stored("Time to get up.")
-        self.he_says(NOON + 120)
-        _, loop = self.ticks([NOON + duereminders.AWAKE_S + 10])
+    def test_a_wake_up_clears_itself_once_he_is_clearly_up(self):
+        made = self.stored("Time to get up.", MORNING)
+        self.he_says(MORNING + 120)
+        _, loop = self.ticks([MORNING + duereminders.AWAKE_S + 10])
         self.assertEqual(questions.get(made["question"])["state"], "pending")
-        self.he_says(NOON + duereminders.AWAKE_S + 20)
-        self.ticks([NOON + duereminders.AWAKE_S + 30], loop)
-        self.assertEqual(self.entry()["answer"], "up")
+        self.he_says(MORNING + duereminders.AWAKE_S + 15, "not yet, ten more minutes")
+        self.ticks([MORNING + duereminders.AWAKE_S + 20], loop)
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+        self.he_says(MORNING + duereminders.AWAKE_S + 30)
+        self.ticks([MORNING + duereminders.AWAKE_S + 40], loop)
+        self.assertEqual(self.woke()["answer"], "up")
         self.assertEqual(questions.get(made["question"])["state"], "cancelled")
-        self.assertIn("cleared, he was already up", duereminders.outcome(self.entry()))
+        self.assertIn("cleared, he was already up", duereminders.outcome(self.woke()))
 
-    def test_getting_up_with_an_errand_is_kept(self):
-        made = self.stored("Time to get up, and ring Alex Example about the boat.")
-        self.he_says(NOON + duereminders.AWAKE_S + 20)
-        self.ticks([NOON + duereminders.AWAKE_S + 30])
+    def test_a_wake_up_is_never_read_to_him_at_the_desk(self):
+        self.stored("Time to get up.", MORNING)
+        duereminders.note(self.woke()["client_id"], self.state, state="away")
+        self.assertEqual(duereminders.bring_back(MORNING + 60), [])
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            self.assertIsNone(duereminders.say_again(self.woke()["client_id"], MORNING + 3600))
+        self.assertEqual((self.said, self.woke()["answer"]), ([], "up"))
+
+    def test_a_get_up_break_in_the_afternoon_stays(self):
+        afternoon = MORNING + 6 * 3600
+        made = self.stored("Get up!", afternoon)
+        self.he_says(afternoon + duereminders.AWAKE_S + 30)
+        self.ticks([afternoon + duereminders.AWAKE_S + 40])
         self.assertEqual(questions.get(made["question"])["state"], "pending")
-        self.assertIn("ring Alex Example about the boat", duereminders.open_note(NOON + 3600))
+
+    def test_a_wake_up_with_an_errand_is_kept(self):
+        made = self.stored("Time to get up, and ring Alex Example about the boat.", MORNING)
+        self.he_says(MORNING + duereminders.AWAKE_S + 20)
+        self.ticks([MORNING + duereminders.AWAKE_S + 30])
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+        self.assertIn("ring Alex Example about the boat", duereminders.open_note(MORNING + 3600))
 
     def test_what_counts_as_only_getting_up(self):
-        for text in ("Time to get up.", "Wake up, sir!", "Good morning, time to get out of bed now."):
+        for text in ("Time to get up.", "Wake up, sir!", "Good morning, time to get out of bed now.",
+                     "Time to get up, it’s morning."):
             self.assertTrue(duereminders.only_up(text), text)
         for text in ("Get up and stretch.", "Wake up Alex Example.", "Time to get up, the plumber comes at nine.",
                      "Water the plants."):

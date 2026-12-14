@@ -2369,12 +2369,13 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     screen_line = await asyncio.to_thread(onscreen.note)
     if screen_line:
         notes = list(notes or []) + [screen_line]
-    due_line = "" if machine else await asyncio.to_thread(duereminders.open_note)
-    if due_line:
-        notes = list(notes or []) + [due_line]
     guest_line = character.guest_line(origin)
     if guest_line:
         notes = [guest_line] + list(notes or [])
+    his_own = not machine and not guest_line and japanese.his_turn(origin)
+    due_line = await asyncio.to_thread(duereminders.open_note) if his_own else ""
+    if due_line:
+        notes = list(notes or []) + [due_line]
     vibes = voicebook.vibes_line(persona) if spoken(origin) and not machine else ""
     if vibes:
         notes = list(notes or []) + [vibes]
