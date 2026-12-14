@@ -14,7 +14,6 @@ import re
 
 from . import answers, personas, romaji, route
 
-INVENTED = re.compile("ご視聴|ご清聴|チャンネル登録|次の動画|字幕|お会いしましょう")
 WORST_LOGPROB = -1.25
 SURE_LOGPROB = -0.55
 CHARS_PER_S = 14.0
@@ -30,7 +29,7 @@ def believable(text, logprob=None, seconds=0.0):
     """Whether a Japanese reading is what was said: Japanese script, not one of the lines a model makes
     up over noise, and not more than anyone says in that time."""
     said = "".join(answers.SCRIPT.findall(str(text or "")))
-    return (bool(said) and said not in NOISE and not INVENTED.search(text) and (logprob is None or logprob > WORST_LOGPROB)
+    return (bool(said) and said not in NOISE and not answers.INVENTED.search(text) and (logprob is None or logprob > WORST_LOGPROB)
             and (not seconds or len(text.strip()) <= 4 + CHARS_PER_S * seconds))
 
 
