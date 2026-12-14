@@ -3010,7 +3010,7 @@ class Card:
             return f"Bulgarians: set {b['sets'] + 1} of {b['cap']} today"
         if self.exercise == "inverted rows" and c.get("rows", {}).get("cap"):
             r = c["rows"]
-            return f"Rows: set {r['sets'] + 1} of {r['cap']} today, chest to the edge"
+            return f"Rows: set {r['sets'] + 1} of {r['cap']} today, hands beside your chest"
         if self.exercise not in ("push-ups", "decline push-ups"):
             return " "
         total = c["done"] + v
@@ -4224,8 +4224,8 @@ class Card:
             ("bulgarian split squats", "Bulgarians, each leg",
              f"Taken easy: {c['bss']['cap']} sets a day to start, {c['bss']['goal']} on each leg. A leg number is always "
              "per leg, and the card says the total."),
-            *([("inverted rows", "Rows at the table edge, the pull",
-                f"{c['rows']['cap']} sets a day: lie under a sturdy table, knees bent and head past the edge, and pull your chest up to it. "
+            *([("inverted rows", "Rows between the dip bars, the pull",
+                f"{c['rows']['cap']} sets a day: lie between your dip bars, one hand on each rail, hips up, and pull until your hands are beside your chest. "
                 "Push-ups all month need a pull to match.")] if (c.get("rows") or {}).get("cap") else []),
             *([("PNF pancake", "David's stretches, once the push-ups are in",
                 "His split work, not the easy stuff: two 30 second sets you want to quit before the end, never "

@@ -118,7 +118,7 @@ POINTS = {
     "frog stand": "Balance, wrists, and front delts. First step to holding feet off the floor.",
     "tuck planche": "Straight-arm protraction and tucked core. Real feet-off-floor planche hold.",
     "pike push-ups": "Front and side shoulders plus triceps. Vertical pressing strength.",
-    "inverted rows": "Lats, mid back, and biceps under your table. Builds front lever pull strength.",
+    "inverted rows": "Lats, mid back, and biceps on your dip bars. Builds front lever pull strength.",
     "wide inverted rows": "Upper back, rhomboids, and rear delts under your table.",
     "scapular rows": "Straight-arm shoulder blade retraction. Builds the lat lock for front lever.",
     "tuck front lever": "Lats and abs holding horizontal under the table. Direct front lever hold.",
