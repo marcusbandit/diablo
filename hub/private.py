@@ -236,7 +236,8 @@ def outgoing(text, host="", cwd=""):
             yield from _handed(command, text)
             plain = [word for word in command.words[1:] if not word.startswith("-")]
             if plain[:2] == ["pr", "create"] or plain[:2] == ["repo", "create"] and "--push" in command.words:
-                yield from _unpushed(command, [])
+                if command.host or _git(["rev-parse", "--is-inside-work-tree"], _place(command), "", quiet=True).strip() == "true":
+                    yield from _unpushed(command, [])
         else:
             for word in command.words[1:]:
                 if word.startswith("@"):
@@ -280,7 +281,7 @@ def _file(path, command, text, must=True):
         return
     if command.host:
         try:
-            yield path, _remote(command.host, f"head -c {FILE_MAX} -- {shlex.quote(path)}" if not path.startswith("~") else f"head -c {FILE_MAX} -- {path}")
+            yield path, _remote(command.host, f"{_there(command.cwd)}head -c {FILE_MAX} -- {_quoted(path)}")
         except Unread:
             if must and text.count(os.path.basename(path)) < 2:
                 raise
@@ -322,10 +323,18 @@ def _remote(host, line):
     return out
 
 
+def _quoted(path):
+    """A path for a shell on another box, whose ~ is that box's own."""
+    return "~/" + shlex.quote(path[2:]) if path.startswith("~/") else shlex.quote(path)
+
+
+def _there(cwd):
+    return f"cd {_quoted(cwd)} && " if cwd and cwd != "~" else ""
+
+
 def _git(arguments, cwd, host, quiet=False):
     if host:
-        place = f"cd {cwd if cwd.startswith('~') and ' ' not in cwd else shlex.quote(cwd)} && " if cwd else ""
-        return _remote(host, place + shlex.join(["git", *arguments]))
+        return _remote(host, _there(cwd) + shlex.join(["git", *arguments]))
     try:
         code, out = _run(["git", *arguments], cwd)
     except Unread:

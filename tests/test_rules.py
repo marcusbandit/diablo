@@ -92,6 +92,12 @@ class TestReading(unittest.TestCase):
                      "man sudo", "which sudo", "command -v sudo", "sudo -V", "ls # sudo id", "python3 -c \"print('sudo')\"", "ls ~/.sudo"):
             self.assertFalse([one for one in self.names(text) if one[1]], text)
 
+    def test_a_message_in_a_heredoc_may_hold_anything(self):
+        for end in ("EOF\n)", "EOF)"):
+            text = f"git commit -m \"$(cat <<'EOF'\nDon't (yet) run sudo id\nor gh pr merge 3 :)\n{end}\" && sudo id"
+            self.assertEqual([one[1:] for one in self.names(text) if one[1]], [("sudo", ("id",))], end)
+        self.assertEqual([one[2][0] for one in self.names("echo $((1 << 4)); ls")], ["echo", "ls"])
+
     def test_a_broken_line_is_unreadable(self):
         for text in ("echo \"half", "echo $(ls", "echo 'half"):
             with self.assertRaises(shellread.Unreadable):
@@ -330,6 +336,11 @@ class TestPrivate(Case):
         self.allowed(f"gh issue list -R acme/lamp --search '{PHONE}'")
         self.allowed(f"echo '{PHONE}' > notes.txt; echo push")
 
+    def test_a_body_in_a_heredoc_is_read(self):
+        body = "gh pr create -R acme/lamp -t Lamp -b \"$(cat <<'EOF'\nIt's done (call {})\nEOF\n)\""
+        self.refused(body.format(PHONE), "phone")
+        self.allowed(body.format("me"))
+
     def test_a_body_file_is_read(self):
         (self.dir / "body.md").write_text(f"Call {PHONE}")
         self.refused("gh pr create -R acme/lamp -t Lamp --body-file body.md", "phone")
@@ -362,6 +373,23 @@ class TestPrivate(Case):
         (place / "a.txt").write_text("clean\n")
         self.git("commit", "-qam", "Remove it again")
         self.refused(f"cd {place} && git push", "phone")
+
+    def test_a_commit_on_another_box_is_read_there(self):
+        asked = []
+
+        def there(host, line):
+            asked.append((host, line))
+            return f"+++ b/a.txt\n+call {PHONE}\n"
+
+        with mock.patch.object(private, "_remote", there):
+            self.refused("ssh lampbox 'cd ~/lamp && git commit -m \"Add a note\"'", "phone")
+        self.assertEqual(asked[0][0], "lampbox")
+        self.assertTrue(asked[0][1].startswith("cd ~/lamp && git diff"))
+        with mock.patch.object(private, "_remote", side_effect=private.Unread("it on lampbox")):
+            self.refused("ssh lampbox 'cd ~/lamp && git push'", "cannot be read")
+
+    def test_a_pull_request_from_outside_a_repo_needs_no_repo(self):
+        self.allowed("gh pr create -R acme/lamp --head warm -t Lamp -b hello")
 
     def test_a_detail_already_there_does_not_stop_a_commit_that_removes_it(self):
         place = self.repo()

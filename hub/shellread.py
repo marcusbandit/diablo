@@ -42,6 +42,7 @@ ROOT_IN_CODE = re.compile(
 ASSIGNED = re.compile(r"^([A-Za-z_]\w*)\+?=(.*)$", re.S)
 VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
 DEPTH = 8
+HEREDOC = re.compile(r"(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
 
 
 class Unreadable(ValueError):
@@ -107,12 +108,29 @@ class _Scanner:
 
     def substitution(self):
         """The text inside a ( that was just passed, up to its own )."""
-        start, depth = self.at, 1
+        start, depth, ends = self.at, 1, []
         while self.at < len(self.text):
             char = self.text[self.at]
             self.at += 1
             if char == "\\":
                 self.at += 1
+            elif char == "<" and self.text.startswith("<<", self.at):
+                self.at += 2
+            elif char == "<" and self.text.startswith("<", self.at) and (found := HEREDOC.match(self.text, self.at + 1)):
+                ends.append(found[2] or found[3] or found[4])
+                self.at = found.end()
+            elif char == "\n" and ends:
+                while ends and self.at < len(self.text):
+                    end = self.text.find("\n", self.at)
+                    end = len(self.text) if end < 0 else end
+                    line = self.text[self.at:end]
+                    if line.strip() == ends[0]:
+                        ends.pop(0)
+                    elif line.lstrip().startswith(ends[0] + ")"):
+                        self.at = end - len(line) + line.index(")")
+                        ends.pop(0)
+                        break
+                    self.at = min(end + 1, len(self.text))
             elif char == "'":
                 self.until("'")
             elif char == '"':
@@ -350,7 +368,7 @@ def read(text, host="", cwd="", _depth=0, _stdin=""):
             before, feeder = said(command), " | ".join(filter(None, (fed, shlex.join(words))))
         if command.name in ("cd", "pushd"):
             target = next((word for word in words[1:] if not word.startswith("-")), "~")
-            cwd = joined(cwd, target)
+            cwd = target if host and target.startswith("~") else joined(cwd, target)
             continue
         out.extend(_unwrapped(command, deeper))
     return out
