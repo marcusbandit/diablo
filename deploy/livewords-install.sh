@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs diablo-livewords on the desktop box: sherpa-onnx into .venv-voice, the streaming speech
 # model (about 700 MB) into ~/.local/share/diablo/livewords-model, the coach mode model (SenseVoice
-# small, about 230 MB) into ~/.local/share/diablo/livewords-coach-model, and diablo-livewords.service.
+# small, about 230 MB) into ~/.local/share/diablo/livewords-coach-model, the second Japanese reader of practice
+# (ReazonSpeech, about 700 MB to fetch) into livewords-japanese-model beside it, and diablo-livewords.service.
 # Run it again after a pull that changes it. Without it the ears work as before, with no live words.
 set -eu
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,6 +37,10 @@ fetch "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-320ms-int8-2026-06-11" \
 (fetch "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17" \
   "${DIABLO_LIVEWORDS_COACH_MODEL:-$data/livewords-coach-model}" tokens.txt model.int8.onnx) ||
   echo "livewords-install: no coach mode model, coach mode is read like any other line. Run this again." >&2
+(fetch "sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01" \
+  "${DIABLO_LIVEWORDS_JAPANESE_MODEL:-$data/livewords-japanese-model}" tokens.txt encoder-epoch-99-avg-1.int8.onnx \
+  decoder-epoch-99-avg-1.onnx joiner-epoch-99-avg-1.int8.onnx) ||
+  echo "livewords-install: no second Japanese reader, practice hears short words with one. Run this again." >&2
 
 mkdir -p "$HOME/.config/systemd/user"
 cp "$repo/deploy/diablo-livewords.service" "$HOME/.config/systemd/user/diablo-livewords.service"

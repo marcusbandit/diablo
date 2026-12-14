@@ -11,7 +11,7 @@ import asyncio
 import json
 import re
 
-from . import coach, db, practice_aids
+from . import answers, coach, db, practice_aids, practice_scenes
 
 ASK = 12
 SENTENCE_CHARS = 24
@@ -49,6 +49,13 @@ def sentences(word, meaning="", line="", without=""):
               if word in item["line"] and item["line"] not in (word, line) and any(part["word"] == word for part in item["words"])]
     found = [one for one in dict.fromkeys(found) if not without or without in word or without not in one[0]]
     return found or [(f"先生は{word}と言いました", f"the teacher said {meaning}")]
+
+
+def scene(item):
+    """The little scene an item is asked in, or "" while there is none written for it: one where he needs the word,
+    or one where he hears it."""
+    found = practice_scenes.SCENES.get(item["line"]) or {}
+    return found.get({answers.SAY: "say", answers.MEAN: "mean"}.get(item["kind"]), "")
 
 
 def missing(words):

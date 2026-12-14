@@ -171,17 +171,29 @@ def report_place(cfg, said, over, client_id="", message="", state=""):
     threading.Thread(target=send, name="place-report", daemon=True).start()
 
 
-def practice_peek(cfg, item_id, text):
+def practice_peek(cfg, item_id, text, heard=()):
     """Hands the hub an answer it needs a model for while the ears still listen (POST /v1/coach/peek), on
     a thread, so the judging is under way when he has finished."""
     def send():
         try:
             httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/peek", headers=_headers(cfg),
-                       json={"item": item_id, "text": text}, timeout=5)
+                       json={"item": item_id, "text": text, "heard": list(heard)}, timeout=5)
         except (httpx.HTTPError, KeyError, ValueError) as error:
             log.info("the hub could not start on the answer: %s", error)
 
     threading.Thread(target=send, name="practice-peek", daemon=True).start()
+
+
+def practice_ahead(cfg, item_id):
+    """What practice says when this question is simply answered right, once the hub's tutor has written it (GET
+    /v1/coach/ahead), or [] when there is none."""
+    try:
+        response = httpx.get(f"{cfg['hub_url'].rstrip('/')}/v1/coach/ahead", headers=_headers(cfg), params={"item": item_id}, timeout=12)
+        response.raise_for_status()
+        return [str(line) for line in response.json().get("ahead") or [] if line]
+    except (httpx.HTTPError, KeyError, ValueError, AttributeError) as error:
+        log.info("no words ahead from the hub: %s", error)
+        return []
 
 
 def practice_stop(cfg):

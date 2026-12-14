@@ -58,13 +58,13 @@ def transcribe_file(path, cfg, fallback=True):
     return transcribe(path, cfg, fallback)[0]
 
 
-def transcribe(path, cfg, fallback=True, japanese=False, expect=(), meaning=""):
+def transcribe(path, cfg, fallback=True, japanese=False, expect=(), meaning="", readings=None):
     """(words, path) for a wav. stt_via gvoice asks the dictation daemon on this box, and when it
     fails, with fallback, sends the clip to the hub with local skipped, so Groq takes it. stt_via
     hub always sends it to the hub, which tries diablo-stt and then Groq. path names who
     transcribed it: local, or hub plus the hub's backend. japanese says a Japanese answer was asked
     for, so what is not clearly English is heard as Japanese, expect is that answer, which the
-    Japanese readings are held against (hub/japanesefirst.py), and meaning its English."""
+    Japanese readings are held against (hub/japanesefirst.py), meaning its English, and readings a list that gets every way it was heard."""
     if str(cfg.get("stt_via") or "gvoice").strip().lower() == "hub":
         text, backend = transcribe_via_hub(path, cfg)
         return text, f"hub {backend}"
@@ -75,7 +75,7 @@ def transcribe(path, cfg, fallback=True, japanese=False, expect=(), meaning=""):
         reason = "local backed off"
     else:
         try:
-            text = _gvoice(path, cfg, japanese, expect, meaning)
+            text = _gvoice(path, cfg, japanese, expect, meaning, readings)
         except (httpx.HTTPError, OSError, ValueError) as error:
             if not isinstance(error, Busy):
                 _local_failed(not isinstance(error, (httpx.HTTPStatusError, ValueError)))
@@ -214,20 +214,39 @@ def _samples(path):
         return np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
 
 
-def _japanese_first(decoder, path, expect, meaning):
-    """The clip while expect, the Japanese asked for, is open: the livewords box's SenseVoice told it
-    is Japanese, then gvoice told the same, on the whole clip and on the speech alone."""
+def _japanese_first(decoder, path, expect, meaning, readings=None):
+    """The clip while expect, the Japanese asked for, is open: the livewords box's two Japanese readers, then
+    gvoice told it is Japanese, on the whole clip and, when those two were not both there, on the speech alone. When one of them comes close, the
+    reading that leans to the word asked for counts too."""
+    local = {}
+
+    def listen():
+        try:
+            local.update(livewords.read_japanese(_samples(path), expect=expect) or {})
+        except (OSError, EOFError, ValueError, wave.Error) as error:
+            log.warning("no Japanese reading (%s: %s)", type(error).__name__, error)
+
+    reader = threading.Thread(target=listen, name="japanese", daemon=True)
+    reader.start()
     first = decoder.words("en")
 
     def sense():
-        text = livewords.read_japanese(_samples(path))
-        return None if text is None else (text, None)
+        reader.join()
+        return (local["text"], None) if local else None
+
+    def second():
+        return (local["second"], None) if local.get("second") else None
+
+    def told():
+        return (local["told"], None) if local.get("told") else None
 
     def whole():
         heard = decoder.words("ja")
         return heard.text, heard.logprob
 
     def speech():
+        if local.get("text") and local.get("second"):
+            return None
         pieces = decoder.pieces()
         if not pieces:
             return None
@@ -244,18 +263,18 @@ def _japanese_first(decoder, path, expect, meaning):
 
         return reading
 
-    return japanesefirst.pick(first.text, [careful(read) for read in (sense, whole, speech)], expect,
-                              first.logprob, clip_seconds(path), meaning=meaning, faithful=1)
+    return japanesefirst.pick(first.text, [careful(read) for read in (sense, second, whole, speech)], expect,
+                              first.logprob, clip_seconds(path), biased=told, meaning=meaning, faithful=2, kept=readings)
 
 
-def _gvoice(path, cfg, japanese=False, expect=(), meaning=""):
+def _gvoice(path, cfg, japanese=False, expect=(), meaning="", readings=None):
     params = language_params(cfg)
     asked = japanese and bool(expect)
     if not second_look(cfg) or params["lang"] != "en" and not asked:
         return str(_ask(path, cfg, params).get("text", "")).strip()
     decoder = Gvoice(path, cfg)
     if asked:
-        return _japanese_first(decoder, path, expect, meaning)
+        return _japanese_first(decoder, path, expect, meaning, readings)
     try:
         text, how = bilingual.transcribe(decoder, japanese, names())
         return decoder.rewritten(text) if how != "en" else text
