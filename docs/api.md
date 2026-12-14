@@ -1304,7 +1304,7 @@ Cartesia's month runs from the plan's renewal day, `usage.cartesia.renews_day` (
 when it is empty), against `usage.cartesia.monthly_credits`. With an admin key in
 `usage.cartesia.admin_key` the credits come from Cartesia's own `GET /usage/credits`; without one the
 hub counts one credit per character of every line that went through, at the desk, on the phone, in
-voice notes and in Milim's voice. While Cartesia is out, the hub and the desk skip it for ten minutes
+voice notes and in Milim's voice. While Cartesia is out, the hub and the desk skip it for six hours
 at a time: the phone and Telegram get text, the desk falls back to piper when it is installed.
 
 Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro list price. Its limit and

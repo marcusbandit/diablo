@@ -198,3 +198,21 @@ def hub_serving():
     closing.reset()
     yield
     closing.reset()
+
+
+@pytest.fixture(autouse=True)
+def every_voice_up():
+    """Which voices are left alone for a while is process state; each test starts with all of them up and
+    every place at Fish free."""
+    from hub import fishaudio
+
+    def fresh():
+        fishaudio._paid["refused_until"] = 0.0
+        fishaudio.PLACES = type(fishaudio.PLACES)(fishaudio.PLACES.size)
+        tts = sys.modules.get("voice.tts")
+        if tts is not None:
+            tts._out["until"] = tts._fish_out["until"] = 0.0
+
+    fresh()
+    yield
+    fresh()

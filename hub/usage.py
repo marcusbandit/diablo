@@ -43,6 +43,8 @@ FIREWORKS = "https://api.fireworks.ai/v1"
 CARTESIA = "https://api.cartesia.ai"
 CARTESIA_VERSION = "2026-08-14"
 OUT_SKIP_S = 600
+# Cartesia's plan renews once a month, so it is left alone longer (the desk does the same, voice/tts.py).
+OUT_SKIPS = {"cartesia": 6 * 3600}
 CREDIT_WORDS = ("credit", "overage")
 WINDOWS = {
     "five_hour": "5 hour window", "seven_day": "This week", "seven_day_opus": "This week, Opus",
@@ -116,9 +118,10 @@ def out_state(service):
     return found if isinstance(found, dict) and found.get("at") else None
 
 
-def is_out(service, now=None, within=OUT_SKIP_S):
+def is_out(service, now=None, within=None):
     """True for a while after the service said it is out of credits, so callers skip it."""
     found = out_state(service)
+    within = within or OUT_SKIPS.get(service, OUT_SKIP_S)
     return bool(found) and (now or time.time()) - float(found["at"]) < within
 
 

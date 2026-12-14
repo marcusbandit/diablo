@@ -40,6 +40,7 @@ def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO)
             except httpx.HTTPStatusError as error:
                 if usage.refused_for_credits(error):
                     usage.mark_out("cartesia", origin)
+                    error.credits = True
                 raise
             said = speechjoin.cartesia_events(response.iter_lines())
         ok = True

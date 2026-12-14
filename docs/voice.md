@@ -6,14 +6,37 @@ says it (hub/voices.py). The default order is `fish,cartesia,openai,kokoro,piper
 
 - A cloud voice takes part only when it is set up. Fish Audio once a key is found, Cartesia or
   OpenAI when `tts_provider` names it. With no Fish key the order is what it was before Fish.
-- A voice that fails hands the line to the next one. One that refuses for want of credits (a 402)
-  is skipped for ten minutes at a time, on the desk and on the hub, and the hub tells Marcus once.
+- A voice that fails for good hands the line to the next one. One that refuses for want of credits (a
+  402) is skipped on the desk and on the hub, Fish for ten minutes at a time and Cartesia, whose plan
+  renews once a month, for six hours. The hub tells Marcus once.
+- At the desk a reply is said in one voice (below, One voice for one reply).
 - On the desk the local voices always come after the cloud ones, whatever their place in
   `tts.order`: Kokoro when it is installed and the order names it, then Piper, always last. The
   hub has no local voice, so when every cloud voice fails the phone and Telegram get text.
 - The acknowledgement bank (voice/phrases.py) and the lip sync tuner are made in the first set up
   cloud voice. Fish voices are kept apart from Cartesia ones (`fish-<voice id>` folders), so a
   switch never mixes two voices.
+
+## One voice for one reply
+
+On 2026-12-14 single pieces of coach replies came out in Kokoro between pieces in Milim's own voice.
+Opening a question asked Fish for every line kept ready for it and for the question itself, 5 to 7
+requests at once. Fish takes 5 at a time on pay as you go (`ratelimit-limit-concurrency`), answers the
+rest with a 429 and names no time to come back, and each refused piece went to the next voice alone.
+
+- Every request to Fish takes one of four places first (`fishaudio.PLACES`, hub/slots.py). The fifth is
+  left to the other box that speaks with the same key. A line made ahead (`keep_ready`, the
+  acknowledgement bank) uses at most three of them and waits while a spoken line does, so the line asked
+  for now starts now. One kept ready that is asked for before its turn came moves to the front, and one
+  whose question is over is not asked for any more.
+- A 429, a 5xx or a broken connection is tried again in the same voice, after 0.15 s, 0.3 s, 0.6 s and
+  so on, for up to 6 s when Fish is full and 2 s when it fails. A Retry-After holds every line until
+  then, unless it is longer than that. A request silent for 15 s counts as failed.
+- Only then does the next voice take the line, and the rest of the reply with it (`tts.Reply`), even when
+  Fish is back before the end. Fish is left alone for a minute after that, so the next part of the same
+  answer does not switch back. A reply also keeps the Fish voice the hub had named when it began.
+- A line made ahead is made in the voice in front or not at all, and it is only used in a reply that is in
+  that voice. What another voice said is never kept as the chosen one (voice/spoken.py).
 
 ## Clips at the desk never sit under a reply
 
