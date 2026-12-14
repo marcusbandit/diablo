@@ -207,11 +207,22 @@ class CutTest(unittest.TestCase):
         for text in ("3時に1,000円で買った！", "猫、犬…鳥？", "「はい」", "食べますmeans", "ー。", "ﾃｽﾄです"):
             self.assertEqual("".join(self.written(text)), text)
 
-    def test_every_mora_belongs_to_its_word_though_two_readers_spell_it(self):
-        kana = "ワタシワセンエンデカッタ"
-        whose = morae.whose("私は1,000円で買った", 0, kana)
-        self.assertEqual(len(whose), len(morae.morae(kana)))
-        self.assertEqual(whose, [0] * 4 + [1] * 5 + [2] * 3)
+    def test_a_bracket_stays_with_what_it_opens(self):
+        self.assertEqual(self.written("昨日「Sample」を見た。"), ["昨日", "「Sample」を", "見た。"])
+        self.assertEqual(self.written("町（Town）です"), ["町", "（Town）です"])
+        self.assertEqual(self.written("Say「窓」now"), ["Say", "「窓」", "now"])
+        self.assertEqual(self.written("今日はSample「通話」で話す。"), ["今日は", "Sample", "「通話」で", "話す。"])
+
+    def test_a_time_is_one_word(self):
+        self.assertEqual(self.written("10:30に行く"), ["10:30に", "行く"])
+
+    def test_every_letter_belongs_to_its_word_though_two_readers_spell_it(self):
+        self.assertEqual(morae.whose("私は1,000円で買った", "ワタシワセンエンデカッタ"), [0] * 4 + [1] * 5 + [2] * 3)
+
+    def test_a_name_the_voice_got_in_kana_keeps_every_word_on_its_own_sounds(self):
+        self.assertEqual(morae.whose("昨日「Sample」を見た。", "キノウ「サンプル」ヲミタ。"), [0] * 3 + [1] * 7 + [2] * 3)
+        whose = morae.whose("「taberu」と「nomu」は", "「タベル」ト「ノム」ワ")
+        self.assertEqual(whose, [0] * 6 + [1] * 5)
 
 
 class Tokenizer:
@@ -254,6 +265,12 @@ class AlignerTest(unittest.TestCase):
         with mock.patch.object(morae, "read", return_value="ネコガミズオノム。"):
             self.assertEqual(sorted(set(self.aligner._targets("Say ねこがみずをのむ。 now")[1])), [0, 1, 2, 3, 4])
         self.assertEqual(morae.by_token("Say ねこがみずをのむ。 now", [0.0, 0.5, 0.8, 1.1, 1.6]), [0.0, 0.5, 1.6])
+
+    def test_romaji_run_into_japanese_is_measured_all_the_same(self):
+        for text, pieces in (("konnichiwaと言います。", {0, 1}), ("Say arigatou（ありがとう）, sir.", {0, 1, 2, 3})):
+            ids, words, beats = self.aligner._targets(text)
+            self.assertEqual(set(words), pieces, text)
+            self.assertEqual(words, sorted(words))
 
     def test_romaji_is_read_as_the_japanese_the_voice_says(self):
         self.assertEqual(mouth.as_said("That was sugoi desu ne, really."), ["That", "was", "すごい", "です", "ね,", "really."])

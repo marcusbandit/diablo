@@ -213,16 +213,18 @@ class Aligner:
                 for phone in self._phonemes(word, espeak) if word else []:
                     add(index, phone)
                 continue
-            for run, (is_japanese, part) in enumerate([(True, word)] if counted else morae.runs(word)):
+            said = [(is_japanese, morae.read(part) if is_japanese else part)
+                    for is_japanese, part in ([(True, word)] if counted else morae.runs(word))]
+            whose, at = morae.whose(shown[token], "".join(part for _, part in said)), 0
+            for is_japanese, part in said:
                 if is_japanese:
-                    kana = morae.read(part)
-                    whose = morae.whose(shown[token], run, kana)
-                    for beat in morae.sounds(kana):
-                        add(index + whose[beat.mora], beat.phone, beat)
+                    begins = morae.begins(part)
+                    for beat in morae.sounds(part):
+                        add(index + whose[at + begins[beat.mora]], beat.phone, beat)
                 elif any(c.isalnum() for c in part):
-                    piece = morae.piece(shown[token], run)
                     for phone in self._phonemes(part.strip(_PUNCTUATION), espeak):
-                        add(index + piece, phone)
+                        add(index + whose[at + next(i for i, c in enumerate(part) if c.isalnum())], phone)
+                at += len(part)
         return ids, words, beats
 
     def _viterbi(self, logp, ids):

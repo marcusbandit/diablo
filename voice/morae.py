@@ -73,6 +73,7 @@ _MARKS = ".,:%\uff0e\uff0c\uff1a\uff05"
 _RUNS = re.compile(f"(?:(?<![A-Za-z{_DIGITS}{_MARKS}])[{_DIGITS}][{_DIGITS}{_MARKS}]*(?=[{_SCRIPT}]))?"
                    f"[{_SCRIPT}][^A-Za-z]*")
 _NUMBER = re.compile(f"[^A-Za-z]*[{_DIGITS}][^A-Za-z]*")
+_OPENS = re.compile("[「『（〔［｛〈《【(\\[{“]*$")
 _HIRAGANA = re.compile("[\u3041-\u3096]+")
 _DRAWN = re.compile("([エケセテネヘメレゲゼデベペェ])イ(?![イー])")
 
@@ -337,44 +338,41 @@ def cut(text):
 
 
 def _pieces(token):
-    """One word of text.split() as [(as written, its reading for each of runs(token) it is in)]."""
+    """One word of text.split() as [(as written, as read)], the reading in katakana, or as written where it is
+    not Japanese. What a bracket opens belongs to it, whatever the script on either side."""
     if not japanese(token):
-        return [(token, [])]
-    out, opening = [], ""
-    for run, (is_japanese, part) in enumerate(runs(token)):
-        if not is_japanese and not any(c.isalnum() for c in part):
-            opening = part
-            continue
-        found = furigana.phrases(part) if is_japanese else [(part, "")]
-        if opening:
-            found[0], opening = (opening + found[0][0], found[0][1]), ""
+        return [(token, token)]
+    out = []
+    for is_japanese, part in runs(token):
+        found = furigana.phrases(part) if is_japanese else [(part, part)]
         if out and is_japanese and furigana.leans(part):
-            written, reading = found.pop(0)
-            out[-1] = (out[-1][0] + written, out[-1][1] + [(run, reading)])
-        out += [(written, [(run, reading)]) for written, reading in found]
+            out[-1] = tuple(map("".join, zip(out[-1], found.pop(0))))
+        out += found
+    carried = ""
+    for i, (written, reading) in enumerate(out):
+        written, reading = carried + written, carried + reading
+        opens = _OPENS.search(written).group(0) if i + 1 < len(out) else ""
+        carried = opens
+        out[i] = (written[:len(written) - len(opens)], reading.removesuffix(opens))
+    return [piece for piece in out if piece[0]]
+
+
+def whose(token, spoken):
+    """For every letter of `spoken`, a word of text.split() the way the voice says it with its Japanese in
+    katakana, which piece of that word it is in. The two are rarely spelled alike, は and ワ, a number, or a name
+    the voice was given in kana, so their letters are lined up and what differs is shared out between."""
+    pieces = [_katakana(reading) for _, reading in _pieces(token)]
+    owner = [i for i, reading in enumerate(pieces) for _ in reading] or [0]
+    out = [0] * len(spoken)
+    for _, a, b, c, d in difflib.SequenceMatcher(a="".join(pieces), b=spoken, autojunk=False).get_opcodes():
+        for k in range(c, d):
+            out[k] = owner[min(a + (k - c) * (b - a) // (d - c), len(owner) - 1)]
     return out
 
 
-def whose(token, run, kana):
-    """For every mora of `kana`, what the voice says for one of the runs of a word, which piece of that word it
-    is in. Two readers rarely spell a line alike, は and ワ or a number, so their letters are lined up."""
-    pieces = _pieces(token)
-    mine = [(i, _katakana(reading)) for i, (_, readings) in enumerate(pieces) for at, reading in readings if at == run]
-    if not mine:
-        return [0] * len(morae(kana))
-    owner = [i for i, reading in mine for _ in reading]
-    letters = [mine[0][0]] * len(kana)
-    read = "".join(reading for _, reading in mine)
-    for _, a, b, c, d in difflib.SequenceMatcher(a=read, b=kana, autojunk=False).get_opcodes():
-        for k in range(c, d):
-            at = a + (k - c) * (b - a) // (d - c)
-            letters[k] = owner[min(at, len(owner) - 1)]
-    return [letters[at] for _, at in _begun(kana)]
-
-
-def piece(token, run):
-    """Which piece of a word one of its runs opens in."""
-    return next((i for i, (_, readings) in enumerate(_pieces(token)) if any(at == run for at, _ in readings)), 0)
+def begins(kana):
+    """The place of the first letter of every one of morae(kana)."""
+    return [at for _, at in _begun(kana)]
 
 
 def by_token(text, starts):

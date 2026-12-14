@@ -28,6 +28,7 @@ KANJI = "㐀-䶿一-鿿豈-﫿々"
 _HAS_KANJI = re.compile(f"[{KANJI}]")
 _PARTS = re.compile(f"[{KANJI}]+|[^{KANJI}]+")
 _RUN = re.compile(f"[{KANJI}]+")
+_CLOCK = re.compile(r"\d[:：.．/]$")
 
 READINGS = {
     "明日": "あした",
@@ -143,7 +144,7 @@ def _phrases(text):
         if not surface:
             continue
         reading = surface if morpheme.part_of_speech()[0] == "補助記号" else morpheme.reading_form()
-        if out and _leans(before, morpheme):
+        if out and (_leans(before, morpheme) or surface[0].isdigit() and _CLOCK.search(out[-1][0])):
             out[-1] = (out[-1][0] + surface, out[-1][1] + reading)
         else:
             out.append((surface, reading))
