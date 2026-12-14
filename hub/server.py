@@ -3194,7 +3194,9 @@ def screen_item_change(item_id: int, body: ScreenItemIn, caller: dict = Depends(
         if body.action == "show":
             return onscreen.show(item_id, body.seconds)
         if body.action == "hide":
-            return onscreen.hide(item_id)
+            hidden = onscreen.hide(item_id)
+            open_id = duereminders.card_question((onscreen.get(item_id) or {}).get("show"))
+            return dict(hidden, open_question=open_id) if open_id else hidden
         if body.action != "edit":
             raise HTTPException(status_code=400, detail="action is show, hide or edit")
         beats, card, size = None, None, None
@@ -3224,7 +3226,9 @@ def screen_clear(caller: dict = Depends(require_token)):
     """Everything he has up on the desktop comes down; it stays in the history."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may change what is on screen")
-    return {"ok": True, "hidden": onscreen.clear()}
+    hidden = onscreen.clear()
+    open_ids = [duereminders.card_question((onscreen.get(item_id) or {}).get("show")) for item_id in hidden]
+    return {"ok": True, "hidden": hidden, "open_questions": [open_id for open_id in open_ids if open_id]}
 
 
 @app.post("/v1/screen/indicator")

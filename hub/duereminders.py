@@ -31,6 +31,11 @@ said, answered or its card expires. A reminder that asks for nothing but his cre
 pings with it, once the day's creatine is ticked (checkins.creatine_done). The client id goes to the ears as the line's key, and the ears take a
 key once, so a timeout, a retry or a hub restart never says it twice.
 
+Found on 2026-12-14: reminders he had dealt with still counted as waiting on him, and the rest were never raised.
+Every turn of his now carries the open ones with their ids (open_note), so a late "done" can settle one, one
+that only told him to get up clears itself once he is talking, and hub/waiting.py brings what is left up once
+at the desk (bring_back).
+
 A snooze sets a real reminder through the remind CLI (modules/reminders.py), and every outcome, spoken,
 shown, pushed and the answer, stays in the ledger, which list_reminders with include_past reads.
 """
@@ -61,6 +66,10 @@ PROBE_S = 20
 AWAY_GRACE_S = 180
 STILL_S = 15 * 60
 REPLY_S = 180
+LATE_S = 30 * 60
+AWAKE_S = 10 * 60
+NOTE_MOST = 8
+NOTE_TEXT = 200
 QUESTION_TTL_S = 12 * 3600
 CARD_TTL_S = QUESTION_TTL_S
 EARS_FRESH_S = 60
@@ -82,6 +91,12 @@ LINES = {
     "dismissed": "As you wish. I have cleared it.",
     "snooze_failed": "I could not reschedule it: {why}",
     "nothing": "I did not catch that.",
+    "again": "Still open from earlier: {text}",
+    "note": ("[due reminders still open, by question id: {open}. When this line plainly says one of them is done, or that he "
+             "does not want it, withdraw it with cancel_question and that id, however long ago it came due, also when all you "
+             "did was log the thing or hide its card. A bare yes, ok or done that could be about something else settles none. "
+             "One that told him to get up is over once he has clearly been up a while: withdraw it too, and when it also asked "
+             "something else of him, tell him that part once before you do.]"),
 }
 LABELS = ("Done", "In 10 minutes", "Dismiss")
 DONE, SNOOZE, DISMISS = 0, 1, 2
@@ -122,6 +137,11 @@ AGAIN_RE = re.compile(rf"\b(?:remind|tell|ask)\s+me\s+(?:about\s+(?:it|this|that
                       r"(?:[\s,]+(?:please|diablo|sir|thanks|thank\s+you|ok|okay))*[\s.!?]*$")
 TAKE_CREATINE_RE = re.compile(r"\b(?:take|drink|have|tag|drik)\s+(?:(?:your|my|the|some|din|min)\s+)?(?:creatine|kreatin)\b"
                               r"|^\s*(?:creatine|kreatin)\W*$", re.IGNORECASE)
+UP_RE = re.compile(r"\b(?:(?:get|getting) (?:yourself )?(?:up|out of bed)|wak(?:e|ing)(?: up)?|out of bed|rise and shine"
+                   r"|stå op|vågn(?: op)?)\b")
+UP_FILL = {"time", "to", "now", "sir", "please", "it", "is", "it's", "its", "you", "need", "should", "must", "have", "got",
+           "the", "a", "day", "already", "and", "good", "morning", "afternoon", "hey", "come", "on", "of", "bed", "your",
+           "start", "today", "for"}
 CREATINE_LOOK_S = 60
 CANCELLED_LOOK_S = 60
 PUSH_AGAIN_S = 30
@@ -280,6 +300,82 @@ def on_question(question, path=None):
     note(found["client_id"], path, **fields)
     if found.get("shown_at"):
         drop_card(found)
+
+
+def open_ones(now=None, path=None):
+    """The due reminders still asking for him, oldest first."""
+    from . import questions
+
+    out = []
+    for found in load(path)["entries"].values():
+        if found.get("answer"):
+            continue
+        asked = questions.get(found.get("question") or "", now)
+        if asked is not None and asked.get("state") == "pending":
+            out.append(dict(found))
+    return sorted(out, key=lambda f: float(f.get("at") or 0))
+
+
+def open_note(now=None, path=None):
+    """What a turn is told about them, so a "done" said at any time and on any channel can settle one."""
+    found = open_ones(now, path)[-NOTE_MOST:]
+    listed = "; ".join(f'{f["question"]} (came due {local_time(f.get("at") or 0)}): '
+                       f'"{" ".join(str(f.get("text") or f.get("said") or "").split())[:NOTE_TEXT]}"' for f in found)
+    return LINES["note"].format(open=listed) if found else ""
+
+
+def card_question(show, now=None):
+    """The question id behind a reminder's card while that question is still open; "" for anything else."""
+    from . import questions
+
+    kind, _, question_id = str(show or "").partition("-")
+    if kind != KIND or not question_id:
+        return ""
+    asked = questions.get(question_id, now)
+    return question_id if asked and asked.get("state") == "pending" else ""
+
+
+def only_up(text):
+    """Whether a reminder asks nothing of him but to get up."""
+    low = " ".join(str(text or "").lower().split())
+    rest = UP_RE.sub(" ", low)
+    return rest != low and all(word in UP_FILL for word in WORD_RE.findall(rest))
+
+
+def bring_back(now=None, path=None):
+    """The open ones to put to him at the desk once more: never said because he was away, or said LATE_S ago
+    with no answer. hub/waiting.py picks the moment. A creatine one has the creatine check-in instead."""
+    from . import checkins
+
+    now = time.time() if now is None else now
+    out = []
+    for found in open_ones(now, path):
+        if found.get("again_at") or checkins.creatine_reminder(found.get("text")):
+            continue
+        late = found.get("state") == "spoken" and now - float(found.get("spoken_at") or now) >= LATE_S
+        if late or found.get("state") == "away":
+            out.append(found)
+    return out
+
+
+def say_again(client_id, now=None, path=None):
+    """Says one of bring_back's, with its card. True when said, False when the ears would not, None when it
+    is no longer one to say. The reply window opens again, so "done" answers it."""
+    from . import personas
+
+    now = time.time() if now is None else now
+    found = next((f for f in bring_back(now, path) if f["client_id"] == client_id), None)
+    if found is None:
+        return None
+    said = say(LINES["again"].format(text=found.get("text") or found.get("said") or ""), f"{client_id}-again")
+    if not said.get("ok"):
+        logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
+        return False
+    show_card(found)
+    note(client_id, path, state="spoken", spoken_at=now, again_at=now, shown_at=found.get("shown_at") or now, why=None)
+    personas.spoke(personas.DIABLO)
+    logger.info("reminder %s brought up again at the desk", found.get("reminder"))
+    return True
 
 
 def question_block(found):
@@ -514,6 +610,10 @@ class Loop:
             self.drop_cancelled(now)
         except Exception:
             logger.exception("could not check for cancelled reminders")
+        try:
+            self.drop_woken(now)
+        except Exception:
+            logger.exception("could not check for reminders to get up")
         cfg = config()
         waiting = [dict(f) for f in load(self.path)["entries"].values() if f.get("state") == "waiting"]
         waiting = self.settle(sorted(waiting, key=lambda f: float(f.get("at") or 0)), now)
@@ -550,48 +650,58 @@ class Loop:
         return None
 
     def drop_cancelled(self, now):
-        from . import questions
-
-        open_ones = [dict(f) for f in load(self.path)["entries"].values() if not f.get("answer")]
-        open_ones = [f for f in open_ones if (questions.get(f.get("question") or "", now) or {}).get("state") == "pending"]
-        if not open_ones or now - self.cancelled_at < CANCELLED_LOOK_S:
+        found_open = open_ones(now, self.path)
+        if not found_open or now - self.cancelled_at < CANCELLED_LOOK_S:
             return
         self.cancelled_at = now
         rows = own_rows()
-        for found in open_ones:
-            if rows.get(found.get("reminder"), {}).get("status") != "cancelled":
-                continue
-            fields = {"answer": "cancelled", "answered_at": now}
-            if found.get("state") == "waiting":
-                fields.update(state="settled", why="the reminder was cancelled")
-            note(found["client_id"], self.path, **fields)
-            questions.cancel(question_id=found["question"], now=now)
-            if found.get("shown_at"):
-                drop_card(found)
+        for found in found_open:
+            if rows.get(found.get("reminder"), {}).get("status") == "cancelled":
+                self.close(found, "cancelled", "the reminder was cancelled", now)
 
     def drop_creatine(self, now):
         """Creatine he took after its reminder came due: the reminder is done, whichever voice he told."""
-        from . import checkins, questions
+        from . import checkins
 
-        open_ones = [dict(f) for f in load(self.path)["entries"].values()
-                     if not f.get("answer") and checkins.creatine_reminder(f.get("text"))]
-        open_ones = [f for f in open_ones if (questions.get(f.get("question") or "", now) or {}).get("state") == "pending"]
-        if not open_ones:
+        found_open = [f for f in open_ones(now, self.path) if checkins.creatine_reminder(f.get("text"))]
+        if not found_open:
             return
-        if all(f.get("state") != "waiting" for f in open_ones) and now - self.creatine_at < CREATINE_LOOK_S:
+        if all(f.get("state") != "waiting" for f in found_open) and now - self.creatine_at < CREATINE_LOOK_S:
             return
         self.creatine_at = now
         if not checkins.creatine_done(now):
             return
-        for found in open_ones:
-            questions.cancel(question_id=found["question"], now=now)
-            fields = {"answer": "done", "answered_at": now}
-            if found.get("state") == "waiting":
-                fields.update(state="settled", why=checkins.TAKEN_WHY)
-            note(found["client_id"], self.path, **fields)
-            if found.get("shown_at"):
-                drop_card(found)
+        for found in found_open:
+            self.close(found, "done", checkins.TAKEN_WHY, now)
             logger.info("reminder %s settled: %s", found.get("reminder"), checkins.TAKEN_WHY)
+
+    def drop_woken(self, now):
+        """One that only told him to get up is over once he has said or typed something AWAKE_S or more after
+        it came due."""
+        from . import db
+
+        found_open = [f for f in open_ones(now, self.path)
+                      if now - float(f.get("at") or 0) >= AWAKE_S and only_up(f.get("text"))]
+        if not found_open:
+            return
+        since = min(float(f["at"]) for f in found_open) + AWAKE_S
+        lines = [float(m["ts"]) for m in db.messages_since(since)
+                 if m.get("ts") and m["ts"] <= now and m.get("role") == "user" and proactive.is_turn(m)]
+        for found in found_open:
+            if any(at >= float(found["at"]) + AWAKE_S for at in lines):
+                self.close(found, "up", "he was already up", now)
+                logger.info("reminder %s settled: he is up", found.get("reminder"))
+
+    def close(self, found, answer, why, now):
+        from . import questions
+
+        fields = {"answer": answer, "answered_at": now}
+        if found.get("state") == "waiting":
+            fields.update(state="settled", why=why)
+        note(found["client_id"], self.path, **fields)
+        questions.cancel(question_id=found["question"], now=now)
+        if found.get("shown_at"):
+            drop_card(found)
 
     def speak(self, found, now):
         from . import personas
@@ -805,6 +915,8 @@ def outcome(found):
         answered = found["answer"]
         if answered == "snoozed":
             answered = f"snoozed {found.get('snoozed_min')} min" + (f" to #{found['snoozed_to']}" if found.get("snoozed_to") else "")
+        elif answered == "up":
+            answered = "cleared, he was already up"
         parts.append(answered)
     return ", ".join(parts)
 

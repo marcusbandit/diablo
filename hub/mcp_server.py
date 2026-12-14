@@ -1313,6 +1313,12 @@ def edit_body(item, source, screen=None):
     return f"a {kind} cannot be edited; draw it again instead"
 
 
+def still_open(question_id):
+    """A reminder's card taken off his screen still waits on him, which the answer has to say."""
+    return (f"its reminder is still open as question {question_id}: cancel_question {question_id} if he has dealt with it, "
+            "otherwise it keeps counting as waiting on him")
+
+
 def on_screen(arguments, screen=None):
     action = str(arguments.get("action") or "list")
     if action in ("list", "history"):
@@ -1329,7 +1335,8 @@ def on_screen(arguments, screen=None):
         if failed:
             return failed
         hidden = reply.get("hidden") or []
-        return "took down " + ", ".join(f"#{n}" for n in hidden) if hidden else "nothing was up"
+        took = "took down " + ", ".join(f"#{n}" for n in hidden) if hidden else "nothing was up"
+        return "\n".join([took] + [still_open(q) for q in reply.get("open_questions") or []])
     if action == "indicator":
         failed, reply = screen_call("/v1/screen/indicator", {"on": bool(arguments.get("on"))})
         return failed or ("labels on: everything you drew shows its kind and number" if reply.get("indicator") else "labels off")
@@ -1342,7 +1349,7 @@ def on_screen(arguments, screen=None):
         return failed or json.dumps(reply, ensure_ascii=False)[:12000]
     if action in ("show", "hide"):
         failed, reply = screen_call(f"/v1/screen/items/{item_id}", {"action": action, "seconds": float(arguments.get("seconds") or 0)})
-        return failed or item_line(reply)
+        return failed or "\n".join([item_line(reply)] + [still_open(q) for q in [reply.get("open_question")] if q])
     if action == "edit":
         source = arguments.get("source")
         if not isinstance(source, dict):
