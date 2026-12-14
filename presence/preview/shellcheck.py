@@ -201,7 +201,7 @@ class Shell:
 
     def bubbles(self):
         return json.loads(self.js("""JSON.stringify(Array.from(cards.children).filter(c => c.cid !== undefined && c.exit === "")
-            .map(c => ({ id: c.cid, x: Math.round(cards.x + c.x), y: Math.round(c.y), w: Math.round(c.width), h: Math.round(c.height),
+            .map(c => ({ id: c.cid, x: Math.round(cards.x + c.x + c.card.x), y: Math.round(c.y), w: Math.round(c.card.width), h: Math.round(c.height),
                 sharp: c.card.sharp, round: c.card.round, mine: c.card.mine, opacity: c.opacity }))
             .sort((a, b) => a.y - b.y))"""))
 
@@ -266,6 +266,12 @@ def side(shell, tag, at, on_left):
     check(not wrong, f"orb on the {where}: every bubble has its own corners", wrong)
     check(all(b["y"] >= 12 and b["y"] + b["h"] <= HEIGHT - 12 for b in up), f"orb on the {where}: all on screen", up)
     check(all(a["y"] + a["h"] < b["y"] for a, b in zip(up, up[1:])), f"orb on the {where}: none overlap", up)
+    stagger = shell.js("theme.cardStagger")
+    theirs_x = {b["x"] for b in up if not b["mine"]}
+    mine_x = {b["x"] for b in up if b["mine"]}
+    shift = stagger if on_left else -stagger
+    check(len(theirs_x) == 1 and mine_x == {x + shift for x in theirs_x},
+          f"orb on the {where}: replies by his face, the user's words staggered away from it", (theirs_x, mine_x))
     shell.shot(f"roll-{where}")
     return up
 
@@ -327,6 +333,14 @@ def main():
         shell.wait(600)
         left = [b["id"] for b in shell.bubbles()]
         check(left == ["Rr1", "words-R3"], "sent away, her replies and what was said to her leave", left)
+        shell.words("the radio is on in the background", "noise", "live")
+        shell.wait(400)
+        check("words-noise" in [b["id"] for b in shell.bubbles()], "words heard show at once", shell.bubbles())
+        shell.js("root.hubLine(JSON.stringify({ words: null }))")
+        shell.wait(600)
+        check([b["id"] for b in shell.bubbles()] == left, "words the hub takes back leave no history", shell.bubbles())
+        rows = shell.js("Array.from(cards.children).filter(c => c.cid !== undefined).length")
+        check(rows == len(left), "bubbles that left are gone for good", rows)
         shell.js("root.wordsDone = true; cards.quietMs = 700")
         shell.wait(1500)
         shell.shot("closed")

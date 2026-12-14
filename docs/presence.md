@@ -58,6 +58,9 @@ is a little rounder than the rest. With the orb on the left, Diablo's and Milim'
 left and round bottom right, and Marcus's own words are the mirror image. On the other side both
 flip.
 
+The bubbles are staggered like a text conversation. The column is a little wider than a bubble
+(`Style.cardStagger`): replies stand on the orb's side of it, and Marcus's own words on the other.
+
 `presence/preview/shellcheck.py` runs the real `shell.qml` offscreen and checks the order, the
 corners, the history and that the pill never moves a bubble; CI runs it, as it runs
 `node --test tests/presence/roll.test.mjs`.

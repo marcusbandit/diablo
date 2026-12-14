@@ -334,7 +334,7 @@ Window {
         needsOne: "{n} thing needs you", needsMany: "{n} things need you", waitingFallback: "Waiting for you" })
     // As shell.qml places him: his disc under the pointer, the cards beside his face.
     readonly property real disc: orb.reach * 1.35
-    readonly property real reachW: Math.max(win.disc / 2 - orbBox.width / 2 + group.width, win.cardsUp ? win.disc + 12 + theme.cardWidth : 0)
+    readonly property real reachW: Math.max(win.disc / 2 - orbBox.width / 2 + group.width, win.cardsUp ? win.disc + 12 + theme.cardWidth + theme.cardStagger : 0)
     readonly property real reachH: group.height + (win.cardsUp ? Math.max(0, cards.newestHeight - group.height / 2) : 0)
     readonly property bool flipX: !win.panelScene && win.s.at[0] + win.reachW > win.width - 12
     readonly property bool flipY: !win.panelScene && win.s.at[1] + 26 + win.reachH > win.height - 12
@@ -511,16 +511,17 @@ Window {
     Roll {
         id: cards
 
-        readonly property var side: Place.bubbleSide(win.panelSpot, win.size, 12, 12, theme.cardWidth)
+        readonly property var side: Place.bubbleSide(win.panelSpot, win.size, 12, 12, theme.cardWidth + theme.cardStagger)
         readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, 12)
-            : Place.cardRect({ cx: group.x + orbBox.width / 2, r: win.disc / 2 }, { w: theme.cardWidth }, win.size, 12, 12, { x: win.flipX })
+            : Place.cardRect({ cx: group.x + orbBox.width / 2, r: win.disc / 2 }, { w: theme.cardWidth + theme.cardStagger }, win.size, 12, 12, { x: win.flipX })
 
         visible: !win.tile
         x: spot.x
         faceY: win.panelScene ? win.panelSpot.y + 54 : group.y + orbBox.height / 2
         rightSide: spot.right
         over: !win.panelScene && win.flipY
-        width: win.panelScene ? cards.side.w : theme.cardWidth
+        width: win.panelScene ? cards.side.w : theme.cardWidth + theme.cardStagger
+        stagger: theme.cardStagger
         screenHeight: win.height
         style: theme
         cards: win.cardsNow

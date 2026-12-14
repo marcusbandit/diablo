@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/roll.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const roll = new Function(`${source}; return { merge, roundStart, keeps, faded, closing, stack, corners, sentAway };`)();
+const roll = new Function(`${source}; return { merge, roundStart, keeps, faded, closing, stack, corners, indent, sentAway };`)();
 
 const words = (id, at) => ({ id, at, kind: "words" });
 const reply = (id, at, more = {}) => ({ id, at, kind: "reply", persona: "diablo", ...more });
@@ -18,6 +18,11 @@ test("Diablo and Milim: sharp towards the orb, rounder across from it", () => {
 test("his own words mirror that, on either side of the orb", () => {
     assert.deepEqual(roll.corners(true, true), { sharp: "tr", round: "bl" });
     assert.deepEqual(roll.corners(true, false), { sharp: "tl", round: "br" });
+});
+
+test("staggered like texting: replies by his face, his own words across from it", () => {
+    assert.deepEqual([roll.indent(false, true, 48), roll.indent(true, true, 48)], [0, 48]);
+    assert.deepEqual([roll.indent(false, false, 48), roll.indent(true, false, 48)], [48, 0]);
 });
 
 test("four rounds roll on: new at the bottom, the ones before it stay in order", () => {
@@ -40,6 +45,18 @@ test("a card that only ran out of time stays as history, a taken one does not", 
 test("a call or a reminder leaves when it is over", () => {
     const first = roll.merge([], [{ id: "call", at: 1, kind: "call" }, { id: "q", at: 2, kind: "reminder" }, reply("a", 3)]);
     assert.deepEqual(state(roll.merge(first, [])), ["a"]);
+});
+
+test("a practice card leaves when practice ends or waits", () => {
+    const first = roll.merge([], [reply("a", 1), { id: "p", at: 2, kind: "practice" }]);
+    assert.deepEqual(state(roll.merge(first, [])), ["a"]);
+});
+
+test("a card shown again under the same id after it went to history comes in at the bottom", () => {
+    let entries = roll.merge([], [reply("a", 1), reply("b", 2)]);
+    entries = roll.merge(entries, [reply("b", 2)]);
+    entries = roll.merge(entries, [reply("b", 2), reply("a", 9)]);
+    assert.deepEqual(state(entries), ["b*", "a*"]);
 });
 
 test("history keeps no buttons and nothing still growing", () => {
@@ -123,6 +140,12 @@ test("the round being talked about is kept past the usual height, while it fits 
     assert.deepEqual(roll.stack(items, { ...o, screenH: 960 }).y.map(y => y !== null), [false, false, true]);
 });
 
+test("a reminder is never the one that makes room, however tall the round is", () => {
+    const items = [{ h: 200, keep: true, pinned: true }, { h: 500, keep: true }, { h: 700, keep: true }];
+    const got = roll.stack(items, { faceY: 480, screenH: 960, edge: 12, gap: 10, most: 624, count: 10 });
+    assert.deepEqual(got.y.map(y => y !== null), [true, false, true]);
+});
+
 test("the stack is on the screen wherever he is, on a monitor wide and low", () => {
     for (const faceY of [20, 62, 480, 900, 950]) {
         for (const over of [false, true]) {
@@ -139,6 +162,7 @@ test("sent away, that one's replies leave the conversation and the old words wit
     assert.equal(roll.sentAway(reply("m", 40, { persona: "milim" }), away, true), true);
     assert.equal(roll.sentAway(reply("d", 40), away, true), false);
     assert.equal(roll.sentAway(reply("m", 60, { persona: "milim" }), away, true), false, "said after");
-    assert.equal(roll.sentAway(words("w", 40), away, false), true);
-    assert.equal(roll.sentAway(words("w", 40), away, true), false);
+    assert.equal(roll.sentAway({ ...words("w", 40), to: "milim" }, away, false), true);
+    assert.equal(roll.sentAway({ ...words("w", 40), to: "diablo" }, away, false), false, "said to the other one");
+    assert.equal(roll.sentAway({ ...words("w", 40), to: "milim" }, away, true), false);
 });

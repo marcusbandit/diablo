@@ -87,5 +87,6 @@ QtObject {
     readonly property int read: 23
     readonly property int display: 40
     readonly property int cardWidth: 400
+    readonly property int cardStagger: 48
     readonly property int radius: 14
 }

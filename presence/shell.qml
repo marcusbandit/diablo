@@ -318,6 +318,8 @@ ShellRoot {
         root.hubSeen = Date.now();
         root.clock = root.hubSeen;
         if (got.words !== undefined) {
+            if (got.words === null && !got.lost && root.hubWords)
+                root.retracted[`words-${root.hubWords.id}`] = true;
             root.hubWords = got.words;
             wordsClock.interval = 1000 * (got.words?.ttl_s ?? 6);
             wordsClock.restart();
@@ -530,8 +532,7 @@ ShellRoot {
             return null;
         const here = root.active || root.moment !== "" || (root.followCursor && lingerClock.running) || root.floating || root.answers.length > 0
             || root.wordsShown === root.hubWords?.id;
-        const inHistory = root.floating && (root.panelState.view ?? "settings") === "history";
-        return card && here && !inHistory && !root.wasPutAway(card) ? card : null;
+        return card && here && !root.inHistory && !root.wasPutAway(card) ? card : null;
     }
     property string wordsShown: ""
     onWordsCardChanged: if (root.wordsCard)
@@ -656,10 +657,15 @@ ShellRoot {
     property var away: ({})
     onAwayChanged: cards.refresh()
 
+    property var retracted: ({})
+    readonly property bool practising: root.answers.some(c => c.kind === "practice")
+    onPractisingChanged: cards.refresh()
+    readonly property bool inHistory: root.floating && (root.panelState.view ?? "settings") === "history"
+    onInHistoryChanged: cards.refresh()
+
     function gone(c: var): bool {
         return root.wasPutAway(c) || root.takenDown(c) || c.id === root.shownBig || Rolling.sentAway(c, root.away, root.shown.some(k => k.id === c.id))
-            || (c.kind === "words" && ((root.floating && (root.panelState.view ?? "settings") === "history")
-                || (root.hubWords?.section === "practice" && root.answers.some(k => k.kind === "practice"))));
+            || (c.kind === "words" && (root.retracted[c.id] === true || (c.section === "practice" && root.practising)));
     }
 
     property bool still: false
@@ -1594,7 +1600,7 @@ ShellRoot {
             z: -0.5
 
             // Beside the central card while it floats, on its left when there is room (Place.bubbleSide).
-            readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth)
+            readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth + theme.cardStagger)
             readonly property real spotY: root.floating ? panel.y + follow.panelTop + orbBox.height / 2 : group.y + orbBox.height / 2
             readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, root.cardGap)
                 : Place.cardRect({ cx: group.x + orbBox.width / 2, r: follow.disc / 2 }, { w: cards.width }, follow.size,
@@ -1603,7 +1609,8 @@ ShellRoot {
             over: !root.floating && follow.flipY
             onRightSideChanged: if (root.floating) cards.pop()
 
-            width: root.floating ? cards.side.w : theme.cardWidth
+            width: root.floating ? cards.side.w : theme.cardWidth + theme.cardStagger
+            stagger: theme.cardStagger
             screenHeight: follow.height
             edge: follow.edge
             // A stack that appears starts on its spot and grows out of him from there.
@@ -1617,6 +1624,7 @@ ShellRoot {
             style: theme
             cards: root.shown
             off: c => root.gone(c)
+            veiled: c => c.kind === "words" && root.inHistory
             talking: root.talking
             still: root.still
             labelled: root.labelled

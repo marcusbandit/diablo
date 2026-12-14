@@ -4,6 +4,10 @@ function pinned(card) {
     return card.kind === "call" || card.kind === "reminder";
 }
 
+function fleeting(card) {
+    return pinned(card) || card.kind === "practice";
+}
+
 function settled(card) {
     const out = Object.assign({}, card, { growing: false });
     delete out.question;
@@ -17,10 +21,10 @@ function merge(entries, live, off, evicted) {
     const out = [];
     for (const entry of entries || []) {
         const card = now[entry.id];
-        if (card) {
+        if (card && (entry.live || (card.at || 0) <= entry.at)) {
             out.push({ id: entry.id, at: entry.at, card: card, live: true });
             delete now[entry.id];
-        } else if (!pinned(entry.card) && !(off && off(entry.card))) {
+        } else if (!card && !fleeting(entry.card) && !(off && off(entry.card))) {
             out.push({ id: entry.id, at: entry.at, card: entry.live ? settled(entry.card) : entry.card, live: false });
         }
     }
@@ -80,7 +84,7 @@ function stack(items, o) {
     };
     const spare = item => !item.keep;
     while ((tally().h > o.most || tally().n > o.count) && drop(spare)) {}
-    while (tally().h > o.screenH - 2 * o.edge && (drop(spare) || drop(() => true))) {}
+    while (tally().h > o.screenH - 2 * o.edge && (drop(spare) || drop(item => !item.pinned))) {}
     const total = tally().h;
     const newest = items.length ? items[items.length - 1].h : 0;
     const below = !o.over && (o.faceY + newest <= o.screenH - o.edge || o.faceY - newest < o.edge);
@@ -102,9 +106,13 @@ function corners(mine, orbOnLeft) {
     return { sharp: left ? "tl" : "tr", round: left ? "br" : "bl" };
 }
 
+function indent(mine, orbOnLeft, stagger) {
+    return !!mine === orbOnLeft ? stagger : 0;
+}
+
 function sentAway(card, away, live) {
     const marks = away || {};
     if (card.kind === "reply")
         return (marks[card.persona || "diablo"] || 0) >= (card.at || 0);
-    return card.kind === "words" && !live && Object.keys(marks).some(who => marks[who] >= (card.at || 0));
+    return card.kind === "words" && !live && (marks[card.to || "diablo"] || 0) >= (card.at || 0);
 }

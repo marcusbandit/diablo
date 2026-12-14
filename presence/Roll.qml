@@ -7,6 +7,8 @@ Item {
     required property var style
     property var cards: []
     property var off: card => false
+    property var veiled: card => false
+    property real stagger: 0
     property bool talking: false
     property real faceY: 0
     property bool over: false
@@ -40,7 +42,7 @@ Item {
     property real newestHeight: 0
     property bool up: false
     property int hovers: 0
-    readonly property bool hovered: roll.hovers > 0
+    readonly property bool hovered: roll.hovers > 0 || span.hovered
     property string shape: ""
 
     height: roll.screenHeight
@@ -63,15 +65,20 @@ Item {
         return -1;
     }
 
+    function seen(): var {
+        return roll.entries.filter(e => !roll.veiled(e.card));
+    }
+
     function leave(i: int, how: string) {
         if (rows.get(i).exit === "")
             rows.setProperty(i, "exit", how);
     }
 
-    function forget(id: string) {
-        const i = roll.rowOf(id);
-        if (i >= 0 && rows.get(i).exit !== "")
-            rows.remove(i);
+    function sweep() {
+        for (let i = rows.count - 1; i >= 0; i--) {
+            if (rows.get(i).exit !== "" && bubbles.itemAt(i)?.done)
+                rows.remove(i);
+        }
     }
 
     function remove(id: string, how: string) {
@@ -82,22 +89,25 @@ Item {
 
     function take(next: var, how: var) {
         roll.entries = next;
-        const ids = next.map(e => e.id);
+        const seen = roll.seen();
+        const ids = seen.map(e => e.id);
         for (let i = 0; i < rows.count; i++) {
             if (!ids.includes(rows.get(i).cid))
                 roll.leave(i, how || "here");
         }
-        for (let k = next.length - 1; k >= 0; k--) {
-            const e = next[k];
-            const row = { cid: e.id, json: JSON.stringify(e.card), live: e.live, faded: Rolling.faded(next, k), exit: "" };
+        for (let k = seen.length - 1; k >= 0; k--) {
+            const e = seen[k];
+            const row = { cid: e.id, json: JSON.stringify(e.card), live: e.live, faded: Rolling.faded(seen, k), exit: "" };
             const at = roll.rowOf(e.id);
+            const after = k + 1 < seen.length ? roll.rowOf(seen[k + 1].id) : -1;
             if (at >= 0) {
                 for (const name in row) {
                     if (rows.get(at)[name] !== row[name])
                         rows.setProperty(at, name, row[name]);
                 }
+                if (after >= 0 && at > after)
+                    rows.move(at, after, 1);
             } else {
-                const after = k + 1 < next.length ? roll.rowOf(next[k + 1].id) : -1;
                 rows.insert(after < 0 ? rows.count : after, row);
             }
         }
@@ -118,8 +128,12 @@ Item {
             roll.shape = "";
             return;
         }
-        const order = roll.entries.map(e => e.id);
-        const items = up.map(slot => ({ h: slot.height, keep: Rolling.keeps(roll.entries, order.indexOf(slot.cid)) }));
+        const seen = roll.seen();
+        const order = seen.map(e => e.id);
+        const items = up.map(slot => {
+            const i = order.indexOf(slot.cid);
+            return { h: slot.height, keep: Rolling.keeps(seen, i), pinned: Rolling.pinned(seen[i].card) };
+        });
         const got = Rolling.stack(items, { faceY: roll.faceY, over: roll.over, screenH: roll.screenHeight,
             edge: roll.edge, gap: roll.spacing, most: roll.most, count: roll.count });
         const shape = up.map(slot => `${slot.cid}:${slot.height}`).join() + got.below;
@@ -193,6 +207,16 @@ Item {
         id: rows
     }
 
+    Item {
+        y: roll.upper
+        width: roll.up ? roll.width : 0
+        height: roll.up ? roll.lower - roll.upper : 0
+
+        HoverHandler {
+            id: span
+        }
+    }
+
     Repeater {
         id: bubbles
 
@@ -213,6 +237,7 @@ Item {
             property bool placed: false
             property bool under: false
             property real exitBy: 0
+            property bool done: false
             readonly property bool resting: slot.shown > 0.999 && Math.abs(slot.shift) < 0.5 && card.scale > 0.999
 
             function glide(to: real) {
@@ -245,6 +270,7 @@ Item {
             onExitChanged: {
                 if (slot.exit === "") {
                     goAway.stop();
+                    slot.done = false;
                     card.scale = 1;
                     appear.start();
                     slide.start();
@@ -295,7 +321,12 @@ Item {
                     NumberAnimation { target: slot; property: "shift"; to: slot.exit === "up" && !roll.still ? slot.shift + slot.exitBy : slot.shift; duration: 260; easing.type: Easing.OutCubic }
                     NumberAnimation { target: card; property: "scale"; to: slot.exit !== "up" && !roll.still ? 0.92 : 1; duration: 280; easing.type: Easing.InCubic }
                 }
-                ScriptAction { script: Qt.callLater(roll.forget, slot.cid) }
+                ScriptAction {
+                    script: {
+                        slot.done = true;
+                        Qt.callLater(roll.sweep);
+                    }
+                }
             }
 
             onUnderChanged: roll.hovers += slot.under ? 1 : -1
@@ -311,7 +342,8 @@ Item {
                 readonly property var corner: Rolling.corners(card.mine, roll.rightSide)
 
                 style: roll.style
-                width: roll.width
+                x: Rolling.indent(card.mine, roll.rightSide, roll.stagger)
+                width: roll.width - roll.stagger
                 enabled: slot.exit === ""
                 transformOrigin: roll.rightSide ? Item.TopLeft : Item.TopRight
                 info: JSON.parse(slot.json)
