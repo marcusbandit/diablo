@@ -914,8 +914,9 @@ stored object and `message` the reply it came in. The den draws it as a small bo
 `GET /v1/meals` answers the last real meal (snacks and drinks never show here) and today's total: `{"last": {id, ts, what, kcal} | null,
 "today_kcal", "now", "asked_at", "ate_at", "ask_from"}`, where `asked_at` is when Milim last asked aloud whether he
 has eaten, which the desktop's meal card counts as a card shown, and `ate_at` when he last told her yes
-without saying what, which it counts as a meal (both null when never). `ask_from` is the moment from which he is past his
-usual time without a real meal; neither Milim nor the card asks before it. The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
+without saying what, which it counts as a meal (both null when never). `ask_from` is the moment from which he may be
+asked, by his last meal, when he got up and his usual time (docs/proactive.md), on a later day once today's asks
+are used up; neither Milim nor the card asks before it. The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
 It also carries `today`: `{kcal, meals, kinds, nutrients, with_nutrients, without_nutrients, without_kcal,
 estimated: true}`, the day's nutrients summed over the meals that have them. `meals` counts every
 entry and `kinds` splits it: `{meal, snack, drink}`.

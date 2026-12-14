@@ -77,20 +77,42 @@ with the hub (not on the standby), and looks every 15 seconds. Each kind has a s
 in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, `checkins.creatine`,
 all on).
 
-- Meals, as Milim. She asks whether he has eaten once he is past his usual time without a real meal.
-  The usual time is the middle of when he ate each day's biggest real meal over the last 21 days
-  (`meals.usual`), or `checkins.meal_usual` (19:00) until three days are logged. `checkins.meal_grace_min`
-  (60) minutes after it she may ask, unless a real meal was less than `checkins.meal_gap_h` (12) hours
-  before that moment; then the next day's evening counts. A moment that falls in the night moves back to the
-  usual time, and at the latest to half an hour before the night begins. Snacks and drinks (docs/meals.md) never count as having eaten: the
+- Meals, as Milim. She asks whether he has eaten by his last real meal, when he got up and his usual time
+  together (`checkins.meal_from`), from whichever of these comes first:
+  - The schedule: `checkins.meal_grace_min` (60) minutes after his usual time, unless a real meal was less than
+    `checkins.meal_gap_h` (12) hours before that moment. The usual time is the middle of when he ate each
+    day's biggest real meal over the last 21 days (`meals.usual`), or `checkins.meal_usual` (19:00) until three
+    days are logged.
+  - A long time without a meal: `checkins.meal_long_h` (16) hours after his last real meal and
+    `checkins.meal_wake_h` (4) hours after he got up, whichever is later. After an evening meal the day before
+    and getting up at noon, that is 16:00, hours before the schedule.
+  - A second meal: `checkins.meal_second_h` (6) hours after the first one, on a day he was up, or had that
+    first meal, by `checkins.meal_two_by` (13:00). The usual time is learned from one meal a day, so it alone
+    would hold him to one. A day he gets up later has one meal and no second ask.
+
+  When he got up is the end of the longest sleep that ended that day in his phone's sleep records
+  (docs/health.md), pieces less than 90 minutes apart joined. Without one it is the day's first sign of him after
+  a rest of at least `checkins.meal_rest_h` (3) hours: a touch of the desk, a message to either persona from
+  any client, or the ears coming up. One before 08:00 may still be the evening before, so it gives way to a
+  longer rest after it. Time the hub did not look, down or switched off, is no rest. With neither, `checkins.meal_wake` (12:00) is assumed. She
+  never asks within `checkins.meal_settle_h` (2) hours of getting up, and the touch that shows he just did is
+  counted before she speaks. The loop keeps these signs under `active` in checkins.json.
+
+  A moment that falls in the evening part of the night moves back to half an hour before the night begins (the
+  schedule's to the usual time, when that is earlier), and is dropped when that is too soon after his last meal
+  or after getting up: less than 12 hours, or five for a second meal. One in the morning part moves to the
+  night's end. Snacks and drinks (docs/meals.md) never count as having eaten: the
   line says how long ago the last real meal was and names the snack or drink since, when there are one or
   two. After that at most every `checkins.meal_again_min` (120) minutes and
-  `checkins.meal_daily_cap` (3) times a meal day, which rolls at 04:00 like the log. A bare yes or no
+  `checkins.meal_daily_cap` (3) times a meal day, which rolls at 04:00 like the log, and once more when a
+  second meal is due. A bare yes or no
   answers the card (she asks what he had, or nudges him to eat); anything that names food goes to the
   brain, which logs it with meal_log. A bare yes with nothing logged after it counts as a meal at that
   moment for both her and the meal card (`ate_at`), and stops counting when what he logs in the next three
   minutes, his answer to what he had, is only a snack or a drink. `GET /v1/meals` carries `asked_at` and `ask_from`, so the desktop's
-  meal card waits for the same moment and its usual 90 minutes after she asked.
+  meal card waits for the same moment and its usual 90 minutes after she asked, and stays away once the day's
+  asks are used up. `meal_status` gives both personas that moment and when he got up, and their charters forbid
+  asking, or saying it has been long, before it.
 - GitHub, as Diablo. Every `checkins.github_poll_min` (5) minutes the hub reads GitHub with its own
   token (hub/releases.py): review requests from a person, issues a stranger opened on his own repos in
   the last two days, and the newest completed run of each workflow on the default branch of a repo
