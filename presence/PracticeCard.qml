@@ -25,7 +25,7 @@ Column {
     Item {
         width: parent.width
         height: Math.max(standing.height, count.height)
-        visible: standing.visible || count.visible
+        visible: standing.colour !== "" || practice.asked > 0
 
         WordColour {
             id: standing
