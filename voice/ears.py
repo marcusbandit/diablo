@@ -170,15 +170,20 @@ DICTATION_IDLE_S = 60.0
 # "dictate" count.
 DICTATION_CATCH_S = 5.0
 SPEECH_PROB = 0.5
-# A reply longer than this is not read aloud whole: the hub sums it up (POST /v1/voice/sum-up) and he
-# offers to read all of it or open the chat. The written reply is never cut.
+# A reply longer than SPOKEN_CHARS plus SPOKEN_MARGIN_CHARS is not read aloud whole: he stops at
+# SPOKEN_CHARS, the hub sums up the rest (POST /v1/voice/sum-up) and he offers to read all of it or open
+# the chat. The margin keeps that offer from standing for a line or two. The written reply is never cut.
 SPOKEN_CHARS = 1200
+SPOKEN_MARGIN_CHARS = 500
 
 
 def say_room():
-    """How long a reply may be before it is summed up instead: while practice is on he has no chat in front
-    of him and the next question waits behind the reply, so there it is said in full."""
-    return kept.READ_CHARS if practice.WAITING.on() else SPOKEN_CHARS
+    """(where a reply that is summed up stops being read, the longest reply read to its end). While practice
+    is on he has no chat in front of him and the next question waits behind the reply, so both are the longer
+    allowance there."""
+    if practice.WAITING.on():
+        return kept.READ_CHARS, kept.READ_CHARS
+    return SPOKEN_CHARS, SPOKEN_CHARS + SPOKEN_MARGIN_CHARS
 
 
 SUM_UP_TIMEOUT_S = 25.0
@@ -1958,10 +1963,19 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         # "Milim, ..." after a Diablo turn: her turn, so an answer spoken later is in her voice.
         goes_to(tl, named)
     tl.mark("hub_sent")
-    room = say_room()
+    room, most = say_room()
     LONG.update(text="", at=0.0)
     first, heard = [], []
-    capped, beat = [], []
+    held, beat, led = [], [], []
+
+    def fits(rest=""):
+        said = [words for words in first + held if words not in led]
+        return len(" ".join(part for part in [*said, rest] if part)) <= most
+
+    def say_held():
+        for words in held:
+            first.append(words)
+            on_say(words)
 
     def heard_brain():
         tl.mark("brain_back")
@@ -1986,13 +2000,13 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             words = cues.after(words, phrases.after_beat(words))
             if not words:
                 tl.note(ack_skipped=line[:120])
-        if not words or capped:
+        if not words:
             return
         if intro:
             tl.note(intro=words)
-        if sum(len(w) + 1 for w in first) + len(words) > room:
-            # As long a reply as he says in one go; the rest is summed up once the answer is in.
-            capped.append(words)
+            led.append(words)
+        if held or sum(len(w) + 1 for w in first) + len(words) > room:
+            held.append(words)
             return
         first.append(words)
         on_say(words)
@@ -2019,6 +2033,10 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         log.warning("hub chat failed: %s", error)
         if on_cover is not None:
             on_cover([])
+        if fits():
+            say_held()
+        else:
+            tl.note(unread=True)
         tl.mark("hub_back")
         tl.note(outcome="hub unreachable")
         return hubaway.line() if isinstance(error, httpx.TransportError) else "I can't reach my hub right now."
@@ -2066,10 +2084,9 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     if heard:
         reply = sentences.unsaid(reply, heard + first)
     tl.note(outcome=f"answered by {found.get('backend') or 'the hub'}")
-    left = room - sum(len(w) + 1 for w in first)
     reply, say = question_said(found, reply)
     tl.asks = str(say or "")
-    long = bool(capped) or len(spoken(reply, None)) > left
+    long = not fits(spoken(reply, None))
     if long:
         tl.note(unread=True)
     if long and not say:
@@ -2080,10 +2097,15 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             # The window opens after the offer however it ends, and however the line is split to say.
             tl.asks = sentences_of(line)[-1]
             return line
-    if capped and not first:
+    if not long:
+        say_held()
+        return said_aloud(reply, say, None)
+    left = room - sum(len(w) + 1 for w in first)
+    begun = any(words not in led for words in first)
+    if held and not begun:
         # Its one long line was held back for the sum-up that failed, so its opening is said instead.
-        reply = cues.Line(found.get("reply") or "", found.get("expressive"))
-    return said_aloud(REST_IN_CHAT if capped and first else reply, say, left)
+        reply, left = cues.Line(found.get("reply") or "", found.get("expressive")), room
+    return said_aloud(REST_IN_CHAT if held and begun else reply, say, left)
 
 
 LONG = {"text": "", "at": 0.0, "client_id": ""}

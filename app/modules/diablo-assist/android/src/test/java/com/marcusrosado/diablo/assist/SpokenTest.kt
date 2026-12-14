@@ -1,6 +1,7 @@
 package com.marcusrosado.diablo.assist
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,6 +28,12 @@ class SpokenTest {
   fun aLongReplyStopsAtAFullSentence() {
     assertEquals("One two three. Four five.", Spoken.upTo("One two three. Four five. Six seven eight", 30))
     assertEquals("Short.", Spoken.upTo("Short.", 30))
+  }
+
+  @Test
+  fun aReplyWithinTheMarginIsReadWhole() {
+    for (length in listOf(Spoken.LONG, Spoken.LONG + 1, 1700)) assertTrue("$length", Spoken.readWhole("a".repeat(length)))
+    assertFalse(Spoken.readWhole("a".repeat(1701)))
   }
 
   @Test

@@ -69,7 +69,7 @@ class TestNothingTwice(unittest.TestCase):
     def test_the_rest_shares_the_spoken_length_with_the_streamed_lines_when_the_sum_up_fails(self):
         line = "This is one sentence of a long answer that goes on for quite a while indeed."
         streamed = [line] * 8
-        rest = " ".join(f"Item number {n} is on the list." for n in range(20))
+        rest = " ".join(f"Item number {n} is on the list." for n in range(40))
         with mock.patch.object(ears, "sum_up", return_value=""):
             heard, words = self.words(streamed, {"reply": " ".join(streamed) + " " + rest, "spoken_first": line,
                                                  "rest": rest, "backend": "claude"})
@@ -81,7 +81,7 @@ class TestNothingTwice(unittest.TestCase):
     def test_a_long_rest_is_said_as_the_hubs_sum_up_of_what_was_not_said(self):
         line = "This is one sentence of a long answer that goes on for quite a while indeed."
         streamed = [line] * 8
-        rest = " ".join(f"Item number {n} is on the list." for n in range(20))
+        rest = " ".join(f"Item number {n} is on the list." for n in range(40))
         whole = " ".join(streamed) + " " + rest
         summary = "That ran long, sir. Twenty items, the first is item zero. Shall I read it all, or open the chat?"
         with mock.patch.object(ears, "sum_up", return_value=summary) as summed:
@@ -97,6 +97,169 @@ class TestNothingTwice(unittest.TestCase):
         self.assertEqual(heard, [])
         self.assertEqual(words, ears.spoken("Here:\n- one\n- two"))
 
+
+
+def lines_of_length(length, width=100):
+    lines = []
+    while length > 2 * width:
+        lines.append(f"Line {len(lines):02d} ".ljust(width - 1, "a") + ".")
+        length -= width + 1
+    return lines + ["Last ".ljust(length - 1, "b") + "."]
+
+
+class TestMargin(unittest.TestCase):
+    SUMMARY = "It ran long. The gist. Shall I read it all, or open the chat?"
+
+    def tearDown(self):
+        ears.LONG.update(text="", at=0.0)
+
+    def answer(self, lines, streamed=0, summary=SUMMARY, **more):
+        whole = " ".join(lines)
+        done = dict({"reply": whole, "backend": "claude"}, **more)
+        if streamed:
+            done.update(spoken_first=lines[0], rest=" ".join(lines[1:]))
+        heard, early = [], []
+
+        def ask(cfg, text, context, shot, desktop, on_say=None, **_):
+            for line in lines[:streamed]:
+                on_say(line)
+            early.extend(heard)
+            return done
+
+        tl = timeline.Timeline()
+        with mock.patch.object(ears, "ask", side_effect=ask), \
+                mock.patch.object(ears, "sum_up", return_value=summary) as summed:
+            words = ears.answer_words({}, "tell me", [], None, {}, tl, heard.append)
+        return heard, early, words, summed, tl
+
+    def said(self, heard, words):
+        return " ".join([*heard, words]).strip()
+
+    def test_a_reply_within_the_margin_is_read_to_its_end(self):
+        for length in (ears.SPOKEN_CHARS, ears.SPOKEN_CHARS + 1, 1700):
+            lines = lines_of_length(length)
+            self.assertEqual(len(" ".join(lines)), length)
+            _, _, words, summed, tl = self.answer(lines)
+            self.assertEqual(words, " ".join(lines), length)
+            summed.assert_not_called()
+            self.assertFalse(tl.info.get("unread"), length)
+            ears.bring(tl)
+            self.assertEqual(ears.LONG["text"], "")
+
+    def test_a_reply_past_the_margin_is_summed_up(self):
+        lines = lines_of_length(1701)
+        _, _, words, summed, tl = self.answer(lines)
+        self.assertEqual(words, self.SUMMARY)
+        self.assertEqual(summed.call_args.args[1:3], (" ".join(lines), ""))
+        self.assertTrue(tl.info.get("unread"))
+        ears.bring(tl)
+        self.assertEqual(ears.LONG["text"], " ".join(lines))
+
+    def test_past_the_margin_a_failed_sum_up_leaves_more_than_the_margin_to_the_chat(self):
+        lines = lines_of_length(1701)
+        _, _, words, _, _ = self.answer(lines, summary="")
+        self.assertTrue(words.endswith(ears.REST_IN_CHAT))
+        self.assertLessEqual(len(words) - len(ears.REST_IN_CHAT) - 1, ears.SPOKEN_CHARS)
+
+    def test_a_streamed_reply_that_ends_within_the_margin_is_held_and_then_read_on(self):
+        for length in (ears.SPOKEN_CHARS + 1, 1700):
+            lines = lines_of_length(length)
+            heard, early, words, summed, tl = self.answer(lines, streamed=len(lines))
+            self.assertLess(len(" ".join(early)), ears.SPOKEN_CHARS)
+            self.assertEqual(heard, lines, length)
+            self.assertEqual(words, "", length)
+            summed.assert_not_called()
+            self.assertFalse(tl.info.get("unread"), length)
+
+    def test_a_streamed_reply_past_the_margin_is_summed_up_where_it_stopped(self):
+        lines = lines_of_length(1701)
+        heard, early, words, summed, _ = self.answer(lines, streamed=len(lines))
+        self.assertEqual(heard, early)
+        self.assertEqual(heard, lines[:len(heard)])
+        self.assertLessEqual(len(" ".join(heard)), ears.SPOKEN_CHARS)
+        self.assertEqual(words, self.SUMMARY)
+        self.assertEqual(summed.call_args.args[2], " ".join(heard))
+
+    def test_the_part_never_streamed_counts_with_the_streamed_lines(self):
+        lines = lines_of_length(1700)
+        heard, _, words, summed, _ = self.answer(lines, streamed=8)
+        self.assertEqual(self.said(heard, words), " ".join(lines))
+        summed.assert_not_called()
+        lines = lines_of_length(1701)
+        heard, _, words, summed, _ = self.answer(lines, streamed=8)
+        self.assertEqual(heard, lines[:8])
+        self.assertEqual(words, self.SUMMARY)
+
+    def test_held_lines_and_the_rest_are_each_said_once_in_order(self):
+        lines = lines_of_length(1600)
+        heard, _, words, _, _ = self.answer(lines, streamed=len(lines) - 2)
+        self.assertEqual(heard, lines[:-2])
+        self.assertEqual(words, " ".join(lines[-2:]))
+
+    def test_the_intro_line_does_not_count_towards_the_margin(self):
+        lines = lines_of_length(1700)
+        heard = []
+
+        def ask(cfg, text, context, shot, desktop, on_say=None, on_intro=None, **_):
+            on_intro("Of course, I will look at that now.")
+            for line in lines:
+                on_say(line)
+            return {"reply": " ".join(lines), "spoken_first": lines[0], "rest": " ".join(lines[1:]), "backend": "claude"}
+
+        with mock.patch.object(ears, "ask", side_effect=ask), mock.patch.object(ears, "sum_up") as summed:
+            words = ears.answer_words({}, "tell me", [], None, {}, timeline.Timeline(), heard.append)
+        self.assertEqual(heard[1:], lines)
+        self.assertEqual(words, "")
+        summed.assert_not_called()
+
+    def test_a_question_after_a_reply_within_the_margin_leaves_none_of_it_to_the_chat(self):
+        lines = lines_of_length(1700)
+        heard, _, words, summed, _ = self.answer(lines, streamed=len(lines), say="Ship it? One, now. Two, later.")
+        self.assertEqual(heard, lines)
+        self.assertEqual(words, "Ship it? One, now. Two, later.")
+        summed.assert_not_called()
+
+    def test_a_failed_sum_up_of_one_long_line_after_the_intro_still_says_its_opening(self):
+        line = "word " * 360 + "end."
+        heard = []
+
+        def ask(cfg, text, context, shot, desktop, on_say=None, on_intro=None, **_):
+            on_intro("Of course, I will look at that now.")
+            on_say(line)
+            return {"reply": line, "spoken_first": line, "rest": "", "backend": "claude"}
+
+        with mock.patch.object(ears, "ask", side_effect=ask), mock.patch.object(ears, "sum_up", return_value=""):
+            words = ears.answer_words({}, "tell me", [], None, {}, timeline.Timeline(), heard.append)
+        self.assertTrue(words.startswith("word word"), words[:60])
+        self.assertTrue(words.endswith(ears.REST_IN_CHAT))
+
+    def test_a_hub_that_goes_away_past_the_margin_leaves_the_reply_unread(self):
+        lines = lines_of_length(1800)
+        heard, tl = [], timeline.Timeline()
+
+        def ask(cfg, text, context, shot, desktop, on_say=None, **_):
+            for line in lines:
+                on_say(line)
+            raise ValueError("the stream broke off")
+
+        with mock.patch.object(ears, "ask", side_effect=ask):
+            ears.answer_words({}, "tell me", [], None, {}, tl, heard.append)
+        self.assertLessEqual(len(" ".join(heard)), ears.SPOKEN_CHARS)
+        self.assertTrue(tl.info.get("unread"))
+
+    def test_lines_held_when_the_hub_goes_away_are_still_said(self):
+        lines = lines_of_length(1600)
+        heard = []
+
+        def ask(cfg, text, context, shot, desktop, on_say=None, **_):
+            for line in lines:
+                on_say(line)
+            raise ValueError("the stream broke off")
+
+        with mock.patch.object(ears, "ask", side_effect=ask):
+            words = ears.answer_words({}, "tell me", [], None, {}, timeline.Timeline(), heard.append)
+        self.assertEqual(heard, lines)
+        self.assertEqual(words, "I can't reach my hub right now.")
 
 
 class Capture:
@@ -438,7 +601,7 @@ class TestLongReply(unittest.TestCase):
 
     def test_a_long_streamed_reply_stops_quietly_and_is_summed_up(self):
         line = "This is one sentence of a long answer that goes on for quite a while indeed."
-        lines = [line] * 20
+        lines = [line] * 30
         heard = []
         with mock.patch.object(ears, "ask", side_effect=asked(lines, {"reply": " ".join(lines), "spoken_first": line,
                                                                       "rest": "", "backend": "claude"})), \
@@ -469,7 +632,7 @@ class TestLongReply(unittest.TestCase):
 
     def test_a_capped_stream_whose_sum_up_fails_still_points_at_the_chat(self):
         line = "This is one sentence of a long answer that goes on for quite a while indeed."
-        lines = [line] * 20
+        lines = [line] * 30
         with mock.patch.object(ears, "ask", side_effect=asked(lines, {"reply": " ".join(lines), "spoken_first": line,
                                                                       "rest": "", "backend": "claude"})), \
                 mock.patch.object(ears, "sum_up", return_value=""):
