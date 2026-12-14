@@ -426,6 +426,10 @@ class UsageIn(BaseModel):
     cost: Optional[float] = Field(None, ge=0, le=1000)
 
 
+class UsageLeftIn(BaseModel):
+    value: float = Field(..., strict=True)
+
+
 class TaskIn(BaseModel):
     id: Optional[str] = None
     title: Optional[str] = None
@@ -2431,6 +2435,36 @@ def usage_add(body: UsageIn, _: None = Depends(require_token)):
     usage.record(body.service, body.model, body.unit, body.units, body.tokens_in, body.tokens_out, cost, origin=body.origin or "client", ok=body.ok)
     if body.failure == "credits" and body.service in usage.OUT_TRACKED:
         usage.mark_out(body.service, body.origin or "client")
+    return {"ok": True}
+
+
+def _usage_left(change, service, *args):
+    try:
+        return {"ok": True, "figure": change(service, *args)}
+    except KeyError:
+        raise HTTPException(status_code=404, detail="this service has no figure to set")
+    except usage.Live as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.put("/v1/usage/left/{service}")
+def usage_left_set(service: str, body: UsageLeftIn, _: None = Depends(require_token)):
+    return _usage_left(usage.set_left, service, body.value)
+
+
+@app.delete("/v1/usage/left/{service}")
+def usage_left_clear(service: str, _: None = Depends(require_token)):
+    return _usage_left(usage.clear_left, service)
+
+
+@app.post("/v1/usage/check/{service}")
+def usage_check(service: str, _: None = Depends(require_token)):
+    try:
+        usage.recheck(service)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="no such service")
     return {"ok": True}
 
 

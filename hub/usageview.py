@@ -139,6 +139,8 @@ def shown(service, rows, start, now, hourly, unpriced_at=None):
         "unplaced": round(gap, 6) if gap >= CENT else 0.0,
         "limits": limits,
         "balance": _balance(service, limits),
+        "figure": service.get("figure"),
+        "setup": service.get("setup"),
         "models": models_of(rows, cost, state, span["calls"]),
     }
 

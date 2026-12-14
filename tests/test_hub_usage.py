@@ -189,11 +189,15 @@ class TestTopUps(UsageCase):
             self.assertEqual(found[1], level)
         self.assertEqual(usage.topped_up(30, 28, 4, 0), (2, 30))
 
-    def test_fish_shows_the_credit_worked_out_from_what_was_spent(self):
+    def estimate(self):
+        return self.service("fish")["watch"][0]
+
+    def test_fish_keeps_the_credit_worked_out_from_what_was_spent_without_showing_it(self):
         with mock.patch.object(usage.db, "usage_totals", return_value={"fish": {"cost": 25.0, "calls": 9}}):
             fish = usage._fish(time.time())
-        self.assertEqual(fish["balance"]["value"], 5)
-        self.assertEqual((fish["limits"][0]["fraction"], fish["status"]), (0.8333, "ok"))
+        self.assertIsNone(fish["balance"])
+        self.assertEqual((fish["limits"], fish["status"]), ([], "ok"))
+        self.assertEqual((fish["watch"][0]["max"], fish["watch"][0]["used"], fish["watch"][0]["fraction"]), (30, 25, 0.8333))
 
     def test_credit_that_renews_is_never_nearly_used_up(self):
         db.set_setting("provider.openrouter.api_key", "k")
@@ -215,7 +219,7 @@ class TestTopUps(UsageCase):
             db._conn.execute("UPDATE usage_calls SET ts = ?", (time.time() - 500 * 86400,))
             db._conn.commit()
         usage.warm()
-        self.assertAlmostEqual(self.service("fish")["balance"]["value"], 30 - spent, places=3)
+        self.assertAlmostEqual(self.estimate()["used"], spent, places=3)
 
 
 class TestWindow(UsageCase):

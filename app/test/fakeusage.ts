@@ -1,4 +1,4 @@
-export const USAGE_MODES = ["full", "calm", "empty", "unpriced", "failed", "out", "down", "slow", "old"] as const;
+export const USAGE_MODES = ["full", "calm", "empty", "unpriced", "failed", "out", "down", "slow", "old", "setup"] as const;
 export type UsageMode = (typeof USAGE_MODES)[number];
 
 type Rates = { id: string; name: string; word: string; state: string; cost: number; tokens: number; calls: number; every: number; models: [string, number][] };
@@ -18,7 +18,45 @@ function wave(seed: number): number {
 }
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
-export function usageReport(days: number, mode: UsageMode = "full", now = Date.now() / 1000): unknown {
+export type UsageFixes = { left: number | null; since: number | null; allowed: boolean };
+
+const page = (url: string, label: string) => ({ label, url });
+const FISH_PERMISSION = {
+  code: "no_permission",
+  message: "Can't read your Fish Audio balance. Your API key is missing the billing permission.",
+  steps: ["Open Fish Audio's API Keys page and sign in.", "Edit the API key Diablo uses.", "Tick billing:read (only a team owner or admin can do this).", "Save your changes.", "Come back and tap Check again."],
+  link: page("https://fish.audio/app/api-keys/", "Open Fish Audio API Keys"),
+};
+const CARTESIA_ADMIN = {
+  code: "no_permission",
+  message: "Can't read your Cartesia usage. Cartesia only shares usage with an admin key.",
+  steps: ["Open Cartesia's admin keys page and sign in.", "Create an admin key.", "Add it in Diablo's settings as usage.cartesia.admin_key.", "Come back and tap Check again."],
+  link: page("https://play.cartesia.ai/keys/admin", "Open Cartesia admin keys"),
+};
+const OUTAGE = { code: "unreachable", message: "Couldn't reach OpenRouter right now. Try again in a moment.", steps: [], link: null };
+
+function withSetup(s: { id: string; shown: Record<string, unknown> }, fixes: UsageFixes, now: number) {
+  const live = (left: number, unit: string) => ({ live: true, left, unit, since: null, set: false, editable: false });
+  if (s.id === "fish") return fixes.allowed ? { figure: live(18.2, "usd") } : { limits: [], balance: null, figure: null, setup: FISH_PERMISSION };
+  if (s.id === "cartesia") {
+    const left = fixes.left ?? 61_500;
+    const figure = { live: false, left, unit: "characters", since: fixes.since, set: fixes.left !== null, editable: true };
+    const limit = (s.shown.limits as Record<string, unknown>[])[0];
+    return { figure, setup: CARTESIA_ADMIN, limits: [{ ...limit, left: Math.min(1, left / 100_000), amount: left }] };
+  }
+  if (s.id === "openrouter") return { figure: live(11.4, "usd"), setup: OUTAGE };
+  if (s.id === "claude") return { figure: { live: true, left: null, unit: "percent", since: null, set: false, editable: false } };
+  if (s.id === "groq") {
+    return {
+      active: false,
+      limits: [],
+      setup: { code: "no_key", message: "No Groq key is set yet. Add one to use Groq.", steps: ["Open Groq's API Keys page and sign in.", "Create a new API key.", "Add it in Diablo's settings as transcription_api_key.", "Come back and tap Check again."], link: page("https://console.groq.com/keys", "Open Groq API Keys") },
+    };
+  }
+  return {};
+}
+
+export function usageReport(days: number, mode: UsageMode = "full", now = Date.now() / 1000, fixes: UsageFixes = { left: null, since: null, allowed: false }): unknown {
   const midnight = new Date(now * 1000).setHours(0, 0, 0, 0) / 1000;
   const hourly = days === 1;
   const start = hourly ? midnight : midnight - (days - 1) * 86400;
@@ -83,6 +121,7 @@ export function usageReport(days: number, mode: UsageMode = "full", now = Date.n
       },
     };
   });
+  if (mode === "setup") for (const s of services) Object.assign(s.shown, withSetup(s, fixes, now));
   const active = services.filter((s) => s.shown.active);
   const money = active.filter((s) => s.shown.counts);
   const known = money.filter((s) => s.shown.cost !== null);

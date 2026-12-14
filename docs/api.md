@@ -1211,6 +1211,9 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `window` | what the hub counted over `days`, shaped like `today`, else null |
 | `models` | this month's model mix, or that of `days`, through the hub, `[{model, calls, units, tokens, cost, unpriced}]` |
 | `checked`, `error` | when the provider was last read, and why the last read failed if it did |
+| `figure` | where the amount left comes from, or null: `{live, left, unit, since, set, editable}`. `live` is the provider's own number; false is the hub's estimate, `since` when its starting value was set by hand. `editable` says it may be set, which a live figure never allows |
+| `setup` | why the real number cannot be read and how to fix it, or null: `{code, message, steps, link}`, below |
+| `watch` | limits the hub keeps for its own warnings and does not show |
 | `shown` | what to show for the service over `days`, below, else null |
 
 ### What the numbers mean
@@ -1229,6 +1232,7 @@ and only draws. The fields above are counts and raw figures; a client that shows
 | `tokens`, `calls`, `call_word` | tokens in and out, calls, and what one call of it is (`turn`, `line`, `clip`, `call`) |
 | `limits` | `[{label, left, amount, unit, resets_at, starts_at, even, renews, state}]`. `left` is the share left, 0 to 1, and `state` is `ok`, `near` (a fifth or less left, never for credit that tops itself up) or `out`. `amount` is what is left in `unit`, null for a plan window (`percent`). `even` is the share that would be left at an even pace since the period began. A service that refuses calls for want of credit has 0 left, whatever was counted. A rate limit nothing has touched is left out |
 | `balance` | `{amount, unit}` when there is credit left that no limit already says, else null |
+| `figure`, `setup` | the service's own, above. List a service with a `setup` even when it is not `active` |
 | `models` | `[{model, calls, tokens, cost, cost_state}]`, most first. `model` is null for cost no model explains |
 | `unplaced` | the part of `cost` that no hour or day of the chart explains |
 
@@ -1253,16 +1257,36 @@ hub counts one credit per character of every line that went through, at the desk
 voice notes and in Milim's voice. While Cartesia is out, the hub and the desk skip it for ten minutes
 at a time: the phone and Telegram get text, the desk falls back to piper when it is installed.
 
-Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro list price. Its limit is the
-wallet's credit against what was topped up when the key may read the wallet, else the key's own spend
-limit; `balance` is the credit left. An empty wallet or a 402 marks it out, and his voice moves to the
-next one in `tts.order` (`falls_back: true`).
+Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro list price. Its limit and
+`balance` come from the wallet alone, which the key reads only with Fish's `billing:read` permission.
+Without it the card shows no figure and `setup` says how to add it. An empty wallet or a 402 marks it
+out, and his voice moves to the next one in `tts.order` (`falls_back: true`).
 
-A key that may not read the wallet still shows its credit once `usage.fish.credit_start` (USD put in
-first) is set: the hub takes off every line it priced. For an account that tops itself up,
-`usage.fish.topup_at` and `usage.fish.topup_adds` say when and by how much, and the sum follows each
-top-up. `usage.openrouter.topup_at` and `usage.openrouter.topup_adds` say the same for OpenRouter, which
-reports its own credit; its bar is then measured against the last top-up. All are empty by default.
+`usage.fish.credit_start` (USD put in first) still keeps an estimate while the wallet cannot be read,
+and `usage.fish.topup_at` and `usage.fish.topup_adds` still say when an account tops itself up and by
+how much. The estimate and the key's own spend limit are in `watch`: the spend watch warns from them,
+and no client shows them. `usage.openrouter.topup_at` and `usage.openrouter.topup_adds` do the same as
+Fish's for OpenRouter, which reports its own credit; its bar is then measured against the last top-up.
+All are empty by default. OpenRouter's `GET /credits` needs a management key, which goes in
+`usage.openrouter.management_key` when the ordinary key may not read it.
+
+### Setup problems
+
+`setup.code` is `no_key`, `key_refused`, `no_permission` or `unreachable`. `message` is one line,
+`steps` what to do about it (empty for an outage) and `link` the provider's page, `{label, url}` or
+null. The hub words them (hub/usagesetup.py) and a client only draws them. No part of a key is ever in
+them. An outage or a timeout is `unreachable` and keeps the last live figure with its age in `checked`,
+also across a restart; it never says a permission is missing.
+
+`POST /v1/usage/check/{service}` reads that provider again at once. 404 for a service that does not exist.
+
+### Setting what is left
+
+Cartesia without its admin key is only an estimate, so what is left can be set by hand.
+`PUT /v1/usage/left/cartesia {"value": <number, 0 or more>}` keeps it from now and the estimate goes on
+from there until the billing period ends. `DELETE /v1/usage/left/cartesia` goes back to the hub's own
+count. Both answer 409 while the figure is live, 404 for a service it cannot be set for and 400 or 422
+for a bad value, and need the same token as other settings writes.
 
 The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
 Marcus once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at

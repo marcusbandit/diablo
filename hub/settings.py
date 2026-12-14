@@ -118,6 +118,7 @@ DEFAULTS = {
     "usage.fish.spent_before": "",
     "usage.openrouter.topup_at": "",
     "usage.openrouter.topup_adds": "",
+    "usage.openrouter.management_key": "",
     "usage.cartesia.monthly_credits": "",
     "usage.cartesia.renews_day": "",
     "usage.cartesia.admin_key": "",

@@ -211,6 +211,14 @@ export class Hub {
     return this.call("GET", `/v1/usage?days=${days}`, undefined, { timeoutMs: USAGE });
   }
 
+  async setUsageLeft(service: string, value: number | null): Promise<void> {
+    await this.call(value === null ? "DELETE" : "PUT", `/v1/usage/left/${enc(service)}`, value === null ? undefined : { value });
+  }
+
+  async checkUsage(service: string): Promise<void> {
+    await this.call("POST", `/v1/usage/check/${enc(service)}`, undefined, { timeoutMs: USAGE });
+  }
+
   async furigana(texts: string[]): Promise<[string, string][][] | null> {
     try {
       const out = await this.call<{ ok?: boolean; ruby?: [string, string][][] }>("POST", "/v1/furigana", { texts });

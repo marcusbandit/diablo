@@ -9,7 +9,12 @@ export const SPANS = [1, 7, 30, 90] as const;
 
 export type Limit = { label: string; left: number; amount: number | null; unit: string; resets: number | null; even: number | null; state: "ok" | "near" | "out" };
 export type Model = { name: string | null; calls: number; tokens: number; cost: number | null; state: CostState };
+export type Figure = { live: boolean; left: number | null; unit: string; since: number | null; set: boolean; editable: boolean };
+export type Setup = { code: string; message: string; steps: string[]; link: { label: string; url: string } | null };
 export type Service = {
+  active: boolean;
+  figure: Figure | null;
+  setup: Setup | null;
   id: string;
   name: string;
   status: string;
@@ -42,6 +47,30 @@ const STATES: CostState[] = ["exact", "at least", "unknown", "plan", "credits"];
 const stateOf = (v: unknown): CostState => (STATES.includes(v as CostState) ? (v as CostState) : "unknown");
 const sums = (v: unknown): Record<string, number> => Object.fromEntries(Object.entries(obj(v)).filter((e): e is [string, number] => typeof e[1] === "number" && e[1] > 0));
 
+function figureOf(v: unknown): Figure | null {
+  if (!v) return null;
+  const f = obj(v);
+  return { live: f.live === true, left: maybe(f.left), unit: str(f.unit), since: maybe(f.since), set: f.set === true, editable: f.editable === true };
+}
+
+function setupOf(v: unknown): Setup | null {
+  const p = obj(v);
+  if (!str(p.message)) return null;
+  const link = obj(p.link);
+  return {
+    code: str(p.code),
+    message: str(p.message),
+    steps: Array.isArray(p.steps) ? p.steps.filter((s): s is string => typeof s === "string") : [],
+    link: str(link.url).startsWith("https://") ? { label: str(link.label), url: str(link.url) } : null,
+  };
+}
+
+export function parseLeft(text: string): number | null {
+  const t = text.trim();
+  const plain = /^\d{1,3}([ ,.]\d{3})+$/.test(t) ? t.replace(/[ ,.]/g, "") : t.replace(",", ".");
+  return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : null;
+}
+
 export function readUsage(body: unknown): Usage | null {
   const x = obj(body);
   if (!Array.isArray(x.services) || !x.total || !x.chart) return null;
@@ -49,10 +78,13 @@ export function readUsage(body: unknown): Usage | null {
   const c = obj(x.chart);
   const services = arr(x.services)
     .map((s) => ({ s, v: obj(s.shown) }))
-    .filter(({ v }) => v.active === true)
+    .filter(({ v }) => v.active === true || setupOf(v.setup) !== null)
     .map(({ s, v }): Service => {
       const b = obj(v.balance);
       return {
+        active: v.active === true,
+        figure: figureOf(v.figure),
+        setup: setupOf(v.setup),
         id: str(s.id),
         name: str(s.name) || str(s.id),
         status: str(s.status),
@@ -137,13 +169,13 @@ export const calls = (n: number, word: string) => S.usage.calls(compact(n), word
 
 export function ranked(list: Service[], metric: Counted): Service[] {
   const weight = (s: Service) => (metric === "tokens" ? s.tokens : s.state === "plan" ? Infinity : (s.cost ?? -1));
-  return [...list].sort((a, b) => (weight(b) === weight(a) ? b.calls - a.calls : weight(b) - weight(a)));
+  return list.filter((s) => s.active).sort((a, b) => (weight(b) === weight(a) ? b.calls - a.calls : weight(b) - weight(a)));
 }
 
 export type ModelRow = Model & { service: Service };
 export function modelRows(list: Service[], metric: Counted): ModelRow[] {
   return list
-    .filter((s) => metric === "tokens" || s.counts)
+    .filter((s) => s.active && (metric === "tokens" || s.counts))
     .flatMap((s) => s.models.map((m) => ({ ...m, service: s })))
     .filter((m) => metric === "cost" || m.tokens > 0)
     .sort((a, b) => (metric === "tokens" ? b.tokens - a.tokens : (b.cost ?? -1) - (a.cost ?? -1)) || b.calls - a.calls);
