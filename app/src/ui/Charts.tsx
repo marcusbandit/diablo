@@ -161,12 +161,15 @@ export type Bar = {
   ahead?: boolean;
   /** A ring above the bar. */
   ring?: boolean;
+  /** A line across the column at this height, to read the bar against. */
+  mark?: number;
   /** Written over the bar. */
   value?: string;
   strong?: boolean;
 };
 
 const sum = (b: Bar) => b.parts.reduce((n, p) => n + p.value, 0);
+const tip = (b: Bar) => Math.max(sum(b), b.mark ?? 0);
 
 /**
  * Bars around a zero line with a scale on the right. Every column is a button the height of the chart, so
@@ -177,7 +180,7 @@ export function Bars({ bars, height = 150, signed = false, whole = false, line, 
 }) {
   const [over, setOver] = useState<string | null>(null);
   const shown = bars.filter((b) => !b.blank && !b.ahead);
-  const ups = [0, ...shown.filter((b) => !b.below).map(sum), ...(line ?? []).map((l) => Math.max(0, l.value))];
+  const ups = [0, ...shown.filter((b) => !b.below).map(tip), ...(line ?? []).map((l) => Math.max(0, l.value))];
   const downs = [0, ...shown.filter((b) => b.below).map(sum), ...(line ?? []).map((l) => Math.max(0, -l.value))];
   const peak = Math.max(...ups);
   const dip = Math.max(...downs);
@@ -233,6 +236,7 @@ export function Bars({ bars, height = 150, signed = false, whole = false, line, 
                         ))}
                       </View>
                     ) : null}
+                    {b.mark ? <View style={{ position: "absolute", top: zero - b.mark * unit - 1, height: 2, width: "84%", maxWidth: 32, borderRadius: 1, backgroundColor: color.text }} /> : null}
                   </>
                 )}
               </Pressable>
@@ -248,7 +252,7 @@ export function Bars({ bars, height = 150, signed = false, whole = false, line, 
         <View pointerEvents="none" style={{ position: "absolute", left: 0, right: GUTTER, top: 0, bottom: 0, flexDirection: "row" }}>
           {bars.map((b) => (
             <View key={b.key} style={{ flex: 1, minWidth: 0 }}>
-              {b.value && !b.blank && !b.ahead ? <Over top={b.below ? zero + sum(b) * unit + 2 : zero - sum(b) * unit - 17} text={b.value} strong={b.strong} filled /> : null}
+              {b.value && !b.blank && !b.ahead ? <Over top={b.below ? zero + sum(b) * unit + 2 : zero - tip(b) * unit - 17} text={b.value} strong={b.strong} filled /> : null}
             </View>
           ))}
         </View>

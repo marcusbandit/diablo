@@ -3,7 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { type ComponentRef, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Image, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { health } from "../modules/diablo-health";
@@ -31,33 +31,40 @@ import {
   removeAct,
   totals,
 } from "../src/meals";
+import type { GoalKey } from "../src/goals";
 import { readMealHistory } from "../src/mealdays";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { addDays, rangeOf } from "../src/periods";
 import { pickPhotos } from "../src/pick";
 import { S } from "../src/strings";
-import { color, font, radius, space, tone, type } from "../src/tokens";
+import { color, font, radius, space, type } from "../src/tokens";
 import { Card, SpanSwitch, Stepper } from "../src/ui/Charts";
 import { Cross, Picture, Plus } from "../src/ui/Icon";
-import { BalanceTrend, CalorieTrend, count, DayEnergy, DayNutrients, NutrientTrend } from "../src/ui/MealCharts";
+import { DayGoals, FocusLine, GapLine, PeriodGoals } from "../src/ui/Goals";
+import { BodySheet, GoalSheet } from "../src/ui/GoalSheet";
+import { count, DayEnergy, EnergyTrend, FatLoss } from "../src/ui/MealCharts";
 import { Group, Line as SettingLine } from "../src/ui/SettingsRows";
+import { Button, Sheet } from "../src/ui/Sheet";
 import { useStored } from "../src/ui/Stored";
 import { engine, useEngine } from "../src/useEngine";
-import { before, localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
+import { localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
+import { type Counts, readWorkoutHistory, setsByGroup } from "../src/workoutdays";
 
 const SECTION = "meals";
 /** Two columns of cards from here, each still wide enough for a month of bars. */
 const WIDE = 720;
 /** The meal day rolls over at this hour, as on the hub. */
 const DAY_ROLL = 4;
+/** The training day rolls over at this one. */
+const TRAIN_ROLL = 7;
 const ROW = 56;
 const MAX = 980;
 /** The hub gives the estimate a minute, so a log waits a little longer than that. */
 const LOG_MS = 120_000;
 const T = S.meals;
 
-type Sheet = {
+type Editing = {
   mode: "photo" | "edit";
   meal: Meal | null;
   uri: string | null;
@@ -72,11 +79,17 @@ type Sheet = {
 
 type Pending = { key: string; what: string };
 
-/** A day comes with the 30 before it, for its averages; a week or month with the one before. */
-async function readHistory({ span, day }: PeriodView) {
-  if (span === "day") return readMealHistory(await engine.mealDays(addDays(day, -30), day, day));
-  const range = rangeOf(span, day);
-  return readMealHistory(await engine.mealDays(before(range, span).since, range.until));
+/** A day comes with its entries and what matters most on it, a week or month with its averages. */
+async function readHistory({ span, day }: PeriodView, today: string) {
+  const { since, until } = rangeOf(span, day, today);
+  return readMealHistory(await engine.mealDays(since, until, span === "day" ? { detail: day } : { average: since }));
+}
+
+/** His sets of the last seven training days by muscle group, for the fat loss card. */
+async function readSets() {
+  const today = localDay(TRAIN_ROLL);
+  const history = readWorkoutHistory(await engine.workoutDays(addDays(today, -6), today));
+  return history && setsByGroup(history.days);
 }
 
 const label = (k: Key) => T.nutrients[k] ?? k;
@@ -101,21 +114,6 @@ function Chip({ label: text, onPress, ink = color.text }: { label: string; onPre
       style={({ pressed }) => ({ alignSelf: "flex-start", backgroundColor: color.press, opacity: pressed ? 0.7 : 1, borderRadius: radius.control, paddingHorizontal: space(3), paddingVertical: space(2) })}
     >
       <Text style={{ color: ink, fontFamily: font.medium, ...type.sub }}>{text}</Text>
-    </Pressable>
-  );
-}
-
-function Button({ text, onPress, kind = "plain", disabled = false }: { text: string; onPress: () => void; kind?: "primary" | "plain" | "danger"; disabled?: boolean }) {
-  const bg = kind === "primary" ? color.text : color.raised;
-  const ink = kind === "primary" ? color.bg : kind === "danger" ? tone.fail : color.text;
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      style={({ pressed }) => ({ flexGrow: 1, alignItems: "center", backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.8 : 1, borderRadius: radius.field, paddingVertical: space(3), paddingHorizontal: space(4) })}
-    >
-      <Text style={{ color: ink, fontFamily: font.heavy, ...type.body }}>{text}</Text>
     </Pressable>
   );
 }
@@ -199,15 +197,12 @@ function FoodLine({ line, set, onRemove }: { line: Line; set: (l: Line) => void;
   );
 }
 
-function SheetView({ sheet, set, onSave, onKeep, onRemove, onCancel, inset }: { sheet: Sheet; set: (s: Sheet) => void; onSave: () => void; onKeep: () => void; onRemove: () => void; onCancel: () => void; inset: number }) {
+function MealSheet({ sheet, set, onSave, onKeep, onRemove, onCancel, inset }: { sheet: Editing; set: (s: Editing) => void; onSave: () => void; onKeep: () => void; onRemove: () => void; onCancel: () => void; inset: number }) {
   const foods = sheet.lines.map(lineFood);
   const sum = totals(foods);
   const setLine = (key: string, l: Line) => set({ ...sheet, lines: sheet.lines.map((x) => (x.key === key ? l : x)) });
   return (
-    <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: color.scrim }}>
-      <Pressable style={{ flex: 1 }} onPress={onCancel} accessibilityRole="button" accessibilityLabel={T.cancel} />
-      <View style={{ maxHeight: "92%", backgroundColor: color.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, width: "100%", maxWidth: 720, alignSelf: "center" }}>
-        <ScrollView contentContainerStyle={{ padding: space(4), paddingBottom: space(4) + inset, gap: space(4) }} keyboardShouldPersistTaps="handled">
+    <Sheet onClose={onCancel} inset={inset}>
           <Photo uri={sheet.uri} stored={sheet.photo} />
           {sheet.looking ? (
             <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{T.looking}</Text>
@@ -258,9 +253,7 @@ function SheetView({ sheet, set, onSave, onKeep, onRemove, onCancel, inset }: { 
             <Button text={T.cancel} onPress={onCancel} />
             <Button text={sheet.mode === "edit" ? T.save : T.logIt} kind="primary" onPress={onSave} disabled={sheet.looking || !canSave(sheet.lines)} />
           </View>
-        </ScrollView>
-      </View>
-    </Animated.View>
+    </Sheet>
   );
 }
 
@@ -275,9 +268,9 @@ export default function MealsRoom() {
   const tick = s.panelTick[SECTION] ?? 0;
 
   const [known, setKnown] = useState<{ today: string; first: string | null | undefined }>({ today: localDay(DAY_ROLL), first: undefined });
-  const period = usePeriod("day", known.today, known.first);
+  const period = usePeriod("day", known.today, known.first, true);
   const { span, day } = period;
-  const held = useHeld({ span, day }, readHistory, `${tick}/${s.link}`);
+  const held = useHeld({ span, day }, (view) => readHistory(view, known.today), `${tick}/${s.link}`);
   const data = held.data;
   useEffect(() => {
     if (data) setKnown((cur) => (cur.today === data.today && cur.first === data.first ? cur : { today: data.today, first: data.first }));
@@ -289,7 +282,7 @@ export default function MealsRoom() {
   const [text, setText] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [busyIds, setBusyIds] = useState<number[]>([]);
-  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [sheet, setSheet] = useState<Editing | null>(null);
   const looking = useRef(0);
   const retry = useRef<{ text: string; key: string } | null>(null);
 
@@ -298,6 +291,15 @@ export default function MealsRoom() {
     useCallback(() => {
       if (health.available) void health.status().then((x) => setSynced(x.mealsWrite && x.mealsRead), () => undefined);
     }, []),
+  );
+
+  const [opened, setOpened] = useState<GoalKey | null>(null);
+  const [body, setBody] = useState(false);
+  const [sets, setSets] = useState<Counts | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (s.link === "online") void readSets().then((x) => x && setSets(x));
+    }, [s.link]),
   );
 
   const load = held.reload;
@@ -337,7 +339,7 @@ export default function MealsRoom() {
     if (!picked) return;
     const ticket = ++looking.current;
     setSheet({ mode: "photo", meal: null, uri: picked.uri, photo: null, looking: true, error: "", what: "", lines: [], clientId: newClientId("meal") });
-    const update = (patch: Partial<Sheet>) => setSheet((cur) => (cur && cur.mode === "photo" && looking.current === ticket ? { ...cur, ...patch } : cur));
+    const update = (patch: Partial<Editing>) => setSheet((cur) => (cur && cur.mode === "photo" && looking.current === ticket ? { ...cur, ...patch } : cur));
     let photo: string | null = null;
     try {
       photo = (await engine.upload(picked.name, picked.type, await picked.read())).id;
@@ -425,6 +427,8 @@ export default function MealsRoom() {
       if (Platform.OS === "web") return;
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
         if (sheet) return close(), true;
+        if (opened) return setOpened(null), true;
+        if (body) return setBody(false), true;
         if (text) return setText(""), true;
         if (undo()) return true;
         if (router.canGoBack()) return false;
@@ -432,7 +436,7 @@ export default function MealsRoom() {
         return true;
       });
       return () => sub.remove();
-    }, [sheet, text, undo]),
+    }, [sheet, opened, body, text, undo]),
   );
 
   const keyboard = useReanimatedKeyboardAnimation();
@@ -442,7 +446,7 @@ export default function MealsRoom() {
   const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
 
   const at = held.view;
-  const range = rangeOf(at.span, at.day);
+  const range = rangeOf(at.span, at.day, known.today);
   const shown = data?.days.find((d) => d.day === at.day) ?? null;
   const entries = (data?.detail?.day === at.day ? data.detail.meals : []).filter((x) => !removed.includes(x.id)).map((x) => (settled.includes(x.id) ? { ...x, twin: null } : x));
   const waiting = data && at.day === data.today ? pending : [];
@@ -466,33 +470,57 @@ export default function MealsRoom() {
     </Card>
   );
 
+  const goals = data?.goals ?? [];
+  const main = goals.filter((g) => g.main);
+  const rest = goals.filter((g) => !g.main);
+  const goal = goals.find((g) => g.key === opened);
+  const pace = data?.pace ? <FatLoss pace={data.pace} sets={sets} onBody={() => (setError(""), setBody(true))} /> : null;
+  const saved = async (act: Record<string, unknown>) => {
+    if (!(await send(act))) return;
+    setOpened(null);
+    setBody(false);
+  };
+  const openGoal = (key: GoalKey) => (setError(""), setOpened(key));
+
+  let lead: ReactNode = null;
   let left: ReactNode = null;
   let right: ReactNode = null;
   if (data && at.span === "day") {
+    const focus = data.detail?.day === at.day ? data.detail.focus : null;
+    const logged = !!shown && shown.state !== "none";
+    const other = logged && shown.entries > 0 && rest.length ? <DayGoals d={shown} goals={rest} title={S.goals.rest} onOpen={openGoal} /> : null;
+    lead = focus ? <FocusLine focus={focus} goals={goals} when={at.day === data.today ? "now" : "day"} onOpen={openGoal} /> : shown ? <GapLine d={shown} /> : null;
     left = (
       <>
-        {shown ? <DayEnergy d={shown} history={data} /> : null}
-        {wide && shown ? <DayNutrients d={shown} history={data} /> : null}
+        {logged && main.length ? <DayGoals d={shown} goals={main} title={shown.state === "running" ? S.goals.today : S.goals.day} onOpen={openGoal} /> : null}
+        {wide ? other : null}
+        {wide && !logged ? list : null}
       </>
     );
     right = (
       <>
-        {list}
-        {!wide && shown ? <DayNutrients d={shown} history={data} /> : null}
+        {shown ? <DayEnergy d={shown} /> : null}
+        {wide && !logged ? null : list}
+        {pace}
+        {wide ? null : other}
         {links}
       </>
     );
   } else if (data && at.span !== "day") {
-    const plot = { history: data, range, span: at.span, onPick: period.open };
+    const plot = { history: data, range, span: at.span, average: data.average };
+    const table = data.average ? { ...plot, average: data.average, onOpen: openGoal, onPick: period.open } : null;
+    lead = data.average?.focus ? <FocusLine focus={data.average.focus} goals={goals} when="average" onOpen={openGoal} /> : null;
     left = (
       <>
-        <CalorieTrend {...plot} />
-        <BalanceTrend {...plot} />
+        {table && main.length ? <PeriodGoals {...table} goals={main} title={S.goals.week} /> : null}
+        {wide && table && table.average.days && rest.length ? <PeriodGoals {...table} goals={rest} title={S.goals.rest} /> : null}
       </>
     );
     right = (
       <>
-        <NutrientTrend {...plot} />
+        <EnergyTrend {...plot} onPick={period.open} />
+        {pace}
+        {!wide && table && table.average.days && rest.length ? <PeriodGoals {...table} goals={rest} title={S.goals.rest} /> : null}
         {links}
       </>
     );
@@ -513,6 +541,7 @@ export default function MealsRoom() {
           </Pressable>
         ) : null}
         {error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{error}</Text> : null}
+        {lead ? <View style={{ opacity: held.stale ? 0.5 : 1 }}>{lead}</View> : null}
         <View style={{ flexDirection: wide ? "row" : "column", gap: space(3), opacity: held.stale ? 0.5 : 1 }}>
           <View style={{ ...(wide ? { flex: 1 } : null), minWidth: 0, gap: space(3) }}>{left}</View>
           <View style={{ ...(wide ? { flex: 1 } : null), minWidth: 0, gap: space(3) }}>{right}</View>
@@ -548,7 +577,26 @@ export default function MealsRoom() {
           <Text style={{ color: color.bg, fontFamily: font.heavy, ...type.body }}>{T.log}</Text>
         </Pressable>
       </Animated.View>
-      {sheet ? <SheetView sheet={sheet} set={setSheet} onSave={save} onKeep={keep} onRemove={remove} onCancel={close} inset={inset} /> : null}
+      {sheet ? <MealSheet sheet={sheet} set={setSheet} onSave={save} onKeep={keep} onRemove={remove} onCancel={close} inset={inset} /> : null}
+      {goal && data ? (
+        <GoalSheet
+          key={goal.key}
+          goal={goal}
+          history={data}
+          range={range}
+          span={at.span}
+          day={at.day}
+          inset={inset}
+          onPick={(x) => {
+            setOpened(null);
+            period.open(x);
+          }}
+          error={error}
+          onSave={saved}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
+      {body && data?.pace ? <BodySheet pace={data.pace} inset={inset} error={error} onSave={saved} onClose={() => setBody(false)} /> : null}
     </Animated.View>
   );
 }

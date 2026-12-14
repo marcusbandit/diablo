@@ -72,6 +72,7 @@ RECENT = 8
 ROOM_MEALS = 60
 MAX_DAYS = 120
 BURN_LATE_S = 2 * 3600
+DAY_KCAL_MIN = 800
 MEAL, SNACK, DRINK = KINDS = ("meal", "snack", "drink")
 SMALL_KCAL = 200
 LOOK_BACK = 200
@@ -235,7 +236,9 @@ TOOLS = [
         "description": (
             "Marcus's meals: how long since his last real meal and what it was, any snack or drink since then, when "
             "he usually eats, whether today's creatine is taken, today's calories and estimated nutrients "
-            "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), and the last entries "
+            "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), his daily target for each "
+            "with eaten, left and whether it is hit, what matters most now and the last seven days' average, the same "
+            "numbers as the app's Meals room, and the last entries "
             "with their kind and their ids for meal_kind and meal_remove. Entries he made in Google Health are in it too, "
             "marked with the app's name. How long since he ate is always the "
             "last real meal, never a snack or a drink. Read it before you ask whether he ate or took his creatine."
@@ -1081,8 +1084,9 @@ def status_text(now=None):
         line = f"Nutrients today, estimated: {nutrients_text(sums['nutrients'])}"
         missing = sums["without_nutrients"]
         lines.append(line + (f"; {missing} {'entries' if missing != 1 else 'entry'} without nutrients." if missing else "."))
-    from . import health
+    from . import goals, health
 
+    lines.extend(goals.status_lines(now))
     burned = health.meals_line(now)
     if burned:
         lines.append(burned)
@@ -1131,6 +1135,8 @@ def call(name, arguments):
 
 
 def act(action, args):
+    from . import deficit, goals
+
     source = str(args.get("source") or "app")[:20]
     try:
         if action == "log":
@@ -1155,6 +1161,12 @@ def act(action, args):
             return f"{meal['what']}, {kcal_text(meal['kcal'])}."
         if action == "remove":
             return f"Removed {remove(args.get('id'))['what']}."
+        if action == "target":
+            goals.set_target(args.get("key"), args.get("low"), args.get("high"))
+            return "Target saved."
+        if action == "body":
+            deficit.set_body(args)
+            return "Saved."
         if action == "status":
             return status_text()
     except MealError as error:
@@ -1186,9 +1198,9 @@ def targets():
 
 def day_row(day, rows, now):
     """One day of the history. state is none with nothing logged, running for today, part when the log plainly
-    misses something (an entry without calories, or only snacks and drinks), else whole. have counts the
-    entries that carry each nutrient. balance is eaten minus burned, only where both sides are whole, or both
-    are still running and the burn is read up to about now."""
+    misses something (an entry without calories, only snacks and drinks, or under DAY_KCAL_MIN in all), else
+    whole. have counts the entries that carry each nutrient. balance is eaten minus burned, only where both
+    sides are whole, or both are still running and the burn is read up to about now."""
     from . import health
 
     sums = day_sums(rows)
@@ -1197,7 +1209,7 @@ def day_row(day, rows, now):
     elif not rows:
         state = "none"
     else:
-        state = "part" if sums["without_kcal"] or not sums["kinds"][MEAL] else "whole"
+        state = "part" if sums["without_kcal"] or not sums["kinds"][MEAL] or sums["kcal"] < DAY_KCAL_MIN else "whole"
     burned = health.burn_on(day, now)
     kcal = sums["kcal"] if any(m["kcal"] is not None for m in rows) else None
     even = burned and kcal is not None and state in ("whole", "running") and burned["state"] == state
@@ -1221,26 +1233,63 @@ def wanted_days(since, until, today):
     return [first + dt.timedelta(days=i) for i in range((last_day - first).days + 1)]
 
 
-def days(since, until, detail=None, now=None):
-    """The history the app draws: a row per day from since to until, days without food included, and with
-    detail the entries of that one day."""
-    now = time.time() if now is None else now
-    today = day_of(now)
-    asked = wanted_days(since, until, today)
+def day_rows(asked, now):
+    """day_row() for each of the dates asked, which follow one another."""
     by_day = {}
     if asked:
         for row in db.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)))):
             by_day.setdefault(day_of(row["ts"]), []).append(shape(row))
+    return [day_row(day, by_day.get(day, []), now) for day in asked]
+
+
+def recent_days(now):
+    """day_row() for the last deficit.WINDOW finished days, what targets and pace rest on."""
+    from . import deficit
+
+    today = day_of(now)
+    return day_rows([today - dt.timedelta(days=i) for i in range(deficit.WINDOW, 0, -1)], now)
+
+
+def days(since, until, detail=None, average=None, now=None):
+    """The history the app draws: a row per day from since to until, days without food included, each with its
+    marks against his targets (goals), the pace of the last finished days (deficit.pace), with detail the entries
+    of that one day and what matters most on it, and with average the means of the full days from that date on."""
+    from . import deficit, goals
+
+    now = time.time() if now is None else now
+    today = day_of(now)
+    asked = wanted_days(since, until, today)
+    recent = recent_days(now)
+    aims = goals.every(recent, now)
+    rows = [dict(row, marks=goals.marks(row, aims)) for row in day_rows(asked, now)]
     oldest = db.first_meal()
     out = {
         "today": today.isoformat(), "first": day_of(oldest).isoformat() if oldest is not None else None,
         "targets": targets(), "estimated": True, "now": now,
-        "days": [day_row(day, by_day.get(day, []), now) for day in asked],
+        "days": rows, "goals": list(aims.values()), "pace": deficit.pace(recent, now),
     }
     if detail:
         [day] = wanted_days(detail, detail, today) or [None]
-        out["detail"] = {"day": detail, "meals": day_meals(day, now) if day else []}
+        row = next((row for row in rows if row["day"] == detail), None)
+        out["detail"] = {"day": detail, "meals": day_meals(day, now) if day else [],
+                         "focus": goals.focus(row["marks"], aims, row["state"] == "running") if row else None}
+    if average:
+        wanted_days(average, average, today)
+        out["average"] = goals.average([row for row in rows if row["day"] >= average], aims)
     return out
+
+
+def goal_detail(key, since, until, now=None):
+    """One target with the foods that gave the most of it from since to until."""
+    from . import goals
+
+    now = time.time() if now is None else now
+    if key not in goals.KINDS:
+        raise MealError(f"no target called {key}")
+    asked = wanted_days(since, until, day_of(now))
+    rows = [shape(r) for r in db.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)) - 1e-3))] if asked else []
+    found, total = goals.foods(key, rows)
+    return {"goal": goals.every(recent_days(now), now)[key], "foods": found, "total": total}
 
 
 def day_meals(day, now):

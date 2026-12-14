@@ -337,9 +337,14 @@ export class Hub {
     return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
   }
 
-  /** The food log by day, from since to until, with the entries of one day. Dates are YYYY-MM-DD. */
-  mealDays(since: string, until: string, detail?: string): Promise<unknown> {
-    return this.call("GET", `/v1/meals/days?since=${enc(since)}&until=${enc(until)}${detail ? `&detail=${enc(detail)}` : ""}`);
+  /** The food log by day, from since to until, with the entries of one day, or the averages from one day on. Dates are YYYY-MM-DD. */
+  mealDays(since: string, until: string, { detail, average }: { detail?: string; average?: string } = {}): Promise<unknown> {
+    return this.call("GET", `/v1/meals/days?since=${enc(since)}&until=${enc(until)}${detail ? `&detail=${enc(detail)}` : ""}${average ? `&average=${enc(average)}` : ""}`);
+  }
+
+  /** One daily target with why it is what it is and the foods that gave the most of it from since to until. */
+  mealGoal(key: string, since: string, until: string): Promise<unknown> {
+    return this.call("GET", `/v1/meals/goal?key=${enc(key)}&since=${enc(since)}&until=${enc(until)}`);
   }
 
   /** The training log by day, from since to until. */

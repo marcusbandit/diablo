@@ -1,6 +1,7 @@
 /** Invented history for the Meals and Workout charts: the same made-up days on every run, today included. */
 import { amounts, KEYS } from "../src/meals";
 import { addDays, daysIn } from "../src/periods";
+import { type FakeBody, fakeAverage, type FakeDay, fakeFocus, fakeGoals, fakeMarks, fakePace, type FakeTargets } from "./fakegoals";
 
 type Nutrients = Record<string, number>;
 export type FakeMeal = { id: number; day: string; hour: number; minute: number; what: string; kind: "meal" | "snack" | "drink"; kcal: number | null; nutrients: Nutrients | null };
@@ -17,6 +18,7 @@ const PLATES: [string, number, number, number, number][] = [
   ["Lentil soup with bread", 610, 29, 86, 14],
   ["Vegetable curry with rice", 820, 22, 112, 28],
   ["Omelette with potatoes", 690, 34, 52, 36],
+  ["Pizza with salami", 1180, 46, 138, 48],
 ];
 const BITES: [string, number, number, number, number, "snack" | "drink"][] = [
   ["Yoghurt with berries", 240, 14, 30, 6, "snack"],
@@ -32,7 +34,7 @@ function plate(protein: number, carbs: number, fat: number, k: number): Nutrient
   };
 }
 
-/** Seven weeks of made-up food: some days with nothing logged, one with only a snack, one without an estimate. */
+/** Seven weeks of made-up food: some days with nothing logged, one with only a snack, one without an estimate, one far over. */
 export function fakeMeals(today: string): FakeMeal[] {
   const out: FakeMeal[] = [];
   let id = 1;
@@ -42,7 +44,7 @@ export function fakeMeals(today: string): FakeMeal[] {
     const bite = BITES[Math.floor(dice(ago + 50) * BITES.length)];
     if (ago !== 5)
       for (const [hour, at] of ago === 0 ? [[12, 3]] : [[12, 1], [18, 2]] as [number, number][]) {
-        const [what, kcal, p, c, f] = PLATES[Math.floor(dice(ago * 3 + at) * PLATES.length)];
+        const [what, kcal, p, c, f] = PLATES[ago === 2 ? PLATES.length - 1 : Math.floor(dice(ago * 3 + at) * (PLATES.length - 1))];
         const k = 0.95 + dice(ago * 7 + at) * 0.75;
         const blank = ago === 9 && hour === 18;
         out.push({ id: id++, day, hour, minute: Math.floor(dice(ago + at) * 59), what, kind: "meal", kcal: blank ? null : Math.round(kcal * k), nutrients: blank ? null : plate(p, c, f, k) });
@@ -56,36 +58,46 @@ export function fakeMeals(today: string): FakeMeal[] {
 
 const tsOf = (day: string, hour: number, minute: number) => new Date(`${day}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00`).getTime() / 1000;
 
+function dayOf(meals: FakeMeal[], today: string, day: string): FakeDay {
+  const list = meals.filter((m) => m.day === day);
+  const running = day === today;
+  const without = list.filter((m) => m.kcal === null).length;
+  const kcal = list.some((m) => m.kcal !== null) ? list.reduce((n, m) => n + (m.kcal ?? 0), 0) : null;
+  const state = running ? "running" : !list.length ? "none" : without || !list.some((m) => m.kind === "meal") || (kcal ?? 0) < 800 ? "part" : "whole";
+  const burned = { kcal: Math.round((1850 + dice(Number(day.replaceAll("-", ""))) * 600) * (running ? 0.55 : 1)), until: tsOf(day, 16, 5), state: running ? "running" : "whole" };
+  const nutrients: Nutrients = {};
+  const have: Nutrients = {};
+  for (const m of list)
+    for (const k of KEYS) {
+      const v = amounts(m.nutrients)?.[k];
+      if (v === undefined) continue;
+      nutrients[k] = Math.round(((nutrients[k] ?? 0) + v) * 10) / 10;
+      have[k] = (have[k] ?? 0) + 1;
+    }
+  return { day, state, kcal, entries: list.length, without_kcal: without, nutrients, have, burned, balance: kcal !== null && (state === "whole" || running) ? kcal - burned.kcal : null };
+}
+
+type Asked = { since: string; until: string; detail: string | null; average: string | null };
+
 /** GET /v1/meals/days as the hub answers it, from the made-up entries. */
-export function mealDays(meals: FakeMeal[], today: string, since: string, until: string, detail: string | null, targets: Nutrients = {}) {
+export function mealDays(meals: FakeMeal[], today: string, { since, until, detail, average }: Asked, targets: FakeTargets, body: FakeBody) {
   const end = until < today ? until : today;
-  const days = since <= end ? daysIn({ since, until: end }) : [];
+  const goals = fakeGoals(targets);
+  const rows = (since <= end ? daysIn({ since, until: end }) : []).map((day) => {
+    const d = dayOf(meals, today, day);
+    return { ...d, kinds: { meal: meals.filter((m) => m.day === day && m.kind === "meal").length }, marks: fakeMarks(d, goals) };
+  });
+  const first = meals.length ? meals[0].day : null;
+  const recent = daysIn({ since: addDays(today, -28), until: addDays(today, -1) }).map((day) => dayOf(meals, today, day));
+  const shown = rows.find((d) => d.day === detail);
   const entry = (m: FakeMeal) => ({
     id: m.id, ts: tsOf(m.day, m.hour, m.minute), day: tsOf(m.day, 4, 0), what: m.what, kind: m.kind, kcal: m.kcal, nutrients: m.nutrients, estimated: true, partial: false, photo: null, app: null, twin: null,
     items: [{ name: m.what, grams: 320, kcal: m.kcal, n: m.nutrients }],
   });
   return {
-    today, first: meals.length ? meals[0].day : null, targets, estimated: true, now: Date.now() / 1000,
-    days: days.map((day) => {
-      const list = meals.filter((m) => m.day === day);
-      const running = day === today;
-      const without = list.filter((m) => m.kcal === null).length;
-      const state = running ? "running" : !list.length ? "none" : without || !list.some((m) => m.kind === "meal") ? "part" : "whole";
-      const kcal = list.some((m) => m.kcal !== null) ? list.reduce((n, m) => n + (m.kcal ?? 0), 0) : null;
-      const seed = Number(day.replaceAll("-", ""));
-      const burned = { kcal: Math.round((1850 + dice(seed) * 600) * (running ? 0.55 : 1)), until: tsOf(day, 16, 5), state: running ? "running" : "whole" };
-      const nutrients: Nutrients = {};
-      const have: Nutrients = {};
-      for (const m of list)
-        for (const k of KEYS) {
-          const v = amounts(m.nutrients)?.[k];
-          if (v === undefined) continue;
-          nutrients[k] = Math.round(((nutrients[k] ?? 0) + v) * 10) / 10;
-          have[k] = (have[k] ?? 0) + 1;
-        }
-      return { day, state, kcal, entries: list.length, without_kcal: without, nutrients, have, burned, balance: kcal !== null && (state === "whole" || running) ? kcal - burned.kcal : null };
-    }),
-    ...(detail ? { detail: { day: detail, meals: meals.filter((m) => m.day === detail).map(entry).sort((a, b) => b.ts - a.ts) } } : null),
+    today, first, targets: {}, estimated: true, now: Date.now() / 1000, days: rows, goals, pace: fakePace(recent, today, first, body),
+    ...(detail ? { detail: { day: detail, meals: meals.filter((m) => m.day === detail).map(entry).sort((a, b) => b.ts - a.ts), focus: shown ? fakeFocus(shown.marks, goals, shown.state === "running") : null } } : null),
+    ...(average ? { average: fakeAverage(rows.filter((d) => d.day >= average), goals) } : null),
   };
 }
 

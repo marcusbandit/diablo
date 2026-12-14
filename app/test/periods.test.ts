@@ -68,3 +68,21 @@ describe("periods", () => {
     for (const max of [3, 17, 42, 260, 999, 2801]) expect(scaleOf(max).top).toBeGreaterThanOrEqual(max);
   });
 });
+
+describe("weeks that end today", () => {
+  const today = "2026-03-09";
+  test("are always seven days, never empty on a Monday", () => {
+    expect(rangeOf("week", today, today)).toEqual({ since: "2026-03-03", until: today });
+    expect(rangeOf("week", "2026-03-03", today)).toEqual({ since: "2026-03-03", until: today });
+    expect(rangeOf("week", "2026-03-02", today)).toEqual({ since: "2026-02-24", until: "2026-03-02" });
+    expect(rangeOf("month", today, today)).toEqual(rangeOf("month", today));
+  });
+
+  test("step back and on without a gap, and say what they are", () => {
+    const back = step("week", today, -1, today);
+    expect(back).toBe("2026-02-24");
+    expect(rangeOf("week", step("week", back, 1, today), today).until).toBe(today);
+    expect(periodTitle("week", today, today, today)).toBe("Last 7 days");
+    expect(periodTitle("week", back, today, today)).toBe("24 Feb to 2 Mar");
+  });
+});

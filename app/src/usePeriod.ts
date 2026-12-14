@@ -24,14 +24,16 @@ export type Period = {
 /**
  * Which day, week or month is on screen. A day of null follows today, so the page rolls over with it.
  * `first` is the first day with anything logged, null with nothing at all and undefined until it is known.
+ * With `rolling` a week is the seven days up to today, so it is never empty on a Monday.
  */
-export function usePeriod(start: Span, today: string, first: string | null | undefined): Period {
+export function usePeriod(start: Span, today: string, first: string | null | undefined, rolling = false): Period {
+  const ending = rolling ? today : undefined;
   const [at, setAt] = useState<Place>({ span: start, day: null });
   const [trail, setTrail] = useState<Place[]>([]);
   const day = at.day !== null && at.day < today ? at.day : today;
-  const range = rangeOf(at.span, day);
+  const range = rangeOf(at.span, day, ending);
   const current = holds(range, today);
-  const go = (place: Place) => setAt({ span: place.span, day: place.day !== null && holds(rangeOf(place.span, place.day), today) ? null : place.day });
+  const go = (place: Place) => setAt({ span: place.span, day: place.day !== null && holds(rangeOf(place.span, place.day, ending), today) ? null : place.day });
   const into = (place: Place) => {
     setTrail((t) => [...t, at]);
     go(place);
@@ -40,13 +42,13 @@ export function usePeriod(start: Span, today: string, first: string | null | und
     span: at.span,
     day,
     range,
-    title: periodTitle(at.span, day, today),
+    title: periodTitle(at.span, day, today, ending),
     choose: (span) => {
       setTrail([]);
       go({ span, day: at.day });
     },
-    back: startsLog(range, first) ? null : () => go({ span: at.span, day: step(at.span, day, -1) }),
-    next: current ? null : () => go({ span: at.span, day: step(at.span, day, 1) }),
+    back: startsLog(range, first) ? null : () => go({ span: at.span, day: step(at.span, day, -1, ending) }),
+    next: current ? null : () => go({ span: at.span, day: step(at.span, day, 1, ending) }),
     open: (d) => into({ span: "day", day: d }),
     openWeek: (d) => into({ span: "week", day: d }),
     home: () => {
