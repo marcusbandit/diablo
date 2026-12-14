@@ -85,7 +85,7 @@ check-in measure from the last one and name later snacks and drinks apart.
   `kind` on `meal_log`. Nothing overrules it, a later edit or re-estimate included.
 
 `meals.usual()` reads when he eats from the real meals of the last 21 days; docs/proactive.md says how the
-check-in uses it.
+check-in weighs it with his last meal and when he got up.
 
 ## Google Health
 

@@ -196,6 +196,9 @@ class SortCase(StoreBase):
         self.assertEqual([row["id"] for row in db.meals_to_sort(10)], [meal["id"]])
 
 
+SCHEDULE = dict(CFG, meal_long_h=96)
+
+
 class RhythmCase(StoreBase):
     def eat(self, day, hour, minute=0, kcal=800, kind="meal"):
         db.add_meal(at(day, hour, minute), "Ramen", kcal, {"what": "Ramen", "kind": kind, "kind_by": "model"}, "app")
@@ -204,8 +207,8 @@ class RhythmCase(StoreBase):
         self.eat(1, 21)
         self.eat(2, 21)
         self.assertIsNone(meals.usual(at(3, 12)))
-        self.assertEqual(checkins.meal_from(None, CFG, at(3, 12)), at(3, 20))
-        self.assertEqual(checkins.meal_from(None, dict(CFG, meal_usual="nonsense"), at(3, 12)), at(3, 20))
+        self.assertEqual(checkins.meal_from(at(2, 21), SCHEDULE, at(3, 12)), at(3, 20))
+        self.assertEqual(checkins.meal_from(at(2, 21), dict(SCHEDULE, meal_usual="nonsense"), at(3, 12)), at(3, 20))
 
     def test_the_usual_time_is_the_middle_of_the_biggest_meals(self):
         for day, hour in ((1, 17), (2, 18), (3, 18), (4, 21)):
@@ -214,7 +217,7 @@ class RhythmCase(StoreBase):
         self.eat(4, 12, kcal=140, kind="drink")
         self.assertEqual(meals.usual_clock(meals.usual(at(5, 12))), "18:00")
         self.assertIn("He usually eats around 18:00.", meals.status_text(at(5, 12)))
-        self.assertEqual(checkins.meal_from(at(4, 21), CFG, at(5, 12)), at(5, 19))
+        self.assertEqual(checkins.meal_from(at(4, 21), SCHEDULE, at(5, 12)), at(5, 19))
 
     def test_a_meal_past_midnight_belongs_to_the_evening_before(self):
         for day in (2, 3, 4):
@@ -222,18 +225,18 @@ class RhythmCase(StoreBase):
         self.assertEqual(meals.usual_clock(meals.usual(at(5, 12))), "00:30")
 
     def test_a_day_with_a_meal_is_quiet_until_the_next_evening(self):
-        self.assertEqual(checkins.meal_from(at(8, 13), CFG, at(8, 21)), at(9, 20))
-        self.assertEqual(checkins.meal_from(at(7, 23), CFG, at(8, 12)), at(8, 20))
+        self.assertEqual(checkins.meal_from(at(8, 13), SCHEDULE, at(8, 21)), at(9, 20))
+        self.assertEqual(checkins.meal_from(at(7, 23), SCHEDULE, at(8, 12)), at(8, 20))
 
     def test_a_late_rhythm_is_asked_before_the_night_begins(self):
         for day in (1, 2, 3):
             self.eat(day, 22, 30)
-        self.assertEqual(checkins.meal_from(at(3, 22, 30), CFG, at(4, 12)), at(4, 22, 30))
+        self.assertEqual(checkins.meal_from(at(3, 22, 30), SCHEDULE, at(4, 12)), at(4, 22, 30))
 
     def test_a_usual_time_in_the_night_is_asked_before_it(self):
         for day in (2, 3, 4):
             self.eat(day, 0, 15)
-        self.assertEqual(checkins.meal_from(at(4, 0, 15), CFG, at(4, 12)), at(4, 22, 30))
+        self.assertEqual(checkins.meal_from(at(4, 0, 15), SCHEDULE, at(4, 12)), at(4, 22, 30))
 
     def test_a_coffee_well_after_a_yes_keeps_the_yes(self):
         record = {"ate_at": at(8, 20)}
@@ -262,28 +265,34 @@ class RhythmLoopCase(ClockBase):
     def day(self, begin, end, loop=None):
         return self.ticks([begin + i * MINUTE for i in range(int((end - begin) / MINUTE))], loop=loop)
 
-    def test_quiet_all_day_then_asks_past_his_usual_time(self):
-        out, loop = self.day(at(8, 9), at(8, 20))
+    def test_a_recent_meal_keeps_her_on_the_schedule(self):
+        self.log(at(8, 1), "Fried rice", 900, "meal")
+        out, loop = self.day(at(8, 15), at(8, 17))
+        self.assertNotIn("meal", out)
+        self.assertEqual(loop.last["meal"], "no ask before Tue 17:00")
+        settings.set_setting("checkins.meal_long_h", "24")
+        out, loop = self.day(at(8, 17), at(8, 20), loop)
         self.assertNotIn("meal", out)
         self.assertEqual(loop.last["meal"], "no ask before Tue 20:00")
         out, _ = self.day(at(8, 20), at(8, 20, 30), loop)
         self.assertEqual(out.count("meal"), 1)
-        self.assertIn("more than a day", self.said[0][1])
+        self.assertIn("about 19 hours", self.said[0][1])
         self.assertEqual(self.said[0][2], personas.MILIM)
 
     def test_a_latte_and_peanuts_do_not_count_and_are_named(self):
         self.log(at(8, 10), "Iced latte", 140, "drink")
-        self.log(at(8, 19, 30), "Salted peanuts", 160, "snack")
-        out, _ = self.day(at(8, 20), at(8, 20, 30))
+        self.log(at(8, 15, 30), "Salted peanuts", 160, "snack")
+        out, _ = self.day(at(8, 16), at(8, 16, 30))
         self.assertEqual(out.count("meal"), 1)
         self.assertIn("iced latte and salted peanuts", self.said[0][1])
 
-    def test_a_real_meal_keeps_her_quiet_until_the_next_evening(self):
+    def test_a_real_meal_late_in_the_day_is_the_only_one(self):
         self.log(at(8, 18), "Curry with rice", 700, "meal")
         out, loop = self.day(at(8, 18), at(8, 23))
         self.assertNotIn("meal", out)
-        out, _ = self.day(at(9, 9), at(9, 19, 50), loop)
+        out, _ = self.day(at(9, 11), at(9, 15), loop)
         self.assertNotIn("meal", out)
+        self.assertEqual(loop.last["meal"], "no ask before Wed 15:00")
 
     def test_never_in_the_night(self):
         out, loop = self.day(at(8, 23), at(9, 4))
@@ -296,7 +305,198 @@ class RhythmLoopCase(ClockBase):
         self.assertNotIn("meal", out)
 
     def test_the_desktop_card_waits_for_the_same_moment(self):
-        self.assertEqual(checkins.meal_ask_from(at(8, 12), self.state), at(8, 20))
+        self.assertEqual(checkins.meal_ask_from(at(8, 12), self.state), at(8, 16))
+
+    def test_his_first_touch_after_a_night_is_not_an_ask(self):
+        self.log(at(8, 2), "Noodles", 700, "meal")
+        _, loop = self.day(at(8, 2), at(8, 2, 10))
+        out, loop = self.day(at(8, 17), at(8, 18, 55), loop)
+        self.assertNotIn("meal", out)
+        record = json.loads(self.state.read_text())["active"]
+        self.assertEqual(record["up_at"], at(8, 17))
+
+    def test_an_early_day_is_asked_twice(self):
+        _, loop = self.day(at(7, 23), at(7, 23, 10))
+        out, loop = self.day(at(8, 9), at(8, 13, 10), loop)
+        self.assertEqual(out.count("meal"), 1)
+        self.log(at(8, 13, 15), "Omelette", 600, "meal")
+        out, loop = self.day(at(8, 13, 30), at(8, 19), loop)
+        self.assertNotIn("meal", out)
+        out, loop = self.day(at(8, 19), at(8, 20), loop)
+        self.assertEqual(out.count("meal"), 1)
+        self.log(at(8, 20), "Tomato soup", 500, "meal")
+        out, _ = self.day(at(8, 20), at(9, 4), loop)
+        self.assertNotIn("meal", out)
+
+    def test_a_message_from_the_phone_says_he_is_up(self):
+        said_at(at(7, 23), "user", "Good night")
+        said_at(at(8, 10), "user", "Good morning", source="phone")
+        self.day(at(8, 12), at(8, 12, 5))
+        self.assertEqual(json.loads(self.state.read_text())["active"]["up_at"], at(8, 10))
+
+
+def slept(begin, end, key="s1"):
+    db.put_health_records([{"id": key, "kind": "sleep", "start": begin, "end": end, "off": 3600, "origin": "com.example.sleep",
+                            "data": {}}], received=end)
+
+
+class DayCase(StoreBase):
+    """When she may ask, by his last meal, when he got up and the schedule, on made-up days."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = {"meal": {}, "active": {}}
+        settings.set_setting("checkins.meal_usual", "20:40")
+
+    def eat(self, *when, kcal=800, kind="meal"):
+        db.add_meal(at(*when), "Pasta", kcal, {"what": "Pasta", "kind": kind, "kind_by": "model"}, "app", created=at(*when))
+
+    def asks(self, now):
+        cfg = checkins.config()
+        last = checkins.meal_last(self.state["meal"], now)
+        return checkins.meal_from(last, cfg, now, **checkins.meal_today(self.state, cfg, now))
+
+    def up(self, *when, rest_h=8):
+        self.state["active"] = {"at": at(*when), "day": checkins.meal_day(at(*when)), "up_at": at(*when), "rest": rest_h * 3600}
+
+    def test_a_day_after_the_last_meal_she_asks_in_the_afternoon(self):
+        for day in (3, 4, 5, 6):
+            self.eat(day, 20, 40)
+        self.eat(7, 18, 30)
+        self.eat(8, 13, kcal=140, kind="drink")
+        slept(at(8, 4), at(8, 12))
+        self.assertEqual(meals.usual_clock(meals.usual(at(8, 13))), "20:40")
+        self.assertEqual(self.asks(at(8, 13)), at(8, 16))
+
+    def test_a_recent_meal_keeps_the_schedule(self):
+        self.eat(8, 6, 30)
+        slept(at(8, 7), at(8, 14))
+        self.assertEqual(self.asks(at(8, 15)), at(8, 21, 40))
+
+    def test_an_early_day_has_two_asks(self):
+        self.eat(7, 20)
+        slept(at(8, 1), at(8, 9, 30))
+        self.assertEqual(self.asks(at(8, 10)), at(8, 13, 30))
+        self.eat(8, 14)
+        self.assertEqual(self.asks(at(8, 15)), at(8, 20))
+        self.eat(8, 20, 15)
+        self.assertGreater(self.asks(at(8, 21)), at(9, 4))
+
+    def test_a_late_lunch_leaves_the_second_ask_before_the_night(self):
+        self.eat(7, 20)
+        slept(at(8, 3), at(8, 11))
+        self.eat(8, 17)
+        self.assertEqual(self.asks(at(8, 18)), at(8, 22, 30))
+        self.eat(8, 18, 45)
+        self.assertGreater(self.asks(at(8, 19)), at(9, 4))
+
+    def test_a_bare_yes_is_the_first_meal_of_two(self):
+        self.eat(7, 20)
+        slept(at(8, 1), at(8, 9, 30))
+        self.state["meal"] = {"ate_at": at(8, 14), "yeses": [at(8, 14)]}
+        self.assertEqual(self.asks(at(8, 15)), at(8, 20))
+        self.state["meal"] = {"ate_at": at(8, 20, 5), "yeses": [at(8, 14), at(8, 20, 5)]}
+        self.assertGreater(self.asks(at(8, 21)), at(9, 4))
+
+    def test_one_sitting_logged_in_parts_is_one_meal(self):
+        self.eat(7, 20)
+        slept(at(8, 1), at(8, 9, 30))
+        self.eat(8, 14)
+        self.eat(8, 14, 40)
+        self.assertEqual(self.asks(at(8, 15)), at(8, 20))
+
+    def test_a_late_day_gets_one_meal_and_time_to_wake(self):
+        self.eat(7, 18)
+        slept(at(8, 8), at(8, 16))
+        self.assertEqual(self.asks(at(8, 16, 5)), at(8, 20))
+        self.eat(8, 17)
+        self.assertGreater(self.asks(at(8, 18)), at(9, 4))
+
+    def test_the_schedule_waits_after_he_gets_up_too(self):
+        self.eat(7, 18)
+        slept(at(8, 12), at(8, 20))
+        self.assertEqual(self.asks(at(8, 20, 5)), at(8, 22))
+
+    def test_up_just_before_the_night_is_left_alone(self):
+        self.eat(7, 18)
+        slept(at(8, 14), at(8, 21))
+        self.assertGreater(self.asks(at(8, 21, 5)), at(9, 9))
+
+    def test_no_wake_data_assumes_noon(self):
+        self.eat(7, 18, 30)
+        self.assertEqual(self.asks(at(8, 13)), at(8, 16))
+        self.eat(8, 12, 30)
+        self.assertEqual(self.asks(at(8, 13)), at(8, 18, 30))
+
+    def test_a_meal_before_bed_is_not_the_days_first(self):
+        self.eat(8, 4, 30)
+        self.assertEqual(self.asks(at(8, 13)), at(8, 20, 30))
+        slept(at(8, 5), at(8, 12, 30))
+        self.assertEqual(self.asks(at(8, 13)), at(8, 20, 30))
+
+    def test_a_first_touch_counts_when_the_phone_knows_no_sleep(self):
+        self.eat(7, 18)
+        self.up(8, 10)
+        self.assertEqual(self.asks(at(8, 11)), at(8, 14))
+        self.assertEqual(self.asks(at(9, 11)), at(9, 16))
+        slept(at(8, 1), at(8, 9))
+        self.assertEqual(self.asks(at(8, 11)), at(8, 13))
+
+    def test_the_longest_sleep_is_the_night_and_pieces_join(self):
+        slept(at(8, 2), at(8, 6), "a")
+        slept(at(8, 6, 40), at(8, 10), "b")
+        slept(at(8, 15), at(8, 18, 30), "nap")
+        self.assertEqual(checkins.slept_until(at(8, 20), 3 * 3600), at(8, 10))
+        self.assertEqual(checkins.slept_until(at(8, 14), 3 * 3600), at(8, 10))
+        self.assertIsNone(checkins.slept_until(at(9, 12), 3 * 3600))
+
+    def test_the_longest_rest_is_when_he_got_up(self):
+        record = {}
+        for when in (at(7, 23), at(8, 4, 10), at(8, 5), at(8, 13), at(8, 13, 5), at(8, 18)):
+            record = checkins.note_active(record, when, 3 * 3600)
+        self.assertEqual(record["up_at"], at(8, 13))
+        record = checkins.note_active(record, at(9, 0), 3 * 3600)
+        self.assertEqual(checkins.woke_at(record, CFG, at(9, 1)), at(8, 13))
+        self.assertIsNone(checkins.woke_at(record, CFG, at(9, 12)))
+
+    def test_no_moment_is_in_the_night(self):
+        night = checkins.config()["night"]
+        for wake in range(4, 23):
+            for ate in range(0, 30):
+                with self.subTest(wake=wake, ate=ate):
+                    moment = checkins.meal_from(at(7, 0) + ate * 3600, dict(CFG), at(8, 23), at(8, wake))
+                    self.assertFalse(proactive.at_night(night, dt.datetime.fromtimestamp(moment)))
+
+    def test_a_night_past_midnight_holds_too(self):
+        cfg = dict(CFG, night="01:00-10:00", meal_usual="01:30")
+        self.assertEqual(checkins.meal_from(at(8, 12, 30), cfg, at(8, 13), at(8, 11)), at(9, 0, 30))
+        self.assertEqual(checkins.meal_from(at(7, 12), cfg, at(8, 5), at(8, 4, 30)), at(8, 10))
+
+    def test_a_second_meal_gets_one_ask_more(self):
+        spent = {"day": checkins.meal_day(at(8, 20)), "count": 3}
+        day = {"woke": at(8, 9), "ate": [at(8, 13)]}
+        self.assertIsNone(checkins.meal_due(at(8, 13), spent, CFG, at(8, 20), **day))
+        self.assertEqual(checkins.meal_due(at(8, 13), dict(spent, count=4), CFG, at(8, 20), **day), "today's asks are used up")
+
+    def test_the_card_and_the_chats_rest_once_the_asks_are_used_up(self):
+        self.eat(7, 18, 30)
+        slept(at(8, 3), at(8, 11))
+        path = Path(self.tmp.name) / "checkins.json"
+        path.write_text(json.dumps({"meal": {"day": checkins.meal_day(at(8, 20)), "count": 2}}))
+        self.assertEqual(checkins.meal_ask_from(at(8, 20), path), at(8, 15))
+        path.write_text(json.dumps({"meal": {"day": checkins.meal_day(at(8, 20)), "count": 3}}))
+        self.assertEqual(checkins.meal_ask_from(at(8, 20), path), at(9, 16))
+        self.assertIn("before Wed 16:00.", checkins.meal_ask_line(at(8, 20), path))
+
+    def test_meal_status_gives_the_same_moment(self):
+        self.eat(7, 18, 30)
+        slept(at(8, 3), at(8, 11))
+        path = Path(self.tmp.name) / "checkins.json"
+        with mock.patch.object(checkins, "STATE", path):
+            early = meals.status_text(at(8, 13))
+            self.assertIn("He got up around 11:00.", early)
+            self.assertIn("before Tue 15:00.", early)
+            self.assertIn("he may be asked whether he has eaten", meals.status_text(at(8, 15)))
 
 
 def cph(day, hour, minute=0):

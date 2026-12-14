@@ -23,7 +23,8 @@ them count in the day's sums; only a real meal counts as having eaten, so last()
 since he ate" skip the rest. The estimate gives the kind with the numbers. Where it gave none (an old
 entry, a failed estimate, foods confirmed in the app) judge() reads it from the words at once, and the
 sorter has the model settle it within a minute. kind_by says who decided: rule, model or him, and
-nothing overrules him (meal_kind). usual() is when he eats, from the real meals of the last weeks.
+nothing overrules him (meal_kind). usual() is when he eats, from the real meals of the last weeks; when he may be asked about food also goes by
+his last meal and when he got up (hub/checkins.py, meal_from).
 
 Food another app wrote to Health Connect, Google Health above all, comes in as entries of its own and the
 ones logged here go out to it: mealsync.py. Those that came in carry detail.health and the app's name. One
@@ -235,7 +236,7 @@ TOOLS = [
         "name": "meal_status",
         "description": (
             "Marcus's meals: how long since his last real meal and what it was, any snack or drink since then, when "
-            "he usually eats, whether today's creatine is taken, today's calories and estimated nutrients "
+            "he usually eats, from when he may be asked whether he ate, whether today's creatine is taken, today's calories and estimated nutrients "
             "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), his daily target for each "
             "with eaten, left and whether it is hit, what matters most now and the last seven days' average, the same "
             "numbers as the app's Meals room, and the last entries "
@@ -1076,6 +1077,9 @@ def status_text(now=None):
     often = usual(now)
     if often is not None:
         lines.append(f"He usually eats around {usual_clock(often)}.")
+    from .. import checkins
+
+    lines.append(checkins.meal_ask_line(now))
     rows = today_meals(now)
     sums = day_sums(rows)
     line = f"Today since {DAY_ROLL_H:02d}:00: {sums['kcal']} kcal over {counted(rows)}"
@@ -1090,8 +1094,6 @@ def status_text(now=None):
     burned = health.meals_line(now)
     if burned:
         lines.append(burned)
-    from .. import checkins
-
     lines.append("Creatine: taken today." if checkins.creatine_done(now, keep=False) else "Creatine: not taken yet today.")
     rows = recent()
     if rows:
