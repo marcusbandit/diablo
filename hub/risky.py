@@ -24,6 +24,10 @@ T3_MERGE = "pull_request_merge"
 MERGE_LABEL = "automerge"
 GRAPHQL_MERGE = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b")
 API_MERGE = re.compile(r"repos/([^/\s'\"]+/[^/\s'\"]+)/(?:pulls/([^/\s'\"]+)/merge|merges)\b")
+API_LABEL = re.compile(r"repos/([^/\s'\"]+/[^/\s'\"]+)/(?:issues|pulls)/([^/\s'\"]+)(?:/labels)?\b")
+FILE_TOOLS = {"rm", "rmdir", "mv", "cp", "chown", "chmod", "chgrp", "tee", "ln", "touch", "install", "dd", "sh", "bash", "zsh", "python", "python3", "truncate",
+              "shred", "mkdir", "tar", "unzip", "rsync", "make", "sed", "chattr", "setfacl"}
+MODE = re.compile(r"^\d+$")
 PULL_URL = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
 WORKTREES = re.compile(r"/\.t3/(worktrees|projects)(?:/|$)")
@@ -34,7 +38,8 @@ READERS = {"grep", "rg", "egrep", "fgrep", "ag", "echo", "printf", "cat", "sed",
 class Action(NamedTuple):
     """kind is root, merge or delete. For root, what is the command and where the machine ("" is this one).
     For a merge, what is the number and where is owner/name. For a delete, what is the id or the path,
-    where the T3 machine, and thing the project, thread or worktree."""
+    where the T3 machine, and thing the project, thread or worktree. folder is where a root command runs, when
+    it names something in it."""
 
     kind: str
     what: str
@@ -42,10 +47,11 @@ class Action(NamedTuple):
     thing: str = ""
     title: str = ""
     words: tuple = ()
+    folder: str = ""
 
     @property
     def key(self):
-        return json.dumps([self.kind, self.thing, self.where.lower(), " ".join(self.what.split())])
+        return json.dumps([self.kind, self.thing, self.where.lower(), " ".join(self.what.split()), self.folder])
 
 
 class Unclear(ValueError):
@@ -81,6 +87,8 @@ def in_t3(env, tool, arguments):
         return [Action("delete", str(arguments[key]), env, thing)]
     if tool == T3_MERGE:
         return [merge(arguments.get("repository"), arguments.get("number"), "give repository (owner/name) and number")]
+    if tool == "pull_request_create" and MERGE_LABEL in str(arguments.get("labels") or "").lower():
+        raise Unclear("merge", f"open it without the {MERGE_LABEL} label; merging it is a step of its own")
     if tool == "pull_request_update" and MERGE_LABEL in str(arguments.get("addLabels") or "").lower():
         return [merge(arguments.get("repository"), arguments.get("number"), "give repository (owner/name) and number")]
     return []
@@ -104,13 +112,14 @@ def in_command(command):
     out = []
     if command.root:
         fed = ("<", command.stdin or command.fed) if command.stdin or command.fed else ()
-        words = (*command.words, *fed)
-        out.append(Action("root", shlex.join(words), command.host, words=words))
+        words = (*command.under, *command.words, *fed)
+        folder = command.cwd or "the folder it starts in" if names_here(command) else ""
+        out.append(Action("root", shlex.join(words), command.host, words=words, folder=folder))
     name, words = command.name, list(command.words)
     line = " ".join(words)
     if name == "gh":
         out += in_gh(command, words[1:])
-    elif name not in READERS and "github.com" in line and (API_MERGE.search(line) or GRAPHQL_MERGE.search(line + command.stdin)):
+    elif name not in READERS and "github.com" in line:
         out += by_api(command, line + " " + command.stdin)
     if name not in READERS and T3_WORD.search(line):
         raise Unclear("delete", "use the T3 tool itself, so it is clear what goes")
@@ -126,16 +135,39 @@ def in_command(command):
     return out
 
 
+def names_here(command):
+    """Whether a command names a file by where it stands, so the folder it runs in is part of what it does."""
+    given = [word for word in command.words[1:] if not word.startswith(("-", "/", "~", "$"))]
+    if command.name in FILE_TOOLS:
+        return any(not MODE.match(word) for word in given[command.name in ("chown", "chgrp", "chmod"):])
+    return command.words[0].startswith(("./", "../")) or any("/" in word and "://" not in word and not word.startswith("@") and " " not in word for word in given)
+
+
+def labels(words):
+    """Every label a gh command gives."""
+    out = []
+    for at, word in enumerate(words):
+        name, eq, value = word.partition("=")
+        if name in ("--add-label", "--label", "-l"):
+            out += (value if eq else words[at + 1] if at + 1 < len(words) else "").lower().split(",")
+        elif re.match(r"-l\w", word):
+            out += word[2:].lower().split(",")
+    return [label.strip() for label in out]
+
+
 def in_gh(command, words):
     words, repo = list(words), shellread._option(words, ("-R", "--repo")) or dict(command.env).get("GH_REPO", "")
     plain = [word for word in words if not word.startswith("-")]
     if words[:1] == ["api"] or plain[:1] == ["api"]:
         return by_api(command, " ".join(words) + " " + command.stdin)
-    labelled = MERGE_LABEL in shellread._option(words, ("--add-label",)).lower()
-    if "pr" not in plain or not ("merge" in plain or labelled) or "--disable-auto" in words or "--help" in words:
+    group = next((word for word in plain if word in ("pr", "issue")), "")
+    verb = next(iter(plain[plain.index(group) + 1:]), "") if group else ""
+    labelled = MERGE_LABEL in labels(words)
+    if "--disable-auto" in words or "--help" in words or (group, verb) != ("pr", "merge") and not labelled:
         return []
-    verb = "merge" if "merge" in plain else "edit"
-    if verb not in plain or plain.index(verb) < plain.index("pr"):
+    if labelled and verb in ("create", "new"):
+        raise Unclear("merge", f"open it without the {MERGE_LABEL} label; merging it is a step of its own, gh pr merge <number> -R owner/name")
+    if verb not in ("merge", "edit"):
         return []
     rest = words[words.index(verb) + 1:]
     link = PULL_URL.search(" ".join(rest))
@@ -164,7 +196,7 @@ def without_values(words):
 def by_api(command, text):
     if GRAPHQL_MERGE.search(text):
         raise Unclear("merge", "write it as gh pr merge <number> -R owner/name")
-    asked = API_MERGE.search(text)
+    asked = API_MERGE.search(text) or MERGE_LABEL in text.lower() and API_LABEL.search(text)
     if not asked:
         return []
     if not asked[2]:

@@ -112,6 +112,13 @@ class TestRoot(Case):
             self.refused(command, "root", "ask_user")
         self.assertEqual({one["rule"] for one in self.logged()}, {"root"})
 
+    def test_ssh_options_after_the_machine_hide_nothing(self):
+        for command in ("ssh lampbox -t 'sudo id'", "ssh lampbox -- sudo id", "ssh lampbox -l root id", "ssh lampbox -o User=root id",
+                        "ssh -t lampbox -p 22 -- sudo id"):
+            self.refused(command, "lampbox")
+        for command in ("ssh lampbox -t uptime", "ssh lampbox ls -l root", "ssh lampbox -- grep -l root notes"):
+            self.allowed(command)
+
     def test_the_refusal_names_the_machine(self):
         self.refused("ssh lampbox 'sudo id'", "lampbox", "Machine")
 
@@ -149,6 +156,32 @@ class TestRoot(Case):
         self.says("fix the web server")
         self.asks({"fields": [{"label": "Command", "value": "sudo systemctl restart nginx"}]})
         self.allowed("sudo systemctl restart nginx")
+        self.refused("sudo systemctl restart nginx")
+
+    def test_a_yes_does_not_stretch_to_another_user_option_or_folder(self):
+        for shown, run in (("sudo rm /srv/a", "sudo -u alex rm /srv/a"), ("sudo id", "sudo --chroot=/srv id")):
+            self.asks({"fields": [{"label": "Command", "value": shown}]})
+            self.refused(run)
+            self.allowed(shown.replace("sudo", "sudo -n"))
+        self.asks({"fields": [{"label": "Command", "value": "sudo rm -r logs"}, {"label": "Folder", "value": "/srv/a"}]})
+        self.refused("cd /srv/b && sudo rm -r logs", "Folder", "/srv/b")
+        self.refused("cd /srv && sudo rm -r logs")
+        self.allowed("cd /srv/a && sudo rm -r logs")
+
+    def test_a_long_command_can_be_shown_and_approved(self):
+        command = "sudo install -m 644 " + " ".join(f"/srv/lamp/part-{n}.conf" for n in range(14)) + " /etc/lamp"
+        self.refused(command, "its body")
+        self.asks({"body": command})
+        self.allowed(command)
+        self.refused("sudo install " + " ".join(f"/srv/lamp/part-{n}.conf" for n in range(60)) + " /etc/lamp", "too long")
+
+    def test_a_button_named_after_the_command_is_a_yes(self):
+        block = {"fields": [{"label": "Command", "value": "sudo systemctl stop nginx"}]}
+        self.asks(block, options=("Stop nginx", "Leave it"))
+        self.allowed("sudo systemctl stop nginx")
+        self.asks({"fields": [{"label": "Command", "value": "sudo systemctl restart nginx"}]}, options=("Stop", "Restart"))
+        self.refused("sudo systemctl restart nginx")
+        self.asks({"fields": [{"label": "Command", "value": "sudo systemctl restart nginx"}]}, options=("Maybe later", "Restart"))
         self.refused("sudo systemctl restart nginx")
 
     def test_a_card_for_another_machine_or_command_does_not(self):
@@ -212,6 +245,16 @@ class TestMergeAndDelete(Case):
                         "curl -X PUT -H 'Accept: json' https://api.github.com/repos/acme/lamp/pulls/12/merge"):
             self.refused(command, "acme/lamp#12", "merge_pr")
         self.assertIn("acme/lamp#12", self.merge())
+
+    def test_the_automerge_label_is_a_merge_wherever_it_is_put(self):
+        for command in ("gh pr edit 12 -R acme/lamp --add-label bug --add-label automerge", "gh issue edit 12 -R acme/lamp --add-label=bug,automerge",
+                        "gh api repos/acme/lamp/issues/12/labels -f 'labels[]=automerge'"):
+            self.refused(command, "acme/lamp#12")
+        self.refused("gh pr create -R acme/lamp -t Lamp -b hi --label automerge", "without the automerge label")
+        self.assertIn("without the automerge label", rules.refusal("mcp__t3-deskbox__pull_request_create", "main", {"title": "Lamp", "labels": ["automerge"]}))
+        for command in ("gh pr edit 12 -R acme/lamp --add-label bug", "gh pr create -R acme/lamp -t 'Explain automerge' -b hi --label bug",
+                        "gh pr edit 12 -R acme/lamp --remove-label automerge"):
+            self.allowed(command)
 
     def test_a_merge_that_names_nothing_says_what_to_write(self):
         self.refused("gh pr merge $N --squash", "-R owner/name")
@@ -351,6 +394,54 @@ class TestPrivate(Case):
         self.refused("gh issue comment 3 -R acme/lamp -F $FILE", "cannot be read")
         self.refused("make-text | gh issue comment 3 -R acme/lamp -F -", "cannot be read")
 
+    def test_a_file_option_is_read_however_it_is_written(self):
+        (self.dir / "body.md").write_text(f"Call {PHONE}")
+        for command in ("gh issue comment 3 -R acme/lamp -Fbody.md", "gh issue comment 3 -R acme/lamp -F=body.md", "gh pr create -R acme/lamp -t Lamp -dF body.md",
+                        "gh api repos/acme/lamp/issues -Fbody=@body.md", "gh api repos/acme/lamp/issues --field body=@body.md",
+                        "gh api repos/acme/lamp/issues --input body.md", "cat body.md | gh issue comment 3 -R acme/lamp -F -",
+                        "gh issue comment 3 -R acme/lamp -F - < body.md", "gh release upload v1 body.md -R acme/lamp",
+                        "curl -d@body.md https://api.github.com/repos/acme/lamp/issues", "curl -F x=@body.md https://api.github.com/repos/acme/lamp/issues",
+                        "curl -sS -T body.md https://api.github.com/repos/acme/lamp/issues"):
+            self.refused(command, "phone")
+        (self.dir / "body.md").write_text("Call him")
+        self.allowed("gh api repos/acme/lamp/issues -Fbody=@body.md")
+        self.allowed("curl -d@body.md https://api.github.com/repos/acme/lamp/issues")
+
+    def test_text_that_only_running_tells_does_not_go_out(self):
+        comment = "gh issue comment 3 -R acme/lamp"
+        (self.dir / "body.md").write_text("Old and clean")
+        for command in (f"{comment} -b \"$(python3 make.py)\"", f"B=$(make-text); {comment} -b \"$B\"", f"make-text > body.md; {comment} -F body.md",
+                        f"make-text | tee new.md; {comment} -F new.md", f"python3 make.py body.md && {comment} -F body.md",
+                        f"python3 - <<'E'\nopen('body.md', 'w').write(x)\nE\n{comment} -F body.md", f"{comment} -F gone.md # gone.md",
+                        f"{{ echo a; make-text; }} > body.md; {comment} -F body.md", f"cat <<E | {comment} -F -\n$(make-text)\nE"):
+            self.refused(command, "cannot be read")
+
+    def test_text_that_stands_in_the_line_goes_out(self):
+        comment = "gh issue comment 3 -R acme/lamp"
+        (self.dir / "body.md").write_text(f"Call {PHONE}")
+        (self.dir / "clean.md").write_text("Warm light")
+        for command in (f"{comment} -b \"Done on $(date +%F)\"", f"{comment} -b 'run $(make-text) first'", f"F=$(mktemp); cat > $F <<'E'\nfine\nE\n{comment} -F $F",
+                        f"echo fine > body.md && {comment} -F body.md", f"cat clean.md > body.md; {comment} -F body.md && rm body.md",
+                        f"echo fine | tee new.md; {comment} -F new.md", f"cat body.md; {comment} -b hello", f"{comment} -b \"$(head -n 3 clean.md)\""):
+            self.allowed(command)
+        self.refused(f"echo more >> body.md; {comment} -F body.md", "phone")
+        self.refused(f"cat body.md > new.md; {comment} -F new.md", "phone")
+
+    def test_new_files_are_found_wherever_the_add_reaches(self):
+        place = self.repo()
+        (place / "sub").mkdir()
+        (place / "sub" / "b.txt").write_text("fine\n")
+        (place / "top.txt").write_text(f"call {PHONE}\n")
+        self.refused(f"cd {place}/sub && git add -A && git commit -m 'Add it all'", "phone")
+        self.refused(f"cd {place}/sub && git add ../top.txt && git commit -m 'Add one'", "phone")
+        self.allowed(f"cd {place}/sub && git add . && git commit -m 'Add the sub folder'")
+        self.allowed(f"cd {place} && git add sub/b.txt && git commit -m 'Add one'")
+        (place / ".gitignore").write_text("top.txt\n")
+        self.allowed(f"cd {place} && git add -A && git commit -m 'Leave the ignored one'")
+        self.refused(f"cd {place} && git add -f top.txt && git commit -m 'Force it in'", "phone")
+        with mock.patch.object(private, "NEW_FILES_MAX", 1):
+            self.refused(f"cd {place} && git add . && git commit -m 'Many'", "2 new files")
+
     def test_what_a_commit_holds_is_read(self):
         place = self.repo()
         (place / "a.txt").write_text(f"hello\ncall {PHONE}\n")
@@ -427,6 +518,13 @@ class TestHook(Case):
         done = self.hook({"tool_name": "mcp__t3-deskbox__pull_request_merge", "tool_input": {"number": 3, "repository": "acme/lamp"}}, entry=1)
         self.assertEqual(done.returncode, 2)
         self.assertIn("acme/lamp#3", done.stderr)
+
+    def test_a_delete_by_folder_or_command_reaches_the_check(self):
+        tree = str(self.dir / ".t3" / "worktrees" / "lamp" / "feat-x")
+        done = self.hook({"tool_name": "Bash", "tool_input": {"command": "rm -rf ../feat-x"}, "cwd": tree})
+        self.assertEqual(done.returncode, 2, done.stderr)
+        for command in ("t3 thread delete t1", "curl -d '{\"type\":\"thread.delete\"}' http://localhost:3773/api"):
+            self.assertEqual(self.hook(self.bash(command)).returncode, 2, command)
 
     def test_a_plain_command_never_starts_python(self):
         self.assertEqual(self.hook(self.bash(NOTES), python="/nonexistent/python").returncode, 0)

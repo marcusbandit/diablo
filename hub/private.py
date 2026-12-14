@@ -185,12 +185,18 @@ def holds(text, known=None):
     return None
 
 
+CURL_SENDS = re.compile(r"(?:^| )(?:-[a-zA-Z]*X ?(?:POST|PUT|PATCH)\b|--request[ =](?:POST|PUT|PATCH)\b|-[sSfLkivg]*[dFT]|--(?:data|json|form|upload-file|post-|body-)"
+                        r"|(?:POST|PUT|PATCH) )")
 GH_WRITES = {
     "pr": {"create", "edit", "comment", "review", "merge", "close", "reopen"}, "issue": {"create", "edit", "comment", "close", "reopen"},
     "release": {"create", "edit", "upload"}, "gist": {"create", "edit"}, "repo": {"create", "edit"}, "label": {"create", "edit"},
     "discussion": {"create", "edit", "comment"},
 }
-FILE_OPTIONS = ("-F", "--body-file", "--notes-file", "--input")
+SAYS = {"echo", "printf", "date", "git", "gh", "basename", "dirname", "pwd", "mktemp", "seq", "wc", "tr", "test", "[", "true", "false", ":"}
+PRINTS_FILES = {"cat", "head", "tail", "sort", "uniq", "cut"}
+PRINTS_PARTS = {"sed", "jq", "grep", "awk"}
+LEAVES_AS_IS = SAYS | PRINTS_FILES | PRINTS_PARTS | {"rm", "ls", "chmod", "touch", "mkdir", "stat", "file", "diff", "cmp", "less", "cd"}
+NEW_FILES_MAX = 2000
 COMMITS = {"commit", "push", "tag", "merge", "am", "cherry-pick", "revert", "notes"}
 
 
@@ -209,101 +215,201 @@ def writes(command):
     if command.name == "gh":
         plain = [word for word in command.words[1:] if not word.startswith("-")]
         if plain[:1] == ["api"]:
-            return re.search(r"(?:-X|--method)[ =]?(?:POST|PUT|PATCH)\b|(?:^| )(?:-f|-F|--field|--raw-field|--input)\b", line, re.I) is not None
+            return re.search(r"(?:-X|--method)[ =]?(?:POST|PUT|PATCH)\b|(?:^| )(?:-[fF]|(?:--field|--raw-field|--input)\b)", line, re.I) is not None
         return any(group in GH_WRITES and GH_WRITES[group] & set(plain[at + 1:at + 2]) for at, group in enumerate(plain[:2]))
     if command.name in ("curl", "wget", "http", "xh"):
-        return "github.com" in line and re.search(r"(?:^| )(?:-X ?(?:POST|PUT|PATCH)|-d|--data\S*|--json|-F|--form|-T|--post-\S+)\b", line) is not None
+        return "github.com" in line and CURL_SENDS.search(line) is not None
     return "github.com" in line and shellread.CODE.match(command.name) is not None
 
 
 def outgoing(text, host="", cwd=""):
-    """The (where, text) pairs a shell line would put in a repo or on GitHub. Nothing when it sends nothing."""
+    """The (where, text) pairs a shell line would put in a repo or on GitHub. Nothing when it sends nothing.
+
+    It looks before the line runs, so what an earlier part of the line will write is taken from that part
+    when its text is plain, and is Unread when only running it would tell."""
     commands = shellread.read(text, host, cwd)
-    sent = [command for command in commands if writes(command)]
-    if not sent:
+    if not any(writes(command) for command in commands):
         return
     yield "the command", SSH_TARGET.sub(" ", text)
-    added = [command for command in commands if command.name == "git" and verb(command)[0] in ("add", "stage", "rm", "mv")]
+    made, adds, committed = {}, [], False
     for command in commands:
-        if command.name in ("cat", "head", "tail", "sed", "jq") or command in sent:
-            given = [word for word in command.words[1:] if command not in sent and not word.startswith("-")]
-            for path in (*given, *command.reads):
-                yield from _file(path, command, text, must=command in sent)
-    for command in sent:
-        if command.name == "git":
-            yield from _commits(command, text, bool(added))
-        elif command.name == "gh":
-            yield from _handed(command, text)
-            plain = [word for word in command.words[1:] if not word.startswith("-")]
-            if plain[:2] == ["pr", "create"] or plain[:2] == ["repo", "create"] and "--push" in command.words:
-                if command.host or _git(["rev-parse", "--is-inside-work-tree"], _place(command), "", quiet=True).strip() == "true":
-                    yield from _unpushed(command, [])
-        else:
-            for word in command.words[1:]:
-                if word.startswith("@"):
-                    yield from _file(word[1:], command, text)
-            if command.fed and not command.stdin:
-                raise Unread("what is piped into it")
+        if writes(command):
+            for run in command.runs:
+                yield from _printed(shellread.read(run, command.host, command.cwd), made)
+            if command.name == "git":
+                if verb(command)[0] == "push" and committed and None in made.values():
+                    raise Unread("a file this line makes and commits")
+                yield from _commits(command, made, adds)
+                committed = True
+            elif command.name == "gh":
+                yield from _handed(command, made)
+                plain = [word for word in command.words[1:] if not word.startswith("-")]
+                if plain[:2] == ["pr", "create"] or plain[:2] == ["repo", "create"] and "--push" in command.words:
+                    if command.host or _git(["rev-parse", "--is-inside-work-tree"], _place(command), "", quiet=True).strip() == "true":
+                        yield from _unpushed(command, [])
+            else:
+                yield from _sent(command, made)
+        elif command.name == "git" and verb(command)[0] in ("add", "stage", "rm", "mv"):
+            adds.append(command)
+        _note(command, made)
 
 
-def _handed(command, text):
-    words = command.words[1:]
-    api = "api" in words[:2]
-    for at, word in enumerate(words):
-        name, _, value = word.partition("=") if word.startswith("--") else (word, "", "")
-        if name not in FILE_OPTIONS and not (api and name in ("-f", "--field")):
+def _key(path, command):
+    return command.host, path if "$" in path else shellread.joined(command.cwd, path)
+
+
+def _note(command, made):
+    """Remember the files a command writes, as the texts that go in, or None when nobody can know them."""
+    into = list(command.into)
+    if command.name == "tee":
+        into += [(word, "-a" in command.words or "--append" in command.words) for word in command.words[1:] if not word.startswith("-")]
+    elif command.name not in LEAVES_AS_IS and not writes(command):
+        for word in command.words[-1:] if command.name in ("cp", "mv", "ln", "install") else command.words[1:]:
+            made[_key(word.rpartition("=")[2], command)] = None
+        for word in re.findall(r"[\w./~-]+\.\w+", " ".join((command.stdin, *(word for word in command.words[1:] if " " in word)))):
+            made[_key(word, command)] = None
+    if not any(path != "/dev/null" for path, _ in into):
+        return
+    try:
+        texts = [*_printed([command], made)]
+        for run in command.runs:
+            texts += _printed(shellread.read(run, command.host, command.cwd), made)
+        if command.fed and not command.stdin:
+            texts += _printed(shellread.read(command.fed, command.host, command.cwd), made)
+    except Unread:
+        texts = None
+    for path, more in into:
+        key, before = _key(path, command), []
+        if more and texts is not None:
+            try:
+                before = [*_file(path, command, made, must="$" in path)]
+            except Unread:
+                before = None
+        made[key] = None if texts is None or before is None else [*before, *texts]
+
+
+def _printed(commands, made):
+    """What these commands print, apart from what stands in the line. Raises Unread for one only running tells."""
+    for command in commands:
+        if command.name in SAYS or command.name == "tee":
             continue
-        value = value or (words[at + 1] if at + 1 < len(words) else "")
-        if api and name in ("-F", "--field", "-f"):
-            value = value.partition("=")[2]
-            if not value.startswith("@"):
-                continue
-            value = value[1:]
-        if value == "-":
-            if not command.stdin:
-                raise Unread("what is piped into it")
-            yield "the text it is given", command.stdin
-        elif value:
-            yield from _file(value, command, text)
-    if "upload" in words or "gist" in words[:1] or "release" in words[:1]:
-        for word in words:
-            if not word.startswith("-") and _local(word, command) and Path(_local(word, command)).is_file():
-                yield from _file(word, command, text)
+        if command.name not in PRINTS_FILES | PRINTS_PARTS:
+            raise Unread(f"what {command.name} prints")
+        given = [word for word in command.words[1:] if not word.startswith("-") and not word.isdigit()]
+        paths = given if command.name in PRINTS_FILES else given[1:]
+        if not (paths or command.reads or command.stdin or command.fed):
+            raise Unread(f"what {command.name} is given")
+        for path in paths:
+            yield from _file(path, command, made, must=command.name in ("cat", "head", "tail") or path == paths[-1])
+        for path in command.reads:
+            yield from _file(path, command, made)
 
 
-def _local(path, command):
-    return None if command.host or "$" in path else shellread.joined(command.cwd, path)
+def _piped(command, made):
+    """The text a command reads from its input."""
+    if command.stdin:
+        yield "the text it is given", command.stdin
+    elif command.reads:
+        for path in command.reads:
+            yield from _file(path, command, made)
+    elif command.fed:
+        yield from _printed(shellread.read(command.fed, command.host, command.cwd), made)
+    else:
+        raise Unread("what is piped into it")
 
 
-def _file(path, command, text, must=True):
-    """One file that goes out. A file this same line writes is already read with the line."""
-    if path in ("/dev/null", "/dev/stdin", "-"):
+def _given(words, letters, names, plain=""):
+    """(option, value) for each of these options, also written as -Fbody.md, -F=body.md or behind the letters
+    in plain, which take no value."""
+    short = re.compile(rf"-[{plain}]*([{letters}])=?(.*)", re.S) if plain else re.compile(rf"-([{letters}])=?(.*)", re.S)
+    for at, word in enumerate(words):
+        after = words[at + 1] if at + 1 < len(words) else ""
+        name, eq, value = word.partition("=")
+        if name in names:
+            yield name, value if eq else after
+        elif not word.startswith("--") and (found := short.fullmatch(word)):
+            yield "-" + found[1], found[2] or after
+
+
+def _handed(command, made):
+    """The files gh is told to send."""
+    words = command.words[1:]
+    plain = [word for word in words if not word.startswith("-")]
+    if plain[:1] == ["api"]:
+        files = [value if name == "--input" else value.partition("=")[2][1:] for name, value in _given(words, "F", ("--field", "--input"))
+                 if name == "--input" or value.partition("=")[2].startswith("@")]
+    else:
+        files = [value for _, value in _given(words, "F", ("--body-file", "--notes-file"), "dfwe")]
+        if plain[:2] == ["release", "upload"] or plain[:1] == ["gist"] or plain[:2] == ["release", "create"]:
+            for word in plain[2:]:
+                word = word.partition("#")[0]
+                yield from _file(word, command, made, must=_key(word, command) in made)
+    for value in files:
+        yield from _piped(command, made) if value == "-" else _file(value, command, made)
+
+
+def _sent(command, made):
+    """The files curl, wget or a script is told to send."""
+    words, files = command.words[1:], []
+    for name, value in _given(words, "dFT", ("--data", "--data-binary", "--data-ascii", "--data-raw", "--data-urlencode", "--json", "--form", "--upload-file",
+                                             "--post-file", "--body-file"), "sSfLkivg"):
+        if name in ("-T", "--upload-file", "--post-file", "--body-file"):
+            files.append(value)
+        elif name in ("-F", "--form"):
+            found = re.match(r"[^=]*=[@<]([^;]+)", value)
+            files += [found[1].strip('"')] if found else []
+        elif name == "--data-urlencode":
+            files += [value.partition("@")[2]] if re.match(r"[\w-]*@", value) else []
+        elif value.startswith("@") and name != "--data-raw":
+            files.append(value[1:])
+    if command.name in ("http", "xh"):
+        files += [found[1] for word in words if (found := re.match(r"[\w-]*(?::?=)?@(.+)", word))]
+    for value in files:
+        yield from _piped(command, made) if value in ("-", ".") else _file(value, command, made)
+    if command.fed and not command.stdin and not files:
+        yield from _piped(command, made)
+
+
+def _file(path, command, made, must=True):
+    """One file that goes out, as it will be by then."""
+    if path in ("/dev/null", "/dev/stdin", "-", "") or path.startswith(("<(", ">(")):
         return
-    if command.host:
-        try:
-            yield path, _remote(command.host, f"{_there(command.cwd)}head -c {FILE_MAX} -- {_quoted(path)}")
-        except Unread:
-            if must and text.count(os.path.basename(path)) < 2:
-                raise
-        return
-    if "mktemp" in path:
+    key = _key(path, command)
+    if key in made:
+        if made[key] is not None:
+            yield from made[key]
+        elif must:
+            raise Unread(f"the file {path}, which this same line makes,")
         return
     if "$" in path:
         if must:
             raise Unread(f"the file {path}")
         return
+    if command.host:
+        try:
+            yield path, _remote(command.host, f"{_there(command.cwd)}head -c {FILE_MAX} -- {_quoted(path)}")
+        except Unread:
+            if must:
+                raise
+        return
     full = Path(shellread.joined(command.cwd, path))
     try:
+        data = b""
         if full.is_file():
             with open(full, "rb") as handle:
-                data = handle.read(FILE_MAX)
-            if b"\0" not in data[:8000]:
-                yield path, data.decode("utf-8", "replace")
-            return
+                data = handle.read(FILE_MAX + 1)
+        elif must:
+            raise Unread(f"the file {path}")
     except OSError:
-        pass
-    if must and text.count(os.path.basename(path)) < 2:
-        raise Unread(f"the file {path}")
+        if must:
+            raise Unread(f"the file {path}")
+        return
+    if b"\0" in data[:8000]:
+        return
+    if len(data) > FILE_MAX:
+        raise Unread(f"all of the file {path}")
+    if data:
+        yield path, data.decode("utf-8", "replace")
 
 
 def _run(argv, cwd=None, timeout=12):
@@ -360,35 +466,49 @@ def added_lines(diff):
                      if line.startswith("+") and not line.startswith("+++ /dev/null") or line.startswith("rename to "))
 
 
-def _commits(command, text, added):
+def _commits(command, made, adds):
     """What a git command puts in the history, or sends."""
     what, rest = verb(command)
-    place = _place(command)
     if what == "push":
         yield from _unpushed(command, rest)
         return
-    for at, word in enumerate(rest):
-        if word in ("-F", "--file") and at + 1 < len(rest):
-            if rest[at + 1] == "-" and not command.stdin:
-                raise Unread("what is piped into it")
-            yield from _file(rest[at + 1], command, text)
-        elif word.startswith("--file="):
-            yield from _file(word[7:], command, text)
+    for _, value in _given(rest, "F", ("--file",), "aqsvenpzio"):
+        yield from _piped(command, made) if value == "-" else _file(value, command, made)
     if what != "commit":
         return
-    everything = added or any(re.fullmatch(r"-[a-zA-Z]*a[a-zA-Z]*|--all|--include|--only|-o|-i", word) for word in rest) or any(
-        not word.startswith("-") for word in _paths(rest))
+    place = _place(command)
+    everything = adds or any(re.fullmatch(r"-[a-zA-Z]*a[a-zA-Z]*|--all|--include|--only|-o|-i", word) for word in rest) or _paths(rest)
     if not command.host and place and not Path(place).exists():
         raise Unread(f"the repo in {place}")
-    if _git(["rev-parse", "--verify", "-q", "HEAD"], place, command.host, quiet=True) if not command.host else True:
-        yield "what is about to be committed", added_lines(_git(["diff", "--no-color", "--no-ext-diff", "-U0", *(["HEAD"] if everything else ["--cached"])], place, command.host))
-    else:
-        yield "what is about to be committed", added_lines(_git(["diff", "--no-color", "--no-ext-diff", "-U0", "--cached"], place, command.host))
-    if added:
-        fresh = _git(["ls-files", "--others", "--exclude-standard", "-z"], place, command.host).split("\0")
-        for name in filter(None, fresh[:2000]):
-            yield name, name
-            yield from _file(name, shellread.Command(("git",), command.host, cwd=place), text, must=False)
+    born = command.host or _git(["rev-parse", "--verify", "-q", "HEAD"], place, command.host, quiet=True)
+    yield "what is about to be committed", added_lines(
+        _git(["diff", "--no-color", "--no-ext-diff", "-U0", "HEAD" if everything and born else "--cached"], place, command.host))
+    for add in adds:
+        if verb(add)[0] in ("add", "stage"):
+            yield from _new_files(add, made)
+
+
+def _new_files(add, made):
+    """The files git does not know yet that this git add takes in."""
+    rest = verb(add)[1]
+    place = _place(add)
+    names = [os.path.expanduser(word) if not add.host else word for word in rest if not word.startswith("-")]
+    if any("$" in name for name in names):
+        raise Unread("which files it adds")
+    if not names or any("{" in name for name in names):
+        names = [":/"]
+    force = any(re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*|--force", word) for word in rest)
+    listed = _git(["ls-files", "--others", *([] if force else ["--exclude-standard"]), "-z", "--", *names], place, add.host)
+    fresh = [name for name in listed.split("\0") if name]
+    if len(fresh) > (NEW_FILES_MAX if not add.host else NEW_FILES_MAX // 10):
+        raise Unread(f"{len(fresh)} new files at once")
+    if fresh and add.host:
+        yield "the new files", "\n".join(fresh)
+        yield "the new files", _remote(add.host, f"{_there(place)}head -c {FILE_MAX} -- {shlex.join(fresh)}")
+        return
+    for name in fresh:
+        yield name, name
+        yield from _file(name, add._replace(cwd=place), made, must=False)
 
 
 VALUED = {"-m", "--message", "-F", "--file", "-C", "-c", "--reuse-message", "--author", "--date", "-t", "--template", "--fixup", "--squash", "--trailer"}

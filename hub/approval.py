@@ -41,7 +41,8 @@ OPENERS = re.compile(
     r"^(?:(?:yes|yeah|yep|ok|okay|sure|please|now|then|so|and|just|go ahead and|go on and|go ahead|can you|could you|will you|would you|you can|you may"
     r"|i want you to|i'?d like you to|ja|jo|okay|så|og|bare|nu|kan du|vil du|du må|du kan|gerne|venligst|lige)\b[\s,:.!]*)+", re.I)
 ASKING = re.compile(r"^(?:should|shall|do|does|did|is|are|was|were|has|have|what|why|how|who|where|which|skal|er|har|hvad|hvorfor|hvordan|hvem|hvor)\b", re.I)
-REFUSING = re.compile(r"\b(?:no|not|don'?t|never|cancel|stop|skip|leave|keep|wait|later|nej|ikke|aldrig|annuller|lad|behold|vent|senere)\b", re.I)
+REFUSING = re.compile(r"^\W*(?:no|nope|not|don'?t|never|wait|later|nej|ikke|aldrig|vent|senere)\b|\b(?:not now|ikke nu|later|senere)\b", re.I)
+HOLDING = re.compile(r"^\W*(cancel|stop|skip|leave|keep|abort|deny|decline|reject|dismiss|annuller|lad|behold|afvis|afbryd)\b", re.I)
 BETWEEN = {"pull", "request", "requests", "pr", "prs", "number", "no", "nr", "nummer", "s", "the", "repo", "repository", "its"}
 IN = {"in", "on", "for", "from", "of", "i", "på", "til", "fra"}
 HARMLESS = re.compile(r"^(?:-y|--yes|--noconfirm|--no-pager|--now|--no-ask-password|-n|-q|--quiet|-v|--verbose|-f|-r|-rf|-fr|-h)$")
@@ -233,7 +234,7 @@ def runs(sentence, action):
     missing = [word for word in wanted if not spoken(word, said)]
     if missing and not (missing == wanted[:1] and len(wanted) >= 3):
         return False
-    if action.where and not spoken(action.where, said):
+    if action.folder or action.where and not spoken(action.where, said):
         return False
     return elsewhere(said, action.where, action.words) is None
 
@@ -263,12 +264,13 @@ def his_answers(conn, talk, action, now):
             card = json.loads(row["data"])
         except ValueError:
             continue
-        if said_yes(card, now) and shows(card, action):
+        if said_yes(card, action, now) and shows(card, action):
             yield f"question {row['id']}"
 
 
-def said_yes(card, now):
-    """Whether this is an approval the model asked, and his own pick was its yes."""
+def said_yes(card, action, now):
+    """Whether this is an approval the model asked, and his own pick was its yes. A button such as Stop nginx
+    is a yes to a command that stops it, and a no to anything else."""
     approval, answer = card.get("approval"), card.get("answer")
     if not isinstance(approval, dict) or not isinstance(answer, dict) or card.get("action") or card.get("about") or card.get("fixed"):
         return False
@@ -280,6 +282,9 @@ def said_yes(card, now):
     if not isinstance(yes, int) or answer.get("choices") != [yes]:
         return False
     label = " ".join(answer.get("labels") or [])
+    holding = HOLDING.match(label)
+    if holding and holding[1].lower() not in words(" ".join(action.words)):
+        return False
     return bool(label) and not REFUSING.search(label) and not NOTHING.search(str(answer.get("text") or ""))
 
 
@@ -316,7 +321,9 @@ def shows(card, action):
         except (shellread.Unreadable, risky.Unclear):
             continue
         for one in listed:
-            if one.words != action.words:
+            if [" ".join(word.split()) for word in one.words] != [" ".join(word.split()) for word in action.words]:
+                continue
+            if action.folder and one.folder != action.folder and not re.search(rf"(?<![\w/.-]){re.escape(action.folder)}(?![\w/.-])", whole):
                 continue
             if one.where == action.where or not one.where and action.where and spoken(action.where, words(whole)):
                 if elsewhere(words(whole), action.where, action.words) is None:

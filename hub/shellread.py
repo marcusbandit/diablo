@@ -18,6 +18,7 @@ ROOT_VALUED = {
 ROOT_LONG = {"--user", "--group", "--host", "--prompt", "--close-from", "--chdir", "--chroot", "--role", "--type",
              "--other-user", "--command-timeout", "--unit", "--property", "--setenv", "--background", "--machine", "--nice"}
 ROOT_ASKS_NOTHING = {"-V", "--version", "-k", "-K", "--reset-timestamp", "--remove-timestamp", "-h", "--help"}
+ROOT_SAYS_NOTHING = {"-n", "--non-interactive", "-S", "--stdin", "-H", "--set-home", "--"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "busybox"}
 KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "coproc"}
 ENDS = {"}", "fi", "done", "esac"}
@@ -51,7 +52,9 @@ class Unreadable(ValueError):
 
 class Command(NamedTuple):
     """One simple command. root names the tool that makes it run as root, and words is then what root runs.
-    stdin is the text it is given, when that is in the line; fed is the command whose output it reads."""
+    stdin is the text it is given, when that is in the line; fed is the command whose output it reads, into
+    the files its own output goes to, each with whether it is added at the end, runs the text of every $(...)
+    whose output it is given, and under what a root tool was told, such as another user."""
 
     words: tuple
     host: str = ""
@@ -61,6 +64,9 @@ class Command(NamedTuple):
     reads: tuple = ()
     env: tuple = ()
     fed: str = ""
+    into: tuple = ()
+    runs: tuple = ()
+    under: tuple = ()
 
     @property
     def name(self):
@@ -73,7 +79,7 @@ class _Scanner:
         self.found, self.inside = [], []
         self.words, self.word = [], None
         self.redirect, self.reads, self.stdin = "", [], ""
-        self.waiting = []
+        self.waiting, self.into, self.runs = [], [], []
 
     def add(self, part):
         self.word = (self.word or "") + part
@@ -87,17 +93,23 @@ class _Scanner:
             self.reads.append(word)
         elif kind == "<<<":
             self.stdin = word
+        elif kind in (">", ">>"):
+            self.into.append((word, kind == ">>"))
         elif not kind:
             self.words.append(word)
 
     def end_command(self, piped=False):
         self.end_word()
-        if self.words or self.stdin or self.waiting:
-            entry = {"words": self.words, "stdin": self.stdin, "reads": self.reads, "piped": piped}
+        if self.words or self.stdin or self.waiting or self.into:
+            entry = {"words": self.words, "stdin": self.stdin, "reads": self.reads, "piped": piped, "into": self.into, "runs": self.runs}
             for item in self.waiting:
                 item.setdefault("entry", entry)
             self.found.append(entry)
-        self.words, self.reads, self.stdin, self.redirect = [], [], "", ""
+        self.words, self.reads, self.stdin, self.redirect, self.into, self.runs = [], [], "", "", [], []
+
+    def ran(self, inner):
+        self.inside.append(inner)
+        self.runs.append(inner)
 
     def until(self, close):
         end = self.text.find(close, self.at)
@@ -161,7 +173,7 @@ class _Scanner:
             self.at += 1
             inner = self.substitution()
             if collect:
-                self.inside.append(inner)
+                self.ran(inner)
             return f"$({inner})"
         if self.text.startswith("{", self.at):
             self.at += 1
@@ -184,7 +196,7 @@ class _Scanner:
             elif char == "`":
                 inner = self.backtick()
                 if collect:
-                    self.inside.append(inner)
+                    self.ran(inner)
                 out += f"$({inner})"
             else:
                 out += char
@@ -210,6 +222,7 @@ class _Scanner:
                 except Unreadable:
                     pass
                 self.inside += inner.inside
+                item["entry"]["runs"] += inner.inside
         self.waiting = []
 
     def heredoc(self):
@@ -258,13 +271,13 @@ class _Scanner:
                 self.add(self.dollar())
             elif char == "`":
                 inner = self.backtick()
-                self.inside.append(inner)
+                self.ran(inner)
                 self.add(f"$({inner})")
             elif char in "<>":
                 if text.startswith("(", self.at):
                     self.at += 1
                     inner = self.substitution()
-                    self.inside.append(inner)
+                    self.ran(inner)
                     self.add(f"{char}({inner})")
                     continue
                 if self.word is not None and self.word.isdigit():
@@ -278,13 +291,16 @@ class _Scanner:
                     self.heredoc()
                 else:
                     self.redirect = char
-                    while text[self.at:self.at + 1] in (">", "|", "&"):
+                    while (follows := text[self.at:self.at + 1]) and follows in ">|&":
                         self.at += 1
-                        self.redirect = ">"
+                        self.redirect = ">>" if char == follows == ">" else ">"
             elif char == "&" and text.startswith(">", self.at):
                 self.end_word()
                 self.at += 1
                 self.redirect = ">"
+                if text.startswith(">", self.at):
+                    self.at += 1
+                    self.redirect = ">>"
             elif char == "|" and not text.startswith("|", self.at):
                 if text.startswith("&", self.at):
                     self.at += 1
@@ -337,6 +353,7 @@ def read(text, host="", cwd="", _depth=0, _stdin=""):
         raise Unreadable("it is nested too deep")
     entries, inside = _Scanner(str(text or "").replace("\r\n", "\n")).scan()
     out, values, before, feeder = [], {}, _stdin or None, ""
+    valued, carried = {}, ()
 
     def deeper(inner, where=host, at=None, stdin=""):
         out.extend(read(inner, where, cwd if at is None else at, _depth + 1, stdin))
@@ -344,6 +361,7 @@ def read(text, host="", cwd="", _depth=0, _stdin=""):
     for inner in inside:
         deeper(inner)
     for entry in entries:
+        runs = [*entry["runs"], *(run for word in (*entry["words"], entry["stdin"]) for name in VARIABLE.findall(word) for run in valued.get(name[0] or name[1], ()))]
         words, env = [_known(word, values) for word in entry["words"]], []
         while words:
             assigned = ASSIGNED.match(words[0])
@@ -351,6 +369,7 @@ def read(text, host="", cwd="", _depth=0, _stdin=""):
                 words.pop(0)
             elif assigned:
                 values[assigned[1]] = assigned[2]
+                valued[assigned[1]] = tuple(runs)
                 env.append((assigned[1], assigned[2]))
                 words.pop(0)
             else:
@@ -359,12 +378,17 @@ def read(text, host="", cwd="", _depth=0, _stdin=""):
         if not stdin and before is not None:
             stdin = before
         before, fed, feeder = None, feeder, ""
+        runs, carried = tuple(dict.fromkeys((*runs, *carried))), ()
+        into = tuple((_known(word, values), more) for word, more in entry["into"])
         if not words or words[0] in SKIPPED:
+            if into:
+                out.append(Command(("{",), host, "", cwd, into=into))
             continue
         if " " in words[0] and words[0].split()[0] in ROOT_TOOLS | set(WRAPPERS) | SHELLS | {"ssh", "gh", "git"}:
             words = words[0].split() + words[1:]
-        command = Command(tuple(words), host, "", cwd, stdin, tuple(entry["reads"]), tuple(env), fed)
+        command = Command(tuple(words), host, "", cwd, stdin, tuple(entry["reads"]), tuple(env), fed, into, runs)
         if entry["piped"]:
+            carried = runs
             before, feeder = said(command), " | ".join(filter(None, (fed, shlex.join(words))))
         if command.name in ("cd", "pushd"):
             target = next((word for word in words[1:] if not word.startswith("-")), "~")
@@ -466,7 +490,10 @@ def _as_root(command, name, rest, deeper):
         return []
     if name == "systemd-run" and any(word in ("--version", "--help", "-h") for word in rest):
         return []
-    given = rest if name in ("su", "sudo_claude", "machinectl") else rest[_options(rest, ROOT_VALUED.get(name, ""), ROOT_LONG):]
+    at = 0 if name in ("su", "sudo_claude", "machinectl") else _options(rest, ROOT_VALUED.get(name, ""), ROOT_LONG)
+    given, under = rest[at:], tuple(word for word in rest[:at] if word not in ROOT_SAYS_NOTHING)
+    if under in (("-u", "root"), ("-uroot",), ("--user=root",), ("--user", "root")):
+        under = ()
     inner = given
     while inner and ASSIGNED.match(inner[0]):
         inner = inner[1:]
@@ -474,7 +501,7 @@ def _as_root(command, name, rest, deeper):
         shell = os.path.basename(inner[0])
         if shell in SHELLS and (text := _script(inner[1:])):
             deeper(text)
-    return [command._replace(words=tuple(given) or (name,), root=name)]
+    return [command._replace(words=tuple(given) or (name,), root=name, under=under)]
 
 
 def _script(rest):
@@ -500,15 +527,20 @@ def _shell(command, words, rest, deeper):
 
 
 def _ssh(command, rest, deeper):
-    at, options = 0, []
-    while at < len(rest) and rest[at].startswith("-") and rest[at] != "--":
-        step = 2 if len(rest[at]) == 2 and rest[at][1] in SSH_VALUED else 1
-        options.append(" ".join(rest[at:at + step]))
-        at += step
-    at += rest[at:at + 1] == ["--"]
+    """ssh reads options before the machine and after it, up to the first word that is none."""
+    options = []
+
+    def passed(at):
+        while at < len(rest) and rest[at].startswith("-") and rest[at] != "--":
+            step = 2 if len(rest[at]) == 2 and rest[at][1] in SSH_VALUED else 1
+            options.append(" ".join(rest[at:at + step]))
+            at += step
+        return at + (rest[at:at + 1] == ["--"])
+
+    at = passed(0)
     if at >= len(rest):
         return []
-    target, inner = rest[at].removeprefix("ssh://"), rest[at + 1:]
+    target, inner = rest[at].removeprefix("ssh://"), rest[passed(at + 1):]
     user, _, box = target.rpartition("@")
     box = box.split(":")[0].lower()
     box = box if re.fullmatch(r"[\d.]+", box) else box.split(".")[0]

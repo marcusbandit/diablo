@@ -1471,25 +1471,29 @@ def warm_personas():
     return [personas.DIABLO, personas.MILIM] if keep else [personas.DIABLO]
 
 
+def left_alone(session, limit=IDLE_SECONDS):
+    return not session.busy and time.monotonic() - session.last_used > limit
+
+
+async def finished(session):
+    """Whether nothing is left for a session to do: no turn came while its last output was read, and what
+    it left running is done, or took too long."""
+    await session.drain()
+    return left_alone(session) and (not session.tasks or left_alone(session, LINGER_S))
+
+
 async def reap_idle():
     while True:
         await keep_warm()
         await asyncio.sleep(60)
-        now = time.monotonic()
         warm = {personas.brain_key(MAIN, p) for p in warm_personas()}
         for key, session in list(_sessions.items()):
-            if key not in warm and not session.busy and now - session.last_used > IDLE_SECONDS and session.alive():
-                await session.drain()
-                if session.tasks and now - session.last_used < LINGER_S:
-                    continue
+            if key not in warm and left_alone(session) and session.alive() and await finished(session):
                 logger.info("closing idle claude session for %s", key)
                 await session.close()
         for lanes in list(_lanes.values()):
             for lane, session in list(lanes.recent.items()):
-                if not session.busy and now - session.last_used > IDLE_SECONDS:
-                    await session.drain()
-                    if session.tasks and now - session.last_used < LINGER_S:
-                        continue
+                if left_alone(session) and await finished(session) and lanes.recent.get(lane) is session:
                     lanes.recent.pop(lane, None)
                     await session.close()
         learn.tick(busy=any_busy())

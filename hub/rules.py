@@ -35,22 +35,25 @@ from . import lockguard
 
 LOG = "rules.jsonl"
 LOG_BYTES = 512 * 1024
+SHOWN_CHARS = 560
 T3_MATCHER = (r"mcp__t3-.*__(\w*(delete|remove|merge)\w*|pull_request_(create|update|respond|review)"
               r"|write_pull_request_guides|create_issue|comment_on_issue)")
 PRIVATE_T3 = re.compile(r"^mcp__t3-.+__(?:pull_request_(?:create|update|respond|review|merge)|write_pull_request_guides|create_issue|comment_on_issue)$")
-RISKY = re.compile(r"\b(?:sudo\w*|doas|pkexec|run0|machinectl|systemd-run|su|root|merge\w*|automerge|worktrees?|gh|commit|push|git (?:am|tag)|t3_\w+)\b|\.t3\b|github\.com|v1/questions")
+RISKY = re.compile(r"\b(?:sudo\w*|doas|pkexec|run0|machinectl|systemd-run|su|root|merge\w*|automerge|worktrees?|gh|commit|push|git (?:am|tag)|t3_\w+|t3 \w+|(?:project|thread|worktree)\.(?:delete|remove))\b|\.t3\b|github\.com|v1/questions")
 CRASHED = ("refused: the check for root, merges, deletes and private details {what}, so this did not run. "
            "Tell him in a line that the hub's rule check is broken; do not try another way around it.")
 
 ASK = {
     "root": ("refused: this runs as root{on}, and he has not said yes to exactly this command. Ask him with ask_user, with an "
-             "approval whose fields hold Command, the whole command line as you will run it{field}. Run it unchanged once he picks yes; "
+             "approval that shows {show}{field}. Run it unchanged once he picks yes; "
              "one yes covers one run."),
     "merge": ("refused: merging {repo}#{number} needs his yes, and he has not given it. Ask him with ask_user, with an approval of kind "
               "merge_pr, target {repo} and a field Pull request with #{number}. One yes covers one merge, unless he answers always."),
     "delete": ("refused: deleting this T3 {thing} needs his yes, and he has not given it. Ask him with ask_user, with an approval whose "
                "fields hold {shown} with its title, and Delete with exactly {what}. One yes covers one delete."),
 }
+LONG = ("refused: this runs as root, and it is too long to show him whole on a card, so he cannot say yes to it. Split it into shorter "
+        "commands and ask for each with ask_user.")
 UNCLEAR = {
     "root": "refused: this would run as root and it is not clear what. {instead}.",
     "merge": "refused: this merges a pull request and it is not clear which one, so no yes can cover it: {instead}.",
@@ -60,7 +63,7 @@ UNCLEAR = {
 PRIVATE = ("refused: {where} holds {kind}, and his private details never go into a repo, an issue or a pull request. Take it out, "
            "or put an invented one in its place, and try again. Do not ask him to allow it.")
 UNREAD = ("refused: this goes into a repo or onto GitHub and {what} cannot be read first, so nobody can say it is free of his private "
-          "details. Write the text to a plain file or into the command itself, and try again.")
+          "details. Put the text in the command itself, or write it to a file in a call of its own first, and try again.")
 UNREADABLE = ("refused: this command line cannot be followed ({error}), and it names something that needs his yes or may not go out. "
               "Write it as plain separate commands.")
 
@@ -96,7 +99,7 @@ def _refusal(name, conv, arguments, cwd, where, now):
     shell = short in ("Bash", "run_shell", "fleet_run")
     if not shell and not name.startswith("mcp__t3-"):
         return None
-    if shell and not RISKY.search(str(arguments.get("command") or "")):
+    if shell and not RISKY.search(f"{arguments.get('command') or ''}\n{cwd}"):
         return None
     if lockguard.armed(conv).get("restricted") and not lockguard.allowed(name, arguments):
         return lockguard.reason(name)
@@ -155,14 +158,19 @@ def about(action):
     if action.kind == "merge":
         return f"{action.where}#{action.what}"
     if action.kind == "root":
-        return f"{action.words[0].rpartition('/')[2]}{' on ' + action.where if action.where else ''}"
+        name = next((word for word in action.words if not word.startswith("-")), "root")
+        return f"{name.rpartition('/')[2]}{' on ' + action.where if action.where else ''}"
     return action.thing
 
 
 def asked(action):
+    if action.kind == "root" and (len(action.what) > SHOWN_CHARS or action.what.count("\n") > 10):
+        return LONG
+    show = "the whole command line as you will run it in " + ("its body" if len(action.what) > 150 or "\n" in action.what else "a field Command")
+    field = "".join(f", and a field {label}, {value}" for label, value in (("Machine", action.where), ("Folder", action.folder)) if value)
     return ASK[action.kind].format(
         on=f" on {action.where}" if action.where else "", repo=action.where, number=action.what, thing=action.thing, what=action.what,
-        shown=action.thing.capitalize(), field=f", and Machine, {action.where}" if action.where else "")
+        shown=action.thing.capitalize(), show=show, field=field)
 
 
 def title(action):

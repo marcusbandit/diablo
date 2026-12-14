@@ -158,6 +158,21 @@ class TestLeftRunning(Case):
         self.assertEqual((early, told, len(closed), left), (1, [], 1, [False, False]))
 
 
+    def test_a_session_picked_again_while_it_is_checked_stays_open(self):
+        class Idle:
+            busy, tasks, last_used = False, (), brains.time.monotonic() - 10 * brains.LINGER_S
+
+            def __init__(self, drained=()):
+                self.drained = dict(drained)
+
+            async def drain(self):
+                vars(self).update(self.drained)
+
+        for drained, closes in (({}, True), ({"busy": True}, False), ({"last_used": brains.time.monotonic()}, False),
+                                ({"tasks": ("b1",), "last_used": brains.time.monotonic() - brains.IDLE_SECONDS - 5}, False), ({"tasks": ("b1",)}, True)):
+            self.assertEqual(asyncio.run(brains.finished(Idle(drained))), closes, drained)
+
+
 class TestGuard(Case):
     LOCKED = lockguard.Guard(kind="voice", screen="locked", restricted=True, origin="voice at his desk")
 

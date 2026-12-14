@@ -39,7 +39,8 @@ hub/approval.py reads it from the hub's database and never from what the model s
 - his own message that the turn answers, when it is an order that names the action, such as "merge 12 in
   lamp" or "restart nginx with sudo". A question, a condition or a no in it makes it no order.
 - an ask_user card of the last hour, in the same conversation, whose approval showed the exact action and
-  whose yes he picked. The card shows a root command in full, a merge by repo and number, a delete by id.
+  whose yes he picked. The card shows a root command in full, with its machine and the folder when a file in it is named from there,
+  a merge by repo and number, a delete by id.
 - for merges, his standing yes for that repo (hub/standing.py).
 
 A yes covers one action once, and each use leaves a file in `~/.local/state/diablo/approvals-used`. With
@@ -50,9 +51,12 @@ needs a new one.
 
 hub/private.py gathers them when it needs them, from local.env, config.toml, the settings, the facts and
 the name git commits with. What the hub cannot find, such as a company number kept elsewhere, goes in
-`DIABLO_PRIVATE` or `DIABLO_PRIVATE_FILE` (deploy/local.env.example). None is written in this repo. Checked are the command, the files it hands to gh,
-what a commit adds and the commits a push would send. Who wrote a commit, and his GitHub handle, are
-public and pass. His yes does not open this one.
+`DIABLO_PRIVATE` or `DIABLO_PRIVATE_FILE` (deploy/local.env.example). None is written in this repo.
+
+Checked are the command, the files it hands to gh, what a commit adds and the commits a push would send.
+The check comes before the line runs, so text that only running it would tell, such as the output of a
+script, is refused with a word on writing it to a file first. Who wrote a commit, and his GitHub handle,
+are public and pass. His yes does not open this one.
 
 ## The log
 

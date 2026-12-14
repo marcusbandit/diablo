@@ -29,6 +29,11 @@ class TestDashes(unittest.TestCase):
                      "A plain - hyphen, well-known"):
             self.assertEqual(replycheck.undash(text), text)
 
+    def test_a_dash_beside_code_or_a_quote_leaves_its_space(self):
+        for text, want in ((f"Run {EM} `ls` {EM} now", "Run, `ls`, now"), (f'He said {EM} "soon {EM} maybe"', f'He said, "soon {EM} maybe"'),
+                           (f"Open https://example.com/a {EM} it is there", "Open https://example.com/a, it is there")):
+            self.assertEqual(replycheck.undash(text), want)
+
     def test_a_draft_he_asked_for_keeps_its_own(self):
         text = f"Here it is {EM} short.\n\nIch bin nicht da {EM} das ist alles."
         self.assertEqual(replycheck.undash(text, keep_foreign=True), f"Here it is, short.\n\nIch bin nicht da {EM} das ist alles.")

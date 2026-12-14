@@ -24,6 +24,7 @@ KEPT = re.compile(
     r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)|^[ \t]*>[^\n]*|https?://\S+"
     "|\"[^\"\n]{1,400}\"|“[^”\n]{1,400}”|«[^»\n]{1,400}»|「[^」\n]{1,400}」",
     re.S | re.M)
+MARK = chr(0xE000)
 ASKED_S = 45 * 60
 REWRITE_S = 12
 MOVED = re.compile(
@@ -73,12 +74,14 @@ Keep the meaning, the tone, the length, the names, the numbers, links, code, Mar
 
 
 def _outside(text, change):
-    """text with change run on everything that is not code, a quote or a link."""
-    out, at = [], 0
-    for kept in KEPT.finditer(text):
-        out += [change(text[at:kept.start()]), kept.group(0)]
-        at = kept.end()
-    return "".join(out) + change(text[at:])
+    """text with change run on it while a mark stands in for every piece of code, quote and link."""
+    kept = [found.group(0) for found in KEPT.finditer(text)]
+    if not kept:
+        return change(text)
+    if MARK in text:
+        return text
+    changed = change(KEPT.sub(MARK, text)).split(MARK)
+    return "".join(part for pair in zip(changed, [*kept, ""]) for part in pair)
 
 
 def _undash(text):
