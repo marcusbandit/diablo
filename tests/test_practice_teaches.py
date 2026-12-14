@@ -177,12 +177,12 @@ class SentenceCase(Case):
 
 
 class SpacingCase(Case):
-    def test_a_missed_word_comes_back_after_a_minute_and_again_later(self):
+    def test_a_missed_word_comes_back_after_a_while_and_again_later(self):
         self.red()
         self.ask("右")
         self.take("just tell me", at=NOW + 5)
         told = NOW + 5
-        self.assertEqual(self.back("右"), [told + 60])
+        self.assertEqual(self.back("右"), [told + practice.RETURN_S[0]])
         seen, at = [], told
         while len(seen) < 2 and at < told + 900:
             at += 12
@@ -191,8 +191,8 @@ class SpacingCase(Case):
                 seen.append(at - 12 - told)
             self.take(item["accept"][0], at=at)
         self.assertEqual(len(seen), 2)
-        self.assertTrue(40 <= seen[0] <= 90, seen)
-        self.assertTrue(200 <= seen[1] <= 330, seen)
+        self.assertTrue(70 <= seen[0] <= 120, seen)
+        self.assertTrue(370 <= seen[1] <= 480, seen)
         self.assertEqual(self.tries("右"), [("heard", False), ("heard", False), ("told", True), ("heard", True)])
 
     def test_right_a_moment_after_being_told_moves_nothing(self):
@@ -330,7 +330,7 @@ class EndCase(Case):
         self.assertIn("右 for right, まっすぐ for straight ahead, おつり for change and 1 more", out["reply"])
         self.assertNotRegex(out["reply"], r"\d+ (right|missed)")
         self.assertLess(out["reply"].index("どこ"), out["reply"].index("右"))
-        self.assertIn("Stuck: どこ. Not there yet: 右, まっすぐ, おつり, ふくろ.", db.messages_since(0)[0]["text"])
+        self.assertIn("You remembered: どこ. To practise more: 右, まっすぐ, おつり, ふくろ.", db.messages_since(0)[0]["text"])
 
     def test_the_words_he_worked_on_are_named_first(self):
         for word in ("天気", "水", "猫", "犬", "駅"):
@@ -437,7 +437,7 @@ class RepeatCase(Case):
         before = self.tries("ふくろ")
         out = self.take("ほら。")
         self.assertEqual((out["verdict"], out["coach"]["id"]), (practice.UNCLEAR, item["id"]))
-        self.assertIn("bag", out["reply"])
+        self.assertEqual(out["say"][-1], out["coach"]["question"])
         out = self.take("ころ？")
         self.assertEqual(out["verdict"], answers.CLOSE)
         self.assertIn("bag", out["say"][0])

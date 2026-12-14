@@ -457,6 +457,17 @@ class ReadyCase(unittest.TestCase):
         self.assertEqual(fetched, ["Yes!", "Yes!"])
 
 
+class WordsCase(unittest.TestCase):
+    def test_only_the_words_of_somebody_else_are_taken_down(self):
+        for why, noise in (("not him", True), ("failed", False), ("silence", False)):
+            with self.subTest(why):
+                desk = ears.PracticeDesk.__new__(ears.PracticeDesk)
+                desk.tl = mock.Mock()
+                with mock.patch.object(desk, "_listen", return_value=practice.Answer(why=why)):
+                    desk.listen({})
+                desk.tl.drop_live.assert_called_once_with(noise=noise)
+
+
 class CardCase(unittest.TestCase):
     def test_one_card_for_the_session_that_never_shows_what_he_is_to_say(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(presence, "STATE_DIR", Path(folder)), \
@@ -476,6 +487,10 @@ class CardCase(unittest.TestCase):
             presence.show_practice(question("駅", **more))
             shown = presence._read()[0]["practice"]
             self.assertEqual({key: shown[key] for key in more}, more)
+            mine = {"id": "q", "client_id": "c", "text": "Echi?", "understood": "駅", "verdict": "unclear", "mark": "unheard"}
+            presence.show_practice(question("駅", answers.SAY, last=mine, question="How do you say station?"))
+            shown = presence._read()[0]["practice"]
+            self.assertEqual((shown["last"], shown["question"], shown["was"]["line"]), (mine, "How do you say station?", "天気"))
             presence.show_practice(None)
             self.assertEqual(presence._read(), [])
 

@@ -7,7 +7,7 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | Desk voice loop (voice/__main__.py) | gvoice daemon on the desk box, `GET /file/<wav>` on 127.0.0.1:8756, Groq through the hub when it fails | large-v3-turbo int8_float16, RTX 3090, or Groq whisper-large-v3-turbo |
 | Ears, wake then request (voice/ears.py) | the same, with the same fallback | the same |
 | Ears end-of-turn checks and early reads | the gvoice daemon only | large-v3-turbo |
-| His words in the chat while he still says them (voice/livewords.py) | diablo-livewords on the desktop box, a Unix socket, on the CPU | Nemotron 3.5 ASR streaming 0.6B, int8, through sherpa-onnx; SenseVoice small in coach mode, told the speech is Japanese where a question asks for it |
+| His words in the chat while he still says them (voice/livewords.py) | diablo-livewords on the desktop box, a Unix socket, on the CPU | Nemotron 3.5 ASR streaming 0.6B, int8, through sherpa-onnx; SenseVoice small in coach mode, told the speech is Japanese where a question asks for it; all of it read again as a whole by diablo-stt |
 | Dictation checks (voice/dictation.py) | the gvoice daemon only | the same |
 | gvoice dictation itself | in process on banditbox | the same, two copies |
 | Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on banditbox, or Groq when it is not up |
@@ -38,11 +38,31 @@ turns.jsonl carries `stt_via` (`local` or `hub cloud`), and `diablo-ears timings
 
 `diablo-livewords.service` writes down the request while Marcus is still saying it, only so the
 screens can show it (docs/ears.md "His words while he says them"). It is apart from everything above:
-no other path waits for it, reads its text or shares a model with it, and it runs on two CPU cores, so
-the GPU stays with Whisper. The model is a streaming transducer, which reads each stretch of sound once
-and only ever adds to its text. That is what keeps a word in place once it shows; rolling Whisper
-passes over the growing clip would change their minds and would queue in front of the real request in
-gvoice, which handles one file at a time.
+no other path waits for it or reads its text. Its own models run on two CPU cores. The first is a streaming transducer, which
+reads each stretch of sound once and only ever adds to its text: quick, and never corrected.
+
+**Read again as a whole** (voice/whole.py, `Rereader`). While he talks, everything he has said so far goes to diablo-stt
+(`POST /v1/read`), a Whisper apart from gvoice, so it never queues in front of the real request. A reading starts every 0.6 s of
+new talk and at each pause, then rests three times as long as it took, 1.5 s at most, so the GPU is his for most of the time. A
+line longer than 16 s is closed at a pause and read on from there. In coach mode the prompt says that the talk is about Japanese
+and what was last said to him, which makes Whisper write a Japanese word inside an English sentence in its own script. A reading
+that goes in circles, or is the prompt read back, is thrown away. In coach mode the quick words wait up to 1.8 s for the first
+reading; when diablo-stt is away or the GPU is full they show as they come. The finished line in coach mode is read the
+same way (`stt._mixed`), with the plain English reading kept beside it for the tutor.
+
+Measured on 2026-12-14 on 31 invented lines said by voices, English with 62 Japanese phrases in it, sent in real time:
+
+| | Before | After |
+| --- | --- | --- |
+| Japanese phrases right at the end of the line | 3 of 62 | 39 of 62 |
+| right 1.5 s after he said them | 2 | 32 |
+| English words wrong | 88 of 452 | 18 |
+| a phrase stands as it stays, median after it was said | 1.64 s | 0.71 s |
+| the first words show | 0.55 s | 0.95 s |
+| words rewritten on the way | 1247 in 431 updates | 422 in 215 |
+
+The GPU sat at 11 % for most of that and at 23 % on average. What still fails is a word said in a strong accent, which may come out
+in katakana as it sounded, and now and then a Japanese word between two English ones that Whisper leaves out.
 
 In coach mode (`japanese.coach` on, and every practice turn) he mixes Japanese into English, which
 that model cannot write: it picks one language per utterance, so Japanese inside English came out as
@@ -50,8 +70,7 @@ English that sounds like it, short Japanese often as nothing, and told to write 
 English. There SenseVoice small (int8, through sherpa-onnx, on the CPU) reads instead, phrase by phrase:
 the utterance is cut at pauses of 0.35 s (Silero), so each phrase gets its own language, and the open
 phrase is read again every 0.4 s. Its words may change until the pause closes it; closed phrases stay.
-A Japanese word said with no pause around it inside an English phrase can still come out as English,
-and only English and Japanese are shown. Outside coach mode nothing changes.
+Only English and Japanese are shown. Outside coach mode nothing changes.
 
 Where a practice question asks for Japanese, the ears ask for `japanese`: SenseVoice is told the speech
 is Japanese, both for the phrases shown while he talks and, with `whole`, for one reading of the
@@ -121,6 +140,7 @@ Japanese reading comes first (hub/japanesefirst.py):
 - At the desk the clip is read by gvoice in English, by SenseVoice told it is Japanese and ReazonSpeech (diablo-livewords,
   while gvoice works), and, only as far as needed, by gvoice told Japanese, on the whole clip, and on the speech alone
   when one of those two is missing.
+- A whole sentence of English with Japanese in it is taken from the reading of the whole clip (voice/whole.py).
 - On the hub (`POST /v1/stt`, so the phone and a box without gvoice) the backend is told Japanese first
   and English only when that is not the word. It is told the expected word (`prompt`, or `keyterms` for
   ElevenLabs) only when an unbiased reading already came close to it.
@@ -200,7 +220,7 @@ A new tier, such as a smaller model on nemurenai, is settings only: add its name
 ## diablo-stt on banditbox
 
 voice/stt_server.py, run by deploy/diablo-stt.service from .venv-stt. OpenAI compatible
-`POST /v1/audio/transcriptions` and `GET /v1/health` on the tailnet address, port 8757, behind
+`POST /v1/audio/transcriptions`, `POST /v1/read` (bare 16 kHz samples, with the prompt in `X-Prompt`, so no log of the address holds it, for the live words) and `GET /v1/health` on the tailnet address, port 8757, behind
 the bearer token in ~/.config/diablo-stt/token. The hub needs that token as
 `transcription.local.api_key`; onboarding (onboarding/onboard.py), run on a box with an NVIDIA GPU,
 installs the service and sends the hub this box's tailnet URL and the token; on any other box it

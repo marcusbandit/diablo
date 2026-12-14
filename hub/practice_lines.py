@@ -97,6 +97,12 @@ OWN_LINE = {
 }
 MOVE_ON = ("My ears missed that one. Let us continue.", "Still fuzzy on my end. Moving right along.",
            "My ears are acting up. On to another.", "I could not catch that. Next one instead.")
+IN_ENGLISH = ("In English.", "Tell me in English.", "In English, please.")
+IN_JAPANESE = ("In Japanese.", "Say it in Japanese.", "In Japanese, please.")
+WHAT_IS_WRONG = {
+    personas.DIABLO: ("My mistake. What did I get wrong?", "I stand corrected. Where did I go wrong?", "My apologies. What did I miss?"),
+    personas.MILIM: ("Oops. What did I get wrong?", "Good catch. What did I mix up?", "My bad. What did I miss?"),
+}
 WAIT = ("Take your time.", "No rush.", "Whenever you're ready.")
 RESUME = ("Back to it.", "Where were we.", "Right, onwards.")
 MISHEARD = ("I didn't catch that.", "Sorry, I missed that.", "That didn't come through.")
@@ -119,8 +125,8 @@ END = {
     personas.DIABLO: ("Good work. {summary}", "We'll leave it there. {summary}", "That will do for now. {summary}"),
     personas.MILIM: ("Good job. {summary}", "That was fun. {summary}", "Okay, done. {summary}"),
 }
-STUCK = ("These stuck, {words}.", "You held onto these today, {words}.", "These stayed with you, {words}.")
-NOT_YET = ("We'll bring these back next time, {words}.", "These just need another pass, {words}.", "Still settling in, {words}.")
+STUCK = ("You remembered {words}.", "You knew {words}.", "You did well with {words}.")
+NOT_YET = ("To practise more, {words}.", "We can come back to {words}.", "For next time, {words}.")
 STOPPED = {personas.DIABLO: ("As you wish.", "Very well."), personas.MILIM: ("Okay.", "Sure, later then.")}
 KEPT = 8
 

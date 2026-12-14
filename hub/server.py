@@ -394,6 +394,7 @@ class EarsWordsIn(BaseModel):
     persona: str = personas.DIABLO
     section: str = livewords.CHAT
     over: bool = False
+    noise: bool = False
 
 
 class ProfileIn(BaseModel):
@@ -1046,12 +1047,25 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, on_cover=on_cover, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
                               again=again, question=question, replied=replied)
-        practised = out.get("backend") == practice.KIND
+        practised = out.get("backend") == practice.KIND and out.get("verdict") != "ended"
         return await practice_after(out, body, source, section)
     finally:
-        livewords.settle(body.client_id, practised)
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
+        try:
+            keep_said(livewords.settle(body.client_id, practised))
+        except Exception:
+            logger.exception("what he said could not be kept")
+
+
+def keep_said(entry):
+    """Writes down what he said when nothing came of it (livewords.leave()), where he said it: in the practice that is
+    open, else in the main conversation."""
+    if entry is None:
+        return
+    if entry["section"] == livewords.PRACTICE and practice.overheard(entry["text"], entry["id"]):
+        return
+    db.add_message("voice", "user", entry["text"], {"section": sections.MAIN_ID, "persona": entry["persona"], "client_id": entry["id"], "unanswered": True})
 
 
 def folded_out(his, section, reply_id):
@@ -3585,10 +3599,13 @@ async def ears_words(body: EarsWordsIn, caller: dict = Depends(require_token)):
     the utterance is over, and the ears stop sending."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may send his words")
-    if body.over:
-        livewords.drop(body.id)
-        return {"ok": True, "taken": False}
     persona = body.persona if body.persona in personas.PERSONAS else personas.DIABLO
+    if body.over:
+        if body.noise:
+            livewords.drop(body.id)
+        else:
+            await asyncio.to_thread(keep_said, livewords.leave(body.id, body.text, persona, body.section))
+        return {"ok": True, "taken": False}
     return {"ok": True, "taken": livewords.take(body.id, body.text, body.seq, persona, body.section)}
 
 

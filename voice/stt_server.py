@@ -1,7 +1,9 @@
 """Local speech to text on banditbox's GPU, OpenAI compatible, for the hub on the tailnet.
 
 POST /v1/audio/transcriptions takes a multipart file and answers {"text", "language",
-"duration"}; GET /v1/health answers {"ok"}. Every call needs the bearer token in
+"duration"}; POST /v1/read takes 16 kHz mono s16le samples, with the prompt in X-Prompt, percent-encoded, and answers
+{"text", "duration", "took"}: one reading of a line that is still being said, or of a finished one that mixes
+two languages (voice/whole.py). GET /v1/health answers {"ok"}. Every call needs the bearer token in
 ~/.config/diablo-stt/token. One faster-whisper model, loaded on the first request and
 dropped after DIABLO_STT_IDLE seconds without one by exiting, so the
 CUDA context goes with it and systemd starts a fresh, empty process, and only loaded while the GPU has
@@ -22,8 +24,10 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 import anyio
+import numpy as np
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
@@ -38,6 +42,12 @@ MIN_FREE_MB = int(os.environ.get("DIABLO_STT_MIN_FREE_MB", "2500"))
 MAX_BYTES = 25 * 1024 * 1024
 FREE_TTL = 10.0
 LOAD_COOLDOWN = 60.0
+RATE = 16000
+WINDOW_S = 28.0
+SHORTEST_S = 12.0
+TOKENS = 40
+TOKENS_PER_S = 9
+TEMPERATURES = (0.0, 0.2)
 
 
 class Busy(RuntimeError):
@@ -62,6 +72,20 @@ def load_whisper():
         return WhisperModel(MODEL, device=DEVICE, compute_type=COMPUTE, local_files_only=True)
     except Exception:
         return WhisperModel(MODEL, device=DEVICE, compute_type=COMPUTE)
+
+
+def cuts(pieces, length):
+    """Where to cut a clip into stretches of WINDOW_S at most, at the longest pause there is past SHORTEST_S.
+    pieces are the (start, end) of its speech, all in samples. Whisper follows a prompt only for the 30 s it
+    hears first, so a longer line is read a stretch at a time, each with the prompt."""
+    out, at = [], 0
+    while length - at > WINDOW_S * RATE:
+        first, last = at + SHORTEST_S * RATE, at + WINDOW_S * RATE
+        pauses = [(min(after, last) - max(before, first), (max(before, first) + min(after, last)) / 2)
+                  for (_, before), (after, _) in zip(pieces, pieces[1:]) if before < last and after > first]
+        at = int(max(pauses)[1]) if pauses else int(last)
+        out.append(at)
+    return out
 
 
 class Engine:
@@ -124,6 +148,28 @@ class Engine:
             self.used = time.monotonic()
             return {"text": text, "language": info.language, "duration": round(info.duration, 2), "model": MODEL}
 
+    def read(self, audio, prompt=None):
+        """One reading of samples told English, which with the right prompt writes the Japanese in it in its own
+        script. A reading that runs on is cut short, so no pass holds the model for long."""
+        with self.lock:
+            model = self._ensure()
+            self.used = start = time.monotonic()
+            if not len(audio):
+                return {"text": "", "duration": 0.0, "took": 0.0}
+            edges = [0, len(audio)]
+            if len(audio) > WINDOW_S * RATE:
+                from faster_whisper.vad import VadOptions, get_speech_timestamps
+                pieces = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=200, speech_pad_ms=60))
+                edges[1:1] = cuts([(one["start"], one["end"]) for one in pieces], len(audio))
+            parts = []
+            for begin, end in zip(edges, edges[1:]):
+                segments, _ = model.transcribe(audio[begin:end], language="en", beam_size=5, vad_filter=True, temperature=TEMPERATURES,
+                                               condition_on_previous_text=False, initial_prompt=prompt or None,
+                                               max_new_tokens=int(TOKENS + TOKENS_PER_S * (end - begin) / RATE))
+                parts += [segment.text.strip() for segment in segments]
+            self.used = time.monotonic()
+            return {"text": " ".join(filter(None, parts)), "duration": round(len(audio) / RATE, 2), "took": round(self.used - start, 3)}
+
     def reap(self, now=None, then=None):
         now = time.monotonic() if now is None else now
         with self.lock, self.count:
@@ -181,6 +227,26 @@ def create_app(engine=None, token=None):
         check(request)
         body = engine.status()
         return JSONResponse(body, status_code=200 if body["ok"] else 503)
+
+    @app.post("/v1/read")
+    async def read(request: Request):
+        check(request)
+        engine.enter()
+        try:
+            body = await request.body()
+            if len(body) > MAX_BYTES:
+                raise HTTPException(413, "audio too large")
+            audio = np.frombuffer(body[:len(body) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
+            return await anyio.to_thread.run_sync(engine.read, audio, unquote(request.headers.get("x-prompt", "")))
+        except Busy as error:
+            raise HTTPException(503, str(error))
+        except HTTPException:
+            raise
+        except Exception as error:
+            log.exception("a reading failed")
+            raise HTTPException(500, f"reading failed: {type(error).__name__}")
+        finally:
+            engine.leave()
 
     @app.post("/v1/audio/transcriptions")
     async def transcriptions(request: Request):

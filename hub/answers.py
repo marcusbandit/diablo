@@ -194,6 +194,24 @@ _DIGITS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": 
            "9": "nine", "10": "ten", "100": "one hundred", "1000": "one thousand"}
 _GLUE = frozenset("です だ ます ね よ か な は が を に の も と で さ わ とても あの えっと うん はい".split())
 SCRIPT = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]")
+SCRIPT_RUN = re.compile(f"{SCRIPT.pattern}+")
+_OBJECTS = re.compile(
+    r"^(?:(?:no|nope|wait|hey|hold on|but|well|okay|ok|um|uh|sorry) )*"
+    r"(?:(?:that is|this is|you are|you were|it is|you got (?:that|it|me|this)) (?:just |totally |completely |all )?(?:wrong|not right|incorrect|not true)|"
+    r"that is not (?:right|true|correct|it|what i (?:said|meant|asked|mean))|i (?:did not|never) (?:say|said|mean|meant) that|you (?:misheard|misunderstood)(?: me)?|"
+    r"you are not (?:listening|hearing me)|you did not (?:listen|hear me|understand)(?: me)?)"
+    r"(?: (?:no|listen|listen to me|at all|again|please|there|to me|look|man|milim|diablo|i said))*$")
+_EXPLAINED = r"(?:the )?(?:grammar|particles?)"
+_EXPLAINING = r"(?:explain\w*|tell\w*|teach\w*|go(?:ing)? (?:into|over)|talk\w*|break\w*)"
+_GRAMMAR_OFF = re.compile(
+    rf"\b(?<!do not )(?<!never )(?:stop|quit)\b(?: \w+){{0,4}}? {_EXPLAINED}\b|\b(?:no need to|do not(?! stop)|without)(?: \w+){{0,3}}? {_EXPLAINING}(?: \w+){{0,4}}? {_EXPLAINED}\b|"
+    rf"^(?:(?:okay|ok|that is|please|and) )*(?:no more|enough)(?: (?:of|about|with))? {_EXPLAINED}\b")
+_LASTING = r"\b(?:always|every time|each time|from now on|keep|until i|do not stop|never stop)\b"
+_GRAMMAR_ON = re.compile(rf"^(?=.*{_LASTING})(?=.*\b{_EXPLAINING}\b)(?=.*\b{_EXPLAINED}\b)")
+_WONDERS = re.compile(r"^(?:(?:and|so|but|okay|ok|wait|um|uh) )*(?:what|why|how|when|where|which|who|is|are|was|did|does|i (?:do not|never|still|always|cannot|forget|forgot|am))\b")
+_MEANING_WANTED = re.compile(
+    r"\b(?:means?|meaning|meant|english|translat\w+)\b|"
+    r"\bwhat (?:am|is|are|was|were|did|does|do|might|could|would) (?:\w+ ){1,4}?(?:tell|ask|say|wish|warn|offer|want|complain|thank|greet|call|order|promis|announc|suggest|mention|describ|answer|reply)\w*\b", re.I)
 _TOKEN = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]+|[a-z0-9'\\-]+")
 _HUMMED = re.compile(r"^(?:u+[hmg]+|e+[hrm]+|a+h+|h+m+|m+h*m*|o+h+|e+to+|a+no+|u+n*|so|and|then|like|okay|ok|well|no wait|wait)$")
 
@@ -444,6 +462,36 @@ def control(text):
 def tells(text):
     """Whether he asks to be told the answer, or will not guess, rather than only not knowing it."""
     return bool(_TELL.match(plain(text, fold=False)))
+
+
+def objects(text):
+    """Whether he only says that what was said is wrong, and not what: he is asked what it is."""
+    return bool(_OBJECTS.match(plain(text, fold=False)))
+
+
+def grammar_wish(text):
+    """True when he asks to have the grammar explained from now on, False when he has had enough of it, else None."""
+    words = plain(text, fold=False)
+    if _WONDERS.match(words):
+        return None
+    return False if _GRAMMAR_OFF.search(words) else True if _GRAMMAR_ON.search(words) else None
+
+
+def wants_meaning(question):
+    """Whether a question makes plain that it is after what the Japanese in it means. "How does it run?" is not: the Japanese
+    word itself would answer it."""
+    return bool(_MEANING_WANTED.search(plain(question, fold=False)))
+
+
+def mentions(text, accepted):
+    """Whether a long line of his says one of the answers, in so many words, among the rest of what it says."""
+    words = f" {plain(text, fold=False)} "
+    return len(words.split()) > _GUESS_WORDS and any(f" {one} " in words for one in (plain(answer, fold=False) for answer in accepted) if len(one) > 2)
+
+
+def kana_only(text):
+    """The Japanese of a word alone: を of 「を」 or of を particle."""
+    return "".join(SCRIPT.findall(str(text or "")))
 
 
 def steers(text):

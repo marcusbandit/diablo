@@ -236,14 +236,17 @@ Window {
         "panel-now-ruby": { mood: "asleep", panel: { view: "now", card: { title: "Diablo", persona: "diablo", lines: win.rubyText } } },
         "card-ruby": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: win.rubyText }] },
         "card-ruby-captions": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: [win.rubyText[0]], said: win.rubyLines(2) }] },
-        "card-ruby-practice": { mood: "listening", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "practice", title: "Japanese", persona: "diablo", big: "", lines: [],
-            practice: { ask: "明日は雨です", say: "", colour: "yellow", word: "雨", pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }], right: 11, missed: 2,
-                was: { line: "天気", meaning: "weather", right: true, colour: "green", pitch: null } } }] },
-        "card-ruby-practice-new": { mood: "listening", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "practice", title: "Japanese", persona: "diablo", big: "", lines: [],
-            practice: { ask: "犬", say: "", colour: "new", word: "", pitch: [{ moras: [["い", 0], ["ぬ", 1]], drop: true }], right: 0, missed: 0, was: null } }] },
-        "card-ruby-practice-say": { mood: "listening", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "practice", title: "Japanese", persona: "milim", big: "", lines: [],
-            practice: { ask: "", say: "see you tomorrow", colour: "red", word: "", pitch: null, right: 11, missed: 3,
-                was: { line: "明日は雨です", meaning: "it will rain tomorrow", right: false, colour: "red", pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }] } } }] },
+        "card-ruby-practice": win.practising("diablo", win.heardLine({ question: "The forecast comes on before you leave the house. 明日は雨です。 What does that tell you, in English?" }), win.answered.right),
+        "card-ruby-practice-new": win.practising("diablo", { id: "q2", question: "A neighbour points at the garden and says 犬. What is it, in English?", ask: "犬", say: "", colour: "new", word: "",
+            pitch: [{ moras: [["い", 0], ["ぬ", 1]], drop: true }], right: 0, missed: 0, last: null }, null),
+        "card-ruby-practice-talking": Object.assign(win.practising("diablo", win.heardLine({}), win.answered.right),
+            { spoken: { id: "c9", section: "practice", state: "live", text: "I think 明日 is tomorrow, and 雨 is" } }),
+        "card-ruby-practice-unheard": win.practising("milim", win.heardLine({ last: { id: "q2", client_id: "c8", text: "It will brain tomorrow", understood: "It will rain tomorrow", verdict: "unclear", mark: "unheard" } }), win.answered.right),
+        "card-ruby-practice-say": win.practising("milim", { id: "q3", question: "You are leaving a friend at the station. How do you say see you tomorrow in Japanese?", ask: "", say: "see you tomorrow", colour: "red", word: "",
+            pitch: null, right: 11, missed: 3, last: null }, win.answered.wrong),
+        "card-ruby-practice-long": Object.assign(win.practising("milim", { id: "q3", question: "You want the window shut. How do you ask for that in Japanese?", ask: "", say: "please close the window", colour: "yellow", word: "",
+            pitch: null, right: 4, missed: 1, last: null }, win.answered.corrected),
+            { spoken: { id: "c9", section: "practice", state: "final", text: "So window is 窓, and the small word after it is を because I am doing something to the window, so then it would be 窓を閉めてください, I think." } }),
         "panel-history-search": { mood: "asleep", panel: { view: "history", query: "basil" } },
         "panel-tasks": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "all" } },
         "panel-tasks-calm": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "calm" } },
@@ -342,6 +345,23 @@ Window {
     readonly property var shownCards: Cap.among(win.s.cards ?? [], win.wordsCard)
     readonly property bool cardsUp: shownCards.length > 0
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(s.mood)
+
+    // Japanese practice as voice/presence.py writes it, with made-up lines.
+    function practising(persona: string, open: var, was: var): var {
+        return { mood: "listening", persona: persona, at: [240, 40], screen: [760, 900], grab: 2000,
+            cards: [{ id: "a", kind: "practice", title: "Japanese", persona: persona, big: "", lines: [], practice: Object.assign({}, open, { was: was }) }] };
+    }
+    function heardLine(more: var): var {
+        return Object.assign({ id: "q2", question: "明日は雨です。 What does that tell you, in English?", ask: "明日は雨です", say: "", colour: "yellow", word: "雨", right: 11, missed: 2, last: null,
+            pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }] }, more);
+    }
+    readonly property var answered: ({
+        right: { id: "q1", line: "天気", reading: "てんき", meaning: "weather", right: true, mark: "right", said: "The weather.", understood: "", colour: "green", pitch: null, word: null, small: [] },
+        wrong: { id: "q1", line: "明日は雨です", reading: "あしたはあめです", meaning: "it will rain tomorrow", right: false, mark: "wrong", said: "Ashita wa yuki desu", understood: "明日は雪です", colour: "red",
+            word: { word: "雨", reading: "あめ", meaning: "rain" }, small: [{ word: "は", does: "what you are talking about" }],
+            pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }] },
+        corrected: { id: "q1", line: "傘を持っていきます", reading: "かさをもっていきます", meaning: "I will take an umbrella", right: false, mark: "corrected", said: "Kasa wo motte ikimas", understood: "", colour: "yellow", pitch: null,
+            word: { word: "傘", reading: "かさ", meaning: "umbrella" }, small: [{ word: "を", does: "what it is done to" }] } })
 
     // The orb and its pill, as shell.qml groups them, beside the cursor.
     // A scene's `place` is where the card was dragged to; with cards, his words stand beside it.
@@ -544,6 +564,7 @@ Window {
                     width: cards.width
                     info: modelData
                     unsent: win.s.unsent === true
+                    spoken: win.s.spoken ?? null
                     labelled: win.s.labelled === true
                     expressive: win.s.expressive === true
                     commands: win.sampleRuns

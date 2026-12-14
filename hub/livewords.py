@@ -1,9 +1,12 @@
 """What he is saying right now, word by word, for every screen that shows the chat.
 
 The ears send the words of an utterance while he speaks (POST /v1/ears/words) and the hub passes them on
-as `live_words` events. They are for the eye only: kept in memory, never stored, never given to the brain
-and never logged. The final transcript arrives on its own as POST /v1/chat with the same client id, and
+as `live_words` events. They are for the eye only: kept in memory while he speaks and never logged. The final transcript arrives on its own as POST /v1/chat with the same client id, and
 takes their place: one `final` event with the text as it is stored, after which late words are dropped.
+
+What he said never goes away unread. An utterance that came to nothing, misheard, refused, cancelled or settled at
+his desk, ends in a `final` event as well, and leave() gives it to its caller to keep in the conversation it was said
+in (server.keep_said()). Only sound that was nobody talking to us is taken down, as `gone`.
 
 Every event carries ttl_s: a screen that hears nothing more for that long takes the words down itself, so
 a hub or an ears that goes away never leaves a bubble behind."""
@@ -71,11 +74,29 @@ def take(client_id, text, seq, persona, section=CHAT, now=None):
 
 
 def drop(client_id):
-    """The utterance came to nothing: a false wake, a cancelled or an empty one."""
+    """It was noise, or somebody else: the words go away."""
     with _lock:
         entry = _close(str(client_id))
         if entry is not None:
             events.publish(_event(entry, GONE))
+
+
+def leave(client_id, text="", persona=None, section=CHAT, now=None):
+    """The utterance came to nothing, but he said it: the words stay. Gives what is to be kept of it, or None when
+    there were none or they are kept already. text is the full transcription, when there is one by now."""
+    now = time.time() if now is None else now
+    client_id = str(client_id)
+    with _lock:
+        if client_id in _closed:
+            return None
+        entry = _close(client_id)
+        if entry is None:
+            if not str(text).strip():
+                return None
+            entry = {"id": client_id, "since": now, "text": "", "persona": persona or "diablo", "section": PRACTICE if section == PRACTICE else CHAT}
+        entry.update(text=str(text).strip()[:MAX_CHARS] or entry["text"], state=FINAL, at=now)
+        events.publish(_event(entry))
+    return dict(entry)
 
 
 def final(client_id, text, persona=None, now=None):
@@ -93,13 +114,10 @@ def final(client_id, text, persona=None, now=None):
             events.publish(_event(entry))
 
 
-def stored(client_id, section=CHAT):
-    """His line is in the history now, under the same client id, so the screens have it from there. Words
-    shown somewhere else than where the line ended up are taken down."""
+def stored(client_id):
+    """His line is in the history now, under the same client id, so the screens have it from there."""
     with _lock:
-        entry = _close(str(client_id))
-        if entry is not None and entry["section"] != section:
-            events.publish(_event(entry, GONE))
+        _close(str(client_id))
 
 
 def message_added(message_id, source, meta):
@@ -109,13 +127,14 @@ def message_added(message_id, source, meta):
 
 
 def settle(client_id, practised=False):
-    """The turn is over. Words whose line was kept nowhere go away."""
+    """The turn is over. Gives the words of a line that was kept nowhere, to be kept now, else None."""
     if client_id is None:
-        return
+        return None
     if practised:
-        stored(client_id, PRACTICE)
-    else:
-        drop(client_id)
+        stored(client_id)
+        return None
+    with _lock:
+        return leave(client_id) if str(client_id) in _live else None
 
 
 def snapshot(now=None):

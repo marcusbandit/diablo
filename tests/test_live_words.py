@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, events, livewords, server
+from hub import brains, db, devices, events, livewords, practice, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -90,10 +90,22 @@ class TestUtterance(Words):
         livewords.final("a", "Turn on.", now=10)
         self.assertFalse(livewords.take("a", "turn on the", 2, "diablo", now=100))
 
-    def test_practice_words_that_end_up_in_the_chat_leave_practice(self):
+    def test_practice_words_that_end_up_in_the_chat_stay_up(self):
         livewords.take("a", "what time is it", 1, "diablo", livewords.PRACTICE, now=10)
+        livewords.final("a", "What time is it?", now=11)
         livewords.stored("a")
-        self.assertEqual([state for _, state, _ in self.states()], ["live", "gone"])
+        self.assertEqual([state for _, state, _ in self.states()], ["live", "final"])
+
+    def test_words_nothing_came_of_stay_and_are_given_to_be_kept_once(self):
+        livewords.take("a", "the kettle is", 1, "milim", livewords.PRACTICE, now=10)
+        kept = livewords.leave("a", "The kettle is on.", now=11)
+        self.assertEqual((kept["text"], kept["persona"], kept["section"]), ("The kettle is on.", "milim", livewords.PRACTICE))
+        self.assertIsNone(livewords.leave("a", "The kettle is on.", now=12))
+        self.assertEqual(self.states(), [("a", "live", "the kettle is"), ("a", "final", "The kettle is on.")])
+
+    def test_words_the_hub_forgot_are_kept_from_what_the_ears_send(self):
+        self.assertIsNone(livewords.leave("a"))
+        self.assertEqual(livewords.leave("b", "the kettle", "diablo", livewords.CHAT, now=9)["text"], "the kettle")
 
 
 class TestHub(Words):
@@ -126,7 +138,7 @@ class TestHub(Words):
         self.assertEqual(self.client.post("/v1/ears/words", headers={"X-Diablo-Token": str(token)},
                                           json={"id": "a"}).status_code, 403)
 
-    def test_words_are_never_stored_and_never_reach_the_brain(self):
+    def test_a_live_reading_is_not_stored_and_never_reaches_the_brain(self):
         self.assertTrue(self.say("tern on the lamb").json()["taken"])
         self.assertEqual(db.get_messages(10), [])
         response, ask = self.chat()
@@ -136,18 +148,53 @@ class TestHub(Words):
         self.assertEqual(self.states(), [("ears-1", "live", "tern on the lamb"), ("ears-1", "final", "Turn on the lamp.")])
         self.assertFalse(self.say("late", 9).json()["taken"])
 
-    def test_a_turn_that_failed_takes_the_words_down(self):
+    def test_a_turn_that_failed_keeps_what_he_said(self):
         self.say("turn on")
-        with mock.patch.object(db, "add_message", side_effect=RuntimeError):
+        with mock.patch.object(server, "chat_turn", mock.AsyncMock(side_effect=RuntimeError)):
             with self.assertRaises(RuntimeError):
                 self.chat()
-        self.assertEqual([state for _, state, _ in self.states()], ["live", "final", "gone"])
+        self.assertNotIn("gone", [state for _, state, _ in self.states()])
+        kept = db.get_messages(10)
+        self.assertEqual([(m["role"], m["text"], m["meta"]["client_id"]) for m in kept], [("user", "Turn on the lamp.", "ears-1")])
+        response, _ = self.chat()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([m["role"] for m in db.get_messages(10)], ["user", "assistant"])
 
-    def test_over_takes_them_down(self):
+    def test_words_no_request_came_of_are_kept(self):
         self.say("turn on")
-        self.say("", over=True)
-        self.assertEqual([state for _, state, _ in self.states()], ["live", "gone"])
+        self.say("turn on the", over=True)
+        self.assertEqual(self.states()[-1], ("ears-1", "final", "turn on the"))
         self.assertFalse(self.say("turn on the", 3).json()["taken"])
+        self.assertEqual([(m["role"], m["text"]) for m in db.get_messages(10)], [("user", "turn on the")])
+
+    def test_words_in_practice_are_kept_among_its_lines(self):
+        practice.start("diablo", 1_800_000_000.0)
+        self.say("the umbrella", section="practice")
+        self.say("the umbrella maybe", over=True, section="practice")
+        self.assertEqual(db.get_messages(10), [])
+        mine = [line for line in practice.view()["session"]["lines"] if line["role"] == "user"]
+        self.assertEqual([(line["text"], line["client_id"]) for line in mine], [("the umbrella maybe", "ears-1")])
+
+    def test_an_answer_that_came_as_practice_ended_is_kept(self):
+        self.say("the umbrella", section="practice")
+        response = self.client.post("/v1/chat", headers=HEADERS, json={
+            "text": "The umbrella.", "client_id": "ears-1", "source": "voice", "practice": "a-question-that-is-gone"})
+        self.assertEqual(response.json()["verdict"], "ended")
+        self.assertEqual([(m["role"], m["text"]) for m in db.get_messages(10)], [("user", "The umbrella.")])
+
+    def test_words_that_cannot_be_kept_never_block_the_next_try(self):
+        self.say("turn on")
+        with mock.patch.object(server, "keep_said", side_effect=OSError("disk full")), \
+                mock.patch.object(server, "chat_turn", mock.AsyncMock(side_effect=RuntimeError)):
+            with self.assertRaises(RuntimeError):
+                self.chat()
+        self.assertEqual(self.chat()[0].status_code, 200)
+
+    def test_only_noise_goes_away(self):
+        self.say("turn on")
+        self.say("turn on", over=True, noise=True)
+        self.assertEqual([state for _, state, _ in self.states()], ["live", "gone"])
+        self.assertEqual(db.get_messages(10), [])
 
     def test_a_screen_that_connects_mid_sentence_gets_the_words_so_far(self):
         self.say("turn on the")

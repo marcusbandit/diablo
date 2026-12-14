@@ -38,7 +38,7 @@ import numpy as np
 
 from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, floor, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import spoken as kept
-from . import livewords
+from . import livewords, whole
 from . import state as vstate
 from hub import coach, cues, feelings, personas, practice_lines, sentences
 from .dictation import NAME as DIABLO_SAID
@@ -804,17 +804,20 @@ def _start_early(clip, probe, early, noise=stt.is_noise):
     return job
 
 
-def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), meaning="", readings=None):
+def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), meaning="", readings=None, said=None):
     """The words in audio. fallback lets a failed gvoice hand the clip to Groq through the hub;
     only a request's final words ask for it, so checks, dictation and training never pay for a
     cloud call. japanese says a Japanese answer was asked for, expect which, meaning its English, and
-    readings a list that gets every way it was heard. tl gets stt_via."""
+    readings a list that gets every way it was heard, and said what he heard last in a talk about Japanese.
+    tl gets stt_via."""
     TMP.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".wav", dir=TMP, delete=False) as handle:
         path = handle.name
     try:
         stt.write_wav(audio, wake.RATE, path)
         heard_as = {"japanese": True, "expect": expect, "meaning": meaning, "readings": readings} if japanese else {}
+        if said is not None:
+            heard_as.update(said=said, readings=readings)
         text, via = stt.transcribe(path, cfg, fallback, **heard_as)
         if tl is not None:
             tl.note(stt_via=via)
@@ -2288,7 +2291,8 @@ def own_voice(cfg, tap=None, slack=0.0):
 
 def live_words(cfg, tl, **more):
     """His words on the screens while he says them (voice/livewords.py), kept on the turn's Timeline so
-    they end with it: answer_words hands them to the chat request, anything else takes them down."""
+    they end with it: answer_words hands them to the chat request, and after anything else the hub keeps them unless they
+    were noise or somebody else's."""
     coached = more.get("section") == "practice" or coach.coaching(cfg.get)
     tl.live = livewords.LiveWords(cfg, persona=tl.info.get("persona") or ADDRESSED["persona"], coach=coached, **more)
     return tl.live
@@ -2703,6 +2707,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         # past the wake check is caught here, before anything reaches the hub.
         log.info("request refused, voice %.3f against his talk", voice)
         tl.note(outcome=f"refused, voice {voice:.2f}")
+        tl.drop_live(noise=True)
         if not window:
             chime.play("never")
         return False
@@ -2726,6 +2731,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     if stt.is_noise(text):
         log.info("woke, transcript empty or noise: %r", text)
         tl.note(outcome="noise")
+        tl.drop_live(noise=True)
         if not window:
             chime.play("never")
         return False
@@ -2762,6 +2768,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         if named:
             tl.note(persona=address(named[-1]))
         tl.note(outcome="name again" if in_loop else "name alone, listening")
+        tl.drop_live(noise=True)
         return True
     if not quiet and commands.loop_intent(text) == "start":
         tl.note(outcome="speech control on")
@@ -3031,6 +3038,7 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
         # He was dictating into another app, not talking to Diablo.
         log.info("loop: dictation is on, line ignored")
         tl.note(outcome="ignored, dictating")
+        tl.drop_live(noise=True)
         return None
     checked = time.monotonic()
     ok, voice = talk_ok(audio, cfg)
@@ -3039,6 +3047,7 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     if not ok:
         log.info("loop: line refused, voice %.3f against his talk", voice)
         tl.note(outcome=f"refused, voice {voice:.2f}")
+        tl.drop_live(noise=True)
         return None
     if heard.local == "name":
         tl.note(text=heard.text)
@@ -3061,6 +3070,7 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     if stt.is_noise(text):
         log.info("loop: transcript empty or noise: %r", text)
         tl.note(outcome="noise")
+        tl.drop_live(noise=True)
         return None
     log.info("loop heard: %s", text)
     if bare_name(text):
@@ -3133,7 +3143,7 @@ NAME_CALLS = ("hey", "hi", "hello", "oi", "ok", "okay", "yo", "um", "uh", "hm", 
 def name_break(mic, settings, speaker, vad, detector, tap, heard, tl):
     """A speech control line that was only the name: its own timeline ends here, so it does not
     take in the request and the answer that follow, then the break."""
-    tl.drop_live()
+    tl.drop_live(noise=True)
     tl.note(outcome="name, listening for the request")
     tl.mark("end")
     tl.save()
@@ -3605,6 +3615,7 @@ class PracticeDesk:
         self.seen = None
         self.opened = None
         self.readings = {}
+        self.said = ""
 
     def cfg(self):
         return self.settings.get()
@@ -3629,6 +3640,7 @@ class PracticeDesk:
 
     def prepare(self, item):
         self.persona(item)
+        whole.warm()
         ready = [line for line in (*item.get("ahead", []), item.get("filler")) if line]
         self.speaker.keep_ready([practice_lines.calmly(line) for line in ready], self.cfg())
         self.opened = item.get("id")
@@ -3644,6 +3656,7 @@ class PracticeDesk:
     def say(self, lines, item):
         """True when his name cut it off."""
         self.persona(item)
+        self.said = " ".join(str(line) for line in lines)
         lines = [practice_lines.calmly(line) for line in lines]
         tl = self.tl or timeline.Timeline("practice")
         self.speaker.follow_on()
@@ -3674,7 +3687,7 @@ class PracticeDesk:
             heard = self._listen(item)
         finally:
             if heard is None or heard.why:
-                self.tl.drop_live()
+                self.tl.drop_live(noise=heard is not None and heard.why == "not him")
         return heard
 
     def _listen(self, item):
@@ -3690,11 +3703,12 @@ class PracticeDesk:
         self.seen = surroundings.Snapshot()
         item_who = personas.valid(item.get("persona")) or speaking_as(tl)
         asked = {"japanese": True, "expect": item.get("accept") or (), "meaning": item.get("meaning") or ""} if practice.speaking(item) else {}
+        told = self.said or str(item.get("question") or "")
         self.readings = {}
 
         def words_in(clip, timed=None, **more):
             heard_as = []
-            words = transcribe(clip, cfg, timed, **more, **asked, **({"readings": heard_as} if asked else {}))
+            words = transcribe(clip, cfg, timed, said=told, readings=heard_as, **more, **asked)
             self.readings[words] = heard_as
             return words
 
@@ -3711,7 +3725,7 @@ class PracticeDesk:
                            ends=lambda quiet, words: practice.ends(item, quiet, words), early_talk_s=practice.EARLY_TALK_S,
                            noise=lambda words: False, no_speech_s=practice.LISTEN_S, interrupt=lambda: PENDING.has_speech(item_who) or not self.may(),
                            judge=own_voice(cfg, self.tap, 0.0),
-                           live=live_words(cfg, tl, section="practice", japanese=bool(asked)))
+                           live=live_words(cfg, tl, section="practice", japanese=bool(asked), said=told))
         audio, spoke = heard
         if not spoke:
             set_state("thinking", step="")

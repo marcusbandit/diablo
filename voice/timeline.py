@@ -57,10 +57,10 @@ class Timeline:
         self.topic = ""
         self.lead = ""
 
-    def drop_live(self):
-        """Takes his live words down (voice/livewords.py), unless a chat request took them over."""
+    def drop_live(self, noise=False):
+        """No chat request takes his live words over: the hub keeps them, unless they were noise (voice/livewords.py)."""
         if self.live is not None:
-            self.live.drop()
+            self.live.drop(self.info.get("text") or "", noise)
 
     def mark(self, name, at=None):
         """A point, once: the first mark of a name wins."""

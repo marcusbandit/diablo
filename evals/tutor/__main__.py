@@ -35,7 +35,8 @@ def told(entry):
     near = entry["kind"] == answers.SAY and any(answers.near(one, open_one["accept"]) for one in entry["heard"]) \
         and not answers.clearly_other(entry["heard"], open_one["accept"])
     return tutor.prompt(open_one, entry["asked"], entry["heard"], following(entry), [*entry["before"], ("You", entry["asked"])], entry["standing"],
-                        known=[{"word": one["line"], "meaning": one["meaning"]} for one in practice_words.BANK[:12]], aid=teaching.of(open_one["target"]), close=open_one["line"] if near else "", scene=teaching.scene(open_one))
+                        known=[{"word": one["line"], "meaning": one["meaning"]} for one in practice_words.BANK[:12]], aid=teaching.of(open_one["target"]), close=open_one["line"] if near else "", scene=teaching.scene(open_one),
+                        small=entry["small"])
 
 
 def problems(entry, found):
@@ -48,6 +49,12 @@ def problems(entry, found):
     word = item(entry["word"], entry["kind"])["reading"]
     if entry["missed"] is not None and entry["missed"] != (answers.sound(word) in map(answers.sound, found["missed"])):
         out.append("the word is not among the missed" if entry["missed"] else "the word is among the missed")
+    if entry["explains"] and entry["explains"] not in found["explained"]:
+        out.append(f"{entry['explains']} is not explained")
+    if entry["corrected"] is not None and entry["corrected"] != found["corrected"]:
+        out.append("he was given the word, and it does not say so" if entry["corrected"] else "he was not given the word")
+    if entry["stays"] and found["next"]:
+        out.append("it moves on")
     return out
 
 

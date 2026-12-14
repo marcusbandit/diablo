@@ -100,3 +100,20 @@ function among(cards, words) {
     const later = cards.findIndex(c => c.kind !== "call" && (c.at ?? 0) > words.at);
     return later < 0 ? cards.concat([words]) : cards.slice(0, later).concat([words], cards.slice(later));
 }
+
+// His words on the practice card, {text, understood, mark, growing}: the ones coming in, until that very line has been
+// judged, and after that what it came to while its question is still the open one.
+function practised(info, spoken) {
+    const last = info?.last ?? null;
+    if (spoken?.text && spoken.section === "practice" && (!last || spoken.id !== last.client_id))
+        return { text: spoken.text, understood: "", mark: "", growing: spoken.state !== "final" };
+    return last?.text && last.id === info.id ? { text: last.text, understood: last.understood ?? "", mark: last.mark ?? "", growing: false } : null;
+}
+
+// What stands under the line he is done with: the word it was for with its reading and meaning, then the small words
+// he is still learning with what they do.
+function parts(was) {
+    const word = was?.word ?? null;
+    const read = word && word.reading && word.reading !== word.word ? `${word.word}  ${word.reading}` : word?.word;
+    return (word ? [{ word: read, does: word.meaning }] : []).concat(was?.small ?? []);
+}

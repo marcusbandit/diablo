@@ -1,6 +1,7 @@
 """His words as he says them, on the ears' side: voice/livewords.py and what record() hands it."""
 
 import json
+import queue
 import socket
 import sys
 import threading
@@ -39,12 +40,12 @@ class Hub:
         self.posts, self.taken, self.fails = [], taken, fails
         self.changed = threading.Condition()
 
-    def __call__(self, cfg, client_id, text="", seq=0, persona="diablo", section="diablo", over=False):
+    def __call__(self, cfg, client_id, text="", seq=0, persona="diablo", section="diablo", over=False, noise=False):
         with self.changed:
             if self.fails:
                 self.fails -= 1
                 raise OSError("away")
-            self.posts.append({"id": client_id, "text": text, "seq": seq, "persona": persona, "section": section, "over": over})
+            self.posts.append({"id": client_id, "text": text, "seq": seq, "persona": persona, "section": section, "over": over, "noise": noise})
             self.changed.notify_all()
         return self.taken
 
@@ -111,7 +112,17 @@ class TestLiveWords(LiveCase):
         live.feed(BLOCK, spoke=True)
         self.assertTrue(hub.until(lambda posts: posts))
 
-    def test_a_cancelled_turn_takes_the_words_down(self):
+    def test_a_turn_nothing_came_of_gives_the_hub_his_words_to_keep(self):
+        hub = Hub()
+        live = self.live(hub)
+        live.feed(BLOCK)
+        self.says("never")
+        self.assertTrue(hub.until(lambda posts: posts))
+        live.drop("Never mind.")
+        self.assertTrue(hub.until(lambda posts: posts[-1]["over"]))
+        self.assertEqual((hub.posts[-1]["text"], hub.posts[-1]["noise"]), ("Never mind.", False))
+
+    def test_without_a_transcription_the_words_he_saw_are_kept(self):
         hub = Hub()
         live = self.live(hub)
         live.feed(BLOCK)
@@ -119,6 +130,18 @@ class TestLiveWords(LiveCase):
         self.assertTrue(hub.until(lambda posts: posts))
         live.drop()
         self.assertTrue(hub.until(lambda posts: posts[-1]["over"]))
+        self.assertEqual(hub.posts[-1]["text"], "never")
+
+    def test_words_the_reader_cannot_keep_up_with_stay_where_they_are(self):
+        hub = Hub()
+        live = self.live(hub)
+        live.feed(BLOCK)
+        self.says("so far")
+        self.assertTrue(hub.until(lambda posts: posts))
+        with mock.patch.object(live._blocks, "put_nowait", side_effect=queue.Full):
+            live.feed(BLOCK)
+        self.assertFalse(hub.until(lambda posts: posts[-1]["over"], 0.3))
+        self.assertEqual(live.hand_over(), live.id)
 
     def test_words_handed_to_the_chat_are_left_alone(self):
         hub = Hub()
@@ -177,8 +200,8 @@ class TestLiveWords(LiveCase):
         self.assertTrue(hub.until(lambda posts: posts[-1]["text"] == "I think よし"))
 
     def test_coach_mode_is_asked_of_the_service(self):
-        for more, asks in (({"coach": True}, {"language": "coach"}), ({}, {"language": "auto"}),
-                           ({"coach": True, "japanese": True}, {"language": "japanese", "without_coach": "ja"})):
+        for more, asks in (({"coach": True, "said": "What is a かさ?"}, {"language": "coach", "said": "What is a かさ?"}), ({}, {"language": "auto"}),
+                           ({"coach": True, "japanese": True}, {"language": "japanese", "without_coach": "ja", "said": ""})):
             live = self.live(Hub(), **more)
             live.feed(BLOCK)
             self.far.settimeout(5)

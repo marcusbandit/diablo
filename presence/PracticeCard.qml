@@ -1,29 +1,62 @@
 import QtQuick
+import "captions.js" as Cap
 
-// The open question of a Japanese practice session (voice/practice.py): the line he hears, or the
-// English he is to say in Japanese, large, with the colour of its word above it and its pitch accent
-// beside it, and under it the one he just answered, in the colour his answer gave it. The pitch accent of
-// one he had to say himself comes there too.
+// Japanese practice (voice/practice.py) on one card. On top the question that is open, with the line it is
+// about, its colour and pitch accent, and what he is saying to it, live and then as it was heard. Under the rule the
+// one he just answered: his words, how it went, and the line and its word with reading and meaning. Nothing
+// above the rule tells the answer.
 Column {
     id: practice
 
     required property var style
     property var readings: null
-    property var info: ({})       // {ask, say, colour, word, pitch, right, missed, was: {line, meaning, right, colour, pitch}}
+    property var info: ({})       // voice/presence.py, show_practice()
+    property var spoken: null     // his words as they come, {id, text, section, state}
     readonly property bool listening: (practice.info.ask ?? "") !== ""
+    readonly property string question: practice.info.question ?? ""
     readonly property var was: practice.info.was ?? null
+    readonly property var mine: Cap.practised(practice.info, practice.spoken)
     readonly property int asked: (practice.info.right ?? 0) + (practice.info.missed ?? 0)
 
     spacing: 14
     topPadding: 4
     bottomPadding: 4
 
-    WordColour {
-        id: standing
+    Item {
+        width: parent.width
+        height: Math.max(standing.height, count.height)
+        visible: standing.visible || count.visible
 
-        style: practice.style
-        colour: practice.info.colour ?? ""
-        word: practice.info.word ?? ""
+        WordColour {
+            id: standing
+
+            style: practice.style
+            colour: practice.info.colour ?? ""
+            word: practice.info.word ?? ""
+        }
+
+        Text {
+            id: count
+
+            anchors.right: parent.right
+            visible: practice.asked > 0
+            text: `${practice.info.right ?? 0}/${practice.asked}`
+            color: practice.style.text
+            font.family: practice.style.family
+            font.pixelSize: practice.style.caption
+            font.features: ({ "tnum": 1 })
+        }
+    }
+
+    Ruby {
+        width: parent.width
+        height: implicitHeight
+        visible: text !== ""
+        text: practice.question || (practice.listening ? "" : practice.info.say ?? "")
+        readings: practice.listening ? null : practice.readings
+        color: practice.listening ? practice.style.text : practice.style.strong
+        family: practice.style.family
+        size: practice.listening ? practice.style.body : practice.style.read
     }
 
     Item {
@@ -60,99 +93,120 @@ Column {
         }
     }
 
-    Text {
+    Said {
         width: parent.width
-        visible: !practice.listening && text !== ""
-        text: practice.info.say ?? ""
-        color: practice.style.strong
-        font.family: practice.style.family
-        font.pixelSize: practice.style.big
-        font.weight: Font.DemiBold
-        wrapMode: Text.Wrap
+        height: implicitHeight
+        style: practice.style
+        readings: practice.readings
+        text: practice.mine?.text ?? ""
+        understood: practice.mine?.understood ?? ""
+        mark: practice.mine?.mark ?? ""
+        growing: practice.mine?.growing === true
     }
 
     Item {
         width: parent.width
-        height: 30
-        visible: practice.asked > 0
+        height: 13
+        visible: !!practice.was
 
-        Canvas {
-            id: mark
-
-            readonly property bool got: practice.was?.right === true
-            property color ink: mark.got ? practice.style.ok : practice.style.fail
-
-            visible: !!practice.was
+        Rectangle {
             anchors.verticalCenter: parent.verticalCenter
-            width: 16
-            height: 16
-            onInkChanged: requestPaint()
-            onGotChanged: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.reset();
-                ctx.strokeStyle = mark.ink;
-                ctx.lineWidth = 2;
-                ctx.lineCap = "round";
-                ctx.lineJoin = "round";
-                ctx.beginPath();
-                if (mark.got) {
-                    ctx.moveTo(2, 8.5);
-                    ctx.lineTo(6.5, 13);
-                    ctx.lineTo(14, 3.5);
-                } else {
-                    ctx.moveTo(3, 3);
-                    ctx.lineTo(13, 13);
-                    ctx.moveTo(13, 3);
-                    ctx.lineTo(3, 13);
-                }
-                ctx.stroke();
+            width: parent.width
+            height: 1
+            color: practice.style.faint
+        }
+    }
+
+    Said {
+        width: parent.width
+        height: implicitHeight
+        style: practice.style
+        readings: practice.readings
+        text: practice.was?.said ?? ""
+        understood: practice.was?.understood ?? ""
+        mark: practice.was?.mark ?? (practice.was?.right ? "right" : "wrong")
+    }
+
+    Column {
+        width: parent.width
+        visible: !!practice.was
+        spacing: 6
+
+        Item {
+            width: parent.width
+            height: line.height
+
+            Ruby {
+                id: line
+
+                width: parent.width - (after.visible ? after.width + 14 : 0)
+                height: implicitHeight
+                text: practice.was?.line ?? ""
+                readings: practice.readings
+                color: practice.style.strong
+                family: practice.style.family
+                size: practice.style.read
+            }
+
+            WordColour {
+                id: after
+
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 4
+                style: practice.style
+                colour: practice.was?.colour ?? ""
             }
         }
 
         Text {
-            anchors.left: mark.right
-            anchors.leftMargin: 10
-            anchors.right: after.visible ? after.left : count.left
-            anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !!practice.was
-            text: `${practice.was?.line ?? ""}  ${practice.was?.meaning ?? ""}`
-            color: practice.style.quiet
-            font.family: practice.style.family
-            font.pixelSize: practice.style.caption
-            elide: Text.ElideRight
-        }
-
-        WordColour {
-            id: after
-
-            anchors.right: count.left
-            anchors.rightMargin: 14
-            anchors.verticalCenter: parent.verticalCenter
-            style: practice.style
-            colour: practice.was?.colour ?? ""
-        }
-
-        Text {
-            id: count
-
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: `${practice.info.right ?? 0}/${practice.asked}`
+            width: parent.width
+            visible: text !== ""
+            text: practice.was?.meaning ?? ""
             color: practice.style.text
             font.family: practice.style.family
-            font.pixelSize: practice.style.caption
-            font.features: ({ "tnum": 1 })
+            font.pixelSize: practice.style.body
+            wrapMode: Text.Wrap
+        }
+
+        PitchSteps {
+            width: parent.width
+            visible: phrases.length > 0
+            phrases: practice.was?.pitch ?? []
+            ink: after.visible ? after.ink : practice.style.quiet
+            textColor: practice.style.text
+            family: practice.style.family
+            size: practice.style.caption
         }
     }
-    PitchSteps {
+
+    Grid {
+        id: parts
+
+        readonly property var rows: Cap.parts(practice.was)
+        readonly property real rest: width - columnSpacing - children.reduce((wide, one) => Math.max(wide, one.term ? one.implicitWidth : 0), 0)
+
         width: parent.width
-        visible: phrases.length > 0
-        phrases: practice.was?.pitch ?? []
-        ink: after.visible ? after.ink : practice.style.quiet
-        textColor: practice.style.text
-        family: practice.style.family
-        size: practice.style.caption - 1
+        visible: parts.rows.length > 0
+        columns: 2
+        columnSpacing: 14
+        rowSpacing: 6
+
+        Repeater {
+            model: parts.rows.length * 2
+
+            Text {
+                required property int index
+                readonly property bool term: index % 2 === 0
+                readonly property var row: parts.rows[Math.floor(index / 2)] ?? ({})
+
+                width: term ? implicitWidth : parts.rest
+                text: (term ? row.word : row.does) ?? ""
+                color: term ? practice.style.strong : practice.style.text
+                font.family: practice.style.family
+                font.pixelSize: practice.style.caption
+                wrapMode: term ? Text.NoWrap : Text.Wrap
+            }
+        }
     }
 }
