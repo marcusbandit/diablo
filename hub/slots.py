@@ -1,7 +1,7 @@
 """The few places a service has for requests at the same time, the line being spoken first.
 
 Fish Audio counts requests in flight per account and answers 429 past its limit (hub/fishaudio.py).
-Every request of this process takes a place here first. A line made ahead of time waits while a spoken
+Every line this process has spoken takes a place here first. A line made ahead of time waits while a spoken
 one does, and never takes the last `spare` places, so a line asked for now starts now.
 """
 

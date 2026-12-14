@@ -51,7 +51,8 @@ def _wav_seconds(path):
 # Varied so back to back replies breathe like speech instead of a tape deck.
 GAP_SECONDS = (1.5, 2.5)
 # How long a line asked to be ready waits for its audio, which is on its way, before it is fetched anew.
-READY_WAIT_S = 4.0
+# Longer than Fish is tried again (fishaudio.BUSY_S), so a line already being tried is not begun anew.
+READY_WAIT_S = 8.0
 
 # Jev reads the feelings while the speech is fetched and is usually back first (about 0.3 s against
 # 0.5 s). Once the audio is in, he waits at most this much longer, then speaks with a plain face.
@@ -118,11 +119,13 @@ def skipped(name):
 
 class Reply:
     """What one reply is said in, from its first piece to its last: the voice of tts.order that said the
-    last piece, and the Fish voice the hub had named when it began."""
+    last piece, and the Fish voice the hub named for it. turn is the turn it belongs to (Speaker.settle),
+    None once named is settled."""
 
-    def __init__(self):
+    def __init__(self, named=None):
         self.voice = None
-        self.named = None
+        self.named = named
+        self.turn = None
 
 
 def refused_for_credits(error):
@@ -198,6 +201,9 @@ class Speaker:
         # the settings copy: a voice picked for a reply is said in on that very reply.
         self.voices = {}
         self._once = set()
+        # How many turns each persona has begun, so a voice named for a newer one leaves a reply being said alone.
+        self._turns = dict.fromkeys(personas.PERSONAS, 0)
+        # Set while a message is read aloud: "whole" when he said every line of it before, else "part".
         self.reading = False
         self._ready = {}
 
@@ -265,8 +271,12 @@ class Speaker:
         return engine == wanted or (not self._held() and engine in voices.LOCAL and wanted in voices.LOCAL)
 
     def _fallen(self, cfg):
-        """Whether the reply at hand already left the voice in front, so nothing said in that one fits it."""
-        return self._held() not in (None, *voices.order(cfg.get)[:1])
+        """Whether the reading at hand is not in the voice in front, so nothing kept in that one fits it: it
+        left that voice, or a line still has to be made while that voice is left alone."""
+        front = voices.order(cfg.get)[:1]
+        if self._held() is not None:
+            return self._held() not in front
+        return self.reading != "whole" and any(skipped(name) for name in front)
 
     def use_voice(self, spec):
         persona = personas.valid(spec.get("persona"))
@@ -285,6 +295,7 @@ class Speaker:
         or every persona when none is given, goes back to the settings copy until the hub names a voice
         again, so a voice picked for one reply ends and a default changed in the app is not held back."""
         for who in [persona] if persona else list(personas.PERSONAS):
+            self._turns[who] = self._turns.get(who, 0) + 1
             self.voices.pop(who, None)
             self._once.discard(who)
 
@@ -316,8 +327,7 @@ class Speaker:
         named = dict(self.voices.get(who, {}))
 
         def make():
-            reply = Reply()
-            reply.named = named
+            reply = Reply(named)
             try:
                 with self.speaking_for(who), self._with(reply=reply), self.in_advance(made["turn"]):
                     made["face"] = self.fetch_face(line, cfg, made_ready=False)
@@ -332,11 +342,13 @@ class Speaker:
         return made
 
     def voiced(self, cfg):
-        """The settings narrowed to the speaking persona, with the voice the hub named for her. A reply keeps
-        the one it began in, whatever is named or settled while it is said."""
-        named, reply = self.voices.get(self.persona, {}), self._reply()
+        """The settings narrowed to the speaking persona, with the voice the hub named for her. A reply takes a
+        voice picked for its own turn, and keeps it when a newer turn begins while it is said."""
+        named, turn, reply = self.voices.get(self.persona, {}), self._turns.get(self.persona, 0), self._reply()
         if reply is not None:
             if reply.named is None:
+                reply.turn = turn
+            if reply.turn == turn:
                 reply.named = dict(named)
             named = reply.named
         return {**personas.voiced(cfg or {}, self.persona), **named}
@@ -753,7 +765,11 @@ class Speaker:
                 wav.local = True
                 self._took(wav, "piper")
         if isinstance(wav, TimedWav) and wav.engine:
-            wav.standin = wav.engine != voices.order(cfg.get)[0]
+            wav.standin = wav.engine not in voices.order(cfg.get)[:1]
+        if wav is None and self._held() in voices.LOCAL:
+            # The local voice that took the reply over is gone too, so the cloud ones get another chance.
+            self._reply().voice = None
+            return self._fetch(text, cfg)
         return wav
 
     def _enter_hold(self, cfg):

@@ -24,7 +24,7 @@ Opening a question asked Fish for every line kept ready for it and for the quest
 requests at once. Fish takes 5 at a time on pay as you go (`ratelimit-limit-concurrency`), answers the
 rest with a 429 and names no time to come back, and each refused piece went to the next voice alone.
 
-- Every request to Fish takes one of four places first (`fishaudio.PLACES`, hub/slots.py). The fifth is
+- Every spoken line takes one of four places at Fish first (`fishaudio.PLACES`, hub/slots.py). The fifth is
   left to the other box that speaks with the same key. A line made ahead (`keep_ready`, the
   acknowledgement bank) uses at most three of them and waits while a spoken line does, so the line asked
   for now starts now. One kept ready that is asked for before its turn came moves to the front, and one
@@ -34,7 +34,8 @@ rest with a 429 and names no time to come back, and each refused piece went to t
   then, unless it is longer than that. A request silent for 15 s counts as failed.
 - Only then does the next voice take the line, and the rest of the reply with it (`tts.Reply`), even when
   Fish is back before the end. Fish is left alone for a minute after that, so the next part of the same
-  answer does not switch back. A reply also keeps the Fish voice the hub had named when it began.
+  answer does not switch back. A reply takes a Fish voice picked for its own turn, and keeps it when a
+  newer turn begins while it is said.
 - A line made ahead is made in the voice in front or not at all, and it is only used in a reply that is in
   that voice. What another voice said is never kept as the chosen one (voice/spoken.py).
 

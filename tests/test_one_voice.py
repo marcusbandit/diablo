@@ -183,6 +183,7 @@ class TestBurst(Case):
     def test_a_wait_longer_than_the_line_can_take_is_not_waited_for(self):
         error = fishaudio.Error("full", 429, retry_after=30)
         self.assertIsNone(fishaudio.retry_in(error, 1, 0.0))
+        self.assertGreater(fishaudio.retry_in(fishaudio.Error("full", 429, retry_after=0.0), 1, 0.0), 0.1)
         self.assertIsNone(fishaudio.retry_in(fishaudio.Error("refused", 400), 1, 0.0))
         self.assertIsNone(fishaudio.retry_in(fishaudio.Error("no credit", 402, credits=True), 1, 0.0))
         self.assertIsNone(fishaudio.retry_in(httpx.ReadTimeout("silent"), 1, 0.0))
@@ -262,8 +263,45 @@ class TestOutage(Case):
         self.assertGreater(usage.OUT_SKIPS["cartesia"], 3600)
 
 
+    def test_no_voice_in_the_order_still_leaves_piper(self):
+        piper = tts.TimedWav(b"RIFF").by("piper", "", "")
+        with mock.patch.object(self.speaker, "_piper_wav", return_value=piper):
+            self.speaker.say_stream(COACH[:2], {"tts.order": "fish", "tts_provider": "none"})
+        self.assertEqual([voice for _, voice in self.played], ["piper"] * 2)
+
+    def test_a_fallback_that_dies_too_gives_the_reply_back_to_fish(self):
+        self.fish.answer = lambda text, nth: (400, ()) if text == COACH[0] else None
+        with mock.patch.object(self.speaker, "_kokoro_wav", side_effect=[self.kokoro(COACH[0], CFG), None]):
+            self.assertEqual([voice for _, voice in self.say(COACH[:3])], ["kokoro", "fish", "fish"])
+
+    def test_a_prepared_first_line_does_not_double_the_wait(self):
+        self.fish.answer = lambda text, nth: (429, ())
+        self.speaker.keep_ready(COACH[:1], CFG)
+        time.sleep(0.8)
+        began = time.monotonic()
+        self.assertEqual(self.say(COACH[:2]), [(line, "kokoro") for line in COACH[:2]])
+        self.assertLess(time.monotonic() - began, 1.5)
+
+    def test_a_reading_with_a_line_to_make_leaves_the_kept_ones_while_fish_is_out(self):
+        kept = lambda line, persona: tts.TimedWav(b"kept") if line == COACH[0] else None
+        with mock.patch.object(self.speaker, "_kept", side_effect=kept):
+            for reading, out, voices in (("part", True, ["kokoro"] * 2), ("part", False, [None, "fish"])):
+                tts._fish_out["until"] = time.monotonic() + 60 if out else 0.0
+                self.speaker.reading = reading
+                self.assertEqual([voice for _, voice in self.say(COACH[:2])], voices)
+
+
 class TestVoiceOfAReply(Case):
-    def test_a_voice_settled_or_named_while_a_reply_is_said_waits_for_the_next_one(self):
+    def test_a_voice_picked_in_its_own_turn_says_the_rest_of_the_reply(self):
+        def lines():
+            yield COACH[0]
+            self.speaker.use_voice({"persona": personas.MILIM, "id": "mood", "once": True})
+            yield from COACH[1:3]
+
+        self.say(lines())
+        self.assertEqual([voice for _, voice in self.fish.said], [HERS, "mood", "mood"])
+
+    def test_a_newer_turn_leaves_the_voice_of_a_reply_being_said_alone(self):
         self.speaker.use_voice({"persona": personas.MILIM, "id": "mood"})
 
         def lines():

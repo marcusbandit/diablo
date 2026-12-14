@@ -1197,9 +1197,9 @@ def say_read(mic, speaker, cfg, detector, tap):
             READING["job"] = None
             return False
         job["taken"] = True
-    speaker.reading = True
     try:
         voice_of(tl)
+        speaker.reading = "whole" if all(kept.has(line, speaker.persona) for line in job["lines"]) else "part"
         return say_answer(mic, speaker, iter(job["lines"]), cfg, detector, tap, tl)
     finally:
         speaker.reading = False

@@ -55,7 +55,6 @@ PLACES = slots.Slots(4)
 BUSY_S = 6.0
 FAULT_S = 2.0
 RETRY_S = (0.15, 0.8)
-FAULTS = (408, 500, 502, 503, 504)
 # A paid line's audio starts in about 130 ms and keeps coming, so this long without any is a dead request.
 TIMEOUT = httpx.Timeout(15, connect=5)
 FREE_TIMEOUT = 60
@@ -195,7 +194,7 @@ def _retry_after(response):
 def down(error):
     """True when Fish itself is full, failing or out of reach, False when it refused this one line."""
     if isinstance(error, Error):
-        return not error.credits and (error.status is None or error.status == 429 or error.status in FAULTS)
+        return not error.credits and (error.status is None or error.status in (408, 429) or error.status >= 500)
     return isinstance(error, httpx.TransportError)
 
 
@@ -205,8 +204,8 @@ def retry_in(error, tries, since):
     if not down(error) or isinstance(error, httpx.TimeoutException):
         return None
     left = (BUSY_S if getattr(error, "status", None) == 429 else FAULT_S) - since
-    asked = getattr(error, "retry_after", None)
-    wait = asked if asked is not None else min(RETRY_S[1], RETRY_S[0] * 2 ** (tries - 1)) * random.uniform(0.8, 1.2)
+    wait = max(getattr(error, "retry_after", None) or 0.0,
+               min(RETRY_S[1], RETRY_S[0] * 2 ** (tries - 1)) * random.uniform(0.8, 1.2))
     return wait if wait <= left else None
 
 
