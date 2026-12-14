@@ -29,9 +29,8 @@ Rectangle {
     property bool expressive: false
     signal expressiveToggled(bool on)
     readonly property string spokenBy: card.expressive && card.voiced && !card.mine ? Cues.voiceName(card.info.voice) : ""
-    // The corner nearest his face, only slightly rounded like a speech bubble's tail: "tl",
-    // "tr", "bl", "br", or "" for a card not next to him. Every corner is a G2 curve.
-    property string tail: ""
+    property string sharp: ""
+    property string round: ""
     readonly property bool tagged: card.labelled && !!card.info.item?.id
     signal dismiss(string id)
     signal act(string verb)
@@ -61,7 +60,7 @@ Rectangle {
                 : card.style.shade(hover.containsMouse ? card.style.faint : card.style.line, card.persona, 0.3)
 
             PathSvg {
-                path: Place.g2Path(card.width, card.height, card.style.radius, card.tail, 0.5)
+                path: Place.g2Path(card.width, card.height, card.style.radius, card.sharp, 0.5, undefined, undefined, card.round)
             }
         }
     }

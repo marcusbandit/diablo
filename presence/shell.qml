@@ -33,6 +33,7 @@ import "place.js" as Place
 import "busy.js" as Busy
 import "faceuse.js" as FaceUse
 import "captions.js" as Cap
+import "roll.js" as Rolling
 import "prefs.js" as Prefs
 
 ShellRoot {
@@ -317,6 +318,8 @@ ShellRoot {
         root.hubSeen = Date.now();
         root.clock = root.hubSeen;
         if (got.words !== undefined) {
+            if (got.words === null && !got.lost && root.hubWords)
+                root.retracted[`words-${root.hubWords.id}`] = true;
             root.hubWords = got.words;
             wordsClock.interval = 1000 * (got.words?.ttl_s ?? 6);
             wordsClock.restart();
@@ -529,8 +532,7 @@ ShellRoot {
             return null;
         const here = root.active || root.moment !== "" || (root.followCursor && lingerClock.running) || root.floating || root.answers.length > 0
             || root.wordsShown === root.hubWords?.id;
-        const inHistory = root.floating && (root.panelState.view ?? "settings") === "history";
-        return card && here && !inHistory && !root.wasPutAway(card) ? card : null;
+        return card && here && !root.inHistory && !root.wasPutAway(card) ? card : null;
     }
     property string wordsShown: ""
     onWordsCardChanged: if (root.wordsCard)
@@ -540,7 +542,10 @@ ShellRoot {
 
     // Cards the hub took down, {id: when} from presence.json: gone whatever their command does.
     property var dropped: ({})
-    onDroppedChanged: Object.keys(root.dropped).forEach(id => cardCommands.forget(id, root.dropped[id]))
+    onDroppedChanged: {
+        Object.keys(root.dropped).forEach(id => cardCommands.forget(id, root.dropped[id]));
+        cards.refresh();
+    }
 
     function takenDown(c: var): bool {
         return c.id in root.dropped && root.dropped[c.id] >= (c.at ?? 0);
@@ -638,52 +643,43 @@ ShellRoot {
         return root.cards.find(c => c && c.id === card.id) ?? card;
     }
 
-    // The cards on screen, kept by id: `shown` is a new array on every clock tick, and a
-    // Repeater over it would rebuild every card each time, restarting a playing video.
-    ListModel {
-        id: cardModel
-    }
-
-    onShownChanged: {
-        const ids = root.shown.map(c => c.id);
-        for (let i = cardModel.count - 1; i >= 0; i--) {
-            if (!ids.includes(cardModel.get(i).cid))
-                cardModel.remove(i);
-        }
-        const have = [];
-        for (let i = 0; i < cardModel.count; i++)
-            have.push(cardModel.get(i).cid);
-        for (const c of root.shown) {
-            const json = JSON.stringify(c);
-            const at = have.indexOf(c.id);
-            if (at < 0)
-                cardModel.append({ cid: c.id, json: json });
-            else if (cardModel.get(at).json !== json)
-                cardModel.setProperty(at, "json", json);
-        }
-        for (let i = 0; i < root.shown.length; i++) {
-            let at = -1;
-            for (let j = i; j < cardModel.count; j++) {
-                if (cardModel.get(j).cid === root.shown[i].id) {
-                    at = j;
-                    break;
-                }
-            }
-            if (at > i)
-                cardModel.move(at, i, 1);
-        }
-    }
-
     // The orb's geometry beside the cursor.
     readonly property real orbGap: 26
     readonly property real orbEdge: 12
     readonly property real orbHeight: 100
     // Between his disc and the cards beside it.
     readonly property real cardGap: 12
-    // How far below his middle the cards start: level with it, or under the pill when it shows.
-    readonly property real cardClear: group.sideHeight > 0 ? group.sideHeight / 2 + root.cardGap : 0
 
-    readonly property bool cardsUp: root.shown.length > 0
+    readonly property bool cardsUp: root.shown.length > 0 || cards.up
+    readonly property bool talking: ["listening", "thinking", "speaking"].includes(root.ears.state ?? "asleep")
+        && !(root.ears.loop && root.ears.state === "listening")
+
+    property var away: ({})
+    onAwayChanged: cards.refresh()
+
+    property var retracted: ({})
+    readonly property bool practising: root.answers.some(c => c.kind === "practice")
+    onPractisingChanged: cards.refresh()
+    readonly property bool inHistory: root.floating && (root.panelState.view ?? "settings") === "history"
+    onInHistoryChanged: cards.refresh()
+
+    function gone(c: var): bool {
+        return root.wasPutAway(c) || root.takenDown(c) || c.id === root.shownBig || Rolling.sentAway(c, root.away, root.shown.some(k => k.id === c.id))
+            || (c.kind === "words" && (root.retracted[c.id] === true || (c.section === "practice" && root.practising)));
+    }
+
+    property bool still: false
+    onTalkingChanged: if (root.talking && !cards.up) motion.running = true
+
+    Process {
+        id: motion
+
+        command: ["gsettings", "get", "org.gnome.desktop.interface", "enable-animations"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => root.still = line.trim() === "false"
+        }
+    }
 
     function parse(text: string, fallback: var): var {
         try {
@@ -788,14 +784,8 @@ ShellRoot {
 
     // The newest card beside him with a page.
     function smallTarget(): var {
-        if (!follow.visible || !cards.showing || grow.xScale < 0.999 || cardColumn.scale < 0.999)
-            return null;
-        for (let i = cardColumn.children.length - 1; i >= 0; i--) {
-            const c = cardColumn.children[i];
-            if (c && c.page && c.visible && c.scale > 0.999)
-                return { page: c.page, item: c.pageSlot, x: 0, y: 0, monitor: follow.screen?.name ?? "" };
-        }
-        return null;
+        const c = follow.visible ? cards.pageCard() : null;
+        return c ? { page: c.page, item: c.pageSlot, x: 0, y: 0, monitor: follow.screen?.name ?? "" } : null;
     }
 
     function sendWeb() {
@@ -974,6 +964,7 @@ ShellRoot {
             const got = root.parse(presenceFile.text(), { cards: [] });
             root.cards = (got.cards ?? []).filter(c => !c?.message);
             root.dropped = got.dropped ?? {};
+            root.away = got.away ?? {};
         }
     }
 
@@ -1012,7 +1003,7 @@ ShellRoot {
         repeat: true
         running: root.cardsLive
         onTriggered: {
-            if (!cardArea.containsMouse || root.shown.length === 0)
+            if (!cards.hovered || root.shown.length === 0)
                 root.now = Date.now() / 1000;
         }
     }
@@ -1145,7 +1136,7 @@ ShellRoot {
         // clicked. With the central card
         // open the whole screen takes it, so a click outside closes it.
         mask: Region {
-            item: root.floating ? outside : root.reachable ? cards : null
+            item: root.floating ? outside : root.reachable ? cardsHit : null
 
             Region {
                 item: root.reachable ? needsHit : null
@@ -1174,8 +1165,8 @@ ShellRoot {
         // How far he and his cards reach past the cursor: the cards hang beside his face, from
         // its middle down.
         readonly property real reachW: Math.max(follow.disc / 2 - orbBox.width / 2 + group.width,
-            cards.showing ? follow.disc + root.cardGap + cards.width : 0)
-        readonly property real reachH: group.height + (cards.showing ? Math.max(0, root.cardClear + cards.height - group.height / 2) : 0)
+            cards.up ? follow.disc + root.cardGap + cards.width : 0)
+        readonly property real reachH: group.height + (cards.up ? Math.max(0, cards.newestHeight - group.height / 2) : 0)
         readonly property var spot: Place.orbSpot({ x: follow.localX, y: follow.localY }, { w: group.width, h: group.height },
             orbBox.width, follow.disc, follow.gap, { x: follow.flipX, y: follow.flipY })
         readonly property bool flipX: root.followCursor && follow.localX + follow.reachW > follow.width - follow.edge
@@ -1186,7 +1177,7 @@ ShellRoot {
         readonly property var panelHome: Place.panelRect(follow.size, follow.edge, panel.want, root.panelPlace)
         readonly property var panelSpot: follow.held ? Object.assign({}, follow.panelHome, follow.held) : follow.panelHome
         // It steps aside while his words are up and neither side of it has room for them.
-        property real aside: !follow.held && root.floating && cards.showing
+        property real aside: !follow.held && root.floating && cards.up
             ? Place.makeRoom(follow.panelHome, follow.size, follow.edge, root.cardGap).x - follow.panelHome.x : 0
 
         Behavior on aside { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
@@ -1216,7 +1207,7 @@ ShellRoot {
             group.y = follow.targetY;
             follow.docked = root.floating;
             cards.x = cards.spot.x;
-            cards.y = cards.spot.y;
+            cards.faceY = cards.spotY;
         }
 
         Connections {
@@ -1265,9 +1256,9 @@ ShellRoot {
                 return;
             group.x = follow.targetX;
             group.y = follow.targetY;
-            if (cards.showing) {
+            if (cards.up) {
                 cards.x = cards.spot.x;
-                cards.y = cards.spot.y;
+                cards.faceY = cards.spotY;
             }
             if (root.webUp)
                 root.sendWeb();
@@ -1301,11 +1292,7 @@ ShellRoot {
             }
         }
 
-        // Anything that moves a spot without the cursor moving (a card added, the pill growing,
-        // the monitor's size) is caught up on the next frame. The only glides are stepping aside
-        // to the corner, an unhurried drift, and moving into and out of the central card. A card
-        // on its way out stays put.
-        readonly property bool cardsAway: cards.showing && (Math.abs(cards.x - cards.spot.x) > 0.5 || Math.abs(cards.y - cards.spot.y) > 0.5)
+        readonly property bool cardsAway: cards.up && (Math.abs(cards.x - cards.spot.x) > 0.5 || Math.abs(cards.faceY - cards.spotY) > 0.5)
 
         FrameAnimation {
             running: follow.visible && (Math.abs(group.x - follow.targetX) > 0.5 || Math.abs(group.y - follow.targetY) > 0.5 || follow.cardsAway)
@@ -1319,9 +1306,9 @@ ShellRoot {
                 group.y += (follow.targetY - group.y) * k;
                 if (root.floating && Math.abs(group.x - follow.targetX) <= 1 && Math.abs(group.y - follow.targetY) <= 1)
                     follow.docked = true;
-                if (cards.showing) {
+                if (cards.up) {
                     cards.x = cards.spot.x;
-                    cards.y = cards.spot.y;
+                    cards.faceY = cards.spotY;
                 }
                 if (root.webUp)
                     root.sendWeb();
@@ -1331,10 +1318,7 @@ ShellRoot {
         Item {
             id: group
 
-            // The pill and the live line under it, on the orb's far side from the cursor.
-            readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
-            readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
-            width: orbBox.width + (group.sideWidth > 0 ? 8 + group.sideWidth : 0)
+            width: orbBox.width
             height: orbBox.height
             readonly property bool shown: root.up && !root.tucked
 
@@ -1359,13 +1343,9 @@ ShellRoot {
             }
             Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutBack } }
 
-            // The orb sits nearest the cursor, its words on the far side.
             Item {
                 id: orbBox
 
-                x: follow.flipX ? group.width - width : 0
-                // One size in every state: dozing only scales the orb down around its centre.
-                // A head is wider than the disc, so its words start further out.
                 width: 100 + (orb.reach - 56) * 1.2
                 height: root.orbHeight
 
@@ -1385,7 +1365,7 @@ ShellRoot {
                     hovered: needsYou.hovered
                     presenting: (root.cardsUp || root.floating) && !root.awake && !root.busy
                     // He looks at the card he holds out: which side of him its middle is on.
-                    cardSide: !cards.showing ? "" : (cards.x + cards.width / 2 < group.x + orbBox.x + orbBox.width / 2 ? "left" : "right")
+                    cardSide: !cards.up ? "" : (cards.x + cards.width / 2 < group.x + orbBox.x + orbBox.width / 2 ? "left" : "right")
                     moment: root.moment
                     mouthTrack: root.mouthTrack
                     mouthDelay: root.mouthDelayMs / 1000
@@ -1405,99 +1385,6 @@ ShellRoot {
                 }
             }
 
-            // What he is doing, in words, so the colours never need learning.
-            Rectangle {
-                id: pill
-
-                // Words only while he is doing something; holding out a card says it already.
-                visible: (root.awake || root.busy || root.moment !== "") && !root.floating
-                x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
-                y: (orbBox.height - group.sideHeight) / 2
-                width: label.implicitWidth + 24 + (dots.visible ? dots.width + 6 : 0)
-                height: 30
-                radius: 15
-                color: Qt.rgba(0.06, 0.07, 0.08, 0.92)
-                border.width: 1
-                border.color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0.6)
-
-                Behavior on border.color { ColorAnimation { duration: 200 } }
-
-                // Busy: thinking, a tool step, an answer held back, until the turn is over.
-                readonly property bool working: root.moment === "" && !orb.dictating
-                    && (orb.mood === "thinking" || (orb.mood !== "speaking" && orb.mood !== "listening" && orb.thinkingBehind))
-
-                Text {
-                    id: label
-
-                    x: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: theme.text
-                    font.family: theme.family
-                    font.pixelSize: theme.normal
-                    textFormat: Text.StyledText
-                    // Who is on first, in her or his colour, then what he is doing.
-                    readonly property string who: orb.persona === "milim" ? "Milim" : "Diablo"
-                    text: `<b><font color="${orb.hornHue}">${label.who}</font></b><font color="${theme.faint}"> · </font>${label.doing.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`
-                    readonly property string doing: root.moment !== "" ? root.moment
-                        : orb.dictating ? "dictating"
-                        : orb.mood === "thinking" && root.ears.step ? root.ears.step
-                        : orb.mood === "thinking" ? "thinking"
-                        : orb.control && (orb.mood === "listening" || orb.mood === "asleep") && !root.busy ? "speech control"
-                        : orb.mood === "asleep" && orb.thinkingBehind ? "working"
-                        : orb.mood === "waking" ? "listening"
-                        : orb.mood
-                }
-
-                // Three dots that take turns, so a long step never looks like a stall.
-                Row {
-                    id: dots
-
-                    property int lit: 0
-
-                    x: label.x + label.implicitWidth + 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 3
-                    visible: pill.working
-
-                    Repeater {
-                        model: 3
-
-                        Rectangle {
-                            required property int index
-
-                            width: 4
-                            height: 4
-                            radius: 2
-                            color: orb.hue
-                            opacity: dots.lit === index ? 1 : 0.3
-
-                            Behavior on opacity { NumberAnimation { duration: 160 } }
-                        }
-                    }
-
-                    Timer {
-                        interval: 320
-                        repeat: true
-                        running: dots.visible && follow.visible
-                        onTriggered: dots.lit = (dots.lit + 1) % 3
-                    }
-                }
-            }
-
-            // What he is doing now and for how long, or the receipt when Marcus spoke mid-turn.
-            LiveLine {
-                id: liveLine
-
-                style: theme
-                words: root.words
-                turns: root.hubTurns
-                live: root.hubLive
-                heard: root.hubHeard
-                visible: liveLine.text !== "" && !root.floating
-                x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
-                y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
-            }
-
             // The count of what waits on Marcus, on his disc; hovering it lists the asks.
             NeedsYou {
                 id: needsYou
@@ -1513,6 +1400,29 @@ ShellRoot {
                 orbHeight: orbBox.height
                 discSize: orb.reach * (orb.lit ? 1 : 46 / 56) * orb.scale
             }
+        }
+
+        Status {
+            id: status
+
+            readonly property var spot: Place.statusSpot({ cx: group.x + orbBox.width / 2, cy: group.y + orbBox.height / 2, r: orb.reach * orb.scale / 2 },
+                { w: status.width, h: status.height }, follow.size, follow.edge, 4, follow.flipY)
+
+            x: status.spot.x
+            y: status.spot.y
+            z: -0.25
+            opacity: group.opacity
+            visible: follow.visible
+            style: theme
+            face: orb
+            words: root.words
+            turns: root.hubTurns
+            live: root.hubLive
+            heard: root.hubHeard
+            moment: root.moment
+            step: root.ears.step ?? ""
+            hidden: root.floating
+            most: Place.statusWidth(follow.disc, root.cardGap)
         }
 
         // Where the Needs you count and its list take the pointer, in the layer's own space: the
@@ -1683,128 +1593,67 @@ ShellRoot {
             }
         }
 
-        // The cards, grown out of the orb: their spot is worked out by Place.cardRect from where
-        // the orb is now, on his far side from the cursor, and they scale up from the point
-        // nearest him.
-        Item {
+        Roll {
             id: cards
 
             // Behind him, so a card swinging round to his other side passes behind the orb.
             z: -0.5
 
             // Beside the central card while it floats, on its left when there is room (Place.bubbleSide).
-            readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth)
-            readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, Math.max(1, cardColumn.implicitHeight),
-                    panel.y + follow.panelTop + orbBox.height / 2, follow.size, follow.edge, root.cardGap, cardModel.count > 1)
-                : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
-                    r: follow.disc / 2, side: group.sideHeight / 2,
-                    rows: { x: group.x + (follow.flipX ? 0 : orbBox.width + 8), y: group.y + (orbBox.height - group.sideHeight) / 2,
-                        w: group.sideWidth, h: group.sideHeight } },
-                { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, follow.size,
-                follow.edge, root.cardGap, { x: follow.flipX, y: follow.flipY, newest: cardModel.count > 1 })
-            readonly property bool onRight: cards.spot.right
-            onOnRightChanged: if (root.floating) cards.pop()
+            readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth + theme.cardStagger)
+            readonly property real spotY: root.floating ? panel.y + follow.panelTop + orbBox.height / 2 : group.y + orbBox.height / 2
+            readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, root.cardGap)
+                : Place.cardRect({ cx: group.x + orbBox.width / 2, r: follow.disc / 2 }, { w: cards.width }, follow.size,
+                follow.edge, root.cardGap, { x: follow.flipX })
+            rightSide: cards.spot.right
+            over: !root.floating && follow.flipY
+            onRightSideChanged: if (root.floating) cards.pop()
 
-            // A stack that changes sides grows out of him again there instead of sweeping over the card.
-            function pop() {
-                if (cards.showing)
-                    popUp.restart();
-            }
-
-            width: root.floating ? cards.side.w : theme.cardWidth
-            height: cardColumn.implicitHeight
-            readonly property bool showing: root.cardsUp
-
+            width: root.floating ? cards.side.w : theme.cardWidth + theme.cardStagger
+            stagger: theme.cardStagger
+            screenHeight: follow.height
+            edge: follow.edge
             // A stack that appears starts on its spot and grows out of him from there.
-            onShowingChanged: {
-                if (cards.showing && grow.xScale < 0.2) {
+            onUpChanged: {
+                if (cards.up) {
                     cards.x = cards.spot.x;
-                    cards.y = cards.spot.y;
+                    cards.faceY = cards.spotY;
                 }
             }
 
-            visible: cards.showing || grow.xScale > 0.05
-            opacity: cards.showing ? 1 : 0
-
-            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-
-            transform: Scale {
-                id: grow
-
-                origin.x: cards.spot.originX
-                origin.y: cards.spot.originY
-                xScale: cards.showing ? 1 : 0.15
-                yScale: cards.showing ? 1 : 0.15
-
-                Behavior on xScale { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-                Behavior on yScale { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+            style: theme
+            cards: root.shown
+            off: c => root.gone(c)
+            veiled: c => c.kind === "words" && root.inHistory
+            talking: root.talking
+            still: root.still
+            labelled: root.labelled
+            expressive: root.expressive
+            lipsyncDelay: root.mouthDelayMs / 1000
+            unsent: root.unsent
+            spoken: root.hubWords
+            commands: cardCommands
+            readings: furigana
+            onExpressiveToggled: on => root.setExpressive(on)
+            onAct: verb => root.callAct(verb)
+            onClose: id => root.closeCard(id)
+            onPick: (id, index) => root.answerCard(id, index)
+            onDismiss: id => {
+                if (cardCommands.running(id))
+                    return;
+                cardCommands.release(id);
+                root.dismissCard(id);
+                root.putAway(id);
             }
+        }
 
-            HoverHandler {
-                id: cardArea
+        Item {
+            id: cardsHit
 
-                readonly property bool containsMouse: hovered
-            }
-
-            Column {
-                id: cardColumn
-
-                width: parent.width
-                spacing: 10
-                transformOrigin: cards.onRight ? Item.TopLeft : Item.TopRight
-
-                ParallelAnimation {
-                    id: popUp
-
-                    NumberAnimation { target: cardColumn; property: "scale"; from: 0.2; to: 1; duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
-                    NumberAnimation { target: cardColumn; property: "opacity"; from: 0; to: 1; duration: 180 }
-                }
-
-                Repeater {
-                    model: cardModel
-
-                    Card {
-                        required property string json
-                        required property int index
-
-                        style: theme
-                        width: cards.width
-                        labelled: root.labelled
-                        expressive: root.expressive
-                        onExpressiveToggled: on => root.setExpressive(on)
-                        lipsyncDelay: root.mouthDelayMs / 1000
-                        info: JSON.parse(json)
-                        unsent: root.unsent[info.id] === true
-                        spoken: root.hubWords
-                        commands: cardCommands
-                        readings: furigana
-                        // The card nearest his face points its square corner at him.
-                        tail: index === (cards.spot.below ? 0 : cardModel.count - 1) ? cards.spot.corner : ""
-                        // A card after the first grows out of the stack the same way.
-                        transformOrigin: cards.spot.below ? Item.Top : Item.Bottom
-                        scale: 0.6
-                        opacity: 0
-                        Component.onCompleted: {
-                            scale = 1;
-                            opacity = 1;
-                        }
-
-                        Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutBack } }
-                        Behavior on opacity { NumberAnimation { duration: 180 } }
-
-                        onAct: verb => root.callAct(verb)
-                        onClose: id => root.closeCard(id)
-                        onPick: (id, index) => root.answerCard(id, index)
-                        onDismiss: id => {
-                            if (cardCommands.running(id))
-                                return;
-                            cardCommands.release(id);
-                            root.dismissCard(id);
-                            root.putAway(id);
-                        }
-                    }
-                }
-            }
+            x: cards.x
+            y: cards.upper
+            width: cards.up ? cards.width : 0
+            height: cards.up ? cards.lower - cards.upper : 0
         }
     }
 

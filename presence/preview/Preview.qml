@@ -138,27 +138,27 @@ Window {
         "moons-1": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }] },
         "moons-3": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }, { id: "c", waiting: true }] },
         "moons-9": { mood: "asleep", at: [240, 180], cards: [], moons: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ id: `t${n}` })) },
-        "live-working": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }], pill: "working", live: ["Reading your mail", 40] },
-        "live-thinking": { mood: "thinking", at: [240, 180], cards: [], pill: "thinking", live: ["Searching the web", 125] },
-        "live-long": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }], pill: "working", live: ["Checking T3 on a-much-longer-machine-name", 3900] },
-        "words-short": { mood: "listening", at: [240, 180], cards: [], pill: "listening", live: ["Running a command", 8], said: "Turn the desk lamp" },
-        "words-milim": { mood: "listening", persona: "milim", at: [240, 180], cards: [], pill: "listening", live: ["Running a command", 8], said: "Remind me to water the basil when I get home and then put" },
-        "words-long": { mood: "listening", at: [240, 180], screen: [760, 760], cards: [], pill: "listening", live: ["Running a command", 8], said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four" },
-        "words-japanese": { mood: "listening", persona: "milim", at: [240, 180], cards: [], pill: "listening", live: ["Running a command", 8], said: "今日はいい天気ですね、散歩に行きたいんですけど、そのあとで宿題を手伝ってくれますか。" },
-        "words-japanese-final-ruby": { mood: "thinking", persona: "milim", at: [240, 180], grab: 2000, cards: [], pill: "thinking", live: ["Running a command", 8], final: true, said: "今日はいい天気ですね。 大丈夫、すぐに行きます。" },
-        "words-reply": { mood: "listening", at: [240, 120], screen: [760, 760], pill: "listening", live: ["Running a command", 8], said: "And move it to Friday afternoon instead", cards: [
+        "live-working": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }], live: ["Reading your mail", 40] },
+        "live-thinking": { mood: "thinking", at: [240, 180], cards: [], live: ["Searching the web", 125] },
+        "live-long": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }], live: ["Checking T3 on a-much-longer-machine-name", 3900] },
+        "words-short": { mood: "listening", at: [240, 180], cards: [], live: ["Running a command", 8], said: "Turn the desk lamp" },
+        "words-milim": { mood: "listening", persona: "milim", at: [240, 180], cards: [], live: ["Running a command", 8], said: "Remind me to water the basil when I get home and then put" },
+        "words-long": { mood: "listening", at: [240, 180], screen: [760, 760], cards: [], live: ["Running a command", 8], said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four" },
+        "words-japanese": { mood: "listening", persona: "milim", at: [240, 180], cards: [], live: ["Running a command", 8], said: "今日はいい天気ですね、散歩に行きたいんですけど、そのあとで宿題を手伝ってくれますか。" },
+        "words-japanese-final-ruby": { mood: "thinking", persona: "milim", at: [240, 180], grab: 2000, cards: [], live: ["Running a command", 8], final: true, said: "今日はいい天気ですね。 大丈夫、すぐに行きます。" },
+        "words-reply": { mood: "listening", at: [240, 120], screen: [760, 760], live: ["Running a command", 8], said: "And move it to Friday afternoon instead", cards: [
             { id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Your meeting is on Thursday at ten, sir."], at: 1 },
             { id: "reminder-q1", kind: "reminder", title: "Reminder", big: "", lines: ["Stretch your legs and refill the water bottle."], question: "q1", choices: ["Done", "In 10 minutes", "Dismiss"], dismiss: 2, at: 2 }] },
-        "words-above": { mood: "listening", at: [240, 640], screen: [1100, 760], pill: "listening", live: ["Running a command", 8], said: "And move it to Friday afternoon instead", cards: [
+        "words-above": { mood: "listening", at: [240, 640], screen: [1100, 760], live: ["Running a command", 8], said: "And move it to Friday afternoon instead", cards: [
             { id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Your meeting is on Thursday at ten, sir."], at: 1 }] },
-        "words-tight": { mood: "listening", at: [240, 360], screen: [1100, 760], pill: "listening", live: ["Running a command", 8], said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four, and if not then Friday morning would do as well, though I would have to leave before noon to catch the train", cards: [
+        "words-tight": { mood: "listening", at: [240, 360], screen: [1100, 760], live: ["Running a command", 8], said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four, and if not then Friday morning would do as well, though I would have to leave before noon to catch the train", cards: [
             { id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Here is how the week looks, sir. Monday is free until three. Tuesday has the dentist at nine and nothing after it. Wednesday is full, with two calls in the morning and the dinner at seven."], at: 1 }] },
-        "panel-words": { mood: "listening", screen: [1920, 1080], pill: "listening", said: "And put oat milk on the list while you are at it", cards: [], panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
-        "live-receipt": { mood: "listening", at: [240, 180], cards: [], pill: "listening", live: ["Reading your mail", 40], heard: 1 },
-        "needs-count": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], pill: "working", live: ["Reading your mail", 40], needs: 3 },
-        "needs-awake": { mood: "speaking", at: [240, 180], cards: [], pill: "speaking", needs: 1 },
-        "needs-hover": { mood: "asleep", at: [240, 120], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], pill: "working", live: ["Reading your mail", 40], needs: 3, open: true },
-        "needs-hover-flip": { mood: "asleep", at: [700, 470], cards: [], moons: [{ id: "a" }], pill: "working", live: ["Running a command", 8], needs: 2, open: true },
+        "panel-words": { mood: "listening", screen: [1920, 1080], said: "And put oat milk on the list while you are at it", cards: [], panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
+        "live-receipt": { mood: "listening", at: [240, 180], cards: [], live: ["Reading your mail", 40], heard: 1 },
+        "needs-count": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], live: ["Reading your mail", 40], needs: 3 },
+        "needs-awake": { mood: "speaking", at: [240, 180], cards: [], needs: 1 },
+        "needs-hover": { mood: "asleep", at: [240, 120], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], live: ["Reading your mail", 40], needs: 3, open: true },
+        "needs-hover-flip": { mood: "asleep", at: [700, 470], cards: [], moons: [{ id: "a" }], live: ["Running a command", 8], needs: 2, open: true },
         "card-below": { mood: "asleep", at: [240, 120], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] }] },
         "card-above": { mood: "asleep", at: [240, 420], cards: [{ id: "a", title: "Weather", big: "7°", lines: ["cloudy, feels like 4°"] }] },
         "card-mail": { mood: "asleep", at: [240, 120], cards: [{ id: "mail1", kind: "mail", title: "Important mail", big: "", lines: ["Due Fri 11 Dec 17:00", "Alex Example", "Wants your notes on the draft before the Friday meeting."], open: { label: "Open in Gmail", url: "https://mail.google.com/mail/u/?authuser=you%40example.com" } }] },
@@ -334,9 +334,8 @@ Window {
         needsOne: "{n} thing needs you", needsMany: "{n} things need you", waitingFallback: "Waiting for you" })
     // As shell.qml places him: his disc under the pointer, the cards beside his face.
     readonly property real disc: orb.reach * 1.35
-    readonly property real cardClear: group.sideHeight > 0 ? group.sideHeight / 2 + 12 : 0
-    readonly property real reachW: Math.max(win.disc / 2 - orbBox.width / 2 + group.width, win.cardsUp ? win.disc + 12 + theme.cardWidth : 0)
-    readonly property real reachH: group.height + (win.cardsUp ? Math.max(0, win.cardClear + column.implicitHeight - group.height / 2) : 0)
+    readonly property real reachW: Math.max(win.disc / 2 - orbBox.width / 2 + group.width, win.cardsUp ? win.disc + 12 + theme.cardWidth + theme.cardStagger : 0)
+    readonly property real reachH: group.height + (win.cardsUp ? Math.max(0, cards.newestHeight - group.height / 2) : 0)
     readonly property bool flipX: !win.panelScene && win.s.at[0] + win.reachW > win.width - 12
     readonly property bool flipY: !win.panelScene && win.s.at[1] + 26 + win.reachH > win.height - 12
     readonly property var orbSpot: win.panelScene ? ({ x: 0, y: 0 }) : Place.orbSpot({ x: win.s.at[0], y: win.s.at[1] },
@@ -344,7 +343,7 @@ Window {
     readonly property var wordsCard: Cap.mine(win.s.said && !(win.panelScene && win.s.panel?.view === "history")
         ? { id: "preview", text: win.s.said, state: win.s.final ? "final" : "live" } : null, win.t0)
     readonly property var shownCards: Cap.among(win.s.cards ?? [], win.wordsCard)
-    readonly property bool cardsUp: shownCards.length > 0
+    readonly property bool cardsUp: shownCards.length > 0 || !!win.s.rounds
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(s.mood)
 
     // Japanese practice as voice/presence.py writes it, with made-up lines.
@@ -364,9 +363,6 @@ Window {
         corrected: { id: "q1", line: "傘を持っていきます", reading: "かさをもっていきます", meaning: "I will take an umbrella", right: false, mark: "corrected", said: "Kasa wo motte ikimas", understood: "", colour: "yellow", pitch: null,
             word: { word: "傘", reading: "かさ", meaning: "umbrella" }, small: [{ word: "を", does: "what it is done to" }] } })
 
-    // The orb and its pill, as shell.qml groups them, beside the cursor.
-    // A scene's `place` is where the card was dragged to; with cards, his words stand beside it.
-    // A `tile` scene is the card as a window, filling the whole picture.
     readonly property bool tile: win.s.tile === true
     readonly property var size: ({ w: win.width, h: win.height })
     readonly property var panelHome: Place.panelRect(win.size, 12, previewPanel.want, win.s.place)
@@ -379,9 +375,7 @@ Window {
         y: win.panelScene ? win.panelSpot.y + 4 + (orb.reach - 56) * 0.25 : Math.max(12, Math.min(win.height - height - 12, win.orbSpot.y))
         z: 2
         visible: !win.tile
-        readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
-        readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
-        width: orbBox.width + (sideWidth > 0 ? 8 + sideWidth : 0)
+        width: orbBox.width
         height: 100
 
         Orb {
@@ -409,46 +403,8 @@ Window {
         Item {
             id: orbBox
 
-            x: win.flipX ? group.width - width : 0
             width: 100 + (orb.reach - 56) * 1.2
             height: 100
-        }
-
-        Rectangle {
-            id: pill
-
-            visible: (win.awake || !!win.s.pill) && !win.panelScene
-            x: win.flipX ? group.sideWidth - width : orbBox.width + 8
-            y: (orbBox.height - group.sideHeight) / 2
-            width: label.implicitWidth + 24
-            height: 30
-            radius: 15
-            color: Qt.rgba(0.06, 0.07, 0.08, 0.92)
-            border.width: 1
-            border.color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0.6)
-
-            // As shell.qml writes it: who is on, in her or his colour, then what he is doing.
-            Text {
-                id: label
-
-                anchors.centerIn: parent
-                textFormat: Text.StyledText
-                text: `<b><font color="${orb.hornHue}">${orb.persona === "milim" ? "Milim" : "Diablo"}</font></b><font color="${theme.faint}"> · </font>${win.s.pill ?? (win.s.control ? "speech control" : win.s.mood === "untrained" ? "trouble" : win.s.mood)}`
-                color: theme.text
-                font.pixelSize: theme.normal
-            }
-        }
-
-        LiveLine {
-            id: liveLine
-
-            style: theme
-            words: win.words
-            turns: win.liveTurns
-            live: win.liveNow
-            heard: win.s.heard ? Date.now() / 1000 - 0.5 : 0
-            x: win.flipX ? group.sideWidth - width : orbBox.width + 8
-            y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
         }
 
         NeedsYou {
@@ -531,49 +487,61 @@ Window {
         color: "#ffffff"
     }
 
-    Item {
+    Status {
+        id: status
+
+        readonly property var spot: Place.statusSpot({ cx: group.x + orbBox.width / 2, cy: group.y + orbBox.height / 2, r: orb.reach * orb.scale / 2 },
+            { w: status.width, h: status.height }, win.size, 12, 4, win.flipY)
+
+        x: status.spot.x
+        y: status.spot.y
+        z: 1
+        visible: !win.panelScene
+        style: theme
+        face: orb
+        words: win.words
+        turns: win.liveTurns
+        live: win.liveNow
+        heard: win.s.heard ? Date.now() / 1000 - 0.5 : 0
+        moment: win.s.moment ?? ""
+        step: win.s.step ?? ""
+        most: Place.statusWidth(win.disc, 12)
+    }
+
+    Roll {
         id: cards
 
-        readonly property var side: Place.bubbleSide(win.panelSpot, win.size, 12, 12, theme.cardWidth)
-        readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, Math.max(1, column.implicitHeight), win.panelSpot.y + 54, win.size, 12, 12, win.shownCards.length > 1)
-            : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
-                r: win.disc / 2, side: group.sideHeight / 2,
-                rows: { x: group.x + (win.flipX ? 0 : orbBox.width + 8), y: group.y + (orbBox.height - group.sideHeight) / 2,
-                    w: group.sideWidth, h: group.sideHeight } },
-            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, win.size, 12, 12, { x: win.flipX, y: win.flipY, newest: win.shownCards.length > 1 })
+        readonly property var side: Place.bubbleSide(win.panelSpot, win.size, 12, 12, theme.cardWidth + theme.cardStagger)
+        readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, 12)
+            : Place.cardRect({ cx: group.x + orbBox.width / 2, r: win.disc / 2 }, { w: theme.cardWidth + theme.cardStagger }, win.size, 12, 12, { x: win.flipX })
 
-        visible: win.cardsUp
+        visible: !win.tile
         x: spot.x
-        y: spot.y
-        width: win.panelScene ? cards.side.w : theme.cardWidth
-        height: column.implicitHeight
+        faceY: win.panelScene ? win.panelSpot.y + 54 : group.y + orbBox.height / 2
+        rightSide: spot.right
+        over: !win.panelScene && win.flipY
+        width: win.panelScene ? cards.side.w : theme.cardWidth + theme.cardStagger
+        stagger: theme.cardStagger
+        screenHeight: win.height
+        style: theme
+        cards: win.cardsNow
+        talking: win.awake
+        unsent: win.s.unsent === true ? win.cardsNow.reduce((all, c) => Object.assign(all, { [c.id]: true }), {}) : ({})
+        spoken: win.s.spoken ?? null
+        labelled: win.s.labelled === true
+        expressive: win.s.expressive === true
+        commands: win.sampleRuns
+        readings: furigana
+    }
 
-        Column {
-            id: column
+    property int round: 0
+    readonly property var cardsNow: win.s.rounds ? win.s.rounds[win.round] : win.shownCards
 
-            width: cards.width
-            spacing: 10
-
-            Repeater {
-                model: win.shownCards
-
-                Card {
-                    required property var modelData
-                    required property int index
-
-                    style: theme
-                    width: cards.width
-                    info: modelData
-                    unsent: win.s.unsent === true
-                    spoken: win.s.spoken ?? null
-                    labelled: win.s.labelled === true
-                    expressive: win.s.expressive === true
-                    commands: win.sampleRuns
-                    readings: furigana
-                    tail: index === (cards.spot.below ? 0 : win.shownCards.length - 1) ? cards.spot.corner : ""
-                }
-            }
-        }
+    Timer {
+        interval: 350
+        repeat: true
+        running: !!win.s.rounds && win.round < win.s.rounds.length - 1
+        onTriggered: win.round += 1
     }
 
     Panel {

@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Runs the real shell.qml offscreen on stand-in Quickshell modules and checks the conversation
+beside the orb: `python3 presence/preview/shellcheck.py [OUT_DIR]`. OUT_DIR saves pictures."""
+
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ.setdefault("QT_QUICK_BACKEND", "software" if os.environ.get("PRESENCE_SOFTWARE") else "rhi")
+
+from PySide6.QtCore import QEventLoop, QTimer, QUrl
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
+from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression
+from PySide6.QtQuick import QQuickWindow
+
+ROOT = Path(__file__).resolve().parents[2]
+WIDTH, HEIGHT = 1700, 960
+BACK = "#2a2f36"
+
+ROUNDS = [
+    ("milim", "Milim, what is on for tomorrow?", "Just the dentist at nine, then you are free all day!"),
+    ("diablo", "Diablo, turn the desk lamp down a little.", "Done, sir. The lamp is at thirty percent."),
+    ("milim", "Remind me to water the basil tonight.", "Okay! Basil at eight tonight. I will nag you."),
+    ("diablo", "And how long until the next train to Example Street?", "Seven minutes, sir. The one after leaves in twenty two."),
+]
+
+QUICKSHELL = {
+    "Quickshell": {
+        "Quickshell": """QtObject {
+    property var screens: [{ name: "A", x: 0, y: 0, width: %d, height: %d }]
+    function env(name) { return rigEnv[name]; }
+    function shellPath(p) { return Qt.resolvedUrl(rigShell + "/" + p).toString(); }
+    readonly property string shellDir: rigShell
+    function execDetached(a) {}
+}""" % (WIDTH, HEIGHT),
+        "ShellRoot": "Item { anchors.fill: parent }",
+        "PanelWindow": """Item {
+    property var screen: null
+    property var mask: null
+    property color color: "transparent"
+    property int exclusionMode: 0
+    width: screen ? screen.width : 0
+    height: screen ? screen.height : 0
+}""",
+        "FloatingWindow": """Item {
+    property string title: ""
+    property color color: "transparent"
+    property size minimumSize
+    signal closed()
+    visible: false
+}""",
+        "Variants": "QtObject { property var model; default property Component delegate }",
+        "Region": "QtObject { property var item; default property list<QtObject> parts }",
+        "ExclusionMode": "QtObject { enum Mode { Ignore } }",
+        "Scope": "Item {}",
+    },
+    "Quickshell.Io": {
+        "Process": """QtObject {
+    property var command: []
+    property bool running: false
+    property bool stdinEnabled: false
+    property var environment: ({})
+    property string workingDirectory: ""
+    property QtObject stdout: null
+    property QtObject stderr: null
+    default property list<QtObject> parts
+    signal started()
+    signal exited(int code, int status)
+    function write(s) {}
+    function signal(n) {}
+}""",
+        "SplitParser": 'QtObject { property string splitMarker: "\\n"; signal read(string data) }',
+        "Socket": """QtObject {
+    property string path: ""
+    property bool connected: false
+    property QtObject parser: null
+    default property list<QtObject> parts
+    signal connectionStateChanged()
+    signal error(int e)
+    function write(s) {}
+    function flush() {}
+}""",
+        "FileView": """QtObject {
+    property string path: ""
+    property bool watchChanges: false
+    property bool printErrors: false
+    property bool blockLoading: false
+    property bool atomicWrites: false
+    default property list<QtObject> parts
+    signal fileChanged()
+    signal loaded()
+    signal loadFailed(int e)
+    property string held: ""
+    onPathChanged: load()
+    Component.onCompleted: load()
+    function load() {
+        if (held !== "" || path.indexOf("/assets/faces/") < 0) return;
+        const x = new XMLHttpRequest();
+        x.open("GET", "file://" + path, false); x.send();
+        held = x.responseText; loaded();
+    }
+    function reload() {}
+    function text() { return held; }
+    function setText(s) {}
+    function waitForJob() {}
+}""",
+    },
+    "Quickshell.Wayland": {"WaylandStub": "QtObject {}"},
+    "Quickshell.Hyprland": {
+        "Hyprland": """QtObject {
+    property var toplevels: ({ values: [] })
+    property var monitors: ({ values: [] })
+    property var focusedMonitor: null
+    signal rawEvent(var event)
+    function monitorFor(s) { return null; }
+    function refreshMonitors() {}
+    function refreshToplevels() {}
+    function refreshWorkspaces() {}
+    function dispatch(s) {}
+}"""
+    },
+}
+SINGLETONS = ("Quickshell", "Hyprland")
+
+
+def build(rig):
+    shutil.copytree(ROOT / "presence", rig / "tree/presence")
+    shutil.copytree(ROOT / "assets/faces", rig / "tree/assets/faces")
+    for path in (rig / "tree/presence").glob("*.qml"):
+        text = re.sub(r"\n[ \t]*WlrLayershell\.[^\n]*", "", path.read_text())
+        path.write_text(re.sub(r"\n[ \t]*anchors \{\n\s*top: true\n\s*bottom: true\n\s*left: true\n\s*right: true\n\s*\}", "", text))
+    for module, types in QUICKSHELL.items():
+        folder = rig / "stubs" / module.replace(".", "/")
+        folder.mkdir(parents=True, exist_ok=True)
+        lines = [f"module {module}"]
+        for name, body in types.items():
+            single = name in SINGLETONS
+            (folder / f"{name}.qml").write_text(("pragma Singleton\n" if single else "") + "import QtQuick\n" + body)
+            lines.append(f"{'singleton ' if single else ''}{name} 1.0 {name}.qml")
+        (folder / "qmldir").write_text("\n".join(lines) + "\n")
+
+
+class Shell:
+    def __init__(self, rig, out):
+        self.out = out
+        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+        self.engine = QQmlEngine()
+        self.warnings = []
+        self.engine.warnings.connect(lambda ws: self.warnings.extend(w.toString() for w in ws))
+        self.engine.addImportPath(str(rig / "stubs"))
+        context = self.engine.rootContext()
+        context.setContextProperty("rigEnv", {"HOME": str(rig), "DIABLO_PRESENCE_TEST": "1", "DIABLO_PRESENCE_CTRL": "/nonexistent"})
+        context.setContextProperty("rigShell", str(rig / "tree/presence"))
+        self.component = QQmlComponent(self.engine, QUrl.fromLocalFile(str(rig / "tree/presence/shell.qml")))
+        self.window = QQuickWindow()
+        self.window.resize(WIDTH, HEIGHT)
+        self.window.setColor(QColor(BACK))
+        self.window.show()
+        self.root = self.component.create()
+        if self.root is None:
+            sys.exit("\n".join(e.toString() for e in self.component.errors()))
+        self.root.setParentItem(self.window.contentItem())
+        self.desk = []
+        self.wait(300)
+
+    def wait(self, ms):
+        loop = QEventLoop()
+        QTimer.singleShot(ms, loop.quit)
+        loop.exec()
+
+    def js(self, code):
+        expression = QQmlExpression(self.engine.contextForObject(self.root), self.root, code)
+        value, _ = expression.evaluate()
+        if expression.hasError():
+            raise RuntimeError(f"{code}: {expression.error().toString()}")
+        return value
+
+    def cursor(self, x, y):
+        self.js(f"root.cursor = Qt.point({x}, {y}); follow.anchor = root.cursor; follow.pin(); root.stirred()")
+
+    def ears(self, state, persona="diablo"):
+        self.js(f'root.ears = ({{ state: "{state}", persona: "{persona}" }})')
+
+    def words(self, text, wid, state="final", persona="diablo"):
+        line = {"words": {"id": wid, "text": text, "persona": persona, "section": "diablo", "state": state, "since": time.time(), "ttl_s": 20}}
+        self.js(f"root.hubLine({json.dumps(json.dumps(line))})")
+
+    def cards(self, cards):
+        self.desk = cards
+        self.js(f"root.now = Date.now() / 1000; root.cards = {json.dumps(cards)}")
+
+    def reply(self, cid, persona, text):
+        card = {"id": cid, "kind": "reply", "title": persona.title(), "persona": persona, "big": "", "lines": [text], "at": time.time(), "ttl": 60}
+        self.cards((self.desk + [card])[-3:])
+
+    def bubbles(self):
+        return json.loads(self.js("""JSON.stringify(Array.from(cards.children).filter(c => c.cid !== undefined && c.exit === "")
+            .map(c => ({ id: c.cid, x: Math.round(cards.x + c.x + c.card.x), y: Math.round(c.y), w: Math.round(c.card.width), h: Math.round(c.height),
+                sharp: c.card.sharp, round: c.card.round, mine: c.card.mine, opacity: c.opacity }))
+            .sort((a, b) => a.y - b.y))"""))
+
+    def status(self):
+        return json.loads(self.js("""JSON.stringify(status.width > 0 && status.height > 0 && status.doing !== ""
+            ? { x: status.x, y: status.y, w: status.width, h: status.height, doing: status.doing } : null)"""))
+
+    def shot(self, name):
+        if not self.out:
+            return
+        result = self.window.contentItem().grabToImage()
+        self.wait(120)
+        image = result.image()
+        out = QImage(image.size(), QImage.Format_RGB32)
+        out.fill(QColor(BACK))
+        painter = QPainter(out)
+        painter.drawImage(0, 0, image)
+        painter.end()
+        out.save(str(self.out / f"{name}.png"))
+
+    def talk(self, tag, frames=None):
+        for i, (who, said, answer) in enumerate(ROUNDS):
+            self.ears("listening", who)
+            self.words(said[: len(said) // 2], f"{tag}{i}", "live", who)
+            self.wait(220)
+            self.words(said, f"{tag}{i}", "final", who)
+            self.wait(420)
+            self.ears("thinking", who)
+            self.wait(420)
+            self.ears("speaking", who)
+            self.reply(f"{tag}r{i}", who, answer)
+            self.wait(520)
+
+
+def overlap(a, b):
+    return a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]
+
+
+FAILED = []
+
+
+def check(ok, what, detail=""):
+    print(("ok   " if ok else "FAIL ") + what + ("" if ok else f": {detail}"), flush=True)
+    if not ok:
+        FAILED.append(what)
+
+
+def side(shell, tag, at, on_left):
+    shell.cursor(*at)
+    shell.ears("listening", "milim")
+    shell.cursor(*at)
+    shell.talk(tag)
+    shell.wait(400)
+    up = shell.bubbles()
+    where = "left" if on_left else "right"
+    ids = [b["id"] for b in up]
+    expected = [name for i in range(4) for name in (f"words-{tag}{i}", f"{tag}r{i}")]
+    check(len(ids) >= 5 and ids == expected[-len(ids):], f"orb on the {where}: rounds stay up in order, newest at the bottom", ids)
+    mine = ("tr", "bl") if on_left else ("tl", "br")
+    theirs = ("tl", "br") if on_left else ("tr", "bl")
+    wrong = [b for b in up if (b["sharp"], b["round"]) != (mine if b["mine"] else theirs)]
+    check(not wrong, f"orb on the {where}: every bubble has its own corners", wrong)
+    check(all(b["y"] >= 12 and b["y"] + b["h"] <= HEIGHT - 12 for b in up), f"orb on the {where}: all on screen", up)
+    check(all(a["y"] + a["h"] < b["y"] for a, b in zip(up, up[1:])), f"orb on the {where}: none overlap", up)
+    stagger = shell.js("theme.cardStagger")
+    theirs_x = {b["x"] for b in up if not b["mine"]}
+    mine_x = {b["x"] for b in up if b["mine"]}
+    shift = stagger if on_left else -stagger
+    check(len(theirs_x) == 1 and mine_x == {x + shift for x in theirs_x},
+          f"orb on the {where}: replies by his face, the user's words staggered away from it", (theirs_x, mine_x))
+    shell.shot(f"roll-{where}")
+    return up
+
+
+def steady(shell, where, at):
+    shell.cursor(*at)
+    shell.ears("speaking")
+    shell.wait(450)
+    without = shell.bubbles()
+    check(shell.status() is None, f"{where}: speaking has no pill", shell.status())
+    shell.ears("listening")
+    shell.wait(300)
+    check(shell.status() is None, f"{where}: listening has no pill", shell.status())
+    shell.ears("thinking")
+    shell.wait(450)
+    pill = shell.status()
+    check(pill is not None and pill["doing"] == "thinking", f"{where}: thinking has a pill", pill)
+    with_pill = shell.bubbles()
+    spot = lambda bubbles: [(b["id"], b["x"], b["y"]) for b in bubbles]
+    check(spot(with_pill) == spot(without), f"{where}: the bubbles stand the same with and without the pill", (spot(without), spot(with_pill)))
+    if pill:
+        check(not any(overlap(pill, b) for b in with_pill), f"{where}: the pill is clear of every bubble", (pill, with_pill))
+        check(pill["x"] >= 0 and pill["y"] >= 0 and pill["y"] + pill["h"] <= HEIGHT, f"{where}: the pill is on screen", pill)
+        face = json.loads(shell.js("JSON.stringify({ x: group.x + orbBox.width / 2, cursor: follow.localY, y: group.y + orbBox.height / 2 })"))
+        check(abs(pill["x"] + pill["w"] / 2 - face["x"]) < 1, f"{where}: the pill is centred on his face", (pill, face))
+        check(not pill["y"] <= face["cursor"] <= pill["y"] + pill["h"], f"{where}: the pill is off the pointer", (pill, face))
+    shell.shot(f"pill-{where.replace(' ', '-')}")
+
+
+def main():
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        rig = Path(tmp)
+        build(rig)
+        shell = Shell(rig, out)
+
+        side(shell, "L", (420, 560), True)
+        steady(shell, "middle", (420, 560))
+        steady(shell, "top edge", (420, 8))
+        steady(shell, "bottom edge", (420, HEIGHT - 8))
+        side(shell, "R", (WIDTH - 40, 560), False)
+        steady(shell, "right side", (WIDTH - 40, 560))
+        steady(shell, "right side at the bottom", (WIDTH - 40, HEIGHT - 8))
+
+        shell.cursor(420, 560)
+        shell.ears("asleep")
+        shell.wait(300)
+        before = [b["id"] for b in shell.bubbles()]
+        shell.cards([])
+        shell.wait(500)
+        check([b["id"] for b in shell.bubbles()] == before, "cards that run out of time stay as history", (before, shell.bubbles()))
+        newest = before[-1]
+        shell.js(f'root.closeCard("{newest}"); cards.remove("{newest}", "here")')
+        shell.wait(600)
+        check([b["id"] for b in shell.bubbles()] == before[:-1], "a closed one leaves", shell.bubbles())
+        shell.js('root.away = ({ milim: Date.now() / 1000 })')
+        shell.wait(600)
+        left = [b["id"] for b in shell.bubbles()]
+        check(left == ["Rr1", "words-R3"], "sent away, her replies and what was said to her leave", left)
+        shell.words("the radio is on in the background", "noise", "live")
+        shell.wait(400)
+        check("words-noise" in [b["id"] for b in shell.bubbles()], "words heard show at once", shell.bubbles())
+        shell.js("root.hubLine(JSON.stringify({ words: null }))")
+        shell.wait(600)
+        check([b["id"] for b in shell.bubbles()] == left, "words the hub takes back leave no history", shell.bubbles())
+        rows = shell.js("Array.from(cards.children).filter(c => c.cid !== undefined).length")
+        check(rows == len(left), "bubbles that left are gone for good", rows)
+        shell.reply("Rr1", "diablo", "Done again, sir. The lamp is at twenty percent.")
+        shell.wait(600)
+        again = [b["id"] for b in shell.bubbles()]
+        check(again == ["words-R3", "Rr1"], "a card shown again comes in at the bottom", again)
+        shell.cards([])
+        shell.wait(300)
+        shell.js("root.wordsDone = true; cards.quietMs = 700")
+        shell.wait(1500)
+        shell.shot("closed")
+        check(not shell.bubbles() and not shell.js("root.cardsUp"), "the whole conversation closes after a quiet while", shell.bubbles())
+
+        check(not shell.warnings, "no QML warnings", sorted(set(shell.warnings)))
+    sys.exit(1 if FAILED else 0)
+
+
+if __name__ == "__main__":
+    main()

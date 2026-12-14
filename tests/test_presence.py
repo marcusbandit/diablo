@@ -4,6 +4,7 @@ import datetime
 import importlib.util
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -80,6 +81,25 @@ class TestCards(unittest.TestCase):
                 with mock.patch.object(presence.time, "time", return_value=cards[-1]["at"] + 3600):
                     self.assertEqual(presence._read(), [])
 
+
+    def test_replies_sent_away_are_marked_and_the_mark_outlasts_later_cards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presence.json"
+            with mock.patch.object(presence, "FILE", path), mock.patch.object(presence, "STATE_DIR", Path(tmp)):
+                presence.show_reply("At once, sir.", persona="diablo")
+                presence.show_reply("Leave it to me!", persona="milim")
+                before = time.time()
+                presence.clear("reply", "milim")
+                body = json.loads(path.read_text())
+                self.assertEqual([c["persona"] for c in body["cards"]], ["diablo"])
+                self.assertEqual(list(body["away"]), ["milim"])
+                self.assertGreaterEqual(body["away"]["milim"], before)
+                presence.show("The time", "05:02", [])
+                self.assertEqual(json.loads(path.read_text())["away"], body["away"])
+                presence.clear("reply")
+                self.assertEqual(set(json.loads(path.read_text())["away"]), {"diablo", "milim"})
+                presence.clear("practice")
+                self.assertEqual(set(json.loads(path.read_text())["away"]), {"diablo", "milim"})
 
     def test_a_reply_card_is_headed_with_who_says_it(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -6,7 +6,7 @@
 // The orb's spot beside the cursor: his disc's left edge on the pointer's left edge, so he sits
 // under the pointer's slanted side, `gap` below the tip. `flip` (x, y) says the cursor is too
 // near the right or bottom edge: then the disc's right edge lines up with the pointer and he goes
-// above it. `group` is the orb with its pill, `orbW` the box the disc is centred in, at the
+// above it. `group` is the orb, `orbW` the box the disc is centred in, at the
 // group's left (its right when flipped), and `disc` the disc's drawn width.
 function orbSpot(cursor, group, orbW, disc, gap, flip) {
     flip = flip || {};
@@ -17,67 +17,37 @@ function orbSpot(cursor, group, orbW, disc, gap, flip) {
     };
 }
 
-// The card stack beside the orb's face, like a speech bubble: its top level with the middle of
-// the face and its square corner the one nearest him. It goes on his right, or his left when
-// that side runs out of screen; below his middle, or above it when there is no room below.
-// `face` is the disc: centre cx, cy and radius r, plus `side`, half the height of the pill beside
-// him, which the stack then clears. `flip` says the orb sits above (y) or left (x) of the
-// cursor: then the stack goes above him, clamped to the top when too tall, and prefers his left,
-// so it never goes over the pointer.
-// `corner` names the square corner ("tl", "tr", "bl", "br") and originX/originY is that corner,
-// so a card scaled up from there grows out of him.
 function cardRect(face, card, screen, edge, gap, flip) {
     edge = edge === undefined ? 12 : edge;
     gap = gap === undefined ? 12 : gap;
     flip = flip || {};
-    const clear = face.side > 0 ? face.side + gap : 0;
-    const fitsBelow = face.cy + clear + card.h <= screen.h - edge;
-    const fitsAbove = face.cy - clear - card.h >= edge;
-    const below = flip.y ? false : fitsBelow || !fitsAbove;
-    const wantY = below ? face.cy + clear : face.cy - clear - card.h;
-    const tall = card.h > screen.h - 2 * edge;
-    const y = tall && flip.newest ? screen.h - card.h - edge : clamp(wantY, edge, screen.h - card.h - edge);
     const fitsRight = face.cx + face.r + gap + card.w <= screen.w - edge;
     const fitsLeft = face.cx - face.r - gap - card.w >= edge;
-    let right = flip.x ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
-    const beside = onRight => onRight ? face.cx + face.r + gap : face.cx - face.r - gap - card.w;
-    let x = clamp(beside(right), edge, screen.w - card.w - edge);
-    const rows = face.rows;
-    const over = () => !!rows && rows.w > 0 && rows.h > 0 && x < rows.x + rows.w && rows.x < x + card.w
-        && y < rows.y + rows.h && rows.y < y + card.h;
-    if (over()) {
-        const past = right ? rows.x + rows.w + gap : rows.x - gap - card.w;
-        const other = beside(!right);
-        if (past >= edge && past <= screen.w - card.w - edge) {
-            x = past;
-        } else if (other >= edge && other <= screen.w - card.w - edge) {
-            right = !right;
-            x = other;
-        }
-    }
-    // A stack the screen pushed away from his middle has no corner beside him: all round, and
-    // it grows from the point of it nearest his face.
-    const moved = Math.abs(y - wantY) > 0.5;
+    const right = flip.x ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
+    const x = clamp(right ? face.cx + face.r + gap : face.cx - face.r - gap - card.w, edge, screen.w - card.w - edge);
+    return { x: x, right: right };
+}
+
+function statusSpot(face, size, screen, edge, gap, over) {
+    edge = edge === undefined ? 12 : edge;
+    const under = face.cy + face.r + gap;
+    const above = !!over || under + size.h > screen.h - edge;
     return {
-        x: x,
-        y: y,
-        below: below,
-        right: right,
-        corner: moved ? "" : (below ? "t" : "b") + (right ? "l" : "r"),
-        originX: right ? 0 : card.w,
-        originY: moved ? clamp(face.cy - y, 0, card.h) : below ? 0 : card.h,
+        x: clamp(face.cx - size.w / 2, edge, screen.w - size.w - edge),
+        y: above ? Math.max(edge, face.cy - face.r - gap - size.h) : under,
+        above: above,
     };
 }
 
-// A rounded rect's outline as an SVG path, with G2 corners: each corner eases into its arc
-// along a curve whose bend grows steadily (Figma's corner smoothing), instead of a circle that
-// meets the straight edge with a kink. `tail` names one corner ("tl", "tr", "bl", "br") drawn
-// with a much smaller radius, like a speech bubble's tail, or "" for none. The path is inset by
-// `inset` on every side, half a stroke for a crisp line.
-function g2Path(w, h, radius, tail, inset, smoothing, tailShare) {
+function statusWidth(disc, gap) {
+    return Math.floor(disc + 2 * gap) - 4;
+}
+
+function g2Path(w, h, radius, tail, inset, smoothing, tailShare, round, roundShare) {
     inset = inset || 0;
     smoothing = smoothing === undefined ? 1 : smoothing;
     tailShare = tailShare === undefined ? 0.3 : tailShare;
+    roundShare = roundShare === undefined ? 1.7 : roundShare;
     const x0 = inset, y0 = inset, x1 = w - inset, y1 = h - inset;
     const room = Math.max(0, Math.min(x1 - x0, y1 - y0) / 2);
     const rad = d => d * Math.PI / 180;
@@ -96,8 +66,8 @@ function g2Path(w, h, radius, tail, inset, smoothing, tailShare) {
         const b = (p - arc - c - d) / 3;
         return { R, k: R > 0 ? p : 0, a: 2 * b, b, c, d, arc };
     };
-    const full = corner(radius), small = corner(radius * tailShare);
-    const of = name => tail === name ? small : full;
+    const full = corner(radius), small = corner(radius * tailShare), large = corner(radius * roundShare);
+    const of = name => tail === name ? small : round === name ? large : full;
     // Each corner as relative steps, from where it leaves one edge to where it joins the next.
     const turn = (g, ux, uy, vx, vy) => !(g.R > 0) ? "" : [
         `c ${n(g.a * ux)} ${n(g.a * uy)} ${n((g.a + g.b) * ux)} ${n((g.a + g.b) * uy)} ${n((g.a + g.b + g.c) * ux + g.d * vx)} ${n((g.a + g.b + g.c) * uy + g.d * vy)}`,
@@ -183,20 +153,8 @@ function bubbleSide(panel, screen, edge, gap, most) {
     return { right: onRight, w: w };
 }
 
-// His words beside the central card, level with his face in its corner (`faceY`), pushed up when
-// they would run off the bottom. Shaped like cardRect's answer, so the stack is drawn the same way.
-function bubbleRect(panel, side, h, faceY, screen, edge, gap, newest) {
-    const y = newest && h > screen.h - 2 * edge ? screen.h - h - edge : clamp(faceY, edge, screen.h - h - edge);
-    const moved = Math.abs(y - faceY) > 0.5;
-    return {
-        x: side.right ? panel.x + panel.w + gap : panel.x - gap - side.w,
-        y: y,
-        below: true,
-        right: side.right,
-        corner: moved ? "" : side.right ? "tl" : "tr",
-        originX: side.right ? 0 : side.w,
-        originY: moved ? clamp(faceY - y, 0, h) : 0,
-    };
+function bubbleRect(panel, side, gap) {
+    return { x: side.right ? panel.x + panel.w + gap : panel.x - gap - side.w, right: side.right };
 }
 
 // The central card moved aside just enough for his words when neither side has room for them, to

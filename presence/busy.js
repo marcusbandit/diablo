@@ -62,3 +62,19 @@ function moons(turns, tasks, earsBehind) {
             out.push({ id: `task:${t.id}`, waiting: t.state === "waiting" });
     return out;
 }
+
+function pillText(s) {
+    if (s.moment)
+        return s.moment;
+    if (s.dictating)
+        return "dictating";
+    if (s.mood === "thinking")
+        return s.step || "thinking";
+    if (s.control && (s.mood === "listening" || s.mood === "asleep") && !s.busy)
+        return "speech control";
+    if (s.mood === "asleep")
+        return s.busy ? "working" : "";
+    if (s.mood === "listening" || s.mood === "waking" || s.mood === "speaking")
+        return "";
+    return s.mood === "untrained" ? "trouble" : s.mood || "";
+}
