@@ -215,7 +215,7 @@ class TestRotation(RoundCase):
         for name in (*catalog.EXERCISES, *catalog.LOGGED):
             self.assertIn(name, rounds.FAMILY)
         for name, want in (("ring dips", "dips"), ("spiderman push-ups", "push-ups"), ("sissy squats", "legs"), ("towel rows", "rows"),
-                           ("straddle planche", "planche"), ("seated calf raises", "calves"), ("seated leg curls", "legs"), ("bench step-ups", "legs"), ("incline bench rows", "rows")):
+                           ("straddle planche", "planche"), ("seated calf raises", "calves"), ("seated leg curls", "legs"), ("bench step-ups", "legs"), ("skater hops", "cardio"), ("incline bench rows", "rows")):
             self.assertEqual(rounds.family(name), want)
 
     def test_a_day_for_one_area_takes_more_than_one_of_a_family(self):
@@ -318,6 +318,14 @@ class TestOtherDays(RoundCase):
         desk.day(0, logs=[(11.01, "dips"), (11.02, "side plank")], **NORMAL)
         self.assertFalse(kinds(desk.asked(0)) & {"dips", "core"})
         self.assertEqual(kinds(desk.done(0)) & DAILY, DAILY)
+
+    def test_a_move_off_the_list_that_fits_nowhere_is_nobodys_turn(self):
+        desk = Desk(self)
+        for i, name in enumerate(("balance board", "spiderman push-ups")):
+            desk.m.log_event(ts=at(0, 11) + i, did=20, exercise=name, result="manual")
+            desk.now = at(0, 12)
+            self.assertEqual("push-ups" in kinds(desk.left()), i == 0)
+        self.assertEqual(desk.today().done, ["spiderman push-ups"])
 
     def test_switching_over_in_the_middle_of_a_day_repeats_nothing(self):
         desk = Desk(self)

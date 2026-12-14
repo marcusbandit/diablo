@@ -3,7 +3,8 @@
 Push-ups, dips, rows, legs and core have their turn every day, and which move of the family it is
 rotates. The other families come about every other day. Everything is worked out from the log, so a
 restart carries on where the day was and a missed day skips nothing. A family has had its turn once a
-set of it has reps in it, from a card or logged by hand; one that was skipped, swapped away or lost is
+set of it has reps in it, from a card or logged by hand, but a move off the list only counts when its name
+says which family it is; one that was skipped, swapped away or lost is
 still owed and comes back later the same day."""
 
 import datetime as dt
@@ -42,7 +43,8 @@ FAMILY = {name: key for key, names in {**DAILY, **SOMETIMES}.items() for name in
 SOUNDS_LIKE = (("planche", r"planche|handstand|frog"), ("lever", r"lever"), ("dips", r"\bdips?\b"), ("calves", r"cal(f|ves)"),
                ("legs", r"squat|lunge|deadlift|step-?up|bridge|\b(leg|hamstring|nordic) curl"),
                ("rows", r"\brows?\b|pull-?(ups?|downs?)|chin-?ups?"),
-               ("push-ups", r"push-?ups?|press-?ups?|bench|overhead press|shoulder press"), ("arms", r"\bcurls?\b|triceps|lateral raise"))
+               ("push-ups", r"push-?ups?|press-?ups?|bench|overhead press|shoulder press"), ("arms", r"\bcurls?\b|triceps|lateral raise"),
+               ("cardio", r"\bhops?\b|\bjump|burpee|\bjacks?\b|sprint"))
 BY_GROUP = {"push": "push-ups", "pull": "rows", "core": "core", "legs": "legs"}
 OFFERED = ("done", "skip", "pass", "lost", "manual")
 FIRST = ("push-ups", "dips")
@@ -60,9 +62,14 @@ def region(name):
     return REGION[group(name)]
 
 
+def known_family(name):
+    """The family the catalog or the move's own name puts it in, None when neither says."""
+    return FAMILY.get(name) or next((key for key, like in SOUNDS_LIKE if re.search(like, name.lower())), None)
+
+
 def family(name):
-    """The family a move takes turns in. One the catalog has no place for goes by its name, then by the body area it works."""
-    return FAMILY.get(name) or next((key for key, like in SOUNDS_LIKE if re.search(like, name.lower())), BY_GROUP[group(name)])
+    """The family a move takes turns in. One nothing places goes by the body area it works."""
+    return known_family(name) or BY_GROUP[group(name)]
 
 
 def plain_first(names):
@@ -127,11 +134,12 @@ class Round:
         self.pool = list(dict.fromkeys(pool))
         self.day = day_of(now)
         self.had = offers(entries, self.day, day_of)
-        self.did = list(dict.fromkeys(name for name, did, _ in self.had if did))
-        self.before = last_days(entries, self.day, day_of)
+        listed = {*self.pool, *cfg.get("exercises", ())}
+        self.did = [name for name in dict.fromkeys(name for name, did, _ in self.had if did) if name in listed or known_family(name)]
+        self.before = {name: on for name, on in last_days(entries, self.day, day_of).items() if name in listed or known_family(name)}
         self.liking = liking or (lambda name: 1)
         self.families = families(self.pool)
-        self.mine = {family(name) for name in (*self.pool, *cfg.get("exercises", ()))}
+        self.mine = {family(name) for name in listed}
         self.seen = {name: i for i, (name, _, _) in enumerate(self.had)}
         self.refused = {name: i for i, (name, _, key) in enumerate(self.had) if key is None}
         self.first = list(dict.fromkeys(family(name) for name in cfg.get("first", FIRST)))
