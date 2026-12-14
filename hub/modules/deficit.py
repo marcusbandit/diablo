@@ -44,25 +44,55 @@ def _empty(value):
     return value is None or not str(value).strip()
 
 
+def checked_goal(kg):
+    return None if _empty(kg) else _number(kg, 0.1, GOAL_MAX, "the goal")
+
+
+def set_body(args, now=None):
+    """What he changed of waist, weight and goal. All of it is checked before any of it is kept."""
+    for kind in MEASURES:
+        if kind in args:
+            checked_measure(kind, args[kind])
+    if "goal" in args:
+        checked_goal(args["goal"])
+    for kind in MEASURES:
+        if kind in args:
+            set_measure(kind, args[kind], now)
+    if "goal" in args:
+        set_goal(args["goal"], now)
+
+
 def set_goal(kg, now=None):
     """How many kilos he wants to lose, counted from now. An empty one takes the goal away."""
     now = time.time() if now is None else now
-    goal = None if _empty(kg) else _number(kg, 0.1, GOAL_MAX, "the goal")
+    goal = checked_goal(kg)
     settings.set_setting(GOAL_KG, "" if goal is None else _kg(goal))
     settings.set_setting(GOAL_AT, "" if goal is None else str(now))
     return goal
 
 
+def checked_measure(kind, value):
+    """The number he typed for a weight or waist, None for an emptied one, or a MealError saying what is wrong. Only a
+    newest one he typed himself can be emptied: the phone's would come back with its next sync."""
+    _field, unit, low, high = MEASURES[kind]
+    if not _empty(value):
+        return _number(value, low, high, f"the {kind}", unit)
+    newest = db.health_records([kind], limit=1)
+    if newest and newest[0]["origin"] != HAND:
+        raise meals.MealError(f"that {kind} came from your phone, so remove it there")
+    return None
+
+
 def set_measure(kind, value, now=None):
     """A weight or waist he typed, kept as a health record like the ones from Health Connect, one a day. An empty
-    one takes the newest he typed away again and leaves the phone's alone."""
+    one takes the one he typed last away again."""
     now = time.time() if now is None else now
-    field, unit, low, high = MEASURES[kind]
-    if _empty(value):
-        mine = [r["id"] for r in db.health_records([kind]) if r["origin"] == HAND]
-        db.put_health_records([], mine[:1], received=now, keep_days=healthdata.keep_days())
+    number = checked_measure(kind, value)
+    if number is None:
+        newest = [r["id"] for r in db.health_records([kind], limit=1)]
+        db.put_health_records([], newest, received=now, keep_days=healthdata.keep_days())
         return None
-    number = _number(value, low, high, f"the {kind}", unit)
+    field = MEASURES[kind][0]
     record = {"kind": kind, "id": f"{HAND}-{kind}-{meals.day_of(now).isoformat()}", "start": now, "end": now,
               "origin": HAND, "data": {field: number}}
     db.put_health_records([record], received=now, keep_days=healthdata.keep_days())
@@ -91,15 +121,16 @@ def latest(kind, now):
 
 
 def goal(known):
-    """{kg, left}: what he set, less what the weights since then say is gone. Without a weight from around the
-    goal and a later one, all of it is left."""
+    """{kg, left}: what he set, less what the weights since then say is gone. It starts from the last weight of
+    the day he set it or before, so a weight corrected that same day is still the start. Without one and a later
+    one, all of it is left."""
     try:
         kg, at = float(settings.get(GOAL_KG) or 0), float(settings.get(GOAL_AT) or 0)
     except ValueError:
         return None
     if kg <= 0:
         return None
-    start = next((w for w in reversed(known) if w["ts"] <= at), None) or (known[0] if known else None)
+    start = next((w for w in reversed(known) if meals.day_of(w["ts"]) <= meals.day_of(at)), None) or (known[0] if known else None)
     lost = start["value"] - known[-1]["value"] if start else 0
     return {"kg": kg, "left": round(max(0.0, kg - lost), 1)}
 

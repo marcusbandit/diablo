@@ -1165,11 +1165,7 @@ def act(action, args):
             goals.set_target(args.get("key"), args.get("low"), args.get("high"))
             return "Target saved."
         if action == "body":
-            for kind in deficit.MEASURES:
-                if kind in args:
-                    deficit.set_measure(kind, args[kind])
-            if "goal" in args:
-                deficit.set_goal(args["goal"])
+            deficit.set_body(args)
             return "Saved."
         if action == "status":
             return status_text()

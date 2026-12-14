@@ -610,6 +610,7 @@ export class FakeHub {
         }
         if (body.action === "body") {
           const now = Date.now() / 1000;
+          if (body.args.weight && Number(body.args.weight) < 20) return this.json({ detail: "the weight must be between 20 and 400 kg" }, 400);
           for (const kind of ["waist", "weight"] as const) if (kind in body.args) this.body[kind] = body.args[kind] ? [...this.body[kind], { value: Number(body.args[kind]), ts: now }] : this.body[kind].slice(0, -1);
           if ("goal" in body.args) this.body.goal = body.args.goal ? Number(body.args.goal) : null;
         }

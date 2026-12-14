@@ -46,7 +46,12 @@ class TargetTest(GoalCase):
 
     def test_calories_never_go_under_a_safe_floor(self):
         self.burn(1600)
-        self.assertEqual((self.aims()["kcal"]["low"], self.aims()["kcal"]["high"]), (1500, 1800))
+        aim = self.aims()["kcal"]
+        self.assertEqual((aim["low"], aim["high"], aim["by"]), (1500, 1600, "low_burn"))
+        self.assertIn("1,600", aim["why"])
+        self.assertNotIn("200 to 500", aim["why"])
+        self.burn(1900)
+        self.assertEqual((self.aims()["kcal"]["low"], self.aims()["kcal"]["high"]), (1500, 1700))
 
     def test_floors_ceilings_and_ranges_follow_the_guidance(self):
         self.burn(2400)
@@ -83,7 +88,10 @@ class TargetTest(GoalCase):
                 modules.act("meals", "target", {"key": "kcal", **bad})
         modules.act("meals", "target", {"key": "kcal"})
         self.assertEqual(self.aims()["kcal"]["by"], "measured")
-        self.assertEqual(food.budget(at(20))[1], 2200)
+        self.assertEqual(food.budget(at(20))[1], 2100)
+        self.addCleanup(settings.set_setting, "food.deficit_kcal", settings.get("food.deficit_kcal"))
+        settings.set_setting("food.deficit_kcal", "500")
+        self.assertEqual(food.budget(at(20))[1], 1900)
 
     def test_the_older_calorie_setting_is_the_top_of_the_range(self):
         settings.set_setting("food.target_kcal", "2000")
@@ -139,7 +147,10 @@ class JudgeTest(GoalCase):
         self.burn(2400)
         aims = self.aims()
         self.assertEqual(goals.focus({"protein_g": {"state": "short", "by": 30}, "fibre_g": {"state": "short", "by": 20}}, aims)["key"], "fibre_g")
-        self.assertEqual(goals.focus({"protein_g": {"state": "hit", "by": None}}, aims)["state"], "hit")
+        met = {key: {"state": "hit", "by": None} for key in goals.MAIN}
+        self.assertEqual(goals.focus(met, aims), {"key": None, "state": "hit", "by": None})
+        self.assertIsNone(goals.focus({**met, "salt_g": {"state": "unknown", "by": None}}, aims))
+        self.assertIsNone(goals.focus({"kcal": {"state": "hit", "by": None}}, aims))
         self.assertIsNone(goals.focus({"protein_g": {"state": "unknown", "by": None}}, aims))
         self.assertIsNone(goals.focus({}, aims))
 
@@ -249,11 +260,30 @@ class PaceTest(GoalCase):
         deficit.set_measure("waist", 92, at(9, ago=20))
         deficit.set_measure("waist", 90.5, at(9))
         self.assertEqual((self.pace()["waist"]["value"], self.pace()["waist"]["change"]), (90.5, -1.5))
-        modules.act("meals", "body", {"waist": "", "weight": ""})
+        modules.act("meals", "body", {"waist": ""})
         self.assertEqual((self.pace()["waist"]["value"], self.pace()["weight"]["value"]), (92, 88))
         for bad in ({"waist": "wide"}, {"weight": 5}, {"goal": -2}):
             with self.assertRaises(modules.ActFailed):
                 modules.act("meals", "body", bad)
+
+    def test_a_refused_number_keeps_none_of_the_others(self):
+        with self.assertRaises(modules.ActFailed):
+            modules.act("meals", "body", {"waist": "90", "weight": "10", "goal": "5"})
+        self.assertEqual((self.pace()["waist"], self.pace()["weight"], self.pace()["goal"]), (None, None, None))
+
+    def test_emptying_the_phones_weight_is_refused_and_leaves_an_older_typed_one(self):
+        deficit.set_measure("weight", 92, at(9, ago=20))
+        db.put_health_records([{"id": "scale", "kind": "weight", "start": at(8), "end": at(8), "off": None, "origin": "com.example.scale", "data": {"kg": 88}}], received=at(12))
+        with self.assertRaises(modules.ActFailed):
+            modules.act("meals", "body", {"weight": ""})
+        self.assertEqual((self.pace()["weight"]["value"], self.pace()["weight"]["change"]), (88, -4))
+
+    def test_correcting_the_weight_on_the_day_the_goal_was_set_is_not_progress(self):
+        deficit.set_measure("weight", 90, at(9, ago=20))
+        deficit.set_measure("weight", 85, at(9))
+        deficit.set_goal(4, at(10))
+        deficit.set_measure("weight", 84.8, at(12))
+        self.assertEqual(self.pace()["goal"]["left"], 4)
 
 
 class SpokenTest(GoalCase):

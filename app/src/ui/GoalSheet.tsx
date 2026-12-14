@@ -26,6 +26,22 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+type Save = (act: Record<string, unknown>) => Promise<void>;
+
+/** Saves once at a time; the sheet stays, with what he typed, when the hub says no. */
+function useSave(onSave: Save): [boolean, (act: Record<string, unknown>) => void] {
+  const [busy, setBusy] = useState(false);
+  return [busy, (act) => {
+    if (busy) return;
+    setBusy(true);
+    void onSave(act).finally(() => setBusy(false));
+  }];
+}
+
+function Trouble({ text }: { text: string }) {
+  return <Text accessibilityLiveRegion="polite" style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{text}</Text>;
+}
+
 const inkFor = (goal: Goal) => (goal.key in macro ? macro[goal.key as keyof typeof macro] : PLAIN);
 
 function GoalBars({ goal, history, range, span, onPick }: { goal: Goal; history: MealHistory; range: Range; span: "week" | "month"; onPick: (day: string) => void }) {
@@ -36,7 +52,8 @@ function GoalBars({ goal, history, range, span, onPick }: { goal: Goal; history:
     const name = dayTitle(day, history.today);
     if (day > history.today) return { ...base, parts: [], says: name, ahead: true };
     const had = d ? valueOn(d, goal.key) : null;
-    if (!d || !had || !d.entries) return { ...base, parts: [], says: P.says(name, S.deficit.gap.none), blank: true };
+    if (!d || !d.entries) return { ...base, parts: [], says: P.says(name, S.deficit.gap.none), blank: true };
+    if (!had) return { ...base, parts: [], says: P.says(name, G.unknown) };
     const plus = had.short ? "+" : "";
     const open = !counts(d) || had.short;
     return { ...base, parts: [{ ink: inkFor(goal), value: had.value }], open, value: span === "week" ? `${fig(had.value)}${plus}` : undefined, says: P.says(name, `${fig(had.value)}${plus} ${goal.unit}${d.state === "running" ? ` ${P.soFar}` : open ? `, ${P.unfinished.toLowerCase()}` : ""}`) };
@@ -58,8 +75,8 @@ function GoalBars({ goal, history, range, span, onPick }: { goal: Goal; history:
 const asText = (n: number | null) => (n === null ? "" : String(n));
 
 /** One nutrient: how it stands, why its target is what it is, what gave the most of it, and the target itself to change. */
-export function GoalSheet({ goal, history, range, span, day, inset, onPick, onSave, onClose }: {
-  goal: Goal; history: MealHistory; range: Range; span: Span; day: string; inset: number; onPick: (day: string) => void; onSave: (act: Record<string, unknown>) => void; onClose: () => void;
+export function GoalSheet({ goal, history, range, span, day, inset, error, onPick, onSave, onClose }: {
+  goal: Goal; history: MealHistory; range: Range; span: Span; day: string; inset: number; error: string; onPick: (day: string) => void; onSave: Save; onClose: () => void;
 }) {
   const [detail, setDetail] = useState<GoalDetail | null | undefined>(undefined);
   const [low, setLow] = useState(asText(goal.low));
@@ -80,7 +97,8 @@ export function GoalSheet({ goal, history, range, span, day, inset, onPick, onSa
   const lowN = typed(low);
   const highN = typed(high);
   const ok = goal.kind === "range" ? lowN !== null && highN !== null && lowN < highN : goal.kind === "floor" ? lowN !== null : highN !== null;
-  const save = () => changed && ok && onSave(targetAct(goal.key, goal.kind === "ceiling" ? null : lowN, goal.kind === "floor" ? null : highN));
+  const [busy, send] = useSave(onSave);
+  const save = () => changed && ok && send(targetAct(goal.key, goal.kind === "ceiling" ? null : lowN, goal.kind === "floor" ? null : highN));
   const top = detail?.foods[0]?.amount ?? 1;
   const source = goal.by !== "him" ? goal.source : null;
 
@@ -129,23 +147,25 @@ export function GoalSheet({ goal, history, range, span, day, inset, onPick, onSa
         {goal.kind !== "ceiling" ? <NumberField name={goal.kind === "range" ? G.from : G.atLeastName} unit={goal.unit} value={low} onChange={setLow} onSubmit={save} /> : null}
         {goal.kind !== "floor" ? <NumberField name={goal.kind === "range" ? G.to : G.atMostName} unit={goal.unit} value={high} onChange={setHigh} onSubmit={save} /> : null}
       </Part>
+      {error ? <Trouble text={error} /> : null}
       <View style={{ flexDirection: "row", gap: space(2) }}>
-        {goal.by === "him" && !changed ? <Button text={G.reset} onPress={() => onSave(targetAct(goal.key, null, null))} /> : null}
+        {goal.by === "him" && !changed ? <Button text={G.reset} disabled={busy} onPress={() => send(targetAct(goal.key, null, null))} /> : null}
         <Button text={changed ? S.meals.cancel : G.close} onPress={onClose} />
-        {changed ? <Button text={S.meals.save} kind="primary" onPress={save} disabled={!ok} /> : null}
+        {changed ? <Button text={S.meals.save} kind="primary" onPress={save} disabled={!ok || busy} /> : null}
       </View>
     </Sheet>
   );
 }
 
 /** A waist, a weight and a goal, each only if he wants it. */
-export function BodySheet({ pace, inset, onSave, onClose }: { pace: Pace; inset: number; onSave: (act: Record<string, unknown>) => void; onClose: () => void }) {
+export function BodySheet({ pace, inset, error, onSave, onClose }: { pace: Pace; inset: number; error: string; onSave: Save; onClose: () => void }) {
   const was: Body = { waist: asText(pace.waist?.value ?? null), weight: asText(pace.weight?.value ?? null), goal: asText(pace.goal?.kg ?? null) };
   const [now, setNow] = useState(was);
   const act = bodyAct(was, now);
   const changed = Object.keys(act.args).length > 0;
   const ok = fine(now.waist) && fine(now.weight) && fine(now.goal);
-  const save = () => changed && ok && onSave(act);
+  const [busy, send] = useSave(onSave);
+  const save = () => changed && ok && send(act);
   const field = (k: keyof Body, name: string, unit: string) => <NumberField name={name} unit={unit} value={now[k]} onChange={(v) => setNow((x) => ({ ...x, [k]: v }))} onSubmit={save} />;
   return (
     <Sheet onClose={onClose} inset={inset}>
@@ -155,9 +175,10 @@ export function BodySheet({ pace, inset, onSave, onClose }: { pace: Pace; inset:
         {field("weight", S.deficit.weight, "kg")}
         {field("goal", S.deficit.goalField, "kg")}
       </View>
+      {error ? <Trouble text={error} /> : null}
       <View style={{ flexDirection: "row", gap: space(2) }}>
         <Button text={S.meals.cancel} onPress={onClose} />
-        <Button text={S.meals.save} kind="primary" onPress={save} disabled={!changed || !ok} />
+        <Button text={S.meals.save} kind="primary" onPress={save} disabled={!changed || !ok || busy} />
       </View>
     </Sheet>
   );

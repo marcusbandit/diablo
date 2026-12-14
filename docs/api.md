@@ -990,7 +990,7 @@ A login makes that rarer: `scripts/ubereats-login.sh` on the desktop box copies 
 cookies from Zen to `~/.config/diablo/ubereats-cookies.txt` on both hubs (`DIABLO_UBEREATS_COOKIES`
 moves it), read on every ask. Above the list is his calorie budget: eaten today against `food.target_kcal`
 when set, else the phone's burn projected to the end of the day at his resting rate, minus
-`food.deficit_kcal` (300).
+`food.deficit_kcal` (300), taken from his average burn once seven whole days of it are known.
 
 `pizza_size` (hub/modules/pizza.py, run from food.py) says how big a pizza is: diameter in cm with a 90%
 range and a confidence, area in cm², and calories for the whole pizza from the area. It takes an Uber

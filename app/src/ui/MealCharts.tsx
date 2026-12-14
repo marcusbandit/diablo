@@ -96,8 +96,9 @@ export function EnergyTrend({ history, range, span, average, onPick }: { history
     const base = { key: day, label: axisLabel(span, day), strong: day === history.today };
     const name = dayTitle(day, history.today);
     if (day > history.today) return { ...base, parts: [], says: name, ahead: true };
-    if (!d || d.kcal === null) return { ...base, parts: [], says: P.says(name, E.gap.none), blank: true };
+    if (!d || !d.entries) return { ...base, parts: [], says: P.says(name, E.gap.none), blank: true };
     const burned = d.burned?.kcal;
+    if (d.kcal === null) return { ...base, parts: [], mark: burned, says: P.says(name, E.gap.kcal) };
     const whole = d.state === "whole" && d.balance !== null;
     const way = whole ? direction(d.balance ?? 0) : null;
     const said = [E.ate(count(d.kcal)), burned !== undefined && E.burnt(count(burned)), way && `${count(d.balance ?? 0)} ${way.word.toLowerCase()}`, !whole && (d.state === "running" ? P.soFar : P.unfinished.toLowerCase())];

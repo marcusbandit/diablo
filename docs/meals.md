@@ -43,7 +43,7 @@ records each time, with nothing stored. The rules that keep the numbers honest:
 
 | | Kind | Worked out as |
 |---|---|---|
-| Calories | range | his average burn of the last 28 finished days less 200 to 500 kcal, never from under 1,500. With fewer than 7 whole burns: 1,700 to 2,000 |
+| Calories | range | his average burn of the last 28 finished days less 200 to 500 kcal, never from under 1,500, where the range is at least 100 wide. With fewer than 7 whole burns: 1,700 to 2,000 |
 | Protein | floor | 120 g. With a weight on record 1.6 g a kilo, between 90 and 200 g |
 | Carbs, fat | range | 45 to 60% and 25 to 40% of the calories |
 | Fibre | floor | 35 g |

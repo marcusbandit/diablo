@@ -57,12 +57,12 @@ export const fakeMarks = (d: FakeDay, goals: Goal[]): Record<string, Mark> =>
   d.state === "running" || d.state === "whole" ? Object.fromEntries(goals.map((g) => { const [v, short] = valueOf(d, g.key); return [g.key, judge(g, v, d.state === "running", short)]; })) : {};
 
 export function fakeFocus(marks: Record<string, Mark>, goals: Goal[], running = false) {
-  if (!goals.some((g) => g.main && marks[g.key] && marks[g.key].state !== "unknown")) return null;
   let off = PRIORITY.flatMap((key) => {
     const m = marks[key];
     const g = goals.find((x) => x.key === key)!;
     return m && ["over", "short", "open"].includes(m.state) ? [{ share: (m.by ?? 0) / ((m.state === "over" ? g.high : g.low) ?? 1), key, ...m }] : [];
   });
+  if (!off.length && goals.some((g) => g.main && (marks[g.key]?.state ?? "unknown") === "unknown")) return null;
   if (!off.length) return { key: null, state: "hit", by: null };
   const over = off.filter((o) => o.state === "over");
   const protein = off.filter((o) => o.key === "protein_g" && o.share >= 0.25);

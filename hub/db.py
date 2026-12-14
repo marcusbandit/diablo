@@ -1596,6 +1596,16 @@ def _health(row):
 TOTALS_KEPT = 1000
 TOTALS_REACH_S = 2 * 86400
 _totals = {}
+_totals_version = None
+
+
+def _fresh_totals():
+    """Drops every kept sum once another process has written to the database: the hub's tools run in their own."""
+    global _totals_version
+    version = _conn.execute("PRAGMA data_version").fetchone()[0]
+    if version != _totals_version:
+        _totals.clear()
+        _totals_version = version
 
 
 def _forget_totals(kind, start, end):
@@ -1664,6 +1674,7 @@ def health_totals(kind, field, since, until):
     Records longer than two days are left out. A finished stretch is kept in memory until a record in it changes."""
     key = (kind, field, since, until)
     with _lock:
+        _fresh_totals()
         if key in _totals:
             return [dict(row) for row in _totals[key]]
         rows = _conn.execute(

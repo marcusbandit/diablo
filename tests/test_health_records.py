@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import sqlite3
 import sys
 import tempfile
 import time
@@ -70,8 +71,11 @@ class KeptTotalsTests(unittest.TestCase):
     def test_a_finished_day_is_read_once(self):
         self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
         self.assertEqual(self.total(), 100)
-        with mock.patch.object(db, "_conn", None):
-            self.assertEqual(self.total(), 100)
+        asked = []
+        db._conn.set_trace_callback(asked.append)
+        self.assertEqual(self.total(), 100)
+        db._conn.set_trace_callback(None)
+        self.assertEqual([sql for sql in asked if "health_records" in sql], [])
 
     def test_a_late_changed_moved_or_deleted_record_counts_at_once(self):
         day = DAY - dt.timedelta(days=1)
@@ -89,6 +93,15 @@ class KeptTotalsTests(unittest.TestCase):
         self.assertEqual(self.total(), 100)
         db.init(str(Path(self.tmp.name) / "b.db"))
         self.assertEqual(self.total(), 0)
+
+    def test_what_another_process_wrote_counts_at_once(self):
+        self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
+        self.assertEqual(self.total(), 100)
+        other = sqlite3.connect(db.path())
+        other.execute("UPDATE health_records SET data = ? WHERE id = 'a'", (json.dumps({"kcal": 140}),))
+        other.commit()
+        other.close()
+        self.assertEqual(self.total(), 140)
 
     def test_what_is_handed_out_is_a_copy(self):
         self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))

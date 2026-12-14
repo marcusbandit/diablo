@@ -511,13 +511,17 @@ def budget(now=None):
     eaten, _count = health.eaten(report, now)
     deficit = _int(settings.get("food.deficit_kcal"), DEFAULT_DEFICIT)
     target = _int(settings.get("food.target_kcal"), None)
-    aim = goals.every(meals.recent_days(now), now)[goals.KCAL]
+    recent = meals.recent_days(now)
+    aim = goals.every(recent, now)[goals.KCAL]
     parts = [f"eaten {eaten} kcal today"]
     if target:
         parts.append(f"his set target is {target} kcal")
-    elif aim["by"] in (goals.HIM, goals.MEASURED):
+    elif aim["by"] == goals.HIM:
         target = aim["high"]
         parts.append(f"his target is {goals.bounds(aim)}")
+    elif aim["by"] in (goals.MEASURED, goals.LOW_BURN):
+        target = max(goals.KCAL_FLOOR, goals.to(goals.burn_average(recent) - deficit, 50))
+        parts.append(f"his target is {goals.bounds(aim)}, so {target} for a {deficit} kcal deficit on an average day")
     elif report and report.get("total_kcal"):
         burned = report["total_kcal"]
         projected = project(report)

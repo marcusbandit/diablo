@@ -32,7 +32,8 @@ KCAL_REFERENCE = 2000
 BURN_DAYS_MIN = 7
 PROTEIN_G, PROTEIN_PER_KG, PROTEIN_RANGE = 120, 1.6, (90, 200)
 SUGAR_PER_2000 = 90
-HIM, MEASURED, REFERENCE, WEIGHT, GUIDE = "him", "measured", "reference", "weight", "guide"
+KCAL_ROOM = 100
+HIM, MEASURED, LOW_BURN, REFERENCE, WEIGHT, GUIDE = "him", "measured", "low_burn", "reference", "weight", "guide"
 CALORIE_SETTING = "food.target_kcal"
 FOODS = 5
 PROTEIN_FIRST = 0.25
@@ -55,6 +56,7 @@ TOP = {KCAL: 10000, "potassium_mg": 20000, "calcium_mg": 5000, "vitamin_c_mg": 5
 
 WHY = {
     (KCAL, MEASURED): "You burn about {burn} kcal a day. Eating 200 to 500 kcal less loses fat and still lets muscle grow.",
+    (KCAL, LOW_BURN): "You burn about {burn} kcal a day. The target never starts under 1,500 kcal, so the deficit is smaller.",
     (KCAL, REFERENCE): "Not enough full days of burned calories yet, so this uses the adult reference intake.",
     ("protein_g", GUIDE): "120 g is a fair start for building muscle while you lose fat. Once you add your weight, it becomes 1.6 g a kilo.",
     ("protein_g", WEIGHT): "1.6 g for each of your {kg} kg. More than that added no extra muscle in studies.",
@@ -69,7 +71,7 @@ WHY = {
     ("iron_mg", GUIDE): "9 mg a day is recommended for men. Your blood needs it to carry oxygen.",
     ("vitamin_c_mg", GUIDE): "110 mg a day is recommended for men. It also helps your body absorb iron.",
 }
-SOURCES = {(KCAL, MEASURED): CUT, (KCAL, REFERENCE): EU, ("protein_g", GUIDE): MUSCLE, ("protein_g", WEIGHT): MUSCLE,
+SOURCES = {(KCAL, MEASURED): CUT, (KCAL, LOW_BURN): CUT, (KCAL, REFERENCE): EU, ("protein_g", GUIDE): MUSCLE, ("protein_g", WEIGHT): MUSCLE,
            ("sugar_g", GUIDE): EU, ("salt_g", GUIDE): WHO}
 
 
@@ -94,8 +96,10 @@ def derived(key, burn, calories, kg):
     if key == KCAL:
         if burn is None:
             return KCAL_REFERENCE - (CUT_MAX - CUT_MIN), KCAL_REFERENCE, REFERENCE
-        low = max(KCAL_FLOOR, to(burn - CUT_MAX, 50))
-        return low, max(low + CUT_MAX - CUT_MIN, to(burn - CUT_MIN, 50)), MEASURED
+        low, high = to(burn - CUT_MAX, 50), to(burn - CUT_MIN, 50)
+        if low >= KCAL_FLOOR:
+            return low, high, MEASURED
+        return KCAL_FLOOR, max(KCAL_FLOOR + KCAL_ROOM, high), LOW_BURN
     if key == "protein_g":
         if kg is None:
             return PROTEIN_G, None, GUIDE
@@ -233,9 +237,8 @@ def marks(row, goals):
 def focus(found, goals, running=False):
     """The one that matters most: {key, state, by}. What is over or short by the largest share of its target, of
     the main ones. While the day runs, something already over comes first and then protein, which his muscle
-    hangs on, until three quarters of it is in. A state of hit when nothing is off, None when nothing is known."""
-    if not any(found.get(key, {}).get("state", "unknown") != "unknown" for key in MAIN):
-        return None
+    hangs on, until three quarters of it is in. A state of hit when every one is met, None when nothing is off but some
+    of them are unknown."""
     off = []
     for key in PRIORITY:
         mark = found.get(key) or {}
@@ -243,6 +246,8 @@ def focus(found, goals, running=False):
             bound = goals[key]["high"] if mark["state"] == "over" else goals[key]["low"]
             off.append((round(mark["by"] / bound, 2), {"key": key, **mark}))
     if not off:
+        if any(found.get(key, {}).get("state", "unknown") == "unknown" for key in MAIN):
+            return None
         return {"key": None, "state": "hit", "by": None}
     if running:
         over = [one for one in off if one[1]["state"] == "over"]

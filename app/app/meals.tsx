@@ -474,12 +474,13 @@ export default function MealsRoom() {
   const main = goals.filter((g) => g.main);
   const rest = goals.filter((g) => !g.main);
   const goal = goals.find((g) => g.key === opened);
-  const pace = data?.pace ? <FatLoss pace={data.pace} sets={sets} onBody={() => setBody(true)} /> : null;
-  const saved = (act: Record<string, unknown>) => {
+  const pace = data?.pace ? <FatLoss pace={data.pace} sets={sets} onBody={() => (setError(""), setBody(true))} /> : null;
+  const saved = async (act: Record<string, unknown>) => {
+    if (!(await send(act))) return;
     setOpened(null);
     setBody(false);
-    void send(act);
   };
+  const openGoal = (key: GoalKey) => (setError(""), setOpened(key));
 
   let lead: ReactNode = null;
   let left: ReactNode = null;
@@ -487,11 +488,11 @@ export default function MealsRoom() {
   if (data && at.span === "day") {
     const focus = data.detail?.day === at.day ? data.detail.focus : null;
     const logged = !!shown && shown.state !== "none";
-    const other = logged && shown.entries > 0 && rest.length ? <DayGoals d={shown} goals={rest} title={S.goals.rest} onOpen={setOpened} /> : null;
-    lead = focus ? <FocusLine focus={focus} goals={goals} when={at.day === data.today ? "now" : "day"} onOpen={setOpened} /> : shown ? <GapLine d={shown} /> : null;
+    const other = logged && shown.entries > 0 && rest.length ? <DayGoals d={shown} goals={rest} title={S.goals.rest} onOpen={openGoal} /> : null;
+    lead = focus ? <FocusLine focus={focus} goals={goals} when={at.day === data.today ? "now" : "day"} onOpen={openGoal} /> : shown ? <GapLine d={shown} /> : null;
     left = (
       <>
-        {logged && main.length ? <DayGoals d={shown} goals={main} title={shown.state === "running" ? S.goals.today : S.goals.day} onOpen={setOpened} /> : null}
+        {logged && main.length ? <DayGoals d={shown} goals={main} title={shown.state === "running" ? S.goals.today : S.goals.day} onOpen={openGoal} /> : null}
         {wide ? other : null}
         {wide && !logged ? list : null}
       </>
@@ -507,8 +508,8 @@ export default function MealsRoom() {
     );
   } else if (data && at.span !== "day") {
     const plot = { history: data, range, span: at.span, average: data.average };
-    const table = data.average ? { ...plot, average: data.average, onOpen: setOpened, onPick: period.open } : null;
-    lead = data.average?.focus ? <FocusLine focus={data.average.focus} goals={goals} when="average" onOpen={setOpened} /> : shown ? <GapLine d={shown} /> : null;
+    const table = data.average ? { ...plot, average: data.average, onOpen: openGoal, onPick: period.open } : null;
+    lead = data.average?.focus ? <FocusLine focus={data.average.focus} goals={goals} when="average" onOpen={openGoal} /> : null;
     left = (
       <>
         {table && main.length ? <PeriodGoals {...table} goals={main} title={S.goals.week} /> : null}
@@ -590,11 +591,12 @@ export default function MealsRoom() {
             setOpened(null);
             period.open(x);
           }}
+          error={error}
           onSave={saved}
           onClose={() => setOpened(null)}
         />
       ) : null}
-      {body && data?.pace ? <BodySheet pace={data.pace} inset={inset} onSave={saved} onClose={() => setBody(false)} /> : null}
+      {body && data?.pace ? <BodySheet pace={data.pace} inset={inset} error={error} onSave={saved} onClose={() => setBody(false)} /> : null}
     </Animated.View>
   );
 }
