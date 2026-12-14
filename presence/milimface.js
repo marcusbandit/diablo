@@ -6,7 +6,7 @@
 // follows the same rules from the same table.
 
 function start() {
-    return { face: "", key: "", line: "", state: "", at: 0, turnAt: 0, spoke: -1e15, down: -1, round: 0, worn: {} };
+    return { face: "", key: "", line: "", state: "", at: 0, turnAt: 0, spoke: -1e15, due: null, down: -1, round: 0, worn: {} };
 }
 
 const ROTATES = ["listening", "thinking", "presenting", "trouble"];
@@ -84,11 +84,21 @@ function step(s, now, table, sig, rand) {
         s.down = -1;
     else if (s.down < 0 && s.key !== "" && s.key !== "asleep" && w !== null)
         return s.down = now, step(s, now, table, sig, rand);
-    if (w === null)
+    const due = s.due;
+    s.due = null;
+    if (w === null) {
+        // Her last sentence was over before its face had its turn: it is the one that stays.
+        if (due) {
+            s.key = due.key;
+            wear(s, now, pick(s, due.pool, rand), table, rand);
+        }
         return Math.max(1, s.spoke + t.after - now);
+    }
     const held = s.at + t.hold - now;
-    if (s.face !== "" && w.key !== s.key && !w.urgent && held > 0)
+    if (s.face !== "" && w.key !== s.key && !w.urgent && held > 0) {
+        s.due = w.line ? w : null;
         return held;
+    }
     const anew = w.line && w.line !== s.line && now - s.at >= t.again;
     if (w.key !== s.key || anew || (w.rotates && now >= s.turnAt)) {
         const stays = w.rotates && w.key !== s.key && ROTATES.includes(s.key) && w.pool.includes(s.face) && now < s.turnAt;
@@ -105,26 +115,23 @@ function step(s, now, table, sig, rand) {
 
 // Her mouth `at` seconds into a measured line: the shape for the sound, or "" for the mouth Marcus drew
 // on her face, which shows before the first sound, in every pause long enough to read it and after the
-// last. The aligner (voice/mouth.py) holds a last sound 220 ms, longer than she says it, so a pause starts
-// `tail` before its rest, and `soft` before it after a consonant, which dies away sooner. A rest
-// right before another one is a sound that closes the lips, an m, b or p, and no pause. `shut`: her drawn
-// mouth is closed lips itself, so it takes every rest, those sounds too.
-const VOWELS = ["open", "ee", "oo"];
-
+// last. A pause starts when her voice is gone, a rest's third value (voice/mouth.py), which is before the
+// talking mouth would close; a rest without one is as short as the m, b or p it closes the lips for, or
+// comes from the loudness alone and starts where it says. `shut`: her drawn mouth is closed lips itself,
+// so it takes every rest, those sounds too.
 function mouth(cues, at, duration, timing, shut) {
-    const rests = i => i < cues.length && cues[i][1] === "rest";
     let now = -1;
     for (let i = 0; i < cues.length && cues[i][0] <= at; i++)
         now = i;
-    if (now < 0 || at > duration || (shut && rests(now)))
+    if (now < 0 || at > duration || (shut && cues[now][1] === "rest"))
         return "";
-    const rest = rests(now + 1) ? now + 1 : now;
-    if (!rests(rest) || rests(rest + 1))
-        return cues[now][1];
-    const early = rest === 0 ? 0 : VOWELS.includes(cues[rest - 1][1]) ? timing.tail : timing.soft;
-    const from = cues[rest][0] - early / 1000;
-    const next = rest + 1 < cues.length ? cues[rest + 1][0] : Infinity;
-    return at >= from && next - from >= timing.pause / 1000 ? "" : cues[now][1];
+    const pause = i => {
+        if (cues[i]?.[1] !== "rest")
+            return false;
+        const from = cues[i][2] ?? cues[i][0];
+        return at >= from && (cues[i + 1]?.[0] ?? Infinity) - from >= timing.pause / 1000;
+    };
+    return pause(now) || pause(now + 1) ? "" : cues[now][1];
 }
 
 // The next take of a mouth, 1 to 3 and never the one just shown, so a shape said twice is drawn twice.

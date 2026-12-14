@@ -166,7 +166,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
 | `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three and every due reminder; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
-| `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
+| `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock; a rest before a pause has a third value, when the voice is gone |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |
 | `~/.local/state/diablo/call.json` | `presence/call.py watch` | `{call, at}`: the phone call through the desk, `{state, name, number, since, muted}` or null, so the ears and the hub can read it without the bus |
@@ -274,8 +274,8 @@ features are drawn leaning already, so only the hair, the glow, the lids of a bl
 mouth are turned. While she talks only the mouth moves: `talk/<sound>-<take>.png` for the sounds, and
 the mouth Marcus drew for that face just before the first sound, in every pause, and for seven seconds
 after the last. A pause starts where her voice dies away, 140 ms into a last vowel and 80 ms into a last
-consonant, not at the end of the sound the aligner gives her, and counts when it leaves the drawn mouth
-at least 320 ms. A drawn mouth that is closed lips also takes the short rests and the sounds that close
+consonant, which the aligner writes beside that rest, and counts when it leaves the drawn mouth at least
+280 ms. A drawn mouth that is closed lips also takes the short rests and the sounds that close
 them. Each sound has three takes, his drawing and two bent by a hair, and never the same one twice in a
 row.
 
@@ -293,7 +293,7 @@ Which face is worn is worked out in `presence/milimface.js` from `moments.json`:
 | a moment the ears send | delighted, sorry and relieved have faces of their own |
 
 From the faces that fit, she wears the one that was up the longest time ago, and every face stays at
-least 2.4 seconds. So each of the 35 gets its turn: `tests/presence/milimface.test.mjs` fails when
+least 2.4 seconds; a last sentence shorter than that gets its face as it ends. So each of the 35 gets its turn: `tests/presence/milimface.test.mjs` fails when
 one has no moment that can really come, and `diablo-ears faces` lists how long each has been worn,
 the ones never shown included. To give a face more room, add it to a list in `moments.json`.
 

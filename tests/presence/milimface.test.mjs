@@ -199,28 +199,41 @@ test("the next sentence of the same feeling keeps the face, until it has been up
 });
 
 test("her drawn mouth shows before, in the pauses and after, and the sounds in between", () => {
-    const cues = [[0, "rest"], [0.1, "open"], [0.3, "rest"], [0.4, "ee"], [0.6, "rest"], [1.4, "oo"], [1.6, "rest"]];
+    // As voice/mouth.py writes it: a rest after a sound says when her voice was gone.
+    const cues = [[0.1, "open"], [0.3, "rest"], [0.4, "ee"], [0.62, "rest", 0.54], [1.4, "oo"], [1.62, "rest", 1.54]];
     const at = (t, shut = false) => mouth(cues, t, 2, timing, shut);
     assert.equal(at(-0.1), "");
+    assert.equal(at(0.05), "");
     assert.equal(at(0.2), "open");
     assert.equal(at(0.35), "rest", "a short rest between two sounds is no pause");
     assert.equal(at(0.35, true), "", "closed lips are closed lips, so a drawn mouth like that takes it");
     assert.equal(at(0.5), "ee");
-    assert.equal(at(0.6 - timing.tail / 1000 + 0.01), "", "a pause starts as soon as her voice is gone");
+    assert.equal(at(0.55), "", "a pause starts as soon as her voice is gone");
     assert.equal(at(0.9), "", "a pause is");
     assert.equal(at(1.5), "oo");
     assert.equal(at(1.7), "");
     assert.equal(at(2.5), "");
 });
 
-test("the lips close for an m even when a pause follows it", () => {
-    // "um." as voice/mouth.py tracks it: the m, then a second rest once it is said.
-    const cues = [[0.1, "open"], [0.3, "rest"], [0.52, "rest"], [1.4, "mid"], [1.6, "rest"]];
+test("the lips close for an m, b or p, also right before and right after a pause", () => {
+    const cues = [[0.1, "open"], [0.3, "rest"], [0.52, "rest", 0.52], [1.4, "rest"], [1.5, "mid"], [1.6, "rest"], [1.8, "ee"], [2.02, "rest", 1.94]];
+    const at = t => mouth(cues, t, 3, timing, false);
+    assert.deepEqual([0.25, 0.35, 0.6, 1.39, 1.45, 1.55, 1.7, 1.85, 2].map(at), ["open", "rest", "", "", "rest", "mid", "rest", "ee", ""]);
+});
+
+test("a track from the loudness alone keeps every sound and shows her mouth in its pauses", () => {
+    const cues = [[0, "open"], [0.4, "mid"], [0.48, "rest"], [0.8, "open"], [1, "rest"], [1.1, "mid"]];
     const at = t => mouth(cues, t, 2, timing, false);
-    assert.equal(at(0.25), "open");
-    assert.equal(at(0.35), "rest");
-    assert.equal(at(0.6), "");
-    assert.equal(at(1.6 - timing.soft / 1000 + 0.01), "", "a consonant at the end dies away sooner");
+    assert.deepEqual([0.3, 0.45, 0.5, 0.9, 1.05, 1.2].map(at), ["open", "mid", "", "open", "rest", "mid"]);
+});
+
+test("a short last sentence still gets its face, and it is the one that stays", () => {
+    const me = orb();
+    me.stay(say("joke"), 1000);
+    assert.ok(table.feelings.joke.includes(me.stay(say("sad"), 1000)));
+    const face = me.look({ state: "asleep" });
+    assert.ok(table.feelings.sad.includes(face), face);
+    assert.equal(me.stay({ state: "asleep" }, timing.after - 100), face);
 });
 
 test("a mouth is never drawn the same way twice in a row", () => {

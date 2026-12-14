@@ -155,7 +155,8 @@ internal class MilimArt(private val context: Context) {
     /** The glow's canvas is 44 px wider than the drawings on every side. */
     const val GLOW = 600f / 512f
     const val LIDS = "sleepy_2"
-    const val CACHE_BYTES = 16 * 1024 * 1024
+    /** Room for her head, a few faces and every take of the talking mouths on a dense screen. */
+    const val CACHE_BYTES = 32 * 1024 * 1024
     val STILL = floatArrayOf(0f, 0f, 0f)
   }
 }

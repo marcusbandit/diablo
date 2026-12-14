@@ -110,6 +110,15 @@ class MilimRigTest {
   }
 
   @Test
+  fun aShortLastSentenceStillGetsItsFace() {
+    val orb = Orb(10).stay(say("joke", 1), 1_000).stay(say("sad", 2), 1_000)
+    assertTrue(orb.rig.face in table.feelings.getValue("joke"))
+    val face = orb.stay(state("asleep"), 200).rig.face
+    assertTrue(face, face in table.feelings.getValue("sad"))
+    assertEquals(face, orb.stay(state("asleep"), table.timing.after - 400).rig.face)
+  }
+
+  @Test
   fun theFeelingOfHerReplyShowsBeforeItsSound() {
     val orb = Orb(5).stay(state("thinking"), 3_000)
     orb.stay(state("thinking", MilimRig.Felt("sorry", orb.now, reply = true)), 300)
