@@ -48,7 +48,7 @@ MANNER = {
 }
 
 ASKING = """- Build it on a small scene or an exchange: a shop, a friend, the weather, his own day, or a short line you say to him in Japanese that he answers or explains. Vary the form. Do not fall back on "how do you say" or "what does it mean" line after line.
-- It can be answered alone, without knowing what you have in mind. When he is to say a word, the scene makes clear which word and which form is wanted, above all for counting, and the question says the English of it. Never put the Japanese answer, or a part of it, in the question.
+- It can be answered alone, without knowing what you have in mind. When he is to say a word, the scene makes clear which word and which form is wanted, and the question says the English of it. What he is to count must be counted with exactly the word given: 二つ is for orders and small things, not for cups, people, sheets or animals. Never ask which word follows another, or for a counter. Never put the Japanese answer, or a part of it, in the question.
 - When he is to understand a word, the Japanese is in the question, written exactly as given, and its English is nowhere in it.
 - Besides the word itself, only use Japanese he has met."""
 
@@ -133,9 +133,9 @@ def _listed(words):
     return ", ".join(f"{row['word']} ({row['meaning']})" if row.get("meaning") else row["word"] for row in words)
 
 
-def prompt(item, question, heard, following=None, lines=(), standing="", learning=(), known=(), aid=None, close=""):
-    """What the model is told about his line. lines are the [(who, text)] before it, oldest first, and close the
-    word a reading sounds like."""
+def prompt(item, question, heard, following=None, lines=(), standing="", learning=(), known=(), aid=None, close="", scene=""):
+    """What the model is told about his line. lines are the [(who, text)] before it, oldest first, close the
+    word a reading sounds like, and scene a question for the open word that is known to work."""
     parts = []
     if lines:
         parts.append("The lines before:\n" + "\n".join(f"{who}: {threads.clip(text, 300)}" for who, text in lines))
@@ -144,6 +144,8 @@ def prompt(item, question, heard, following=None, lines=(), standing="", learnin
         parts.append(f"How it stands: {standing}")
     if aid:
         parts.append(f"To teach it with: {aid['tip']} A sentence: {aid['sentence']}, {aid['meaning']}.")
+    if scene:
+        parts.append(f"A scene that asks for it well, to go by when you stay with it: {scene}")
     if following:
         parts.append(f"The next word, for when next is true: {about(following)}")
     if learning:
@@ -153,7 +155,7 @@ def prompt(item, question, heard, following=None, lines=(), standing="", learnin
     readings = "\n".join(f"- {threads.clip(one, 400)}" for one in heard)
     said = f"What he said just now, {'as the recognisers wrote it' if len(heard) > 1 else 'as it was written down'}:\n{readings}"
     if close:
-        said += f"\nOne of these sounds close to {close}."
+        said += f"\nOne of these sounds close to {close}, and none is clearly another word, so he most likely said {close}."
     return "\n\n".join([*parts, said])
 
 

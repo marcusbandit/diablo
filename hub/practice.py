@@ -930,7 +930,7 @@ def _told_tutor(session, state, readings):
     return tutor.prompt(item, state["question"], readings, state["plan"]["item"], _talk_before(session), _stands(state, now),
                         [{"word": card["word"], "meaning": _brief(card["meaning"])} for card in learning],
                         [{"word": card.get("word") or card["line"], "meaning": _brief(card["meaning"])} for card in known],
-                        teaching.of(item["target"]), item["line"] if close else "")
+                        teaching.of(item["target"]), item["line"] if close else "", teaching.scene(item))
 
 
 def ahead_soon():

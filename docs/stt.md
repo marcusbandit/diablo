@@ -140,17 +140,18 @@ comes out as another word, or as an English one. The ears send all of them (`hea
 it wrote down itself, and the tutor reads them together, by sound (docs/voice.md, Coach mode).
 
 **Leaning to the word** is for when a reading came close and none is clearly another word. ReazonSpeech then counts with
-the word asked for as a hotword. How much it leans (`LEAN`, 1.5) was set on 2026-12-14 on kept recordings of real
-answers, each also read while leaning to the 14 words of practice most like it that were not said:
+the word asked for as a hotword. How much it leans (`LEAN`, 2.0) was set on 2026-12-14 on kept recordings of real
+answers, each also read while leaning to words of practice that were not said:
 
-| Lean | Right word found, of 67 | Wrong word found, of 1050 |
-| --- | --- | --- |
-| none | 19 | |
-| 1.5 | 24 | 3 |
-| 2.5 | 28 | 11 |
-| 3.5 | 31 | 14 |
+| Lean | Right word found, of 67 | Wrong word heard, reader alone, of 1050 | Wrong word heard, with the check before it, of 6593 |
+| --- | --- | --- | --- |
+| none | 19 | | |
+| 1.5 | 24 | 3 | 0 |
+| 2.0 | 28 | | 0 |
+| 2.5 | 28 | 11 | 1 |
+| 3.5 | 31 | 14 | |
 
-That is the reader alone. A reading that is clearly another word keeps it from being asked at all.
+The 1050 are each recording with the words most like it. The check let the reader lean at all in 55 of the 6593.
 
 ## hub/stt.py
 

@@ -35,7 +35,7 @@ def told(entry):
     near = entry["kind"] == answers.SAY and any(answers.near(one, open_one["accept"]) for one in entry["heard"]) \
         and not answers.clearly_other(entry["heard"], open_one["accept"])
     return tutor.prompt(open_one, entry["asked"], entry["heard"], following(entry), [*entry["before"], ("You", entry["asked"])], entry["standing"],
-                        known=[{"word": one["line"], "meaning": one["meaning"]} for one in practice_words.BANK[:12]], aid=teaching.of(open_one["target"]), close=open_one["line"] if near else "")
+                        known=[{"word": one["line"], "meaning": one["meaning"]} for one in practice_words.BANK[:12]], aid=teaching.of(open_one["target"]), close=open_one["line"] if near else "", scene=teaching.scene(open_one))
 
 
 def problems(entry, found):

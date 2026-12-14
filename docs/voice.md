@@ -357,7 +357,7 @@ each:
 | GPT OSS 120B on Groq | | 17 | 5.28 s | |
 
 Opus writes the best replies and is too slow for talk. `python -m evals.tutor` on the Pi scores a model on invented
-lines of the same kinds, with `--model` to try another: the default gets 104 of 105.
+lines of the same kinds, with `--model` to try another: the default got 105 of 105.
 
 **Every question has a scene** (hub/practice_scenes.py, `teaching.scene`). He is in a shop, with a friend or in the rain, and
 the word has one clear form there. A bare word whose form hangs on what is counted or who is spoken to is never asked
