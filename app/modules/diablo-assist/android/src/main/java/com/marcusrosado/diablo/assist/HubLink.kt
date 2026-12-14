@@ -172,7 +172,7 @@ object HubLink {
 
   /**
    * The reply in his own voice, the one the hub and the desk speak with, as a wav. message is the
-   * reply's id, so the hub adds the expression cues it was written with. felt takes what Milim feels
+   * reply's id, so the hub adds the expression cues it was written with. felt takes what the face shows
    * through it: where in the clip each feeling starts, from 0 to 1.
    */
   fun speech(context: Context, text: String, persona: String? = null, readMs: Int = 60_000, message: Long? = null, felt: (List<Pair<Float, String>>) -> Unit = {}): ByteArray {
@@ -189,9 +189,9 @@ object HubLink {
     emptyList()
   }
 
-  /** What a line Marcus said stirs in Milim, for her face while she thinks, or empty. Blocks. */
-  fun feeling(context: Context, text: String): String {
-    val body = JSONObject().put("text", text).toString().toByteArray()
+  /** What a line Marcus said stirs in the one he said it to, for the face while it thinks, or empty. Blocks. */
+  fun feeling(context: Context, text: String, persona: String): String {
+    val body = JSONObject().put("text", text).put("persona", persona).toString().toByteArray()
     return JSONObject(post(context, "/v1/feeling", "application/json", body, readMs = 4_000, retrySlow = false)).optString("feeling", "")
   }
 

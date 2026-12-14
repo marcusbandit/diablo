@@ -35,24 +35,26 @@ project.copy {
       rename { name -> "diablo_face_${look}_${name}" }
     }
   }
-  // Milim's own face: the parts of Marcus's 35 drawings, and the two files that say which parts make
-  // a face and when each is worn, shared with the desktop orb.
-  file("${repo}/assets/faces/milim").eachDir { part ->
-    from(part) {
+  // The drawn heads of Diablo and Milim: the parts of every drawing, and the two files that say which
+  // parts make a face and when each is worn, shared with the desktop orb.
+  ["diablo", "milim"].each { who ->
+    file("${repo}/assets/faces/${who}").eachDir { part ->
+      from(part) {
+        include "*.png"
+        into "drawable-nodpi"
+        rename { name -> "diablo_head_${who}_${part.name}_${name.replace('-', '_')}" }
+      }
+    }
+    from("${repo}/assets/faces/${who}") {
       include "*.png"
       into "drawable-nodpi"
-      rename { name -> "diablo_milim_${part.name}_${name.replace('-', '_')}" }
+      rename { name -> "diablo_head_${who}_${name}" }
     }
-  }
-  from("${repo}/assets/faces/milim") {
-    include "*.png"
-    into "drawable-nodpi"
-    rename { name -> "diablo_milim_${name}" }
-  }
-  from("${repo}/assets/faces/milim") {
-    include "faces.json", "moments.json"
-    into "raw"
-    rename { name -> "diablo_milim_${name}" }
+    from("${repo}/assets/faces/${who}") {
+      include "faces.json", "moments.json"
+      into "raw"
+      rename { name -> "diablo_head_${who}_${name}" }
+    }
   }
   from("${repo}/app/assets/fonts") {
     include "BricolageGrotesque-Regular.ttf", "BricolageGrotesque-Medium.ttf"

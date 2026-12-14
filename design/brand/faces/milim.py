@@ -284,9 +284,9 @@ def cut(faces_ora, hair_ora, assets):
     (out / "faces.json").write_text("{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in faces.items()) + "\n}\n")
 
 
-def built(assets, entry, state=(159, 224, 255)):
+def built(folder, entry, state=(159, 224, 255)):
     """One face, put together the way the orbs do it."""
-    folder, pad = Path(assets) / "milim", (GLOW - CELL) // 2
+    folder, pad = Path(folder), (GLOW - CELL) // 2
     canvas = Image.new("RGBA", (GLOW, GLOW))
     for name in ("haze", "rim"):
         shape = Image.open(folder / f"{name}.png").rotate(-entry["tilt"], Image.BICUBIC)
@@ -307,7 +307,7 @@ def picture(assets, out, size=300):
     whole = Image.new("RGBA", (size * COLUMNS, size * len(ROWS)), (27, 30, 36, 255))
     for face, entry in faces.items():
         name, column = face.rsplit("-", 1)
-        whole.alpha_composite(built(assets, entry).resize((size, size), Image.LANCZOS),
+        whole.alpha_composite(built(Path(assets) / "milim", entry).resize((size, size), Image.LANCZOS),
                               ((int(column) - 1) * size, ROWS.index(name.replace("-", " ")) * size))
     whole.convert("RGB").save(out)
 

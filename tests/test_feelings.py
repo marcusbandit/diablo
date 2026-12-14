@@ -6,7 +6,7 @@ import pytest
 
 from hub import cues, feelings, personas
 
-TABLE = json.loads((Path(__file__).resolve().parents[1] / "assets/faces/milim/moments.json").read_text())
+FACES = Path(__file__).resolve().parents[1] / "assets/faces"
 
 
 def jev(**answers):
@@ -19,8 +19,10 @@ def jev(**answers):
     return ask
 
 
-def test_every_feeling_has_faces_and_every_face_list_a_feeling():
-    assert set(feelings.FEELINGS) == set(TABLE["feelings"])
+@pytest.mark.parametrize("persona", personas.PERSONAS)
+def test_every_feeling_has_faces_and_every_face_list_a_feeling(persona):
+    table = json.loads((FACES / persona / "moments.json").read_text())
+    assert set(feelings.FEELINGS) == set(table["feelings"])
 
 
 def test_every_feeling_cue_she_can_write_names_a_feeling():
@@ -77,5 +79,12 @@ def test_the_first_feeling_is_told_before_anybody_waits_for_it():
     assert result(2) == ["friendly"] and told[-1] == "friendly"
 
 
-def test_only_milim_has_drawn_feelings():
-    assert feelings.hers(personas.MILIM) and not feelings.hers(personas.DIABLO)
+def test_each_of_them_is_asked_about_by_name():
+    for persona, name, other, they in ((personas.MILIM, "Milim", "Diablo", "she"), (personas.DIABLO, "Diablo", "Milim", "he")):
+        ask = jev(s1="proud", face="amazed")
+        assert feelings.tag(["Told you so."], ask, persona=persona) == ["proud"]
+        assert feelings.react("I got the job", ask, persona=persona) == "amazed"
+        for state, questions, _ in ask.asked:
+            asked = str(questions)
+            assert name in state and other not in state + asked and f"{they} " in asked
+            assert (" she " in asked) == (they == "she")

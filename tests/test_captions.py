@@ -344,7 +344,7 @@ class TestFetchCaption(unittest.TestCase):
         wav.words = [("Hello", 0.05, 0.4), ("sir.", 0.4, 0.9)]
         speaker = tts.Speaker({}, None, spawn=lambda path: None)
         speaker._cloud_wav = lambda text, cfg: wav
-        with mock.patch("voice.eyes.tag_soon", return_value=lambda wait: []), \
+        with mock.patch("hub.feelings.tag_soon", return_value=lambda wait: []), \
                 mock.patch("voice.mouth.face_for", return_value={"mouth": [], "eyes": [], "starts": None}):
             _, face = speaker.fetch_face("Hello sir.", {})
         self.assertEqual(face["caption"]["text"], "Hello sir.")

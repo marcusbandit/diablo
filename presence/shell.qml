@@ -895,21 +895,13 @@ ShellRoot {
         }
     }
 
-    // Milim's drawings and the moments that wear them, read once: they change only with the code.
-    property var milimFaces: null
-    property var milimMoments: null
+    Heads {
+        id: heads
 
-    FileView {
-        path: `${Quickshell.shellDir}/../assets/faces/milim/faces.json`
-        onLoaded: root.milimFaces = root.parse(text(), null)
+        facesDir: `${Quickshell.shellDir}/../assets/faces`
     }
 
-    FileView {
-        path: `${Quickshell.shellDir}/../assets/faces/milim/moments.json`
-        onLoaded: root.milimMoments = root.parse(text(), null)
-    }
-
-    // How long and how often each eye look, mouth shape, drawing of Milim's and whole-mood face has been on screen,
+    // How long and how often each eye look, mouth shape, drawing of their own heads and whole-mood face has been on screen,
     // per persona: the orb's tally, added to face-usage.json every minute. `diablo-ears faces` reads it.
     property var faceUsage: null
 
@@ -1161,10 +1153,10 @@ ShellRoot {
         readonly property real edge: root.orbEdge
         readonly property real localX: follow.anchor.x - (follow.screen?.x ?? 0)
         readonly property real localY: follow.anchor.y - (follow.screen?.y ?? 0)
-        // How wide he is when awake, his disc or Milim's hair. Smaller states only shrink him in place, so he and his
+        // How wide he is when awake, his hair or Milim's. Smaller states only shrink him in place, so he and his
         // cards are laid out for this one size and never move as he wakes or dozes.
         readonly property real disc: orb.reach * 1.35
-        // His place in the central card's bar, a little lower for Milim's taller hair.
+        // His place in the central card's bar, a little lower for a head taller than the disc.
         readonly property real panelTop: 4 + (orb.reach - 56) * 0.25
         // How far he and his cards reach past the cursor: the cards hang beside his face, from
         // its middle down.
@@ -1360,7 +1352,7 @@ ShellRoot {
 
                 x: follow.flipX ? group.width - width : 0
                 // One size in every state: dozing only scales the orb down around its centre.
-                // Milim's hair is wider than his disc, so her words start further out.
+                // A head is wider than the disc, so its words start further out.
                 width: 100 + (orb.reach - 56) * 1.2
                 height: root.orbHeight
 
@@ -1385,7 +1377,7 @@ ShellRoot {
                     mouthTrack: root.mouthTrack
                     mouthDelay: root.mouthDelayMs / 1000
                     facesDir: `${Quickshell.shellDir}/../assets/faces`
-                    milim: root.milimFaces && root.milimMoments ? { faces: root.milimFaces, moments: root.milimMoments } : null
+                    heads: heads.all
                     felt: root.ears.feeling ?? null
 
                     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }

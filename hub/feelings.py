@@ -1,17 +1,18 @@
-"""What Milim feels: the one catalogue of feelings her face can show, and how each is found.
+"""What Milim and Diablo feel: the one catalogue of feelings their faces can show, and how each is found.
 
-Her orb's glow already says whether she listens, thinks or talks, so her face is free to show a feeling
-the whole time. This module names the feeling, for the desk and the phone alike; which of Marcus's drawn
-faces shows it is in assets/faces/milim/moments.json, beside the drawings, and presence/milimface.js and
-the app's MilimRig.kt pick one from there. tests/presence/milimface.test.mjs keeps the two lists equal.
+The glow of the orb already says whether she listens, thinks or talks, so her face is free to show a feeling
+the whole time, and so is his. This module names the feeling, for the desk and the phone alike; which drawn
+face shows it is in assets/faces/<persona>/moments.json, beside the drawings, and presence/headface.js and
+the app's HeadRig.kt pick one from there. tests/presence/headface.test.mjs keeps the lists equal.
 
     of_cues     a sentence written with an expression cue (hub/cues.py) has its feeling already: FROM_CUES
     tag         the sentences without one are read by Jev in a single call, one question each
-    react       what she feels about a line Marcus said, while she listens to it and works on the answer
+    react       what a line Marcus said stirs, while it is listened to and the answer worked on
 
-A sentence nobody can read, Jev slow or away, is plain. Nothing here ever holds up a word she says."""
+A sentence nobody can read, Jev slow or away, is plain. Nothing here ever holds up a spoken word."""
 
 import logging
+import re
 import threading
 
 from . import cues, personas
@@ -66,11 +67,28 @@ FROM_CUES = {
 }
 TIMEOUT = 1.5
 MOST = 12
-SAYS = ("Milim, a small, bright, playful hand-drawn demon girl, is saying this out loud to Marcus: {text} "
-        "Pick what her face shows for each sentence, the way an animator acts a line. Use plain only for a "
-        "sentence with no feeling at all.")
-HEARS = ("Marcus just said this to Milim, his small, bright, playful assistant: {text} "
-         "Pick what her face shows as she hears it, the way a friend's face answers before she speaks.")
+SAYS = {
+    personas.MILIM: "Milim, a small, bright, playful hand-drawn demon girl, is saying this out loud to Marcus: {text} "
+                    "Pick what her face shows for each sentence, the way an animator acts a line. Use plain only for a "
+                    "sentence with no feeling at all.",
+    personas.DIABLO: "Diablo, a hand-drawn demon butler, composed, dry and quietly amused, is saying this out loud to Marcus: "
+                     "{text} Pick what his face shows for each sentence, the way an animator acts a line. Use plain only for a "
+                     "sentence with no feeling at all.",
+}
+HEARS = {
+    personas.MILIM: "Marcus just said this to Milim, his small, bright, playful assistant: {text} "
+                    "Pick what her face shows as she hears it, the way a friend's face answers before she speaks.",
+    personas.DIABLO: "Marcus just said this to Diablo, his composed, dry, quietly amused butler: {text} "
+                     "Pick what his face shows as he hears it, the way a friend's face answers before he speaks.",
+}
+NAMES = {personas.MILIM: ("Milim", "she"), personas.DIABLO: ("Diablo", "he")}
+
+
+def criteria(persona):
+    """The catalogue in the words of the one who feels it."""
+    if persona == personas.MILIM:
+        return FEELINGS
+    return {feeling: re.sub(r"\bshe\b", "he", meaning) for feeling, meaning in FEELINGS.items()}
 
 
 def of_cues(sentence):
@@ -85,35 +103,39 @@ def _ask(state, questions, timeout, origin):
     return jev.ask(state, questions, key, timeout, origin=origin) if key else None
 
 
-def tag(sentences, ask=None, timeout=TIMEOUT):
+def tag(sentences, ask=None, timeout=TIMEOUT, persona=personas.MILIM):
     """The feeling of each sentence, in order. `ask` is jev.ask without its key, or the ears' own."""
     found = [of_cues(sentence) for sentence in sentences]
     open_ = [i for i, feeling in enumerate(found) if not feeling and any(c.isalpha() for c in str(sentences[i]))][:MOST]
     if open_:
-        questions = {f"s{i + 1}": {"type": "choice", "criteria": FEELINGS,
-                                   "instructions": f"What does Milim's face show while she says: \"{str(sentences[i])[:300]}\""}
+        persona = personas.of(persona)
+        name, they = NAMES[persona]
+        questions = {f"s{i + 1}": {"type": "choice", "criteria": criteria(persona),
+                                   "instructions": f"What does {name}'s face show while {they} says: \"{str(sentences[i])[:300]}\""}
                      for i in open_}
         try:
-            answer = (ask or _ask)(SAYS.format(text=" ".join(map(str, sentences))[:900]), questions,
+            answer = (ask or _ask)(SAYS[persona].format(text=" ".join(map(str, sentences))[:900]), questions,
                                    timeout=timeout, origin="jev feelings") or {}
         except Exception:
-            log.exception("reading her sentences failed, she stays plain")
+            log.exception("reading the sentences failed, the face stays plain")
             answer = {}
         for i in open_:
             found[i] = answer.get(f"s{i + 1}") if answer.get(f"s{i + 1}") in FEELINGS else ""
     return [feeling or PLAIN for feeling in found]
 
 
-def react(text, ask=None, timeout=TIMEOUT):
-    """What she feels about a line he said, or "" when it stirs nothing or cannot be read."""
+def react(text, ask=None, timeout=TIMEOUT, persona=personas.MILIM):
+    """What she, or he, feels about a line Marcus said, or "" when it stirs nothing or cannot be read."""
     if not any(c.isalpha() for c in str(text or "")):
         return ""
-    questions = {"face": {"type": "choice", "criteria": FEELINGS,
-                          "instructions": "What does Milim's face show the moment she has heard him?"}}
+    persona = personas.of(persona)
+    name, they = NAMES[persona]
+    questions = {"face": {"type": "choice", "criteria": criteria(persona),
+                          "instructions": f"What does {name}'s face show the moment {they} has heard him?"}}
     try:
-        answer = (ask or _ask)(HEARS.format(text=str(text)[:600]), questions, timeout=timeout, origin="jev feelings") or {}
+        answer = (ask or _ask)(HEARS[persona].format(text=str(text)[:600]), questions, timeout=timeout, origin="jev feelings") or {}
     except Exception:
-        log.exception("reading his line failed, her face does not react")
+        log.exception("reading his line failed, the face does not react")
         return ""
     feeling = answer.get("face")
     return feeling if feeling in FEELINGS and feeling != PLAIN else ""
@@ -128,7 +150,7 @@ def soon(work):
         try:
             box["found"] = work()
         except Exception:
-            log.exception("finding her feeling failed")
+            log.exception("finding the feeling failed")
         finally:
             done.set()
 
@@ -148,11 +170,11 @@ def spoken(text):
     return sentences.split(cues.expressive(text)) or [cues.expressive(text)]
 
 
-def tag_soon(sentences, ask=None, then=None):
+def tag_soon(sentences, ask=None, then=None, persona=personas.MILIM):
     """`tag` beside the speech fetch, so nothing waits for it: result(wait) as `soon` gives it, at once when
-    every sentence was written with its feeling. `then` is called with the feeling she starts on."""
+    every sentence was written with its feeling. `then` is called with the feeling the line starts on."""
     def work():
-        found = tag(sentences, ask)
+        found = tag(sentences, ask, persona=persona)
         if then is not None and found:
             then(found[0])
         return found
@@ -174,18 +196,14 @@ def timed(sentences, found, words):
     return out
 
 
-def track(text, ask=None):
+def track(text, ask=None, persona=personas.MILIM):
     """[[share, feeling]]: where in the spoken text each feeling starts, from 0 to 1 by its letters, for a
     player that knows only how long the clip is. Neighbours that feel the same are one entry."""
     said = spoken(text)
     heard = [len(cues.read(sentence)) for sentence in said]  # a cue is acted, never spoken
-    found, total, at, out = tag(said, ask), sum(heard) or 1, 0, []
+    found, total, at, out = tag(said, ask, persona=persona), sum(heard) or 1, 0, []
     for length, feeling in zip(heard, found):
         if not out or out[-1][1] != feeling:
             out.append([round(at / total, 3), feeling])
         at += length
     return out
-
-
-def hers(persona):
-    return personas.of(persona) == personas.MILIM

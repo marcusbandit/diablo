@@ -87,9 +87,26 @@ talking mouth, and fills the shine of an eye white where the drawing has a hole.
 `sheet` puts every face together on one picture. The head, hair and horns on the first sheet are
 guides; only the lean is read from its hair.
 
-A new or changed face: draw it, cut again, and put its name in `assets/faces/milim/moments.json`,
+A new or changed face of hers: draw it, cut again, and put its name in `assets/faces/milim/moments.json`,
 which says when each is worn. A face in no list fails the test. `docs/presence.md` has the rules.
 
     python3 presence/preview/render.py /tmp/out milim-faces milim-faces-light milim-saying
 
 draws all of them on the live orb at its real size.
+
+## Diablo's 12 faces
+
+Diablo's own head is one OpenRaster sheet of 4 by 4 cells of 512 px: his hair, the hair behind it and his
+horns large over the first four cells, then twelve faces with the eyes, the eyebrows, the mouths and
+add-ons on separate layers. `diablo_draw.py` drew the first one in code, and it stands in until Marcus
+draws his own over it. `diablo.py` cuts the sheet either way and never writes to it:
+
+    diablo_draw.py <new.ora>
+    diablo.py cut <faces.ora> assets/faces
+    diablo.py sheet assets/faces /tmp/diablo.png
+
+`cut` writes `assets/faces/diablo`, with the same names and layers as hers. A mouth that several faces
+share is drawn once, under the first of them; draw one in a later cell and that face has its own. The
+locked layers are only there to draw against. His talking mouths are the ones in `assets/faces/mouths`,
+made smaller. `assets/faces/diablo/moments.json` says when each face is worn, and `diablo-faces`,
+`diablo-faces-light` and `diablo-saying` render them on the live orb.
