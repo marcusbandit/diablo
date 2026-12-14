@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/captions.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const cap = new Function(`${source}; return { shownCount, wordAt, endsAt, pieces, acted, mine, among, practised, parts };`)();
+const cap = new Function(`${source}; return { shownCount, wordAt, endsAt, pieces, acted, mine, among, practised, parts, tokens };`)();
 
 const lines = [
     { text: "Good evening, sir.", at: 100, words: [[0, 0.3], [0.3, 0.6], [0.6, 1.0]] },
@@ -135,4 +135,13 @@ test("under an answered line come its word and the small words he is learning", 
     assert.deepEqual(cap.parts({ word: { word: "雨", reading: "あめ", meaning: "rain" }, small: [{ word: "は", does: "the topic" }] }),
         [{ word: "雨  あめ", does: "rain" }, { word: "は", does: "the topic" }]);
     assert.deepEqual(cap.parts({ word: { word: "りんご", reading: "りんご", meaning: "apple" } }), [{ word: "りんご", does: "apple" }]);
+});
+
+test("a Japanese line is laid out and marked by its parts", () => {
+    const parts = ["Try ", "川で", "泳ぐ ", "today."];
+    const line = { text: parts.join(""), at: 10, words: [[0, 0.3], [0.3, 0.7], [0.7, 1.1], [1.1, 1.5]], parts: parts };
+    const cut = cap.pieces(cap.acted(cap.tokens(line.text, line.parts), [], false), mono, 200);
+    assert.deepEqual(cut.map(p => [p.text, p.word, !!p.tight]), [["Try", 0, false], ["川で", 1, true], ["泳ぐ", 2, false], ["today.", 3, true]]);
+    assert.equal(cut[cap.wordAt(line, 10.5, 0)].text, "川で");
+    assert.deepEqual(cap.tokens("Good evening, sir.", []), ["Good", "evening,", "sir."]);
 });

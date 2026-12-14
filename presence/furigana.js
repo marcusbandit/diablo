@@ -203,13 +203,18 @@ function sameStyle(a, b) {
 // rows: a word of Latin text with the spaces after it, or one Japanese character or ruby base,
 // with the punctuation that may not start a row and the bracket that may not end one held to it.
 // Each unit is {word, pieces: [{text, ruby, open, bold, italic, code, link}]}, `word` the index of
-// the space separated word it starts in, the way the read-along captions count words, and `open`
-// whether a reading wider than its base may reach over the plain text on both sides of it.
-function layout(text, pairs, markdown) {
+// the word it starts in, the way the read-along captions count words: `parts`, which joined are the text, or
+// else what stands between its spaces. `open` is whether a reading wider than its base may reach over the plain
+// text on both sides of it.
+function layout(text, pairs, markdown, parts) {
     const list = clean(pairs);
     let cursor = 0;
     let word = -1;
     let gap = true;
+    const ends = [];
+    for (const part of parts || [])
+        ends.push((ends.length ? ends[ends.length - 1] : 0) + part.length);
+    let place = 0;
     return spans(text, markdown).map(paragraph => {
         const atoms = [];
         for (const span of paragraph) {
@@ -236,7 +241,11 @@ function layout(text, pairs, markdown) {
         const units = [];
         let prev = null;
         for (const atom of atoms) {
-            if (atom.kind === "space")
+            if (ends.length) {
+                while (word < ends.length - 1 && place >= (word < 0 ? 0 : ends[word]))
+                    word += 1;
+                place += atom.text.length;
+            } else if (atom.kind === "space")
                 gap = true;
             else if (gap) {
                 word += 1;

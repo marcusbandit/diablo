@@ -1,21 +1,27 @@
 """How a mouth says Japanese: one mouth per mora, led by its vowel (docs/presence.md, "Japanese").
 
 English is read sound by sound. Japanese is timed in morae, the beats of か, きゃ, ん, っ and the second
-half of a long vowel, and the lips show little more than the vowel of each. So a line is read into its
-pronunciation in kana (`read`), split into morae (`morae`) and looked up in the tables below. A
-consonant gets a mouth of its own only where the lips make it: closed for ま ば ぱ, small and round into
-わ and ふ. The first mouth of a mora and the rules for ん and っ follow Miyazaki and Nakashima's table of
-mouth shapes for Japanese (IEEJ Transactions C 129(12), 2009).
+half of a long vowel. So a line is read into its pronunciation in kana (`read`), split into morae (`morae`)
+and looked up in the tables below (`sounds`), then given times that leave every mouth up long enough to be
+seen (`paced`). The vowel leads. The lips close for ま ば ぱ and round into わ and ふ, the jaw comes up for
+a consonant the tongue makes at the teeth, for ん and for っ, and between two vowels the mouth passes
+through one in between. The first mouth of a mora and the rules for ん and っ follow Miyazaki and
+Nakashima's table of mouth shapes for Japanese (IEEJ Transactions C 129(12), 2009).
 
 The drawings are Marcus's, so the vowels use the nearest of the eight he made. う and お share the small
 round one until he draws a bigger round mouth for お.
 """
 
+import difflib
+import itertools
 import logging
+import math
 import re
 import threading
 import time
 from collections import namedtuple
+
+from hub import furigana
 
 log = logging.getLogger("diablo.morae")
 
@@ -25,8 +31,15 @@ ROUND = "oo"
 NARROW = "h"
 LIPS = {"m": CLOSED, "b": CLOSED, "p": CLOSED, "v": CLOSED, "w": ROUND, "f": ROUND}
 
-SHORTEST = 0.08
-SHORTEST_LIPS = 0.05
+TONGUE = "l"
+SOFT = frozenset("kghy")
+GLIDE, SOFT_STOP, TEETH, VOWEL, HELD, LIP = 0, 1, 2, 3.5, 4, 5
+_MOUTHS = frozenset(VOWELS.values())
+
+SHORTEST = 0.05
+EARLY = 0.04
+LATE = 0.05
+STILL = 0.22
 BEAT = 0.15
 
 _ROWS = {
@@ -60,11 +73,12 @@ _MARKS = ".,:%\uff0e\uff0c\uff1a\uff05"
 _RUNS = re.compile(f"(?:(?<![A-Za-z{_DIGITS}{_MARKS}])[{_DIGITS}][{_DIGITS}{_MARKS}]*(?=[{_SCRIPT}]))?"
                    f"[{_SCRIPT}][^A-Za-z]*")
 _NUMBER = re.compile(f"[^A-Za-z]*[{_DIGITS}][^A-Za-z]*")
+_OPENS = re.compile("[「『（〔［｛〈《【(\\[{“]*$")
 _HIRAGANA = re.compile("[\u3041-\u3096]+")
 _DRAWN = re.compile("([エケセテネヘメレゲゼデベペェ])イ(?![イー])")
 
 Mora = namedtuple("Mora", "consonant vowel soft", defaults=(False,))
-Sound = namedtuple("Sound", "phone shape lips long", defaults=(False, False))
+Sound = namedtuple("Sound", "phone shape weight long mora", defaults=(3.5, False, 0))
 _lock = threading.Lock()
 _reader = []
 _retry = [0.0]
@@ -114,6 +128,7 @@ def _load():
 def warm():
     with _lock:
         _load()
+    furigana.phrases("あ")
 
 
 def read(text):
@@ -143,8 +158,13 @@ def _katakana(text):
 
 def morae(kana):
     """Katakana as its morae: きゃ is one, and so are ん, っ and ー. Punctuation is one PAUSE."""
-    out = []
-    for char in kana:
+    return [mora for mora, _ in _begun(kana)]
+
+
+def _begun(kana):
+    """The morae of katakana, each with the place of its first letter."""
+    out, at = [], []
+    for i, char in enumerate(kana):
         if char in _SMALL and out and out[-1].vowel in VOWELS:
             last = out.pop()
             consonant = "w" if last.consonant == "" and last.vowel == "u" or char == "ヮ" else last.consonant
@@ -158,7 +178,8 @@ def morae(kana):
             out.append(Mora(*KANA[char]))
         elif not char.isspace() and not char.isalnum() and out and out[-1].vowel != PAUSE:
             out.append(Mora("", PAUSE))
-    return out
+        at += [i] * (len(out) - len(at))
+    return list(zip(out, at))
 
 
 def silent(beats):
@@ -187,77 +208,177 @@ def _nasal(after):
 
 
 def sounds(kana):
-    """The sounds to find in the clip for a line in katakana, each with the mouth that shows from it on.
-    `lips` marks one the lips make themselves, `long` a vowel that rings for a second beat. A silent vowel
-    keeps the mouth before it. ん and っ close the lips when a lip sound follows, keep い and う as they are
-    and nearly close the others."""
+    """The sounds to find in the clip for a line in katakana, each with the mouth that shows from it on and how
+    much it matters that it is seen. `long` is a vowel that rings for a second beat, `mora` which of morae(kana)
+    it belongs to. A silent vowel gets no mouth, its consonant does."""
     beats, out = morae(kana), []
     quiet = silent(beats)
-    shown = vowel = ""
     for i, mora in enumerate(beats):
         after = beats[i + 1] if i + 1 < len(beats) else Mora("", PAUSE)
-        if mora.vowel == PAUSE:
-            shown = vowel = ""
-        elif mora.vowel in (NASAL, STOP):
+        if mora.vowel in (NASAL, STOP):
             closes = LIPS.get(after.consonant) == CLOSED
-            if closes:
-                shown = CLOSED
-            elif vowel not in ("i", "u"):
-                shown = NARROW
             phone = _nasal(after) if mora.vowel == NASAL else _phone(after)
             if phone:
-                out.append(Sound(phone, shown, closes))
-        elif mora.vowel != LONG:
-            lips = LIPS.get(mora.consonant)
-            if not quiet[i]:
-                shown, vowel = VOWELS[mora.vowel], mora.vowel
-            shown = shown or NARROW
-            if mora.consonant:
-                out.append(Sound(_phone(mora), lips or shown, bool(lips)))
+                out.append(Sound(phone, CLOSED if closes else NARROW, LIP if closes else HELD, False, i))
+        elif mora.vowel not in (PAUSE, LONG):
+            if mora.consonant in LIPS:
+                out.append(Sound(_phone(mora), LIPS[mora.consonant], LIP, False, i))
+            elif mora.consonant in SOFT:
+                out.append(Sound(_phone(mora), "", SOFT_STOP, False, i))
+            elif mora.consonant:
+                flap = mora.consonant == "r" and VOWELS[mora.vowel] in ("open", "mid")
+                out.append(Sound(_phone(mora), TONGUE if flap else NARROW, TEETH, False, i))
             if not quiet[i]:
                 rings = after.vowel == LONG
-                out.append(Sound((_LONG_PHONES if rings else _VOWEL_PHONES)[vowel], shown, False, rings))
+                out.append(Sound((_LONG_PHONES if rings else _VOWEL_PHONES)[mora.vowel], VOWELS[mora.vowel], VOWEL, rings, i))
     return out
 
 
-def paced(timed, until=None):
-    """The mouths to show for [(at, shape, lips, long), ...], as [(at, shape), ...] with one entry for
-    every sound, since mouth.closed reads a pause from the time between them. `until` is where the next
-    word starts. A mouth gone in under SHORTEST is left out and the one before it holds; when the next one
-    is as short, that one shows for both. One the lips make always shows, for SHORTEST_LIPS at least, and
-    so does what it opens to."""
-    spans = []
-    for i, (at, shape, lips, long) in enumerate(timed):
-        after = timed[i + 1][0] if i + 1 < len(timed) else until
-        times = [at, at + BEAT] if long and (after is None or at + BEAT < after) else [at]
-        if spans and spans[-1][1] == shape:
-            spans[-1][0].extend(times)
-            spans[-1][2] = spans[-1][2] or lips
-        else:
-            spans.append([times, shape, lips])
-    out, spare = [], None
-    for i, (times, shape, lips) in enumerate(spans):
-        after = spans[i + 1][0] if i + 1 < len(spans) else None
-        if out and out[-1][2]:
-            times = [max(at, out[-1][0][0] + SHORTEST_LIPS) for at in times]
+def between(a, b):
+    """The mouth on the way from one vowel to the next, also when they are the same one, or "" when there is
+    none to pass through."""
+    if a == b:
+        return "mid" if a == "open" else NARROW if a in _MOUTHS else ""
+    if a not in _MOUTHS or b not in _MOUTHS:
+        return ""
+    return "mid" if "open" in (a, b) and "mid" not in (a, b) else NARROW if "open" not in (a, b) else ""
+
+
+def _spans(timed):
+    """The mouths of a stretch with the in-between ones filled in, [[start, shape, weight], ...], each shape
+    once. A consonant weighs more where the mouth would stand still without it: between two of the same vowel."""
+    out = []
+
+    def near(i, step):
+        i += step
+        while 0 <= i < len(timed) and abs(timed[i][0] - timed[i - step][0]) <= STILL:
+            if timed[i][2] in (VOWEL, LIP, HELD):
+                return timed[i][1]
+            i += step
+        return ""
+
+    for i, (at, shape, weight, _) in enumerate(timed):
+        before, after = near(i, -1), near(i, 1)
+        if weight == SOFT_STOP:
+            shape = between(before, after)
+            weight += before == after
+        elif weight == TEETH:
+            weight += before == after
+        elif weight == VOWEL and i and timed[i - 1][2] == VOWEL and before != shape:
+            passing = between(before, shape)
+            if passing:
+                out.append([at - SHORTEST / 2, passing, GLIDE])
+        if shape:
+            out.append([at, shape, weight])
+    return _joined(out)
+
+
+def _joined(spans):
+    out = []
+    for at, shape, weight in spans:
         if out and out[-1][1] == shape:
-            out[-1][0].extend(times)
-            out[-1][2] = lips
-            spare = None
-            continue
-        end = after[0] if after else until
-        least = SHORTEST_LIPS if out and out[-1][2] else SHORTEST
-        if not lips and end is not None and end - times[0] < least:
-            if spare is not None and end - spare >= least:
-                out[-1][0] = [at for at in out[-1][0] if at < spare]
-                times = [spare, *times]
-            elif out:
-                spare = times[0] if spare is None else spare
-                out[-1][0].extend(times)
-                continue
-            elif after:
-                after.insert(0, times[0])
-                continue
-        spare = None
-        out.append([times, shape, lips])
-    return [(at, shape) for times, shape, _ in out for at in times]
+            out[-1][2] = max(out[-1][2], weight)
+        else:
+            out.append([at, shape, weight])
+    return out
+
+
+def _fitted(spans, until):
+    """When each mouth shows, so that each is up for SHORTEST: the starts of the spans moved by no more than
+    EARLY and LATE. Where they do not fit, the index of the one to leave out."""
+    last = len(spans) - 1
+    early, at = [], -math.inf
+    for i, (start, _, _) in enumerate(spans):
+        at = max(start - EARLY if i else start, at + SHORTEST)
+        early.append(at)
+        if at > start + LATE or i == last and until is not None and i and at + SHORTEST > until:
+            first = next(j for j in range(i, -1, -1) if j == 0 or early[j] == spans[j][0] - EARLY)
+            lengths = [b[0] - a[0] for a, b in itertools.pairwise(spans)] + [(until or math.inf) - start]
+            return None, min(range(first, i + 1), key=lambda j: (spans[j][2], lengths[j]))
+    times, latest = [0.0] * len(spans), math.inf if until is None else until
+    for i in range(last, -1, -1):
+        latest = times[i] = max(early[i], min(spans[i][0] + LATE, latest - SHORTEST))
+    at = -math.inf
+    for i, (start, _, _) in enumerate(spans):
+        at = times[i] = min(times[i], max(start, at + SHORTEST))
+    return times, None
+
+
+def paced(timed, until=None):
+    """[(start, shape)] for the sounds of one stretch of Japanese, [(start, shape, weight, long), ...]: one for
+    every sound and every mouth, since mouth.closed reads a pause from the time between them. `until` is where
+    the next word starts. Every mouth shows for SHORTEST. To make room the ones around it start a little early
+    or late, which nobody hears, and only where that is not enough the one that matters least is left out."""
+    spans = _spans(timed)
+    while True:
+        times, spare = _fitted(spans, until)
+        if times is not None:
+            break
+        if len(spans) == 1:
+            times = [spans[0][0]]
+            break
+        if spare == 0:
+            spans[1][0] = spans[0][0]
+        spans = _joined(spans[:spare] + spans[spare + 1:])
+    heard = [at for at, *_ in timed]
+    for at, _, _, long in timed:
+        after = next((t for t in heard if t > at), until)
+        if long and (after is None or at + BEAT < after):
+            heard.append(at + BEAT)
+    out = dict(zip(times, (shape for _, shape, _ in spans)))
+    for at in heard:
+        out.setdefault(at, next((s for t, (_, s, _) in zip(reversed(times), reversed(spans)) if t <= at), spans[0][1] if spans else CLOSED))
+    return sorted(out.items())
+
+
+def cut(text):
+    """The words a line is marked by while it is said, [(as written, which of text.split() it is in)]. Japanese
+    has no spaces, so there it is cut by the reader (hub/furigana.py); every other word is one."""
+    return [(written, index) for index, token in enumerate(text.split()) for written, _ in _pieces(token)]
+
+
+def _pieces(token):
+    """One word of text.split() as [(as written, as read)], the reading in katakana, or as written where it is
+    not Japanese. What a bracket opens belongs to it, whatever the script on either side."""
+    if not japanese(token):
+        return [(token, token)]
+    out = []
+    for is_japanese, part in runs(token):
+        found = furigana.phrases(part) if is_japanese else [(part, part)]
+        if out and is_japanese and furigana.leans(part):
+            out[-1] = tuple(map("".join, zip(out[-1], found.pop(0))))
+        out += found
+    carried = ""
+    for i, (written, reading) in enumerate(out):
+        written, reading = carried + written, carried + reading
+        opens = _OPENS.search(written).group(0) if i + 1 < len(out) else ""
+        carried = opens
+        out[i] = (written[:len(written) - len(opens)], reading.removesuffix(opens))
+    return [piece for piece in out if piece[0]]
+
+
+def whose(token, spoken):
+    """For every letter of `spoken`, a word of text.split() the way the voice says it with its Japanese in
+    katakana, which piece of that word it is in. The two are rarely spelled alike, は and ワ, a number, or a name
+    the voice was given in kana, so their letters are lined up and what differs is shared out between."""
+    pieces = [_katakana(reading) for _, reading in _pieces(token)]
+    owner = [i for i, reading in enumerate(pieces) for _ in reading] or [0]
+    out = [0] * len(spoken)
+    for _, a, b, c, d in difflib.SequenceMatcher(a="".join(pieces), b=spoken, autojunk=False).get_opcodes():
+        for k in range(c, d):
+            out[k] = owner[min(a + (k - c) * (b - a) // (d - c), len(owner) - 1)]
+    return out
+
+
+def begins(kana):
+    """The place of the first letter of every one of morae(kana)."""
+    return [at for _, at in _begun(kana)]
+
+
+def by_token(text, starts):
+    """Where each word of text.split() starts, from where each of cut(text) does."""
+    out = [None] * len(text.split())
+    for (_, token), start in zip(cut(text), starts):
+        if out[token] is None:
+            out[token] = start
+    return out
