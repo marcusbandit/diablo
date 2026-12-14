@@ -309,7 +309,7 @@ Item {
         if (orb.usageAt > 0)
             FaceUse.credit(orb.usage, orb.usagePersona, orb.usageWas, now - orb.usageAt);
         // The other one is on but not dressed yet: what it wears is counted when it is.
-        if (change && (orb.showing.who ?? FaceUse.who(orb.persona)) === FaceUse.who(orb.persona)) {
+        if (change && orb.showing && (orb.showing.who ?? FaceUse.who(orb.persona)) === FaceUse.who(orb.persona)) {
             FaceUse.count(orb.usage, orb.persona, orb.usagePersona === orb.persona ? orb.usageWas : {}, orb.showing);
             orb.usageWas = FaceUse.remember(orb.usageWas, orb.showing);
             orb.usagePersona = orb.persona;
