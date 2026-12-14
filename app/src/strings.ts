@@ -94,6 +94,7 @@ export const S = {
     pick: "I'd pick this",
     own: "Or say it in your own words",
     send: "Send",
+    letGo: "Let it go",
     picked: (labels: string) => `You said ${labels}`,
     answered: "Answered",
     expired: "Expired",

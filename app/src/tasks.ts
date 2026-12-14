@@ -1,5 +1,5 @@
 import { fromTask } from "./asks";
-import type { Task } from "./engine/wire";
+import type { Need, Task } from "./engine/wire";
 import { elapsed } from "./live";
 import { S } from "./strings";
 
@@ -42,6 +42,12 @@ export function withAnswers(tasks: Task[], carried: (key: string) => Carried | n
     if (!at || at === "failed") return t;
     return { ...t, state: "working", ask: null, step: at === "sent" ? S.work.sent : S.work.unsent };
   });
+}
+
+export function stillNeeded(tasks: Task[], needs: Need[] | null): Task[] {
+  if (!needs) return tasks;
+  const open = new Set(needs.flatMap((n) => (n.kind === "task" ? [n.id] : (n.cards ?? []))));
+  return tasks.map((t) => (t.state === "waiting" && !open.has(t.id) ? { ...t, state: "working", ask: null } : t));
 }
 
 /** The Work page's four groups. */

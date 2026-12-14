@@ -4,7 +4,7 @@ import { type Ask, collect, taskLine } from "./asks";
 import type { EngineState } from "./engine/engine";
 import type { Task } from "./engine/wire";
 import { S } from "./strings";
-import { withAnswers } from "./tasks";
+import { stillNeeded, withAnswers } from "./tasks";
 import { engine, useEngine } from "./useEngine";
 
 /**
@@ -41,6 +41,11 @@ export async function answer(ask: Ask, picked: number[], words: string, always =
   failed.delete(ask.key);
   if (ask.from === "task") {
     change({ failed });
+    if (ask.card && picked.length === 1 && ask.options[picked[0]]?.dismiss && !words.trim()) {
+      const refused = await engine.dismissTask(ask.card);
+      if (refused) change({ failed: new Map([...held.failed, [ask.key, refused]]) });
+      return refused;
+    }
     await engine.send(taskLine(ask, picked, words), ask.section, ask.key);
     return null;
   }
@@ -53,6 +58,7 @@ export async function answer(ask: Ask, picked: number[], words: string, always =
 }
 
 const pickQuestions = (s: EngineState) => s.questions;
+const pickNeeds = (s: EngineState) => s.needs;
 const pickTasks = (s: EngineState) => s.tasks;
 const pickAnswered = (s: EngineState) => s.answered;
 
@@ -61,7 +67,8 @@ export function useAsks(): Ask[] {
   const questions = useEngine(pickQuestions);
   const tasks = useEngine(pickTasks);
   const answered = useEngine(pickAnswered);
-  return useMemo(() => collect(questions, tasks, new Set(answered)), [questions, tasks, answered]);
+  const needs = useEngine(pickNeeds);
+  return useMemo(() => collect(needs, questions, tasks, new Set(answered)), [needs, questions, tasks, answered]);
 }
 
 const whole = (s: EngineState) => s;
@@ -72,12 +79,12 @@ export function useTasks(): Task[] {
   return useMemo(() => {
     const held = new Set(s.answered);
     const online = s.link === "online";
-    return withAnswers(s.tasks, (key) => {
+    return withAnswers(stillNeeded(s.tasks, s.needs), (key) => {
       if (!held.has(key)) return null;
       const line = engine.answerLine(key);
       // Online, a queued line is on its way: the hub only takes it after the step it is in.
       return line?.state === "failed" ? "failed" : line && !online ? "queued" : "sent";
     });
     // A line that goes or fails changes the conversations, not the tasks.
-  }, [s.tasks, s.answered, s.conversations, s.link]);
+  }, [s.tasks, s.needs, s.answered, s.conversations, s.link]);
 }

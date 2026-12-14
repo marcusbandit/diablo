@@ -57,7 +57,7 @@ object Intents {
       "media_key" -> mediaKey(context, spec.optString("key"))
       "call" -> Calls.call(context, spec)
       "front" -> Front.read(context)
-      "notify" -> Front.nudge(context, spec.optString("title").ifBlank { "Diablo" }, spec.optString("text"))
+      "notify" -> notify(context, spec)
       "broadcast" -> {
         val intent = build(spec)
         if (intent.`package` == null && intent.component == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -204,6 +204,15 @@ object Intents {
     } catch (_: SecurityException) {
       false
     }
+  }
+
+  private fun notify(context: Context, spec: JSONObject): Outcome {
+    val title = spec.optString("title").ifBlank { "Diablo" }
+    val text = spec.optString("text")
+    val question = spec.optString("question")
+    val choices = spec.optJSONArray("choices")
+    if (question.isBlank() || choices == null) return Front.nudge(context, title, text)
+    return Reminders.show(context, ReminderNote(question, title, text, (0 until choices.length()).map { choices.getString(it) }))
   }
 
   private fun mediaKey(context: Context, key: String): Outcome {

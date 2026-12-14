@@ -339,7 +339,9 @@ class ServerCase(LoopBase):
             response = self.client.post(f"/v1/questions/{offer['id']}/answer", headers=HEADERS,
                                         json={"choices": [1], "source": "desktop"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["reply"], proactive.GOALS["music"].declined)
+        self.assertEqual((response.json()["reply"], response.json()["quiet"]), ("", True))
+        self.assertEqual([m for m in db.messages_since(0) if m["role"] == "user"], [])
+        self.assertIn("declined_at", json.loads(self.state.read_text())["goals"]["music"])
 
     def test_settings_round_trip(self):
         view = self.client.get("/v1/proactive", headers=HEADERS).json()

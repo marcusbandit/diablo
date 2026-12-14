@@ -50,6 +50,7 @@ ShellRoot {
     property var cards: []
     property real now: Date.now() / 1000
     property var dismissed: ({})
+    property var unsent: ({})
     // A feeling after something he did, shown for a moment on his face.
     property string moment: ""
 
@@ -522,6 +523,7 @@ ShellRoot {
         if (!c?.question || root.hubUrl === "" || root.wasPutAway(c))
             return;
         root.putAway(id);
+        root.markUnsent(id, false);
         const xhr = new XMLHttpRequest();
         xhr.onreadystatechange = () => {
             if (xhr.readyState !== XMLHttpRequest.DONE || (xhr.status >= 200 && xhr.status < 300))
@@ -532,11 +534,21 @@ ShellRoot {
             const next = Object.assign({}, root.dismissed);
             delete next[id];
             root.dismissed = next;
+            root.markUnsent(id, true);
         };
         xhr.open("POST", `${root.hubUrl.replace(/\/$/, "")}/v1/questions/${encodeURIComponent(c.question)}/answer`);
         xhr.setRequestHeader("X-Diablo-Token", root.hubToken);
         xhr.setRequestHeader("Content-Type", "application/json");
         xhr.send(JSON.stringify({ choices: [index], source: "desktop" }));
+    }
+
+    function markUnsent(id: string, failed: bool) {
+        const next = Object.assign({}, root.unsent);
+        if (failed)
+            next[id] = true;
+        else
+            delete next[id];
+        root.unsent = next;
     }
 
     // Putting a card with a question away is an answer too, the one it names as dismiss.
@@ -1717,6 +1729,7 @@ ShellRoot {
                         onExpressiveToggled: on => root.setExpressive(on)
                         lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
+                        unsent: root.unsent[info.id] === true
                         commands: cardCommands
                         readings: furigana
                         // The card nearest his face points its square corner at him.

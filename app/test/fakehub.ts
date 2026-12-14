@@ -2,7 +2,7 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
+import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Need, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
@@ -369,9 +369,26 @@ export class FakeHub {
     return this.reads[sectionId];
   }
 
+  needsMissing = false;
+  news = new Set<string>();
+  dismissed: string[] = [];
+  dismissFails: string | null = null;
+
+  needs(): Need[] {
+    const open = this.questions.filter((q) => q.state === "pending" && !this.news.has(q.id) && !String(q.conv ?? "").startsWith("web-"));
+    return [
+      ...open.map((q) => ({ id: q.id, kind: "question" as const, title: q.header, text: q.question, since: q.created ?? 0, question: q })),
+      ...this.tasks.filter((t) => t.state === "waiting").map((t) => ({ id: t.id, kind: "task" as const, title: t.title, text: t.ask?.question ?? t.step, since: t.updated_at ?? 0 })),
+    ];
+  }
+
   push(event: Record<string, unknown>) {
-    const data = new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
-    for (const c of this.streams) c.enqueue(data);
+    const send = (out: Record<string, unknown>) => {
+      const data = new TextEncoder().encode(`data: ${JSON.stringify(out)}\n\n`);
+      for (const c of this.streams) c.enqueue(data);
+    };
+    send(event);
+    if (!this.needsMissing && (event.kind === "question" || event.kind === "task")) send({ kind: "needs", needs: this.needs() });
   }
 
   closeStreams() {
@@ -484,6 +501,18 @@ export class FakeHub {
       this.running.delete(body.client_id);
       return this.json({ ...out, section: body.section, objects: [], persona: body.persona ?? "diablo" });
     }
+    if (path === "/v1/needs" && !this.needsMissing) return this.json({ needs: this.needs(), now: Date.now() / 1000 });
+    const dismiss = path.match(/^\/v1\/tasks\/([^/]+)\/dismiss$/);
+    if (dismiss && req.method === "POST") {
+      const task = this.tasks.find((t) => t.id === decodeURIComponent(dismiss[1]));
+      if (this.dismissFails) return this.json({ detail: this.dismissFails }, 409);
+      if (!task) return this.json({ detail: "no such task" }, 404);
+      task.state = "done";
+      task.ask = null;
+      this.dismissed.push(task.id);
+      this.push({ kind: "task", change: "done", task });
+      return this.json({ task });
+    }
     if (path === "/v1/questions") {
       const states = (url.searchParams.get("state") ?? "pending").split(",");
       return this.json({ questions: this.questions.filter((q) => states.includes(q.state)) });
@@ -501,6 +530,7 @@ export class FakeHub {
       q.answer = { choices, labels: choices.map((i) => q.options[i]?.label ?? ""), text: given.text ?? "", at: Date.now() / 1000, ...(given.always ? { always: true } : {}) };
       if (given.always && q.approval) this.rules.unshift(rule(this.rules.length + 1, q.approval.kind, q.approval.target, q.approval.scope, Date.now() / 1000));
       this.push({ kind: "question", question: q, section: q.section });
+      if (!given.text && !given.always && choices.length && choices.every((c) => q.quiet?.includes(c))) return this.json({ reply: "", id: 0, user_id: 0, section: q.section, objects: [], quiet: true });
       const reply = this.say("Noted.", q.section ?? "diablo");
       return this.json({ reply: reply.text, id: reply.id, user_id: 0, section: q.section, objects: [] });
     }
@@ -882,7 +912,7 @@ export function rule(id: number, kind: string, target: string, label: string, cr
   return { id, kind, target, detail: "", name: "", label, created, since: "28 Nov 2026", source: "question q0", uses, last_used: null, revoked: null };
 }
 
-export function task(id: string, state: Task["state"]): Task {
+export function task(id: string, state: Task["state"], extra: Partial<Task> = {}): Task {
   return {
     id,
     title: "Fix the example",
@@ -897,6 +927,7 @@ export function task(id: string, state: Task["state"]): Task {
     links: { pr: "", pr_number: null, pr_state: "", issue: "", thread: "" },
     result: "",
     source: "tool",
+    ...extra,
   };
 }
 

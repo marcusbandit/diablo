@@ -35,7 +35,8 @@ class Base(unittest.TestCase):
         self.keys = []
         for patch in (mock.patch.object(duereminders, "STATE", self.state),
                       mock.patch.object(events, "publish", side_effect=self.published.append),
-                      mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row)):
+                      mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row),
+                      mock.patch.object(duereminders, "own_rows", side_effect=lambda: {31: self.row})):
             patch.start()
             self.addCleanup(patch.stop)
         settings.set_setting("proactive.night", "off")
@@ -369,6 +370,22 @@ class PushCase(Base):
         self.assertEqual(self.entry()["pushed"], {"state": "failed", "at": mock.ANY, "tries": 1, "detail": "notifications are off for the app"})
 
 
+class ClearedCase(Base):
+    def test_a_cancelled_reminder_takes_its_card(self):
+        made = self.arrive()
+        _, loop = self.ticks([NOON + 10])
+        self.row = dict(self.row, status="cancelled")
+        self.ticks([NOON + 10 + duereminders.CANCELLED_LOOK_S + 1], loop)
+        self.assertEqual(self.entry()["answer"], "cancelled")
+        self.assertEqual(questions.get(made["question"])["state"], "cancelled")
+
+    def test_a_withdrawn_card_is_recorded_as_cleared(self):
+        made = self.arrive()
+        duereminders.on_question(questions.cancel("main", made["question"]), self.state)
+        found = self.entry()
+        self.assertEqual((found["answer"], found["state"]), ("cleared", "settled"))
+
+
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
@@ -387,10 +404,17 @@ class ServerCase(Base):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def notify(self):
+    def notify(self, client=CLIENT):
         with mock.patch.object(server, "publish"):
             return self.client.post("/v1/notify", headers=HEADERS,
-                                    json={"text": SAID, "kind": "reminder", "client_id": CLIENT}).json()
+                                    json={"text": SAID, "kind": "reminder", "client_id": client}).json()
+
+    def lines(self):
+        return [(m["role"], m["text"]) for m in db.messages_since(0)]
+
+    def tap(self, client, choice, source, client_id=None):
+        body = {"choices": [choice], "source": source, **({"client_id": client_id} if client_id else {})}
+        return self.client.post(f"/v1/questions/{self.entry(client)['question']}/answer", headers=HEADERS, json=body)
 
     def test_notify_stores_the_card_and_pings_the_phone_once(self):
         first = self.notify()
@@ -400,6 +424,8 @@ class ServerCase(Base):
         block = stored["meta"]["objects"][0]
         self.assertEqual((block["kind"], [o["label"] for o in block["options"]]), ("question", list(duereminders.LABELS)))
         self.assertEqual(len(self.sends), 1)
+        self.assertEqual((self.sends[0]["question"], self.sends[0]["choices"]),
+                         (self.entry()["question"], list(duereminders.LABELS)))
         self.assertEqual(self.entry()["pushed"]["state"], "shown")
 
     def test_a_plain_notify_is_untouched(self):
@@ -458,6 +484,7 @@ class ServerCase(Base):
         self.assertIn("the store is down", reply.json()["detail"])
         self.assertFalse(self.entry().get("answer"))
         self.assertEqual(questions.get(self.entry()["question"])["state"], "pending")
+        self.assertNotIn("user", [role for role, _ in self.lines()])
 
     def test_words_that_are_no_answer_keep_the_card(self):
         self.spoken()
@@ -532,15 +559,38 @@ class ServerCase(Base):
         ask.assert_called_once()
         self.assertEqual(questions.get(self.entry()["question"])["state"], "pending")
 
-    def test_a_tap_in_the_app_snoozes_too(self):
+    def test_a_tap_from_any_client_is_carried_out_and_stays_out_of_the_chat(self):
+        brain = mock.AsyncMock()
+        number = 100
+        for source in ("phone", "desktop", "fleet"):
+            for choice, kept in ((0, "done"), (1, "snoozed"), (2, "dismissed")):
+                with self.subTest(source=source, kept=kept):
+                    number += 1
+                    client = f"remind-task-{number}-{int(NOON)}-{int(NOON)}"
+                    self.notify(client)
+                    before = self.lines()
+                    with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #42 set"}) as run, \
+                            mock.patch.object(server, "publish") as publish, mock.patch.object(server.brains, "ask", brain):
+                        reply = self.tap(client, choice, source)
+                    self.assertEqual((reply.status_code, reply.json()["reply"], reply.json()["quiet"]), (200, "", True))
+                    self.assertEqual(self.lines(), before)
+                    publish.assert_not_called()
+                    found = self.entry(client)
+                    self.assertEqual((found["answer"], found["state"]), (kept, "settled"))
+                    self.assertEqual(questions.get(found["question"])["state"], "answered")
+                    if kept == "snoozed":
+                        self.assertEqual(run.call_args.args[0][-2:], ["+10m", "Stretch your legs."])
+                        self.assertEqual(found["snoozed_to"], 42)
+                    else:
+                        run.assert_not_called()
+        brain.assert_not_called()
+
+    def test_a_retried_tap_snoozes_once(self):
         self.notify()
-        found = self.entry()
-        with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #42 set"}), \
-                mock.patch.object(server, "publish"):
-            reply = self.client.post(f"/v1/questions/{found['question']}/answer", headers=HEADERS,
-                                     json={"choices": [1], "source": "phone"}).json()
-        self.assertEqual(reply["reply"], "I will remind you again in 10 minutes.")
-        self.assertEqual(self.entry()["state"], "settled")
+        with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #42 set"}) as run:
+            first, again = self.tap(CLIENT, 1, "phone", "tap-1"), self.tap(CLIENT, 1, "phone", "tap-1")
+        self.assertEqual((first.json()["quiet"], again.json()["quiet"]), (True, True))
+        run.assert_called_once()
 
     def test_list_reminders_shows_what_happened(self):
         self.spoken()

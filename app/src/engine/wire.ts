@@ -117,7 +117,10 @@ export type Question = Block & {
   answer?: { choices?: number[]; labels?: string[]; text?: string; source?: string; at?: number; always?: boolean; because?: string; rule?: number } | null;
   /** On an approval, what the yes does. */
   approval?: Approval | null;
+  quiet?: number[];
 };
+
+export type Need = { id: string; kind: "question" | "task"; title: string; text: string; since: number; question?: Question; cards?: string[] };
 
 export type TaskState = "queued" | "working" | "waiting" | "done" | "failed";
 
@@ -127,7 +130,7 @@ export type TaskAsk = {
   id: string;
   header: string;
   question: string;
-  options: { label: string; description?: string; recommended?: boolean }[];
+  options: { label: string; description?: string; recommended?: boolean; dismiss?: boolean }[];
   multi: boolean;
   /** How many more questions wait behind this one. */
   more: number;
@@ -293,6 +296,7 @@ export type HubEvent =
   | TurnEvent
   | { kind: "question"; question: Question; message?: number; section?: string }
   | { kind: "task"; change: string; task: Task }
+  | { kind: "needs"; needs: Need[] }
   | { kind: "busy"; turns: BusyTurn[]; at: number }
   | { kind: "memory"; change: string; id: number }
   | { kind: "coach"; state: string }

@@ -123,6 +123,7 @@ AGAIN_RE = re.compile(rf"\b(?:remind|tell|ask)\s+me\s+(?:about\s+(?:it|this|that
 TAKE_CREATINE_RE = re.compile(r"\b(?:take|drink|have|tag|drik)\s+(?:(?:your|my|the|some|din|min)\s+)?(?:creatine|kreatin)\b"
                               r"|^\s*(?:creatine|kreatin)\W*$", re.IGNORECASE)
 CREATINE_LOOK_S = 60
+CANCELLED_LOOK_S = 60
 PUSH_AGAIN_S = 30
 PUSH_AGAIN_MOST_S = 300
 
@@ -189,19 +190,21 @@ def entry(client_id, path=None):
     return load(path)["entries"].get(str(client_id))
 
 
-def own_row(reminder_id):
-    """The reminder as the remind CLI holds it, for its own words and its kind; {} when unread."""
+def own_rows():
     from .modules import reminders
 
     try:
         reply = reminders.run(["list", "--all"])
     except Exception:
-        logger.exception("could not read reminder %s", reminder_id)
+        logger.exception("could not read the reminders")
         return {}
-    for row in reply.get("result") or [] if reply.get("ok") else []:
-        if isinstance(row, dict) and row.get("id") == reminder_id:
-            return row
-    return {}
+    rows = reply.get("result") or [] if reply.get("ok") else []
+    return {row.get("id"): row for row in rows if isinstance(row, dict)}
+
+
+def own_row(reminder_id):
+    """The reminder as the remind CLI holds it, for its own words and its kind; {} when unread."""
+    return own_rows().get(reminder_id, {})
 
 
 def arrive(client_id, said, now=None, path=None):
@@ -264,6 +267,21 @@ def replace_earlier(made, path=None):
             drop_card(found)
 
 
+def on_question(question, path=None):
+    action = question.get("action") or {}
+    if action.get("kind") != KIND or question.get("state") not in ("cancelled", "expired"):
+        return
+    found = entry(action.get("client_id"), path)
+    if found is None or found.get("answer") or found.get("question") != question.get("id"):
+        return
+    fields = {"answer": "cleared" if question["state"] == "cancelled" else "unanswered"}
+    if found.get("state") == "waiting":
+        fields.update(state="settled", why=f"the card was {question['state']} before it was said")
+    note(found["client_id"], path, **fields)
+    if found.get("shown_at"):
+        drop_card(found)
+
+
 def question_block(found):
     from . import questions
 
@@ -295,7 +313,8 @@ async def ping(found, send, path=None):
     note(client_id, path, pushed={"state": "sending", "at": time.time(), "tries": tries})
     text = " ".join(str(found.get("said") or found.get("text") or "").split())[:PUSH_TEXT]
     try:
-        answer = await send({"op": "notify", "title": LINES["push_title"], "text": text, "label": "reminder"})
+        buttons = {"question": found["question"], "choices": list(LABELS)} if found.get("question") else {}
+        answer = await send({"op": "notify", "title": LINES["push_title"], "text": text, "label": "reminder", **buttons})
     except Exception as error:
         logger.warning("reminder %s: the phone ping failed: %s", found.get("reminder"), error)
         answer = {"state": "failed", "detail": str(error)[:200]}
@@ -447,6 +466,7 @@ class Loop:
         self.recovered = False
         self.looking = {}
         self.creatine_at = 0.0
+        self.cancelled_at = 0.0
         self.last = {}
 
     def context(self, now):
@@ -490,6 +510,10 @@ class Loop:
             self.drop_creatine(now)
         except Exception:
             logger.exception("could not check whether the creatine is taken")
+        try:
+            self.drop_cancelled(now)
+        except Exception:
+            logger.exception("could not check for cancelled reminders")
         cfg = config()
         waiting = [dict(f) for f in load(self.path)["entries"].values() if f.get("state") == "waiting"]
         waiting = self.settle(sorted(waiting, key=lambda f: float(f.get("at") or 0)), now)
@@ -524,6 +548,26 @@ class Loop:
                 return found["client_id"]
             return None
         return None
+
+    def drop_cancelled(self, now):
+        from . import questions
+
+        open_ones = [dict(f) for f in load(self.path)["entries"].values() if not f.get("answer")]
+        open_ones = [f for f in open_ones if (questions.get(f.get("question") or "", now) or {}).get("state") == "pending"]
+        if not open_ones or now - self.cancelled_at < CANCELLED_LOOK_S:
+            return
+        self.cancelled_at = now
+        rows = own_rows()
+        for found in open_ones:
+            if rows.get(found.get("reminder"), {}).get("status") != "cancelled":
+                continue
+            fields = {"answer": "cancelled", "answered_at": now}
+            if found.get("state") == "waiting":
+                fields.update(state="settled", why="the reminder was cancelled")
+            note(found["client_id"], self.path, **fields)
+            questions.cancel(question_id=found["question"], now=now)
+            if found.get("shown_at"):
+                drop_card(found)
 
     def drop_creatine(self, now):
         """Creatine he took after its reminder came due: the reminder is done, whichever voice he told."""

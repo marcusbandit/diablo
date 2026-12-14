@@ -15,6 +15,7 @@ Rectangle {
     readonly property string page: info.page ?? ""
     readonly property alias pageSlot: pageSlot
     property string said: ""
+    property bool unsent: false
     // A reply he says aloud follows his voice line by line (Captions.qml) instead of showing
     // its whole text at once; one that never got a line shows its text.
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
@@ -358,6 +359,16 @@ Rectangle {
                     }
                 }
             }
+        }
+
+        Text {
+            visible: card.unsent
+            width: parent.width
+            text: "That did not go through."
+            wrapMode: Text.WordWrap
+            color: card.style.fail
+            font.family: card.style.family
+            font.pixelSize: card.style.caption
         }
 
         // A link the card offers, such as a mail's Open in Gmail.

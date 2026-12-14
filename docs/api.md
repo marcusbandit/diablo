@@ -545,6 +545,12 @@ to date, so a client that fetches the message later sees the current state.
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
   only options count, 423 when it comes from a locked banditbox and the question is not harmless.
   A failed turn puts the question back to pending.
+- A block's `quiet` lists the option indices that only mark it done, put it off or clear it (Done, In 10
+  minutes and Dismiss on a reminder, Let it go on a held thread's card, No on an offer). A tap on those alone,
+  with no words of his own, is carried out with no message, no turn and nothing spoken: the answer is
+  `{"reply": "", "id": 0, "user_id": 0, "objects": [], "section", "answered", "quiet": true}`. When it could
+  not be carried out the question stays pending and the call fails (503 for a snooze that was not stored),
+  for the client to show at the card. A retry with the same `client_id` is not carried out twice.
 - A plain `POST /v1/chat` (or a Telegram message, or the web app's chat) that names an option or
   its number while a question is pending answers it the same way: "2", "number two", "the second
   one", "go with 2", or the label itself. Anything longer than a few words is an ordinary message.
@@ -563,9 +569,11 @@ to date, so a client that fetches the message later sees the current state.
   with its options numbered, for the ears to read aloud after the reply.
 - `GET /v1/questions?state=pending` lists questions, newest first, each with `message` (the reply
   it hangs under) and `section`. `POST /v1/questions/cancel {"id"}` withdraws one.
-- `GET /v1/needs` answers `{"needs": [{"id", "kind", "title", "text", "since"}], "now"}`: everything that
-  waits on him, oldest first, where `kind` is `question` or `task` and `id` is that question's or task's. A
-  `needs` event carries the new list on every change.
+- `GET /v1/needs` answers `{"needs": [{"id", "kind", "title", "text", "since", "question"?}], "now"}`:
+  everything with an action or a decision still open for him, oldest first, where `kind` is `question` or
+  `task` and `id` is that question's or task's. A `question` entry carries the question block, also for one a
+  newer question pushed aside, which a tap on it brings back. A `needs` event carries the new list on every
+  change. Clients count and list this and nothing else (docs/proactive.md, What waits on him).
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
@@ -1385,6 +1393,11 @@ deleted.
 | `result` | the outcome in one line, mostly for partner work, or empty |
 | `source` | `t3:<thread id>` for a watched thread, `tool` for an `update_task` card |
 | `ask` | on a `waiting` card, what it waits on Marcus for, else null: `{kind, id, header, question, options, multi, more}`. `kind` is `question` or `approval`; `id` is the T3 request id, or empty; `options` holds up to four `{label, description, recommended}`, at most one recommended; `more` counts the questions waiting behind this one, so a client shows them one at a time. An approval has no options: it is answered in T3 |
+
+`POST /v1/tasks/{id}/dismiss` lets a waiting card go with a tap, with no message and no turn, and answers
+`{"task": ...}`. A held thread is settled in T3 the way Let it go does, any other card is done. 404 for an
+unknown card, 409 when it no longer waits or only T3 can answer it, 423 from a locked desktop. An `ask`
+option that does this carries `"dismiss": true`.
 
 `POST /v1/tasks/{id}/seen` marks a card seen, which also moves `updated_at`, and answers `{"task": ...}`, or 404. Marking a card that is already seen changes nothing and sends no event. `POST /v1/tasks`
 creates or updates a card with any of the fields above plus `id`; it takes the hub token only, and
