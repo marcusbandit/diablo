@@ -7,7 +7,7 @@ import { color, font, radius, space, type } from "../tokens";
 import { type Figure, parseLeft } from "../usage";
 import { Chip } from "./Ask";
 
-export function LeftControl({ figure, name, onSave }: { figure: Figure; name: string; onSave: (value: number | null) => Promise<string | null> }) {
+export function LeftControl({ figure, name, asOf, onSave }: { figure: Figure; name: string; asOf?: number | null; onSave: (value: number | null) => Promise<string | null> }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,7 +19,8 @@ export function LeftControl({ figure, name, onSave }: { figure: Figure; name: st
     return () => sub.remove();
   }, [open]);
 
-  const basis = figure.left === null ? "" : figure.live ? S.usage.live(name) : figure.since ? S.usage.estimatedSince(headTime(figure.since)) : S.usage.estimated;
+  const live = asOf ? S.usage.liveAsOf(name, headTime(asOf)) : S.usage.live(name);
+  const basis = figure.live ? live : figure.left === null ? "" : figure.since ? S.usage.estimatedSince(headTime(figure.since)) : S.usage.estimated;
   const send = (value: number | null) => {
     setBusy(true);
     setError("");

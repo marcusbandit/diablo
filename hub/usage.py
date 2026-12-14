@@ -27,6 +27,7 @@ TIMEOUT = 10
 DAYS = 14
 KEEP_DAYS = 400
 NEAR = 0.8
+RECHECK_WAIT = 20
 SERVICES = ("claude", "openrouter", "fireworks", "groq", "cartesia", "fish")
 LOCAL = ("kokoro",)
 UNITS = ("calls", "tokens", "seconds", "characters", "bytes")
@@ -296,15 +297,25 @@ def _fetch_openrouter():
         "credits": None, "credits_used": None,
     }
     manager = _flag("usage.openrouter.management_key")
-    credits = httpx.get(f"{OPENROUTER}/credits", headers={"Authorization": f"Bearer {manager or key}"}, timeout=TIMEOUT)
-    if credits.status_code == 200:
-        body = credits.json().get("data") or {}
-        out["credits"] = body.get("total_credits")
-        out["credits_used"] = body.get("total_usage")
-    elif credits.status_code in (401, 403):
-        out["needs"] = usagesetup.REFUSED if manager and credits.status_code == 401 else usagesetup.NO_PERMISSION
-    elif credits.status_code != 404:
-        credits.raise_for_status()
+    try:
+        credits = httpx.get(f"{OPENROUTER}/credits", headers={"Authorization": f"Bearer {manager or key}"},
+                            timeout=TIMEOUT)
+        if credits.status_code == 200:
+            body = credits.json().get("data") or {}
+            out["credits"] = body.get("total_credits")
+            out["credits_used"] = body.get("total_usage")
+            out["credits_read"] = time.time()
+        elif credits.status_code in (401, 403):
+            out["needs"] = usagesetup.NO_PERMISSION
+            if manager:
+                out["needs"], out["manager_refused"] = usagesetup.REFUSED, True
+        elif credits.status_code != 404:
+            credits.raise_for_status()
+    except (httpx.HTTPError, ValueError) as error:
+        logger.warning("usage read of openrouter credits failed: %s", type(error).__name__)
+        old = (_cache.get("openrouter") or _last_read("openrouter")).get("data") or {}
+        out.update(needs=usagesetup.UNREACHABLE, credits=old.get("credits"), credits_used=old.get("credits_used"),
+                   credits_read=old.get("credits_read"))
     return out
 
 
@@ -459,6 +470,26 @@ def _keep_read(name, data, at):
         logger.warning("could not keep the %s usage read: %s", name, type(error).__name__)
 
 
+def _current(name, data, read, now=None):
+    """An old read with the figures of a day, week or month that has since ended taken out."""
+    if not data or not read:
+        return data
+    then, today = datetime.datetime.fromtimestamp(read), datetime.datetime.fromtimestamp(now or time.time())
+    new_day = then.date() != today.date()
+    new_week = then.isocalendar()[:2] != today.isocalendar()[:2]
+    new_month = (then.year, then.month) != (today.year, today.month)
+    if name == "fireworks":
+        return None if new_month else {**data, "today": None} if new_day else data
+    if name == "openrouter":
+        ended = [field for field, over in (("today", new_day), ("free_requests", new_day), ("week", new_week),
+                                           ("month", new_month)) if over]
+        reset = data.get("limit_reset")
+        if reset and _reset_period(reset, read) != _reset_period(reset, today.timestamp()):
+            ended.append("limit")
+        return {**data, **dict.fromkeys(field for field in ended if field in data)}
+    return data
+
+
 def _refresh(name):
     try:
         data = FETCHERS[name]()
@@ -467,14 +498,24 @@ def _refresh(name):
         logger.warning("usage read from %s failed: %s", name, type(error).__name__)
         cause = _cause(name, error)
         old = (_cache.get(name) or _last_read(name)) if cause == usagesetup.UNREACHABLE else {}
-        entry = {"at": time.time(), "data": old.get("data"), "error": _why(error), "read": old.get("read"),
-                 "cause": cause}
+        entry = {"at": time.time(), "data": _current(name, old.get("data"), old.get("read")), "error": _why(error),
+                 "read": old.get("read"), "cause": cause}
     else:
         entry["read"] = entry["at"]
-        _keep_read(name, data, entry["at"])
     with _guard:
+        if _running.get(name) is not threading.current_thread():
+            return
+        if not entry["cause"]:
+            _keep_read(name, entry["data"], entry["at"])
         _cache[name] = entry
         _running.pop(name, None)
+
+
+def _start(name):
+    """A read on its own thread, the only one whose answer is kept from now on. Call under _guard."""
+    worker = _running[name] = threading.Thread(target=_refresh, args=(name,), name=f"usage-{name}", daemon=True)
+    worker.start()
+    return worker
 
 
 def provider(name, wait=False):
@@ -483,12 +524,8 @@ def provider(name, wait=False):
         entry = _cache.get(name)
         stale = entry is None or time.time() - entry["at"] > PROVIDER_TTL
         worker = _running.get(name)
-        start = stale and worker is None
-        if start:
-            worker = threading.Thread(target=_refresh, args=(name,), name=f"usage-{name}", daemon=True)
-            _running[name] = worker
-    if start:
-        worker.start()
+        if stale and worker is None:
+            worker = _start(name)
     if wait and entry is None and worker is not None:
         worker.join(FIRST_WAIT)
     with _guard:
@@ -502,10 +539,8 @@ def recheck(name):
     if name not in FETCHERS:
         return
     with _guard:
-        worker = _running.get(name)
-    if worker is not None:
-        worker.join(TIMEOUT)
-    _refresh(name)
+        worker = _start(name)
+    worker.join(RECHECK_WAIT)
 
 
 def _figure(live, left=None, unit="usd", since=None, typed=False, editable=False):
@@ -699,12 +734,25 @@ def _openrouter(wait=False, now=None):
         "source_note": "Spend and credits from OpenRouter, calls counted by us.",
         "cost_kind": "provider", "limits": limits, "balance": balance,
         "status": _status(limits, bool(_flag("provider.openrouter.api_key")), out),
-        "checked": entry.get("read"), "error": entry.get("error", ""),
+        "checked": _credits_read(entry, data), "error": entry.get("error", ""),
         "provider": {"today": data.get("today"), "month": data.get("month"), "week": data.get("week"),
                      "total": data.get("total")} if data else None,
-        "setup": _setup("openrouter", "OpenRouter", bool(_flag("provider.openrouter.api_key")),
-                        entry.get("cause") or (data or {}).get("needs")),
+        "setup": _openrouter_setup(entry.get("cause"), data or {}),
     }
+
+
+def _credits_read(entry, data):
+    """When the figure shown was read, which is earlier than the rest when only the credits could not be."""
+    if (data or {}).get("needs") == usagesetup.UNREACHABLE and data.get("credits_read"):
+        return data["credits_read"]
+    return entry.get("read")
+
+
+def _openrouter_setup(cause, data):
+    keyed = bool(_flag("provider.openrouter.api_key"))
+    if keyed and not cause and data.get("manager_refused"):
+        return usagesetup.problem("openrouter.admin", usagesetup.REFUSED, "OpenRouter")
+    return _setup("openrouter", "OpenRouter", keyed, cause or data.get("needs"))
 
 
 def _fireworks(wait=False, now=None):
@@ -723,12 +771,19 @@ def _fireworks(wait=False, now=None):
         "cost_kind": "provider", "limits": limits, "status": _status(limits, on),
         "checked": entry.get("read"), "error": entry.get("error", ""),
         "provider": {
-            "today": round(data["today"]["cost"], 4), "month": round(data["month"]["cost"], 4),
-            "today_tokens": data["today"]["tokens"], "month_tokens": data["month"]["tokens"],
+            "today": round(data["today"]["cost"], 4) if data["today"] else None, "month": round(data["month"]["cost"], 4),
+            "today_tokens": data["today"]["tokens"] if data["today"] else None, "month_tokens": data["month"]["tokens"],
             "models": [{"model": k, "cost": round(v, 4)} for k, v in sorted(data["month"]["models"].items(), key=lambda kv: -kv[1])],
         } if data else None,
-        "setup": _setup("fireworks", "Fireworks", on, entry.get("cause")),
+        "setup": None if not on and _taken("llm", "fireworks") else _setup("fireworks", "Fireworks", on, entry.get("cause")),
     }
+
+
+def _taken(slot, service):
+    """True when the key setting a service would go in belongs to another provider, so no step may say to
+    put this one's key there."""
+    base = settings.get(f"{slot}_base_url")
+    return bool(_flag(f"{slot}_api_key")) or bool(base) and service_for(base) != service
 
 
 def _rate_limits(service, now):
@@ -782,8 +837,12 @@ def _groq(now):
         "id": "groq", "name": "Groq", "does": "Whisper for Telegram voice notes", "source": "ours", "unit": "seconds",
         "source_note": "No usage API, counted by us. Cost is our estimate from the Whisper price per hour, and the rate limits are what Groq said on the last call.",
         "cost_kind": "estimate", "limits": limits, "status": _status(limits, on), "checked": at, "provider": None,
-        "error": "", "setup": _setup("groq", "Groq", on, ""),
+        "error": "", "setup": None if not on and _taken("transcription", "groq") else _setup("groq", "Groq", on, ""),
     }
+
+
+def _tts_taken():
+    return bool(_flag("tts_api_key")) or _flag("tts_provider") not in ("", "none", "cartesia")
 
 
 def _cartesia(now, wait=False):
@@ -843,7 +902,7 @@ def _cartesia(now, wait=False):
         "id": "cartesia", "name": "Cartesia", "does": "his voice, at the desk, on the phone and in voice notes",
         "source": "both" if theirs else "ours", "unit": "characters", "source_note": note,
         "cost_kind": "credits", "limits": limits, "balance": balance, "figure": figure,
-        "setup": _setup("cartesia", "Cartesia", voice or admin, cause),
+        "setup": None if not (voice or admin) and _tts_taken() else _setup("cartesia", "Cartesia", voice or admin, cause),
         "status": _status(limits, on, bool(out) or left == 0 and not most),
         "checked": entry.get("read") if theirs else None, "provider": {"credits": theirs["credits"]} if theirs else None,
         "error": entry.get("error", ""), "out": out, "period_start": start.timestamp(),
@@ -1034,7 +1093,9 @@ def headline(service):
     elif worst and worst.get("fraction") is not None:
         words = f"{worst['label']} at {worst['fraction'] * 100:.0f}%"
     elif service.get("balance"):
-        words = f"{_money(service['balance']['value'])} credit left"
+        held = service["balance"]
+        words = (f"{_money(held['value'])} credit left" if held["unit"] == "usd"
+                 else f"{_amount(held['value'], held['unit'])} left")
     else:
         words = f"{month['calls']} calls this month"
     return figure, words

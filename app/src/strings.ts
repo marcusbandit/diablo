@@ -374,7 +374,7 @@ export const S = {
     howTo: "How to fix this",
     check: "Check again",
     checkFailed: "Couldn't reach Diablo. Try again in a moment.",
-    numbersFrom: (when: string) => `Numbers from ${when}`,
+    liveAsOf: (name: string, when: string) => `Live from ${name} at ${when}`,
   },
 
   /** The Japanese practice room. */

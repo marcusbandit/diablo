@@ -47,6 +47,9 @@ WORDS = {
     ("openrouter", REFUSED): (
         "OpenRouter refused your API key. Check it or create a new one.",
         ("Open OpenRouter's API keys page and sign in.", "Check that your key still exists, or create a new one.", "Put it in Diablo's settings as provider.openrouter.api_key.", CHECK), "openrouter"),
+    ("openrouter.admin", REFUSED): (
+        "OpenRouter refused your management key.",
+        ("Open OpenRouter's Management API Keys page and sign in.", "Select Create New Key to make a management key.", "Put it in Diablo's settings as usage.openrouter.management_key.", CHECK), "openrouter.admin"),
     ("openrouter", NO_PERMISSION): (
         "Can't read your OpenRouter credit. OpenRouter needs a management key for this.",
         ("Open OpenRouter's Management API Keys page and sign in.", "Select Create New Key to make a management key.", "Add it in Diablo's settings as usage.openrouter.management_key.", CHECK), "openrouter.admin"),

@@ -248,17 +248,15 @@ function Limits({ u, reload }: { u: Usage; reload: () => void }) {
             <LeftControl
               figure={s.figure}
               name={s.name}
+              asOf={s.setup?.code === "unreachable" ? s.checked : null}
               onSave={(value) => engine.setUsageLeft(s.id, value).then((ok) => (ok ? (reload(), null) : T.saveFailed))}
             />
           ) : null}
           {s.setup ? (
-            <>
-              <SetupNotice
-                problem={s.setup}
-                onCheck={() => engine.checkUsage(s.id).then((ok) => (ok && reload(), ok))}
-              />
-              {s.checked && (s.limits.length || s.balance) ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.numbersFrom(headTime(s.checked))}</Text> : null}
-            </>
+            <SetupNotice
+              problem={s.setup}
+              onCheck={() => engine.checkUsage(s.id).then((ok) => (ok && reload(), ok))}
+            />
           ) : (
             <Failure s={s} />
           )}

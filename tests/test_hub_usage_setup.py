@@ -1,6 +1,7 @@
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -208,6 +209,9 @@ class TestCartesia(SetupCase):
         usage.set_left("cartesia", 1234)
         shown = self.service("cartesia")["shown"]
         self.assertEqual(shown["balance"], {"amount": 1234, "unit": "characters"})
+        words = usage.headline(self.service("cartesia"))[1]
+        self.assertNotIn("$", words)
+        self.assertIn("left", words)
 
     def test_a_value_from_the_last_period_no_longer_counts(self):
         settings.set_setting("usage.left.cartesia", json.dumps({"value": 5, "at": time.time() - 90 * 86400}))
@@ -281,6 +285,59 @@ class TestOtherServices(SetupCase):
         self.settle("openrouter")
         router = self.service("openrouter")
         self.assertEqual((router["shown"]["setup"]["code"], router["balance"]["value"]), ("unreachable", 40))
+
+    def test_a_failing_credits_read_keeps_the_spend_and_dates_the_old_credit(self):
+        self.openrouter(self.CREDITS)
+        read = self.service("openrouter")["checked"]
+        time.sleep(0.01)
+        self.openrouter(httpx.ReadTimeout("slow"))
+        self.settle("openrouter")
+        router = self.service("openrouter")
+        self.assertEqual((router["provider"]["today"], router["balance"]["value"]), (1, 40))
+        self.assertAlmostEqual(router["checked"], read, delta=0.005)
+
+    def test_a_refused_management_key_is_not_blamed_on_the_ordinary_key(self):
+        self.openrouter(answer(401))
+        settings.set_setting("usage.openrouter.management_key", MANAGER_KEY)
+        problem = self.service("openrouter")["shown"]["setup"]
+        self.assertEqual(problem["code"], "key_refused")
+        self.assertIn("management key", problem["message"])
+        self.assertNotIn("provider.openrouter.api_key", json.dumps(problem))
+
+    def test_no_step_says_to_overwrite_a_key_another_provider_uses(self):
+        for key, value in (("tts_provider", "openai"), ("tts_api_key", "k"), ("llm_api_key", "k"),
+                           ("llm_base_url", "https://example.com/v1"), ("transcription_api_key", "k"),
+                           ("transcription_base_url", "https://example.com/v1")):
+            settings.set_setting(key, value)
+        for sid in ("cartesia", "fireworks", "groq"):
+            self.assertIsNone(self.code(sid), sid)
+
+    def test_figures_of_a_month_that_has_ended_are_not_shown_as_this_months(self):
+        read = time.time() - 40 * 86400
+        bill = {"today": {"cost": 1, "tokens": 1}, "month": {"cost": 9, "tokens": 9, "models": {}}, "spend_cap": 10}
+        self.assertIsNone(usage._current("fireworks", bill, read))
+        kept = usage._current("openrouter", {"today": 1, "month": 9, "credits": 50, "limit": 5,
+                                             "limit_reset": "monthly"}, read)
+        self.assertEqual((kept["today"], kept["month"], kept["limit"], kept["credits"]), (None, None, None, 50))
+
+    def test_a_slow_read_started_before_check_again_does_not_undo_it(self):
+        settings.set_setting("provider.openrouter.api_key", ROUTER_KEY)
+        release, slow = threading.Event(), threading.Event()
+
+        def first(headers):
+            slow.set()
+            release.wait(5)
+            return answer(401)
+
+        self.routes = {"/key": first}
+        usage.provider("openrouter")
+        old = usage._running["openrouter"]
+        self.assertTrue(slow.wait(5))
+        self.openrouter(self.CREDITS)
+        usage.recheck("openrouter")
+        release.set()
+        old.join(5)
+        self.assertIsNone(self.code("openrouter"))
 
     def test_services_with_no_key_say_so(self):
         for sid in ("openrouter", "fireworks", "groq", "cartesia", "fish"):

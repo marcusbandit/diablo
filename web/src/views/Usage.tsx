@@ -99,7 +99,7 @@ export function Usage() {
                   <div className="usage-figure">{headlineFor(s)}</div>
                   <div className="usage-today">
                     Today: {s.today.calls} calls
-                    {s.balance ? ` · ${money(s.balance.value)} left` : ""}
+                    {s.balance ? ` · ${s.balance.unit === "usd" ? money(s.balance.value) : `${Math.round(s.balance.value).toLocaleString("en-GB")} ${s.balance.unit}`} left` : ""}
                   </div>
                 </div>
 
