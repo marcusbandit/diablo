@@ -578,6 +578,13 @@ to date, so a client that fetches the message later sees the current state.
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
 
+A yes or no to one command as root is asked without a card: `ask_user` with `question` and `command`, and `machine`
+when `fleet_run` will run it, with no options (docs/rules.md, A yes in plain words). The reply ends with the
+question and carries no `question` block, only a `code` block with the whole command, `lang` `bash` and
+`question`, the question's id. His next line in the conversation settles it, and that message has
+`meta.answers` with no choice block. Such a question is in no list, no event and no need, and a tap on the answer endpoint
+gets 409. The same `code` block follows a card whose approval shows a command as root shortened.
+
 The events stream sends `{"kind": "question", "question": <block>, "message", "section"}` whenever
 a question changes, so a client patches the block under that message without a fetch. A question
 asked on a Telegram turn shows there too, as a message with an inline keyboard; a tap answers it
@@ -1524,7 +1531,7 @@ it does not know, so adding a kind never breaks an older client.
 | `notice` | `text, title?, tone?, retry?, setup?` | a line for missing data. `tone` `fail` means a source is down: draw it as a failure. `retry` offers a Try again button that posts `POST /v1/act` with this block's `module` and the action `retry`, which makes the module forget what it cached and read its source again. `setup` means nothing is configured yet, so there is nothing to retry. `title` names the card the notice stands in for. With `state` (`waiting`, `unreadable` or `quiet`) a client with room draws `title` and `text` as an empty state with Diablo, and `retry` becomes its Check again button |
 | `asks` | `title, empty, items: [{id, title, detail, from, status, note, when, actions: [{label, primary, act}]}]` | requests from another agent, or replies that wait for a word, each with its own buttons; `empty` is the line to show when there are none. Button labels are verbs (Allow, Deny, Send it, Do not send, Let it continue, Stop it, Always allow this) and never carry the request id; `id` is for the tap's args only |
 | `thread` | `title, us, them, empty, items: [{side: us\|them, who, subject, text, when, auto?}]` | the mail between Diablo and another agent as a conversation, oldest first |
-| `readout`, `code`, `table`, `places`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang` |
+| `readout`, `code`, `table`, `places`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about |
 | `flight` | `airline?, booking?, passengers?, status?, legs: [{flight?, airline?, date?, from: {code, city?, terminal?, gate?}, to: {code, city?, terminal?, gate?}, depart?, depart_tz?, arrive?, arrive_tz?, arrive_date?, duration?, seat?, status?, was_depart?, was_arrive?}], notices?: [{title?, text?, tone, deadline?, options?: [{label, url?, say?}]}]` | a booking drawn as a boarding pass, one card for every leg. `status` is `on_time`, `changed`, `delayed` or `cancelled`; the booking's status is the worst of its own and its legs', so a cancelled leg never sits under an on time chip. Codes are IATA, times local `HH:MM`, dates `YYYY-MM-DD`. An option's `url` (https only) opens a page, its `say` is sent to the chat. hub/flights.py checks and tidies it |
 | `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in Copenhagen time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |

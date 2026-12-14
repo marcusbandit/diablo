@@ -120,7 +120,8 @@ class TestRoot(Case):
             self.allowed(command)
 
     def test_the_refusal_names_the_machine(self):
-        self.refused("ssh lampbox 'sudo id'", "lampbox", "Machine")
+        self.refused("ssh lampbox 'sudo id'", "as root on lampbox")
+        self.assertIn("machine, lampbox", rules.refusal("fleet_run", "main", {"host": "lampbox", "command": "sudo id"}))
 
     def test_near_misses_run(self):
         for command in ("grep sudo /etc/group", "echo sudo", "systemd-run --user --scope ls", "git log --grep=root", "ls /root", "sudo --version",
@@ -164,16 +165,21 @@ class TestRoot(Case):
             self.refused(run)
             self.allowed(shown.replace("sudo", "sudo -n"))
         self.asks({"fields": [{"label": "Command", "value": "sudo rm -r logs"}, {"label": "Folder", "value": "/srv/a"}]})
-        self.refused("cd /srv/b && sudo rm -r logs", "Folder", "/srv/b")
+        self.refused("cd /srv/b && sudo rm -r logs", "start it with cd /srv/b")
         self.refused("cd /srv && sudo rm -r logs")
         self.allowed("cd /srv/a && sudo rm -r logs")
 
     def test_a_long_command_can_be_shown_and_approved(self):
         command = "sudo install -m 644 " + " ".join(f"/srv/lamp/part-{n}.conf" for n in range(14)) + " /etc/lamp"
-        self.refused(command, "its body")
+        self.refused(command, "question and command")
         self.asks({"body": command})
         self.allowed(command)
-        self.refused("sudo install " + " ".join(f"/srv/lamp/part-{n}.conf" for n in range(60)) + " /etc/lamp", "too long")
+        longer = "sudo install " + " ".join(f"/srv/lamp/part-{n}.conf" for n in range(60)) + " /etc/lamp"
+        for block in ({"body": longer}, {"fields": [{"label": "Command", "value": longer}]}):
+            self.asks(block)
+            self.refused(longer.replace("part-59", "part-60"), "his yes was for what the card showed")
+            self.allowed(longer)
+            self.refused(longer, "used up")
 
     def test_a_button_named_after_the_command_is_a_yes(self):
         block = {"fields": [{"label": "Command", "value": "sudo systemctl stop nginx"}]}

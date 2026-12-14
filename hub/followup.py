@@ -159,6 +159,12 @@ def unsaid_rows(client_ids, persona, section):
     return sorted(out, key=lambda pair: pair[1]["id"])
 
 
+def unheard(client_ids, section):
+    """The ids of every stored reply the ears still hold unsaid, whoever wrote it and whatever it asks."""
+    replies = (db.by_client_id(client_id, section)[1] for client_id in [each for each in client_ids or [] if each])
+    return {reply["id"] for reply in replies if reply is not None}
+
+
 def unsaid_note(pairs):
     """For a turn that takes over answers he has not heard: they are dropped, so this one says it all."""
     told = []

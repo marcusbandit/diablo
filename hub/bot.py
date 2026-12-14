@@ -157,6 +157,34 @@ def replied_question(message):
     return None
 
 
+def replied_text(message):
+    """The text of the message a Telegram line replies to, or ""."""
+    replied = getattr(message, "reply_to_message", None)
+    found = getattr(replied, "text", None) or getattr(replied, "caption", None)
+    return found if isinstance(found, str) else ""
+
+
+def command_cards(objects):
+    """The whole of each command he is asked about, in as many messages as it takes."""
+    out = []
+    for block in objects or []:
+        if not questions.asks(block) or block.get("kind") != "code":
+            continue
+        part = ""
+        for char in map(escape, block["code"]):
+            if len(part) + len(char) > CHUNK:
+                out.append(f"<pre>{part}</pre>")
+                part = ""
+            part += char
+        out.append(f"<pre>{part}</pre>")
+    return out
+
+
+async def send_commands(message, objects):
+    for card in command_cards(objects):
+        await message.reply_text(card, parse_mode=ParseMode.HTML)
+
+
 async def take_answer(message, text):
     """(the question this message answers, already recorded, or None; the note for the brain when a
     question is open and this message leaves it open). A message that does not answer leaves the
@@ -169,7 +197,7 @@ async def take_answer(message, text):
             return questions.choose(found, [], text, "telegram"), None
         except questions.Problem:
             return None, None
-    found, verdict = await answerjudge.match(brains.MAIN, text)
+    found, verdict = await answerjudge.match(brains.MAIN, text, about=replied_text(message))
     if found is None:
         return None, None
     if verdict.answers:
@@ -201,7 +229,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
     progress.start()
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
-                                notes=[origins.reply_line(came)] + ([left_open] if left_open else []), persona=persona,
+                                notes=[origins.reply_line(came)] + ([left_open] if left_open else []) + questions.run_note(answering), persona=persona,
                                 message_id=said_id, **hint)
     except BaseException:
         if answering is not None:
@@ -226,6 +254,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
         meta["objects"] = turn.objects
     db.add_message("telegram", "assistant", reply, meta)
     await send_long(message, reply)
+    await send_commands(message, turn.objects)
     for block in turn.objects or []:
         if isinstance(block, dict) and block.get("kind") == "question":
             await send_question(message.chat_id, questions.get(block["id"]))
@@ -579,7 +608,7 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         hint = {"thread_hint": answering["threads"]} if answering and answering.get("threads") else {}
         try:
             turn = await brains.ask(brains.MAIN, said, origin="telegram voice note",
-                                    notes=[VOICE_BRIEF, origins.reply_line(heard["origin"])] + ([left_open] if left_open else []),
+                                    notes=[VOICE_BRIEF, origins.reply_line(heard["origin"])] + ([left_open] if left_open else []) + questions.run_note(answering),
                                     persona=persona, message_id=said_id, **hint)
         except BaseException:
             if answering:
@@ -603,6 +632,7 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             logger.exception("tts failed, falling back to text")
             db.add_message("telegram", "assistant", reply, kept)
             await send_long(message, reply)
+        await send_commands(message, turn.objects)
         for question in asked:
             await send_question(message.chat_id, question)
     except Exception:
