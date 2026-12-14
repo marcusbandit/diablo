@@ -30,6 +30,16 @@ object OrbLook {
   const val DIABLO = 0xFFA58BF5.toInt()
   const val MILIM = 0xFFF07FAE.toInt()
 
+  /** Milim's head is wider than his disc: her hair from one pigtail to the other, in the same units. */
+  const val HER_REACH = 81f
+  /** Around her outline: the grey she rests in, and how much deeper the haze is than the rim inside it. */
+  const val HER_REST = 0xFFA5AEB8.toInt()
+  const val RIM_LIGHT = 1.25f
+  const val HAZE_SATURATION = 1.7f
+  const val HAZE_VALUE = 0.8f
+  const val HAZE_STRENGTH = 1.33f
+  const val HAZE_LOW = 0.6f
+
   fun awake(mood: FaceMood) = mood != FaceMood.RESTING
 
   /** What he is doing, one colour each, as the orb's hue. */
@@ -39,6 +49,18 @@ object OrbLook {
     FaceMood.THINKING -> THINKING
     FaceMood.SPEAKING -> SPEAKING
     FaceMood.TROUBLE -> ALARM
+  }
+
+  /** What Milim is doing, the colour all the way around her. */
+  fun herHue(mood: FaceMood): Int = if (mood == FaceMood.RESTING) HER_REST else hue(mood)
+
+  /** The haze around her, deeper and more saturated than the rim, so her state reads on a white screen too. */
+  fun haze(hue: Int): Int {
+    val top = max(hue shr 16 and 0xFF, max(hue shr 8 and 0xFF, hue and 0xFF)).coerceAtLeast(1).toFloat()
+    val low = min(hue shr 16 and 0xFF, min(hue shr 8 and 0xFF, hue and 0xFF))
+    val grown = min(HAZE_SATURATION, if (top > low) top / (top - low) else HAZE_SATURATION)
+    fun ch(shift: Int) = (top * HAZE_VALUE * (1f - (1f - (hue shr shift and 0xFF) / top) * grown)).roundToInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
   }
 
   /** The face's ink: the hue lightened, more while he sleeps. */
@@ -121,6 +143,11 @@ class OrbMotion {
     private set
   var pulse = 1f
     private set
+  /** How far into its breath the glow is, 0 to 1, and the colour around Milim, crossing like the ring's. */
+  var breath = 0f
+    private set
+  var around = OrbLook.HER_REST
+    private set
 
   private var mood: FaceMood? = null
   private var discFrom = disc
@@ -130,45 +157,64 @@ class OrbMotion {
   private var fadeAt = Long.MIN_VALUE / 2
   private var ringFrom = ring
   private var ringTo = ring
+  private var aroundFrom = around
+  private var aroundTo = around
   private var ringAt = Long.MIN_VALUE / 2
   private var pulseAt = 0L
   private var pulseMood: FaceMood? = null
 
-  /** Moves the orb on to `now`; true while something still changes on its own. */
-  fun step(now: Long, m: FaceMood): Boolean {
+  private var lit = false
+
+  /**
+   * Moves the orb on to `now`; true while something still changes on its own. `lit` keeps the disc its
+   * waking size and the face bright for a little while after the last word, while the glow goes.
+   */
+  fun step(now: Long, m: FaceMood, lit: Boolean = OrbLook.awake(m)): Boolean {
+    val was = this.lit
+    this.lit = lit
     if (mood == null) {
       mood = m
-      disc = target(m)
+      disc = target()
       discFrom = disc
       glow = if (OrbLook.awake(m)) 1f else 0f
       glowFrom = glow
-      face = if (OrbLook.awake(m)) 1f else 0.85f
+      face = if (lit) 1f else 0.85f
       faceFrom = face
       ring = OrbLook.hue(m)
       ringFrom = ring
       ringTo = ring
-    } else if (m != mood) {
-      if (OrbLook.awake(m) != OrbLook.awake(mood!!)) {
+      around = OrbLook.herHue(m)
+      aroundFrom = around
+      aroundTo = around
+    } else if (m != mood || lit != was) {
+      if (lit != was) {
         discFrom = disc
         discAt = now
+      }
+      if (lit != was || OrbLook.awake(m) != OrbLook.awake(mood!!)) {
         glowFrom = glow
         faceFrom = face
         fadeAt = now
       }
-      ringFrom = ring
-      ringTo = OrbLook.hue(m)
-      ringAt = now
+      if (m != mood) {
+        ringFrom = ring
+        ringTo = OrbLook.hue(m)
+        aroundFrom = around
+        aroundTo = OrbLook.herHue(m)
+        ringAt = now
+      }
       mood = m
     }
     val awake = OrbLook.awake(m)
 
     val dt = ((now - discAt).toFloat() / DISC_MS).coerceIn(0f, 1f)
-    disc = discFrom + (target(m) - discFrom) * outBack(dt)
+    disc = discFrom + (target() - discFrom) * outBack(dt)
     val ft = ((now - fadeAt).toFloat() / FADE_MS).coerceIn(0f, 1f)
     glow = glowFrom + ((if (awake) 1f else 0f) - glowFrom) * ft
-    face = faceFrom + ((if (awake) 1f else 0.85f) - faceFrom) * ft
+    face = faceFrom + ((if (lit) 1f else 0.85f) - faceFrom) * ft
     val rt = ((now - ringAt).toFloat() / FADE_MS).coerceIn(0f, 1f)
     ring = OrbLook.mix(ringFrom, ringTo, rt)
+    around = OrbLook.mix(aroundFrom, aroundTo, rt)
 
     val wants = m == FaceMood.LISTENING || m == FaceMood.SPEAKING
     if (pulseMood == null && wants) {
@@ -188,17 +234,17 @@ class OrbMotion {
       }
     }
     val breathing = pulseMood != null
+    breath = pulseMood?.let { (1f - cos((now - pulseAt).toFloat() / cycleOf(it) * 2f * PI.toFloat())) / 2f } ?: 0f
     pulse = pulseMood?.let { p ->
-      val u = (now - pulseAt).toFloat() / cycleOf(p)
       val peak = if (p == FaceMood.SPEAKING) 1.22f else 1.15f
-      1f + (peak - 1f) * (1f - cos(u * 2f * PI.toFloat())) / 2f
+      1f + (peak - 1f) * breath
     } ?: 1f
     return breathing || dt < 1f || ft < 1f || rt < 1f
   }
 
   private fun cycleOf(m: FaceMood) = if (m == FaceMood.SPEAKING) SPEAK_MS else LISTEN_MS
 
-  private fun target(m: FaceMood) = if (OrbLook.awake(m)) OrbLook.DISC_AWAKE else OrbLook.DISC_ASLEEP
+  private fun target() = if (lit) OrbLook.DISC_AWAKE else OrbLook.DISC_ASLEEP
 
   private fun outBack(t: Float): Float {
     val s = 1.70158f

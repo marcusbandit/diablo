@@ -346,12 +346,13 @@ def _write(payload):
 def playing(track, duration, latency=0.0, at=None):
     """The faces play `track` from `at`, the wall clock time its first sample is heard, or from
     now plus the player's start delay when that is not known. `track` is a face track from
-    face_for, or a bare list of mouth cues."""
+    face_for, or a bare list of mouth cues. "feelings" is there when Milim speaks (hub/feelings.py)."""
     face = track if isinstance(track, dict) else {"mouth": track or [], "eyes": []}
     start = at if at is not None else time.time() + latency
     _write({"start": round(start, 3), "duration": round(duration, 3),
-            "cues": face.get("mouth") or [], "eyes": face.get("eyes") or []})
+            "cues": face.get("mouth") or [], "eyes": face.get("eyes") or [],
+            "feelings": face.get("feelings") or []})
 
 
 def stopped():
-    _write({"start": 0, "duration": 0, "cues": [], "eyes": []})
+    _write({"start": 0, "duration": 0, "cues": [], "eyes": [], "feelings": []})

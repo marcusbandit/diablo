@@ -41,7 +41,8 @@ test("the horns take the desktop's persona colours", () => {
 });
 
 test("the disc, the face, the ring and the gap are the desktop's sizes", () => {
-    assert.match(orb, new RegExp(`width: orb\\.awake \\|\\| orb\\.hovered \\? ${number("DISC_AWAKE")} : ${number("DISC_ASLEEP")}`));
+    assert.match(orb, /property bool lit: orb\.awake \|\| orb\.hovered/);
+    assert.match(orb, new RegExp(`width: orb\\.lit \\? ${number("DISC_AWAKE")} : ${number("DISC_ASLEEP")}`));
     assert.match(orb, new RegExp(`width: parent\\.width \\* ${number("FACE_SCALE")}\\b`));
     assert.match(orb, new RegExp(`border\\.width: ${number("RING")}\\b`));
     assert.match(orb, new RegExp(`\\* ${number("GAP")}\\b`));
@@ -52,4 +53,14 @@ test("both bob the same height once a period", () => {
     assert.match(orb, new RegExp(`orb\\.bobAt \\* ${number("BOB")} /`));
     assert.match(orb, new RegExp(`property real bobPeriod: ${number("BOB_PERIOD_S")}\\b`));
     assert.match(orb, /bobAt: Math\.sin\(/);
+});
+
+test("Milim's head and the glow around it are the desktop's", () => {
+    const head = read("presence/MilimHead.qml");
+    assert.match(orb, new RegExp(`real reach: orb\\.drawn !== null \\? ${number("HER_REACH")} : ${number("DISC_AWAKE")}\\b`));
+    assert.match(head, new RegExp(`asleep\\) \\? "${phone("HER_REST")}"`));
+    assert.match(head, new RegExp(`Qt\\.lighter\\(head\\.state, ${number("RIM_LIGHT")}\\)`));
+    assert.match(head, new RegExp(`hsvSaturation \\* ${number("HAZE_SATURATION")}\\), head\\.state\\.hsvValue \\* ${number("HAZE_VALUE")}\\b`));
+    assert.match(head, new RegExp(`strength: ${number("HAZE_STRENGTH")}\\b`));
+    assert.match(head, new RegExp(`to: ${number("HAZE_LOW")};`));
 });

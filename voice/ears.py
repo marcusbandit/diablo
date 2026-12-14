@@ -40,7 +40,7 @@ from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_ap
 from . import spoken as kept
 from . import livewords
 from . import state as vstate
-from hub import coach, cues, personas, practice_lines, sentences
+from hub import coach, cues, feelings, personas, practice_lines, sentences
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
 
@@ -234,7 +234,7 @@ class HubReport:
 # Modes that outlast one state: speech control, dictation, answers thinking in the background,
 # and who is on (the persona addressed or speaking). Every write carries them, so the on-screen
 # orb (presence/) never loses the ring mid-reply and always shows whose horns are up.
-STICKY = {"loop": False, "dictation": False, "thinking": 0, "moment": None, "persona": "diablo"}
+STICKY = {"loop": False, "dictation": False, "thinking": 0, "moment": None, "persona": "diablo", "feeling": None}
 
 
 _state_lock = threading.Lock()
@@ -282,6 +282,27 @@ def show_moment(mood):
 
 
 feedback.on_moment = show_moment
+
+
+def show_feeling(feeling, why="reply"):
+    """What Milim feels, for her drawn face: about the line she "heard", or the "reply" she is about to say."""
+    with _state_lock:
+        if why != "heard" or _last_state in ("listening", "thinking"):
+            _set_state(_last_state or "asleep", feeling={"feeling": feeling, "at": time.time(), "why": why})
+
+
+def hears(tl):
+    """Milim's face answers his line while she thinks: what it stirs in her, read beside the turn."""
+    text = tl.info.get("text")
+    if text and personas.valid(tl.info.get("persona")) == personas.MILIM:
+        since = time.time()
+
+        def work():
+            feeling = feelings.react(text, jevfast.ask)
+            replied = (STICKY["feeling"] or {}).get("at", 0) > since
+            if feeling and not replied:
+                show_feeling(feeling, "heard")
+        feelings.soon(work)
 
 
 def set_holding(on):
@@ -966,6 +987,7 @@ def goes_to(tl, persona):
     if persona == before or not PENDING.floor.newest(tl):
         return
     PENDING.floor.moved(tl, persona)
+    hears(tl)
     with _voice_lock:
         if PENDING.floor.speaking:
             ADDRESSED["persona"] = persona
@@ -978,6 +1000,7 @@ def took_line(tl, named=None):
     one's last answer is not picked up any more, since this line goes on from it."""
     who = named or personas.valid(tl.info.get("persona")) or ADDRESSED["persona"]
     tl.note(persona=address(who))
+    hears(tl)
     PENDING.floor.called(who, tl)
     for job in PENDING.let_go(who):
         close(job["tl"])
@@ -3425,6 +3448,7 @@ def run():
     vad = SileroVAD(cfg["silero_path"])
     speaker = Speaker(cfg, _Quiet())
     SPEAKER["speaker"] = speaker
+    speaker.on_feeling = show_feeling
     # The cached lines for the current voice, the beat among them; missing ones are fetched once.
     phrases.start(settings.get, speaker, log)
     # Every model a wake or a reply uses is loaded and run once before the mic opens, so

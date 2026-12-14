@@ -2,6 +2,7 @@ package com.marcusrosado.diablo.assist
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -171,14 +172,27 @@ object HubLink {
 
   /**
    * The reply in his own voice, the one the hub and the desk speak with, as a wav. message is the
-   * reply's id, so the hub adds the expression cues it was written with.
+   * reply's id, so the hub adds the expression cues it was written with. felt takes what Milim feels
+   * through it: where in the clip each feeling starts, from 0 to 1.
    */
-  fun speech(context: Context, text: String, persona: String? = null, readMs: Int = 60_000, message: Long? = null): ByteArray {
+  fun speech(context: Context, text: String, persona: String? = null, readMs: Int = 60_000, message: Long? = null, felt: (List<Pair<Float, String>>) -> Unit = {}): ByteArray {
     val body = JSONObject().put("text", text).apply {
       persona?.let { put("persona", it) }
       message?.let { put("message", it) }
     }.toString().toByteArray()
-    return postBytes(context, "/v1/speech", "application/json", body, readMs = readMs, retrySlow = false)
+    return postBytes(context, "/v1/speech", "application/json", body, readMs = readMs, retrySlow = false) { header -> felt(feelings(header("X-Face-Feelings"))) }
+  }
+
+  private fun feelings(header: String?): List<Pair<Float, String>> = try {
+    JSONArray(header ?: "[]").let { all -> (0 until all.length()).map { all.getJSONArray(it).let { one -> one.getDouble(0).toFloat() to one.getString(1) } } }
+  } catch (_: JSONException) {
+    emptyList()
+  }
+
+  /** What a line Marcus said stirs in Milim, for her face while she thinks, or empty. Blocks. */
+  fun feeling(context: Context, text: String): String {
+    val body = JSONObject().put("text", text).toString().toByteArray()
+    return JSONObject(post(context, "/v1/feeling", "application/json", body, readMs = 4_000, retrySlow = false)).optString("feeling", "")
   }
 
   /** What to say for a reply too long to read out, or empty when the hub has nothing. Blocks. */
@@ -285,6 +299,7 @@ object HubLink {
     readMs: Int,
     extra: Map<String, String> = emptyMap(),
     retrySlow: Boolean = true,
+    answered: ((String) -> String?) -> Unit = {},
   ): ByteArray {
     val token = token(context) ?: throw Failure("Pair me in the app first, sir.")
     val bases = hubs(context)
@@ -313,6 +328,7 @@ object HubLink {
           continue
         }
         if (code !in 200..299) throw Failure("The hub answered $code.")
+        answered(conn::getHeaderField)
         return bytes
       } catch (e: SocketTimeoutException) {
         // A hub that took the request but answered too slowly may still be doing it: asking the next would do it twice.

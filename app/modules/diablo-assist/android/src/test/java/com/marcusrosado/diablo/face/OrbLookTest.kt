@@ -73,4 +73,12 @@ class OrbLookTest {
     assertEquals(1f, m.glow, 0f)
     assertEquals(OrbLook.SPEAKING, m.ring)
   }
+
+  @Test
+  fun theHazeAroundMilimIsDeeperThanWhatSheIsDoing() {
+    // Qt.hsva(h, s * 1.7, v * 0.8) of the listening blue and the resting grey, as presence/MilimHead.qml works it out.
+    assertEquals(0xFF367DAA.toInt(), OrbLook.haze(OrbLook.LISTENING))
+    assertEquals(0xFF798693.toInt(), OrbLook.haze(OrbLook.HER_REST))
+    assertEquals(OrbLook.HER_REST, OrbLook.herHue(FaceMood.RESTING))
+  }
 }

@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch
+from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch
 from . import cues
 from . import heard as heard_place
 from . import followup
@@ -617,6 +617,8 @@ async def wake_upload(file: str, request: Request, caller: dict = Depends(requir
 
 
 SPEECH_MAX_CHARS = 4000
+# Her feelings are read beside the voice and are in long before it; a late one is left out, not waited for.
+FEELINGS_WAIT_S = 0.1
 
 
 class SpeechIn(BaseModel):
@@ -651,6 +653,7 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     else:
         text = await asyncio.to_thread(practice.voiced, text)
     sent = []
+    felt = feelings.soon(lambda: feelings.track(text)) if feelings.hers(personas.valid(body.persona) or personas.current()) else None
     try:
         audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona, sent)
     except Exception:
@@ -658,7 +661,19 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
         raise HTTPException(status_code=502, detail="the voice failed")
     if said and db.add_voiced(body.message, [dict(row, where="phone") for row in sent]):
         publish_voice(body.message)
-    return Response(content=tts.whole_wav(audio), media_type="audio/wav")
+    found = await asyncio.to_thread(felt, FEELINGS_WAIT_S) if felt else None
+    return Response(content=tts.whole_wav(audio), media_type="audio/wav",
+                    headers={"X-Face-Feelings": json.dumps(found)} if found else None)
+
+
+class FeelingIn(BaseModel):
+    text: str
+
+
+@app.post("/v1/feeling")
+async def feeling(body: FeelingIn, _: dict = Depends(require_token)):
+    """What Milim feels about a line Marcus said, for her face while she works on the answer."""
+    return {"feeling": await asyncio.to_thread(feelings.react, body.text)}
 
 
 @app.get("/v1/desktop/release")

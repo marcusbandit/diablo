@@ -13,9 +13,9 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, chime, clips, eyes, hubclient, interrupt, kokoro, mouth, ownsound, playback, spoken
+from . import captions, chime, clips, eyes, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, playback, spoken
 from . import state as vstate
-from hub import cues, fishaudio, personas, pronunciation, saying, speechjoin, voices
+from hub import cues, feelings, fishaudio, personas, pronunciation, saying, speechjoin, voices
 
 log = logging.getLogger("diablo.tts")
 
@@ -166,6 +166,8 @@ class Speaker:
         # one the hub's settings name for them (hub/personas.py).
         self._bound = threading.local()
         self._persona = personas.DIABLO
+        # Called with the feeling Milim starts a reply on, as soon as it is known (ears.show_feeling).
+        self.on_feeling = None
         # The Fish voice and pace the hub last named for each persona (hub/voicebook.py), which beat
         # the settings copy: a voice picked for a reply is said in on that very reply.
         self.voices = {}
@@ -754,7 +756,11 @@ class Speaker:
             return ("unspoken", 0.0, 0.0)
         self.cfg = cfg
         self.prime()
-        fetched = self.fetch_face(text, cfg)
+        self._bound.opens = True
+        try:
+            fetched = self.fetch_face(text, cfg)
+        finally:
+            self._bound.opens = False
         if fetched is None:
             captions.unheard(interrupt.scrub(text))
             return ("unspoken", 0.0, 0.0)
@@ -779,11 +785,19 @@ class Speaker:
         still loading is not waited for; that line follows the loudness. eyes_wait 0 takes the
         eyes only when they are already in, so the first line of a reply never waits on them."""
         made = self._ready.get((self.persona, text)) if made_ready else None
+        opens = getattr(self._bound, "opens", False)
         if made is not None and made["done"].wait(READY_WAIT_S) and made["face"] is not None:
+            if opens and made["face"][1].get("feelings"):
+                self._feels(made["face"][1]["feelings"][0][1])
             return made["face"]
         line = interrupt.scrub(str(text))
-        looks = eyes.tag_soon(line)  # beside the speech fetch, so the reply does not wait for it
         persona = self.persona
+        # beside the speech fetch, so the reply does not wait for it
+        hers = feelings.spoken(text) if feelings.hers(persona) else None
+        if hers:
+            felt, looks = feelings.tag_soon(hers, jevfast.ask, self._feels if opens else None), lambda wait: None
+        else:
+            felt, looks = None, eyes.tag_soon(line)
         wav = self._kept(line, persona) if self.reading else None
         if wav is None:
             with self.speaking_for(persona):
@@ -795,7 +809,14 @@ class Speaker:
         face = dict(mouth.face_for(line, wav, looks(wait), load=False))
         words, source = captions.timings(line, mouth.seconds(wav), face.get("starts"), getattr(wav, "words", None))
         face["caption"] = {"text": line, "words": words, "source": source, **self._acted(text, wav)}
+        if felt is not None:
+            face["feelings"] = feelings.timed(hers, felt(wait), words)
         return wav, face
+
+    def _feels(self, feeling):
+        """Milim's face is in the feeling of her first sentence before its sound starts."""
+        if self.on_feeling is not None:
+            self.on_feeling(feeling)
 
     @staticmethod
     def _acted(text, wav):
@@ -868,6 +889,7 @@ class Speaker:
                         break
                     text, cue = part if isinstance(part, tuple) else (part, None)
                     # Measured here, ahead of playback, while the previous line plays.
+                    self._bound.opens = first
                     try:
                         with self.speaking_for(who):
                             fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
