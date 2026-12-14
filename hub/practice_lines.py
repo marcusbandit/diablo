@@ -3,12 +3,14 @@
 Every list holds several ways to say one thing, and vary() leaves out the ones used lately, so a
 session never falls into one phrase. {meaning} is the English, {line} the Japanese.
 
-ASK, AGAIN, REPEATED and STILL hold a list for each kind of question. Every line in them says in words
-what he is to give back, the English meaning or the Japanese, since a bare word with a question mark
-sounds the same for both. KNOW asks for the meaning of a word he has not learned yet, and COLOUR names
-how well he has a word, right before the question, as BACK does for a word that comes back in the same session. KEPT_IT is
-for one he still has minutes after he was told it. Only lines said after his guess hold {meaning}, but
+A question is asked in a small scene (hub/practice_scenes.py). ASK and IN_A_LINE are for a line that has none:
+IN_A_LINE puts the word in a sentence, ASK is for a whole line and for the kinds that bring their own Japanese. No
+question is a bare word, since what a word is may hang on what it is said about. AGAIN, REPEATED and STILL are
+for the kinds without a scene, and say what he is to give back. BACK is said for a word that comes back in the
+same session, KEPT_IT for one he still has minutes after he was told it. Only lines said after his guess hold {meaning}, but
 for the questions that ask for its Japanese: a word he is to repeat always comes with what it means.
+
+OWN_LINE is for an answer that is a whole line of his own, MOVE_ON for one the ears could not make out twice.
 
 EXAMPLE gives a sentence with its English, for a word he has been told. EXAMPLE_OPEN holds the Japanese alone and
 EXAMPLE_ENGLISH the English alone, for a question that is still open, so neither answers it.
@@ -18,7 +20,7 @@ No line of practice is shouted: each goes to the voice through calmly().
 
 import random
 
-from . import answers, cues, green, personas
+from . import answers, cues, personas
 
 CALM = "[calm]"
 
@@ -46,15 +48,7 @@ REVEAL_SAID = {
 }
 NOT_QUITE = ("Not quite, {line} actually means {meaning}.", "Good try, but {line} means {meaning}.",
              "Not that one, {line} means {meaning}.", "Fair guess, but {line} means {meaning}.")
-COLOUR = {
-    green.NEW: ("A new one.", "New word.", "Brand new one."),
-    green.RED: ("A red one.", "Red word.", "This one's red."),
-    green.YELLOW: ("A yellow one.", "Yellow word.", "This one's yellow."),
-    green.GREEN: ("A green one.", "Green word.", "This one's green."),
-}
-BACK = ("This {colour} one is from earlier.", "Back to a {colour} one from earlier.", "You heard this {colour} one earlier.")
-BACK_PLAIN = ("This one is from earlier.", "Back to one from earlier.", "You heard this one earlier.")
-KNOW = ("{line}. Do you know what that means?", "Do you know what {line} means in English?", "{line}. Any idea what that means?")
+BACK = ("This one is from earlier.", "Back to one from earlier.", "You heard this one earlier.")
 GUESS = {
     answers.MEAN: ("Have a guess. What could {line} mean?", "Try one guess. What might {line} mean in English?",
                    "Take a wild guess. What does {line} mean?", "Give it one guess. What could {line} mean in English?"),
@@ -63,35 +57,46 @@ GUESS = {
 }
 GO_ON = ("Go on then, what does {line} mean?", "Tell me then, what is {line} in English?", "Good, what does {line} mean in English?")
 ASK = {
-    answers.MEAN: ("{line}. What does that mean in English?", "What does {line} mean?", "{line}. What's that in English?",
-                   "What's the English for {line}?", "How about {line}? What does it mean?"),
+    answers.MEAN: ("Someone turns to you and says, {line}. What are they telling you in English?",
+                   "You overhear, {line}. What does that mean in English?",
+                   "A friend says, {line}. What would that be in English?"),
     answers.SAY_AFTER: ("{line}, {meaning}. Say it after me, {line}.", "{line}, for {meaning}. Repeat after me, {line}.",
                         "{line}, {meaning}. Try saying it with me, {line}."),
-    answers.SAY: ("How do you say {meaning} in Japanese?", "Say {meaning} in Japanese.", "What's {meaning} in Japanese?",
-                  "How would you say {meaning} in Japanese?"),
+    answers.SAY: ("You want to tell a friend, {meaning}. How would you put that in Japanese?",
+                  "Someone waits for you to say, {meaning}. What do you tell them in Japanese?"),
     answers.REPLY: ("Answer me in Japanese. {line}?", "{line}? Answer in Japanese."),
 }
+IN_A_LINE = {
+    answers.MEAN: ("Someone tells you, {sentence}. What does {line} mean in there, in English?",
+                   "You overhear, {sentence}. What is {line} in English?"),
+    answers.SAY: ("You want to say, {translation}. Which Japanese word do you need for {meaning}?",
+                  "Picture saying, {translation}. What is the Japanese for {meaning} there?"),
+}
 AGAIN = {
-    answers.MEAN: ("What does {line} mean in English?", "{line}. What's that in English?"),
     answers.SAY_AFTER: ("{line}, {meaning}. Say it after me, {line}.", "Once more, {line}, {meaning}. Say it now, {line}."),
-    answers.SAY: ("How do you say {meaning} in Japanese?", "What's {meaning} in Japanese?"),
     answers.REPLY: ("Answer me in Japanese. {line}?", "{line}? Answer in Japanese."),
 }
 REPEATED = {
-    answers.MEAN: ("Once more, {line}. What does it mean in English?", "Here it is again, {line}. What's that in English?"),
     answers.SAY_AFTER: ("Once more, {line}, {meaning}. Now you say it.", "Here it is again, {line}, {meaning}. Say it after me."),
-    answers.SAY: ("Once more. How do you say {meaning} in Japanese?", "Again, what's {meaning} in Japanese?"),
     answers.REPLY: ("Once more. {line}? Answer in Japanese.", "Here it is again. {line}? Answer in Japanese."),
 }
 STILL = {
-    answers.MEAN: ("Take your time. What does {line} mean in English?", "Still there? What's {line} in English?"),
     answers.SAY_AFTER: ("Take your time. {line}, {meaning}. Say it after me.", "Still there? Say {line} after me, {meaning}."),
-    answers.SAY: ("Take your time. What's {meaning} in Japanese?", "Still there? How do you say {meaning} in Japanese?"),
     answers.REPLY: ("Take your time. {line}? Answer in Japanese.", "Still there? Answer in Japanese. {line}?"),
 }
 ECHOED = ("That's the Japanese. I'm looking for the English. What does {line} mean?",
           "You said it well. Now in English, what does {line} mean?",
           "Yes, that's the word. What does {line} mean in English?")
+ONCE_MORE = ("Once more.", "Here it is again.", "Of course, again.")
+TAKE_TIME = ("Take your time.", "Still there?", "No rush.")
+OWN_LINE = {
+    personas.DIABLO: ("A full sentence, no less. Nicely handled.", "Most impressive, sir. Quite beyond a single word.",
+                      "You built the whole phrase yourself. Well done.", "A complete sentence. That is rather sharp."),
+    personas.MILIM: ("Look at you, tossing out a whole sentence.", "A whole sentence already. Showing off a little.",
+                     "That was a whole line, and it worked.", "Nice one, you went straight for a sentence."),
+}
+MOVE_ON = ("My ears missed that one. Let us continue.", "Still fuzzy on my end. Moving right along.",
+           "My ears are acting up. On to another.", "I could not catch that. Next one instead.")
 WAIT = ("Take your time.", "No rush.", "Whenever you're ready.")
 RESUME = ("Back to it.", "Where were we.", "Right, onwards.")
 MISHEARD = ("I didn't catch that.", "Sorry, I missed that.", "That didn't come through.")

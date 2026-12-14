@@ -93,6 +93,17 @@ def _words(text):
 
 
 @lru_cache(maxsize=512)
+def lemmas(text):
+    """The words of a line as ((as written, in dictionary form), ...), so かわいくない holds かわいい."""
+    with _lock:
+        reader = _tokenizer()
+        if reader is None:
+            return ()
+        tokenizer, mode = reader
+        return tuple((m.surface(), m.dictionary_form()) for m in tokenizer.tokenize(text, mode))
+
+
+@lru_cache(maxsize=512)
 def _readings(text):
     pairs = []
     for surface, reading in _words(text):

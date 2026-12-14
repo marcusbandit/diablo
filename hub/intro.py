@@ -420,7 +420,10 @@ class Gate:
         try:
             await asyncio.wait_for(self.settled.wait(), self.left() + 0.05)
         except asyncio.TimeoutError:
-            pass
+            # The main brain is told now what was said: a line still to come would be said without it.
+            if self.state == "pending":
+                self._drop("too slow")
+                await self._brain(self.beat)
         self.waited = self.clock() - began
         return self.state
 

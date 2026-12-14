@@ -309,19 +309,20 @@ RUNNING_MAX = 4
 
 
 def after_question(running):
-    """For a line said while Diablo is still on earlier requests: does it build on one of them
-    and so wait for it, or is it its own thing that can start at once ("separate")?"""
+    """For a line said while Diablo is still on earlier requests: does it build on one of them, correct it or
+    ask about the same matter, or is it its own thing that can start at once ("separate")?"""
     running = [" ".join(str(r).split())[:160] for r in running if str(r).strip()][-RUNNING_MAX:]
     if not running:
         return None
-    criteria = {"separate": ("a new thing of its own that does not need any of these to finish first, "
+    criteria = {"separate": ("a new thing of its own about something else, that does not need any of these to finish first, "
                              "even if it is the same kind of task, like opening a different program")}
     for index, said in enumerate(running):
-        criteria[f"r{index + 1}"] = (f"builds on or points back to this one, which is still running: \"{said}\". "
-                                     "It, that, there, the program, the result: it has to wait for this one")
+        criteria[f"r{index + 1}"] = (f"builds on, corrects, narrows, repeats or points back to this one, which is still running, "
+                                     f"or is about the same matter: \"{said}\". It, that, there, the program, the result: one "
+                                     "answer has to cover both")
     return {"after": {"type": "choice", "criteria": criteria, "instructions": (
-        "Diablo is still working on earlier requests. Must the new line wait for one of them, "
-        "or can it start at once")}}
+        "Diablo is still working on earlier requests. Does the new line go with one of them, "
+        "or can it start at once on its own")}}
 
 
 def control(text, desktop, timeout=None):

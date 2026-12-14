@@ -958,7 +958,7 @@ class TestApprovals(MailCase):
         self.assertEqual(self.pings[-1][1].options[0], ("Let it continue", "continue"))
 
     def test_the_brain_has_no_tool_that_decides(self):
-        self.assertEqual([tool["name"] for tool in mail.TOOLS], ["mail_recent", "mail_agent", "mail_acknowledge", "mail_approvals"])
+        self.assertEqual([tool["name"] for tool in mail.TOOLS], ["mail_recent", "mail_search", "mail_read", "mail_send", "mail_agent", "mail_acknowledge", "mail_approvals"])
         self.assertEqual(mail.WRITES, ())
 
 

@@ -507,7 +507,7 @@ DECISION_TREES = {
     ], else_=go("voice", "file the reminder")),
     "mail_calendar": split("mail_calendar", [
         ("build or multi_step or words > 25", go("chat", "draft or sort mail across several steps: opus medium")),
-    ], else_=go("standard", "mail/calendar lookup with the connectors")),
+    ], else_=go("standard", "mail lookup with the mail tools, calendar and Drive with the connectors")),
     "study_math": split("study_math", [
         ("arithmetic and words <= 14 and not math and not hard_math", go("voice", "plain arithmetic")),
         ("hard_math or depth or words > 30", go("chat", "proof/derivation or a long problem: opus medium")),

@@ -101,9 +101,10 @@ class TestNothingHeNeedsIsGone(unittest.TestCase):
         denied = [entry["serverName"] for entry in json.loads(flag(argv, "--settings"))["deniedMcpServers"]]
         self.assertFalse([name for name in denied if "t3" in name.lower()])
 
-    def test_his_google_is_reachable(self):
-        for name in ("Gmail", "Google Calendar", "Google Drive"):
+    def test_his_calendar_and_drive_are_reachable_and_gmail_is_not(self):
+        for name in ("Google Calendar", "Google Drive", "Google Docs"):
             self.assertNotIn(f"claude.ai {name}", footprint.CONNECTORS_LEFT_OUT)
+        self.assertIn("claude.ai Gmail", footprint.CONNECTORS_LEFT_OUT)
 
     def test_every_built_in_the_lock_and_the_charter_count_on(self):
         for name in ("Bash", "Skill", "ToolSearch", "WebSearch", "WebFetch"):

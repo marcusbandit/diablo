@@ -141,13 +141,15 @@ Practice (docs/voice.md, Coach mode) has turns of its own, with no name, no chim
 send his answer with `practice` set to the question's id, and go on until it ends, he says a name over
 it, or he goes quiet.
 
-- The audio for a right answer and the next question is made while he thinks.
+- The audio for a right answer and the next question is made while he thinks, and again when the hub's tutor has
+  written them anew (`GET /v1/coach/ahead`).
 - A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
   matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, 3 s after a
-  line that only repeats the question, so the meaning can still follow, 0.9 s after a no to "do you know it", and 9 s after a hum. That first
-  unsettled reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+  line that only repeats the question, so the meaning can still follow, 0.9 s after a no, and 9 s after a hum. That first
+  unsettled reading goes to `POST /v1/coach/peek`, so the tutor's reply is under way by then. Both it and the answer carry
+  every way the line was heard (`heard`, docs/stt.md).
 - Every line of his goes to the hub, which always has something to say to it. Only a window without words
-  is silence. When the hub needs the model, which takes 1 to 5 s, the `filler` of the question is said
+  is silence. When the tutor takes longer than the wait, the `filler` of the question is said
   after 0.8 s, so he hears that he was heard.
 - An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
   silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
@@ -159,7 +161,9 @@ it, or he goes quiet.
 
 Measured on 2026-12-12 with made up speech played into the real ears code in real time, with the real
 speech to text and voice: from the end of his answer to the first sound 0.8 to 1.2 s for an answer
-settled here, 3.3 to 4.0 s for one Haiku judges. It was about 7.9 s for every answer before.
+settled here, 3.3 to 4.0 s for one Haiku judges. It was about 7.9 s for every answer before. With the tutor (2026-12-14) the
+hub's part, on the Pi with lines of a real session, is 0.05 to 0.15 s for a plain right answer, as before, and 1.0 to 1.9 s for
+any other line, where Haiku took 0.7 to 5.9 s.
 
 ## Plain commands, no model
 
@@ -314,21 +318,45 @@ and he can cut it off with the name as usual. "Never mind", "cancel that" or "st
 stops what is still thinking (`POST /v1/turns/stop`) and drops its answer.
 
 A second spoken request that needs Claude while Claude is busy on the main conversation either
-waits its turn or runs at once beside the first:
+goes into the turn already running or runs at once beside the first:
 
-- It waits when it points back at something, with words like it, that, them, there, then, also, the
-  one, or a leading "and" (`hub/brains.py` `POINTS_BACK`): "move that program to workspace 3".
+- It joins the running turn when it points back at something, with words like it, that, them, there, then, also, the
+  one, or a leading "and" (`hub/brains.py` `POINTS_BACK`): "move that program to workspace 3". See "He never hears
+  the same thing twice".
 - It runs beside when Jev, asked in the call it already makes, is sure (`voice.parallel_threshold`,
   0.7) that it is its own thing: "open Spotify" while "open Blender" still runs. It gets its own
   Claude, forked from the busy session with `--fork-session` so it knows the conversation, and
   closed after the one turn. The busy session stays the conversation's session.
-- Unsure means wait. Measured on 10 pairs: the word rule and Jev together got all 10 right.
+- Unsure means it joins. Measured on 18 invented pairs (2026-12-14): Jev alone took 3 corrections for
+  things of their own with the question as it was, and none once it asked about the same matter too.
 
-`voice.parallel` set to 0 makes every second request wait, as before.
+`voice.parallel` set to 0 makes every second request join the first.
 
 A line to the other persona never waits, spoken or typed: while Diablo works, one to Milim runs at once in a
 fork of her own session, and the other way round (`brains.in_turn`). Her lines stay in order among
 themselves. Each side turn has a lock guard of its own (`lockguard.guard_key`).
+
+## He never hears the same thing twice
+
+What he says later only adds to what he heard before (`hub/followup.py`). Until 2026-12-14 a line that corrected
+the one being worked on waited behind it: the first answer was written without it and said, and then the second
+answer said most of it again. Now it depends on how far the first answer got:
+
+- Still being worked on: the new line is written into the running claude turn. The CLI reads it at the next tool
+  result, or as a turn of its own right after, and the hub holds every word until it has, so one answer covers both
+  lines and the work is done once. That answer is stored as the reply to the first line; the second carries
+  `meta.answered_by`, its own request ends with an empty reply, and the ears say the answer the moment it is in. A line
+  from another device or under other screen lock limits never joins, and one whose turn fails or runs out of time
+  gets a turn of its own.
+- Written, but not said yet: the ears name the answers they still hold in `unsaid` with every line. The new turn gets
+  them in its bracket, and `{"covers": [client id]}` on the stream tells the ears to hold them. They are dropped when the
+  new answer is in, told to the hub as never heard, and said after all when the new turn fails. An answer that
+  asks him something is never dropped.
+- Said, or being said: the bracket quotes what he heard of it, up to where he cut it off or only its sum-up, and asks for
+  only what is new. It reaches back `HEARD_S` (5 minutes).
+
+A line about something else still gets a full answer of its own, beside the first. Where Jev was wrong or
+unsure, the note tells the main brain to answer both in full, so nothing is lost.
 
 ## Several things in a row
 
@@ -398,6 +426,10 @@ A plain request in his words ("please ...", "can you ...", `intro.ASKS`) and a y
 (`answerwindow.OFFER`) are pointed out to it, so an order inside a longer line still gets its word.
 It is told to answer without thinking first: at effort medium a thought took one to two seconds and was
 what made most lines miss the budget (#553).
+
+No intro is written for a line said while another answer is on its way: the ears would not say it in a
+burst, and the main brain would be told he heard it. Once the main brain's message goes out without one, an intro
+that comes later is never said.
 
 An intro not written within `voice.intro_budget_ms` (2000 ms from the line's arrival) is dropped, and
 the hub asks for the beat instead: a short line from the phrase bank, "Very well.", "At once.", "Allow
@@ -588,7 +620,7 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   `POST /v1/voice/place`), and the hub finds them in the written reply (hub/heard.py) for the chat to mark.
   Read to the end, also after "read it all", the mark goes.
 - While he listens, from before the listening chime to the done chime, every MPRIS player
-  that was playing (Spotify, Firefox, AniBeam) is paused, then exactly those resume. A
+  that was playing (Spotify, Firefox, Anibeam) is paused, then exactly those resume. A
   request to pause the music runs after that, so it sticks.
 - While he speaks, other sound is held for the whole reply, by the same mechanism and the
   same crash file (`voice/speakers.py`, `SoundHold`). It is reference counted, so his

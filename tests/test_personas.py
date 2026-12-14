@@ -259,6 +259,7 @@ class TestVoiceAfterBackground(unittest.TestCase):
         group = mock.Mock()
         group.take_early.return_value = []
         group.take.return_value = ([{"tl": old, "early": [], "words": "Done.", "said": "x"}], None)
+        group.take_covered.return_value = []
         group.jobs = []
         group.size.return_value = 0
         with mock.patch.object(ears, "PENDING", group), mock.patch.object(ears, "say_answer", side_effect=say), \
