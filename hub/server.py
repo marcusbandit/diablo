@@ -27,6 +27,7 @@ from . import duereminders
 from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch
 from . import cues
 from . import heard as heard_place
+from . import followup
 from . import voiced as voiced_lines
 from . import green
 from . import livewords
@@ -135,6 +136,10 @@ class ChatIn(BaseModel):
     # The id of the Japanese practice question this line answers (hub/practice.py), from the ears or the
     # app's practice page; the reply then carries "coach", the next question.
     practice: str = ""
+    # The client ids of the answers the ears have in but have not said yet, [] when there are none. A
+    # client that sends it can drop one: {"covers": [client id]} on the stream says this turn's answer
+    # takes their place (hub/followup.py).
+    unsaid: Optional[list[str]] = None
     # Which client sent the line when its source alone does not say (the banditshell launcher
     # sends source desktop with client "launcher", the phone assistant source phone with "assist"),
     # how he put it in ("typed", "voice"), what the device is ("phone", "desktop", "laptop") and
@@ -895,6 +900,9 @@ async def chat_lines(body, caller):
     async def on_work(label):
         lines.put_nowait({"step": label})
 
+    async def on_cover(client_ids):
+        lines.put_nowait({"covers": client_ids})
+
     def on_persona(persona):
         line = {"persona": persona}
         try:
@@ -908,7 +916,7 @@ async def chat_lines(body, caller):
     async def run():
         try:
             lines.put_nowait({"done": await run_chat(body, caller, on_say=on_say, on_brain=on_brain, on_work=on_work,
-                                                     on_persona=on_persona, on_intro=on_intro)})
+                                                     on_persona=on_persona, on_intro=on_intro, on_cover=on_cover)})
         except HTTPException as problem:
             lines.put_nowait({"error": {"status": problem.status_code, "detail": problem.detail}})
         except Exception:
@@ -933,7 +941,8 @@ async def may_answer(question, origin):
     return not guard.restricted
 
 
-async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None, on_intro=None):
+async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None, on_intro=None,
+                   on_cover=None):
     """One chat turn. picking is (question, choices, words) for a tap on a question card: the answer is
     recorded only once the request is known to be good, and the turn carries it."""
     arrived = time.time()
@@ -983,6 +992,8 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 "objects": (answered["meta"] or {}).get("objects") or [],
                 "persona": (answered["meta"] or {}).get("persona") or personas.DIABLO,
             }
+        if earlier is not None and (earlier["meta"] or {}).get("answered_by") is not None:
+            return folded_out(earlier, section, (earlier["meta"] or {})["answered_by"])
         running = (section["id"], str(body.client_id))
         if running in RUNNING:
             raise HTTPException(status_code=409, detail="still answering this message")
@@ -1004,7 +1015,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
             except replies.Problem as problem:
                 raise HTTPException(status_code=problem.status, detail=problem.detail)
-        out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, arrived=arrived,
+        out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, on_cover=on_cover, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
                               again=again, question=question, replied=replied)
         practised = out.get("backend") == practice.KIND
@@ -1015,8 +1026,15 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             RUNNING.discard((section["id"], str(body.client_id)))
 
 
+def folded_out(his, section, reply_id):
+    """What a client gets for a line whose answer is in the reply to the line before it: nothing to show
+    or say of its own, and the id of that reply."""
+    return {"reply": "", "backend": "claude", "id": 0, "section": section["id"], "user_id": his["id"], "objects": [],
+            "threads": [], "persona": (his["meta"] or {}).get("persona") or personas.DIABLO, "answered_by": reply_id}
+
+
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
-                    section, source, edited, again, question, replied=None, on_intro=None):
+                    section, source, edited, again, question, replied=None, on_intro=None, on_cover=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])
@@ -1136,6 +1154,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     early = on_say if source == "voice" else None
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
+    his_line = question is None and edited is None and spoken_turn(source, body.persona)
+    unsaid = None
+    if his_line and on_cover is not None and body.unsaid is not None:
+        unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"])
     gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
@@ -1143,6 +1165,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
+                                **({"his_line": True} if his_line else {}),
+                                **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_brain": beat} if beat else {}),
@@ -1160,6 +1184,11 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             questions.reopen(answering)
         publish(dict(where, state="failed"))
         raise
+    if turn.folded is not None:
+        reply_id = await turn.folded.reply()
+        turn.line.stored(reply_id)
+        publish(dict(where, state="done", id=reply_id))
+        return folded_out(db.get_message(user_id), section, reply_id)
     if answering is not None and turn.error and not turn.text.strip():
         questions.reopen(answering)
     if again is not None and turn.error and not turn.text.strip():
@@ -1186,6 +1215,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["regenerates"] = again["id"]
         meta["question"] = user_id
     reply_id = db.add_message(source, "assistant", reply, meta)
+    if turn.covered:
+        db.set_answered_by([each.message_id for each in turn.covered], reply_id)
+    if turn.line is not None:
+        turn.line.stored(reply_id)
     cutoffs.stored(body.client_id, reply_id)
     voiced_lines.stored(body.client_id, reply_id)
     heard_place.stored(body.client_id, reply_id)
@@ -1206,6 +1239,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     }
     if turn.act:
         out["act"] = turn.act
+    if turn.error:
+        out["failed"] = True
     if first:
         out["spoken_first"] = first
         out["rest"] = rest
@@ -1282,7 +1317,7 @@ async def practice_after(out, body, source, section):
     """The reply of a spoken turn the main brain took while practice is on, with the practice question to
     go on with: in coach for the ears, at the end of the reply for a phone. A reply that asks him something
     itself comes first: the ears keep the question (later), a phone gets it with the next reply."""
-    if standby.is_standby() or out.get("backend") == practice.KIND or section["id"] != sections.MAIN_ID or not said_aloud(body, source):
+    if "answered_by" in out or standby.is_standby() or out.get("backend") == practice.KIND or section["id"] != sections.MAIN_ID or not said_aloud(body, source):
         return out
     try:
         later = str(out.get("reply") or "").rstrip().endswith("?")

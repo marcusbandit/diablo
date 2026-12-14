@@ -6,6 +6,10 @@ earlier one is still thinking, or its answer is still unsaid, joins that turn's 
 the newest turn is in and he has been quiet for QUIET_S, the answers are said newest first, each
 in its own words and as its own reply (plan), so what he hears is what the chat holds. A burst of
 one is spoken the moment it is in, as before, and only a lone turn says its first line while it works.
+
+When a newer turn answers the same thing, the hub names the older turns its answer takes the place of
+(hub/followup.py). Those are held, not said, until the newer answer is in, and then never said (cover);
+when the newer one fails they are said after all.
 """
 
 import itertools
@@ -58,7 +62,7 @@ class Burst:
         self._serial = itertools.count(1)
 
     def _live(self):
-        return [job for job in self.jobs if not job["dropped"]]
+        return [job for job in self.jobs if not job["dropped"] and job["held"] is None]
 
     def start(self, work, tl, said, run=True):
         """work(say) runs the hub call; each line it hands to say is a first line, spoken
@@ -68,7 +72,7 @@ class Burst:
         is on its way, so settle waits that long for it before the job goes to the background."""
         now = self.clock()
         job = {"done": threading.Event(), "words": "", "tl": tl, "said": said, "dropped": False, "early": [],
-               "working": None, "started": now, "finished": None, "n": next(self._serial), "stirred": threading.Event()}
+               "working": None, "held": None, "covered": False, "started": now, "finished": None, "n": next(self._serial), "stirred": threading.Event()}
 
         def say(words):
             with self.lock:
@@ -89,12 +93,15 @@ class Burst:
 
         say.working = working
         say.expect = expect
+        say.cover = lambda client_ids: self.cover(job, client_ids)
+        say.fold = lambda: self.fold(job)
 
         def go():
             try:
                 job["words"] = work(say)
             except Exception:
                 log.exception("background answer failed")
+                self.cover(job, [])
                 job["words"] = "That one failed on my side."
             finally:
                 self.finish(job)
@@ -110,10 +117,47 @@ class Burst:
             threading.Thread(target=go, daemon=True, name="answer").start()
         return job
 
+    def cover(self, job, client_ids):
+        """This job's answer takes the place of those of the unsaid jobs with these client ids. Alone then,
+        it says its lines as they come. [] gives every job it held back to be said."""
+        with self.lock:
+            for each in self.jobs:
+                if not client_ids and each["held"] is job:
+                    each["held"] = None
+                elif each is not job and not each["dropped"] and each["held"] is None and client_id(each) in (client_ids or ()):
+                    each["held"] = job
+            if client_ids and self._live() == [job]:
+                job["grouped"] = False
+
+    def fold(self, job):
+        """This job's line is answered by the one before it: it has nothing to say, and the one left alone
+        says its answer at once."""
+        with self.lock:
+            job["dropped"] = True
+            job["early"] = []
+            live = self._live()
+            if len(live) == 1:
+                live[0]["grouped"] = False
+
+    def unsaid(self):
+        """The client ids of the answers that are in and not said yet."""
+        with self.lock:
+            return [client_id(job) for job in self._live() if job["done"].is_set() and client_id(job) and answer_of(job)]
+
+    def take_covered(self):
+        """The jobs whose answer a newer one took the place of, taken off the list."""
+        with self.lock:
+            covered = [job for job in self.jobs if job["covered"] and job["done"].is_set()]
+            self.jobs = [job for job in self.jobs if job not in covered]
+        return covered
+
     def finish(self, job):
         with self.lock:
             job["finished"] = self.clock()
             self.last = max(self.last, job["finished"])
+            for each in self.jobs:
+                if each["held"] is job and not each["dropped"]:
+                    each["dropped"] = each["covered"] = True
         job["done"].set()
         job["stirred"].set()
 
@@ -206,7 +250,7 @@ class Burst:
     def _ready(self):
         """Call with the lock held: the jobs to say now. A lone one the moment it is in, a burst once he
         has been quiet for quiet_s after its newest turn."""
-        self.jobs = [job for job in self.jobs if not (job["dropped"] and job["done"].is_set())]
+        self.jobs = [job for job in self.jobs if job["covered"] or not (job["dropped"] and job["done"].is_set())]
         live, now = self._live(), self.clock()
         if len(live) == 1:
             return live if live[0]["done"].is_set() else []
@@ -244,6 +288,10 @@ class Burst:
                 job["dropped"] = True
                 job["early"] = []
             return dropped
+
+
+def client_id(job):
+    return (job["tl"].info.get("client_id") or "") if job["tl"] is not None else ""
 
 
 def answer_of(job, intro=True):
