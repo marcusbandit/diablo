@@ -1,0 +1,330 @@
+"""The tutor of Japanese practice: one model turn that hears what he said, replies to it, and says what it showed.
+
+Asked for on 2026-12-14: practice that talks like a person. A judge that only says right or wrong cannot
+follow a whole sentence, a question, a joke or a complaint, so the model gets the conversation so far, the open
+question, every reading of what he said, and the word that comes next, and writes the reply itself. With it comes
+what code needs: whether his line answers the question, which words he used rightly, which he does not know, and
+whether to go on. Code keeps the rest (hub/practice.py): which word is next, what is recorded, when it ends.
+
+What the model says is checked before it is used. usable() makes a line fit to be said: calm, short, with no dash
+and no romaji. opens() says whether its question can be asked as it is: one for a meaning holds the word, and one for
+the Japanese never holds the answer. A question that fails gives way to a scene made ready before
+(teaching.scene()).
+
+turn() is the reply to a line. ahead() writes, while he is still thinking, what follows when he simply gets it right, so
+that a plain right answer needs no wait at all. Both give None when the model does not answer in time, and practice
+then goes on by its own rules.
+
+The model is the setting japanese.tutor, "<provider>|<model>|<effort>": openrouter, groq or fireworks by the keys
+the hub has, or claude for the claude CLI. Why the default is what it is: docs/voice.md, "The tutor".
+"""
+
+import asyncio
+import json
+import logging
+import re
+import time
+
+import httpx
+
+from . import answers, furigana, personas, romaji, settings, threads, usage
+
+logger = logging.getLogger("diablo.hub.tutor")
+
+TURN_S = 4.5
+AHEAD_S = 12.0
+RETRY_S = 1.5
+SAY_WORDS = 45
+ASK_WORDS = 45
+RIGHT, WRONG, UNCLEAR, NONE, STOP, OTHER = "right", "wrong", "unclear", "none", "stop", "other"
+ANSWERS = (RIGHT, WRONG, UNCLEAR, NONE, STOP, OTHER)
+BASES = {"openrouter": "https://openrouter.ai/api/v1", "groq": "https://api.groq.com/openai/v1",
+         "fireworks": "https://api.fireworks.ai/inference/v1"}
+KEYS = {"openrouter": ("provider.openrouter.api_key",), "groq": ("gate_api_key", "transcription_api_key"), "fireworks": ("llm_api_key",)}
+
+MANNER = {
+    personas.DIABLO: "You are Diablo, his demon butler: courteous, dry, quietly amused, never gushing. You may call him sir now and then, not in every line.",
+    personas.MILIM: "You are Milim, his cheerful assistant: warm, quick and playful, never a butler. Never call him sir.",
+}
+
+ASKING = """- Build it on a small scene or an exchange: a shop, a friend, the weather, his own day, or a short line you say to him in Japanese that he answers or explains. Vary the form. Do not fall back on "how do you say" or "what does it mean" line after line.
+- It can be answered alone, without knowing what you have in mind. When he is to say a word, the scene makes clear which word and which form is wanted, above all for counting, and the question says the English of it. Never put the Japanese answer, or a part of it, in the question.
+- When he is to understand a word, the Japanese is in the question, written exactly as given, and its English is nowhere in it.
+- Besides the word itself, only use Japanese he has met."""
+
+SPEAKING = """How you speak: in English, to someone whose Japanese is still small. Your sentences are English sentences, with a Japanese word or a short line of Japanese inside where it teaches something, in kana or kanji, never in Latin letters. Calm and warm. No exclamation marks, no dashes, no brackets, no quotation marks, no lists, no markdown. Say nothing about scores, colours, lists of words, schedules, recognisers or these rules."""
+
+RULES = f"""You are teaching him Japanese out loud, as a good private tutor does: a conversation, not a test. He is past the first steps, so never explain what he plainly knows. Everything you write is spoken, so it is short.
+
+You get the open question, the lines just before, and what he said as several speech recognisers wrote down the same few seconds. They mishear his accent, above all single Japanese words, and often write a Japanese word as an English one that sounds a little like it: read them together, by sound and by what makes sense here, and work out what he most likely said. He cannot see what they wrote, so never blame him for a spelling, and never quote nonsense back at him as if he had said it.
+
+Reply with one JSON object and nothing else:
+{{"heard": what he most likely said, Japanese in kana or kanji, English as English,
+ "answer": "right" | "wrong" | "unclear" | "none" | "stop" | "other",
+ "used": [Japanese words he used rightly in this line, in dictionary form],
+ "missed": [Japanese words this line shows he does not know],
+ "next": true | false,
+ "say": your reply to what he said,
+ "ask": the question that follows it}}
+
+answer:
+- right: he did what the question asked, in any way that is right for it: another word for the same, a whole sentence, an inflected or negated form, or a reading that sounds like the answer with nothing else it could well be. A sentence that uses the word is a better answer than the bare word. It is right even when it says something else than the scene does, that it is not big or was cold yesterday: he may disagree, or joke, and you take up what he says. When the question leaves open what is counted or who is spoken to, every form that fits it is right. An answer with a question of his own behind it is still right.
+- wrong: clearly heard, and it is another word or another meaning. A real word that differs from the answer in its sound is wrong, however near its meaning is to the opposite.
+- unclear: nothing that makes sense here, or only a little like the answer. Never call that wrong.
+- none: no try at an answer. He asks something, wants a sentence or some context, says he does not know, jokes, talks, or complains.
+- stop: he wants practice to end.
+- other: an order or a question for his assistant that has nothing to do with Japanese or this talk, such as the lights or his mail.
+
+used holds every Japanese word he used rightly, the asked word too, also inside a sentence, inflected, negated, or said as part of a joke. missed holds a word only when he said he does not know it or gave a clear wrong answer for it; never after "unclear".
+
+next: true moves on to the next word, false stays with the open one.
+- Right: true.
+- Wrong, or he does not know: tell him the word with one thing to remember it by, then true. With a small slip you may nudge him once and stay, false.
+- Unclear: the first time, say what you think you heard and let him say it again, or put it in a sentence, false. When you are told it was unclear before, give him the benefit of the doubt, say the word once yourself, and true. Never ask for the same word the same way twice.
+- None: answer him properly first. If he wants a sentence or context, set the scene so the question has one clear answer, false. If he is joking, play along. If he is annoyed or stuck, own it in a few words, without a stock phrase, and change something: another scene, the word itself with the next try on him, or a new word. When he says he did say it, believe him: if he is not heard, the fault is your ears.
+
+say: react to what he actually said, the way a person would: pick up his sentence, his joke, his complaint. When his sentence has a slip, give him the natural way to say it. One or two short sentences, about 20 words, 35 at most. A plain right answer needs three or four words. Never the same opening as in your last lines. Never anything about Japanese you are not sure of. Leave the question out of it.
+
+ask: one question, at most 25 words, that follows from what you were just talking about when it can.
+- With next true it is about the next word you are given, as told there. With next false it is about the open word, put in a new way. It may be empty only when he asked for a moment.
+{ASKING}
+
+{SPEAKING}"""
+
+AHEAD = f"""You are teaching him Japanese out loud, as a good private tutor does: a conversation, not a test. You asked him something and he is thinking. Write now what you will say if he simply gets it right with the plain answer, and the question that follows.
+
+Reply with one JSON object and nothing else: {{"say": ..., "ask": ...}}
+
+say: how you take the right answer, in two to seven words, and not the same as your last lines. Often it is best to answer in kind, as the person in the scene would, or with the meaning in a few words. Leave the question out of it.
+
+ask: one question, at most 25 words, about the next word you are given, as told there. It follows from what you were just talking about when it can.
+{ASKING}
+
+{SPEAKING}"""
+
+_clients = {}
+_claude = {}
+
+
+def system(persona, rules=RULES):
+    return f"{MANNER.get(persona) or MANNER[personas.DIABLO]}\n\n{rules}"
+
+
+TASK = {
+    answers.MEAN: "he is to tell what {line} ({reading}) means: {meaning}. His answer is in English.",
+    answers.SAY: "he is to say {meaning} in Japanese himself: {line} ({reading}). His answer is in Japanese.",
+    answers.SAY_AFTER: "he is to say {line} ({reading}), {meaning}, after you, since it did not come the last time. The Japanese is in the question.",
+    answers.REPLY: "he is to answer {line} ({reading}), {meaning}, in Japanese, in any way that makes sense. The Japanese is in the question.",
+}
+
+
+def about(item):
+    """What a question is after, in words."""
+    task = TASK[item["kind"]].format(line=item["line"], reading=item["reading"], meaning=item["meaning"])
+    more = [one for one in item["accept"][:8] if one not in (item["line"], item["reading"], item["meaning"])]
+    if more:
+        task += f" Also right: {'; '.join(more)}."
+    if item.get("target") and item["target"] != item["line"]:
+        task += f" The word it is for is {item['target']}."
+    return task
+
+
+def _listed(words):
+    return ", ".join(f"{row['word']} ({row['meaning']})" if row.get("meaning") else row["word"] for row in words)
+
+
+def prompt(item, question, heard, following=None, lines=(), standing="", learning=(), known=(), aid=None, close=""):
+    """What the model is told about his line. lines are the [(who, text)] before it, oldest first, and close the
+    word a reading sounds like."""
+    parts = []
+    if lines:
+        parts.append("The lines before:\n" + "\n".join(f"{who}: {threads.clip(text, 300)}" for who, text in lines))
+    parts.append(f"The open question, as you put it: {question}\nIn it {about(item)}")
+    if standing:
+        parts.append(f"How it stands: {standing}")
+    if aid:
+        parts.append(f"To teach it with: {aid['tip']} A sentence: {aid['sentence']}, {aid['meaning']}.")
+    if following:
+        parts.append(f"The next word, for when next is true: {about(following)}")
+    if learning:
+        parts.append(f"Other words he is learning: {_listed(learning)}.")
+    if known:
+        parts.append(f"Words he has: {_listed(known)}.")
+    readings = "\n".join(f"- {threads.clip(one, 400)}" for one in heard)
+    said = f"What he said just now, {'as the recognisers wrote it' if len(heard) > 1 else 'as it was written down'}:\n{readings}"
+    if close:
+        said += f"\nOne of these sounds close to {close}."
+    return "\n\n".join([*parts, said])
+
+
+def ahead_prompt(item, question, following, lines=(), known=()):
+    parts = ["The lines before:\n" + "\n".join(f"{who}: {threads.clip(text, 300)}" for who, text in lines)] if lines else []
+    parts.append(f"The open question, as you put it: {question}\nIn it {about(item)}")
+    parts.append(f"The next word: {about(following)}")
+    if known:
+        parts.append(f"Words he has: {_listed(known)}.")
+    return "\n\n".join(parts)
+
+
+_LATIN = re.compile(r"[A-Za-z][A-Za-z'\-]*")
+
+
+def _in_script(text):
+    """The text with every Japanese word in Latin letters written in kana. A name at home, such as Tokyo, stays."""
+    def swap(found):
+        word = found[0]
+        if word.lower() in romaji.english() or word in personas.NAMES.values() or not romaji.is_japanese(word.lower()):
+            return word
+        return romaji.to_kana(word.lower()) or word
+
+    return _LATIN.sub(swap, text)
+
+
+def usable(text, most):
+    """A line of the model as it may be said, or "" when there is nothing left of it."""
+    text = re.sub(r"[*_#>`|~\"“”「」『』]+", "", str(text or ""))
+    text = re.sub(r"\s*[(（\[][^)）\]]*[)）\]]", "", text)
+    text = re.sub("\\s*(?:[" + chr(8212) + chr(8211) + "]|(?<=\\s)-(?=\\s))\\s*", ", ", text)
+    text = re.sub("[!！]+", ".", text).replace("?.", "?").replace("…", "...")
+    text = _in_script(" ".join(text.split())).strip(" ,;")
+    if len(text.split()) > most:
+        kept = []
+        for sentence in re.findall(r".+?(?:[.?。？]+(?=\s|$)|$)", text):
+            if kept and len(" ".join([*kept, sentence]).split()) > most:
+                break
+            kept.append(sentence.strip())
+        text = " ".join(kept)
+    return text[:1].upper() + text[1:]
+
+
+def holds(text, item):
+    """Whether a line holds the Japanese an item is about, as written or by its reading."""
+    words = {item["line"], item.get("target") or item["line"], *(item["accept"] if item["kind"] in (answers.SAY, answers.SAY_AFTER) else ())}
+    kana = furigana.hiragana(furigana.in_kana(text))
+    return any(word and (word in text or len(word) > 1 and furigana.hiragana(furigana.in_kana(word)) in kana) for word in words)
+
+
+def opens(question, item):
+    """Whether a question of the model can be asked for item: it holds what he is to understand or repeat, and
+    never what he is to find himself."""
+    if not question:
+        return False
+    if item["kind"] == answers.SAY:
+        return not holds(question, item)
+    if item["line"] not in question:
+        return False
+    if item["kind"] != answers.MEAN:
+        return True
+    words = f" {answers.plain(question, fold=False)} "
+    return not any(f" {meant} " in words for meant in (answers.plain(answer, fold=False) for answer in (item["meaning"], *item["accept"][:3])) if meant)
+
+
+def _found(raw):
+    found = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+    if not isinstance(found, dict):
+        raise ValueError("not an object")
+    return found
+
+
+def _words(value):
+    return [str(one).strip() for one in value if str(one or "").strip()][:12] if isinstance(value, list) else []
+
+
+def read(raw):
+    """The model's answer as {heard, answer, used, missed, next, say, ask}. Raises ValueError when it is none."""
+    found = _found(raw)
+    answer = str(found.get("answer") or "").strip().lower()
+    if answer not in ANSWERS:
+        raise ValueError(f"answer is {answer[:30]!r}")
+    out = {"heard": " ".join(str(found.get("heard") or "").split())[:300], "answer": answer, "used": _words(found.get("used")),
+           "missed": _words(found.get("missed")), "next": found.get("next") is True or str(found.get("next")).lower() == "true",
+           "say": usable(found.get("say"), SAY_WORDS), "ask": usable(found.get("ask"), ASK_WORDS)}
+    if not (out["say"] or out["ask"]) and answer not in (STOP, OTHER):
+        raise ValueError("it says nothing")
+    return out
+
+
+def read_ahead(raw):
+    found = _found(raw)
+    out = {"say": usable(found.get("say"), SAY_WORDS), "ask": usable(found.get("ask"), ASK_WORDS)}
+    if not out["say"]:
+        raise ValueError("it says nothing")
+    return out
+
+
+def chosen(get=settings.get):
+    """(provider, model, effort) of the setting japanese.tutor."""
+    parts = [part.strip() for part in str(get("japanese.tutor") or "").split("|")] + ["", "", ""]
+    return tuple(parts[:3])
+
+
+def ready():
+    """Whether there is a model to ask: its provider is known and has its key."""
+    provider = chosen()[0]
+    return provider == "claude" or provider in BASES and bool(_key(provider))
+
+
+def _key(provider):
+    return next((value for value in (str(settings.get(key) or "").strip() for key in KEYS.get(provider, ())) if value), "")
+
+
+async def _http(provider, model, effort, rules, text, until):
+    base, key = BASES[provider], _key(provider)
+    if not key:
+        raise RuntimeError(f"no key for {provider}")
+    loop = asyncio.get_running_loop()
+    if _clients.get("loop") is not loop:
+        _clients.update(loop=loop, http=httpx.AsyncClient(limits=httpx.Limits(max_keepalive_connections=4, keepalive_expiry=120)))
+    body = {"model": model, "messages": [{"role": "system", "content": rules}, {"role": "user", "content": text}], "max_tokens": 2500}
+    if effort and provider == "openrouter":
+        body["reasoning"] = {"enabled": False} if effort == "none" else {"effort": effort}
+    elif effort:
+        body["reasoning_effort"] = effort
+    if provider == "openrouter" and model.startswith("anthropic/"):
+        body["messages"][0]["content"] = [{"type": "text", "text": rules, "cache_control": {"type": "ephemeral"}}]
+    response = await _clients["http"].post(f"{base}/chat/completions", json=body, headers={"Authorization": f"Bearer {key}"},
+                                           timeout=max(0.2, until - time.monotonic()))
+    found = response.json() if response.is_success else {}
+    usage.record_chat(base, model, found, ok=response.is_success, origin="practice")
+    response.raise_for_status()
+    return str(found["choices"][0]["message"].get("content") or "")
+
+
+async def _ask(rules, text, until, name):
+    provider, model, effort = chosen()
+    if provider == "claude":
+        key = (name, rules, model, effort)
+        if key not in _claude:
+            _claude[key] = threads.Quick(rules, spare=name == "turn", model=model or None, effort=effort or None)
+        return await _claude[key].ask(text)
+    if provider not in BASES:
+        raise RuntimeError(f"no such provider for the tutor: {provider[:30]}")
+    return await _http(provider, model, effort, rules, text, until)
+
+
+async def _told(rules, text, reads, within, name, ask=None):
+    """What the model answered, read, or None. An answer that cannot be read, or an error at once, is asked for
+    once more inside the same time."""
+    until = time.monotonic() + within
+    for _ in range(2):
+        begun = time.monotonic()
+        try:
+            raw = await asyncio.wait_for(ask(rules, text) if ask else _ask(rules, text, until, name), max(0.1, until - begun))
+            found = reads(raw)
+            logger.info("the tutor's %s took %.2f s", name, time.monotonic() - begun)
+            return found
+        except Exception as error:
+            logger.warning("the tutor's %s failed after %.2f s: %s", name, time.monotonic() - begun, (str(error) or type(error).__name__)[:200])
+        if until - time.monotonic() < RETRY_S:
+            return None
+    return None
+
+
+async def turn(persona, text, ask=None):
+    """The reply to his line. text is prompt()."""
+    return await _told(system(persona), text, read, TURN_S, "turn", ask)
+
+
+async def ahead(persona, text, ask=None):
+    """What follows a plain right answer. text is ahead_prompt()."""
+    return await _told(system(persona, AHEAD), text, read_ahead, AHEAD_S, "ahead", ask)

@@ -325,8 +325,55 @@ and the practice question is asked again after the reply.
 There are four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese.
 
+**It is a talk, not a test** (hub/tutor.py, #656). What he says to a question gets a reply to what he said: a whole sentence is
+understood, a joke is played along with, a question is answered, a complaint is owned and something changes. One
+model turn reads the last lines of the session, the open question, the word that comes next, how the word stands,
+words he has, and every way the recognisers wrote down his line. It gives what he most likely said, whether that
+answers the question (`right`, `wrong`, `unclear`, `none`, `stop`, `other`), the words he used rightly, the reply and the
+next question. Code keeps the rest: which word is next, when it comes back, what is recorded, and when practice
+ends.
+
+- A plain right answer needs no turn. Its reply and the next question are written by the tutor while he thinks
+  (`ahead`), so they are as quick as before.
+- What the model says is made fit to be said (`tutor.usable`): no romaji, no dash, no shouting, not long. Its question is
+  used only when it can be asked (`tutor.opens`): one for a meaning holds the word, and one for the Japanese never holds
+  the answer. Otherwise the scene made beforehand is asked.
+- When it does not answer within 4.5 s, or there is no key, practice goes on by its own rules, described below, with
+  Haiku for what the matcher cannot settle.
+
+**The model** is the setting `japanese.tutor`, `<provider>|<model>|<effort>` (providers `fireworks`, `openrouter`, `groq`,
+and `claude` for the CLI). It was picked on 2026-12-14 on the Pi, by 22 lines of practice with what should come of
+each:
+
+| Model | Effort | Right | Median | Nine in ten within |
+| --- | --- | --- | --- | --- |
+| DeepSeek V4.1 Flash, ultrafast router | medium | 22 of 22 | 0.76 s | 1.13 s |
+| DeepSeek V4.1 Flash, ultrafast router | high | 20 | 1.21 s | |
+| Kimi K3.1 Pro, ultrafast router | none | 21 | 1.01 s | |
+| GLM 5.3, fast router | medium | 18 | 0.70 s | |
+| Qwen4 Max | none | 17 | 1.19 s | |
+| Opus 5.5, the CLI | medium | 19 | 4.12 s | |
+| Haiku 5.5 | none | 15 | 1.21 s | |
+| GPT OSS 120B on Groq | | 17 | 5.28 s | |
+
+Opus writes the best replies and is too slow for talk. `python -m evals.tutor` on the Pi scores a model on invented
+lines of the same kinds, with `--model` to try another: the default gets 104 of 105.
+
+**Every question has a scene** (hub/practice_scenes.py, `teaching.scene`). He is in a shop, with a friend or in the rain, and
+the word has one clear form there. A bare word whose form hangs on what is counted or who is spoken to is never asked
+for. Any answer right for the question as asked counts, another word for the same too, which marks nothing.
+
+**Using a word is the best proof that he has it.** The word in a sentence of his own, inflected or negated, is kept as
+`used`: its card goes up two boxes instead of one, and it weighs double in the colour, though green still takes its
+separate days. Other words he has met that he uses in it are credited too, unless they stood in the question.
+
+**A miss needs a word that was heard.** It is one when the readings agree on another word, or he says he does not know
+it (`answers.clearly_other`, `answers.gives_up`), whatever the model calls it. Anything that sounds a little like the
+answer, or like nothing, marks nothing. The second time a word cannot be made out he gets the benefit of the doubt and
+the next word comes; after two such rounds it has peace until the next session.
+
 **While a question is open, what he says is his answer.** A word or two is always a guess, whatever
-Haiku makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
+the model makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
 media or answered in the chat. Only these leave the question: asking for a hint, to skip or not knowing,
 asking for a moment or for the word in a sentence, ending practice in words that say so ("stop", "end coach
 mode"), a name (Diablo or Milim), or a whole request of its own.
@@ -349,14 +396,15 @@ and level:
 
 `[soft tone]` calms no more than `[calm]` and is much quieter, so `[calm]` it is.
 
-**Judged here, with no model.** What counts as right is known before a question is asked: the lines in
+**A plain answer is judged here, with no model.** What counts as right is known before a question is asked: the lines in
 hub/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the
 fillers around them, near spellings and what speech to text makes of them. Japanese he says is
 matched by its sound. The reply to a right answer and the next question are made with the question
-itself (`ahead`), so the ears have their audio before he answers. Haiku 5.5 (effort medium) is asked
-only about what the matcher cannot settle: a new synonym, whether a guess is near enough, a
-question about the word. It starts as soon as the ears have an unsettled line, while they still
-wait to hear whether he goes on. Opus takes no part.
+itself (`ahead`), so the ears have their audio before he answers. The tutor's turn on anything else starts as
+soon as the ears have the line, while they still wait to hear whether he goes on.
+
+What follows, up to the colour of the word, is how practice goes by rule, when the tutor does not answer. Which words
+come back, and what is recorded for them, is the same for both.
 
 **A likely mishearing is asked again.** English that has the sound of an accepted answer without being it, "ready"
 for "right" or "care well soon" for "get well soon", is neither right nor wrong (`answers.sounds_like()`): he is
@@ -379,7 +427,7 @@ is done for the session. The return is announced as one from earlier, and on the
 that the word has stuck (`KEPT_IT`). What did not stick opens the next session.
 
 **He guesses first.** Nothing tells him what a word means before he has had a try at it, not the question, the
-card, the app nor a hint. Any word that is not green yet is said and he is asked whether he knows it:
+card, the app nor a hint:
 
 | He says | What happens |
 |---|---|
@@ -396,8 +444,8 @@ don't know" gets the first sound and a try before the answer, and a right one af
 voice, which moves no colour either. Only a word he could not say the last time is said to
 him to repeat. A no at the desk waits 0.9 s, so a guess may follow in the same breath.
 
-**The colour of the word** (the table below) is named right before the question, "a red one", and stands beside it on
-the desk card and in the app by dot and name. An answer that changes it shows the new one. Where the name of
+**The colour of the word** (the table below) stands beside the question on
+the desk card and in the app by dot and name. It is not said. An answer that changes it shows the new one. Where the name of
 the colour is the answer, 新しい while it is new or 赤 while it is red, it is left out. When the line holds more
 than the word the colour is of, that word stands next to it.
 
@@ -429,7 +477,7 @@ marked as missed only when he gave a wrong answer or said he does not know it.
 
 **Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for
 hearing it and one for saying it (`japanese_cards`): when it is due, and how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,
-2, 4, 8, 16, 32 and then 64 days; a missed one drops to the first box and comes back after 20 hours.
+2, 4, 8, 16, 32 and then 64 days, two boxes when he used the word in a sentence of his own; a missed one drops to the first box and comes back after 20 hours.
 He works on five new or red words at a time (`coach.working()`), red ones that are due first, and the next one joins when
 one of them is right on a spaced recall. The set is kept from one session to the next. Every third question
 or so is another word that is due. New words join every second to fifth question, slower

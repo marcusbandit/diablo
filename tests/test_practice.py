@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answers, coach, db, devices, events, green, pitch, practice, practice_lines, practice_words, proactive, server, settings, standby
+from hub import answers, coach, db, devices, events, green, pitch, practice, practice_aids, practice_lines, practice_scenes, practice_words, proactive, server, settings, standby, teaching, tutor
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -61,7 +61,8 @@ class SessionCase(Base):
     def test_starting_turns_it_on_and_asks_the_first_question(self):
         out = practice.start("milim", NOW, self.rng)
         self.assertTrue(coach.coaching())
-        self.assertRegex(out["reply"], "English|mean")
+        self.assertIn(out["coach"]["line"], out["reply"])
+        self.assertTrue(out["reply"].endswith("?"))
         self.assertEqual(out["persona"], "milim")
         self.assertEqual(out["coach"]["kind"], answers.MEAN)
 
@@ -149,15 +150,42 @@ class SessionCase(Base):
             self.assertIn("weather", out["reply"].lower())
 
     def test_every_question_says_which_language_it_wants(self):
-        for kind, wanted in ((answers.MEAN, "(?i)english|mean"), (answers.SAY, "Japanese"), (answers.REPLY, "Japanese"),
+        for kind, wanted in ((answers.MEAN, "(?i)english"), (answers.SAY, "Japanese"), (answers.REPLY, "Japanese"),
                              (answers.SAY_AFTER, "(?i)say|after me")):
-            for group in (practice_lines.ASK, practice_lines.AGAIN, practice_lines.REPEATED, practice_lines.STILL):
-                for line in (line.replace("{meaning}", "dog") for line in group[kind]):
+            for group in (practice_lines.ASK, practice_lines.IN_A_LINE, practice_lines.AGAIN, practice_lines.REPEATED, practice_lines.STILL):
+                for line in (line.replace("{meaning}", "dog") for line in group.get(kind, ())):
                     self.assertRegex(line, wanted)
                     if kind == answers.MEAN:
                         self.assertNotRegex(line, r"(?i)\bsay\b|japanese|repeat")
                     else:
                         self.assertNotRegex(line, "(?i)english|mean")
+
+    def test_every_word_is_asked_in_a_scene_that_never_answers_itself(self):
+        meanings = {word["word"]: word["meaning"] for item in practice_words.BANK for word in item["words"]}
+        for line, scenes in practice_scenes.SCENES.items():
+            source = practice_words.BY_LINE.get(line) or {"line": line, "reading": line, "meaning": meanings.get(line, ""), "accept": [], "level": 0, "words": []}
+            for kind in (answers.SAY, answers.MEAN):
+                with self.subTest(line=line, kind=kind):
+                    item = practice._item(source, kind, line)
+                    scene = teaching.scene(item)
+                    self.assertTrue(tutor.opens(scene, item), scene)
+                    self.assertEqual(tutor.usable(scene, tutor.ASK_WORDS), scene)
+                    self.assertEqual(bool(answers.SCRIPT.search(scene)), kind == answers.MEAN)
+        for line in (*practice_aids.AIDS, *practice_words.BY_LINE):
+            self.assertIn(line, practice_scenes.SCENES)
+
+    def test_a_word_with_no_scene_is_asked_in_its_sentence(self):
+        db.coach_aids_add({"肉": {"sentence": "肉を食べます", "meaning": "I eat meat", "tip": "肉 sounds like a neat coo."}}, NOW)
+        source = practice._of_card({"word": "肉", "reading": "にく", "meaning": "meat"})
+        self.open("天気")
+        for kind, wanted in ((answers.SAY, "I eat meat"), (answers.MEAN, "肉を食べます")):
+            question = practice._question(practice._item(source, kind, "肉"), self.state, self.rng)
+            self.assertIn(wanted, question)
+
+    def test_a_question_asked_again_is_put_another_way(self):
+        for line, kind in (("水", answers.SAY), ("水", answers.MEAN)):
+            self.open(line, kind)
+            self.assertNotEqual(practice._again(self.state, self.rng), self.state["question"])
         for line in practice_lines.ECHOED:
             self.assertRegex(line, "(?i)english")
 
@@ -217,12 +245,12 @@ class SessionCase(Base):
         """こんにちは after three words to say after the coach, and the English
         was never asked for, one line got a hint at the Japanese, and two got nothing."""
         item = self.open("こんにちは", persona="milim")
-        self.assertRegex(self.state["question"], "(?i)english|mean")
+        self.assertIn("こんにちは", self.state["question"])
         out = self.take("こんにちは ここに行っても こんにちは shall I say it again?")
         self.assertEqual((out["verdict"], out["coach"]["id"]), (answers.ECHO, item["id"]))
         self.assertRegex(out["reply"], "(?i)english")
         out = practice.silence(item["id"], NOW + 20, self.rng)
-        self.assertRegex(out["reply"], "(?i)english")
+        self.assertIn(self.state["question"], out["reply"])
         out = self.take("I don't know, I said it and it wrote something else, so what is it", said("thinking"))
         self.assertRegex(out["reply"], "(?i)english")
         out = self.take("こんにちは")
@@ -407,7 +435,7 @@ class GuessCase(Base):
             item = self.state["item"]
             self.assertTrue(item["new"])
             self.assertEqual((item["kind"], item["colour"]), (answers.MEAN, green.NEW))
-            self.assertRegex(self.state["question"], "(?i)new.*(do you know|any idea)" if item["if_known"] else "(?i)new.*(mean|english)")
+            self.assertIn(item["line"], self.state["question"])
             view = practice.view()["session"]
             self.assertEqual(view["item"]["meaning"], "")
             shown = " ".join([view["item"]["question"], *(line["text"] for line in view["lines"])]).lower()
@@ -513,8 +541,8 @@ class GuessCase(Base):
         recent = []
         said = []
         for _ in range(40):
-            said.append(practice_lines.vary(practice_lines.KNOW, recent, self.rng, line="犬"))
-            for other in (practice_lines.COLOUR[green.RED], practice_lines.NOT_QUITE):
+            said.append(practice_lines.vary(practice_lines.ASK[answers.MEAN], recent, self.rng, line="犬"))
+            for other in (practice_lines.BACK, practice_lines.NOT_QUITE):
                 practice_lines.vary(other, recent, self.rng, line="犬", meaning="dog")
         self.assertFalse([one for one, after in zip(said, said[1:]) if one == after])
 
@@ -562,15 +590,14 @@ class GuessCase(Base):
         item = practice.choose(json.loads(json.dumps(self.state)), NOW, self.rng)
         return item["kind"] if item["target"] == word else None
 
-    def test_the_colour_is_named_and_shown_but_never_answers(self):
+    def test_the_colour_is_shown_but_never_said_or_the_answer(self):
         for colour in green.COLOURS:
             self.meet("天気", colour)
-            self.assertRegex(self.state["question"], f"(?i){colour}")
+            self.assertNotRegex(self.state["question"], rf"(?i)\b{colour}\b")
             self.assertEqual(practice.view()["session"]["item"]["colour"], colour)
             self.assertEqual(practice.public(self.state)["colour"], colour)
         for line, colour in (("新しい", green.NEW),):
             self.meet(line, colour)
-            self.assertNotRegex(self.state["question"], "(?i)new")
             self.assertEqual((practice.view()["session"]["item"]["colour"], practice.public(self.state)["colour"]), ("", ""))
 
     def test_an_answer_changes_the_colour(self):
@@ -586,16 +613,14 @@ class GuessCase(Base):
         out = self.take("the train", said("answer"))
         self.assertEqual(out["was"]["colour"], green.RED)
 
-    def test_a_question_made_ready_is_asked_in_the_colour_the_word_has_now(self):
+    def test_a_question_made_ready_shows_the_colour_the_word_has_now(self):
         self.meet("天気", green.YELLOW)
         session, state = practice._open()
         source = practice_words.BY_LINE["天気"]
         state["plan"]["item"] = practice._item(source, answers.MEAN, "天気", colour=green.YELLOW)
-        state["plan"]["question"] = "This one's yellow. 天気?"
         db.coach_save(session, state["persona"], state)
         out = self.take("the train", said("answer"))
         self.assertEqual(out["coach"]["colour"], green.RED)
-        self.assertRegex(out["say"][-1], "(?i)red")
 
     def test_the_list_keeps_an_earlier_answer_to_the_open_line_to_itself(self):
         self.meet("天気")
@@ -612,12 +637,12 @@ class GuessCase(Base):
         self.assertEqual([text for _, text in practice._told([asked, told], dict(reply, id="again"))], ["犬?"])
 
     def test_the_new_lines_are_calm_and_ask_for_the_english(self):
-        spoken = [*practice_lines.KNOW, *practice_lines.GO_ON, *practice_lines.NOT_QUITE, *sum(practice_lines.GUESS.values(), ()),
-                  *sum(practice_lines.COLOUR.values(), ())]
+        spoken = [*practice_lines.ASK[answers.MEAN], *practice_lines.GO_ON, *practice_lines.NOT_QUITE, *sum(practice_lines.GUESS.values(), ()),
+                  *practice_lines.MOVE_ON, *sum(practice_lines.OWN_LINE.values(), ()), *sum(practice_lines.IN_A_LINE.values(), ())]
         for line in spoken:
             self.assertNotIn("!", line)
             self.assertNotRegex(line, "(?i)card|box|schedule")
-        for line in (*practice_lines.KNOW, *practice_lines.GO_ON, *practice_lines.GUESS[answers.MEAN]):
+        for line in (*practice_lines.ASK[answers.MEAN], *practice_lines.GO_ON, *practice_lines.GUESS[answers.MEAN]):
             self.assertRegex(line, "(?i)mean|english")
             self.assertNotIn("{meaning}", line)
 

@@ -254,5 +254,5 @@ class Answer:
     """What a listen gave: his words, or why there are none ("silence", "not him", "failed", "other" when
     an answer of the main conversation is ready to be said)."""
 
-    def __init__(self, text="", why="", tl=None):
-        self.text, self.why, self.tl = text, why, tl
+    def __init__(self, text="", why="", tl=None, readings=()):
+        self.text, self.why, self.tl, self.readings = text, why, tl, readings

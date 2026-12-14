@@ -18,7 +18,9 @@ when it does.
 Where a Japanese answer was asked for ({"language": "japanese"}) SenseVoice is told the speech is
 Japanese. With "whole": true the clip is read once, after the sender stops writing, and one line comes
 back, its text empty when there is no speech in it. That is the reading the answer is judged by
-(voice/stt.py); without the model the connection closes with no line."""
+(voice/stt.py); without the model the connection closes with no line. A second reader trained on Japanese alone, a
+ReazonSpeech zipformer (int8, CPU), goes over the same clip: "second" is what it hears, and "told" what it
+hears when it leans to the words of "expect". It knows short words that SenseVoice writes as noise."""
 
 import asyncio
 import copy
@@ -27,6 +29,7 @@ import logging
 import os
 import re
 import sys
+import tempfile
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -50,6 +53,8 @@ LONG_S = 8.0
 LONG_PAUSE_S = 0.15
 MAX_PHRASE_S = 12.0
 PAD_S = 0.3
+LEAN = 1.5
+PATHS = 8
 SPOKEN = ("en", "ja")
 JAPANESE = "\u3000-\u30ff\u3400-\u9fff\uff00-\uffef"
 BETWEEN = re.compile(f"(?<=[{JAPANESE}]) +(?=[{JAPANESE}])")
@@ -104,6 +109,36 @@ def load_coach(folder, language="auto"):
         stream.accept_waveform(livewords.RATE, audio)
         recognizer.decode_stream(stream)
         return stream.result.lang, stream.result.text
+
+    return decode
+
+
+def load_japanese(folder):
+    """decode(audio, words) -> text of the ReazonSpeech reader, leaning to the words when there are any, or None
+    when it is not installed."""
+    import sherpa_onnx
+
+    folder = Path(folder)
+    parts = {name: folder / f"{name}-epoch-99-avg-1{kind}.onnx" for name, kind in (("encoder", ".int8"), ("decoder", ""), ("joiner", ".int8"))}
+    tokens = folder / "tokens.txt"
+    if not all(path.is_file() for path in (*parts.values(), tokens)):
+        return None
+    files = {name: str(path) for name, path in parts.items()}
+    known = {line.split()[0] for line in tokens.read_text(encoding="utf-8").splitlines() if line.split()}
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", encoding="utf-8") as none:
+        none.write("二 つ\n")
+        none.flush()
+        recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+            **files, tokens=str(tokens), num_threads=THREADS, provider="cpu", decoding_method="modified_beam_search",
+            max_active_paths=PATHS, hotwords_file=none.name, hotwords_score=LEAN, modeling_unit="cjkchar")
+
+    def decode(audio, words=()):
+        quiet = np.zeros(int(PAD_S * livewords.RATE), dtype=np.float32)
+        words = [word for word in dict.fromkeys(re.sub(f"[^{JAPANESE}]", "", str(word)) for word in words) if word and set(word) <= known]
+        stream = recognizer.create_stream("/".join(f"{word} :{LEAN}" for word in words)) if words else recognizer.create_stream()
+        stream.accept_waveform(livewords.RATE, np.concatenate([quiet, audio, quiet]))
+        recognizer.decode_stream(stream)
+        return stream.result.text
 
     return decode
 
@@ -184,8 +219,8 @@ class Whole:
 
     revises = False
 
-    def __init__(self, decode, detector):
-        self.decode, self.detector = decode, detector
+    def __init__(self, decode, detector, second=None, expect=()):
+        self.decode, self.detector, self.second, self.expect = decode, detector, second, expect
         self.parts = []
 
     def hear(self, audio):
@@ -193,11 +228,16 @@ class Whole:
         return None
 
     def said(self):
+        """{text, second, told} of the clip, each "" when there is nothing in it."""
         audio = np.concatenate(self.parts) if self.parts else np.zeros(0, dtype=np.float32)
         chunks = (audio[at:at + CHUNK] for at in range(0, len(audio) - CHUNK + 1, CHUNK))
         if not any(self.detector.prob(chunk) > SPEECH for chunk in chunks):
-            return ""
-        return written(*self.decode(audio))
+            return {"text": "", "second": "", "told": ""}
+        out = {"text": written(*self.decode(audio)), "second": "", "told": ""}
+        if self.second is not None and len(audio) <= MAX_PHRASE_S * livewords.RATE:
+            out["second"] = written("ja", self.second(audio))
+            out["told"] = written("ja", self.second(audio, self.expect)) if self.expect else ""
+        return out
 
 
 class Server:
@@ -215,7 +255,7 @@ class Server:
         language = str(asked.get("language") or "auto")
         if language == livewords.JAPANESE:
             if self.japanese:
-                return self.japanese(bool(asked.get("whole")))
+                return self.japanese(bool(asked.get("whole")), [str(one) for one in asked.get("expect") or ()])
             if asked.get("whole"):
                 return None
             language = str(asked.get("without_coach") or "ja")
@@ -247,7 +287,7 @@ class Server:
                     writer.write(json.dumps(line).encode() + b"\n")
                     await writer.drain()
             if isinstance(utterance, Whole):
-                writer.write(json.dumps({"text": await self.run(utterance.said), "whole": True}).encode() + b"\n")
+                writer.write(json.dumps({**await self.run(utterance.said), "whole": True}).encode() + b"\n")
                 await writer.drain()
         except (OSError, ValueError, AttributeError, asyncio.TimeoutError):
             pass
@@ -278,8 +318,9 @@ def coach_phrases(folder, silero):
     return phrases
 
 
-def japanese_readers(folder, silero):
-    """A maker of readers for speech known to be Japanese, or None without the model."""
+def japanese_readers(folder, silero, second_folder=None):
+    """A maker of readers for speech known to be Japanese, or None without the model. The reader in second_folder
+    may be missing."""
     try:
         from voice import vad
 
@@ -291,11 +332,18 @@ def japanese_readers(folder, silero):
     except Exception:
         log.exception("the Japanese reader did not load")
         return None
+    second = None
+    try:
+        second = load_japanese(second_folder) if second_folder else None
+        if second is None:
+            log.warning("no second Japanese reader, short words are heard by one model alone")
+    except Exception:
+        log.exception("the second Japanese reader did not load")
 
-    def reader(whole):
+    def reader(whole, expect=()):
         own = copy.copy(detector)
         own.reset()
-        return (Whole if whole else Phrases)(decode, own)
+        return Whole(decode, own, second, expect) if whole else Phrases(decode, own)
 
     return reader
 
@@ -306,7 +354,7 @@ async def main(folder):
     Utterance(recognizer).hear(np.zeros(livewords.RATE * 2, dtype=np.float32))
     silero = config.load_config()["silero_path"]
     coach = coach_phrases(livewords.coach_model_dir(), silero)
-    japanese = japanese_readers(livewords.coach_model_dir(), silero)
+    japanese = japanese_readers(livewords.coach_model_dir(), silero, livewords.japanese_model_dir())
     path = livewords.socket_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
