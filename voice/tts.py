@@ -16,7 +16,7 @@ import httpx
 
 from . import captions, chime, clips, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, playback, spoken
 from . import state as vstate
-from hub import cues, feelings, fishaudio, personas, pronunciation, saying, speechjoin, voices
+from hub import cues, feelings, fishaudio, personas, pronunciation, saying, slots, speechjoin, voices
 
 log = logging.getLogger("diablo.tts")
 
@@ -51,7 +51,8 @@ def _wav_seconds(path):
 # Varied so back to back replies breathe like speech instead of a tape deck.
 GAP_SECONDS = (1.5, 2.5)
 # How long a line asked to be ready waits for its audio, which is on its way, before it is fetched anew.
-READY_WAIT_S = 4.0
+# Longer than Fish is tried again (fishaudio.BUSY_S), so a line already being tried is not begun anew.
+READY_WAIT_S = 8.0
 
 # Jev reads the feelings while the speech is fetched and is usually back first (about 0.3 s against
 # 0.5 s). Once the audio is in, he waits at most this much longer, then speaks with a plain face.
@@ -68,7 +69,12 @@ class TimedWav(bytes):
     words = None
     model = None
     local = False
+    standin = False
     sent = None
+
+    @property
+    def engine(self):
+        return (self.sent or {}).get("engine")
 
     def by(self, engine, model, text):
         self.sent = {"text": text, "engine": engine, "model": model}
@@ -96,8 +102,30 @@ cartesia_events = speechjoin.cartesia_events
 
 CARTESIA_RATE = speechjoin.RATE
 OUT_SKIP_S = 600
+# Cartesia's plan renews once a month, so one out of credit is left alone this long.
+CARTESIA_OUT_S = 6 * 3600
+# A Fish that stayed full or broken through its retries is left alone this long, so the next parts of
+# the same answer do not go back to it.
+DOWN_SKIP_S = 60
 _out = {"until": 0.0}
 _fish_out = {"until": 0.0}
+_SKIPPED = {"fish": _fish_out, "cartesia": _out}
+
+
+def skipped(name):
+    """Whether a cloud voice is left alone for now."""
+    return name in _SKIPPED and time.monotonic() < _SKIPPED[name]["until"]
+
+
+class Reply:
+    """What one reply is said in, from its first piece to its last: the voice of tts.order that said the
+    last piece, and the Fish voice the hub named for it. turn is the turn it belongs to (Speaker.settle),
+    None once named is settled."""
+
+    def __init__(self, named=None):
+        self.voice = None
+        self.named = named
+        self.turn = None
 
 
 def refused_for_credits(error):
@@ -173,6 +201,9 @@ class Speaker:
         # the settings copy: a voice picked for a reply is said in on that very reply.
         self.voices = {}
         self._once = set()
+        # How many turns each persona has begun, so a voice named for a newer one leaves a reply being said alone.
+        self._turns = dict.fromkeys(personas.PERSONAS, 0)
+        # Set while a message is read aloud: "whole" when he said every line of it before, else "part".
         self.reading = False
         self._ready = {}
 
@@ -195,6 +226,58 @@ class Speaker:
         finally:
             self._bound.who = before
 
+    @contextlib.contextmanager
+    def _with(self, **values):
+        """Sets what this thread makes lines with (reply, turn) for a while."""
+        before = {name: getattr(self._bound, name, None) for name in values}
+        self._bound.__dict__.update(values)
+        try:
+            yield
+        finally:
+            self._bound.__dict__.update(before)
+
+    def in_advance(self, turn=None):
+        """Everything this thread makes meanwhile is for later: it lets spoken lines go first at Fish
+        (hub/slots.py) and is made in the voice in front or not at all."""
+        return self._with(turn=turn or slots.Turn(ahead=True))
+
+    def _reply(self):
+        return getattr(self._bound, "reply", None)
+
+    def _is_ahead(self):
+        turn = getattr(self._bound, "turn", None)
+        return turn is not None and turn.ahead
+
+    def _held(self):
+        """The voice the reply at hand is already in, or None."""
+        reply = self._reply()
+        return reply.voice if reply is not None else None
+
+    def _took(self, wav, name=None):
+        """The reply at hand goes on in the voice that said this piece."""
+        reply, name = self._reply(), name or getattr(wav, "engine", None)
+        if reply is None or not name:
+            return
+        if reply.voice and reply.voice != name:
+            log.warning("%s failed in the middle of a reply, %s says the rest of it", reply.voice, name)
+        reply.voice = name
+
+    def _fits(self, wav, cfg):
+        """Whether a line made ahead is in the voice this reply is in, or would begin in now."""
+        engine = getattr(wav, "engine", None)
+        if engine is None:
+            return True
+        wanted = self._held() or next((name for name in voices.order(cfg.get) if not skipped(name)), None)
+        return engine == wanted or (not self._held() and engine in voices.LOCAL and wanted in voices.LOCAL)
+
+    def _fallen(self, cfg):
+        """Whether the reading at hand is not in the voice in front, so nothing kept in that one fits it: it
+        left that voice, or a line still has to be made while that voice is left alone."""
+        front = voices.order(cfg.get)[:1]
+        if self._held() is not None:
+            return self._held() not in front
+        return self.reading != "whole" and any(skipped(name) for name in front)
+
     def use_voice(self, spec):
         persona = personas.valid(spec.get("persona"))
         voice = str(spec.get("id") or "").strip()
@@ -212,6 +295,7 @@ class Speaker:
         or every persona when none is given, goes back to the settings copy until the hub names a voice
         again, so a voice picked for one reply ends and a default changed in the app is not held back."""
         for who in [persona] if persona else list(personas.PERSONAS):
+            self._turns[who] = self._turns.get(who, 0) + 1
             self.voices.pop(who, None)
             self._once.discard(who)
 
@@ -219,22 +303,36 @@ class Speaker:
         """He has spoken since the last line, so the next one needs no pause before it."""
         self._clear_at = 0.0
 
+    def _ready_key(self, line, cfg):
+        voiced = self.voiced(cfg)
+        return self.persona, line, voiced.get("fish.voice_id"), voiced.get("tts_voice_id")
+
     def keep_ready(self, lines, cfg):
         """Makes the audio of lines likely to be said next, on threads of their own, so saying one of them
-        starts at once. Only the newest set is kept."""
-        ready = {}
+        starts at once. Only the newest set is kept; what is left of an older one is not asked for any more."""
+        ready, before = {}, self._ready
         for line in lines:
-            key = (self.persona, line)
-            ready[key] = ready.get(key) or self._ready.get(key) or self._make_ready(line, cfg)
+            key = self._ready_key(line, cfg)
+            made = ready.get(key) or before.get(key)
+            if made is None or (made["done"].is_set() and made["face"] is None):
+                made = self._make_ready(line, cfg)
+            ready[key] = made
         self._ready = ready
+        for key, made in before.items():
+            if ready.get(key) is not made:
+                fishaudio.PLACES.drop(made["turn"])
 
     def _make_ready(self, line, cfg):
-        made, who = {"done": threading.Event(), "face": None}, self.persona
+        made, who = {"done": threading.Event(), "face": None, "turn": slots.Turn(ahead=True)}, self.persona
+        named = dict(self.voices.get(who, {}))
 
         def make():
+            reply = Reply(named)
             try:
-                with self.speaking_for(who):
+                with self.speaking_for(who), self._with(reply=reply), self.in_advance(made["turn"]):
                     made["face"] = self.fetch_face(line, cfg, made_ready=False)
+            except slots.Dropped:
+                pass
             except Exception:
                 log.exception("could not make a line ahead of time")
             finally:
@@ -244,8 +342,16 @@ class Speaker:
         return made
 
     def voiced(self, cfg):
-        """The settings narrowed to the speaking persona, with the voice the hub named for her."""
-        return {**personas.voiced(cfg or {}, self.persona), **self.voices.get(self.persona, {})}
+        """The settings narrowed to the speaking persona, with the voice the hub named for her. A reply takes a
+        voice picked for its own turn, and keeps it when a newer turn begins while it is said."""
+        named, turn, reply = self.voices.get(self.persona, {}), self._turns.get(self.persona, 0), self._reply()
+        if reply is not None:
+            if reply.named is None:
+                reply.turn = turn
+            if reply.turn == turn:
+                reply.named = dict(named)
+            named = reply.named
+        return {**personas.voiced(cfg or {}, self.persona), **named}
 
     def stop_now(self):
         """Kills whatever is playing this instant, or ends a wait for a clip beside the ears.
@@ -270,28 +376,38 @@ class Speaker:
     def _cloud_wav(self, text, cfg):
         """The line in the first cloud voice of tts.order that says it (hub/voices.py), or None. Only
         Fish gets its expression cues (hub/cues.py).
-        A voice that fails hands the line to the next; the last one's failure is raised."""
+        A voice that fails hands the line, and the rest of its reply, to the next; the last one's failure is
+        raised. A reply never goes back up the order, and a line made ahead is only tried in the first."""
+        held = self._held()
         names = voices.order(cfg.get, local=False)
+        if held in voices.LOCAL:
+            return None
+        names = [name for name in names[names.index(held) if held in names else 0:] if not skipped(name)]
+        if self._is_ahead():
+            names = names[:1]
         for index, name in enumerate(names):
             try:
                 wav = self._cloud_one(name, text, cfg)
             except (httpx.HTTPError, fishaudio.Error, OSError, ValueError) as error:
+                if name == "fish" and fishaudio.down(error) and not self._is_ahead():
+                    _fish_out["until"] = max(_fish_out["until"], time.monotonic() + DOWN_SKIP_S)
                 if index == len(names) - 1:
                     raise
                 log.warning("%s could not say the line (%s), the next voice takes it", name,
                             getattr(error, "status", None) or type(error).__name__)
                 continue
             if wav is not None:
+                self._took(wav, name)
                 return wav
         return None
 
     def _cloud_one(self, name, text, cfg):
         if name == "fish":
-            if time.monotonic() < _fish_out["until"]:
+            if skipped(name):
                 return None
             return self._fish(text, cfg)
         if name == "cartesia":
-            if time.monotonic() < _out["until"]:
+            if skipped(name):
                 return None
             return self._cartesia(str(text), cfg)
         if name == "openai":
@@ -345,6 +461,7 @@ class Speaker:
                     except httpx.HTTPStatusError as error:
                         if refused_for_credits(error):
                             refused.append(language)
+                            error.credits = True
                         raise
                     return cartesia_events(response.iter_lines())
             except (httpx.HTTPStatusError, ValueError) as error:
@@ -360,7 +477,8 @@ class Speaker:
             ok = True
         finally:
             if refused:
-                _out["until"] = time.monotonic() + OUT_SKIP_S
+                _out["until"] = time.monotonic() + CARTESIA_OUT_S
+                log.warning("cartesia is out of credit, not asked again for %d hours", CARTESIA_OUT_S // 3600)
             hubclient.report_usage(cfg, "cartesia", model, "characters", sum(sent), "desk", ok=ok,
                                    failure="credits" if refused else "")
         wav = TimedWav(_wav(pcm, CARTESIA_RATE)).by("cartesia", model, "".join(run for _, run in runs))
@@ -428,7 +546,7 @@ class Speaker:
         try:
             pcm, words = fishaudio.speak(transcript, api_key, voice, base,
                                          rate if base.startswith("en") else 1.0, lag, name, stats=stats,
-                                         volume=loud)
+                                         volume=loud, turn=getattr(self._bound, "turn", None))
         except fishaudio.Error as error:
             if error.credits:
                 _fish_out["until"] = time.monotonic() + OUT_SKIP_S
@@ -437,9 +555,11 @@ class Speaker:
             raise
         used, transcript = stats.get("model") or name, stats.get("text") or transcript
         hubclient.report_usage(cfg, "fish", used, "bytes", fishaudio.bytes_of(transcript), "desk", ok=True)
-        log.info("fish (%s) said %d bytes in one request, first audio %.0f ms, whole line %.0f ms", used,
+        waited, tries = stats.get("waited_s") or 0, stats.get("tries") or 1
+        log.info("fish (%s) said %d bytes in one request, first audio %.0f ms, whole line %.0f ms%s%s", used,
                  fishaudio.bytes_of(transcript), (stats.get("first_audio_s") or 0) * 1000,
-                 (stats.get("total_s") or 0) * 1000)
+                 (stats.get("total_s") or 0) * 1000, f", waited {waited * 1000:.0f} ms" if waited >= 0.01 else "",
+                 f", {tries} tries" if tries > 1 else "")
         wav = TimedWav(_wav(pcm, speechjoin.RATE)).by("fish", used, transcript)
         wav.words = words
         wav.model = used
@@ -619,26 +739,37 @@ class Speaker:
     def _fetch(self, text, cfg):
         """Text to WAV bytes from the voices of tts.order in turn (hub/voices.py): with the
         default order Fish once a key is set, then Cartesia, then Kokoro when the order names it,
-        with Piper always last. A voice out of credits is skipped for OUT_SKIP_S. None when nothing can
-        speak."""
+        with Piper always last. A voice out of credits is skipped for a while. None when nothing can
+        speak, or when a line made ahead could not be said in the voice in front."""
         text = scrubbed(text)
         if not saying.calm(text).strip():
             return None
         try:
             wav = self._cloud_wav(text, cfg)
         except (httpx.HTTPError, fishaudio.Error, OSError, ValueError) as error:
+            if self._is_ahead():
+                log.info("a line was not made ahead (%s)", getattr(error, "status", None) or type(error).__name__)
+                return None
             log.warning("the cloud voice failed (%s), the local voice takes this line",
                         getattr(error, "status", None) or type(error).__name__)
             wav = None
-        if wav is None and "kokoro" in voices.wanted(cfg.get):
+        if wav is None and "kokoro" in voices.wanted(cfg.get) and self._held() != "piper":
             wav = self._kokoro_wav(str(text), cfg)
             if wav is not None:
                 wav.local = True
+                self._took(wav, "kokoro")
         if wav is None:
             wav = self._piper_wav(str(text), cfg)
             if wav:
                 wav = wav if isinstance(wav, TimedWav) else TimedWav(wav)
                 wav.local = True
+                self._took(wav, "piper")
+        if isinstance(wav, TimedWav) and wav.engine:
+            wav.standin = wav.engine not in voices.order(cfg.get)[:1]
+        if wav is None and self._held() in voices.LOCAL:
+            # The local voice that took the reply over is gone too, so the cloud ones get another chance.
+            self._reply().voice = None
+            return self._fetch(text, cfg)
         return wav
 
     def _enter_hold(self, cfg):
@@ -785,9 +916,13 @@ class Speaker:
         through here, so the mouth plays the measured sounds, not just the loudness. A model
         still loading is not waited for; that line follows the loudness. eyes_wait 0 takes the
         feelings only when they are already in, so the first line of a reply never waits on them."""
-        made = self._ready.get((self.persona, text)) if made_ready else None
+        made = self._ready.get(self._ready_key(text, cfg)) if made_ready else None
         opens = getattr(self._bound, "opens", False)
-        if made is not None and made["done"].wait(READY_WAIT_S) and made["face"] is not None:
+        if made is not None:
+            fishaudio.PLACES.hurry(made["turn"])
+        if made is not None and made["done"].wait(READY_WAIT_S) and made["face"] is not None \
+                and self._fits(made["face"][0], cfg):
+            self._took(made["face"][0])
             if opens and made["face"][1].get("feelings"):
                 self._feels(self.persona, made["face"][1]["feelings"][0][1])
             return made["face"]
@@ -796,7 +931,7 @@ class Speaker:
         # beside the speech fetch, so the reply does not wait for it
         said = feelings.spoken(text)
         felt = feelings.tag_soon(said, jevfast.ask, functools.partial(self._feels, persona) if opens else None, persona=persona)
-        wav = self._kept(line, persona) if self.reading else None
+        wav = self._kept(line, persona) if self.reading and not self._fallen(cfg) else None
         if wav is None:
             with self.speaking_for(persona):
                 wav = self._fetch(text, self.voiced(cfg))
@@ -861,7 +996,8 @@ class Speaker:
         while the current one plays, so its audio is in hand when the current one ends. A part may
         be (text, cue): cue() runs the moment that line starts playing, to show what it talks about. The first line does not wait for its feelings. on_ready
         runs once the first line's audio is in; cancel, an Event, stops the fetching and drops
-        every line that has not started playing. Every line is in the voice set when it began.
+        every line that has not started playing. Every line is in the voice set when it began; should that one
+        fail for good, the next voice of the order says the rest (Reply).
         """
         from . import state as vstate
         if vstate.is_deaf():
@@ -873,7 +1009,7 @@ class Speaker:
         self.prime()
         ready = queue.Queue(maxsize=1)
         stop, finished = threading.Event(), threading.Event()
-        who = self.persona
+        who, reply = self.persona, Reply()
 
         def halted():
             return stop.is_set() or (cancel is not None and cancel.is_set())
@@ -888,7 +1024,7 @@ class Speaker:
                     # Measured here, ahead of playback, while the previous line plays.
                     self._bound.opens = first
                     try:
-                        with self.speaking_for(who):
+                        with self.speaking_for(who), self._with(reply=reply):
                             fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
                     except Exception:
                         log.exception("a line of a reply could not be made")

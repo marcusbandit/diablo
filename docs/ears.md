@@ -752,7 +752,7 @@ with 409 and the reason while he talks to Diablo, dictates, or something else wa
 
 Every line he says at the desk is kept as Opus with the time of every word, under
 `$XDG_DATA_HOME/diablo/spoken` (voice/spoken.py), one file per line and persona, up to 8 GB, the ones heard
-longest ago first to go. A line a local voice
+longest ago first to go. A line another voice
 stood in for is kept apart and never read back. It never leaves the box. `DIABLO_SPOKEN` moves it or turns it off.
 
 `POST /v1/ears/read {"text", "persona", "message"}` on 127.0.0.1:8758 reads a chat message aloud in that

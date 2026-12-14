@@ -1,7 +1,7 @@
 """Everything he has said at this desk, kept to be heard again (docs/ears.md, Reading a message aloud).
 
 One Opus file per line under $XDG_DATA_HOME/diablo/spoken, named by the persona and the line's words,
-with a json beside it holding the text, when it was said and the time of every word. A line the local
+with a json beside it holding the text, when it was said and the time of every word. A line another
 voice stood in for is kept as `-local` and never read back, so an outage is not replayed. Nothing here
 leaves the box. Past CAP_BYTES the lines heard longest ago go first. DIABLO_SPOKEN moves it (a path)
 or turns it off (`off`). A line is named by the words the voice was sent, its exclamation marks calmed
@@ -80,7 +80,7 @@ def keep(text, persona, wav):
     folder, key = root(), name(text, persona)
     if not folder or not key or not wav:
         return False
-    if getattr(wav, "local", False):
+    if getattr(wav, "local", False) or getattr(wav, "standin", False):
         key += "-local"
     sound = _ffmpeg(["-i", "pipe:0", "-c:a", "libopus", "-b:a", BITRATE, "-f", "ogg", "pipe:1"], bytes(wav))
     if sound is None or len(sound) < MIN_BYTES:
