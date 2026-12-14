@@ -130,7 +130,7 @@ def angle_lerp(a, b, t):
 UPRIGHT = {"elbows": (-1, -1), "knees": (1, 1)}
 SUPINE = {"elbows": (1, 1), "knees": (-1, -1)}
 BASE = {
-    "head": None, "toes": (0, 0), "far": (1.5, 0), "fold": 0,
+    "head": None, "toes": (0, 0), "far": (1.5, 0), "fold": 0, "curl": 0,
     "hand_z": (SHOULDER_HALF, -SHOULDER_HALF),
     "foot_z": (HIP_HALF, -HIP_HALF),
     "elbow_flare": 0.28,
@@ -201,9 +201,9 @@ def resolve(target, root, hip, shoulder, torso):
 
 
 class Move:
-    def __init__(self, frames, work=(), view="side", props=(), plate=False, glide=False, lift=0.45, yaw=None):
+    def __init__(self, frames, work=(), view="side", props=(), plate=False, glide=False, lift=0.45, yaw=None, pitch=ISO_PITCH):
         self.frames, self.work, self.view, self.props, self.plate = frames, set(work), view, props, plate
-        self.glide, self.lift, self.yaw = glide, lift, yaw
+        self.glide, self.lift, self.yaw, self.pitch = glide, lift, yaw, pitch
         self.period = sum(h + m for _, h, m in frames)
 
     def at(self, t):
@@ -446,7 +446,8 @@ def skeleton_3d(p, front=False):
         knee3, ankle3 = two_bone_3d(hp_s, foot3, THIGH, SHIN, k_pole)
 
         limbs3[side] = {"arm": [sh_s, elbow3, wrist3], "leg": [hp_s, knee3, ankle3, toe3]}
-    return {"hip": hip3, "shoulder": sh3, "neck": neck3, "head": head3, "limbs": limbs3}
+    waist = polar(lerp(sk2["hip"], sk2["shoulder"], 0.45), p.get("curl", 0), p["torso"] + 90)
+    return {"hip": hip3, "waist": (*waist, 0.0), "shoulder": sh3, "neck": neck3, "head": head3, "limbs": limbs3}
 
 
 def fill_disc(c, cx, cy, r2, reach):
@@ -685,7 +686,7 @@ def draw(cr, move, t, accent, scale=3, floor=True):
     front, route = move.view == "front", isinstance(move, Route)
     yaw = move.yaw if move.yaw is not None else (0.0 if front else ISO_YAW)
     floor = floor and (not route or move.floor)
-    pitch = 0.0 if front else ISO_PITCH
+    pitch = 0.0 if front else move.pitch
 
     def to3(pt):
         if front:
@@ -697,6 +698,10 @@ def draw(cr, move, t, accent, scale=3, floor=True):
         if front:
             return 0.0
         return project(pt, yaw=yaw, pitch=pitch)[1]
+
+    if floor and not front and not route:
+        # A camera that looks down more steeply pushes the near corner of the floor out of the picture.
+        c.translate(0, min(0, H - 2 - to3((80, 0, 14))[1]))
 
     sk = move.body(t)
     hot = rgb(accent)
@@ -743,7 +748,7 @@ def draw(cr, move, t, accent, scale=3, floor=True):
         add_seg([limb["arm"][0], limb["arm"][1]], lit("arms", back), 2)
         add_seg([limb["arm"][1], limb["arm"][2]], lit("arms", back), 2)
 
-    add_seg([sk["hip"], sk["shoulder"], sk["neck"]], core, 3)
+    add_seg([sk["hip"], *([sk["waist"]] if "waist" in sk else []), sk["shoulder"], sk["neck"]], core, 3)
     add_seg([near["arm"][0], far["arm"][0]], core, 2)
     add_seg([near["leg"][0], far["leg"][0]], HARNESS if route and move.rope else core, 2)
     segments.append((depth_of(sk["head"]) + 0.5, "disc", sk["head"], FG, (10, 3)))
@@ -821,32 +826,32 @@ def plank_line(shoulder_y, ankle=(22, 3)):
 
 _hip, _tor, _sx = plank_line(ARM)
 PUSH_UP_TOP = pose(hip=_hip, torso=_tor, head=_tor + 8, hands=((_sx, 0), (_sx, 0)), feet=((22, 3), (22, 3)),
-                   toes=(-55, -55), hand_z=(5.5, -5.5), foot_z=(2.8, -2.8), elbow_flare=0.35)
+                   toes=(-55, -55), hand_z=(6.5, -6.5), foot_z=(2.8, -2.8), elbow_flare=0.7)
 _hip, _tor, _ = plank_line(8)
 PUSH_UP_LOW = pose(hip=_hip, torso=_tor, head=_tor + 8, hands=((_sx, 0), (_sx, 0)), feet=((22, 3), (22, 3)),
-                   toes=(-55, -55), hand_z=(5.5, -5.5), foot_z=(2.8, -2.8), elbow_flare=0.45)
+                   toes=(-55, -55), hand_z=(6.5, -6.5), foot_z=(2.8, -2.8), elbow_flare=0.95)
 
 _hip, _tor, _ = plank_line(15.8)
-WIDE_PUSH_UP_TOP = pose(**{**PUSH_UP_TOP, "hip": _hip, "torso": _tor, "head": _tor + 8, "hand_z": (12.5, -12.5), "elbow_flare": 0.95})
-WIDE_PUSH_UP_LOW = pose(**{**PUSH_UP_LOW, "hand_z": (12.5, -12.5), "elbow_flare": 1.15})
+WIDE_PUSH_UP_TOP = pose(**{**PUSH_UP_TOP, "hip": _hip, "torso": _tor, "head": _tor + 8, "hand_z": (12.5, -12.5), "elbow_flare": 1.6})
+WIDE_PUSH_UP_LOW = pose(**{**PUSH_UP_LOW, "hand_z": (12.5, -12.5), "elbow_flare": 2.6})
 
-DIAMOND_PUSH_UP_TOP = pose(**{**PUSH_UP_TOP, "hand_z": (1.3, -1.3), "elbow_flare": 0.12})
-DIAMOND_PUSH_UP_LOW = pose(**{**PUSH_UP_LOW, "hand_z": (1.3, -1.3), "elbow_flare": 0.16})
+DIAMOND_PUSH_UP_TOP = pose(**{**PUSH_UP_TOP, "hand_z": (1.3, -1.3), "elbow_flare": 0.1})
+DIAMOND_PUSH_UP_LOW = pose(**{**PUSH_UP_LOW, "hand_z": (1.3, -1.3), "elbow_flare": 0.2})
 
 _ih_top, _it_top, _isx = plank_line(30, ankle=(20, 3))
 INCLINE_TOP = pose(hip=_ih_top, torso=_it_top, head=_it_top + 6, hands=((_isx + 5, 14), (_isx + 5, 14)),
-                   feet=((20, 3), (20, 3)), toes=(-45, -45), hand_z=(5.5, -5.5), elbow_flare=0.35)
+                   feet=((20, 3), (20, 3)), toes=(-45, -45), hand_z=(6.5, -6.5), elbow_flare=0.7)
 _ih_low, _it_low, _ = plank_line(21, ankle=(20, 3))
 INCLINE_LOW = pose(hip=_ih_low, torso=_it_low, head=_it_low + 6, hands=((_isx + 5, 14), (_isx + 5, 14)),
-                   feet=((20, 3), (20, 3)), toes=(-45, -45), hand_z=(5.5, -5.5), elbow_flare=0.45)
+                   feet=((20, 3), (20, 3)), toes=(-45, -45), hand_z=(6.5, -6.5), elbow_flare=0.85)
 
 _DECLINE_FEET = (27, 21.3)
 _hip, _tor, _dsx = plank_line(ARM, _DECLINE_FEET)
 DECLINE_TOP = pose(hip=_hip, torso=_tor, head=_tor + 8, hands=((_dsx, 0), (_dsx, 0)),
-                   feet=(_DECLINE_FEET, _DECLINE_FEET), toes=(-55, -55), hand_z=(5.5, -5.5), elbow_flare=0.38)
+                   feet=(_DECLINE_FEET, _DECLINE_FEET), toes=(-55, -55), hand_z=(6.5, -6.5), elbow_flare=0.4)
 _hip, _tor, _ = plank_line(8, _DECLINE_FEET)
 DECLINE_LOW = pose(hip=_hip, torso=_tor, head=_tor + 8, hands=((_dsx, 0), (_dsx, 0)),
-                   feet=(_DECLINE_FEET, _DECLINE_FEET), toes=(-55, -55), hand_z=(5.5, -5.5), elbow_flare=0.48)
+                   feet=(_DECLINE_FEET, _DECLINE_FEET), toes=(-55, -55), hand_z=(6.5, -6.5), elbow_flare=0.4)
 
 _pl_h, _pl_t, _pl_sx = plank_line(17, ankle=(26, 3))
 PLANCHE_LEAN_A = pose(hip=_pl_h, torso=_pl_t, head=_pl_t + 6, hands=((_pl_sx - 5, 0), (_pl_sx - 5, 0)),
@@ -857,10 +862,10 @@ PLANCHE_LEAN_B = pose(hip=_pl_h2, torso=_pl_t2, head=_pl_t2 + 6, hands=((_pl_sx 
 
 _pp_h1, _pp_t1, _pp_sx = plank_line(17, ankle=(28, 3))
 PPPU_TOP = pose(hip=_pp_h1, torso=_pp_t1, head=_pp_t1 + 6, hands=((_pp_sx - 7, 0), (_pp_sx - 7, 0)),
-                feet=((28, 3), (28, 3)), toes=(-55, -55), hand_z=(6.5, -6.5), elbow_flare=0.2)
+                feet=((28, 3), (28, 3)), toes=(-55, -55), hand_z=(5, -5), elbow_flare=0.15)
 _pp_h2, _pp_t2, _ = plank_line(7.5, ankle=(28, 3))
 PPPU_LOW = pose(hip=_pp_h2, torso=_pp_t2, head=_pp_t2 + 6, hands=((_pp_sx - 7, 0), (_pp_sx - 7, 0)),
-                feet=((28, 3), (28, 3)), toes=(-55, -55), hand_z=(6.5, -6.5), elbow_flare=0.25)
+                feet=((28, 3), (28, 3)), toes=(-55, -55), hand_z=(5, -5), elbow_flare=0.2)
 
 _fhip, _ftor, _fsx = plank_line(9)
 FOREARM_PLANK = pose(hip=_fhip, torso=_ftor, head=_ftor + 6, hands=((_fsx + 9, 0), (_fsx + 9, 0)),
@@ -939,7 +944,7 @@ def row(u, hand_z=(5.5, -5.5), flare=0.35, low=_ROW_LOW):
 
 
 def wide_row(u):
-    return row(u, hand_z=(11.5, -11.5), flare=0.95, low=-6.5)
+    return row(u, hand_z=(11.5, -11.5), flare=2.2, low=-6.5)
 
 
 def scap_row(u):
@@ -951,20 +956,36 @@ def scap_row(u):
 
 DIP_BARS = 8.5
 DIP_YAW = math.radians(42)
+# From ahead and a little above, where the hands' width and the elbows' angle to the body can be read.
+ARM_VIEW = {"yaw": math.radians(58), "pitch": math.radians(30)}
+ROW_VIEW = {"yaw": math.radians(50), "pitch": math.radians(14)}
+
+
+def hang_knees(hip, torso, knee, shin, toes, curl=0):
+    """Held up on straight arms: the thighs and shins by their angles, so the knees go where they are put."""
+    ankle = polar(polar(hip, THIGH, knee), SHIN, shin)
+    return pose(hip=hip, torso=torso, head=min(torso, 96), hands=((48, 26.5),) * 2, feet=(ankle, ankle), toes=(toes, toes),
+                hand_z=(DIP_BARS, -DIP_BARS), curl=curl)
+
+
+def hips_curled(hip, torso, knee, shin, curl=0):
+    ankle = polar(polar(hip, THIGH, knee), SHIN, shin)
+    return pose(supine=True, hip=hip, torso=torso, head=4, hands=((45, 1), (45, 1)), feet=(ankle, ankle), toes=(shin - 20,) * 2,
+                hand_z=(7.5, -7.5), elbow_flare=3, foot_z=(2.2, -2.2), curl=curl)
 
 _bulg_chair = ("chair", 15, 29, 14)
 _pike_hip = (41, 20)
 
 MOVES = {
-    "push-ups": Move([(PUSH_UP_TOP, 0.35, 0.8), (PUSH_UP_LOW, 0.15, 0.6)], work=("arms",), yaw=math.radians(36)),
-    "wide push-ups": Move([(WIDE_PUSH_UP_TOP, 0.35, 0.8), (WIDE_PUSH_UP_LOW, 0.15, 0.6)], work=("arms", "core"), yaw=math.radians(46)),
-    "diamond push-ups": Move([(DIAMOND_PUSH_UP_TOP, 0.35, 0.8), (DIAMOND_PUSH_UP_LOW, 0.15, 0.6)], work=("arms",), yaw=math.radians(44)),
+    "push-ups": Move([(PUSH_UP_TOP, 0.35, 0.8), (PUSH_UP_LOW, 0.15, 0.6)], work=("arms",), **ARM_VIEW),
+    "wide push-ups": Move([(WIDE_PUSH_UP_TOP, 0.35, 0.8), (WIDE_PUSH_UP_LOW, 0.15, 0.6)], work=("arms",), **ARM_VIEW),
+    "diamond push-ups": Move([(DIAMOND_PUSH_UP_TOP, 0.35, 0.8), (DIAMOND_PUSH_UP_LOW, 0.15, 0.6)], work=("arms",), **ARM_VIEW),
     "incline push-ups": Move([(INCLINE_TOP, 0.35, 0.8), (INCLINE_LOW, 0.15, 0.6)], work=("arms",),
-                             props=(("box", round(_isx + 1), round(_isx + 16), 14),), yaw=math.radians(34)),
+                             props=(("box", round(_isx + 1), round(_isx + 16), 14),), yaw=math.radians(50)),
     "decline push-ups": Move([(DECLINE_TOP, 0.35, 0.8), (DECLINE_LOW, 0.15, 0.6)], work=("arms",),
-                             props=(("box", 16, 31, 18),), yaw=math.radians(34)),
+                             props=(("box", 16, 31, 18),), **ARM_VIEW),
     "planche lean": Move([(PLANCHE_LEAN_A, 0.8, 1.2), (PLANCHE_LEAN_B, 1.2, 1.2)], work=("arms", "core"), yaw=math.radians(34)),
-    "pseudo planche push-ups": Move([(PPPU_TOP, 0.35, 0.85), (PPPU_LOW, 0.2, 0.65)], work=("arms", "core"), yaw=math.radians(38)),
+    "pseudo planche push-ups": Move([(PPPU_TOP, 0.35, 0.85), (PPPU_LOW, 0.2, 0.65)], work=("arms", "core"), **ARM_VIEW),
     "tuck planche": Move(held(
         pose(hip=(42, 15), torso=8, head=12, hands=((52, 0), (52, 0)),
              feet=((44, 8), (44, 8)), toes=(145, 145), hand_z=(6.2, -6.2), foot_z=(3.2, -3.2), elbow_flare=0.15, knee_flare=0.25),
@@ -1000,12 +1021,25 @@ MOVES = {
         (stand(48), 0.3, 0.6),
         (stand(48, hip=(49.3, 25.2), feet=(tip(52, -48), tip(52, -48)), toes=(-48, -48)), 0.4, 0.6),
     ], work=("legs",)),
+    "pogo hops": Move([
+        (stand(48, hip=(48.6, 23.4), feet=(tip(52, -30), tip(52, -30)), toes=(-30, -30)), 0.04, 0.2),
+        (stand(48, hip=(48.8, 29.5), feet=(tip(52, -58, 4.5), tip(52, -58, 4.5)), toes=(-58, -58)), 0.02, 0.2),
+    ], work=("legs",)),
     "lying leg raises": Move([
         (pose(supine=True, hip=(44, 2), torso=2, head=4, hands=(("arm", 180, 16.5), ("arm", 180, 16.5)),
               feet=(("leg", 172, LEG), ("leg", 172, LEG)), toes=(155, 155), hand_z=(7.5, -7.5), elbow_flare=3, foot_z=(2.2, -2.2)), 0.25, 0.85),
         (pose(supine=True, hip=(44, 2), torso=2, head=4, hands=(("arm", 180, 16.5), ("arm", 180, 16.5)),
               feet=(("leg", 92, LEG), ("leg", 92, LEG)), toes=(10, 10), hand_z=(7.5, -7.5), elbow_flare=3, foot_z=(2.2, -2.2)), 0.25, 0.85),
     ], work=("core", "legs"), yaw=math.radians(32)),
+    "dip bar knee raises": Move([
+        (hang_knees((47.5, 28.8), 92, -82, -100, -60), 0.3, 0.75),
+        (hang_knees((47.5, 28.8), 92, 35, -70, -40), 0.0, 0.6),
+        (hang_knees((53.5, 30.6), 116, 72, -48, -30, curl=3), 0.6, 1.4),
+    ], work=("core",), props=(("rails", 34, 62, 26, DIP_BARS),), yaw=DIP_YAW),
+    "reverse crunches": Move([
+        (hips_curled((46, 2.8), 0, 100, 185), 0.3, 0.8),
+        (hips_curled((48, 10.3), -30, 42, 155, curl=-3), 0.45, 1.2),
+    ], work=("core",), yaw=math.radians(32)),
     "hollow hold": Move(held(
         pose(supine=True, hip=(46, 2), torso=12, head=16, hands=(("arm", 10, ARM), ("arm", 10, ARM)),
              feet=(("leg", 170, LEG), ("leg", 170, LEG)), toes=(160, 160)),
@@ -1059,9 +1093,9 @@ MOVES = {
     ], work=("arms",), props=(("chair", 22, 38, 14),)),
     "pike push-ups": Move([
         (pose(hip=_pike_hip, torso=-40, head=-50, hands=((60, 0), (60, 0)), feet=((27.6, 3), (27.6, 3)), toes=(-45, -45),
-              hand_z=(6.5, -6.5), elbow_flare=0.55), 0.3, 0.8),
+              hand_z=(5.5, -5.5), elbow_flare=0.35), 0.3, 0.8),
         (pose(hip=_pike_hip, torso=-52, head=-62, hands=((60, 0), (60, 0)), feet=((27.6, 3), (27.6, 3)), toes=(-45, -45),
-              hand_z=(6.5, -6.5), elbow_flare=0.65), 0.15, 0.7),
+              hand_z=(5.5, -5.5), elbow_flare=0.4), 0.15, 0.7),
     ], work=("arms",)),
     "jumping jacks": Move([(jack(0), 0.05, 0.3), (jack(1), 0.05, 0.3)], work=("arms", "legs"), view="front"),
     "mountain climbers": Move([
@@ -1104,8 +1138,8 @@ MOVES = {
         (pose(hip=(48.5, 21.5), torso=78, head=82, hands=((48, 26.5), (48, 26.5)), feet=((44, 5.5), (44, 5.5)),
               toes=(-110, -110), hand_z=(DIP_BARS, -DIP_BARS)), 0.15, 0.8),
     ], work=("arms",), props=(("rails", 34, 62, 26, DIP_BARS),), yaw=DIP_YAW),
-    "inverted rows": Swing(row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), yaw=math.radians(34)),
-    "wide inverted rows": Swing(wide_row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), yaw=math.radians(44)),
+    "inverted rows": Swing(row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), **ROW_VIEW),
+    "wide inverted rows": Swing(wide_row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), **ROW_VIEW),
     "scapular rows": Swing(scap_row, 0.35, 0.65, 0.35, 0.65, work=("arms", "core"), props=(("table", 22, 61, 25),), yaw=math.radians(36)),
     "tuck front lever": Move(held(
         pose(supine=True, hip=(42, 11), torso=2, head=4, hands=((57, 29), (57, 29)),
@@ -1393,7 +1427,7 @@ for _alias, _base in (("middle split practice", "middle split"),
 
 SUPINE_MOVES = {
     "inverted rows", "wide inverted rows", "scapular rows", "tuck front lever",
-    "sit-ups", "hollow hold", "hollow rocks", "lying leg raises", "dragon flag negatives",
+    "sit-ups", "hollow hold", "hollow rocks", "lying leg raises", "reverse crunches", "dragon flag negatives",
     "dead bugs", "flutter kicks", "v-ups", "glute bridges", "lying hamstring",
 }
 

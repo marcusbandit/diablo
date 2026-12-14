@@ -28,7 +28,8 @@ FRONT = [
     ("chest", [(19.5, 15), (13.5, 15), (12.5, 19), (14, 23), (19.5, 23)]),
     ("biceps", [(9, 21), (12.5, 21), (12, 28.5), (9.5, 28.5)]),
     ("forearms", [(9.2, 29.5), (12.2, 29.5), (11.7, 38), (10, 38)]),
-    ("abs", [(19.5, 24), (16, 24), (16, 37), (19.5, 38.5)]),
+    ("upper abs", [(19.5, 24), (16, 24), (16, 30.5), (19.5, 30.5)]),
+    ("lower abs", [(19.5, 31.5), (16, 31.5), (16, 37), (19.5, 38.5)]),
     ("obliques", [(15.2, 23.5), (13.2, 23), (13.6, 30), (14.4, 36), (15.2, 36.5)]),
     ("hip flexors", [(14.2, 37), (18.5, 39.5), (18, 44), (14, 41.5)]),
     ("quads", [(13.5, 42.5), (17.5, 45), (18.5, 50), (17.8, 61), (15, 61.5), (13.8, 53)]),
@@ -68,7 +69,7 @@ REGION_OF_MUSCLE = {
     "shoulders": "shoulder", "traps": "shoulder",
     "chest": "torso", "lats": "torso", "lower back": "torso",
     "biceps": "arm", "triceps": "arm", "forearms": "arm",
-    "abs": "core", "obliques": "core", "hip flexors": "core", "glutes": "core",
+    "upper abs": "core", "lower abs": "core", "obliques": "core", "hip flexors": "core", "glutes": "core",
     "quads": "thigh", "hamstrings": "thigh", "adductors": "thigh",
     "calves": "lower_leg",
 }
@@ -202,6 +203,13 @@ def color_for(work, stretch):
     return tuple(a + (b - a) * k for a, b in zip(IDLE, tint))
 
 
+def hovered(work, stretch):
+    """A region's own colour, lit up under the pointer."""
+    r, g, b = color_for(work, stretch)
+    k = 0.38 if max(work, stretch) > 0.02 else 0.28
+    return r + (1 - r) * k, g + (1 - g) * k, b + (1 - b) * k
+
+
 def sides(shapes):
     return ("right", "left") if shapes is FRONT else ("left", "right")
 
@@ -239,9 +247,8 @@ def draw_view(cr, shapes, work, stretch, marks=None, tendons=None, tendon_marks=
     if shapes is FRONT:
         cr.set_source_rgb(*EDGE)
         cr.set_line_width(0.5)
-        for y in (28, 32.5):
-            cr.move_to(16, y)
-            cr.line_to(2 * CX - 16, y)
+        cr.move_to(16, 27.5)
+        cr.line_to(2 * CX - 16, 27.5)
         cr.move_to(CX, 24)
         cr.line_to(CX, 38)
         cr.stroke()
