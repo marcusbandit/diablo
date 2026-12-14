@@ -142,6 +142,8 @@ SECOND_EARLY_S = 3600
 SITTING_S = 5400
 SLEEP_JOIN_S = 5400
 UP_UNSEEN_S = 2 * 3600
+EARLY_S = 4 * 3600
+UNWATCHED_S = 1800
 PICKS = {"one": 0, "first": 0, "1": 0, "two": 1, "second": 1, "2": 1, "three": 2, "third": 2, "3": 2,
          "four": 3, "fourth": 3, "4": 3, "five": 4, "fifth": 4, "5": 4, "six": 5, "sixth": 5, "6": 5}
 
@@ -317,7 +319,8 @@ def meal_slots(last_meal, cfg, start, usual, woke=None, ate=()):
         found.append((hungry, floor, None))
     if len(ate) == 1 and two_meals(cfg, start, woke, ate):
         second = ate[0] + cfg["meal_second_h"] * hour
-        found.append((max(second, settled), max(second - SECOND_EARLY_S, settled), None))
+        if second < end.timestamp():
+            found.append((max(second, settled), max(second - SECOND_EARLY_S, settled), None))
     moved = [(out_of_night(dt.datetime.fromtimestamp(slot), start, cfg, back).timestamp(), least) for slot, least, back in found]
     return [slot for slot, least in moved if slot >= least]
 
@@ -355,16 +358,21 @@ def slept_until(now, rest_s):
 
 
 def note_active(record, at, rest_s):
-    """The activity record after a sign of him at a moment. The first one after the day's longest rest is when
-    he got up, so an evening film that ends after 04:00 gives way to the night's sleep."""
+    """The activity record after a sign of him at a moment. The first one of the day after a long rest is when he
+    got up. One in the day's first hours may still be the evening before, so a longer rest after it takes its
+    place; later in the day a long time out of the house does not."""
+    from .modules import meals
+
     record = dict(record or {})
     before = float(record.get("at") or 0)
     if at <= before:
         return record
     record["at"] = at
     rest, day = at - before, meal_day(at)
-    if before and rest >= rest_s and (record.get("day") != day or rest > float(record.get("rest") or 0)):
-        record.update(day=day, up_at=at, rest=rest)
+    if before and rest >= rest_s:
+        early = float(record.get("up_at") or 0) < meals.day_start(at) + EARLY_S
+        if record.get("day") != day or early and rest > float(record.get("rest") or 0):
+            record.update(day=day, up_at=at, rest=rest)
     return record
 
 
@@ -381,22 +389,32 @@ def woke_at(active, cfg, now):
 
 def meal_today(state, cfg, now):
     """Today so far, for meal_from: woke, when he got up, and ate, when he sat down to each real meal since.
-    Entries close together are one meal, and a bare yes to Milim counts unless he then logged what it was."""
+    Entries close together are one meal, and a bare yes to Milim counts unless the log says what it was
+    (covered). Without a time he got up, a meal in the day's first hours was the evening's."""
+    from . import db
     from .modules import meals
 
     woke = woke_at(state.get("active"), cfg, now)
     start = meals.day_start(now)
     since = max(start, woke - UP_UNSEEN_S) if woke else start
-    times = [m["ts"] for m in meals.today_meals(now) if m["kind"] == meals.MEAL]
-    times += [at for at in (state.get("meal") or {}).get("yeses") or () if at <= now and not told_after(at)]
+    real = [m for m in db.meals(since=start, until=now) if meals.shape(m)["kind"] == meals.MEAL]
+    yeses = [at for at in (state.get("meal") or {}).get("yeses") or () if start <= at <= now]
+    times = [m["ts"] for m in real]
+    times += [at for before, at in zip([start, *yeses], yeses) if not told_after(at) and not covered(at, before, real)]
     ate, newest = [], None
     for at in sorted(at for at in times if at >= since):
-        if woke is None and proactive.at_night(cfg["night"], dt.datetime.fromtimestamp(at)):
+        if woke is None and at < start + EARLY_S:
             continue
         if newest is None or at - newest > SITTING_S:
             ate.append(at)
         newest = at
     return {"woke": woke, "ate": ate}
+
+
+def covered(at, before, rows):
+    """Whether a real meal entered after a yes at that moment, by him or from another app, is the one he meant:
+    eaten by then and after the yes before it."""
+    return any(float(row["created"] or 0) >= at and before < row["ts"] <= at + YES_LOGGED_S for row in rows)
 
 
 def meal_last(record, now):
@@ -1136,7 +1154,7 @@ class Loop:
     def watch_active(self, cfg, now):
         """Keeps when he was last about and when he got up: his touches of the desk, his messages, and the ears
         coming up after a rest. The offers' loop looks at the desk every minute; while it does not, this one does,
-        so a day nobody watched is never taken for a rest."""
+        and after a time nobody looked the watch starts over, so that is never taken for a rest."""
         from . import db, selfrestart
 
         self.active_looked = now
@@ -1149,13 +1167,16 @@ class Loop:
 
         def seen(state):
             record = dict(state["active"])
+            if now - float(record.get("looked_at") or 0) > UNWATCHED_S:
+                record.pop("ears_at", None)
+                record["at"] = now
+            record["looked_at"] = now
             signs = [touched, self.desk.moved_at, self.eyes.moved_at]
-            signs += [m["ts"] for m in db.messages_since(max(float(record.get("at") or 0), now - 86400))
+            signs += [m["ts"] for m in db.messages_since(record["at"])
                       if m.get("role") == "user" and proactive.is_turn(m)]
             if up:
                 if record.get("ears_at") and now - record["ears_at"] >= rest_s:
                     signs.append(now)
-                    record.setdefault("at", record["ears_at"])
                 record["ears_at"] = now
             for at in sorted(at for at in signs if at and at <= now):
                 record = note_active(record, at, rest_s)

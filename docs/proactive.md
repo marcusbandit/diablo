@@ -91,9 +91,10 @@ all on).
     would hold him to one. A day he gets up later has one meal and no second ask.
 
   When he got up is the end of the longest sleep that ended that day in his phone's sleep records
-  (docs/health.md), pieces less than 90 minutes apart joined. Without one it is the first sign of him after the
-  day's longest rest of at least `checkins.meal_rest_h` (3) hours: a touch of the desk, a message to either
-  persona from any client, or the ears coming up. With neither, `checkins.meal_wake` (12:00) is assumed. She
+  (docs/health.md), pieces less than 90 minutes apart joined. Without one it is the day's first sign of him after
+  a rest of at least `checkins.meal_rest_h` (3) hours: a touch of the desk, a message to either persona from
+  any client, or the ears coming up. One before 08:00 may still be the evening before, so it gives way to a
+  longer rest after it. Time the hub did not look, down or switched off, is no rest. With neither, `checkins.meal_wake` (12:00) is assumed. She
   never asks within `checkins.meal_settle_h` (2) hours of getting up, and the touch that shows he just did is
   counted before she speaks. The loop keeps these signs under `active` in checkins.json.
 

@@ -265,6 +265,12 @@ class RhythmLoopCase(ClockBase):
     def day(self, begin, end, loop=None):
         return self.ticks([begin + i * MINUTE for i in range(int((end - begin) / MINUTE))], loop=loop)
 
+    def away(self, begin, end, loop):
+        """The hub looks on while nobody touches the desk."""
+        still = {"cursor": "still", "window": "w", "fullscreen": False, "call": None, "dictating": False, "sound": []}
+        with mock.patch.object(self, "desk", side_effect=lambda args, **_: still if args[0] == "probe" else {"ok": False}):
+            return self.day(begin, end, loop)[1]
+
     def test_a_recent_meal_keeps_her_on_the_schedule(self):
         self.log(at(8, 1), "Fried rice", 900, "meal")
         out, loop = self.day(at(8, 15), at(8, 17))
@@ -290,6 +296,7 @@ class RhythmLoopCase(ClockBase):
         self.log(at(8, 18), "Curry with rice", 700, "meal")
         out, loop = self.day(at(8, 18), at(8, 23))
         self.assertNotIn("meal", out)
+        loop = self.away(at(8, 23), at(9, 11), loop)
         out, _ = self.day(at(9, 11), at(9, 15), loop)
         self.assertNotIn("meal", out)
         self.assertEqual(loop.last["meal"], "no ask before Wed 15:00")
@@ -310,6 +317,7 @@ class RhythmLoopCase(ClockBase):
     def test_his_first_touch_after_a_night_is_not_an_ask(self):
         self.log(at(8, 2), "Noodles", 700, "meal")
         _, loop = self.day(at(8, 2), at(8, 2, 10))
+        loop = self.away(at(8, 2, 10), at(8, 17), loop)
         out, loop = self.day(at(8, 17), at(8, 18, 55), loop)
         self.assertNotIn("meal", out)
         record = json.loads(self.state.read_text())["active"]
@@ -317,6 +325,7 @@ class RhythmLoopCase(ClockBase):
 
     def test_an_early_day_is_asked_twice(self):
         _, loop = self.day(at(7, 23), at(7, 23, 10))
+        loop = self.away(at(7, 23, 10), at(8, 9), loop)
         out, loop = self.day(at(8, 9), at(8, 13, 10), loop)
         self.assertEqual(out.count("meal"), 1)
         self.log(at(8, 13, 15), "Omelette", 600, "meal")
@@ -329,10 +338,18 @@ class RhythmLoopCase(ClockBase):
         self.assertNotIn("meal", out)
 
     def test_a_message_from_the_phone_says_he_is_up(self):
-        said_at(at(7, 23), "user", "Good night")
-        said_at(at(8, 10), "user", "Good morning", source="phone")
-        self.day(at(8, 12), at(8, 12, 5))
+        settings.set_setting("checkins.meal_long_h", "96")
+        with mock.patch.object(proactive, "watched", side_effect=lambda: (self.now, 0.0)):
+            said_at(at(8, 3), "user", "Good night")
+            _, loop = self.day(at(8, 2, 50), at(8, 10))
+            said_at(at(8, 10), "user", "Good morning", source="phone")
+            self.day(at(8, 10), at(8, 12), loop)
         self.assertEqual(json.loads(self.state.read_text())["active"]["up_at"], at(8, 10))
+
+    def test_time_nobody_watched_is_no_rest(self):
+        _, loop = self.day(at(7, 22), at(7, 22, 10))
+        self.day(at(8, 18), at(8, 18, 10), loop)
+        self.assertNotIn("up_at", json.loads(self.state.read_text())["active"])
 
 
 def slept(begin, end, key="s1"):
@@ -449,6 +466,32 @@ class DayCase(StoreBase):
         self.assertEqual(checkins.slept_until(at(8, 20), 3 * 3600), at(8, 10))
         self.assertEqual(checkins.slept_until(at(8, 14), 3 * 3600), at(8, 10))
         self.assertIsNone(checkins.slept_until(at(9, 12), 3 * 3600))
+
+    def test_a_long_time_out_is_not_a_night(self):
+        record = {}
+        for when in (at(8, 2), at(8, 9), at(8, 9, 30), at(8, 17, 30)):
+            record = checkins.note_active(record, when, 3 * 3600)
+        self.assertEqual(record["up_at"], at(8, 9))
+
+    def test_a_yes_and_its_meal_entered_later_are_one(self):
+        self.eat(7, 20)
+        slept(at(8, 1), at(8, 9, 30))
+        self.state["meal"] = {"ate_at": at(8, 14), "yeses": [at(8, 14)]}
+        db.add_meal(at(8, 12), "Pasta", 800, {"kind": "meal", "kind_by": "model"}, "app", created=at(8, 14, 10))
+        self.assertEqual(checkins.meal_today(self.state, CFG, at(8, 15))["ate"], [at(8, 12)])
+        self.assertEqual(self.asks(at(8, 15)), at(8, 18))
+        self.state["meal"] = {"ate_at": at(8, 19), "yeses": [at(8, 14), at(8, 19)]}
+        self.assertEqual(checkins.meal_today(self.state, CFG, at(8, 20))["ate"], [at(8, 12), at(8, 19)])
+
+    def test_a_breakfast_counts_without_wake_data(self):
+        self.eat(7, 20)
+        self.eat(8, 8, 30)
+        self.assertEqual(self.asks(at(8, 10)), at(8, 14, 30))
+
+    def test_a_second_meal_never_runs_into_the_next_day(self):
+        cfg = dict(CFG, night="off")
+        moment = checkins.meal_from(at(8, 23), cfg, at(8, 23, 30), at(8, 9), [at(8, 23)])
+        self.assertEqual(moment, at(9, 16))
 
     def test_the_longest_rest_is_when_he_got_up(self):
         record = {}
