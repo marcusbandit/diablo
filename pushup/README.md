@@ -292,7 +292,7 @@ poses by eye; the moves are keyframes in `figure.py` with elbows and knees from 
 `python3 figure.py check` fails if any elbow or knee bends backwards anywhere in a loop, or if a
 foot slides along the floor: a foot that moves between keyframes lifts and steps instead. It
 also fails if a body part goes through the equipment or the floor, or if a still hand or foot holds
-on to nothing. Equipment is a list of solid boxes (`solids`), and both the drawing and the check use
+on to nothing or cannot reach its place. Equipment is a list of solid boxes (`solids`), and both the drawing and the check use
 the same list: each pixel of it knows how near it is, so a limb behind a bar is hidden by it.
 `musclemap.py` draws the body map; muscles per move live in `catalog.py`.
 

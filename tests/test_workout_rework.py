@@ -191,6 +191,12 @@ class TestIsometricFigures(unittest.TestCase):
         dips = figure.MOVES["dips"]
         self.assertEqual(figure.loose(figure.Move(dips.frames, props=(("box", 70, 80, 10),))), ["near hand", "far hand"])
 
+    def test_a_planted_hand_out_of_reach_is_caught(self):
+        dips = figure.MOVES["dips"]
+        self.assertEqual(figure.short(dips), {})
+        raised = [({**p, "hip": (p["hip"][0], p["hip"][1] + 4)}, hold, move) for p, hold, move in dips.frames]
+        self.assertLessEqual({"near hand", "far hand"}, set(figure.short(figure.Move(raised, props=dips.props))))
+
     @unittest.skipUnless(figure.cairo, "needs cairo")
     def test_equipment_in_front_hides_the_body_and_behind_does_not(self):
         box = figure.prop_layer((("box", 40, 56, 20),), figure.ISO_YAW, figure.ISO_PITCH)[1]
